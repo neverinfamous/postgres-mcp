@@ -16,13 +16,16 @@ import {
   SchemaSnapshotSchema,
   ConstraintAnalysisSchema,
   MigrationRisksSchema,
+} from "../../adapters/postgresql/schemas/introspection/index.js";
+
+import {
   MigrationInitSchema,
   MigrationRecordSchema,
   MigrationApplySchema,
   MigrationRollbackSchema,
   MigrationHistorySchema,
   MigrationStatusSchema,
-} from "../../adapters/postgresql/schemas/introspection/index.js";
+} from "../../adapters/postgresql/schemas/migration/input.js";
 
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
