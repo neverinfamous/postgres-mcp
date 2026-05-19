@@ -255,12 +255,12 @@ Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unsched
 - **Nonexistent schema handling**: All docstore tools that accept a \`schema\` parameter return a structured error when a nonexistent schema is explicitly provided, matching the P154 pattern.
 - **Index creation**: \`pg_doc_create_index\` creates PostgreSQL expression indexes on JSONB paths. Returns \`{ success: false, error }\` if the index already exists. Supports typed indexes (\`TEXT\`, \`INT\`, \`DOUBLE\`, \`DATE\`, \`TIMESTAMP\`, \`BOOLEAN\`).
 - **Filter Syntax** (for \`pg_doc_find\`, \`pg_doc_modify\`, \`pg_doc_remove\`):
-  - **By _id**: Pass the 32-character hex _id directly: \`filter: "686dd247b9724bcfa08ce6f1efed8b77"\`
+  - **By \\_id**: Pass the 32-character hex \\_id directly: \`filter: "686dd247b9724bcfa08ce6f1efed8b77"\`
   - **By field value**: Use \`field=value\` format: \`filter: "name=Alice"\` or \`filter: "age=30"\`
   - **By existence**: Use JSON path: \`filter: "$.address"\` (matches docs where address field exists)
   - ❌ Incorrect: \`filter: "$.name == 'Alice'"\` (comparison operators not supported in path)
   - ✅ Correct: \`filter: "name=Alice"\` (field=value format)
-- **Find Filters** (\`pg_doc_find\`): The filter parameter supports _id, field=value, and JSON path existence (e.g., \`$.address.zip\`). The path must be a valid JSON path; invalid paths return \`{ success: false, error }\`.
+- **Find Filters** (\`pg_doc_find\`): The filter parameter supports \\_id, field=value, and JSON path existence (e.g., \`$.address.zip\`). The path must be a valid JSON path; invalid paths return \`{ success: false, error }\`.
 - **PostgreSQL-specific**: Uses JSONB operators (\`@>\`, \`?\`, \`->\`, \`->>\`), \`jsonb_set()\` for modifications, \`#-\` for field removal, and expression indexes instead of generated columns.`],
   ["gotchas", `# postgres-mcp Code Mode
 
@@ -583,20 +583,20 @@ PostgreSQL role CRUD, privilege management, membership, session control, and row
 
 ## Tools (12)
 
-| Tool | Description |
-|------|-------------|
-| \`pg_role_list\` | List all roles with optional pattern filter and attributes |
-| \`pg_role_create\` | Create a new role with optional attributes (LOGIN, PASSWORD, SUPERUSER, etc.) |
-| \`pg_role_drop\` | Drop a role (with IF EXISTS safety by default) |
-| \`pg_role_attributes\` | Get detailed role attributes and settings (OID, inherit, connection limit, expiration) |
-| \`pg_role_grants\` | Show privileges and memberships for a role |
-| \`pg_role_grant\` | Grant privileges (SELECT, INSERT, ALL, etc.) on tables/schemas/sequences to a role |
-| \`pg_role_assign\` | Grant role membership to a user/role (with optional ADMIN OPTION) |
-| \`pg_role_revoke\` | Revoke role membership or object privileges from a user/role |
-| \`pg_user_roles\` | List roles assigned to a user (including admin and SET options) |
-| \`pg_role_set\` | Set session's active role (SET ROLE / RESET ROLE) |
-| \`pg_role_rls_enable\` | Enable/disable row-level security on a table (with optional FORCE) |
-| \`pg_role_rls_policies\` | List RLS policies for a table (name, command, USING/WITH CHECK expressions) |
+| Tool                   | Description                                                                            |
+| ---------------------- | -------------------------------------------------------------------------------------- |
+| \`pg_role_list\`         | List all roles with optional pattern filter and attributes                             |
+| \`pg_role_create\`       | Create a new role with optional attributes (LOGIN, PASSWORD, SUPERUSER, etc.)          |
+| \`pg_role_drop\`         | Drop a role (with IF EXISTS safety by default)                                         |
+| \`pg_role_attributes\`   | Get detailed role attributes and settings (OID, inherit, connection limit, expiration) |
+| \`pg_role_grants\`       | Show privileges and memberships for a role                                             |
+| \`pg_role_grant\`        | Grant privileges (SELECT, INSERT, ALL, etc.) on tables/schemas/sequences to a role     |
+| \`pg_role_assign\`       | Grant role membership to a user/role (with optional ADMIN OPTION)                      |
+| \`pg_role_revoke\`       | Revoke role membership or object privileges from a user/role                           |
+| \`pg_user_roles\`        | List roles assigned to a user (including admin and SET options)                        |
+| \`pg_role_set\`          | Set session's active role (SET ROLE / RESET ROLE)                                      |
+| \`pg_role_rls_enable\`   | Enable/disable row-level security on a table (with optional FORCE)                     |
+| \`pg_role_rls_policies\` | List RLS policies for a table (name, command, USING/WITH CHECK expressions)            |
 
 ## Key Concepts
 
@@ -677,17 +677,17 @@ PostgreSQL security auditing, monitoring, and data protection.
 
 ## Tools (9)
 
-| Tool | Description |
-|------|-------------|
-| \`pg_security_audit\` | Comprehensive security posture audit (SSL, password encryption, superusers, logging, HBA rules) |
-| \`pg_security_firewall_status\` | pg_hba.conf rule summary — PostgreSQL's host-based authentication firewall |
-| \`pg_security_firewall_rules\` | Detailed pg_hba.conf rule listing with user/type filtering |
-| \`pg_security_ssl_status\` | SSL/TLS connection status for active connections |
-| \`pg_security_encryption_status\` | Encryption configuration (SSL settings, password encryption, pgcrypto) |
-| \`pg_security_password_validate\` | Password strength validation (local analysis, no DB query) |
-| \`pg_security_mask_data\` | Data masking for email, phone, SSN, credit card, partial formats |
-| \`pg_security_user_privileges\` | Role privilege report (attributes, membership, object grants) |
-| \`pg_security_sensitive_tables\` | Detect columns with potentially sensitive data by name pattern |
+| Tool                            | Description                                                                                     |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| \`pg_security_audit\`             | Comprehensive security posture audit (SSL, password encryption, superusers, logging, HBA rules) |
+| \`pg_security_firewall_status\`   | pg_hba.conf rule summary — PostgreSQL's host-based authentication firewall                      |
+| \`pg_security_firewall_rules\`    | Detailed pg_hba.conf rule listing with user/type filtering                                      |
+| \`pg_security_ssl_status\`        | SSL/TLS connection status for active connections                                                |
+| \`pg_security_encryption_status\` | Encryption configuration (SSL settings, password encryption, pgcrypto)                          |
+| \`pg_security_password_validate\` | Password strength validation (local analysis, no DB query)                                      |
+| \`pg_security_mask_data\`         | Data masking for email, phone, SSN, credit card, partial formats                                |
+| \`pg_security_user_privileges\`   | Role privilege report (attributes, membership, object grants)                                   |
+| \`pg_security_sensitive_tables\`  | Detect columns with potentially sensitive data by name pattern                                  |
 
 ## Key Concepts
 
@@ -706,7 +706,10 @@ const audit = await pg.security.audit();
 const ssl = await pg.security.sslStatus();
 
 // Mask sensitive data
-const masked = await pg.security.maskData({ value: "user@example.com", type: "email" });
+const masked = await pg.security.maskData({
+  value: "user@example.com",
+  type: "email",
+});
 
 // Check user privileges
 const privs = await pg.security.userPrivileges({ user: "webapp" });
@@ -719,7 +722,9 @@ const hba = await pg.security.firewallStatus();
 const rules = await pg.security.firewallRules({ type: "hostssl" });
 
 // Password strength
-const strength = await pg.security.passwordValidate({ password: "MyP@ssw0rd!" });
+const strength = await pg.security.passwordValidate({
+  password: "MyP@ssw0rd!",
+});
 \`\`\`
 
 ## Permissions
