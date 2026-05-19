@@ -318,7 +318,7 @@ export function createDumpTableTool(adapter: PostgresAdapter): ToolDefinition {
             `SELECT * FROM ${sanitizeTableName(tableName, schemaName)}${limitClause}`,
           );
           if (dataResult.rows !== undefined && dataResult.rows.length > 0) {
-            await sendProgress(progress, 2, 3, `Processing ${dataResult.rows.length} rows...`);
+            await sendProgress(progress, 2, 3, `Processing ${String(dataResult.rows.length)} rows...`);
             const firstRow = dataResult.rows[0];
             if (firstRow === undefined) return result;
             const cols = Object.keys(firstRow)
