@@ -25,6 +25,7 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
+import { sendProgress } from "../../../utils/progress-utils.js";
 
 export function createDumpTableTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -309,10 +310,14 @@ export function createDumpTableTool(adapter: PostgresAdapter): ToolDefinition {
             parsed.limit === 0 ? null : (parsed.limit ?? 500);
           const limitClause =
             effectiveLimit !== null ? ` LIMIT ${String(effectiveLimit)}` : "";
+            
+          await sendProgress(_context.progressToken, 1, 3, "Fetching table data...");
+            
           const dataResult = await adapter.executeQuery(
             `SELECT * FROM ${sanitizeTableName(tableName, schemaName)}${limitClause}`,
           );
           if (dataResult.rows !== undefined && dataResult.rows.length > 0) {
+            await sendProgress(_context.progressToken, 2, 3, `Processing ${dataResult.rows.length} rows...`);
             const firstRow = dataResult.rows[0];
             if (firstRow === undefined) return result;
             const cols = Object.keys(firstRow)
@@ -359,6 +364,7 @@ export function createDumpTableTool(adapter: PostgresAdapter): ToolDefinition {
               .join("\n");
             result.insertStatements = inserts;
           }
+          await sendProgress(_context.progressToken, 3, 3, "Dump complete");
         }
 
         return result;
