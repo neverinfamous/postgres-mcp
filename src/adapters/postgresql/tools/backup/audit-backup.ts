@@ -22,7 +22,7 @@ import {
 import { ValidationError, QueryError } from "../../../../types/index.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import type { SnapshotMetadata } from "../../../../audit/types.js";
-import { sendProgress } from "../../../utils/progress-utils.js";
+import { sendProgress, buildProgressContext } from "../../../../utils/progress-utils.js";
 import {
   AuditListBackupsSchemaBase,
   AuditListBackupsSchema,
@@ -257,13 +257,14 @@ export function createAuditRestoreBackupTool(
         // Execute restore in a transaction
         await adapter.executeQuery("BEGIN");
         try {
-          await sendProgress(_context.progressToken, 1, 3, "Restoring schema...");
+          const progress = buildProgressContext(_context);
+          await sendProgress(progress, 1, 3, "Restoring schema...");
           // Execute DDL
           await adapter.executeQuery(ddl);
 
           // Execute data INSERTs if present
           if (dataStatements) {
-            await sendProgress(_context.progressToken, 2, 3, "Restoring data...");
+            await sendProgress(progress, 2, 3, "Restoring data...");
             const statements = dataStatements
               .split("\n")
               .filter((s) => s.trim());
@@ -272,7 +273,7 @@ export function createAuditRestoreBackupTool(
             }
           }
 
-          await sendProgress(_context.progressToken, 3, 3, "Committing transaction...");
+          await sendProgress(progress, 3, 3, "Committing transaction...");
           await adapter.executeQuery("COMMIT");
 
           // Invalidate cache since we modified table schema/data
