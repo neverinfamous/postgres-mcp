@@ -57,12 +57,9 @@ jobs:
             gh release create "v${VERSION}" \
               --title "v${VERSION} - Dependency updates and security patches" \
               --notes-file "$RELEASE_FILE"
+            echo "✅ Release v${VERSION} created with release notes"
           else
-            gh release create "v${VERSION}" \
-              --title "v${VERSION} - Dependency updates and security patches" \
-              --generate-notes
+            echo "⏭️ No release notes found at $RELEASE_FILE — skipping GitHub Release"
+            echo "   Tag v${VERSION} was pushed and will trigger CI/CD pipeline."
+            echo "   Create the GitHub Release manually via bump-deploy with proper notes."
           fi
-
-          echo "✅ Release v${VERSION} created"
-          echo "📦 npm publish will be triggered by the release event"
-          echo "🐳 Docker publish will be triggered by lint-and-test on main"
