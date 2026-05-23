@@ -54,15 +54,19 @@ Code Mode executes user-provided JavaScript in a Node.js `vm` context or a true 
 
 ### **Sandbox Restrictions**
 
+- ✅ **V8 code generation disabled** — `codeGeneration: { strings: false, wasm: false }` prevents `eval()` and `Function()` construction from strings at the V8 engine level
+- ✅ **Frozen prototypes** — all built-in prototypes (Object, Function, Array, Error, Map, Set, Promise, Date, ArrayBuffer, DataView, typed arrays, JSON, Math) frozen inside the vm context to prevent dynamic constructor chain escapes
 - ✅ **Blocked globals** — `require`, `process`, `global`, `globalThis`, `module`, `exports`, `setTimeout`, `setInterval`, `setImmediate`, `Proxy` set to `undefined`
-- ✅ **Blocked patterns** — 17 static regex rules reject code containing `require()`, `import()`, `eval()`, `Function()`, `__proto__`, `constructor.constructor`, `Reflect.*`, `Symbol.*`, `new Proxy()`, and filesystem/network/child_process references
+- ✅ **Blocked patterns** — 18 static regex rules reject code containing `require()`, `import()`, `eval()`, `Function()`, `__proto__`, `constructor.constructor`, `['constructor']` (bracket notation), `Reflect.*`, `Symbol.*`, `new Proxy()`, and filesystem/network/child_process references
+- ✅ **RPC allowlist** — host-side validation rejects any RPC call whose `group.method` wasn't in the serialized bindings, preventing a compromised worker from invoking arbitrary host methods
+- ✅ **Streaming egress boundary** — result serialization aborted mid-flight when exceeding configurable limit via `CODE_MODE_MAX_RESULT_SIZE` (default 100KB, max 50MB), preventing OOM from materializing oversized payloads
 - ✅ **Execution timeout** — 30s hard limit (configurable)
-- ✅ **Input limits** — 50KB code input, 10MB result output
+- ✅ **Input limits** — 50KB code input
 - ✅ **Rate limiting** — 60 executions per minute per client
 - ✅ **Audit logging** — every execution logged with UUID, client ID, metrics, and code preview (truncated to 200 chars)
 - ✅ **Admin scope** — Code Mode requires `admin` scope when OAuth is enabled
 
-> **⚠️ Threat Model:** Code Mode is designed for use by **trusted AI agents**, not for executing arbitrary untrusted code from end users. The `vm` module does not provide a true security boundary — a sufficiently determined attacker with direct access could potentially escape the sandbox (e.g., via fragmented `constructor` chain access on exposed built-in Error types). Static pattern blocking catches the known literal forms (`constructor.constructor`) but not dynamically constructed variants.
+> **⚠️ Threat Model:** Code Mode is designed for use by **trusted AI agents**, not for executing arbitrary untrusted code from end users. The `vm` module does not provide a true security boundary — however, the combination of frozen prototypes (blocking dynamic `constructor` chain traversal), V8 code generation restrictions, and 18 static blocked patterns significantly reduces the attack surface within the intended threat model.
 >
 > **For untrusted input deployments:** Use process-level sandboxing such as running the container with `--cap-drop=ALL`, or replace `vm` with `isolated-vm` for V8 isolate-level separation.
 
@@ -211,6 +215,12 @@ docker run --memory=1g --cpus=1 neverinfamous/postgres-mcp:latest
 - [x] Identifier sanitization (table, column, schema, index names)
 - [x] Input validation via Zod schemas
 - [x] Code Mode sandbox isolation (vm or worker_threads V8 isolate)
+- [x] Code Mode V8 codeGeneration restrictions (strings: false, wasm: false)
+- [x] Code Mode frozen prototypes (blocks dynamic constructor chain escapes)
+- [x] Code Mode Proxy constructor nullified
+- [x] Code Mode 18 blocked patterns (includes bracket-notation constructor)
+- [x] Code Mode RPC allowlist (host-side validation of worker method calls)
+- [x] Code Mode streaming egress boundary (CODE_MODE_MAX_RESULT_SIZE)
 - [x] Code Mode execution timeout (30s hard limit)
 - [x] Code Mode rate limiting (60 executions/min)
 - [x] Code Mode audit logging

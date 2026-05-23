@@ -54,7 +54,9 @@
         "OAUTH_ISSUER": "",
         "OAUTH_AUDIENCE": "",
         "AUDIT_BACKUP": "false",
-        "AUDIT_REDACT": "false"
+        "AUDIT_REDACT": "false",
+        "CODEMODE_ISOLATION": "worker",
+        "CODE_MODE_MAX_RESULT_SIZE": "102400"
       }
     }
   }

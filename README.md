@@ -129,13 +129,13 @@ Code executes in a **worker-thread sandbox** — a separate V8 isolate with its 
 - **Process-level isolation** — user code runs in a separate V8 instance with enforced heap limits
 - **Readonly enforcement** — when `readonly: true`, write methods return structured errors instead of executing
 - **Hard timeouts** — worker termination if execution exceeds the configured limit
-- **Full API access** — all 22 tool groups are available via `postgres.*` (e.g., `postgres.core.readQuery()`, `postgres.json.extract()`)
+- **Full API access** - all 25 tool groups are available via `postgres.*` (e.g., `postgres.core.readQuery()`, `postgres.json.extract()`)
 
 Set `CODEMODE_ISOLATION=vm` to fall back to the in-process `vm` module sandbox if needed.
 
 ### ⚡ Code Mode Only (Maximum Token Savings)
 
-If you control your own setup, you can run with **only Code Mode enabled** — a single tool that provides access to all 231 tools' worth of capability through the `postgres.*` API:
+If you control your own setup, you can run with **only Code Mode enabled** — a single tool that provides access to all 278 tools' worth of capability through the `postgres.*` API:
 
 ```json
 {
@@ -157,7 +157,7 @@ If you control your own setup, you can run with **only Code Mode enabled** — a
 }
 ```
 
-This exposes just `postgres_execute_code`. The agent writes JavaScript against the typed `postgres.*` SDK — composing queries, chaining operations across all 22 tool groups, and returning exactly the data it needs — in one execution. This mirrors the [Code Mode pattern](https://blog.cloudflare.com/code-mode-mcp/) pioneered by Cloudflare for their entire API: fixed token cost regardless of how many capabilities exist.
+This exposes just `postgres_execute_code`. The agent writes JavaScript against the typed `postgres.*` SDK — composing queries, chaining operations across all 25 tool groups, and returning exactly the data it needs — in one execution. This mirrors the [Code Mode pattern](https://blog.cloudflare.com/code-mode-mcp/) pioneered by Cloudflare for their entire API: fixed token cost regardless of how many capabilities exist.
 
 > [!TIP]
 > **Maximize Token Savings:** Instruct your AI agent to prefer Code Mode over individual tool calls:

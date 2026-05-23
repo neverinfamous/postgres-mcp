@@ -107,12 +107,24 @@ export class WorkerSandbox {
         ),
       };
 
+      // Resolve max result size from env (default 100KB, cap 50MB)
+      let maxResultSize = process.env["CODE_MODE_MAX_RESULT_SIZE"]
+        ? parseInt(process.env["CODE_MODE_MAX_RESULT_SIZE"], 10)
+        : 100 * 1024;
+
+      if (Number.isNaN(maxResultSize) || maxResultSize <= 0) {
+        maxResultSize = 100 * 1024;
+      } else if (maxResultSize > 50 * 1024 * 1024) {
+        maxResultSize = 50 * 1024 * 1024; // Cap at 50MB
+      }
+
       const worker = new Worker(getWorkerScriptPath(), {
         workerData: {
           code,
           methodList,
           timeoutMs: effectiveTimeout,
           rpcPort: workerPort,
+          maxResultSize,
         },
         transferList: [workerPort],
         resourceLimits,
@@ -127,7 +139,7 @@ export class WorkerSandbox {
 
       // Handle RPC requests from the worker (via MessageChannel)
       hostPort.on("message", (msg: RpcRequest) => {
-        void handleRpcRequest(msg, apiBindings, hostPort);
+        void handleRpcRequest(msg, apiBindings, hostPort, methodList);
       });
 
       // Handle worker completion (results sent via parentPort)
@@ -202,10 +214,21 @@ async function handleRpcRequest(
   req: RpcRequest,
   apiBindings: Record<string, unknown>,
   hostPort: MessagePort,
+  methodList: Record<string, string[]>,
 ): Promise<void> {
   const response: RpcResponse = { id: req.id };
 
   try {
+    // RPC allowlist validation: verify the requested method was
+    // in the serialized bindings sent to the worker. This prevents
+    // a compromised worker from invoking arbitrary host methods.
+    const allowedMethods = methodList[req.group];
+    if (!allowedMethods?.includes(req.method)) {
+      response.error = `Unauthorized method invocation: ${req.group}.${req.method}`;
+      hostPort.postMessage(response);
+      return;
+    }
+
     // _topLevel methods are direct keys on apiBindings
     let target: unknown;
     if (req.group === "_topLevel") {

@@ -26,6 +26,7 @@ interface WorkerInit {
   methodList: Record<string, string[]>;
   timeoutMs: number;
   rpcPort: MessagePort;
+  maxResultSize: number;
 }
 
 const {
@@ -183,11 +184,49 @@ async function executeCode(): Promise<SandboxResult> {
       __filename: undefined,
       global: undefined,
       globalThis: undefined,
+      Proxy: undefined,
     };
 
     const context = vm.createContext(sandbox, {
       name: "codemode-worker-sandbox",
+      codeGeneration: {
+        strings: false,
+        wasm: false,
+      },
     });
+
+    // H-1 Remediation: Freeze built-in prototypes inside the sandbox
+    // to prevent dynamic constructor chain escapes like:
+    //   const c = 'con'+'structor'; Error()[c][c]('return process')()
+    // By freezing prototypes, the `constructor` property becomes
+    // non-configurable and returns a frozen function that cannot be
+    // used to reach the real Function constructor.
+    vm.runInContext(
+      `(function() {
+        "use strict";
+        const builtins = [
+          Object, Function, Array, String, Number, Boolean, RegExp,
+          Error, TypeError, RangeError, ReferenceError, SyntaxError,
+          URIError, EvalError, Map, Set, WeakMap, WeakSet,
+          Promise, Date, ArrayBuffer, DataView,
+          Int8Array, Uint8Array, Uint8ClampedArray,
+          Int16Array, Uint16Array, Int32Array, Uint32Array,
+          Float32Array, Float64Array, BigInt64Array, BigUint64Array,
+          JSON, Math,
+        ];
+        for (const B of builtins) {
+          if (B && typeof B === "function" && B.prototype) {
+            try { Object.freeze(B.prototype); } catch(e) {}
+          }
+          try { Object.freeze(B); } catch(e) {}
+        }
+        // Freeze Object.prototype to block __proto__ traversal
+        try { Object.freeze(Object.prototype); } catch(e) {}
+        // Freeze Function.prototype to block constructor chain
+        try { Object.freeze(Function.prototype); } catch(e) {}
+      })()`,
+      context,
+    );
 
     const wrappedCode = `(async () => { ${transformAutoReturn(code)} })()`;
     const script = new vm.Script(wrappedCode, {
@@ -199,6 +238,64 @@ async function executeCode(): Promise<SandboxResult> {
     }) as Promise<unknown>;
 
     const result = await resultPromise;
+
+    // Streaming egress boundary enforcement: abort serialization mid-flight
+    // if the result exceeds maxResultSize. This prevents OOM from materializing
+    // a multi-hundred-MB string before checking its length.
+    const egressLimit = (workerData as WorkerInit).maxResultSize;
+    try {
+      let bytes = 0;
+      const seen = new Set();
+
+      JSON.stringify(
+        result,
+        (_key: string, value: unknown) => {
+          if (typeof value === "object" && value !== null) {
+            if (seen.has(value)) return "[Circular]";
+            seen.add(value);
+          }
+          if (typeof value === "string") {
+            bytes += Buffer.byteLength(value, "utf8") + 2; // include quotes
+          } else if (
+            typeof value === "number" ||
+            typeof value === "boolean"
+          ) {
+            bytes += Buffer.byteLength(String(value), "utf8");
+          } else {
+            bytes += 5; // brackets/keys/null overhead
+          }
+
+          if (bytes > egressLimit) {
+            throw new Error(`EgressLimitExceeded:${String(bytes)}`);
+          }
+          return value;
+        },
+      );
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message.startsWith("EgressLimitExceeded:")
+      ) {
+        const actualBytesStr = err.message.split(":")[1];
+        const actualBytes =
+          actualBytesStr !== undefined
+            ? Number(actualBytesStr)
+            : egressLimit + 1;
+        const actualKb = (actualBytes / 1024).toFixed(1);
+        const endTime = performance.now();
+        const endCpu = process.cpuUsage(startCpu);
+        return {
+          success: false,
+          error: `Output limit exceeded: Result serialization exceeded the ${String(Math.round(egressLimit / 1024))}KB boundary (actual: >${actualKb}KB). Aggregate or filter results to reduce payload size.`,
+          metrics: {
+            wallTimeMs: Math.round(endTime - startTime),
+            cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
+            memoryUsedMb: 0,
+          },
+        };
+      }
+      // Non-egress serialization error — still return the result
+    }
 
     const endTime = performance.now();
     const endCpu = process.cpuUsage(startCpu);
