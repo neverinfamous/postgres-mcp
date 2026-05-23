@@ -1,13 +1,12 @@
 ---
-description: "Audit the GitHub Wiki documentation for accuracy and consistency on every code PR"
+description: 'Audit the GitHub Wiki documentation for accuracy and consistency on every code PR'
 private: true
 labels: [documentation, automation, wiki]
 
 on:
   pull_request:
     types: [opened, ready_for_review]
-    paths:
-      ["src/**", "package.json", "Dockerfile", "tsconfig*.json", "scripts/**"]
+    paths: ['src/**', 'package.json', 'Dockerfile', 'tsconfig*.json', 'scripts/**']
 
 engine:
   id: copilot
@@ -20,6 +19,7 @@ network:
 permissions: read-all
 
 safe-outputs:
+  report-failure-as-issue: false
   add-comment:
     max: 3
     discussions: false
