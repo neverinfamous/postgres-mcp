@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Docs**: Fixed stale tool group count references in README.md — "22 tool groups" → "25 tool groups" (2 locations), "231 tools" → "278 tools"
 - **Docs**: Updated SECURITY.md sandbox section with fleet-standard protections — V8 codeGeneration, frozen prototypes, RPC allowlist, streaming egress boundary, corrected blocked pattern count (17→18), corrected result output size (10MB→100KB)
 - **Docs**: Updated `mcp-config-example.json` — added `CODEMODE_ISOLATION` and `CODE_MODE_MAX_RESULT_SIZE` env vars
+- **Docs**: Added `CODEMODE_ISOLATION` and `CODE_MODE_MAX_RESULT_SIZE` to README.md and DOCKER_README.md env var reference tables
+- **Docs**: Added Code Mode section to `.env.example` with `CODEMODE_ISOLATION` and `CODE_MODE_MAX_RESULT_SIZE`
 
 ### Fixed
 
