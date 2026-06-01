@@ -5,6 +5,8 @@
 ### Added
 
 - **docs**: `CODEMODE_ISOLATION` and `CODE_MODE_MAX_RESULT_SIZE` environment variables to `.env.example`, `mcp-config-example.json`, and reference tables
+- **CI/CD:** Added Docker smoke test job to `docker-publish.yml` that verifies binary loading and HTTP transport starts successfully before images are pushed to the registry
+- **CI/CD:** Added Docker smoke test job to `lint-and-test.yml` for PR-level validation, catching dependency resolution failures before merge
 
 ### Changed
 
