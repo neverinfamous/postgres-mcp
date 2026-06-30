@@ -78,3 +78,5 @@ task.md
 
 # Playwright
 playwright-results.json
+
+.agents/
