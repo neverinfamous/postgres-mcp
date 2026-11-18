@@ -36,6 +36,11 @@ import { ConnectionError, QueryError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { VERSION } from "../../utils/version.js";
 import {
+  assertWriteAllowedInContext,
+  isReadonlyContextActive,
+  isReadOnlyPostgresStatement,
+} from "../../codemode/readonly-context.js";
+import {
   getSchemaInfo,
   queryAllIndexes,
   queryListTables,
@@ -184,6 +189,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
+    assertWriteAllowedInContext("write query");
     this.validateQuery(sql, false);
     const result = await this.executeQuery(sql, params);
     // Invalidate metadata cache for DDL statements so subsequent
@@ -193,6 +199,9 @@ export class PostgresAdapter extends DatabaseAdapter {
   }
 
   async executeQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
+    if (isReadonlyContextActive() && !isReadOnlyPostgresStatement(sql)) {
+      assertWriteAllowedInContext("write query");
+    }
     if (!this.pool) {
       throw new ConnectionError("Not connected to database");
     }
@@ -236,6 +245,9 @@ export class PostgresAdapter extends DatabaseAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
+    if (isReadonlyContextActive() && !isReadOnlyPostgresStatement(sql)) {
+      assertWriteAllowedInContext("transaction write query");
+    }
     const startTime = Date.now();
 
     try {
@@ -266,6 +278,9 @@ export class PostgresAdapter extends DatabaseAdapter {
     isolationLevel?: string,
     readOnly?: boolean,
   ): Promise<string> {
+    if (readOnly !== true) {
+      assertWriteAllowedInContext("beginTransaction");
+    }
     return txBegin(
       this.pool,
       this.activeTransactions,
@@ -275,6 +290,7 @@ export class PostgresAdapter extends DatabaseAdapter {
   }
 
   async commitTransaction(transactionId: string): Promise<void> {
+    assertWriteAllowedInContext("commitTransaction");
     return txCommit(this.activeTransactions, transactionId);
   }
 

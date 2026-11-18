@@ -14,6 +14,129 @@ import {
 } from "./types.js";
 
 /**
+ * Strip JavaScript block and line comments via a single-pass lexical scanner
+ * that preserves single-quoted, double-quoted, and template string literals
+ * (including `${...}` template expressions) so `"https://..."` never erases
+ * trailing code on the same line while `([])./*x* /constructor` is caught.
+ */
+function stripJsCommentsPreserveStrings(source: string): string {
+  let out = "";
+  const len = source.length;
+  let i = 0;
+  const templateExprBraceDepth: number[] = [];
+
+  const scanTemplateBody = (): void => {
+    while (i < len) {
+      const ch = source[i] ?? "";
+      if (ch === "\\") {
+        out += ch;
+        i++;
+        if (i < len) {
+          out += source[i] ?? "";
+          i++;
+        }
+        continue;
+      }
+      if (ch === "`") {
+        out += ch;
+        i++;
+        return;
+      }
+      if (ch === "$" && source[i + 1] === "{") {
+        out += "${";
+        i += 2;
+        templateExprBraceDepth.push(1);
+        return;
+      }
+      out += ch;
+      i++;
+    }
+  };
+
+  while (i < len) {
+    const ch = source[i] ?? "";
+    const next = source[i + 1] ?? "";
+
+    if (templateExprBraceDepth.length > 0) {
+      const topIdx = templateExprBraceDepth.length - 1;
+      const depth = templateExprBraceDepth[topIdx] ?? 1;
+      if (ch === "{") {
+        templateExprBraceDepth[topIdx] = depth + 1;
+        out += ch;
+        i++;
+        continue;
+      }
+      if (ch === "}") {
+        if (depth === 1) {
+          templateExprBraceDepth.pop();
+          out += ch;
+          i++;
+          scanTemplateBody();
+          continue;
+        }
+        templateExprBraceDepth[topIdx] = depth - 1;
+        out += ch;
+        i++;
+        continue;
+      }
+    }
+
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      out += ch;
+      i++;
+      while (i < len) {
+        const c = source[i] ?? "";
+        out += c;
+        i++;
+        if (c === "\\" && i < len) {
+          out += source[i] ?? "";
+          i++;
+          continue;
+        }
+        if (c === quote) {
+          break;
+        }
+      }
+      continue;
+    }
+
+    if (ch === "`") {
+      out += ch;
+      i++;
+      scanTemplateBody();
+      continue;
+    }
+
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
+        if (source[i] === "\n") {
+          out += "\n";
+        }
+        i++;
+      }
+      i += 2;
+      out += " ";
+      continue;
+    }
+
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < len && source[i] !== "\n") {
+        i++;
+      }
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+
+  return out;
+}
+
+/**
  * Security manager for Code Mode executions
  */
 export class CodeModeSecurityManager {
@@ -54,9 +177,16 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
+    if (/\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/.test(code)) {
+      errors.push("Unicode/hex escape sequences are not allowed in sandbox code");
+      return { valid: false, errors };
+    }
+
+    const strippedCode = stripJsCommentsPreserveStrings(code.normalize("NFKC"));
+
     // Check for blocked patterns
     for (const pattern of this.config.blockedPatterns) {
-      if (pattern.test(code)) {
+      if (pattern.test(strippedCode)) {
         errors.push(`Blocked pattern detected: ${pattern.source}`);
       }
     }

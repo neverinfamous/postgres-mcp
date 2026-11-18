@@ -1,12 +1,11 @@
 /**
  * postgres-mcp - Code Mode Sandbox
  *
- * Sandboxed execution environment using Node.js vm module.
- * Provides code isolation with memory/time limits for LLM-generated code.
- *
- * Note: This uses Node.js vm module which provides script isolation but not
- * true V8 isolate separation. For production environments with untrusted code,
- * consider using isolated-vm or running in a separate process/container.
+ * Sandboxed execution environment using Node.js vm module with:
+ * - V8 `codeGeneration: { strings: false, wasm: false }` (blocks Function/eval at engine level)
+ * - Zero host-realm constructors injected (uses isolated VM realm built-ins with frozen prototypes)
+ * - Null-prototype closure-captured host bridges for `console` and `pg.*` RPC so user code
+ *   cannot traverse `.constructor` or Promise prototypes back to the host Node.js realm.
  */
 
 import vm from "node:vm";
@@ -21,116 +20,166 @@ import {
 } from "./types.js";
 import { transformAutoReturn } from "./auto-return.js";
 
-/**
- * Maximum number of compiled vm.Script instances to cache per sandbox.
- * Prevents unbounded memory growth while avoiding recompilation of
- * frequently-used code strings.
- */
 const SCRIPT_CACHE_MAX = 50;
-
-/** Pre-built async IIFE wrapper fragments (avoids template alloc per call) */
 const IIFE_PREFIX = "\n(async () => {\n";
 const IIFE_SUFFIX = "\n})();\n";
 
-/**
- * A sandboxed execution context using Node.js vm module
- */
+const BOOTSTRAP_REALM_SCRIPT = `(function(hostLog) {
+  "use strict";
+  const formatVal = (a) => {
+    try {
+      return typeof a === "object" && a !== null ? JSON.stringify(a) : String(a);
+    } catch {
+      return String(a);
+    }
+  };
+  const joinArgs = (args) => {
+    let out = "";
+    for (let i = 0; i < args.length; i++) {
+      if (i > 0) out += " ";
+      out += formatVal(args[i]);
+    }
+    return out;
+  };
+  const g = globalThis;
+  g.console = Object.freeze({
+    log: (...args) => { hostLog(joinArgs(args)); },
+    warn: (...args) => { hostLog("[WARN] " + joinArgs(args)); },
+    error: (...args) => { hostLog("[ERROR] " + joinArgs(args)); },
+    info: (...args) => { hostLog("[INFO] " + joinArgs(args)); },
+    debug: (...args) => { hostLog("[DEBUG] " + joinArgs(args)); },
+  });
+
+  const builtins = [
+    Object, Function, Array, String, Number, Boolean, RegExp,
+    Error, TypeError, RangeError, ReferenceError, SyntaxError,
+    URIError, EvalError, Map, Set, WeakMap, WeakSet,
+    Promise, Date, ArrayBuffer, DataView,
+    Int8Array, Uint8Array, Uint8ClampedArray,
+    Int16Array, Uint16Array, Int32Array, Uint32Array,
+    Float32Array, Float64Array, BigInt64Array, BigUint64Array,
+    JSON, Math,
+  ];
+  for (const B of builtins) {
+    if (B && (typeof B === "function" || typeof B === "object")) {
+      if (B.prototype) {
+        try { Object.freeze(B.prototype); } catch {}
+      }
+      try { Object.freeze(B); } catch {}
+    }
+  }
+
+  g.require = undefined;
+  g.process = undefined;
+  g.global = undefined;
+  g.__dirname = undefined;
+  g.__filename = undefined;
+  g.module = undefined;
+  g.exports = undefined;
+  g.setTimeout = undefined;
+  g.setInterval = undefined;
+  g.setImmediate = undefined;
+  g.Proxy = undefined;
+  g.globalThis = undefined;
+})`;
+
+const BIND_PG_SURFACE_SCRIPT = `(function(hostDispatch, shapeJson) {
+  "use strict";
+  const shape = JSON.parse(shapeJson);
+  const pgSurface = {};
+
+  const makeRealmMethod = (group, method) => (...args) => {
+    const res = hostDispatch(group, method, args);
+    if (res !== null && (typeof res === "object" || typeof res === "function") && typeof res.then === "function") {
+      return new Promise((resolve, reject) => {
+        res.then(resolve, (err) => {
+          const msg = err && typeof err.message === "string" ? err.message : String(err);
+          reject(new Error(msg));
+        });
+      });
+    }
+    return res;
+  };
+
+  const groups = shape.groups;
+  const groupKeys = Object.keys(groups);
+  for (let i = 0; i < groupKeys.length; i++) {
+    const g = groupKeys[i];
+    const methods = groups[g];
+    const grpObj = {};
+    for (let j = 0; j < methods.length; j++) {
+      const m = methods[j];
+      grpObj[m] = makeRealmMethod(g, m);
+    }
+    pgSurface[g] = grpObj;
+  }
+
+  const topLevel = shape.topLevel;
+  for (let i = 0; i < topLevel.length; i++) {
+    const t = topLevel[i];
+    pgSurface[t] = makeRealmMethod("_top", t);
+  }
+
+  return pgSurface;
+})`;
+
+type BootstrapFn = (hostLog: (msg: string) => void) => void;
+type BindPgFn = (
+  hostDispatch: (group: string, method: string, args: unknown[]) => unknown,
+  shapeJson: string,
+) => unknown;
+
 export class CodeModeSandbox {
-  private context: vm.Context;
+  private readonly context: vm.Context;
+  private readonly bindPgFn: BindPgFn;
   private readonly options: Required<SandboxOptions>;
   private disposed = false;
-  private readonly logBuffer: string[] = [];
-
-  /**
-   * LRU cache of compiled vm.Script instances keyed by wrapped code string.
-   * Avoids the expensive vm.Script compilation on repeated executions of
-   * the same code (common in benchmarks and agent retry loops).
-   */
+  private readonly logBuffer: string[];
   private readonly scriptCache = new Map<string, vm.Script>();
 
-  private constructor(context: vm.Context, options: Required<SandboxOptions>) {
+  private constructor(
+    context: vm.Context,
+    bindPgFn: BindPgFn,
+    options: Required<SandboxOptions>,
+    logBuffer: string[],
+  ) {
     this.context = context;
+    this.bindPgFn = bindPgFn;
     this.options = options;
+    this.logBuffer = logBuffer;
   }
 
-  /**
-   * Create a new sandbox instance
-   */
   static create(options?: SandboxOptions): CodeModeSandbox {
     const opts = { ...DEFAULT_SANDBOX_OPTIONS, ...options };
-
-    // Create a shared log buffer that will be used by both sandbox console and instance
     const sharedLogBuffer: string[] = [];
 
-    // Serialize console arguments: objects → JSON, primitives → String
-    const formatConsoleArgs = (args: unknown[]): string =>
-      args
-        .map((a) =>
-          typeof a === "object" && a !== null ? JSON.stringify(a) : String(a),
-        )
-        .join(" ");
-
-    // Create a minimal sandbox context
-    const sandbox = {
-      console: {
-        log: (...args: unknown[]) =>
-          sharedLogBuffer.push(formatConsoleArgs(args)),
-        warn: (...args: unknown[]) =>
-          sharedLogBuffer.push("[WARN] " + formatConsoleArgs(args)),
-        error: (...args: unknown[]) =>
-          sharedLogBuffer.push("[ERROR] " + formatConsoleArgs(args)),
-        info: (...args: unknown[]) =>
-          sharedLogBuffer.push("[INFO] " + formatConsoleArgs(args)),
+    // Create an empty object so V8 populates isolated context-local intrinsics
+    // rather than leaking host-realm Object/Function/Array/Promise constructors.
+    const context = vm.createContext(
+      {},
+      {
+        codeGeneration: {
+          strings: false,
+          wasm: false,
+        },
       },
-      // No access to Node.js globals
-      require: undefined,
-      process: undefined,
-      global: undefined,
-      globalThis: undefined,
-      __dirname: undefined,
-      __filename: undefined,
-      module: undefined,
-      exports: undefined,
-      // Safe built-ins only
-      JSON,
-      Math,
-      Date,
-      Array,
-      Object,
-      String,
-      Number,
-      Boolean,
-      Map,
-      Set,
-      Promise,
-      Error,
-      TypeError,
-      RangeError,
-      SyntaxError,
-      // Async support
-      setTimeout: undefined, // Disabled for security
-      setInterval: undefined, // Disabled for security
-      setImmediate: undefined, // Disabled for security
-      // Block sandbox escape vectors
-      Proxy: undefined, // Prevent Proxy construction bypassing static pattern check
+    );
+
+    const bindPgFn = vm.runInContext(BIND_PG_SURFACE_SCRIPT, context) as BindPgFn;
+    const bootstrapFn = vm.runInContext(
+      BOOTSTRAP_REALM_SCRIPT,
+      context,
+    ) as BootstrapFn;
+
+    const hostLog = (msg: string): void => {
+      sharedLogBuffer.push(msg);
     };
+    Object.setPrototypeOf(hostLog, null);
+    bootstrapFn(hostLog);
 
-    const context = vm.createContext(sandbox);
-    const instance = new CodeModeSandbox(context, opts);
-
-    // Use the shared buffer directly - replace instance's buffer with the shared one
-    (instance as unknown as { logBuffer: string[] }).logBuffer =
-      sharedLogBuffer;
-
-    return instance;
+    return new CodeModeSandbox(context, bindPgFn, opts, sharedLogBuffer);
   }
 
-  /**
-   * Execute code in the sandbox
-   * @param code - TypeScript/JavaScript code to execute
-   * @param apiBindings - Object with pg.* API methods to expose
-   * @param timeoutMs - Optional execution timeout in milliseconds
-   */
   async execute(
     code: string,
     apiBindings: Record<string, unknown>,
@@ -149,13 +198,52 @@ export class CodeModeSandbox {
     const startRss = process.memoryUsage.rss();
 
     try {
-      // Inject pg API bindings into the context
-      this.context["pg"] = apiBindings;
+      const groupsShape: Record<string, string[]> = {};
+      const topLevelShape: string[] = [];
 
-      // Wrap code in async IIFE to support await
+      for (const [key, val] of Object.entries(apiBindings)) {
+        if (typeof val === "function") {
+          topLevelShape.push(key);
+        } else if (typeof val === "object" && val !== null) {
+          const methodNames: string[] = [];
+          for (const [mKey, mVal] of Object.entries(
+            val as Record<string, unknown>,
+          )) {
+            if (typeof mVal === "function") {
+              methodNames.push(mKey);
+            }
+          }
+          groupsShape[key] = methodNames;
+        }
+      }
+
+      const hostDispatch = (
+        group: string,
+        method: string,
+        args: unknown[],
+      ): unknown => {
+        if (group === "_top") {
+          const topFn = apiBindings[method];
+          if (typeof topFn !== "function") {
+            throw new Error(`Method pg.${method} is not a function`);
+          }
+          return (topFn as (...a: unknown[]) => unknown)(...args);
+        }
+        const grp = apiBindings[group] as Record<string, unknown> | undefined;
+        const fn = grp?.[method];
+        if (typeof fn !== "function") {
+          throw new Error(`Method pg.${group}.${method} is not a function`);
+        }
+        return (fn as (...a: unknown[]) => unknown)(...args);
+      };
+      Object.setPrototypeOf(hostDispatch, null);
+
+      this.context["pg"] = this.bindPgFn(
+        hostDispatch,
+        JSON.stringify({ groups: groupsShape, topLevel: topLevelShape }),
+      );
+
       const wrappedCode = IIFE_PREFIX + transformAutoReturn(code) + IIFE_SUFFIX;
-
-      // Compile (or retrieve from cache) and run with timeout
       const script = this.getOrCompileScript(wrappedCode);
 
       const result = await (script.runInContext(this.context, {
@@ -179,12 +267,8 @@ export class CodeModeSandbox {
         error instanceof Error ? error.message : String(error);
       const stack = error instanceof Error ? error.stack : undefined;
 
-      // Check for specific error types
       if (errorMessage.includes("Script execution timed out")) {
-        // VM contexts get corrupted microtask queues after a hard timeout interrupt.
-        // We MUST dispose this sandbox so it isn't reused.
         this.dispose();
-
         return {
           success: false,
           error: `Execution timeout: exceeded ${String(effectiveTimeout)}ms limit`,
@@ -202,14 +286,9 @@ export class CodeModeSandbox {
     }
   }
 
-  /**
-   * Retrieve a compiled vm.Script from the LRU cache, or compile and cache it.
-   * Evicts the oldest entry when the cache exceeds SCRIPT_CACHE_MAX.
-   */
   private getOrCompileScript(wrappedCode: string): vm.Script {
     const cached = this.scriptCache.get(wrappedCode);
     if (cached) {
-      // Move to end (most-recently-used) by re-inserting
       this.scriptCache.delete(wrappedCode);
       this.scriptCache.set(wrappedCode, cached);
       return cached;
@@ -219,7 +298,6 @@ export class CodeModeSandbox {
       filename: "codemode-script.js",
     });
 
-    // Evict oldest if at capacity
     if (this.scriptCache.size >= SCRIPT_CACHE_MAX) {
       const oldest = this.scriptCache.keys().next().value;
       if (oldest !== undefined) {
@@ -231,11 +309,6 @@ export class CodeModeSandbox {
     return script;
   }
 
-  /**
-   * Calculate execution metrics.
-   * Uses RSS delta (process.memoryUsage.rss()) instead of heapUsed
-   * for significantly lower syscall overhead on Windows.
-   */
   private calculateMetrics(
     startTime: number,
     endTime: number,
@@ -244,49 +317,32 @@ export class CodeModeSandbox {
   ): ExecutionMetrics {
     return {
       wallTimeMs: Math.round(endTime - startTime),
-      cpuTimeMs: Math.round(endTime - startTime), // Approximation
+      cpuTimeMs: Math.round(endTime - startTime),
       memoryUsedMb:
         Math.round(((endRss - startRss) / (1024 * 1024)) * 100) / 100,
     };
   }
 
-  /**
-   * Get console output from the sandbox
-   */
   getConsoleOutput(): string[] {
     return [...this.logBuffer];
   }
 
-  /**
-   * Clear console output buffer
-   */
   clearConsoleOutput(): void {
     this.logBuffer.length = 0;
   }
 
-  /**
-   * Check if sandbox is healthy
-   */
   isHealthy(): boolean {
     return !this.disposed;
   }
 
-  /**
-   * Dispose of the sandbox and release resources
-   */
   dispose(): void {
     if (this.disposed) return;
-
     this.disposed = true;
-    // Release cached compiled scripts
     this.scriptCache.clear();
     this.logBuffer.length = 0;
   }
 }
 
-/**
- * Pool of sandbox instances for reuse
- */
 export class SandboxPool {
   private readonly options: Required<PoolOptions>;
   private readonly sandboxOptions: Required<SandboxOptions>;
@@ -300,15 +356,10 @@ export class SandboxPool {
     this.sandboxOptions = { ...DEFAULT_SANDBOX_OPTIONS, ...sandboxOptions };
   }
 
-  /**
-   * Initialize the pool with minimum instances
-   */
   initialize(): void {
     logger.info(
       `Initializing sandbox pool with ${String(this.options.minInstances)} instances`,
-      {
-        module: "CODEMODE" as const,
-      },
+      { module: "CODEMODE" as const },
     );
 
     for (let i = 0; i < this.options.minInstances; i++) {
@@ -316,32 +367,26 @@ export class SandboxPool {
       this.available.push(sandbox);
     }
 
-    // Start cleanup interval
     this.cleanupInterval = setInterval(() => {
       this.cleanup();
     }, this.options.idleTimeoutMs);
+    this.cleanupInterval.unref();
   }
 
-  /**
-   * Acquire a sandbox from the pool
-   */
   acquire(): CodeModeSandbox {
     if (this.disposed) {
       throw new Error("Pool has been disposed");
     }
 
-    // Try to get an available sandbox
     while (this.available.length > 0) {
       const sandbox = this.available.pop();
       if (sandbox?.isHealthy()) {
         this.inUse.add(sandbox);
         return sandbox;
       }
-      // Sandbox is unhealthy, dispose it
       sandbox?.dispose();
     }
 
-    // Create a new sandbox if under limit
     const totalCount = this.inUse.size;
     if (totalCount < this.options.maxInstances) {
       const sandbox = CodeModeSandbox.create(this.sandboxOptions);
@@ -349,15 +394,11 @@ export class SandboxPool {
       return sandbox;
     }
 
-    // Pool exhausted
     throw new Error(
       `Sandbox pool exhausted (max: ${String(this.options.maxInstances)})`,
     );
   }
 
-  /**
-   * Release a sandbox back to the pool
-   */
   release(sandbox: CodeModeSandbox): void {
     if (!this.inUse.has(sandbox)) {
       return;
@@ -370,7 +411,6 @@ export class SandboxPool {
       return;
     }
 
-    // Return to pool if healthy and under limit
     if (
       sandbox.isHealthy() &&
       this.available.length < this.options.maxInstances
@@ -382,9 +422,6 @@ export class SandboxPool {
     }
   }
 
-  /**
-   * Execute code using a pooled sandbox
-   */
   async execute(
     code: string,
     apiBindings: Record<string, unknown>,
@@ -398,11 +435,7 @@ export class SandboxPool {
     }
   }
 
-  /**
-   * Clean up excess idle sandboxes
-   */
   private cleanup(): void {
-    // Remove unhealthy sandboxes
     const healthy: CodeModeSandbox[] = [];
     for (const sandbox of this.available) {
       if (sandbox.isHealthy()) {
@@ -414,16 +447,12 @@ export class SandboxPool {
     this.available.length = 0;
     this.available.push(...healthy);
 
-    // Trim to minimum
     while (this.available.length > this.options.minInstances) {
       const sandbox = this.available.pop();
       sandbox?.dispose();
     }
   }
 
-  /**
-   * Get pool statistics
-   */
   getStats(): { available: number; inUse: number; max: number } {
     return {
       available: this.available.length,
@@ -432,9 +461,6 @@ export class SandboxPool {
     };
   }
 
-  /**
-   * Dispose of all sandboxes in the pool
-   */
   dispose(): void {
     if (this.disposed) return;
 

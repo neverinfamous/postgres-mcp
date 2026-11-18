@@ -12,53 +12,57 @@ import {
 } from "../codemode/index.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 
-// Shared mock instances — controllable per-test
-const mockPoolInstance = {
-  initialize: vi.fn(),
-  execute: vi.fn().mockResolvedValue({
-    success: true,
-    result: { test: "result" },
-    metrics: { wallTimeMs: 10, cpuTimeMs: 8, memoryUsedMb: 1 },
+// Shared mock instances — hoisted so Vitest 4 vi.mock factories can reference them
+const { mockPoolInstance, mockSecurityInstance, mockCreatePgApi } = vi.hoisted(
+  () => ({
+    mockPoolInstance: {
+      initialize: vi.fn(),
+      execute: vi.fn().mockResolvedValue({
+        success: true,
+        result: { test: "result" },
+        metrics: { wallTimeMs: 10, cpuTimeMs: 8, memoryUsedMb: 1 },
+      }),
+      dispose: vi.fn(),
+      getStats: vi.fn().mockReturnValue({ available: 5, inUse: 0, max: 5 }),
+    },
+    mockSecurityInstance: {
+      validateCode: vi.fn().mockReturnValue({ valid: true, errors: [] }),
+      checkRateLimit: vi.fn().mockReturnValue(true),
+      sanitizeResult: vi.fn((result: unknown) => result),
+      createExecutionRecord: vi.fn().mockReturnValue({}),
+      auditLog: vi.fn(),
+    },
+    mockCreatePgApi: vi.fn().mockReturnValue({
+      createSandboxBindings: vi
+        .fn()
+        .mockReturnValue({ core: { listTables: () => [] } }),
+    }),
   }),
-  dispose: vi.fn(),
-  getStats: vi.fn().mockReturnValue({ available: 5, inUse: 0, max: 5 }),
-};
-
-const mockSecurityInstance = {
-  validateCode: vi.fn().mockReturnValue({ valid: true, errors: [] }),
-  checkRateLimit: vi.fn().mockReturnValue(true),
-  sanitizeResult: vi.fn((result: unknown) => result),
-  createExecutionRecord: vi.fn().mockReturnValue({}),
-  auditLog: vi.fn(),
-};
-
-const mockCreatePgApi = vi.fn().mockReturnValue({
-  createSandboxBindings: vi
-    .fn()
-    .mockReturnValue({ core: { listTables: () => [] } }),
-});
+);
 
 // Mock the dependencies using shared instances
-vi.mock("../../../codemode/sandbox.js", () => ({
+vi.mock("../../../../codemode/sandbox.js", () => ({
   CodeModeSandbox: {},
-  SandboxPool: vi.fn().mockImplementation(() => mockPoolInstance),
+  SandboxPool: vi.fn().mockImplementation(function () {
+    return mockPoolInstance;
+  }),
 }));
 
-vi.mock("../../../codemode/security.js", () => ({
-  CodeModeSecurityManager: vi
-    .fn()
-    .mockImplementation(() => mockSecurityInstance),
+vi.mock("../../../../codemode/security.js", () => ({
+  CodeModeSecurityManager: vi.fn().mockImplementation(function () {
+    return mockSecurityInstance;
+  }),
 }));
 
-vi.mock("../../../codemode/api.js", () => ({
+vi.mock("../../../../codemode/api/index.js", () => ({
   createPgApi: mockCreatePgApi,
 }));
 
-vi.mock("../../../utils/icons.js", () => ({
+vi.mock("../../../../utils/icons.js", () => ({
   getToolIcons: vi.fn().mockReturnValue([]),
 }));
 
-vi.mock("../../../utils/logger.js", () => ({
+vi.mock("../../../../utils/logger.js", () => ({
   logger: {
     debug: vi.fn(),
     info: vi.fn(),

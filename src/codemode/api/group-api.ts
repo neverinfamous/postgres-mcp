@@ -193,7 +193,16 @@ export function createGroupApi(
         };
       }
 
-      // Execute ANALYZE directly
+      const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
+      if (!PG_IDENT_RE.test(schemaName) || !PG_IDENT_RE.test(tableName)) {
+        return {
+          success: false,
+          error: `Invalid schema or table identifier: ${schemaName}.${tableName}`,
+          code: "VALIDATION_ERROR",
+        };
+      }
+
+      // Execute ANALYZE with safely validated identifiers
       const qualifiedName = `"${schemaName}"."${tableName}"`;
       await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
 

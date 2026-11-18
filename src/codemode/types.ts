@@ -124,16 +124,20 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
     /\beval\s*\(/, // No eval()
     /\bFunction\s*\(/, // No Function constructor
     /\b__proto__\b/, // No prototype pollution
-    /\bconstructor\.constructor/, // No constructor chaining
+    /\.\s*constructor\b/, // No dot-notation constructor access (even with comments/whitespace)
+    /\bconstructor\s*\.\s*constructor/, // No constructor chaining
     /\[['"]constructor['"]\]/i, // No bracket-notation constructor access
+    /\[.*(?:constructor|proto).*\]/i, // No dynamic constructor/proto bracket access
     /\bchild_process/, // No child processes
     /\bfs\./, // No filesystem
     /\bnet\./, // No networking
     /\bhttp\./, // No HTTP
     /\bhttps\./, // No HTTPS
     /\bnew\s+Proxy\s*\(/, // No Proxy construction
-    /\bReflect\./, // No Reflect API
-    /\bSymbol\./, // No Symbol access
+    /\bReflect\s*\./, // No Reflect API
+    /\bSymbol\b/, // No Symbol access
+    /\bObject\s*\.\s*(?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)\b/,
+    /\b__(?:define|lookup)(?:Getter|Setter)__\b/,
   ],
 };
 

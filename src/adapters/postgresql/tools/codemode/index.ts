@@ -2,7 +2,7 @@
  * postgres-mcp - Code Mode Tool: pg_execute_code
  *
  * MCP tool that executes LLM-generated code in a sandboxed environment
- * with access to all 194 PostgreSQL tools via the pg.* API.
+ * with access to all PostgreSQL tools via the pg.* API.
  */
 
 import { z } from "zod";
@@ -15,10 +15,65 @@ import {
 import { CodeModeSecurityManager } from "../../../../codemode/security.js";
 import { createPgApi } from "../../../../codemode/api/index.js";
 import { toolNameToMethodName } from "../../../../codemode/api/group-api.js";
+import { METHOD_ALIASES } from "../../../../codemode/api/maps.js";
+import { TOP_LEVEL_ALIASES } from "../../../../codemode/api/aliases.js";
+import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import type { ExecuteCodeOptions } from "../../../../codemode/types.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { ErrorResponseFields } from "../../schemas/error-response-fields.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+
+/**
+ * Preprocess `pg_execute_code` parameters to resolve `readOnly` and `read_only`
+ * aliases with fail-safe OR semantics (`true` wins; non-boolean values preserved
+ * so strict `z.boolean()` rejects them with `VALIDATION_ERROR`).
+ */
+function preprocessPgExecuteCodeParams(input: unknown): unknown {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return input;
+  }
+  const raw = input as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...raw };
+
+  let hasTrue = false;
+  let hasExplicitFalse = false;
+  let invalidVal: unknown;
+  let hasInvalid = false;
+
+  for (const key of ["readonly", "readOnly", "read_only"] as const) {
+    if (key in raw) {
+      const val = raw[key];
+      if (val === undefined || val === null) {
+        continue;
+      }
+      if (typeof val !== "boolean") {
+        invalidVal = val;
+        hasInvalid = true;
+        break;
+      }
+      if (val) {
+        hasTrue = true;
+      } else {
+        hasExplicitFalse = true;
+      }
+    }
+  }
+
+  delete out["readOnly"];
+  delete out["read_only"];
+
+  if (hasInvalid) {
+    out["readonly"] = invalidVal;
+  } else if (hasTrue) {
+    out["readonly"] = true;
+  } else if (hasExplicitFalse) {
+    out["readonly"] = false;
+  } else if (out["readonly"] === null) {
+    delete out["readonly"];
+  }
+
+  return out;
+}
 
 // Schema for pg_execute_code input
 export const ExecuteCodeSchemaBase = z.object({
@@ -35,7 +90,17 @@ export const ExecuteCodeSchemaBase = z.object({
   readonly: z
     .boolean()
     .optional()
-    .describe("If true, restricts to read-only operations"),
+    .describe(
+      "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
+    ),
+  readOnly: z
+    .boolean()
+    .optional()
+    .describe("Compatibility alias for readonly"),
+  read_only: z
+    .boolean()
+    .optional()
+    .describe("Compatibility alias for readonly"),
 });
 
 const ExecuteCodeParseSchema = z.object({
@@ -55,13 +120,16 @@ const ExecuteCodeParseSchema = z.object({
     .describe("If true, restricts to read-only operations"),
 });
 
-export const ExecuteCodeSchema = ExecuteCodeParseSchema.transform((data) => ({
-  code: data.code ?? "",
-  timeout: data.timeout,
-  readonly: data.readonly,
-})).refine((data) => data.code !== "", {
-  message: "code is required",
-});
+export const ExecuteCodeSchema = z
+  .preprocess(preprocessPgExecuteCodeParams, ExecuteCodeParseSchema)
+  .transform((data) => ({
+    code: data.code ?? "",
+    timeout: data.timeout,
+    readonly: data.readonly,
+  }))
+  .refine((data) => data.code !== "", {
+    message: "code is required",
+  });
 
 // Schema for pg_execute_code output
 export const ExecuteCodeOutputSchema = z
@@ -93,13 +161,9 @@ export const ExecuteCodeOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Singleton instances (initialized on first use)
 let sandboxPool: ISandboxPool | null = null;
 let securityManager: CodeModeSecurityManager | null = null;
 
-/**
- * Initialize Code Mode infrastructure
- */
 function ensureInitialized(): {
   pool: ISandboxPool;
   security: CodeModeSecurityManager;
@@ -118,8 +182,13 @@ function ensureInitialized(): {
 }
 
 /**
- * Create the pg_execute_code tool
+ * Fail-closed check: tools are treated as write-capable unless explicitly
+ * annotated with `readOnlyHint: true`.
  */
+export function isPostgresWriteTool(tool: ToolDefinition): boolean {
+  return tool.annotations?.readOnlyHint !== true;
+}
+
 export function createExecuteCodeTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -166,7 +235,7 @@ return results;
     annotations: {
       title: "Execute Code",
       readOnlyHint: false,
-      destructiveHint: true, // Can perform any operation
+      destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
     },
@@ -177,10 +246,8 @@ return results;
           params,
         ) as ExecuteCodeOptions;
 
-        // Initialize infrastructure
         const { pool, security } = ensureInitialized();
 
-        // Validate code
         const validation = security.validateCode(code);
         if (!validation.valid) {
           return {
@@ -190,8 +257,7 @@ return results;
           };
         }
 
-        // Check rate limit
-        const clientId = "default"; // Could be extracted from context in future
+        const clientId = "default";
         if (!security.checkRateLimit(clientId)) {
           return {
             success: false,
@@ -201,16 +267,14 @@ return results;
           };
         }
 
-        // Create pg API bindings
         const pgApi = createPgApi(adapter);
         const bindings = pgApi.createSandboxBindings();
 
-        // Enforce readonly mode by wrapping write-capable methods
-        if (readonly === true) {
+        const isReadonlyExec = readonly === true;
+        if (isReadonlyExec) {
           enforceReadonly(bindings, adapter);
         }
 
-        // Validate bindings are populated
         const totalMethods = Object.values(bindings).reduce(
           (sum: number, group) => {
             if (typeof group === "object" && group !== null) {
@@ -229,51 +293,45 @@ return results;
           };
         }
 
-        // Capture active transactions before execution for cleanup on error
         const transactionsBefore = new Set(adapter.getActiveTransactionIds());
 
-        // Execute in sandbox
-        const result = await pool.execute(code, bindings, timeout);
+        const result = isReadonlyExec
+          ? await runInReadonlyContext(true, () =>
+              pool.execute(code, bindings, timeout),
+            )
+          : await pool.execute(code, bindings, timeout);
 
-        // Cleanup orphaned transactions on failure
-        // Any transaction started during execution but not committed/rolled back is orphaned
         if (!result.success) {
           const transactionsAfter = adapter.getActiveTransactionIds();
           const orphanedTransactions = transactionsAfter.filter(
             (txId) => !transactionsBefore.has(txId),
           );
 
-          // Best-effort cleanup of orphaned transactions
           for (const txId of orphanedTransactions) {
             await adapter.cleanupTransaction(txId);
           }
         }
 
-        // Sanitize result
         if (result.success && result.result !== undefined) {
           result.result = security.sanitizeResult(result.result);
         }
 
-        // Compute token estimate for Code Mode responses
         const resultJson = JSON.stringify(result.result ?? null);
         const tokenEstimate = Math.ceil(
           Buffer.byteLength(resultJson, "utf8") / 4,
         );
 
-        // Audit log
         const record = security.createExecutionRecord(
           code,
           result,
-          readonly ?? false,
+          isReadonlyExec,
           clientId,
         );
         security.auditLog(record);
 
-        // Add help hint for discoverability
         const helpHint =
           "Tip: Use pg.help() to list all groups, or pg.core.help() for group-specific methods.";
 
-        // Include hint and enriched metrics in response
         return {
           ...result,
           metrics:
@@ -289,60 +347,109 @@ return results;
   };
 }
 
-/**
- * Get all Code Mode tools
- */
 export function getCodeModeTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [createExecuteCodeTool(adapter)];
 }
 
+function createReadonlyBlocker(qualifiedName: string): () => never {
+  return () => {
+    throw new Error(
+      `Readonly mode: ${qualifiedName}() is a write operation and is blocked in readonly mode`,
+    );
+  };
+}
+
 /**
- * Enforce readonly mode by replacing write-capable API methods with
- * functions that throw immediately. Uses each tool's `readOnlyHint`
- * annotation to determine which methods are write-capable.
- *
- * Builds a forward lookup (toolName → methodName) using the same
- * `toolNameToMethodName` that created the bindings, avoiding lossy
- * reverse name reconstruction.
+ * Enforce readonly mode fail-closed across canonical methods, all `METHOD_ALIASES`,
+ * synthetic write bridges (`performance.analyzeTable`), all `TOP_LEVEL_ALIASES`,
+ * and any remaining function references matching an unguarded write handler.
  */
-function enforceReadonly(
+export function enforceReadonly(
   bindings: Record<string, unknown>,
   adapter: PostgresAdapter,
 ): void {
-  // Build a set of writable (group, methodName) pairs using the same
-  // toolNameToMethodName conversion that created the API bindings
-  const writableMethods = new Set<string>();
+  const writableMethods = new Set<string>(["performance.analyzeTable"]);
   for (const tool of adapter.getToolDefinitions()) {
-    if (tool.annotations?.readOnlyHint === false) {
-      const group = tool.group;
-      const methodName = toolNameToMethodName(tool.name, group);
-      writableMethods.add(`${group}.${methodName}`);
+    if (tool.group === "codemode" || !isPostgresWriteTool(tool)) {
+      continue;
+    }
+    const group = tool.group;
+    const canonicalName = toolNameToMethodName(tool.name, group);
+    writableMethods.add(`${group}.${canonicalName}`);
+
+    const aliases = METHOD_ALIASES[group];
+    if (aliases !== undefined) {
+      for (const [aliasName, targetName] of Object.entries(aliases)) {
+        if (targetName === canonicalName) {
+          writableMethods.add(`${group}.${aliasName}`);
+        }
+      }
     }
   }
 
-  // For each group in bindings, wrap write methods to throw
+  // Record every original unguarded write function reference BEFORE replacing
+  // group methods so top-level bindings and ad-hoc aliases are swept fail-closed.
+  const unguardedWriteFns = new Set<(...args: unknown[]) => unknown>();
   for (const [groupKey, groupVal] of Object.entries(bindings)) {
     if (typeof groupVal !== "object" || groupVal === null) continue;
-
     const group = groupVal as Record<string, unknown>;
-    for (const [methodName, methodFn] of Object.entries(group)) {
-      if (typeof methodFn !== "function") continue;
-      if (methodName === "help") continue; // Never block help()
+    const groupAliases = METHOD_ALIASES[groupKey] ?? {};
 
-      if (writableMethods.has(`${groupKey}.${methodName}`)) {
-        group[methodName] = () => {
-          throw new Error(
-            `Readonly mode: ${groupKey}.${methodName}() is a write operation and is blocked in readonly mode`,
-          );
-        };
+    for (const [methodName, methodFn] of Object.entries(group)) {
+      if (typeof methodFn !== "function" || methodName === "help") continue;
+      const canonicalTarget = groupAliases[methodName] ?? methodName;
+      if (
+        writableMethods.has(`${groupKey}.${methodName}`) ||
+        writableMethods.has(`${groupKey}.${canonicalTarget}`)
+      ) {
+        unguardedWriteFns.add(methodFn as (...args: unknown[]) => unknown);
       }
+    }
+  }
+
+  // Build top-level write set from TOP_LEVEL_ALIASES as well
+  const writableTopLevel = new Set<string>();
+  for (const { group, bindingName, methodName } of TOP_LEVEL_ALIASES) {
+    const canonicalTarget = METHOD_ALIASES[group]?.[methodName] ?? methodName;
+    if (
+      writableMethods.has(`${group}.${methodName}`) ||
+      writableMethods.has(`${group}.${canonicalTarget}`)
+    ) {
+      writableTopLevel.add(bindingName);
+    }
+  }
+
+  // 1. Replace group-level canonical + alias write methods
+  for (const [groupKey, groupVal] of Object.entries(bindings)) {
+    if (typeof groupVal !== "object" || groupVal === null) continue;
+    const group = groupVal as Record<string, unknown>;
+    const groupAliases = METHOD_ALIASES[groupKey] ?? {};
+
+    for (const [methodName, methodFn] of Object.entries(group)) {
+      if (typeof methodFn !== "function" || methodName === "help") continue;
+      const canonicalTarget = groupAliases[methodName] ?? methodName;
+      if (
+        writableMethods.has(`${groupKey}.${methodName}`) ||
+        writableMethods.has(`${groupKey}.${canonicalTarget}`) ||
+        unguardedWriteFns.has(methodFn as (...args: unknown[]) => unknown)
+      ) {
+        group[methodName] = createReadonlyBlocker(`${groupKey}.${methodName}`);
+      }
+    }
+  }
+
+  // 2. Replace top-level write aliases and sweep any surviving write references
+  for (const [key, val] of Object.entries(bindings)) {
+    if (key === "help" || typeof val !== "function") continue;
+    if (
+      writableTopLevel.has(key) ||
+      unguardedWriteFns.has(val as (...args: unknown[]) => unknown)
+    ) {
+      bindings[key] = createReadonlyBlocker(`pg.${key}`);
     }
   }
 }
 
-/**
- * Cleanup Code Mode resources (call on server shutdown)
- */
 export function cleanupCodeMode(): void {
   if (sandboxPool) {
     if ("dispose" in sandboxPool && typeof sandboxPool.dispose === "function") {
@@ -350,4 +457,5 @@ export function cleanupCodeMode(): void {
     }
     sandboxPool = null;
   }
+  securityManager = null;
 }
