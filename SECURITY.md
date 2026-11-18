@@ -55,9 +55,10 @@ Code Mode executes user-provided JavaScript in a Node.js `vm` context or a true 
 ### **Sandbox Restrictions**
 
 - ✅ **V8 code generation disabled** — `codeGeneration: { strings: false, wasm: false }` prevents `eval()` and `Function()` construction from strings at the V8 engine level
-- ✅ **Frozen prototypes** — all built-in prototypes (Object, Function, Array, Error, Map, Set, Promise, Date, ArrayBuffer, DataView, typed arrays, JSON, Math) frozen inside the vm context to prevent dynamic constructor chain escapes
+- ✅ **Isolated VM realm & frozen prototypes** — built-in prototypes (`Object`, `Function`, `Array`, `Error`, `Map`, `Set`, `Promise`, `Date`, `ArrayBuffer`, `DataView`, typed arrays, `JSON`, `Math`) originate from the isolated context realm and are frozen at bootstrap; host `console` and `pg.*` RPC bridges use null-prototype (`Object.setPrototypeOf(..., null)`) lexical closures and wrap async results in VM-realm Promises so user code cannot traverse `.constructor` chains to the host realm
 - ✅ **Blocked globals** — `require`, `process`, `global`, `globalThis`, `module`, `exports`, `setTimeout`, `setInterval`, `setImmediate`, `Proxy` set to `undefined`
-- ✅ **Blocked patterns** — 18 static regex rules reject code containing `require()`, `import()`, `eval()`, `Function()`, `__proto__`, `constructor.constructor`, `['constructor']` (bracket notation), `Reflect.*`, `Symbol.*`, `new Proxy()`, and filesystem/network/child_process references
+- ✅ **Lexer-safe comment stripping & static validation** — quote/template-aware JS comment stripping, Unicode/hex escape rejection, and 22 static regex rules reject `require()`, `import()`, `eval()`, `Function()`, `__proto__`, `.constructor`, `['constructor']`, `Object.getPrototypeOf`/`setPrototypeOf`/`defineProperty`, `__defineGetter__`/`__defineSetter__`, `Reflect.*`, `Symbol`, `new Proxy()`, and filesystem/network/`child_process` references
+- ✅ **Fail-closed `readonly` enforcement & adapter barrier** — when `readonly: true` (or `readOnly: true` / `read_only: true` with fail-safe OR semantics), `enforceReadonly()` blocks every `readOnlyHint !== true` canonical method, all `METHOD_ALIASES` entries, all `TOP_LEVEL_ALIASES` entries, synthetic `pg.performance.analyzeTable`, and any surviving write function references, backed by an independent execution-scoped `AsyncLocalStorage` write barrier on `PostgresAdapter`
 - ✅ **RPC allowlist** — host-side validation rejects any RPC call whose `group.method` wasn't in the serialized bindings, preventing a compromised worker from invoking arbitrary host methods
 - ✅ **Streaming egress boundary** — result serialization aborted mid-flight when exceeding configurable limit via `CODE_MODE_MAX_RESULT_SIZE` (default 100KB, max 50MB), preventing OOM from materializing oversized payloads
 - ✅ **Execution timeout** — 30s hard limit (configurable)
@@ -66,7 +67,7 @@ Code Mode executes user-provided JavaScript in a Node.js `vm` context or a true 
 - ✅ **Audit logging** — every execution logged with UUID, client ID, metrics, and code preview (truncated to 200 chars)
 - ✅ **Admin scope** — Code Mode requires `admin` scope when OAuth is enabled
 
-> **⚠️ Threat Model:** Code Mode is designed for use by **trusted AI agents**, not for executing arbitrary untrusted code from end users. The `vm` module does not provide a true security boundary — however, the combination of frozen prototypes (blocking dynamic `constructor` chain traversal), V8 code generation restrictions, and 18 static blocked patterns significantly reduces the attack surface within the intended threat model.
+> **⚠️ Threat Model:** Code Mode is designed for use by **trusted AI agents**, not for executing arbitrary untrusted code from end users. The `vm` module does not provide a true security boundary — however, the combination of isolated VM-realm built-ins, frozen prototypes, null-prototype closure bridges, V8 code generation restrictions, and lexer-stripped static blocked patterns significantly reduces the attack surface within the intended threat model.
 >
 > **For untrusted input deployments:** Use process-level sandboxing such as running the container with `--cap-drop=ALL`, or replace `vm` with `isolated-vm` for V8 isolate-level separation.
 
@@ -214,11 +215,12 @@ docker run --memory=1g --cpus=1 neverinfamous/postgres-mcp:latest
 - [x] Parameterized SQL queries throughout
 - [x] Identifier sanitization (table, column, schema, index names)
 - [x] Input validation via Zod schemas
-- [x] Code Mode sandbox isolation (vm or worker_threads V8 isolate)
+- [x] Code Mode sandbox isolation (vm isolated realm or worker_threads V8 isolate)
 - [x] Code Mode V8 codeGeneration restrictions (strings: false, wasm: false)
-- [x] Code Mode frozen prototypes (blocks dynamic constructor chain escapes)
+- [x] Code Mode frozen prototypes & null-prototype closure bridges (blocks dynamic constructor chain escapes)
 - [x] Code Mode Proxy constructor nullified
-- [x] Code Mode 18 blocked patterns (includes bracket-notation constructor)
+- [x] Code Mode lexer-safe comment stripping, Unicode escape rejection & 22 blocked patterns
+- [x] Code Mode fail-closed readonly enforcement (canonical + group/top-level aliases + reference sweep + `AsyncLocalStorage` adapter barrier)
 - [x] Code Mode RPC allowlist (host-side validation of worker method calls)
 - [x] Code Mode streaming egress boundary (CODE_MODE_MAX_RESULT_SIZE)
 - [x] Code Mode execution timeout (30s hard limit)
@@ -247,9 +249,9 @@ docker run --memory=1g --cpus=1 neverinfamous/postgres-mcp:latest
 
 | Version | Supported |
 | ------- | --------- |
+| 3.x.x   | ✅        |
 | 2.x.x   | ✅        |
-| 1.x.x   | ✅        |
-| < 1.0   | ❌        |
+| < 2.0   | ❌        |
 
 If you discover a security vulnerability:
 
