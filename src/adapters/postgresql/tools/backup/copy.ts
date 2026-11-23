@@ -66,9 +66,6 @@ export function createCopyExportTool(adapter: PostgresAdapter): ToolDefinition {
         if (header !== false) options.push("HEADER");
         if (delimiter) options.push(`DELIMITER '${delimiter}'`);
 
-        const copyCommand = `COPY (${query}) TO STDOUT WITH (${options.join(", ")})`;
-        void copyCommand;
-
         await sendProgress(progress, 2, 3, "Executing query...");
         const result = await adapter.executeQuery(query);
 

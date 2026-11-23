@@ -244,7 +244,7 @@ export class PgApi {
    * Get list of methods available in a group
    */
   getGroupMethods(groupName: string): string[] {
-    const groupApi = this[groupName as keyof PgApi];
+    const groupApi: unknown = Reflect.get(this, groupName);
     if (typeof groupApi === "object" && groupApi !== null) {
       return Object.keys(groupApi);
     }

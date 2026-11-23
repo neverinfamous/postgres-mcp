@@ -28,13 +28,13 @@ tar -xzf isaacs-brace-expansion-5.0.1.tgz
 mv package node_modules/@isaacs/brace-expansion
 rm isaacs-brace-expansion-5.0.1.tgz
 
-# Fix CVE-2026-23950, CVE-2026-24842: tar → 7.5.15
+# Fix CVE-2026-23950, CVE-2026-24842, CVE-2026-59873, CVE-2026-59874, CVE-2026-73566: tar → 7.5.23
 cd "$NPM_DIR"
-npm pack tar@7.5.15
+npm pack tar@7.5.23
 rm -rf node_modules/tar
-tar -xzf tar-7.5.15.tgz
+tar -xzf tar-7.5.23.tgz
 mv package node_modules/tar
-rm tar-7.5.15.tgz
+rm tar-7.5.23.tgz
 
 # Fix CVE-2026-27904, CVE-2026-27903: minimatch → 10.2.5
 cd "$NPM_DIR"
@@ -55,13 +55,13 @@ mkdir -p node_modules/tinyglobby/node_modules
 cp -a package node_modules/tinyglobby/node_modules/picomatch
 rm -rf package picomatch-4.0.4.tgz
 
-# Fix CVE-2026-33750: brace-expansion → 5.0.6
+# Fix CVE-2026-33750, CVE-2026-13149, CVE-2026-69152, CVE-2026-14257, CVE-2026-102278, CVE-2026-102276: brace-expansion → 5.0.13
 cd "$NPM_DIR"
-npm pack brace-expansion@5.0.6
+npm pack brace-expansion@5.0.13
 rm -rf node_modules/brace-expansion
-tar -xzf brace-expansion-5.0.6.tgz
+tar -xzf brace-expansion-5.0.13.tgz
 mv package node_modules/brace-expansion
-rm brace-expansion-5.0.6.tgz
+rm brace-expansion-5.0.13.tgz
 
 # Optional cache cleanup (used in production stage to keep image lean)
 if [ "${1:-}" = "--clean-cache" ]; then

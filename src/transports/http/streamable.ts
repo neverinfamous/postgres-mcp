@@ -130,7 +130,7 @@ export async function handleStreamableRequest(
 
     // Connect MCP server to this transport (must complete before handling request)
     if (onConnect) {
-      await onConnect(newTransport as unknown as Transport);
+      await onConnect(newTransport);
     }
 
     // Handle request with pre-parsed body

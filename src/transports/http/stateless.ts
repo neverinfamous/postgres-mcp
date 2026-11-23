@@ -75,7 +75,7 @@ export async function handleStatelessRequest(
   const transport = new StreamableHTTPServerTransport({});
 
   if (onConnect) {
-    await onConnect(transport as unknown as Transport);
+    await onConnect(transport);
   }
 
   await transport.handleRequest(req, res, body);

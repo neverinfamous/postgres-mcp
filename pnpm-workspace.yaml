@@ -1,2 +1,4 @@
 allowBuilds:
   '@swc/core': true
+overrides:
+  vite: 8.3.8

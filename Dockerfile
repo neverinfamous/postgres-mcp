@@ -18,20 +18,21 @@ RUN sh scripts/patch-npm-deps.sh
 
 
 # Copy package files first for better layer caching
-COPY package*.json ./
+COPY package.json pnpm-workspace.yaml ./
 
-# Install all dependencies (including devDependencies for build)
-RUN npm ci
+# Install pnpm and all dependencies (including devDependencies for build)
+RUN npm install -g pnpm@11.9.0 && \
+    pnpm install --no-frozen-lockfile
 
 # Copy source code
 COPY tsconfig.json ./
 COPY src/ ./src/
 
 # Build TypeScript
-RUN npm run build
+RUN pnpm run build
 
 # Prune devDependencies before production copy (P117)
-RUN npm prune --omit=dev && npm cache clean --force
+RUN pnpm prune --prod && pnpm store prune
 
 # Production stage
 FROM node:24-alpine
@@ -41,7 +42,7 @@ WORKDIR /app
 # Install runtime dependencies with security fixes (curl intentionally excluded — reduces attack surface)
 RUN apk add --no-cache ca-certificates && \
     apk upgrade --no-cache && \
-    apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0' && \
+    apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0' 'musl>=1.2.6-r6' && \
     npm install -g npm@latest --force && npm cache clean --force
 
 # Patch npm's bundled dependencies for known CVEs (with cache cleanup for lean image)
@@ -51,7 +52,7 @@ RUN sh scripts/patch-npm-deps.sh --clean-cache
 # Copy built artifacts and production dependencies
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
-COPY package*.json ./
+COPY package.json ./
 COPY LICENSE ./
 
 # Create non-root user for security
