@@ -90,6 +90,7 @@ export function parseArgs(argv: string[] = process.argv.slice(2)): ParsedArgs {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
+    if (arg === undefined) continue;
     const nextArg = argv[i + 1];
 
     switch (arg) {

@@ -131,6 +131,7 @@ export function createTextToQueryTool(
           case "websearch":
             fn = "websearch_to_tsquery";
             break;
+          case "plain":
           default:
             fn = "plainto_tsquery";
         }

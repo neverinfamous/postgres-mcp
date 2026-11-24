@@ -99,7 +99,7 @@ export const TextSearchSchemaBase = z.object({
     .optional()
     .describe("Text search config (default: english)"),
   select: z.array(z.string()).optional().describe("Columns to return"),
-  limit: z.any().optional().describe("Max results"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -109,14 +109,14 @@ export const TrigramSimilaritySchemaBase = z.object({
   column: z.string().optional().describe("Column to compare"),
   value: z.string().optional().describe("Value to compare against"),
   threshold: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Similarity threshold (0-1, default 0.3; use 0.1-0.2 for partial matches)",
     ),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
@@ -131,7 +131,7 @@ export const RegexpMatchSchemaBase = z.object({
   flags: z.string().optional().describe("Regex flags (i, g, etc.)"),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
@@ -148,9 +148,9 @@ export const TextRankSchemaBase = z.object({
     .describe("Multiple columns to search (alternative to column)"),
   query: z.string().optional(),
   config: z.string().optional(),
-  normalization: z.any().optional(),
+  normalization: z.union([z.number(), z.string()]).optional(),
   select: z.array(z.string()).optional().describe("Columns to return"),
-  limit: z.any().optional().describe("Max results"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -174,13 +174,19 @@ export const HeadlineSchemaBase = z.object({
     .string()
     .optional()
     .describe("Stop selection marker (default: </b>)"),
-  maxWords: z.any().optional().describe("Maximum words in headline"),
-  minWords: z.any().optional().describe("Minimum words in headline"),
+  maxWords: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum words in headline"),
+  minWords: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Minimum words in headline"),
   select: z
     .array(z.string())
     .optional()
     .describe('Columns to return for row identification (e.g., ["id"])'),
-  limit: z.any().optional().describe("Max results"),
+  limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -209,14 +215,14 @@ export const FuzzyMatchSchemaBase = z.object({
       "Fuzzy match method (default: levenshtein). Valid: soundex, levenshtein, damerau-levenshtein, metaphone",
     ),
   maxDistance: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Max Levenshtein distance (default: 3, use 5+ for longer strings)",
     ),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
@@ -234,7 +240,7 @@ export const LikeSearchSchemaBase = z.object({
     .describe("Use case-sensitive LIKE (default: false, uses ILIKE)"),
   select: z.array(z.string()).optional(),
   limit: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),

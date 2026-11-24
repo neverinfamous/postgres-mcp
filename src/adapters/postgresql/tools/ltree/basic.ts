@@ -169,6 +169,7 @@ function createLtreeQueryTool(adapter: PostgresAdapter): ToolDefinition {
               case "exact":
                 operator = "=";
                 break;
+              case "descendants":
               default:
                 operator = "<@";
             }
@@ -190,6 +191,7 @@ function createLtreeQueryTool(adapter: PostgresAdapter): ToolDefinition {
             case "exact":
               operator = "=";
               break;
+            case "descendants":
             default:
               operator = "<@";
           }

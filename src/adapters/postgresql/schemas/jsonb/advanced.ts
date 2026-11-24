@@ -90,7 +90,7 @@ export const JsonbStatsSchemaBase = z.object({
     .optional()
     .describe("WHERE clause to filter rows (alias for where)"),
   topKeysLimit: z
-    .any()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Maximum number of top keys to return (default: 20)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
