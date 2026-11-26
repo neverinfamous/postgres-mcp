@@ -26,7 +26,8 @@
     "bench": "vitest bench --run",
     "bench:verbose": "vitest bench --run --reporter=verbose",
     "check": "npm run lint && npm run typecheck",
-    "generate:instructions": "node scripts/generate-server-instructions.ts"
+    "generate:instructions": "node scripts/generate-server-instructions.ts",
+    "generate:code-map": "node scripts/update-code-map.ts"
   },
   "keywords": [
     "postgresql",
