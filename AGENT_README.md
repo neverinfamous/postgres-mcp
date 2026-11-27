@@ -34,7 +34,8 @@ postgres-mcp/
 ├── scripts/                                   # Build and documentation generation scripts
 │   ├── generate-server-instructions.ts        # Compiles markdown help into server-instructions.ts
 │   ├── patch-npm-deps.sh                      # Dockerfile helper patching bundled npm dependencies
-│   └── update-badges.ts                       # Updates README test and coverage badges after test runs
+│   ├── update-badges.ts                       # Updates README test and coverage badges after test runs
+│   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (16 files)                  # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (280 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
