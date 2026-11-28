@@ -78,25 +78,27 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       // Tell Playwright wait for server
       await startServer(port, ["--postgres", pgUrl], `worker-${workerIndex}`);
 
-      // Yield the server configuration
-      await use({ port, dbName });
-
-      // 3. Teardown
-      console.log(
-        `[Worker ${workerIndex}] Tearing down MCP server on port ${port}...`,
-      );
-      stopServer(port);
-
       try {
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -t -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';"`,
-          { stdio: "ignore" },
+        // Yield the server configuration
+        await use({ port, dbName });
+      } finally {
+        // 3. Teardown
+        console.log(
+          `[Worker ${workerIndex}] Tearing down MCP server on port ${port}...`,
         );
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ${dbName};"`,
-          { stdio: "ignore" },
-        );
-      } catch {}
+        stopServer(port);
+
+        try {
+          execSync(
+            `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -t -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';"`,
+            { stdio: "ignore" },
+          );
+          execSync(
+            `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ${dbName};"`,
+            { stdio: "ignore" },
+          );
+        } catch {}
+      }
     },
     { scope: "worker", auto: true }, // Auto true ensures it starts eagerly when worker spawns
   ],

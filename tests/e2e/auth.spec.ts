@@ -8,6 +8,7 @@
 import { test, expect } from "./fixtures.js";
 import { type ChildProcess, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { killProcessTreeSync } from "./helpers.js";
 
 const AUTH_TOKEN = "test-secret-token-e2e";
 const AUTH_PORT = 3101;
@@ -35,6 +36,7 @@ async function startAuthServer(): Promise<void> {
     {
       cwd: process.cwd(),
       stdio: "pipe",
+      windowsHide: true,
       env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
     },
   );
@@ -49,13 +51,15 @@ async function startAuthServer(): Promise<void> {
     }
     await delay(500);
   }
+  stopAuthServer();
   throw new Error("Auth server did not start within timeout");
 }
 
 function stopAuthServer(): void {
   if (serverProcess) {
-    serverProcess.kill("SIGTERM");
+    const proc = serverProcess;
     serverProcess = null;
+    killProcessTreeSync(proc);
   }
 }
 

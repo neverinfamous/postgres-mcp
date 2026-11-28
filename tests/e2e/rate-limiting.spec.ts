@@ -11,6 +11,7 @@
  */
 
 import { test, expect } from "./fixtures.js";
+import { killProcessTreeSync } from "./helpers.js";
 
 const RATE_PORT_1 = 4104;
 const RATE_PORT_2 = 4105;
@@ -109,7 +110,7 @@ test.describe.serial("Rate Limiting", () => {
 
       expect(limitedResponse.status).toBe(429);
     } finally {
-      serverProcess.kill("SIGTERM");
+      killProcessTreeSync(serverProcess);
     }
   });
 
@@ -204,7 +205,7 @@ test.describe.serial("Rate Limiting", () => {
       expect(retryAfter).toBeDefined();
       expect(Number(retryAfter)).toBeGreaterThan(0);
     } finally {
-      serverProcess.kill("SIGTERM");
+      killProcessTreeSync(serverProcess);
     }
   });
 
@@ -301,7 +302,7 @@ test.describe.serial("Rate Limiting", () => {
       });
       expect(mcpResponse.status).toBe(429);
     } finally {
-      serverProcess.kill("SIGTERM");
+      killProcessTreeSync(serverProcess);
     }
   });
 });

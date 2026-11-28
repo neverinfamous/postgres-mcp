@@ -6,7 +6,7 @@
  * dedicated server processes for isolated test scenarios.
  */
 
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
@@ -156,6 +156,37 @@ export function expectHandlerError(
 const serverProcesses = new Map<number, ChildProcess>();
 
 /**
+ * Forcefully terminate a child process and its descendant tree.
+ */
+export function killProcessTreeSync(proc: ChildProcess): void {
+  if (proc.exitCode !== null) return;
+  if (process.platform === "win32" && proc.pid !== undefined) {
+    try {
+      execFileSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+        timeout: 5_000,
+      });
+    } catch {
+      // Process may have already exited
+    }
+    return;
+  }
+  try {
+    proc.kill("SIGKILL");
+  } catch {
+    // Process may have already exited
+  }
+}
+
+process.once("exit", () => {
+  for (const proc of serverProcesses.values()) {
+    killProcessTreeSync(proc);
+  }
+  serverProcesses.clear();
+});
+
+/**
  * Start a postgres-mcp server on a custom port.
  *
  * Spawns `node dist/cli.js` with HTTP transport and waits
@@ -170,6 +201,10 @@ export async function startServer(
   extraArgs: string[] = [],
   label = "test",
 ): Promise<void> {
+  if (serverProcesses.has(port)) {
+    stopServer(port);
+  }
+
   const hasPostgres = extraArgs.includes("--postgres");
   const proc = spawn(
     "node",
@@ -187,6 +222,7 @@ export async function startServer(
     {
       cwd: process.cwd(),
       stdio: "pipe",
+      windowsHide: true,
       env: {
         ...process.env,
         MCP_RATE_LIMIT_MAX: "10000",
@@ -206,8 +242,16 @@ export async function startServer(
   // Wait for server readiness (bumped to 60s to prevent flakes under heavy parallel load)
   const maxAttempts = 120;
   for (let i = 0; i < maxAttempts; i++) {
+    if (proc.exitCode !== null) {
+      serverProcesses.delete(port);
+      throw new Error(
+        `[${label}] Server on port ${port} exited prematurely with code ${String(proc.exitCode)}`,
+      );
+    }
     try {
-      const res = await fetch(`http://127.0.0.1:${port}/health`);
+      const res = await fetch(`http://127.0.0.1:${port}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
       if (res.ok) return;
     } catch {
       // Not ready yet
@@ -215,6 +259,7 @@ export async function startServer(
     await delay(500);
   }
 
+  stopServer(port);
   throw new Error(
     `[${label}] Server on port ${port} did not start within ${maxAttempts * 500}ms`,
   );
@@ -226,7 +271,7 @@ export async function startServer(
 export function stopServer(port: number): void {
   const proc = serverProcesses.get(port);
   if (proc) {
-    proc.kill("SIGTERM");
     serverProcesses.delete(port);
+    killProcessTreeSync(proc);
   }
 }

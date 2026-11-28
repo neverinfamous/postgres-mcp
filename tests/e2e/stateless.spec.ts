@@ -8,6 +8,7 @@
 import { test, expect } from "./fixtures.js";
 import { type ChildProcess, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
+import { killProcessTreeSync } from "./helpers.js";
 
 const STATELESS_PORT = 3102;
 const STATELESS_BASE = `http://127.0.0.1:${STATELESS_PORT}`;
@@ -33,6 +34,7 @@ async function startStatelessServer(): Promise<void> {
     {
       cwd: process.cwd(),
       stdio: "pipe",
+      windowsHide: true,
       env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
     },
   );
@@ -47,13 +49,15 @@ async function startStatelessServer(): Promise<void> {
     }
     await delay(500);
   }
+  stopStatelessServer();
   throw new Error("Stateless server did not start within timeout");
 }
 
 function stopStatelessServer(): void {
   if (serverProcess) {
-    serverProcess.kill("SIGTERM");
+    const proc = serverProcess;
     serverProcess = null;
+    killProcessTreeSync(proc);
   }
 }
 

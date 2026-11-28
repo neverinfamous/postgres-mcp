@@ -22,6 +22,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import * as jose from "jose";
+import { killProcessTreeSync } from "./helpers.js";
 
 const MCP_PORT = 3107;
 const JWKS_PORT = 3108;
@@ -138,11 +139,14 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
   });
 
   test.afterAll(async () => {
-    if (serverProcess) {
-      serverProcess.kill("SIGTERM");
-    }
-    if (jwksServer) {
-      await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
+    try {
+      if (serverProcess) {
+        killProcessTreeSync(serverProcess);
+      }
+    } finally {
+      if (jwksServer) {
+        await new Promise<void>((resolve) => jwksServer.close(() => resolve()));
+      }
     }
   });
 

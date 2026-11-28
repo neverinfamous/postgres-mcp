@@ -6,6 +6,7 @@ export default defineConfig({
   esbuild: false,
   oxc: false,
   test: {
+    maxWorkers: 4,
     reporters: ["default", "json"],
     outputFile: {
       json: "./test-results.json",
