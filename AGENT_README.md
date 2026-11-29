@@ -68,7 +68,7 @@ postgres-mcp/
 │   ├── test-resources.sql                     # Seed SQL for resource test data
 │   └── Tool-Reference.md                      # Complete reference of 278 MCP tools by group
 ├── tests/                                     # Integration and Playwright E2E test suites
-│   ├── e2e/ (54 files)                        # Playwright MCP protocol, auth, and HTTP transport specs
+│   ├── e2e/ (55 files)                        # Playwright MCP protocol, auth, and HTTP transport specs
 │   └── README.md                              # Test suite organization and execution guide
 ├── AGENT_README.md                            # Agent-optimized repository quick reference
 ├── CHANGELOG.md                               # Version changelog
