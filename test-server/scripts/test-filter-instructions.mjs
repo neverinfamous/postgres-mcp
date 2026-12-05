@@ -169,9 +169,8 @@ function runConfig(filter, level) {
             proc.kill();
             resolve(instructions);
           }
-        } catch (e) {
+        } catch (_e) {
           // Incomplete JSON, keep buffering
-          // console.log(`Parse error on string of length ${trimmed.length}:`, e.message);
         }
       }
     });
@@ -251,7 +250,7 @@ async function main() {
     const sectionResults = checkSections(instructions, config.expect);
 
     // Check help excludes if specified
-    let helpExcludeFailures = [];
+    const helpExcludeFailures = [];
     if (config.helpExcludes) {
       for (const group of config.helpExcludes) {
         // The group name should not appear in the help pointers line

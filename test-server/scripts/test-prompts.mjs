@@ -42,7 +42,9 @@ proc.stdout.on("data", (chunk) => {
         pending.get(msg.id)(msg);
         pending.delete(msg.id);
       }
-    } catch {}
+    } catch {
+      // Incomplete JSON chunk, keep buffering
+    }
   }
 });
 proc.stderr.on("data", () => {});

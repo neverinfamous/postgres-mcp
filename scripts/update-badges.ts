@@ -90,7 +90,7 @@ function updateBadges() {
       } else {
         console.log(`No badges found to update in ${file}.`);
       }
-    } catch (err) {
+    } catch (_err) {
       console.warn(`Skipped updating ${file}: File not found or unreadable.`);
     }
   }
