@@ -95,6 +95,12 @@ export default tseslint.config(
             "CallExpression[callee.object.name='z'][callee.property.name='any']",
           message: "Avoid z.any(); use z.unknown() or an explicit schema.",
         },
+        {
+          selector:
+            ":function[async=true] CallExpression[callee.property.name=/^(?:exists|stat|lstat|realpath|readdir|readFile|writeFile|open|unlink|rm|mkdir|rename|execFile|spawn)Sync$/]",
+          message:
+            "Avoid synchronous fs/subprocess calls inside async functions; use fs.promises or async execFile.",
+        },
       ],
       "no-restricted-imports": [
         "error",
@@ -193,6 +199,117 @@ export default tseslint.config(
       ],
       "@typescript-eslint/no-explicit-any": "error",
       "no-console": "off",
+      "no-empty": "error",
+      "prefer-object-has-own": "error",
+      "max-lines": [
+        "error",
+        { max: 500, skipBlankLines: false, skipComments: false },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+            {
+              name: "node:child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSEnumDeclaration",
+          message:
+            "Use string literal unions or `as const` objects instead of TypeScript enums.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='z'][callee.property.name='any']",
+          message: "Avoid z.any(); use z.unknown() or an explicit schema.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.object.name='z'][callee.object.property.name='coerce'][callee.property.name='number']",
+          message:
+            "Avoid z.coerce.number(); use strict decimal/finite integer parsing instead.",
+        },
+      ],
+    },
+  },
+  // Skills configuration (strict unused/any rules for executable skill helpers)
+  {
+    files: ["skills/**/*.ts", "skills/**/*.mjs"],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: {
+        ...globals.node,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+        },
+      ],
+      "@typescript-eslint/no-explicit-any": "error",
+      "no-console": "off",
+      "no-empty": "error",
+      "prefer-object-has-own": "error",
+      "max-lines": [
+        "error",
+        { max: 500, skipBlankLines: false, skipComments: false },
+      ],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+            {
+              name: "node:child_process",
+              importNames: ["exec", "execSync"],
+              message:
+                "Use execFile/execFileSync with shell: false and windowsHide: true.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "TSEnumDeclaration",
+          message:
+            "Use string literal unions or `as const` objects instead of TypeScript enums.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='z'][callee.property.name='any']",
+          message: "Avoid z.any(); use z.unknown() or an explicit schema.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.object.name='z'][callee.object.property.name='coerce'][callee.property.name='number']",
+          message:
+            "Avoid z.coerce.number(); use strict decimal/finite integer parsing instead.",
+        },
+      ],
     },
   },
 );
