@@ -1,7 +1,7 @@
 /**
  * Shared E2E test helpers for payload contract tests.
  *
- * Provides utilities for creating MCP SDK clients via SSE transport,
+ * Provides utilities for creating MCP SDK clients via Streamable HTTP transport,
  * parsing tool responses, asserting error shapes, and managing
  * dedicated server processes for isolated test scenarios.
  */
@@ -9,7 +9,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { TestInfo } from "@playwright/test";
 import { expect } from "@playwright/test";
 
@@ -34,20 +34,20 @@ export function getBaseURL(testInfo: TestInfo): string {
 }
 
 /**
- * Create a connected MCP client via SSE transport.
+ * Create a connected MCP client via Streamable HTTP transport.
  * Caller is responsible for calling `client.close()` in a finally block.
  *
  * @param baseURL - Server base URL. Defaults to `http://127.0.0.1:3000`.
  */
 export async function createClient(baseURL?: string): Promise<Client> {
   const url = new URL(
-    `${baseURL ?? process.env.MCP_TEST_URL ?? "http://127.0.0.1:3000"}/sse`,
+    `${baseURL ?? process.env.MCP_TEST_URL ?? "http://127.0.0.1:3000"}/mcp`,
   );
   const maxRetries = 3;
 
   for (let attempt = 0; attempt < maxRetries; attempt++) {
     try {
-      const transport = new SSEClientTransport(url);
+      const transport = new StreamableHTTPClientTransport(url);
       const client = new Client(
         { name: "payload-test-client", version: "1.0.0" },
         { capabilities: {} },

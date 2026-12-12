@@ -6,6 +6,7 @@
  */
 
 import { describe, it, expect, vi } from "vitest";
+import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { HttpTransport } from "../http/index.js";
 import {
@@ -19,10 +20,6 @@ import {
   handleProtectedResourceMetadata,
   handleHealthCheck,
 } from "../http/handlers.js";
-import {
-  handleLegacyMessageRequest,
-  handleLegacySSERequest,
-} from "../http/legacy-sse.js";
 import { handleStreamableRequest } from "../http/streamable.js";
 
 // Mock the logger to avoid console output during tests
@@ -695,124 +692,6 @@ describe("HttpTransport", () => {
     });
   });
 
-  describe("handleLegacyMessageRequest", () => {
-    it("should return 400 when sessionId is missing", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-      const req = createMockRequest({ method: "POST", url: "/messages" });
-      const res = createMockResponse();
-      const url = new URL("http://localhost:3000/messages");
-
-      await handleLegacyMessageRequest(
-        req,
-        res,
-        url,
-        transport.getTransports(),
-      );
-
-      expect(res._statusCode).toBe(400);
-      expect(res._body).toContain("Missing sessionId parameter");
-    });
-
-    it("should return 404 when sessionId not found in transports", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-      const req = createMockRequest({
-        method: "POST",
-        url: "/messages?sessionId=unknown",
-      });
-      const res = createMockResponse();
-      const url = new URL("http://localhost:3000/messages?sessionId=unknown");
-
-      await handleLegacyMessageRequest(
-        req,
-        res,
-        url,
-        transport.getTransports(),
-      );
-
-      expect(res._statusCode).toBe(404);
-      expect(res._body).toContain("No transport found for sessionId");
-    });
-
-    it("should forward request to SSE transport when session exists", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-      const mockSSETransport = {
-        handlePostMessage: vi.fn().mockResolvedValue(undefined),
-        sessionId: "test-session",
-      };
-
-      // Inject a mock transport into the transports map
-      const transportsMap = transport.getTransports();
-      // Use Object.create to make instanceof checks work
-      const { SSEServerTransport: SSEClass } =
-        await import("@modelcontextprotocol/sdk/server/sse.js");
-      Object.setPrototypeOf(mockSSETransport, SSEClass.prototype);
-      transportsMap.set(
-        "test-session",
-        mockSSETransport as unknown as InstanceType<typeof SSEClass>,
-      );
-
-      const req = createMockRequest({
-        method: "POST",
-        url: "/messages?sessionId=test-session",
-      });
-      const res = createMockResponse();
-      const url = new URL(
-        "http://localhost:3000/messages?sessionId=test-session",
-      );
-
-      await handleLegacyMessageRequest(
-        req,
-        res,
-        url,
-        transport.getTransports(),
-      );
-
-      expect(mockSSETransport.handlePostMessage).toHaveBeenCalledWith(req, res);
-    });
-  });
-
-  describe("handleLegacySSERequest", () => {
-    it("should call onConnect callback with SSE transport", async () => {
-      const onConnect = vi.fn();
-      const transport = new HttpTransport({ port: 3000 }, onConnect);
-      const req = createMockRequest({ method: "GET", url: "/sse" });
-      const res = createMockResponse();
-
-      const handleLegacySSE = (r: IncomingMessage, s: ServerResponse) =>
-        handleLegacySSERequest(r, s, transport.getTransports(), onConnect);
-
-      try {
-        await handleLegacySSE(req, res);
-        // onConnect should be called with the SSE transport
-        expect(onConnect).toHaveBeenCalled();
-        // Transport should be registered in the transports map
-        expect(transport.getTransports().size).toBeGreaterThan(0);
-      } catch {
-        // May fail in unit test environment without full HTTP context
-      }
-    });
-
-    it("should register transport in transports map", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-      const req = createMockRequest({ method: "GET", url: "/sse" });
-      const res = createMockResponse();
-
-      // Initially empty
-      expect(transport.getTransports().size).toBe(0);
-
-      const handleLegacySSE = (r: IncomingMessage, s: ServerResponse) =>
-        handleLegacySSERequest(r, s, transport.getTransports());
-
-      try {
-        await handleLegacySSE(req, res);
-        // After SSE request, a transport should be registered
-        expect(transport.getTransports().size).toBe(1);
-      } catch {
-        // Expected in unit test without proper HTTP stream
-      }
-    });
-  });
-
   describe("Constructor and Configuration", () => {
     it("should use default values when not provided", () => {
       const transport = new HttpTransport({ port: 3000 });
@@ -981,38 +860,7 @@ describe("HttpTransport", () => {
     });
   });
 
-  describe("SSE Request Handling", () => {
-    it("should route /sse to legacy SSE handler", async () => {
-      const onConnect = vi.fn();
-      const transport = new HttpTransport({ port: 3000 }, onConnect);
-      const req = createMockRequest({
-        method: "GET",
-        url: "/sse",
-        headers: { host: "localhost:3000" },
-      });
-      const res = createMockResponse();
-
-      const handleRequest = (
-        transport as unknown as {
-          handleRequest: (
-            req: IncomingMessage,
-            res: ServerResponse,
-          ) => Promise<void>;
-        }
-      ).handleRequest.bind(transport);
-
-      // Legacy SSE creates SSEServerTransport which calls res.writeHead for SSE stream
-      try {
-        await handleRequest(req, res);
-        // If it succeeds, onConnect should be called
-        expect(onConnect).toHaveBeenCalled();
-        // Transport should be registered in the transports map
-        expect(transport.getTransports().size).toBeGreaterThan(0);
-      } catch {
-        // Expected in unit test without proper transport setup
-      }
-    });
-
+  describe("Request Routing", () => {
     it("should route /.well-known/oauth-protected-resource to metadata handler", async () => {
       const mockResourceServer = {
         getMetadata: vi.fn().mockReturnValue({
@@ -1268,7 +1116,6 @@ describe("HttpTransport", () => {
       body: string,
       overrides: Partial<IncomingMessage> = {},
     ): IncomingMessage {
-      const { EventEmitter } = require("node:events");
       const emitter = new EventEmitter();
       Object.assign(emitter, {
         method: "POST",
@@ -1359,7 +1206,6 @@ describe("HttpTransport", () => {
       body: string | object,
       overrides: Partial<IncomingMessage> = {},
     ): IncomingMessage {
-      const { EventEmitter } = require("node:events");
       const emitter = new EventEmitter();
       const raw = typeof body === "string" ? body : JSON.stringify(body);
       Object.assign(emitter, {
@@ -1438,28 +1284,6 @@ describe("HttpTransport", () => {
 
       expect(res._statusCode).toBe(400);
       expect(res._body).toContain("No valid session ID provided");
-    });
-
-    it("should return 400 when session uses legacy SSE transport", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-      const handle = getHandleStreamable(transport);
-
-      // Inject a non-StreamableHTTPServerTransport into the map
-      const { SSEServerTransport: SSEClass } =
-        await import("@modelcontextprotocol/sdk/server/sse.js");
-      const mockSSE = Object.create(SSEClass.prototype);
-      transport.getTransports().set("sse-session", mockSSE);
-
-      const req = createBodyRequest(
-        { jsonrpc: "2.0", id: 1, method: "tools/list" },
-        { headers: { "mcp-session-id": "sse-session" } },
-      );
-      const res = createMockResponse();
-
-      await handle(req, res);
-
-      expect(res._statusCode).toBe(400);
-      expect(res._body).toContain("different transport protocol");
     });
 
     it("should route to existing StreamableHTTP transport when session exists", async () => {
@@ -1552,10 +1376,10 @@ describe("HttpTransport", () => {
 
       transport
         .getTransports()
-        .set("s1", mockTransport1 as unknown as SSEServerTransport);
+        .set("s1", mockTransport1 as unknown as any);
       transport
         .getTransports()
-        .set("s2", mockTransport2 as unknown as SSEServerTransport);
+        .set("s2", mockTransport2 as unknown as any);
 
       expect(transport.getTransports().size).toBe(2);
 
@@ -1573,7 +1397,7 @@ describe("HttpTransport", () => {
       };
       transport
         .getTransports()
-        .set("err-session", mockTransport as unknown as SSEServerTransport);
+        .set("err-session", mockTransport as unknown as any);
 
       // Should not throw even if transport.close() rejects
       await expect(transport.stop()).resolves.toBeUndefined();
@@ -1582,41 +1406,7 @@ describe("HttpTransport", () => {
   });
 
   // ==========================================================================
-  // Legacy /messages — wrong transport type
-  // ==========================================================================
-  describe("handleLegacyMessageRequest — cross-protocol", () => {
-    it("should return 400 when session uses StreamableHTTP transport", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-
-      // Inject a StreamableHTTPServerTransport into the map
-      const { StreamableHTTPServerTransport: StreamClass } =
-        await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
-      const mockStreamable = Object.create(StreamClass.prototype);
-      transport.getTransports().set("stream-session", mockStreamable);
-
-      const req = createMockRequest({
-        method: "POST",
-        url: "/messages?sessionId=stream-session",
-      });
-      const res = createMockResponse();
-      const url = new URL(
-        "http://localhost:3000/messages?sessionId=stream-session",
-      );
-
-      await handleLegacyMessageRequest(
-        req,
-        res,
-        url,
-        transport.getTransports(),
-      );
-
-      expect(res._statusCode).toBe(400);
-      expect(res._body).toContain("different transport protocol");
-    });
-  });
-
-  // ==========================================================================
-  // Dispatch routing — /mcp and /messages paths
+  // Dispatch routing — /mcp path
   // ==========================================================================
   describe("Dispatch routing", () => {
     function getHandleRequest(transport: HttpTransport) {
@@ -1636,7 +1426,6 @@ describe("HttpTransport", () => {
 
       // POST /mcp without session ID and non-initialize body should get 400
       // (proves it reached the streamable handler, not 404)
-      const { EventEmitter } = require("node:events");
       const emitter = new EventEmitter();
       Object.assign(emitter, {
         method: "POST",
@@ -1660,24 +1449,6 @@ describe("HttpTransport", () => {
       // and NOT return 404
       expect(res._statusCode).toBe(400);
       expect(res._body).toContain("No valid session ID");
-    });
-
-    it("should route POST /messages to legacy handler", async () => {
-      const transport = new HttpTransport({ port: 3000 });
-      const handle = getHandleRequest(transport);
-
-      const req = createMockRequest({
-        method: "POST",
-        url: "/messages",
-        headers: { host: "localhost:3000" },
-      });
-      const res = createMockResponse();
-
-      await handle(req, res);
-
-      // Should reach the legacy handler (400 = "Missing sessionId")
-      expect(res._statusCode).toBe(400);
-      expect(res._body).toContain("Missing sessionId");
     });
 
     it("should return 404 for unknown paths", async () => {

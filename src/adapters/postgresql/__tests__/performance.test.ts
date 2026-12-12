@@ -134,7 +134,7 @@ describe("Performance Benchmarks", () => {
       };
 
       // Parallel pattern: all at once
-      const parallelPattern = (queries: number) => {
+      const parallelPattern = (_queries: number) => {
         // Total time = max of all query times (all roughly equal)
         return 1; // 1 unit (concurrent)
       };

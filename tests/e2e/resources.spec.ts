@@ -2,12 +2,12 @@
  * E2E Tests: MCP Resource Reads via SDK Client
  *
  * Uses the official @modelcontextprotocol/sdk client to connect
- * via Legacy SSE transport and read resources end-to-end.
+ * via Streamable HTTP transport and read resources end-to-end.
  */
 
 import { test, expect } from "./fixtures.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 test.describe.configure({ mode: "serial" });
 
@@ -15,9 +15,9 @@ test.describe("E2E Resource Reads (via MCP SDK Client)", () => {
   let client: Client;
 
   test.beforeAll(async () => {
-    const transport = new SSEClientTransport(
+    const transport = new StreamableHTTPClientTransport(
       new URL(
-        `${process.env.MCP_TEST_URL || `${process.env.MCP_TEST_URL || "http://127.0.0.1:3000"}`}/sse`,
+        `${process.env.MCP_TEST_URL || "http://127.0.0.1:3000"}/mcp`,
       ),
     );
     client = new Client(

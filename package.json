@@ -19,7 +19,7 @@
     "build": "tsc",
     "dev": "tsc --watch",
     "lint": "eslint src/ scripts/ test-server/scripts/",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && node scripts/update-badges.ts",
     "test:e2e": "playwright test && node scripts/update-badges.ts",

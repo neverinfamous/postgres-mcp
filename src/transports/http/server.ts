@@ -1,11 +1,10 @@
 /**
  * postgres-mcp - HTTP Transport Server
  *
- * Dual-protocol HTTP transport with backward compatibility:
+ * Streamable HTTP transport:
  * - `/mcp` — Streamable HTTP transport (MCP protocol 2025-11-25)
- * - `/sse` + `/messages` — Legacy SSE transport (MCP protocol 2024-11-05)
  *
- * Transport-specific handlers are in ./streamable.ts, ./stateless.ts, and ./legacy-sse.ts.
+ * Transport-specific handlers are in ./streamable.ts and ./stateless.ts.
  * Security utilities and endpoint handlers are in ./security.ts and ./handlers.ts.
  * Config types and constants are in ./types.ts.
  */
@@ -16,8 +15,6 @@ import {
   type ServerResponse,
 } from "node:http";
 import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-// Legacy SSE transport — intentionally used for MCP 2024-11-05 backward compatibility
-import type { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import {
   validateAuth,
@@ -47,10 +44,6 @@ import {
 } from "./handlers.js";
 import { handleStreamableRequest } from "./streamable.js";
 import { handleStatelessRequest } from "./stateless.js";
-import {
-  handleLegacySSERequest,
-  handleLegacyMessageRequest,
-} from "./legacy-sse.js";
 
 // Re-export for consumers and tests
 export type { HttpTransportConfig } from "./types.js";
@@ -58,21 +51,15 @@ export type { HttpTransportConfig } from "./types.js";
 /**
  * HTTP Transport for MCP
  *
- * Supports two transport protocols simultaneously:
- * 1. Streamable HTTP (2025-11-25) via `/mcp` — preferred for modern clients
- * 2. Legacy SSE (2024-11-05) via `/sse` + `/messages` — backward compatibility
+ * Supports Streamable HTTP (2025-11-25) via `/mcp`.
  */
 export class HttpTransport {
   private server: ReturnType<typeof createServer> | null = null;
   readonly config: HttpTransportConfig;
   private readonly onConnect?: (transport: Transport) => void | Promise<void>;
 
-  /** Active transports by session ID (supports both transport types) */
-  private readonly transports = new Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  >();
+  /** Active transports by session ID */
+  private readonly transports = new Map<string, StreamableHTTPServerTransport>();
 
   // Rate limiting state
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
@@ -382,29 +369,6 @@ export class HttpTransport {
         return;
       }
 
-      // =====================================================================
-      // Legacy SSE Transport (Protocol 2024-11-05) — backward compatibility
-      // =====================================================================
-      if (url.pathname === "/sse") {
-        if (this.config.stateless) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Not found" }));
-          return;
-        }
-        await handleLegacySSERequest(req, res, this.transports, this.onConnect);
-        return;
-      }
-
-      if (url.pathname === "/messages") {
-        if (this.config.stateless) {
-          res.writeHead(404, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "Not found" }));
-          return;
-        }
-        await handleLegacyMessageRequest(req, res, url, this.transports);
-        return;
-      }
-
       res.writeHead(404);
       res.end(JSON.stringify({ error: "Not found" }));
     };
@@ -423,11 +387,7 @@ export class HttpTransport {
   /**
    * Get all active transports (for testing/introspection)
    */
-  getTransports(): Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  > {
+  getTransports(): Map<string, StreamableHTTPServerTransport> {
     return this.transports;
   }
 }

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { readFile, rm, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { AuditLogger } from "./logger.js";
-import type { AuditEntry, AuditConfig } from "./types.js";
+import type { AuditEntry } from "./types.js";
 
 /** Helper: create a temp directory scoped to this test run (atomic, no TOCTOU) */
 async function createTempDir(): Promise<string> {

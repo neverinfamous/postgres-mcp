@@ -10,7 +10,6 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { logger } from "../../utils/logger.js";
 import { asOptionalString } from "../../utils/type-guards.js";
 import { DEFAULTS, readBody } from "./security.js";
@@ -21,30 +20,11 @@ async function handleExistingStreamableSession(
   res: ServerResponse,
   body: unknown,
   sessionId: string,
-  transports: Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  >,
+  transports: Map<string, StreamableHTTPServerTransport>,
 ): Promise<boolean> {
-  if (!transports.has(sessionId)) return false;
   const existing = transports.get(sessionId);
-  if (existing instanceof StreamableHTTPServerTransport) {
-    await existing.handleRequest(req, res, body);
-    return true;
-  }
-  res.writeHead(400, { "Content-Type": "application/json" });
-  res.end(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      error: {
-        code: -32000,
-        message:
-          "Bad Request: Session exists but uses a different transport protocol",
-      },
-      id: null,
-    }),
-  );
+  if (!existing) return false;
+  await existing.handleRequest(req, res, body);
   return true;
 }
 
@@ -78,15 +58,11 @@ async function handleNonPostRequest(
   req: IncomingMessage,
   res: ServerResponse,
   sessionId: string | undefined,
-  transports: Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  >,
+  transports: Map<string, StreamableHTTPServerTransport>,
 ): Promise<void> {
-  if (sessionId && transports.has(sessionId)) {
+  if (sessionId) {
     const existing = transports.get(sessionId);
-    if (existing instanceof StreamableHTTPServerTransport) {
+    if (existing) {
       await existing.handleRequest(req, res);
       return;
     }
@@ -114,11 +90,7 @@ export async function handleStreamableRequest(
   req: IncomingMessage,
   res: ServerResponse,
   config: HttpTransportConfig,
-  transports: Map<
-    string,
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    StreamableHTTPServerTransport | SSEServerTransport
-  >,
+  transports: Map<string, StreamableHTTPServerTransport>,
   onConnect?: (transport: Transport) => void | Promise<void>,
 ): Promise<void> {
   const sessionId = asOptionalString(req.headers["mcp-session-id"]);

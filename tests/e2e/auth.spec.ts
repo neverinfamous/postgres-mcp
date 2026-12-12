@@ -158,9 +158,4 @@ test.describe.serial("Bearer Token Authentication", () => {
 
     expect(response.status).toBe(200);
   });
-
-  test("GET /sse should return 401 without token", async () => {
-    const response = await fetch(`${AUTH_BASE}/sse`);
-    expect(response.status).toBe(401);
-  });
 });

@@ -9,13 +9,7 @@ export default tseslint.config(
     },
   },
   {
-    ignores: [
-      "dist",
-      "node_modules",
-      "src/**/*.test.ts",
-      "src/**/*.spec.ts",
-      "src/**/*.bench.ts",
-    ],
+    ignores: ["dist", "node_modules", "src/**/*.bench.ts"],
   },
   {
     extends: [
@@ -24,6 +18,7 @@ export default tseslint.config(
       ...tseslint.configs.stylisticTypeChecked,
     ],
     files: ["src/**/*.ts"],
+    ignores: ["**/*.test.ts", "**/*.spec.ts"],
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.node },
@@ -153,30 +148,27 @@ export default tseslint.config(
       "no-console": ["error", { allow: ["error", "warn"] }],
     },
   },
-  // http.ts intentionally uses deprecated SSEServerTransport for backward
-  // compatibility with legacy MCP SSE clients (protocol 2024-11-05).
-  {
-    files: ["src/transports/http.ts"],
-    rules: {
-      "@typescript-eslint/no-deprecated": "off",
-    },
-  },
-  // Test files configuration - use simpler parsing without projectService
+  // Test file configuration - catches unused imports/vars but relaxes
+  // type-safety rules that conflict with test patterns (mocks, any casts)
   {
     files: ["src/**/*.test.ts", "src/**/*.spec.ts"],
+    extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.node },
-      parserOptions: {
-        project: null, // Disable project service for test files
-      },
     },
     rules: {
-      // Relax some rules for tests
+      // Core quality rules that should apply to tests
+      "@typescript-eslint/no-unused-vars": [
+        "error",
+        { argsIgnorePattern: "^_" },
+      ],
+      // Relax type-safety rules for test patterns (mocks, any casts, assertions)
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unsafe-assignment": "off",
       "@typescript-eslint/no-unsafe-member-access": "off",
       "@typescript-eslint/no-unsafe-call": "off",
+      "@typescript-eslint/no-unsafe-return": "off",
       "@typescript-eslint/no-unsafe-argument": "off",
     },
   },

@@ -10,45 +10,8 @@
 import { test, expect } from "./fixtures.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 
 test.describe.serial("Advanced Session Management", () => {
-  test("should reject SSE session ID on /mcp (cross-protocol guard)", async ({}, testInfo) => {
-    const baseURL = process.env.MCP_TEST_URL || "http://127.0.0.1:3000";
-
-    // Connect via Legacy SSE to get an SSE session ID
-    const sseTransport = new SSEClientTransport(new URL(`${baseURL}/sse`));
-    const sseClient = new Client(
-      { name: "cross-protocol-test", version: "1.0.0" },
-      { capabilities: {} },
-    );
-
-    try {
-      await sseClient.connect(sseTransport);
-
-      // Try to POST to /mcp with a session ID that doesn't exist in the
-      // Streamable HTTP transport map — should be rejected
-      const response = await fetch(`${baseURL}/mcp`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json, text/event-stream",
-          "mcp-session-id": "fake-sse-session-id",
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "ping",
-        }),
-      });
-
-      // Should be rejected — session ID is unknown
-      expect(response.status).toBe(400);
-    } finally {
-      await sseClient.close();
-    }
-  });
-
   test("should support sequential session isolation", async ({}, testInfo) => {
     const baseURL = process.env.MCP_TEST_URL || "http://127.0.0.1:3000";
 

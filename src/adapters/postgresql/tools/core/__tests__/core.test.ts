@@ -1722,7 +1722,7 @@ describe("Object Tools", () => {
           {
             start_value: 1,
             min_value: 1,
-            max_value: 9223372036854775807,
+            max_value: 9223372036854775807n,
             increment: 1,
             cycle: false,
             cache: 1,
