@@ -29,7 +29,7 @@ pnpm run test:e2e          # Playwright E2E suite (serial workers recommended)
 <!-- BEGIN: REPO_TREE -->
 ```text
 postgres-mcp/
-├── .github/ (22 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
+├── .github/ (23 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
 ├── releases/ (17 files)                       # Release notes archive
 ├── scripts/                                   # Build and documentation generation scripts
 │   ├── generate-server-instructions.ts        # Compiles markdown help into server-instructions.ts
@@ -38,18 +38,18 @@ postgres-mcp/
 │   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (16 files)                  # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (280 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
-│   ├── audit/ (8 files)                       # JSONL audit logging and snapshot/diff tracking
+│   ├── adapters/ (309 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
+│   ├── audit/ (9 files)                       # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (20 files)                       # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (5 files)                         # CLI argument parsing and configuration loader
-│   ├── codemode/ (18 files)                   # V8 isolate (worker_threads) sandboxed Code Mode engine
-│   ├── constants/ (27 files)                  # Compiled and markdown server instructions and defaults
+│   ├── codemode/ (23 files)                   # V8 isolate (worker_threads) sandboxed Code Mode engine
+│   ├── constants/ (29 files)                  # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                   # Dynamic tool-group filter parser and registry
 │   ├── pool/ (2 files)                        # PostgreSQL pg connection pool management
 │   ├── server/ (1 file)                       # MCP server factory and capability registration
 │   ├── transports/ (10 files)                 # stdio, Streamable HTTP, and Legacy SSE transports
 │   ├── types/ (10 files)                      # Core adapter, tool, and protocol TypeScript interfaces
-│   ├── utils/ (21 files)                      # SQL identifier quoting, error formatting, and token estimation
+│   ├── utils/ (23 files)                      # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                 # CLI binary entrypoint
 │   └── index.ts                               # Library and server programmatic entrypoint
 ├── test-server/                               # Manual agent QA matrices, schemas, and code maps
