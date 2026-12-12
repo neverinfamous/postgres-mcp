@@ -33,7 +33,8 @@ postgres-mcp/
 ├── releases/ (17 files)                       # Release notes archive
 ├── scripts/                                   # Build and documentation generation scripts
 │   ├── generate-server-instructions.ts        # Compiles markdown help into server-instructions.ts
-│   ├── patch-npm-deps.sh                      # Dockerfile helper patching bundled npm dependencies
+│   ├── update-badges-commit.ts                # Release-branch check and commit runner for badge updates
+│   ├── update-badges-metrics.ts               # Zod-validated coverage and Playwright metrics loader
 │   ├── update-badges.ts                       # Updates README test and coverage badges after test runs
 │   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
