@@ -14,6 +14,7 @@ import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   KcacheQueryStatsSchema,
@@ -103,12 +104,12 @@ async function handleKcacheQueryStats(
   try {
     const parsed = z
       .object({
-        limit: z.coerce.number().optional(),
+        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
         dbname: z.string().optional(),
         username: z.string().optional(),
         orderBy: z.string().optional(),
-        minCalls: z.coerce.number().optional(),
-        queryPreviewLength: z.coerce.number().optional(),
+        minCalls: z.preprocess(coerceStrictNumber, z.number().optional()),
+        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
         compact: z.boolean().optional(),
       })
       .parse(params ?? {});
@@ -197,8 +198,8 @@ async function handleKcacheTopCpu(
   try {
     const parsed = z
       .object({
-        limit: z.coerce.number().optional(),
-        queryPreviewLength: z.coerce.number().optional(),
+        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
         compact: z.boolean().optional(),
       })
       .parse(params ?? {});
@@ -278,8 +279,8 @@ async function handleKcacheTopIo(
     const parsed = z
       .object({
         type: z.string().optional(),
-        limit: z.coerce.number().optional(),
-        queryPreviewLength: z.coerce.number().optional(),
+        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
         compact: z.boolean().optional(),
       })
       .parse(preprocessed);

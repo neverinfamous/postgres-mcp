@@ -744,7 +744,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
 
     it("should throw ValidationError when numeric parameters are NaN in top_cpu", async () => {
@@ -754,7 +754,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
 
     it("should throw ValidationError when numeric parameters are NaN in top_io", async () => {
@@ -764,7 +764,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
 
     it("should throw ValidationError when numeric parameters are NaN in resource_analysis", async () => {
@@ -774,7 +774,7 @@ describe("Kcache Tools", () => {
         error: string;
       };
       expect(result.success).toBe(false);
-      expect(result.error).toContain("NaN");
+      expect(result.error).toContain("expected number");
     });
   });
 });

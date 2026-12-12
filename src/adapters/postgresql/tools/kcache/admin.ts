@@ -15,6 +15,7 @@ import { z } from "zod";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean } from "../../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   KcacheCreateExtensionSchema,
@@ -246,10 +247,10 @@ async function handleKcacheResourceAnalysis(
     const parsed = z
       .object({
         queryId: z.string().optional(),
-        threshold: z.coerce.number().optional(),
-        limit: z.coerce.number().optional(),
-        minCalls: z.coerce.number().optional(),
-        queryPreviewLength: z.coerce.number().optional(),
+        threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
+        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+        minCalls: z.preprocess(coerceStrictNumber, z.number().optional()),
+        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
         compact: z.boolean().optional(),
       })
       .parse(params ?? {});

@@ -52,6 +52,7 @@ export default tseslint.config(
         {
           allowNullableBoolean: true,
           allowNullableString: true,
+          allowNullableNumber: false,
           allowNullableObject: true,
         },
       ],
@@ -97,6 +98,12 @@ export default tseslint.config(
         },
         {
           selector:
+            "CallExpression[callee.object.object.name='z'][callee.object.property.name='coerce'][callee.property.name='number']",
+          message:
+            "Avoid z.coerce.number(); use strict decimal/finite integer parsing instead.",
+        },
+        {
+          selector:
             ":function[async=true] CallExpression[callee.property.name=/^(?:exists|stat|lstat|realpath|readdir|readFile|writeFile|open|unlink|rm|mkdir|rename|execFile|spawn)Sync$/]",
           message:
             "Avoid synchronous fs/subprocess calls inside async functions; use fs.promises or async execFile.",
@@ -131,16 +138,16 @@ export default tseslint.config(
       eqeqeq: ["error", "always", { null: "ignore" }],
       "prefer-object-has-own": "error",
       "max-lines": [
-        "warn",
+        "error",
         { max: 500, skipBlankLines: false, skipComments: false },
       ],
-      "max-depth": ["warn", 4],
+      "max-depth": ["error", 4],
       "max-lines-per-function": [
-        "warn",
+        "error",
         { max: 80, skipBlankLines: true, skipComments: true },
       ],
-      "no-await-in-loop": "warn",
-      "@typescript-eslint/no-unsafe-type-assertion": "warn",
+      "no-await-in-loop": "error",
+      "@typescript-eslint/no-unsafe-type-assertion": "error",
       // Prevent console.log() which writes to stdout and corrupts MCP stdio transport
       // Only stderr output (error, warn) is safe for MCP servers
       "no-console": ["error", { allow: ["error", "warn"] }],
