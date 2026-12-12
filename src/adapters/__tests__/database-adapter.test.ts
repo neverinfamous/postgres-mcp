@@ -637,12 +637,12 @@ describe("DatabaseAdapter", () => {
       );
     });
 
-    it("should register prompt without argsSchema to avoid SDK validation on undefined args", () => {
+    it("should register prompt with argsSchema when arguments are declared and omit it otherwise", () => {
       const mockServer = {
         registerPrompt: vi.fn(),
       };
 
-      const prompt: PromptDefinition = {
+      const promptWithArgs: PromptDefinition = {
         name: "parameterized_prompt",
         description: "Prompt with args",
         arguments: [
@@ -652,15 +652,29 @@ describe("DatabaseAdapter", () => {
         handler: vi.fn(),
       };
 
-      adapter.testRegisterPrompt(mockServer, prompt);
+      adapter.testRegisterPrompt(mockServer, promptWithArgs);
 
-      const options = mockServer.registerPrompt.mock.calls[0]?.[1] as Record<
+      const withArgsOptions = mockServer.registerPrompt.mock
+        .calls[0]?.[1] as Record<string, unknown>;
+      const argsSchema = withArgsOptions["argsSchema"] as Record<
         string,
         unknown
       >;
-      // argsSchema is intentionally omitted — SDK rejects undefined arguments
-      // when argsSchema is set, even with all-optional fields
-      expect(options["argsSchema"]).toBeUndefined();
+      expect(argsSchema).toBeDefined();
+      expect(argsSchema["tableName"]).toBeDefined();
+      expect(argsSchema["limit"]).toBeDefined();
+
+      const promptWithoutArgs: PromptDefinition = {
+        name: "no_args_prompt",
+        description: "Prompt without args",
+        handler: vi.fn(),
+      };
+
+      adapter.testRegisterPrompt(mockServer, promptWithoutArgs);
+
+      const noArgsOptions = mockServer.registerPrompt.mock
+        .calls[1]?.[1] as Record<string, unknown>;
+      expect(noArgsOptions["argsSchema"]).toBeUndefined();
     });
 
     it("should invoke prompt handler and return result as message", async () => {

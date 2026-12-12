@@ -62,9 +62,6 @@ postgres-mcp/
 │   ├── reset-database.ps1                     # PowerShell script to reset Docker PostgreSQL test DB
 │   ├── test-database.sql                      # Core seed SQL for test_* tables
 │   ├── test-preflight.md                      # Pre-flight slim instructions and resource validation
-│   ├── test-prompts.md                        # Prompt workflow validation checklist
-│   ├── test-prompts.sql                       # Seed SQL for prompt_* tables
-│   ├── test-resources.md                      # PostgreSQL resource URI validation checklist
 │   ├── test-resources.sql                     # Seed SQL for resource test data
 │   └── Tool-Reference.md                      # Complete reference of 278 MCP tools by group
 ├── tests/                                     # Integration and Playwright E2E test suites

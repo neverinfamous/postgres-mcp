@@ -181,7 +181,7 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
   test("should get pg_extension_setup prompt", async () => {
     const response = await client.getPrompt({
       name: "pg_extension_setup",
-      arguments: {},
+      arguments: { extensionName: "pgvector" },
     });
 
     expect(response.messages).toBeDefined();

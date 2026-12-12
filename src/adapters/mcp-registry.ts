@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { ZodType } from "zod";
+import { z, ZodType } from "zod";
 import { logger } from "../utils/logger.js";
 import { isRecord } from "../utils/type-guards.js";
 import type {
@@ -262,32 +262,84 @@ export function registerAdapterPrompts(
   );
 }
 
+function buildPromptArgsSchema(
+  promptArgs: NonNullable<PromptDefinition["arguments"]>,
+): Record<string, z.ZodString | z.ZodOptional<z.ZodString>> {
+  const schema: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
+  for (const arg of promptArgs) {
+    schema[arg.name] = arg.required
+      ? z.string().describe(arg.description)
+      : z.string().optional().describe(arg.description);
+  }
+  return schema;
+}
+
+function normalizePromptArgs(
+  providedArgs: Record<string, unknown> | undefined,
+): Record<string, string> {
+  const args: Record<string, string> = {};
+  if (!providedArgs) {
+    return args;
+  }
+  for (const [key, value] of Object.entries(providedArgs)) {
+    if (typeof value === "string") {
+      args[key] = value;
+    }
+  }
+  return args;
+}
+
+function formatPromptResult(result: unknown): {
+  messages: {
+    role: "user";
+    content: { type: "text"; text: string };
+  }[];
+} {
+  return {
+    messages: [
+      {
+        role: "user" as const,
+        content: {
+          type: "text" as const,
+          text:
+            typeof result === "string"
+              ? result
+              : JSON.stringify(result, null, 2),
+        },
+      },
+    ],
+  };
+}
+
 export function registerSinglePrompt(
   adapter: DatabaseAdapter,
   server: McpServer,
   prompt: PromptDefinition,
 ): void {
+  if (prompt.arguments && prompt.arguments.length > 0) {
+    const argsSchema = buildPromptArgsSchema(prompt.arguments);
+    server.registerPrompt(
+      prompt.name,
+      { description: prompt.description, argsSchema },
+      async (providedArgs) => {
+        const context = adapter.createContext();
+        const result = await prompt.handler(
+          normalizePromptArgs(providedArgs),
+          context,
+        );
+        return formatPromptResult(result);
+      },
+    );
+    return;
+  }
+
   server.registerPrompt(
     prompt.name,
     { description: prompt.description },
-    async (providedArgs) => {
+    async () => {
       const context = adapter.createContext();
-      const args = (providedArgs ?? {}) as Record<string, string>;
-      const result = await prompt.handler(args, context);
-      return {
-        messages: [
-          {
-            role: "user" as const,
-            content: {
-              type: "text" as const,
-              text:
-                typeof result === "string"
-                  ? result
-                  : JSON.stringify(result, null, 2),
-            },
-          },
-        ],
-      };
+      const result = await prompt.handler({}, context);
+      return formatPromptResult(result);
     },
   );
 }

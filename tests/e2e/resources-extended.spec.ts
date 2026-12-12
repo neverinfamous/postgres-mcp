@@ -1,9 +1,11 @@
 /**
  * E2E Tests: Extended Resource Reads
  *
- * Reads the 13 data resources NOT covered by resources.spec.ts.
- * Extension-dependent resources (vector, postgis, crypto) use
- * lenient assertions since extensions may not be installed.
+ * Reads data resources NOT covered by resources.spec.ts, including
+ * structural key assertions from the former test-server/test-resources.md
+ * checklist. Extension-dependent resources (cron, partman, kcache, vector,
+ * postgis, crypto) verify `extensionInstalled` is a boolean since extensions
+ * may not be installed in every environment.
  *
  * Already covered in resources.spec.ts: schema, tables, health, extensions, settings.
  */
@@ -23,6 +25,7 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(Array.isArray(parsed.tableStats)).toBe(true);
     } finally {
       await client.close();
     }
@@ -39,6 +42,7 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(Array.isArray(parsed.connections)).toBe(true);
     } finally {
       await client.close();
     }
@@ -53,6 +57,8 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(parsed).toHaveProperty("stats");
+      expect(parsed).toHaveProperty("health");
     } finally {
       await client.close();
     }
@@ -70,6 +76,8 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(parsed).toHaveProperty("serverVersion");
+      expect(parsed).toHaveProperty("toolCategories");
     } finally {
       await client.close();
     }
@@ -103,6 +111,7 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(typeof parsed.totalIndexes).toBe("number");
     } finally {
       await client.close();
     }
@@ -149,12 +158,71 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(typeof parsed.totalLocks).toBe("number");
     } finally {
       await client.close();
     }
   });
 
   // --- Extension-dependent resources (lenient assertions) ---
+
+  test("postgres://cron returns JSON (pg_cron)", async ({}, testInfo) => {
+    const client = await createClient(getBaseURL(testInfo));
+    try {
+      const response = await client.readResource({ uri: "postgres://cron" });
+      expect(response.contents).toBeDefined();
+      expect(response.contents.length).toBeGreaterThan(0);
+      const content = response.contents[0];
+      const parsed = JSON.parse("text" in content ? content.text : "");
+      expect(typeof parsed.extensionInstalled).toBe("boolean");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("postgres://partman returns JSON (pg_partman)", async ({}, testInfo) => {
+    const client = await createClient(getBaseURL(testInfo));
+    try {
+      const response = await client.readResource({ uri: "postgres://partman" });
+      expect(response.contents).toBeDefined();
+      expect(response.contents.length).toBeGreaterThan(0);
+      const content = response.contents[0];
+      const parsed = JSON.parse("text" in content ? content.text : "");
+      expect(typeof parsed.extensionInstalled).toBe("boolean");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("postgres://kcache returns JSON (pg_stat_kcache)", async ({}, testInfo) => {
+    const client = await createClient(getBaseURL(testInfo));
+    try {
+      const response = await client.readResource({ uri: "postgres://kcache" });
+      expect(response.contents).toBeDefined();
+      expect(response.contents.length).toBeGreaterThan(0);
+      const content = response.contents[0];
+      const parsed = JSON.parse("text" in content ? content.text : "");
+      expect(typeof parsed.extensionInstalled).toBe("boolean");
+    } finally {
+      await client.close();
+    }
+  });
+
+  test("postgres://docstore returns JSON collections", async ({}, testInfo) => {
+    const client = await createClient(getBaseURL(testInfo));
+    try {
+      const response = await client.readResource({
+        uri: "postgres://docstore",
+      });
+      expect(response.contents).toBeDefined();
+      expect(response.contents.length).toBeGreaterThan(0);
+      const content = response.contents[0];
+      const parsed = JSON.parse("text" in content ? content.text : "");
+      expect(Array.isArray(parsed.collections)).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
 
   test("postgres://vector returns JSON (pgvector)", async ({}, testInfo) => {
     const client = await createClient(getBaseURL(testInfo));
@@ -167,6 +235,7 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(typeof parsed.extensionInstalled).toBe("boolean");
     } finally {
       await client.close();
     }
@@ -183,6 +252,7 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(typeof parsed.extensionInstalled).toBe("boolean");
     } finally {
       await client.close();
     }
@@ -199,6 +269,7 @@ test.describe("Extended Resource Reads", () => {
       const content = response.contents[0];
       const parsed = JSON.parse("text" in content ? content.text : "");
       expect(typeof parsed).toBe("object");
+      expect(typeof parsed.extensionInstalled).toBe("boolean");
     } finally {
       await client.close();
     }
