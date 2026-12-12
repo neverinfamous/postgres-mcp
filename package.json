@@ -18,7 +18,7 @@
     "prebuild": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true});require('fs').rmSync('node_modules/.cache/tsconfig.tsbuildinfo',{force:true})\"",
     "build": "tsc",
     "dev": "tsc --watch",
-    "lint": "eslint src/ scripts/ test-server/scripts/",
+    "lint": "eslint src/ scripts/",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && node scripts/update-badges.ts --coverage-only",

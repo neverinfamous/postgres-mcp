@@ -37,6 +37,12 @@ test.describe("Tool Filter Runtime Behavior", () => {
         expect(names).not.toContain("pg_vector_search");
         expect(names).not.toContain("pg_text_search");
         expect(names).not.toContain("pg_transaction_begin");
+
+        const instructions = client.getInstructions() ?? "";
+        expect(instructions).toContain("## Quick Access");
+        expect(instructions).toContain("API: `pg_group_action`");
+        expect(instructions).not.toContain("postgres://help/{group}");
+        expect(instructions).not.toContain("## Active Tools");
       } finally {
         await client.close();
       }
@@ -61,6 +67,10 @@ test.describe("Tool Filter Runtime Behavior", () => {
 
         expect(names).toContain("pg_read_query");
         expect(names).not.toContain("pg_execute_code");
+
+        const instructions = client.getInstructions() ?? "";
+        expect(instructions).toContain("## Quick Access");
+        expect(instructions).not.toContain("API: `pg_group_action`");
       } finally {
         await client.close();
       }
@@ -92,6 +102,44 @@ test.describe("Tool Filter Runtime Behavior", () => {
       }
     } finally {
       stopServer(port);
+    }
+  });
+
+  test("--instruction-level essential vs full controls instruction detail", async () => {
+    const essentialPort = FILTER_PORT_BASE + 4;
+    const fullPort = FILTER_PORT_BASE + 5;
+    await startServer(
+      essentialPort,
+      ["--instruction-level", "essential"],
+      "instructions-essential",
+    );
+    await startServer(
+      fullPort,
+      ["--instruction-level", "full"],
+      "instructions-full",
+    );
+
+    try {
+      const essentialClient = await createClient(
+        `http://127.0.0.1:${essentialPort}`,
+      );
+      const fullClient = await createClient(`http://127.0.0.1:${fullPort}`);
+      try {
+        const essential = essentialClient.getInstructions() ?? "";
+        const full = fullClient.getInstructions() ?? "";
+
+        expect(essential.length).toBeLessThan(full.length);
+        expect(essential).not.toContain("postgres://help/{group}");
+        expect(essential).not.toContain("## Active Tools");
+        expect(full).toContain("postgres://help/{group}");
+        expect(full).toContain("## Active Tools");
+      } finally {
+        await essentialClient.close();
+        await fullClient.close();
+      }
+    } finally {
+      stopServer(essentialPort);
+      stopServer(fullPort);
     }
   });
 });
