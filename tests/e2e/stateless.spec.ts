@@ -2,7 +2,7 @@
  * E2E Tests: Stateless HTTP Mode
  *
  * Tests the --stateless mode behavior. Uses a test-local server
- * on port 3102 to avoid conflicting with the main webServer.
+ * on port 3212 to avoid conflicting with the main webServer or local services.
  */
 
 import { test, expect } from "./fixtures.js";
@@ -10,7 +10,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { killProcessTreeSync } from "./helpers.js";
 
-const STATELESS_PORT = 3102;
+const STATELESS_PORT = 3212;
 const STATELESS_BASE = `http://127.0.0.1:${STATELESS_PORT}`;
 
 let serverProcess: ChildProcess | null = null;

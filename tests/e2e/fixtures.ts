@@ -38,7 +38,7 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
     async ({}, use, workerInfo) => {
       const workerIndex = workerInfo.workerIndex;
       const dbName = `postgres_mcp_test_w${workerIndex}`;
-      const port = 3000 + workerIndex;
+      const port = 3200 + workerIndex;
 
       // Sanitize the password before passing to docker/psql.
       const rawPassword = process.env["POSTGRES_PASSWORD"] ?? "postgres";
