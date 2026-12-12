@@ -29,7 +29,7 @@ pnpm run test:e2e          # Playwright E2E suite (serial workers recommended)
 <!-- BEGIN: REPO_TREE -->
 ```text
 postgres-mcp/
-├── .github/ (15 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
+├── .github/ (16 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
 ├── releases/ (17 files)                       # Release notes archive
 ├── scripts/                                   # Build and documentation generation scripts
 │   ├── generate-server-instructions.ts        # Compiles markdown help into server-instructions.ts
