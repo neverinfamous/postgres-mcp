@@ -113,10 +113,10 @@ export const PgcryptoEncryptSchema = PgcryptoEncryptSchemaBase.transform(
   },
 )
   .refine((data) => data.data !== undefined, {
-    message: "data is required",
+    error: "data is required",
   })
   .refine((data) => data.password !== undefined, {
-    message: "password (or key alias) is required",
+    error: "password (or key alias) is required",
   });
 
 /**
@@ -144,10 +144,10 @@ export const PgcryptoDecryptSchema = PgcryptoDecryptSchemaBase.transform(
   },
 )
   .refine((payload) => payload.data !== undefined, {
-    message: "data (or encryptedData alias) is required",
+    error: "data (or encryptedData alias) is required",
   })
   .refine((payload) => payload.password !== undefined, {
-    message: "password (or key alias) is required",
+    error: "password (or key alias) is required",
   });
 
 /**
@@ -174,7 +174,7 @@ export const PgcryptoGenRandomUuidSchema = z
     (data) =>
       data.count === undefined || (data.count >= 1 && data.count <= 100),
     {
-      message: "Number of UUIDs must be between 1 and 100",
+      error: "Number of UUIDs must be between 1 and 100",
       path: ["count"],
     },
   );
@@ -204,14 +204,14 @@ export const PgcryptoRandomBytesSchema = z
       .describe("Output encoding (default: hex)"),
   })
   .refine((data) => data.length !== undefined, {
-    message: "length is required",
+    error: "length is required",
     path: ["length"],
   })
   .refine(
     (data) =>
       data.length === undefined || (data.length >= 1 && data.length <= 1024),
     {
-      message: "Number of random bytes must be between 1 and 1024",
+      error: "Number of random bytes must be between 1 and 1024",
       path: ["length"],
     },
   );
@@ -266,10 +266,10 @@ export const PgcryptoCryptSchema = PgcryptoCryptSchemaBase.transform(
   },
 )
   .refine((data) => data.password !== undefined, {
-    message: "password (or data alias) is required",
+    error: "password (or data alias) is required",
   })
   .refine((data) => data.salt !== undefined, {
-    message: "salt is required",
+    error: "salt is required",
   });
 
 // =============================================================================

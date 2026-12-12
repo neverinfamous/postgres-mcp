@@ -77,7 +77,7 @@ export const ListPartitionsSchema = z.preprocess(
       data.parentTable !== undefined ||
       data.name !== undefined,
     {
-      message: "One of table, parent, parentTable, or name is required",
+      error: "One of table, parent, parentTable, or name is required",
       path: ["table"],
     },
   ),
@@ -103,7 +103,7 @@ export const PartitionInfoSchema = z.preprocess(
       data.parentTable !== undefined ||
       data.name !== undefined,
     {
-      message: "One of table, parent, parentTable, or name is required",
+      error: "One of table, parent, parentTable, or name is required",
       path: ["table"],
     },
   ),

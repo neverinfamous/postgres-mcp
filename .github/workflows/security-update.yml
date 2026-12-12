@@ -10,7 +10,8 @@ on:
     paths:
       - "Dockerfile"
       - "package.json"
-      - "package-lock.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
   workflow_dispatch:
 
 permissions:
@@ -20,7 +21,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: security-update-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   security-scan:

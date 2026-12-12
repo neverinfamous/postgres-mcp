@@ -56,10 +56,10 @@ export const GeometryColumnSchema = z
     ifNotExists: data.ifNotExists,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometryColumn alias) is required",
+    error: "column (or geom/geometryColumn alias) is required",
   })
   .refine(
     (data) => {
@@ -75,7 +75,7 @@ export const GeometryColumnSchema = z
         "GEOMETRY",
       ].includes(t);
     },
-    { message: "type must be a valid geometry type" },
+    { error: "type must be a valid geometry type" },
   );
 
 // =============================================================================
@@ -173,23 +173,23 @@ export const GeometryDistanceSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine(
     (data) => !Number.isNaN(data.point.lat) && !Number.isNaN(data.point.lng),
     {
-      message: "point (or lat/lng) is required",
+      error: "point (or lat/lng) is required",
     },
   )
   .refine((data) => data.maxDistance === undefined || data.maxDistance >= 0, {
-    message: "distance must be a non-negative number",
+    error: "distance must be a non-negative number",
   })
   .refine(
     (data) =>
       !data.unit ||
       ["meters", "m", "kilometers", "km", "miles", "mi"].includes(data.unit),
     {
-      message:
+      error:
         "unit must be a valid distance unit (meters, m, kilometers, km, miles, mi)",
     },
   )
@@ -198,7 +198,7 @@ export const GeometryDistanceSchema = z
       Number.isNaN(data.point.lat) ||
       (data.point.lat >= -90 && data.point.lat <= 90),
     {
-      message: "lat must be between -90 and 90 degrees",
+      error: "lat must be between -90 and 90 degrees",
     },
   )
   .refine(
@@ -206,7 +206,7 @@ export const GeometryDistanceSchema = z
       Number.isNaN(data.point.lng) ||
       (data.point.lng >= -180 && data.point.lng <= 180),
     {
-      message: "lng must be between -180 and 180 degrees",
+      error: "lng must be between -180 and 180 degrees",
     },
   );
 
@@ -279,15 +279,15 @@ export const PointInPolygonSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometry/geometryColumn alias) is required",
+    error: "column (or geom/geometry/geometryColumn alias) is required",
   })
   .refine(
     (data) => !Number.isNaN(data.point.lat) && !Number.isNaN(data.point.lng),
     {
-      message: "point (or lat/lng) is required",
+      error: "point (or lat/lng) is required",
     },
   )
   .refine(
@@ -295,7 +295,7 @@ export const PointInPolygonSchema = z
       Number.isNaN(data.point.lat) ||
       (data.point.lat >= -90 && data.point.lat <= 90),
     {
-      message: "lat must be between -90 and 90 degrees",
+      error: "lat must be between -90 and 90 degrees",
     },
   )
   .refine(
@@ -303,7 +303,7 @@ export const PointInPolygonSchema = z
       Number.isNaN(data.point.lng) ||
       (data.point.lng >= -180 && data.point.lng <= 180),
     {
-      message: "lng must be between -180 and 180 degrees",
+      error: "lng must be between -180 and 180 degrees",
     },
   );
 
@@ -337,10 +337,10 @@ export const SpatialIndexSchema = z
     schema: data.schema,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometry/geometryColumn alias) is required",
+    error: "column (or geom/geometry/geometryColumn alias) is required",
   });
 
 // =============================================================================
@@ -403,16 +403,16 @@ export const BufferSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometryColumn alias) is required",
+    error: "column (or geom/geometryColumn alias) is required",
   })
   .refine((data) => data.distance !== 0, {
-    message: "distance (or radius/meters alias) is required and cannot be zero",
+    error: "distance (or radius/meters alias) is required and cannot be zero",
   })
   .refine((data) => data.simplify === undefined || data.simplify >= 0, {
-    message:
+    error:
       "simplify must be a non-negative number if provided (0 to disable)",
   })
   .refine(
@@ -420,7 +420,7 @@ export const BufferSchema = z
       !data.unit ||
       ["meters", "m", "kilometers", "km", "miles", "mi"].includes(data.unit),
     {
-      message:
+      error:
         "unit must be a valid distance unit (meters, m, kilometers, km, miles, mi)",
     },
   );
@@ -501,13 +501,13 @@ export const IntersectionSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometryColumn alias) is required",
+    error: "column (or geom/geometryColumn alias) is required",
   })
   .refine((data) => data.geometry !== "", {
-    message:
+    error:
       "geometry is required (WKT like 'POINT(0 0)' or GeoJSON string/object)",
   });
 
@@ -558,22 +558,22 @@ export const BoundingBoxSchema = z
     select: data.select,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometryColumn alias) is required",
+    error: "column (or geom/geometryColumn alias) is required",
   })
   .refine((data) => data.minLng !== undefined, {
-    message: "minLng is required",
+    error: "minLng is required",
   })
   .refine((data) => data.minLat !== undefined, {
-    message: "minLat is required",
+    error: "minLat is required",
   })
   .refine((data) => data.maxLng !== undefined, {
-    message: "maxLng is required",
+    error: "maxLng is required",
   })
   .refine((data) => data.maxLat !== undefined, {
-    message: "maxLat is required",
+    error: "maxLat is required",
   });
 
 // =============================================================================
@@ -637,28 +637,28 @@ export const GeocodeSchema = z
     srid: data.srid,
   }))
   .refine((data) => data.lat !== undefined, {
-    message: "lat (or latitude alias) is required",
+    error: "lat (or latitude alias) is required",
   })
   .refine((data) => data.lng !== undefined, {
-    message: "lng (or lon/longitude alias) is required",
+    error: "lng (or lon/longitude alias) is required",
   })
   .refine(
     (data) => data.lat === undefined || (data.lat >= -90 && data.lat <= 90),
     {
-      message: "lat must be between -90 and 90 degrees",
+      error: "lat must be between -90 and 90 degrees",
     },
   )
   .refine(
     (data) => data.lng === undefined || (data.lng >= -180 && data.lng <= 180),
     {
-      message: "lng must be between -180 and 180 degrees",
+      error: "lng must be between -180 and 180 degrees",
     },
   )
   .refine(
     (data) =>
       data.srid === undefined || (Number.isInteger(data.srid) && data.srid > 0),
     {
-      message: "srid must be a positive integer",
+      error: "srid must be a positive integer",
     },
   );
 

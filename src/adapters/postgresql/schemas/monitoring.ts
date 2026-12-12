@@ -163,7 +163,7 @@ export const CapacityPlanningSchema = z.preprocess(
         return val === undefined || val >= 0;
       },
       {
-        message: "Projection days must be a non-negative number",
+        error: "Projection days must be a non-negative number",
         path: ["days"],
       },
     )

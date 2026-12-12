@@ -195,14 +195,14 @@ export const UpsertSchema = z
     conflictColumns: d.conflictColumns ?? [],
   }))
   .refine((d) => d.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_upsert({ table: "users", data: { name: "John" }, conflictColumns: ["id"] })',
   })
   .refine((d) => Object.keys(d.data).length > 0, {
-    message: "data (or values alias) is required",
+    error: "data (or values alias) is required",
   })
   .refine((d) => d.conflictColumns.length > 0, {
-    message:
+    error:
       "conflictColumns must not be empty - specify columns for ON CONFLICT clause",
   });
 
@@ -248,11 +248,11 @@ export const BatchInsertSchema = z
     rows: data.rows ?? [],
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_batch_insert({ table: "users", rows: [{ name: "John" }, { name: "Jane" }] })',
   })
   .refine((data) => data.rows.length > 0, {
-    message:
+    error:
       'rows must not be empty. Provide at least one row to insert, e.g., rows: [{ column: "value" }]',
   });
 
@@ -338,7 +338,7 @@ export const CountSchema = z
     where: data.where ?? data.condition ?? data.filter,
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_count({ table: "users" }) or pg_count({ table: "users", where: "active = true" })',
   });
 
@@ -413,7 +413,7 @@ export const ExistsSchema = z
     where: data.where ?? data.condition ?? data.filter,
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_exists({ table: "users" }) or pg_exists({ table: "users", where: "id = 1" })',
   });
 
@@ -464,6 +464,6 @@ export const TruncateSchema = z
     table: data.table ?? data.tableName ?? "",
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName alias) is required. Usage: pg_truncate({ table: "logs" }) or pg_truncate({ table: "logs", cascade: true })',
   });

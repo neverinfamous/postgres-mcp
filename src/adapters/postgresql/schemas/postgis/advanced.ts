@@ -54,13 +54,13 @@ export const GeoTransformSchema = z
     limit: data.limit,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometryColumn alias) is required",
+    error: "column (or geom/geometryColumn alias) is required",
   })
   .refine((data) => data.toSrid > 0, {
-    message: "toSrid (or targetSrid alias) is required",
+    error: "toSrid (or targetSrid alias) is required",
   });
 
 // =============================================================================
@@ -165,15 +165,15 @@ export const GeoClusterSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or geom/geometryColumn alias) is required",
+    error: "column (or geom/geometryColumn alias) is required",
   })
   .refine(
     (data) =>
       !data.method || ["dbscan", "kmeans"].includes(data.method.toLowerCase()),
-    { message: "method must be 'dbscan' or 'kmeans'" },
+    { error: "method must be 'dbscan' or 'kmeans'" },
   );
 
 // =============================================================================
@@ -234,20 +234,20 @@ export const GeometryBufferSchema = GeometryBufferSchemaBase.transform(
   },
 )
   .refine((data) => data.geometry !== "", {
-    message: "geometry (or wkt/geojson alias) is required",
+    error: "geometry (or wkt/geojson alias) is required",
   })
   .refine((data) => data.distance !== 0, {
-    message: "distance (or radius/meters alias) is required and cannot be zero",
+    error: "distance (or radius/meters alias) is required and cannot be zero",
   })
   .refine((data) => data.simplify === undefined || data.simplify >= 0, {
-    message: "simplify must be a non-negative number if provided",
+    error: "simplify must be a non-negative number if provided",
   })
   .refine(
     (data) =>
       !data.unit ||
       ["meters", "m", "kilometers", "km", "miles", "mi"].includes(data.unit),
     {
-      message:
+      error:
         "unit must be a valid distance unit (meters, m, kilometers, km, miles, mi)",
     },
   );
@@ -267,10 +267,10 @@ export const GeometryIntersectionSchema =
       geometry2: data.geometry2 ?? data.geom2 ?? "",
     }))
     .refine((data) => data.geometry1 !== "", {
-      message: "geometry1 is required",
+      error: "geometry1 is required",
     })
     .refine((data) => data.geometry2 !== "", {
-      message: "geometry2 is required",
+      error: "geometry2 is required",
     });
 
 // pg_geometry_transform
@@ -304,8 +304,8 @@ export const GeometryTransformSchema = GeometryTransformSchemaBase.transform(
   }),
 )
   .refine((data) => data.geometry !== "", {
-    message: "geometry (or wkt/geojson alias) is required",
+    error: "geometry (or wkt/geojson alias) is required",
   })
   .refine((data) => data.toSrid > 0, {
-    message: "toSrid (or targetSrid alias) is required",
+    error: "toSrid (or targetSrid alias) is required",
   });

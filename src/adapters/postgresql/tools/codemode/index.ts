@@ -128,7 +128,7 @@ export const ExecuteCodeSchema = z
     readonly: data.readonly,
   }))
   .refine((data) => data.code !== "", {
-    message: "code is required",
+    error: "code is required",
   });
 
 // Schema for pg_execute_code output

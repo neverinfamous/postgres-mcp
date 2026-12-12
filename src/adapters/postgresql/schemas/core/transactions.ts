@@ -97,7 +97,7 @@ export const TransactionIdSchema = z
     transactionId: data.transactionId ?? data.txId ?? data.tx ?? "",
   }))
   .refine((data) => data.transactionId !== "", {
-    message:
+    error:
       'transactionId is required. Get one from pg_transaction_begin first, then pass {transactionId: "..."}',
   });
 
@@ -118,13 +118,13 @@ export const SavepointSchema = z
     name: data.name ?? data.savepoint ?? "",
   }))
   .refine((data) => data.transactionId !== "" && data.name !== "", {
-    message:
+    error:
       'Both transactionId and name are required. Example: {transactionId: "...", name: "sp1"}',
   })
   .refine(
     (data) => data.name === "" || /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(data.name),
     {
-      message:
+      error:
         "Savepoint name must be a valid SQL identifier (letters, numbers, underscores only)",
     },
   );
@@ -230,11 +230,11 @@ export const TransactionExecuteSchema = z
     limit: data.limit ?? 1000,
   }))
   .refine((data) => data.statements.length > 0, {
-    message:
+    error:
       'statements is required. Format: {statements: [{sql: "INSERT INTO..."}, {sql: "UPDATE..."}]}. Each statement must be an object with "sql" property, not a raw string.',
   })
   .refine((data) => data.statements.every((s) => s.sql !== ""), {
-    message:
+    error:
       'Each statement must have "sql" (or "query" alias). Format: {statements: [{sql: "INSERT INTO..."}]}',
   });
 

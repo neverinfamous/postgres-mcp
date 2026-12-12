@@ -44,7 +44,7 @@ export const CreateSchemaSchema = z
     ifNotExists: data.ifNotExists,
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or schema alias) is required",
+    error: "name (or schema alias) is required",
   });
 
 export const DropSchemaSchemaBase = z.object({
@@ -59,7 +59,7 @@ export const DropSchemaSchemaBase = z.object({
 export const DropSchemaSchema = z
   .preprocess(preprocessCreateSchemaParams, DropSchemaSchemaBase)
   .refine((data) => typeof data.name === "string" && data.name.length > 0, {
-    message: "name (or schema alias) is required",
+    error: "name (or schema alias) is required",
   });
 
 // Base schema for MCP visibility (shows both name and sequenceName)
@@ -177,7 +177,7 @@ export const CreateSequenceSchema = z.preprocess(
       ifNotExists: data.ifNotExists,
     }))
     .refine((data) => data.name !== "", {
-      message: "name (or sequenceName/sequence alias) is required",
+      error: "name (or sequenceName/sequence alias) is required",
     }),
 );
 
@@ -236,10 +236,10 @@ export const CreateViewSchema = z
     checkOption: data.checkOption,
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or viewName alias) is required",
+    error: "name (or viewName alias) is required",
   })
   .refine((data) => data.query !== "", {
-    message: "query (or sql/definition alias) is required",
+    error: "query (or sql/definition alias) is required",
   });
 
 // =============================================================================
@@ -283,7 +283,7 @@ function preprocessDropSequenceParams(input: unknown): unknown {
 export const DropSequenceSchema = z
   .preprocess(preprocessDropSequenceParams, DropSequenceSchemaBase)
   .refine((data) => typeof data.name === "string" && data.name.length > 0, {
-    message: "name (or sequenceName/sequence alias) is required",
+    error: "name (or sequenceName/sequence alias) is required",
   });
 
 /**
@@ -327,7 +327,7 @@ function preprocessDropViewParams(input: unknown): unknown {
 export const DropViewSchema = z
   .preprocess(preprocessDropViewParams, DropViewSchemaBase)
   .refine((data) => typeof data.name === "string" && data.name.length > 0, {
-    message: "name (or viewName/view alias) is required",
+    error: "name (or viewName/view alias) is required",
   });
 
 // =============================================================================

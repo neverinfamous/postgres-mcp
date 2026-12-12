@@ -55,9 +55,9 @@ tmp/
 temp/
 *.tmp
 
-# Lock files (keep package-lock.json)
+# Lock files (keep pnpm-lock.yaml)
 yarn.lock
-pnpm-lock.yaml
+package-lock.json
 
 # Test server runtime files (test plans, docs, SQL seeds, and scripts are tracked)
 test-server/*.db

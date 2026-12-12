@@ -51,7 +51,7 @@ export const ReadQuerySchema = ReadQueryParseSchema.transform((data) => ({
   params: data.params,
   transactionId: data.transactionId ?? data.txId ?? data.tx,
 })).refine((data) => data.sql !== "", {
-  message: "sql (or query alias) is required",
+  error: "sql (or query alias) is required",
 });
 
 // MCP visibility schema - sql OR query required (both optional in schema, refine enforces)
@@ -92,7 +92,7 @@ export const WriteQuerySchema = WriteQueryParseSchema.transform((data) => ({
   params: data.params,
   transactionId: data.transactionId ?? data.txId ?? data.tx,
 })).refine((data) => data.sql !== "", {
-  message: "sql (or query alias) is required",
+  error: "sql (or query alias) is required",
 });
 
 // =============================================================================
@@ -185,7 +185,7 @@ export const DescribeTableSchema = z
     schema: data.schema,
   }))
   .refine((data) => data.table !== "", {
-    message:
+    error:
       'table (or tableName/name alias) is required. Usage: pg_describe_table({ table: "users" }) or pg_describe_table({ table: "public.users" })',
   });
 
@@ -407,10 +407,10 @@ export const CreateTableSchema = z
     ifNotExists: data.ifNotExists,
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or table alias) is required",
+    error: "name (or table alias) is required",
   })
   .refine((data) => data.columns !== undefined && data.columns.length > 0, {
-    message: "columns must not be empty",
+    error: "columns must not be empty",
   });
 
 // Base schema for MCP visibility - exported for inputSchema
@@ -436,5 +436,5 @@ export const DropTableSchema = z
     cascade: data.cascade,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName/name alias) is required",
+    error: "table (or tableName/name alias) is required",
   });

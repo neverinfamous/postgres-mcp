@@ -4,25 +4,16 @@ FROM node:24-alpine AS builder
 
 WORKDIR /app
 
-# Upgrade packages for security and install curl from edge for CVE fixes
-RUN apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main curl && \
-    apk upgrade --no-cache && \
+# Upgrade packages for security
+RUN apk upgrade --no-cache && \
     apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0'
 
-# Upgrade npm globally to get fixed versions of bundled packages
-RUN npm install -g npm@latest --force && npm cache clean --force
-
-# Patch npm's bundled dependencies for known CVEs (shared script — single source of truth)
-COPY scripts/patch-npm-deps.sh ./scripts/
-RUN sh scripts/patch-npm-deps.sh
-
-
 # Copy package files first for better layer caching
-COPY package.json pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 
 # Install pnpm and all dependencies (including devDependencies for build)
-RUN npm install -g pnpm@11.9.0 && \
-    pnpm install --no-frozen-lockfile
+RUN npm install -g pnpm@12.29.0 && \
+    pnpm install --frozen-lockfile
 
 # Copy source code
 COPY tsconfig.json ./
@@ -39,15 +30,17 @@ FROM node:24-alpine
 
 WORKDIR /app
 
-# Install runtime dependencies with security fixes (curl intentionally excluded — reduces attack surface)
+# Security Notes:
+# - Alpine OS packages are upgraded via `apk upgrade --no-cache` plus `zlib>=1.3.2-r0` and `musl>=1.2.6-r6` from Alpine edge.
+# - Runtime vs bundled: production dependencies are installed via `pnpm@12.29.0` in the builder stage and pruned with `pnpm prune --prod`.
+#   `npm`, `npx`, and `corepack` are removed from the production image to eliminate bundled npm CVEs (tar, diff, minimatch, picomatch, brace-expansion).
+# - Transitive runtime packages are pinned via `pnpm-workspace.yaml` `overrides` (`cross-spawn`, `minimatch`).
+
+# Install runtime dependencies with security fixes (curl, npm, npx, corepack excluded — reduces attack surface)
 RUN apk add --no-cache ca-certificates && \
     apk upgrade --no-cache && \
     apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0' 'musl>=1.2.6-r6' && \
-    npm install -g npm@latest --force && npm cache clean --force
-
-# Patch npm's bundled dependencies for known CVEs (with cache cleanup for lean image)
-COPY scripts/patch-npm-deps.sh ./scripts/
-RUN sh scripts/patch-npm-deps.sh --clean-cache
+    rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /root/.npm
 
 # Copy built artifacts and production dependencies
 COPY --from=builder /app/dist ./dist

@@ -1,4 +1,9 @@
+packages:
+  - '.'
+
 allowBuilds:
   '@swc/core': true
+
 overrides:
-  vite: 8.3.8
+  cross-spawn: ^7.1.2
+  minimatch: ^11.0.12

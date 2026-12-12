@@ -76,7 +76,7 @@ export const StatsPercentilesSchema = z.preprocess(
       data.percentiles === undefined ||
       data.percentiles.every((p) => p >= 0 && p <= 1),
     {
-      message: "All percentiles must be between 0 and 1",
+      error: "All percentiles must be between 0 and 1",
       path: ["percentiles"],
     },
   ),
@@ -85,10 +85,10 @@ export const StatsPercentilesSchema = z.preprocess(
 export const StatsCorrelationSchema = z.preprocess(
   preprocessCorrelationParams,
   StatsCorrelationSchemaBase.refine((data) => data.column1 !== undefined, {
-    message: "column1 (or alias 'x') is required",
+    error: "column1 (or alias 'x') is required",
     path: ["column1"],
   }).refine((data) => data.column2 !== undefined, {
-    message: "column2 (or alias 'y') is required",
+    error: "column2 (or alias 'y') is required",
     path: ["column2"],
   }),
 );
@@ -96,10 +96,10 @@ export const StatsCorrelationSchema = z.preprocess(
 export const StatsRegressionSchema = z.preprocess(
   preprocessRegressionParams,
   StatsRegressionSchemaBase.refine((data) => data.xColumn !== undefined, {
-    message: "xColumn (or alias 'x' or 'column1') is required",
+    error: "xColumn (or alias 'x' or 'column1') is required",
     path: ["xColumn"],
   }).refine((data) => data.yColumn !== undefined, {
-    message: "yColumn (or alias 'y' or 'column2') is required",
+    error: "yColumn (or alias 'y' or 'column2') is required",
     path: ["yColumn"],
   }),
 );
@@ -112,11 +112,11 @@ export const StatsTimeSeriesSchema = z.preprocess(
       .describe("Time bucket size (default: day)"),
   })
     .refine((data) => data.valueColumn !== undefined, {
-      message: "valueColumn (or alias 'value') is required",
+      error: "valueColumn (or alias 'value') is required",
       path: ["valueColumn"],
     })
     .refine((data) => data.timeColumn !== undefined, {
-      message: "timeColumn (or alias 'time') is required",
+      error: "timeColumn (or alias 'time') is required",
       path: ["timeColumn"],
     }),
 );
@@ -126,7 +126,7 @@ export const StatsDistributionSchema = z.preprocess(
   StatsDistributionSchemaBase.refine(
     (data) => data.buckets === undefined || Number(data.buckets) > 0,
     {
-      message: "buckets must be greater than 0",
+      error: "buckets must be greater than 0",
       path: ["buckets"],
     },
   ),
@@ -160,7 +160,7 @@ export const StatsHypothesisSchema = z.preprocess(
       (data) => data.hypothesizedMean !== 0 || data.hypothesizedMean === 0,
       {
         // This allows 0 as a valid hypothesized mean - refinement always passes
-        message: "hypothesizedMean (or mean/expected alias) is required",
+        error: "hypothesizedMean (or mean/expected alias) is required",
       },
     )
     .refine(
@@ -168,7 +168,7 @@ export const StatsHypothesisSchema = z.preprocess(
         data.populationStdDev === undefined ||
         Number(data.populationStdDev) > 0,
       {
-        message: "populationStdDev must be greater than 0",
+        error: "populationStdDev must be greater than 0",
         path: ["populationStdDev"],
       },
     ),
@@ -179,7 +179,7 @@ export const StatsSamplingSchema = z.preprocess(
   StatsSamplingSchemaBase.refine(
     (data) => data.sampleSize === undefined || Number(data.sampleSize) > 0,
     {
-      message: "sampleSize must be greater than 0",
+      error: "sampleSize must be greater than 0",
       path: ["sampleSize"],
     },
   ).refine(
@@ -187,7 +187,7 @@ export const StatsSamplingSchema = z.preprocess(
       data.percentage === undefined ||
       (Number(data.percentage) >= 0 && Number(data.percentage) <= 100),
     {
-      message: "percentage must be between 0 and 100",
+      error: "percentage must be between 0 and 100",
       path: ["percentage"],
     },
   ),

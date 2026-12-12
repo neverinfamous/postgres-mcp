@@ -1,4 +1,4 @@
-# Dependencies (use clean npm ci inside Docker)
+# Dependencies (use clean pnpm install inside Docker)
 node_modules/
 
 # Build output (rebuilt inside Docker)
@@ -60,9 +60,9 @@ releases/
 .eslintcache/
 .nyc_output/
 
-# Lock files (keep package-lock.json)
+# Lock files (keep pnpm-lock.yaml)
 yarn.lock
-pnpm-lock.yaml
+package-lock.json
 
 # Test database files
 test-database/

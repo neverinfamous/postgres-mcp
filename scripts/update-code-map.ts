@@ -34,50 +34,63 @@ function updateCodeMap(argv: readonly string[]): number {
   }
 
   const codeMapPath = path.join(ROOT, "test-server/code-map.md");
-  if (!fs.existsSync(codeMapPath)) {
-    console.error("code-map.md not found at", codeMapPath);
+  let fd: number;
+  try {
+    fd = fs.openSync(codeMapPath, checkOnly ? "r" : "r+");
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      console.error("code-map.md not found at", codeMapPath);
+    } else {
+      console.error("Failed to open code-map.md:", err);
+    }
     return 1;
   }
 
-  const original = fs.readFileSync(codeMapPath, "utf-8");
-  let content = original;
-  if (!content.startsWith(AUTO_GEN_HEADER)) {
-    content = `${AUTO_GEN_HEADER}\n\n${content}`;
-  }
+  try {
+    const original = fs.readFileSync(fd, "utf-8");
+    let content = original;
+    if (!content.startsWith(AUTO_GEN_HEADER)) {
+      content = `${AUTO_GEN_HEADER}\n\n${content}`;
+    }
 
-  const startMarker = "<!-- BEGIN: TOOL_MAPPING -->";
-  const endMarker = "<!-- END: TOOL_MAPPING -->";
-  const startIdx = content.indexOf(startMarker);
-  const endIdx = content.indexOf(endMarker);
-  if (startIdx === -1 || endIdx === -1 || startIdx >= endIdx) {
-    console.error(
-      `Missing or inverted marker pair ${startMarker} ... ${endMarker} in ${codeMapPath}`,
-    );
-    return 1;
-  }
-
-  const toolsMd = buildToolsMarkdown();
-  content = content.replace(
-    /<!-- BEGIN: TOOL_MAPPING -->[\s\S]*?<!-- END: TOOL_MAPPING -->/,
-    () => `${startMarker}\n${toolsMd}\n${endMarker}`,
-  );
-
-  const normalize = (s: string): string => s.replace(/\r\n/g, "\n");
-  const changed = normalize(content) !== normalize(original);
-  if (checkOnly) {
-    if (changed) {
+    const startMarker = "<!-- BEGIN: TOOL_MAPPING -->";
+    const endMarker = "<!-- END: TOOL_MAPPING -->";
+    const startIdx = content.indexOf(startMarker);
+    const endIdx = content.indexOf(endMarker);
+    if (startIdx === -1 || endIdx === -1 || startIdx >= endIdx) {
       console.error(
-        "code-map.md is out of date. Run: pnpm run generate:code-map",
+        `Missing or inverted marker pair ${startMarker} ... ${endMarker} in ${codeMapPath}`,
       );
       return 1;
     }
-    console.log("code-map.md is up to date.");
-    return 0;
-  }
 
-  fs.writeFileSync(codeMapPath, content);
-  console.log("code-map.md updated successfully.");
-  return 0;
+    const toolsMd = buildToolsMarkdown();
+    content = content.replace(
+      /<!-- BEGIN: TOOL_MAPPING -->[\s\S]*?<!-- END: TOOL_MAPPING -->/,
+      () => `${startMarker}\n${toolsMd}\n${endMarker}`,
+    );
+
+    const normalize = (s: string): string => s.replace(/\r\n/g, "\n");
+    const changed = normalize(content) !== normalize(original);
+    if (checkOnly) {
+      if (changed) {
+        console.error(
+          "code-map.md is out of date. Run: pnpm run generate:code-map",
+        );
+        return 1;
+      }
+      console.log("code-map.md is up to date.");
+      return 0;
+    }
+
+    fs.ftruncateSync(fd, 0);
+    fs.writeSync(fd, content, 0, "utf-8");
+    console.log("code-map.md updated successfully.");
+    return 0;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 process.exitCode = updateCodeMap(process.argv.slice(2));

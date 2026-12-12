@@ -122,14 +122,33 @@ const MUTATING_SELECT_CLAUSES =
 const MUTATING_PG_FUNCTIONS =
   /\b(?:pg_terminate_backend|pg_cancel_backend|pg_reload_conf|pg_rotate_logfile|set_config|lo_creat|lo_create|lo_unlink|lo_import|lo_export|dblink_exec|pg_advisory_lock)\s*\(/i;
 
+function trimSemicolonsAndWhitespace(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end) {
+    const ch = value.charCodeAt(start);
+    if (ch === 59 || ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12 || ch === 11) {
+      start++;
+    } else {
+      break;
+    }
+  }
+  while (end > start) {
+    const ch = value.charCodeAt(end - 1);
+    if (ch === 59 || ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12 || ch === 11) {
+      end--;
+    } else {
+      break;
+    }
+  }
+  return value.slice(start, end).trim();
+}
+
 /**
  * Conservative read-only SQL check for PostgreSQL adapter defense-in-depth.
  */
 export function isReadOnlyPostgresStatement(sql: string): boolean {
-  const cleaned = stripPgComments(sql)
-    .replace(/^[;\s]+/, "")
-    .replace(/[;\s]+$/, "")
-    .trim();
+  const cleaned = trimSemicolonsAndWhitespace(stripPgComments(sql));
   if (cleaned === "") {
     return true;
   }

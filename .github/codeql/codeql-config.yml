@@ -1,0 +1,14 @@
+name: "postgres-mcp CodeQL Config"
+
+paths-ignore:
+  - "coverage/**"
+  - "dist/**"
+  - "logs/**"
+  - "releases/**"
+  - "snapshots/**"
+  - "test-results/**"
+  - "test-server/**"
+  - "tests/**"
+  - "tmp/**"
+  - "**/*.test.ts"
+  - "**/__tests__/**"

@@ -20,7 +20,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: publish-npm-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   publish:
@@ -35,15 +35,20 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.ref }}
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          run_install: false
+
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.x"
           registry-url: "https://registry.npmjs.org"
-          cache: "npm"
+          cache: "pnpm"
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Read version
         id: version
@@ -68,7 +73,7 @@ jobs:
 
       - name: Build package
         if: steps.check.outputs.skip != 'true'
-        run: npm run build
+        run: pnpm run build
 
       - name: Publish to NPM
         if: steps.check.outputs.skip != 'true'

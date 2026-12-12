@@ -164,12 +164,12 @@ export const CreateIndexSchema = z
     };
   })
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   })
   .refine((data) => data.name !== "", {
-    message:
+    error:
       "name (or indexName/index alias) is required (or provide table and columns to auto-generate)",
   })
   .refine((data) => data.columns.length > 0, {
-    message: "columns (or column alias) is required",
+    error: "columns (or column alias) is required",
   });

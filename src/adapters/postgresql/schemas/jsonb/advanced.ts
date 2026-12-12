@@ -52,7 +52,7 @@ const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
       data.table !== undefined ||
       data.tableName !== undefined,
     {
-      message:
+      error:
         "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
     },
   )
@@ -62,7 +62,7 @@ const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
       data.column !== undefined ||
       data.col !== undefined,
     {
-      message:
+      error:
         "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
     },
   );
@@ -101,10 +101,10 @@ const JsonbStatsSchemaRefined = JsonbStatsSchemaBase.extend({
   sampleSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -137,10 +137,10 @@ const JsonbIndexSuggestSchemaRefined = JsonbIndexSuggestSchemaBase.extend({
   sampleSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -173,10 +173,10 @@ const JsonbSecurityScanSchemaRefined = JsonbSecurityScanSchemaBase.extend({
   sampleSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   });
 
 // Full schema with preprocess (for handler parsing)

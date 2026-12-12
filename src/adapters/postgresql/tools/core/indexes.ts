@@ -302,7 +302,7 @@ const DropIndexSchema = z
     name: data.name ?? data.index ?? data.indexName ?? "",
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or index/indexName alias) is required",
+    error: "name (or index/indexName alias) is required",
   });
 
 /**

@@ -53,13 +53,13 @@ const JsonbExtractSchemaRefined = JsonbExtractSchemaBase.extend({
   limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -108,16 +108,16 @@ export const JsonbSetSchemaBase = z.object({
 // Internal schema with refine (for handler validation)
 const JsonbSetSchemaRefined = JsonbSetSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
-  { message: "Either 'table' or 'tableName' is required" },
+  { error: "Either 'table' or 'tableName' is required" },
 )
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== undefined || data.filter !== undefined, {
-    message: "Either 'where' or 'filter' is required",
+    error: "Either 'where' or 'filter' is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -163,13 +163,13 @@ const JsonbContainsSchemaRefined = JsonbContainsSchemaBase.extend({
   limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
-    message: "Either 'table' or 'tableName' is required",
+    error: "Either 'table' or 'tableName' is required",
   })
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.value !== undefined || data.contains !== undefined, {
-    message: "Either 'value' or 'contains' is required",
+    error: "Either 'value' or 'contains' is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -217,7 +217,7 @@ const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
       data.table !== undefined ||
       data.tableName !== undefined,
     {
-      message:
+      error:
         "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
     },
   )
@@ -227,12 +227,12 @@ const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
       data.column !== undefined ||
       data.col !== undefined,
     {
-      message:
+      error:
         "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
     },
   )
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -273,19 +273,19 @@ export const JsonbInsertSchemaBase = z.object({
 // Internal schema with refine (for handler validation)
 const JsonbInsertSchemaRefined = JsonbInsertSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
-  { message: "Either 'table' or 'tableName' is required" },
+  { error: "Either 'table' or 'tableName' is required" },
 )
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== undefined || data.filter !== undefined, {
-    message: "Either 'where' or 'filter' is required",
+    error: "Either 'where' or 'filter' is required",
   })
   .refine((data) => data.value !== undefined, {
-    message: "value is required",
+    error: "value is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -319,16 +319,16 @@ export const JsonbDeleteSchemaBase = z.object({
 // Internal schema with refine (for handler validation)
 const JsonbDeleteSchemaRefined = JsonbDeleteSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
-  { message: "Either 'table' or 'tableName' is required" },
+  { error: "Either 'table' or 'tableName' is required" },
 )
   .refine((data) => data.column !== undefined || data.col !== undefined, {
-    message: "Either 'column' or 'col' is required",
+    error: "Either 'column' or 'col' is required",
   })
   .refine((data) => data.path !== undefined, {
-    message: "path is required",
+    error: "path is required",
   })
   .refine((data) => data.where !== undefined || data.filter !== undefined, {
-    message: "Either 'where' or 'filter' is required",
+    error: "Either 'where' or 'filter' is required",
   });
 
 // Full schema with preprocess (for handler parsing)
@@ -361,7 +361,7 @@ const JsonbTypeofSchemaRefined = JsonbTypeofSchemaBase.refine(
     data.table !== undefined ||
     data.tableName !== undefined,
   {
-    message:
+    error:
       "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
   },
 ).refine(
@@ -370,7 +370,7 @@ const JsonbTypeofSchemaRefined = JsonbTypeofSchemaBase.refine(
     data.column !== undefined ||
     data.col !== undefined,
   {
-    message:
+    error:
       "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
   },
 );
@@ -401,7 +401,7 @@ const JsonbKeysSchemaRefined = JsonbKeysSchemaBase.refine(
     data.table !== undefined ||
     data.tableName !== undefined,
   {
-    message:
+    error:
       "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
   },
 ).refine(
@@ -410,7 +410,7 @@ const JsonbKeysSchemaRefined = JsonbKeysSchemaBase.refine(
     data.column !== undefined ||
     data.col !== undefined,
   {
-    message:
+    error:
       "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
   },
 );
@@ -447,7 +447,7 @@ const JsonbStripNullsSchemaRefined = JsonbStripNullsSchemaBase.refine(
     data.table !== undefined ||
     data.tableName !== undefined,
   {
-    message:
+    error:
       "Either 'json' (raw json) or 'table' + 'column' (table mode) is required",
   },
 ).refine(
@@ -456,7 +456,7 @@ const JsonbStripNullsSchemaRefined = JsonbStripNullsSchemaBase.refine(
     data.column !== undefined ||
     data.col !== undefined,
   {
-    message:
+    error:
       "Either 'json' (raw json) or 'table' + 'column' (table mode) is required",
   },
 );
@@ -501,7 +501,7 @@ export const JsonbAggSchemaBase = z.object({
 const JsonbAggSchemaRefined = JsonbAggSchemaBase.extend({
   limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
 }).refine((data) => data.table !== undefined || data.tableName !== undefined, {
-  message: "Either 'table' or 'tableName' is required",
+  error: "Either 'table' or 'tableName' is required",
 });
 
 // Full schema with preprocess (for handler parsing)

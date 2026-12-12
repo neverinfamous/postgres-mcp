@@ -127,7 +127,7 @@ export const CronScheduleSchemaBase = z.object({
 export const CronScheduleSchema = z.preprocess(
   preprocessCronParams,
   CronScheduleSchemaBase.refine((data) => data.schedule !== undefined, {
-    message: "schedule is required",
+    error: "schedule is required",
   })
     .refine(
       (data) =>
@@ -135,7 +135,7 @@ export const CronScheduleSchema = z.preprocess(
         data.sql !== undefined ||
         data.query !== undefined,
       {
-        message: "Either command, sql, or query must be provided",
+        error: "Either command, sql, or query must be provided",
       },
     )
     .refine(
@@ -144,7 +144,7 @@ export const CronScheduleSchema = z.preprocess(
         return error === undefined;
       },
       {
-        message:
+        error:
           "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
       },
     )
@@ -191,7 +191,7 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
   preprocessCronParams,
   CronScheduleInDatabaseSchemaBase.refine(
     (data) => data.schedule !== undefined,
-    { message: "schedule is required" },
+    { error: "schedule is required" },
   )
     .refine(
       (data) =>
@@ -199,11 +199,11 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
         data.sql !== undefined ||
         data.query !== undefined,
       {
-        message: "Either command, sql, or query must be provided",
+        error: "Either command, sql, or query must be provided",
       },
     )
     .refine((data) => data.database !== undefined || data.db !== undefined, {
-      message: "Either database or db must be provided",
+      error: "Either database or db must be provided",
     })
     .refine(
       (data) => {
@@ -211,7 +211,7 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
         return error === undefined;
       },
       {
-        message:
+        error:
           "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
       },
     )
@@ -228,7 +228,7 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
       };
     })
     .refine((data) => data.jobName !== undefined, {
-      message: "jobName (or name alias) is required",
+      error: "jobName (or name alias) is required",
     }),
 );
 
@@ -247,7 +247,7 @@ export const CronUnscheduleSchema = CronUnscheduleSchemaBase.refine(
     data.jobName !== undefined ||
     data.name !== undefined,
   {
-    message: "Either jobId or jobName (or name alias) must be provided",
+    error: "Either jobId or jobName (or name alias) must be provided",
   },
 ).transform((data) => ({
   jobId:
@@ -302,7 +302,7 @@ export const CronAlterJobSchema = z
       return error === undefined;
     },
     {
-      message:
+      error:
         "pg_cron interval syntax only supports 1-59 seconds. For 60+ seconds, use standard cron syntax.",
     },
   )
@@ -311,7 +311,7 @@ export const CronAlterJobSchema = z
       data.jobId !== undefined ||
       data.jobName !== undefined ||
       data.name !== undefined,
-    { message: "Either jobId or jobName (or name alias) must be provided" },
+    { error: "Either jobId or jobName (or name alias) must be provided" },
   )
   .transform((data) => ({
     ...data,

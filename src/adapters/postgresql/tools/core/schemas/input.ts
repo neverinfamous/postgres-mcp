@@ -163,7 +163,7 @@ export const ObjectDetailsSchema = z
     type: data.type ?? data.objectType,
   }))
   .refine((data) => data.name !== "", {
-    message: "name (or object/objectName/table alias) is required",
+    error: "name (or object/objectName/table alias) is required",
   });
 
 export const AnalyzeDbHealthSchemaBase = z.object({
@@ -247,5 +247,5 @@ export const AnalyzeQueryIndexesSchema =
     params: data.params,
     verbosity: data.verbosity ?? "summary",
   })).refine((data) => data.sql !== "", {
-    message: "sql (or query alias) is required",
+    error: "sql (or query alias) is required",
   });

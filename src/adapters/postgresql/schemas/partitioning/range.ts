@@ -107,12 +107,12 @@ export const CreatePartitionedTableSchema = z.preprocess(
   CreatePartitionedTableSchemaBase.refine(
     (data) => typeof data.name === "string" && data.name.length > 0,
     {
-      message: "name (or table alias) is required",
+      error: "name (or table alias) is required",
       path: ["name"],
     },
   )
     .refine((data) => Array.isArray(data.columns) && data.columns.length > 0, {
-      message: "columns must not be empty",
+      error: "columns must not be empty",
       path: ["columns"],
     })
     .refine(
@@ -120,7 +120,7 @@ export const CreatePartitionedTableSchema = z.preprocess(
         typeof data.partitionBy === "string" &&
         ["range", "list", "hash"].includes(data.partitionBy),
       {
-        message: "partitionBy is required (range, list, or hash)",
+        error: "partitionBy is required (range, list, or hash)",
         path: ["partitionBy"],
       },
     )
@@ -128,7 +128,7 @@ export const CreatePartitionedTableSchema = z.preprocess(
       (data) =>
         typeof data.partitionKey === "string" && data.partitionKey.length > 0,
       {
-        message: "partitionKey is required",
+        error: "partitionKey is required",
         path: ["partitionKey"],
       },
     ),
@@ -196,19 +196,19 @@ export const CreatePartitionSchema = z.preprocess(
       data.parentTable !== undefined ||
       data.table !== undefined,
     {
-      message: "One of parent, parentTable, or table is required",
+      error: "One of parent, parentTable, or table is required",
       path: ["parent"],
     },
   )
     .refine(
       (data) => data.name !== undefined || data.partitionName !== undefined,
       {
-        message: "One of name or partitionName is required",
+        error: "One of name or partitionName is required",
         path: ["name"],
       },
     )
     .refine((data) => data.forValues !== undefined || data.isDefault === true, {
-      message:
+      error:
         "Either forValues or isDefault: true is required. Use isDefault: true for DEFAULT partitions.",
       path: ["forValues"],
     })
@@ -220,7 +220,7 @@ export const CreatePartitionSchema = z.preprocess(
             data.subpartitionBy.toLowerCase(),
           )),
       {
-        message: "subpartitionBy must be range, list, or hash",
+        error: "subpartitionBy must be range, list, or hash",
         path: ["subpartitionBy"],
       },
     ),
@@ -278,7 +278,7 @@ export const AttachPartitionSchema = z.preprocess(
       data.parentTable !== undefined ||
       data.table !== undefined,
     {
-      message: "One of parent, parentTable, or table is required",
+      error: "One of parent, parentTable, or table is required",
       path: ["parent"],
     },
   )
@@ -288,13 +288,13 @@ export const AttachPartitionSchema = z.preprocess(
         data.partitionTable !== undefined ||
         data.partitionName !== undefined,
       {
-        message:
+        error:
           "One of partition, partitionTable, or partitionName is required",
         path: ["partition"],
       },
     )
     .refine((data) => data.forValues !== undefined || data.isDefault === true, {
-      message:
+      error:
         "Either forValues or isDefault: true is required. Use isDefault: true for DEFAULT partitions.",
       path: ["forValues"],
     }),
@@ -339,7 +339,7 @@ export const DetachPartitionSchema = z.preprocess(
       data.parentTable !== undefined ||
       data.table !== undefined,
     {
-      message: "One of parent, parentTable, or table is required",
+      error: "One of parent, parentTable, or table is required",
       path: ["parent"],
     },
   ).refine(
@@ -348,7 +348,7 @@ export const DetachPartitionSchema = z.preprocess(
       data.partitionTable !== undefined ||
       data.partitionName !== undefined,
     {
-      message: "One of partition, partitionTable, or partitionName is required",
+      error: "One of partition, partitionTable, or partitionName is required",
       path: ["partition"],
     },
   ),

@@ -297,7 +297,7 @@ export const VectorClusterSchema = VectorClusterSchemaBase.transform((data) => {
     schema: data.schema,
   };
 }).refine((data) => data.k !== undefined, {
-  message: "k (or clusters alias) is required",
+  error: "k (or clusters alias) is required",
 });
 
 // Management schemas
@@ -368,7 +368,7 @@ export const VectorDimensionReduceSchema =
       seed: rawSeed != null ? Number(rawSeed) : undefined,
     };
   }).refine((data) => data.targetDimensions !== undefined, {
-    message: "targetDimensions (or dimensions alias) is required",
+    error: "targetDimensions (or dimensions alias) is required",
   });
 
 export const EmbedSchemaBase = z.object({

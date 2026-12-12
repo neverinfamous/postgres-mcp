@@ -40,10 +40,10 @@ export const CitextCompareSchemaBase = z.object({
 export const CitextCompareSchema = z
   .preprocess(normalizeOptionalParams, CitextCompareSchemaBase)
   .refine((data) => typeof data.value1 === "string", {
-    message: "value1 is required",
+    error: "value1 is required",
   })
   .refine((data) => typeof data.value2 === "string", {
-    message: "value2 is required",
+    error: "value2 is required",
   });
 
 // =============================================================================
@@ -127,10 +127,10 @@ export const CitextConvertColumnSchema = z
     toType: data.toType?.toLowerCase() ?? "citext",
   }))
   .refine((data) => data.table !== "", {
-    message: "table is required",
+    error: "table is required",
   })
   .refine((data) => data.column !== "", {
-    message: "column (or col alias) is required",
+    error: "column (or col alias) is required",
   });
 
 /**
@@ -236,7 +236,7 @@ export const CitextSchemaAdvisorSchema = z
     compact: data.compact ?? true,
   }))
   .refine((data) => data.table !== "", {
-    message: "table (or tableName alias) is required",
+    error: "table (or tableName alias) is required",
   });
 
 // =============================================================================

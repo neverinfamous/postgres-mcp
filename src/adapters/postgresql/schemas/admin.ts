@@ -196,7 +196,7 @@ export const ReindexSchema = z
       return true;
     },
     {
-      message:
+      error:
         "target must be one of 'table', 'index', 'schema', 'database', or 'system'",
     },
   )
@@ -210,7 +210,7 @@ export const ReindexSchema = z
       return true;
     },
     {
-      message: "name is required when target is table, index, or schema",
+      error: "name is required when target is table, index, or schema",
     },
   );
 
@@ -379,7 +379,7 @@ export const ClusterSchema = z
       return true;
     },
     {
-      message: "table is required when specifying an index",
+      error: "table is required when specifying an index",
     },
   );
 
