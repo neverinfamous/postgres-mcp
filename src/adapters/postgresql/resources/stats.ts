@@ -45,6 +45,65 @@ function toNum(value: unknown): number {
   return 0;
 }
 
+function mapTableStatsRow(row: Record<string, unknown>): TableStatsRow {
+  return {
+    schemaname: toStr(row["schemaname"]),
+    table_name: toStr(row["table_name"]),
+    seq_scan: toNum(row["seq_scan"]),
+    idx_scan: toNum(row["idx_scan"]),
+    inserts: toNum(row["inserts"]),
+    updates: toNum(row["updates"]),
+    deletes: toNum(row["deletes"]),
+    live_tuples: toNum(row["live_tuples"]),
+    dead_tuples: toNum(row["dead_tuples"]),
+    n_mod_since_analyze: toNum(row["n_mod_since_analyze"]),
+    percent_modified_since_analyze: toNum(
+      row["percent_modified_since_analyze"],
+    ),
+    statsStale: row["stats_stale"] === true,
+  };
+}
+
+function buildStatsRecommendations(
+  tables: readonly TableStatsRow[],
+): StatsRecommendation[] {
+  const recommendations: StatsRecommendation[] = [];
+
+  for (const table of tables.slice(0, 10)) {
+    const pctStale = table.percent_modified_since_analyze;
+    if (table.live_tuples < 100) continue;
+
+    if (pctStale > 20) {
+      recommendations.push({
+        priority: "HIGH",
+        table: `${table.schemaname}.${table.table_name}`,
+        percentStale: pctStale,
+        statsStale: true,
+        action: `ANALYZE ${table.schemaname}.${table.table_name};`,
+        reason: "Stale statistics may lead to poor query plans",
+      });
+    } else if (pctStale > 10) {
+      recommendations.push({
+        priority: "MEDIUM",
+        table: `${table.schemaname}.${table.table_name}`,
+        percentStale: pctStale,
+        statsStale: true,
+        action: `ANALYZE ${table.schemaname}.${table.table_name};`,
+        reason: "Statistics could be fresher for optimal query planning",
+      });
+    }
+  }
+
+  if (recommendations.length === 0) {
+    recommendations.push({
+      priority: "INFO",
+      message: "Table statistics are up to date",
+    });
+  }
+
+  return recommendations;
+}
+
 export function createStatsResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -56,7 +115,6 @@ export function createStatsResource(
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
     handler: async (_uri: string, _context: RequestContext) => {
-      // Table stats with statsStale calculation
       const tableStats = await adapter.executeQuery(`
                 SELECT schemaname, relname as table_name,
                        seq_scan, idx_scan, n_tup_ins as inserts,
@@ -78,7 +136,6 @@ export function createStatsResource(
                 LIMIT 50
             `);
 
-      // Cache hit ratio
       const cacheStats = await adapter.executeQuery(`
                 SELECT 
                     sum(heap_blks_read) as heap_read,
@@ -90,67 +147,12 @@ export function createStatsResource(
                 FROM pg_statio_user_tables
             `);
 
-      // Process tables with statsStale field
-      const rawTables = tableStats.rows ?? [];
-      const tables: TableStatsRow[] = rawTables.map((row) => ({
-        schemaname: toStr(row["schemaname"]),
-        table_name: toStr(row["table_name"]),
-        seq_scan: toNum(row["seq_scan"]),
-        idx_scan: toNum(row["idx_scan"]),
-        inserts: toNum(row["inserts"]),
-        updates: toNum(row["updates"]),
-        deletes: toNum(row["deletes"]),
-        live_tuples: toNum(row["live_tuples"]),
-        dead_tuples: toNum(row["dead_tuples"]),
-        n_mod_since_analyze: toNum(row["n_mod_since_analyze"]),
-        percent_modified_since_analyze: toNum(
-          row["percent_modified_since_analyze"],
-        ),
-        statsStale: row["stats_stale"] === true,
-      }));
-
-      // Generate stale statistics recommendations
-      const recommendations: StatsRecommendation[] = [];
-
-      for (const table of tables.slice(0, 10)) {
-        const pctStale = table.percent_modified_since_analyze;
-        // Only flag tables with sufficient rows (small tables don't benefit from ANALYZE)
-        if (table.live_tuples < 100) continue;
-
-        if (pctStale > 20) {
-          recommendations.push({
-            priority: "HIGH",
-            table: table.schemaname + "." + table.table_name,
-            percentStale: pctStale,
-            statsStale: true,
-            action:
-              "ANALYZE " + table.schemaname + "." + table.table_name + ";",
-            reason: "Stale statistics may lead to poor query plans",
-          });
-        } else if (pctStale > 10) {
-          recommendations.push({
-            priority: "MEDIUM",
-            table: table.schemaname + "." + table.table_name,
-            percentStale: pctStale,
-            statsStale: true,
-            action:
-              "ANALYZE " + table.schemaname + "." + table.table_name + ";",
-            reason: "Statistics could be fresher for optimal query planning",
-          });
-        }
-      }
-
-      if (recommendations.length === 0) {
-        recommendations.push({
-          priority: "INFO",
-          message: "Table statistics are up to date",
-        });
-      }
+      const tables = (tableStats.rows ?? []).map(mapTableStatsRow);
 
       return {
         tableStats: tables,
         cacheHitRatio: cacheStats.rows?.[0],
-        recommendations,
+        recommendations: buildStatsRecommendations(tables),
       };
     },
   };

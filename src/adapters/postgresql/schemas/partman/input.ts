@@ -6,28 +6,8 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
-
-/**
- * Helper type for raw partman input with common aliases
- */
-interface RawPartmanInput {
-  parentTable?: string;
-  table?: string; // Common alias → parentTable
-  parent?: string; // Alias → parentTable (documented in ServerInstructions)
-  name?: string; // Alias → parentTable (documented in ServerInstructions)
-  controlColumn?: string;
-  column?: string; // Common alias → controlColumn
-  control?: string; // pg_partman native name → controlColumn
-  partitionColumn?: string; // Alias → controlColumn (consistent with other partition tools)
-  targetTable?: string;
-  target?: string; // Alias → targetTable
-  interval?: string;
-  partitionInterval?: string; // Alias → interval
-  retentionKeepTable?: boolean;
-  keepTable?: boolean; // Alias → retentionKeepTable
-  [key: string]: unknown;
-}
 
 /**
  * Preprocess partman parameters to normalize common input patterns:
@@ -49,67 +29,40 @@ export const DEPRECATED_INTERVALS: Record<string, string> = {
 };
 
 function preprocessPartmanParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  const raw = input as RawPartmanInput;
-  const result = { ...raw };
+  const result: Record<string, unknown> = { ...input };
 
-  // Alias: table → parentTable
-  if (result.table && !result.parentTable) {
-    result.parentTable = result.table;
-  }
-
-  // Alias: parent → parentTable (documented in ServerInstructions)
-  if (result.parent && !result.parentTable) {
-    result.parentTable = result.parent;
-  }
-
-  // Alias: name → parentTable (documented in ServerInstructions)
-  if (result.name && !result.parentTable) {
-    result.parentTable = result.name;
-  }
-
-  // Alias: column → controlColumn
-  if (result.column && !result.controlColumn) {
-    result.controlColumn = result.column;
-  }
-
-  // Alias: control → controlColumn (pg_partman native terminology)
-  if (result.control && !result.controlColumn) {
-    result.controlColumn = result.control;
-  }
-
-  // Alias: partitionColumn → controlColumn (consistent with other partition tools)
-  if (result.partitionColumn && !result.controlColumn) {
-    result.controlColumn = result.partitionColumn;
-  }
-
-  // Alias: target → targetTable
-  if (result.target && !result.targetTable) {
-    result.targetTable = result.target;
-  }
-
-  // Alias: partitionInterval → interval (more intuitive name)
-  if (result.partitionInterval && !result.interval) {
-    result.interval = result.partitionInterval;
-  }
+  const setIfMissing = (target: string, sources: readonly string[]): void => {
+    if (result[target] !== undefined && result[target] !== "") return;
+    for (const src of sources) {
+      if (result[src] !== undefined && result[src] !== null && result[src] !== "") {
+        result[target] = result[src];
+        return;
+      }
+    }
+  };
+  setIfMissing("parentTable", ["table", "parent", "name"]);
+  setIfMissing("controlColumn", ["column", "control", "partitionColumn"]);
+  setIfMissing("targetTable", ["target"]);
+  setIfMissing("interval", ["partitionInterval"]);
 
   // Alias: keepTable → retentionKeepTable
   if (
-    result.keepTable !== undefined &&
-    result.retentionKeepTable === undefined
+    result["keepTable"] !== undefined &&
+    result["retentionKeepTable"] === undefined
   ) {
-    result.retentionKeepTable = result.keepTable;
+    result["retentionKeepTable"] = result["keepTable"];
   }
 
   // Auto-prefix public. for parentTable when no schema specified
   if (
-    typeof result.parentTable === "string" &&
-    !result.parentTable.includes(".")
+    typeof result["parentTable"] === "string" &&
+    !result["parentTable"].includes(".")
   ) {
-    result.parentTable = `public.${result.parentTable}`;
+    result["parentTable"] = `public.${result["parentTable"]}`;
   }
 
   return result;

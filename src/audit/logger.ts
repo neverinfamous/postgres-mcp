@@ -11,6 +11,51 @@
 
 import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import {
+  asBoolean,
+  asNumber,
+  asNullableString,
+  asOptionalString,
+  asString,
+  asStringArray,
+  isRecord,
+} from "../utils/type-guards.js";
+import { runSequential } from "../utils/async-helpers.js";
+
+const VALID_CATEGORIES = new Set<string>([
+  "read",
+  "write",
+  "admin",
+  "auth",
+  "error",
+]);
+
+function isAuditCategory(val: string): val is AuditEntry["category"] {
+  return VALID_CATEGORIES.has(val);
+}
+
+function parseAuditEntry(raw: unknown): AuditEntry | null {
+  if (!isRecord(raw) || typeof raw["tool"] !== "string") return null;
+  const rawCategory = asString(raw["category"], "write");
+  return {
+    timestamp: asString(raw["timestamp"]),
+    requestId: asString(raw["requestId"]),
+    tool: raw["tool"],
+    category: isAuditCategory(rawCategory) ? rawCategory : "write",
+    scope: asString(raw["scope"]),
+    user: asNullableString(raw["user"]),
+    scopes: asStringArray(raw["scopes"]),
+    durationMs: asNumber(raw["durationMs"]),
+    success: asBoolean(raw["success"]),
+    error: asOptionalString(raw["error"]),
+    args: isRecord(raw["args"]) ? raw["args"] : undefined,
+    backup: asOptionalString(raw["backup"]),
+    tokenEstimate:
+      typeof raw["tokenEstimate"] === "number"
+        ? raw["tokenEstimate"]
+        : undefined,
+  };
+}
 import type { AuditConfig, AuditEntry } from "./types.js";
 
 /** Maximum entries to buffer before forcing a flush */
@@ -184,7 +229,8 @@ export class AuditLogger {
 
         return tail.reduce<AuditEntry[]>((acc, line) => {
           try {
-            acc.push(JSON.parse(line) as AuditEntry);
+            const entry = parseAuditEntry(JSON.parse(line));
+            if (entry) acc.push(entry);
           } catch {
             // Gracefully ignore corrupted or partial log entries
           }
@@ -223,12 +269,12 @@ export class AuditLogger {
       const info = await stat(this.config.logPath).catch(() => null);
       if (!info || info.size < this.config.maxSizeBytes) return;
 
-      // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups
-      for (let i = 4; i >= 1; i--) {
+      // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups (order matters!)
+      await runSequential([4, 3, 2, 1], async (i) => {
         const oldFile = `${this.config.logPath}.${String(i)}`;
         const newFile = `${this.config.logPath}.${String(i + 1)}`;
-        await rename(oldFile, newFile).catch(() => null); // ignore if .i doesn't exist
-      }
+        await rename(oldFile, newFile).catch(() => null);
+      });
 
       // Rename current to .1
       const rotatedPath = `${this.config.logPath}.1`;

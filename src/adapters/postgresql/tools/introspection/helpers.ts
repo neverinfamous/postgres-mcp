@@ -7,6 +7,7 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/index.js";
+import { asString, asStringArray } from "../../../../utils/type-guards.js";
 
 // =============================================================================
 // Internal types
@@ -95,15 +96,15 @@ export async function fetchForeignKeys(
   );
 
   return (result.rows ?? []).map((row) => ({
-    constraintName: row["constraint_name"] as string,
-    fromSchema: row["from_schema"] as string,
-    fromTable: row["from_table"] as string,
+    constraintName: asString(row["constraint_name"]),
+    fromSchema: asString(row["from_schema"]),
+    fromTable: asString(row["from_table"]),
     fromColumns: parseArrayColumn(row["from_columns"]),
-    toSchema: row["to_schema"] as string,
-    toTable: row["to_table"] as string,
+    toSchema: asString(row["to_schema"]),
+    toTable: asString(row["to_table"]),
     toColumns: parseArrayColumn(row["to_columns"]),
-    onDelete: row["on_delete"] as string,
-    onUpdate: row["on_update"] as string,
+    onDelete: asString(row["on_delete"]),
+    onUpdate: asString(row["on_update"]),
   }));
 }
 
@@ -148,8 +149,8 @@ export async function fetchTableNodes(
   );
 
   return (result.rows ?? []).map((row) => ({
-    schema: row["schema"] as string,
-    table: row["table_name"] as string,
+    schema: asString(row["schema"]),
+    table: asString(row["table_name"]),
     rowCount: Number(row["row_count"]) || 0,
     sizeBytes: Number(row["size_bytes"]) || 0,
   }));
@@ -163,7 +164,7 @@ export async function fetchTableNodes(
  * Parse PostgreSQL array column (handles both native arrays and string format)
  */
 export function parseArrayColumn(value: unknown): string[] {
-  if (Array.isArray(value)) return value as string[];
+  if (Array.isArray(value)) return asStringArray(value);
   if (typeof value === "string") {
     const trimmed = value.replace(/^{|}$/g, "");
     if (trimmed === "") return [];

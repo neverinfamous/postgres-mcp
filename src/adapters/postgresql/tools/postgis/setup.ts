@@ -19,6 +19,11 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import {
+  asBoolean,
+  asOptionalString,
+  isRecord,
+} from "../../../../utils/type-guards.js";
+import {
   GeometryColumnSchemaBase,
   GeometryColumnSchema,
   SpatialIndexSchemaBase,
@@ -83,89 +88,83 @@ export function createGeometryColumnTool(
     outputSchema: GeometryColumnOutputSchema,
     annotations: write("Add Geometry Column"),
     icons: getToolIcons("postgis", write("Add Geometry Column")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = GeometryColumnSchema.parse(params ?? {});
+    handler: (params: unknown, _context: RequestContext) =>
+      handleGeometryColumn(adapter, params),
+  };
+}
 
-        const schemaName = parsed.schema ?? "public";
-        const srid = parsed.srid ?? 4326;
-        const geomType = parsed.type ?? "GEOMETRY";
+async function handleGeometryColumn(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const parsed = GeometryColumnSchema.parse(params ?? {});
+    const schemaName = parsed.schema ?? "public";
+    const srid = parsed.srid ?? 4326;
+    const geomType = parsed.type ?? "GEOMETRY";
 
-        // Always check if column already exists (for accurate response message)
-        const checkSql = `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`;
-        const checkResult = await adapter.executeQuery(checkSql, [
-          schemaName,
-          parsed.table,
-          parsed.column,
-        ]);
-        const columnExists =
-          checkResult.rows !== undefined && checkResult.rows.length > 0;
+    const checkResult = await adapter.executeQuery(
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+      [schemaName, parsed.table, parsed.column],
+    );
+    const columnExists =
+      checkResult.rows !== undefined && checkResult.rows.length > 0;
 
-        if (columnExists) {
-          if (parsed.ifNotExists === true) {
-            return {
-              success: true,
-              alreadyExists: true,
-              table: parsed.table,
-              column: parsed.column,
-            };
-          }
-          // Without ifNotExists: true, this should be an error
-          return {
-            success: false,
-            error: `Column "${parsed.column}" already exists in table "${parsed.table}".`,
-            table: parsed.table,
-            column: parsed.column,
-            suggestion:
-              "Use ifNotExists: true to skip this error if the column already exists.",
-          };
-        }
-
-        // Check if table exists before trying to add column
-        const tableCheckSql = `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`;
-        const tableCheckResult = await adapter.executeQuery(tableCheckSql, [
-          schemaName,
-          parsed.table,
-        ]);
-        if ((tableCheckResult.rows?.length ?? 0) === 0) {
-          return {
-            success: false,
-            error: `Table "${parsed.table}" does not exist in schema "${schemaName}".`,
-            table: parsed.table,
-            schema: schemaName,
-            code: "TABLE_NOT_FOUND",
-            category: "query",
-            suggestion: "Create the table first, then add the geometry column.",
-            recoverable: false,
-          };
-        }
-
-        const sql = `SELECT AddGeometryColumn($1, $2, $3, $4, $5, 2)`;
-        await adapter.executeQuery(sql, [
-          schemaName,
-          parsed.table,
-          parsed.column,
-          srid,
-          geomType,
-        ]);
-
+    if (columnExists) {
+      if (parsed.ifNotExists === true) {
         return {
           success: true,
+          alreadyExists: true,
           table: parsed.table,
           column: parsed.column,
-          srid,
-          type: geomType,
         };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_geometry_column",
-          table:
-            ((params as Record<string, unknown>)?.["table"] as string) ??
-            undefined,
-        });
       }
-    },
-  };
+      return {
+        success: false,
+        error: `Column "${parsed.column}" already exists in table "${parsed.table}".`,
+        table: parsed.table,
+        column: parsed.column,
+        suggestion:
+          "Use ifNotExists: true to skip this error if the column already exists.",
+      };
+    }
+
+    const tableCheckResult = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, parsed.table],
+    );
+    if ((tableCheckResult.rows?.length ?? 0) === 0) {
+      return {
+        success: false,
+        error: `Table "${parsed.table}" does not exist in schema "${schemaName}".`,
+        table: parsed.table,
+        schema: schemaName,
+        code: "TABLE_NOT_FOUND",
+        category: "query",
+        suggestion: "Create the table first, then add the geometry column.",
+        recoverable: false,
+      };
+    }
+
+    await adapter.executeQuery(
+      `SELECT AddGeometryColumn($1, $2, $3, $4, $5, 2)`,
+      [schemaName, parsed.table, parsed.column, srid, geomType],
+    );
+
+    return {
+      success: true,
+      table: parsed.table,
+      column: parsed.column,
+      srid,
+      type: geomType,
+    };
+  } catch (error: unknown) {
+    const table = isRecord(params) ? asOptionalString(params["table"]) : undefined;
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_geometry_column",
+      ...(table !== undefined ? { table } : {}),
+    });
+  }
 }
 
 export function createSpatialIndexTool(
@@ -180,81 +179,80 @@ export function createSpatialIndexTool(
     outputSchema: SpatialIndexOutputSchema,
     annotations: write("Create Spatial Index"),
     icons: getToolIcons("postgis", write("Create Spatial Index")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const { table, column, name, ifNotExists, schema } =
-          SpatialIndexSchema.parse(params);
-        const schemaName = schema ?? "public";
-        const indexNameRaw = name ?? `idx_${table}_${column}_gist`;
-
-        // Check if table exists before trying to create index
-        const tableCheckSql = `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`;
-        const tableCheckResult = await adapter.executeQuery(tableCheckSql, [
-          schemaName,
-          table,
-        ]);
-        if ((tableCheckResult.rows?.length ?? 0) === 0) {
-          return {
-            success: false,
-            error: `Table "${table}" does not exist in schema "${schemaName}".`,
-            table,
-            schema: schemaName,
-            code: "TABLE_NOT_FOUND",
-            category: "query",
-            suggestion: "Create the table first, then add the spatial index.",
-            recoverable: false,
-          };
-        }
-
-        // Check if index already exists (for accurate response message)
-        const checkSql = `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND tablename = $2 AND indexname = $3) as exists`;
-        const checkResult = await adapter.executeQuery(checkSql, [
-          schemaName,
-          table,
-          indexNameRaw,
-        ]);
-        const indexExists = checkResult.rows?.[0]?.["exists"] as boolean;
-
-        if (indexExists) {
-          if (ifNotExists === true) {
-            return {
-              success: true,
-              alreadyExists: true,
-              index: indexNameRaw,
-              table,
-              column,
-            };
-          }
-          // Use IF NOT EXISTS to return friendly message instead of PostgreSQL error
-          return {
-            success: true,
-            alreadyExists: true,
-            index: indexNameRaw,
-            table,
-            column,
-            note: "Index already exists. Use ifNotExists: true to suppress this note.",
-          };
-        }
-
-        const qualifiedTable = sanitizeTableName(
-          table,
-          schemaName !== "public" ? schemaName : undefined,
-        );
-        const columnName = sanitizeIdentifier(column);
-        const indexName = sanitizeIdentifier(indexNameRaw);
-
-        // Always use IF NOT EXISTS to prevent unclear PostgreSQL errors
-        const sql = `CREATE INDEX IF NOT EXISTS ${indexName} ON ${qualifiedTable} USING GIST (${columnName})`;
-        await adapter.executeQuery(sql);
-        return { success: true, index: indexNameRaw, table, column };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_spatial_index",
-          table:
-            ((params as Record<string, unknown>)?.["table"] as string) ??
-            undefined,
-        });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleSpatialIndex(adapter, params),
   };
+}
+
+async function handleSpatialIndex(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const { table, column, name, ifNotExists, schema } =
+      SpatialIndexSchema.parse(params);
+    const schemaName = schema ?? "public";
+    const indexNameRaw = name ?? `idx_${table}_${column}_gist`;
+
+    const tableCheckResult = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, table],
+    );
+    if ((tableCheckResult.rows?.length ?? 0) === 0) {
+      return {
+        success: false,
+        error: `Table "${table}" does not exist in schema "${schemaName}".`,
+        table,
+        schema: schemaName,
+        code: "TABLE_NOT_FOUND",
+        category: "query",
+        suggestion: "Create the table first, then add the spatial index.",
+        recoverable: false,
+      };
+    }
+
+    const checkResult = await adapter.executeQuery(
+      `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND tablename = $2 AND indexname = $3) as exists`,
+      [schemaName, table, indexNameRaw],
+    );
+    const indexExists = asBoolean(checkResult.rows?.[0]?.["exists"]);
+
+    if (indexExists) {
+      if (ifNotExists === true) {
+        return {
+          success: true,
+          alreadyExists: true,
+          index: indexNameRaw,
+          table,
+          column,
+        };
+      }
+      return {
+        success: true,
+        alreadyExists: true,
+        index: indexNameRaw,
+        table,
+        column,
+        note: "Index already exists. Use ifNotExists: true to suppress this note.",
+      };
+    }
+
+    const qualifiedTable = sanitizeTableName(
+      table,
+      schemaName !== "public" ? schemaName : undefined,
+    );
+    const columnName = sanitizeIdentifier(column);
+    const indexName = sanitizeIdentifier(indexNameRaw);
+
+    await adapter.executeQuery(
+      `CREATE INDEX IF NOT EXISTS ${indexName} ON ${qualifiedTable} USING GIST (${columnName})`,
+    );
+    return { success: true, index: indexNameRaw, table, column };
+  } catch (error: unknown) {
+    const table = isRecord(params) ? asOptionalString(params["table"]) : undefined;
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_spatial_index",
+      ...(table !== undefined ? { table } : {}),
+    });
+  }
 }

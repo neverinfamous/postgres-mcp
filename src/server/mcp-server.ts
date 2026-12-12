@@ -8,8 +8,12 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { DatabaseAdapter } from "../adapters/database-adapter.js";
-import type { ToolFilterConfig, ToolGroup } from "../types/index.js";
-import { parseToolFilter, getEnabledGroups } from "../filtering/tool-filter.js";
+import type { ToolFilterConfig } from "../types/index.js";
+import {
+  parseToolFilter,
+  getEnabledGroups,
+  isToolGroup,
+} from "../filtering/tool-filter.js";
 import { logger } from "../utils/logger.js";
 import {
   generateInstructions,
@@ -30,6 +34,46 @@ export interface ServerConfig {
   toolFilter?: string | undefined;
   instructionLevel?: InstructionLevel | undefined;
   auditConfig?: AuditConfig | undefined;
+}
+
+function createSnapshotAdapter(adapter: DatabaseAdapter): SnapshotQueryAdapter {
+  return {
+    executeQuery: async (sql: string, params?: unknown[]) => {
+      const res = await adapter.executeQuery(sql, params);
+      return res.rows ? { rows: res.rows } : {};
+    },
+    describeTable: async (tableName: string) => {
+      const info = await adapter.describeTable(tableName);
+      return {
+        ...(info.columns
+          ? {
+              columns: info.columns.map((c) => ({
+                name: c.name,
+                type: c.type,
+                nullable: c.nullable ?? true,
+                ...(c.defaultValue !== undefined
+                  ? { defaultValue: c.defaultValue }
+                  : {}),
+              })),
+            }
+          : {}),
+        ...(info.primaryKey !== undefined
+          ? { primaryKey: info.primaryKey }
+          : {}),
+      };
+    },
+  };
+}
+
+function hasSetBackupManager(
+  adapter: DatabaseAdapter,
+): adapter is DatabaseAdapter & {
+  setBackupManager: (m: BackupManager) => void;
+} {
+  return (
+    "setBackupManager" in adapter &&
+    typeof adapter.setBackupManager === "function"
+  );
 }
 
 /**
@@ -96,18 +140,15 @@ export class PostgresMcpServer {
           config.auditConfig.logPath,
         );
         // Pass backup manager to adapter so audit backup tools can access it
-        if ("setBackupManager" in this.adapter) {
-          (
-            this.adapter as { setBackupManager: (m: BackupManager) => void }
-          ).setBackupManager(this.backupManager);
+        if (hasSetBackupManager(this.adapter)) {
+          this.adapter.setBackupManager(this.backupManager);
         }
       }
 
       const interceptor = createAuditInterceptor(
         this.auditLogger,
         this.backupManager ?? undefined,
-        // The adapter implements SnapshotQueryAdapter (executeQuery + describeTable)
-        this.adapter as unknown as SnapshotQueryAdapter,
+        createSnapshotAdapter(this.adapter),
       );
       this.adapter.setAuditInterceptor(interceptor);
       logger.info("Audit logging enabled", {
@@ -187,7 +228,7 @@ export class PostgresMcpServer {
     const registeredHelp = ["postgres://help"];
     for (const [key, content] of helpContent) {
       if (key === "gotchas") continue; // Already registered above
-      if (!enabledGroups.has(key as ToolGroup)) continue; // Skip disabled groups
+      if (!isToolGroup(key) || !enabledGroups.has(key)) continue; // Skip disabled groups
 
       this.mcpServer.registerResource(
         `postgres_help_${key}`,

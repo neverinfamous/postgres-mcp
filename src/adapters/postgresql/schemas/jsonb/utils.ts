@@ -9,6 +9,8 @@
  * - ARRAY: ['a', 'b', '0']
  */
 
+import { isRecord } from "../../../../utils/type-guards.js";
+
 /**
  * Convert a string path to array format
  * 'a.b[0].c' → ['a', 'b', '0', 'c']
@@ -119,10 +121,10 @@ export function parseJsonbValue(value: unknown): unknown {
  * - Handlers use z.preprocess(preprocessJsonbParams, BaseSchema) for alias resolution
  */
 export function preprocessJsonbParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {

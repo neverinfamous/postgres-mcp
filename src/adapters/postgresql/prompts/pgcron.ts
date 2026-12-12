@@ -6,27 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupPgcronPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_pgcron",
-    description:
-      "Complete guide for setting up job scheduling with pg_cron including cron syntax, common patterns, and monitoring.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: maintenance, cleanup, reporting, etl, backup",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "maintenance";
-
-      let content = `# pg_cron Setup Guide - ${useCase.charAt(0).toUpperCase() + useCase.slice(1)}
-
-## pg_cron Overview
+const PGCRON_INTRO = `## pg_cron Overview
 
 pg_cron enables scheduling SQL commands using familiar cron syntax directly in PostgreSQL:
 - No external scheduler needed
@@ -74,8 +54,8 @@ cron.database_name = 'postgres'  -- Database where cron runs
 
 `;
 
-      if (useCase === "maintenance") {
-        content += `### 3. Maintenance Jobs
+const PGCRON_USE_CASES: Record<string, string> = {
+  maintenance: `### 3. Maintenance Jobs
 
 \`\`\`sql
 -- Daily VACUUM ANALYZE at 3 AM
@@ -90,9 +70,8 @@ SELECT cron.schedule('weekend-reindex', '0 4 * * 0',
 SELECT cron.schedule('refresh-stats', '0 * * * *',
     'ANALYZE');
 \`\`\`
-`;
-      } else if (useCase === "cleanup") {
-        content += `### 3. Cleanup Jobs
+`,
+  cleanup: `### 3. Cleanup Jobs
 
 \`\`\`sql
 -- Delete old logs daily at 2 AM
@@ -108,9 +87,8 @@ SELECT cron.schedule('cleanup-cron-history', '0 5 * * 0',
     $$DELETE FROM cron.job_run_details 
       WHERE end_time < NOW() - INTERVAL '7 days'$$);
 \`\`\`
-`;
-      } else if (useCase === "reporting") {
-        content += `### 3. Reporting Jobs
+`,
+  reporting: `### 3. Reporting Jobs
 
 \`\`\`sql
 -- Daily summary at 6 AM
@@ -127,9 +105,8 @@ SELECT cron.schedule('weekly-rollup', '0 1 * * 1',
 SELECT cron.schedule('monthly-report', '0 0 1 * *',
     $$CALL generate_monthly_report()$$);
 \`\`\`
-`;
-      } else if (useCase === "etl") {
-        content += `### 3. ETL Jobs
+`,
+  etl: `### 3. ETL Jobs
 
 \`\`\`sql
 -- Incremental data load every 15 minutes
@@ -144,9 +121,8 @@ SELECT cron.schedule('full-sync', '0 1 * * *',
 SELECT cron.schedule('refresh-staging', '0 5 * * 1-5',
     $$TRUNCATE staging_tables; CALL populate_staging()$$);
 \`\`\`
-`;
-      } else {
-        content += `### 3. Backup Jobs
+`,
+  backup: `### 3. Backup Jobs
 
 \`\`\`sql
 -- Note: pg_cron runs SQL, not shell commands
@@ -160,10 +136,10 @@ SELECT cron.schedule('request-backup', '0 3 * * *',
     $$INSERT INTO backup_requests (requested_at, status)
       VALUES (NOW(), 'pending')$$);
 \`\`\`
-`;
-      }
+`,
+};
 
-      content += `
+const PGCRON_FOOTER = `
 ### 4. Managing Jobs
 
 **List jobs:** Use \`pg_cron_list_jobs\`
@@ -232,7 +208,30 @@ SELECT cron.schedule_in_database(
 
 **Pro Tip:** Combine pg_cron with pg_partman for automatic partition maintenance!`;
 
-      return Promise.resolve(content);
+export function createSetupPgcronPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_pgcron",
+    description:
+      "Complete guide for setting up job scheduling with pg_cron including cron syntax, common patterns, and monitoring.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: maintenance, cleanup, reporting, etl, backup",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const useCase = args["useCase"] ?? "maintenance";
+      const title = useCase.charAt(0).toUpperCase() + useCase.slice(1);
+      const section =
+        PGCRON_USE_CASES[useCase] ?? PGCRON_USE_CASES["backup"] ?? "";
+
+      return Promise.resolve(
+        `# pg_cron Setup Guide - ${title}\n\n${PGCRON_INTRO}${section}${PGCRON_FOOTER}`,
+      );
     },
   };
 }

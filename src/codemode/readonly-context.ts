@@ -31,6 +31,31 @@ export function assertWriteAllowedInContext(operation: string): void {
   }
 }
 
+/** Skip a quoted string or identifier starting at `start`, returning the next index and copied text. */
+function readQuotedLiteral(
+  sql: string,
+  start: number,
+  quote: string,
+): { text: string; nextIndex: number } {
+  const len = sql.length;
+  let text = quote;
+  let i = start + 1;
+  while (i < len) {
+    const c = sql[i] ?? "";
+    text += c;
+    if (c === quote) {
+      if (sql[i + 1] === quote) {
+        text += quote;
+        i += 2;
+        continue;
+      }
+      return { text, nextIndex: i + 1 };
+    }
+    i++;
+  }
+  return { text, nextIndex: i };
+}
+
 /**
  * Strip PostgreSQL `--` line comments and `/* ... * /` block comments while
  * preserving single-quoted strings, double-quoted identifiers, and `$$...$$`
@@ -46,24 +71,9 @@ function stripPgComments(sql: string): string {
     const next = sql[i + 1] ?? "";
 
     if (ch === "'" || ch === '"') {
-      const quote = ch;
-      out += ch;
-      i++;
-      while (i < len) {
-        const c = sql[i] ?? "";
-        out += c;
-        if (c === quote) {
-          if (sql[i + 1] === quote) {
-            i++;
-            out += sql[i] ?? "";
-            i++;
-            continue;
-          }
-          i++;
-          break;
-        }
-        i++;
-      }
+      const lit = readQuotedLiteral(sql, i, ch);
+      out += lit.text;
+      i = lit.nextIndex;
       continue;
     }
 

@@ -6,30 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupPgcryptoPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_pgcrypto",
-    description:
-      "Complete guide for setting up cryptographic functions with pgcrypto including hashing, encryption, and secure password storage.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: password_hashing, encryption, uuid, hmac",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "password_hashing";
-
-      return Promise.resolve(`# pgcrypto Setup Guide - ${useCase
-        .split("_")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ")}
-
-## pgcrypto Overview
+const PGCRYPTO_INTRO = `## pgcrypto Overview
 
 pgcrypto provides cryptographic functions for PostgreSQL:
 - **Hashing:** SHA-256, SHA-512, MD5, etc.
@@ -46,10 +23,10 @@ pgcrypto provides cryptographic functions for PostgreSQL:
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 SELECT * FROM pg_extension WHERE extname = 'pgcrypto';
 \`\`\`
+`;
 
-${
-  useCase === "password_hashing"
-    ? `
+const PGCRYPTO_USE_CASES: Record<string, string> = {
+  password_hashing: `
 ### 2. Secure Password Storage
 
 **The RIGHT way: bcrypt with crypt()**
@@ -108,9 +85,8 @@ CREATE TRIGGER hash_password_trigger
     BEFORE INSERT OR UPDATE OF password_hash ON users
     FOR EACH ROW EXECUTE FUNCTION hash_password();
 \`\`\`
-`
-    : useCase === "encryption"
-      ? `
+`,
+  encryption: `
 ### 2. Symmetric Encryption (AES)
 
 **Encrypt sensitive data:**
@@ -155,9 +131,8 @@ SELECT pgp_sym_encrypt('data', 'key', 'cipher-algo=aes256');
 - Use environment variables or key management service
 - Rotate keys periodically
 - Consider column-level encryption only for truly sensitive data
-`
-      : useCase === "uuid"
-        ? `
+`,
+  uuid: `
 ### 2. Secure UUID Generation
 
 **Generate UUID v4 (random):**
@@ -194,8 +169,8 @@ SELECT translate(
     '+/', '-_'
 ) as token;
 \`\`\`
-`
-        : `
+`,
+  hmac: `
 ### 2. HMAC for Message Authentication
 
 **Sign data with HMAC:**
@@ -234,9 +209,10 @@ WHERE verify_webhook_signature(body, header_signature, webhook_secret);
 | SHA-256 | \`hmac(data, key, 'sha256')\` | 32 bytes |
 | SHA-512 | \`hmac(data, key, 'sha512')\` | 64 bytes |
 | SHA-384 | \`hmac(data, key, 'sha384')\` | 48 bytes |
-`
-}
+`,
+};
 
+const PGCRYPTO_FOOTER = `
 ### 3. Data Hashing
 
 **For data integrity (not passwords!):**
@@ -301,7 +277,35 @@ SELECT encode(digest('data', 'md5'), 'hex');
 | Unique identifiers | \`gen_random_uuid()\` |
 | Session tokens | \`gen_random_bytes(32)\` |
 
-**Pro Tip:** pgcrypto + citext = secure authentication done right!`);
+**Pro Tip:** pgcrypto + citext = secure authentication done right!`;
+
+export function createSetupPgcryptoPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_pgcrypto",
+    description:
+      "Complete guide for setting up cryptographic functions with pgcrypto including hashing, encryption, and secure password storage.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: password_hashing, encryption, uuid, hmac",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const useCase = args["useCase"] ?? "password_hashing";
+      const title = useCase
+        .split("_")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+      const section =
+        PGCRYPTO_USE_CASES[useCase] ?? PGCRYPTO_USE_CASES["hmac"] ?? "";
+
+      return Promise.resolve(
+        `# pgcrypto Setup Guide - ${title}\n\n${PGCRYPTO_INTRO}\n${section}\n${PGCRYPTO_FOOTER}`,
+      );
     },
   };
 }

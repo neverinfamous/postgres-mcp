@@ -42,6 +42,7 @@ export interface ErrorResponse {
   suggestion: string | undefined;
   recoverable: boolean;
   details: Record<string, unknown> | undefined;
+  [key: string]: unknown;
 }
 
 /**

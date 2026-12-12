@@ -28,6 +28,12 @@ import {
 } from "../../schemas/index.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import {
+  asNullableNumber,
+  asNullableString,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
+import {
   TRACKING_TABLE,
   ensureTrackingTable,
   formatRecord,
@@ -36,6 +42,152 @@ import {
 // =============================================================================
 // pg_migration_rollback
 // =============================================================================
+
+async function executeRollbackTransaction(
+  adapter: PostgresAdapter,
+  qualifiedTable: string,
+  row: Record<string, unknown>,
+  rowId: number,
+  rowVersion: string,
+  rollbackSql: string,
+): Promise<Record<string, unknown>> {
+  const transactionId = await adapter.beginTransaction();
+  try {
+    const client = adapter.getTransactionConnection(transactionId);
+    if (!client) throw new Error("Could not acquire transaction connection");
+
+    await adapter.executeOnConnection(client, rollbackSql);
+    await adapter.executeOnConnection(
+      client,
+      `UPDATE ${qualifiedTable} SET status = 'rolled_back' WHERE id = $1`,
+      [rowId],
+    );
+    await adapter.commitTransaction(transactionId);
+    adapter.invalidateSchemaCache();
+
+    return {
+      success: true,
+      dryRun: false,
+      rollbackSql,
+      record: {
+        ...formatRecord(row),
+        status: "rolled_back",
+      },
+    };
+  } catch (err: unknown) {
+    await adapter.rollbackTransaction(transactionId);
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ValidationError(
+      `Rollback failed for migration "${rowVersion}" (id: ${String(rowId)}): ${msg}. Transaction was rolled back.`,
+    );
+  }
+}
+
+async function findMigrationForRollback(
+  adapter: PostgresAdapter,
+  qualifiedTable: string,
+  parsed: ReturnType<typeof MigrationRollbackSchema.parse>,
+): Promise<
+  | { found: false; response: Record<string, unknown> }
+  | { found: true; row: Record<string, unknown>; rowId: number; rowVersion: string; rollbackSql: string }
+> {
+  if (parsed.id === undefined && parsed.version === undefined) {
+    throw new ValidationError(
+      "Either 'id' or 'version' is required to identify the migration to roll back.",
+    );
+  }
+
+  let coercedId: number | undefined;
+  if (parsed.id !== undefined) {
+    if (isNaN(parsed.id)) {
+      throw new ValidationError(
+        `Invalid migration id: expected a number, got "${String(parsed.id)}"`,
+      );
+    }
+    coercedId = parsed.id;
+  }
+
+  const whereClause = coercedId !== undefined ? "id = $1" : "version = $1";
+  const whereValue = coercedId ?? parsed.version;
+  const findResult = await adapter.executeQuery(
+    `SELECT * FROM ${qualifiedTable} WHERE ${whereClause} ORDER BY id DESC LIMIT 1`,
+    [whereValue],
+  );
+
+  const findRows = findResult.rows ?? [];
+  if (findRows.length === 0) {
+    const identifier =
+      coercedId !== undefined
+        ? `id ${String(coercedId)}`
+        : `version "${parsed.version ?? ""}"`;
+    return {
+      found: false,
+      response: {
+        success: false,
+        error: `Migration not found: ${identifier}`,
+        code: "NOT_FOUND",
+        category: "validation",
+        recoverable: true,
+      },
+    };
+  }
+
+  const row = findRows[0] ?? {};
+  const rowId = asNumber(row["id"]);
+  const rowVersion = asString(row["version"]);
+  const rowStatus = asString(row["status"]);
+  const rollbackSql = asNullableString(row["rollback_sql"]);
+
+  if (rowStatus === "rolled_back") {
+    throw new ValidationError(
+      `Migration "${rowVersion}" (id: ${String(rowId)}) has already been rolled back.`,
+    );
+  }
+  if (rollbackSql === null) {
+    throw new ValidationError(
+      `Migration "${rowVersion}" (id: ${String(rowId)}) has no rollback SQL stored. Manual rollback required.`,
+    );
+  }
+
+  return { found: true, row, rowId, rowVersion, rollbackSql };
+}
+
+async function handleMigrationRollback(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const parsed = MigrationRollbackSchema.parse(params);
+  const targetSchema = parsed.schema ?? "public";
+  const sanitizedSchema = sanitizeIdentifier(targetSchema);
+  const qualifiedTable =
+    targetSchema === "public"
+      ? TRACKING_TABLE
+      : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+
+  await ensureTrackingTable(adapter, targetSchema);
+
+  const lookup = await findMigrationForRollback(adapter, qualifiedTable, parsed);
+  if (!lookup.found) return lookup.response;
+
+  const { row, rowId, rowVersion, rollbackSql } = lookup;
+  if (parsed.dryRun === true) {
+    return {
+      success: true,
+      dryRun: true,
+      rollbackSql,
+      record: formatRecord(row),
+    };
+  }
+
+  return executeRollbackTransaction(
+    adapter,
+    qualifiedTable,
+    row,
+    rowId,
+    rowVersion,
+    rollbackSql,
+  );
+}
 
 export function createMigrationRollbackTool(
   adapter: PostgresAdapter,
@@ -54,118 +206,7 @@ export function createMigrationRollbackTool(
     icons: getToolIcons("migration", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = MigrationRollbackSchema.parse(params);
-        const targetSchema = parsed.schema ?? "public";
-        const sanitizedSchema = sanitizeIdentifier(targetSchema);
-        const qualifiedTable =
-          targetSchema === "public"
-            ? TRACKING_TABLE
-            : `${sanitizedSchema}."${TRACKING_TABLE}"`;
-
-        await ensureTrackingTable(adapter, targetSchema);
-
-        if (parsed.id === undefined && parsed.version === undefined) {
-          throw new ValidationError(
-            "Either 'id' or 'version' is required to identify the migration to roll back.",
-          );
-        }
-
-        // Coerce id: functional param, return error on wrong type
-        let coercedId: number | undefined;
-        if (parsed.id !== undefined) {
-          const num = parsed.id;
-          if (isNaN(num)) {
-            throw new ValidationError(
-              `Invalid migration id: expected a number, got "${String(parsed.id)}"`,
-            );
-          }
-          coercedId = num;
-        }
-
-        // Find the migration
-        const whereClause =
-          coercedId !== undefined ? "id = $1" : "version = $1";
-        const whereValue = coercedId ?? parsed.version;
-
-        const findResult = await adapter.executeQuery(
-          `SELECT * FROM ${qualifiedTable} WHERE ${whereClause} ORDER BY id DESC LIMIT 1`,
-          [whereValue],
-        );
-
-        const findRows = findResult.rows ?? [];
-        if (findRows.length === 0) {
-          const identifier =
-            coercedId !== undefined
-              ? `id ${String(coercedId)}`
-              : `version "${parsed.version ?? ""}"`;
-          return {
-            success: false,
-            error: `Migration not found: ${identifier}`,
-            code: "NOT_FOUND",
-            category: "validation",
-            recoverable: true,
-          };
-        }
-
-        const row = findRows[0] ?? {};
-        const rowId = row["id"] as number;
-        const rowVersion = row["version"] as string;
-        const rowStatus = row["status"] as string;
-        const rollbackSql = (row["rollback_sql"] as string | null) ?? null;
-
-        if (rowStatus === "rolled_back") {
-          throw new ValidationError(
-            `Migration "${rowVersion}" (id: ${String(rowId)}) has already been rolled back.`,
-          );
-        }
-
-        if (rollbackSql === null) {
-          throw new ValidationError(
-            `Migration "${rowVersion}" (id: ${String(rowId)}) has no rollback SQL stored. Manual rollback required.`,
-          );
-        }
-
-        if (parsed.dryRun === true) {
-          return {
-            success: true,
-            dryRun: true,
-            rollbackSql,
-            record: formatRecord(row),
-          };
-        }
-
-        // Execute rollback in a transaction
-        const transactionId = await adapter.beginTransaction();
-        try {
-          const client = adapter.getTransactionConnection(transactionId);
-          if (!client)
-            throw new Error("Could not acquire transaction connection");
-
-          await adapter.executeOnConnection(client, rollbackSql);
-          await adapter.executeOnConnection(
-            client,
-            `UPDATE ${qualifiedTable} SET status = 'rolled_back' WHERE id = $1`,
-            [rowId],
-          );
-          await adapter.commitTransaction(transactionId);
-          adapter.invalidateSchemaCache();
-
-          return {
-            success: true,
-            dryRun: false,
-            rollbackSql,
-            record: {
-              ...formatRecord(row),
-              status: "rolled_back",
-            },
-          };
-        } catch (err: unknown) {
-          await adapter.rollbackTransaction(transactionId);
-          const msg = err instanceof Error ? err.message : String(err);
-          throw new ValidationError(
-            `Rollback failed for migration "${rowVersion}" (id: ${String(rowId)}): ${msg}. Transaction was rolled back.`,
-          );
-        }
+        return await handleMigrationRollback(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_migration_rollback",
@@ -234,7 +275,7 @@ export function createMigrationHistoryTool(
           values.length > 0 ? values : undefined,
         );
         const countRow = (countResult.rows ?? [])[0];
-        const total = (countRow?.["count"] as number | null) ?? 0;
+        const total = asNullableNumber(countRow?.["count"]) ?? 0;
 
         // Get page of results (exclude migration_sql for payload efficiency)
         const limitIdx = String(paramIdx);
@@ -272,6 +313,119 @@ export function createMigrationHistoryTool(
 // pg_migration_status
 // =============================================================================
 
+async function fetchMigrationStatusSummary(
+  adapter: PostgresAdapter,
+  qualifiedTable: string,
+): Promise<Record<string, unknown>> {
+  const statsResult = await adapter.executeQuery(
+    `SELECT
+      COUNT(*)::int AS total,
+      COUNT(*) FILTER (WHERE status = 'applied')::int AS applied,
+      COUNT(*) FILTER (WHERE status = 'recorded')::int AS recorded,
+      COUNT(*) FILTER (WHERE status = 'rolled_back')::int AS rolled_back,
+      COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+    FROM ${qualifiedTable}`,
+  );
+  const statsRow = (statsResult.rows ?? [])[0] ?? {};
+
+  const latestResult = await adapter.executeQuery(
+    `SELECT version, applied_at FROM ${qualifiedTable}
+     WHERE status = 'applied'
+     ORDER BY applied_at DESC LIMIT 1`,
+  );
+  const latestRow = (latestResult.rows ?? [])[0];
+
+  const systemsResult = await adapter.executeQuery(
+    `SELECT DISTINCT source_system FROM ${qualifiedTable}
+     WHERE source_system IS NOT NULL
+     ORDER BY source_system`,
+  );
+  const sourceSystems = (systemsResult.rows ?? []).map((r) =>
+    asString(r["source_system"]),
+  );
+
+  let latestAppliedAt: string | null = null;
+  if (latestRow != null) {
+    const appliedAt = latestRow["applied_at"];
+    latestAppliedAt =
+      appliedAt instanceof Date
+        ? appliedAt.toISOString()
+        : (asNullableString(appliedAt) ?? "");
+  }
+
+  return {
+    success: true,
+    initialized: true,
+    latestVersion:
+      latestRow != null ? asString(latestRow["version"]) : null,
+    latestAppliedAt,
+    counts: {
+      total: asNumber(statsRow["total"]),
+      applied: asNumber(statsRow["applied"]),
+      recorded: asNullableNumber(statsRow["recorded"]) ?? 0,
+      rolledBack: asNumber(statsRow["rolled_back"]),
+      failed: asNumber(statsRow["failed"]),
+    },
+    sourceSystems,
+  };
+}
+
+async function handleMigrationStatus(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const parsed = MigrationStatusSchema.parse(params);
+  const targetSchema = parsed.schema ?? "public";
+  const sanitizedSchema = sanitizeIdentifier(targetSchema);
+
+  if (targetSchema !== "public") {
+    const schemaCheck = await adapter.executeQuery(
+      `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS "schema_exists"`,
+      [targetSchema],
+    );
+    if (
+      schemaCheck.rows &&
+      schemaCheck.rows[0]?.["schema_exists"] === false
+    ) {
+      throw new Error(`schema "${targetSchema}" does not exist`);
+    }
+  }
+
+  const check = await adapter.executeQuery(
+    `SELECT EXISTS (
+      SELECT 1 FROM pg_tables
+      WHERE schemaname = $1 AND tablename = $2
+    ) AS "table_exists"`,
+    [targetSchema, TRACKING_TABLE],
+  );
+  const firstRow = (check.rows ?? [])[0];
+  const tableExists = firstRow?.["table_exists"] === true;
+
+  if (!tableExists) {
+    return {
+      success: true,
+      initialized: false,
+      latestVersion: null,
+      latestAppliedAt: null,
+      counts: {
+        total: 0,
+        applied: 0,
+        recorded: 0,
+        rolledBack: 0,
+        failed: 0,
+      },
+      sourceSystems: [],
+    };
+  }
+
+  const qualifiedTable =
+    targetSchema === "public"
+      ? TRACKING_TABLE
+      : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+
+  return fetchMigrationStatusSummary(adapter, qualifiedTable);
+}
+
 export function createMigrationStatusTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -288,113 +442,7 @@ export function createMigrationStatusTool(
     icons: getToolIcons("migration", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = MigrationStatusSchema.parse(params);
-        const targetSchema = parsed.schema ?? "public";
-
-        // Sanitize schema to prevent SQL injection via identifier interpolation
-        const sanitizedSchema = sanitizeIdentifier(targetSchema);
-
-        // Check if schema exists first (except for public)
-        if (targetSchema !== "public") {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS "schema_exists"`,
-            [targetSchema],
-          );
-          if (
-            schemaCheck.rows &&
-            schemaCheck.rows[0]?.["schema_exists"] === false
-          ) {
-            throw new Error(`schema "${targetSchema}" does not exist`);
-          }
-        }
-
-        // Check if tracking table exists
-        const check = await adapter.executeQuery(
-          `SELECT EXISTS (
-          SELECT 1 FROM pg_tables
-          WHERE schemaname = $1 AND tablename = $2
-        ) AS "table_exists"`,
-          [targetSchema, TRACKING_TABLE],
-        );
-        const firstRow = (check.rows ?? [])[0];
-        const tableExists = firstRow?.["table_exists"] === true;
-
-        if (!tableExists) {
-          return {
-            success: true,
-            initialized: false,
-            latestVersion: null,
-            latestAppliedAt: null,
-            counts: {
-              total: 0,
-              applied: 0,
-              recorded: 0,
-              rolledBack: 0,
-              failed: 0,
-            },
-            sourceSystems: [],
-          };
-        }
-
-        const qualifiedTable =
-          targetSchema === "public"
-            ? TRACKING_TABLE
-            : `${sanitizedSchema}."${TRACKING_TABLE}"`;
-
-        // Get aggregate status
-        const statsResult = await adapter.executeQuery(
-          `SELECT
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE status = 'applied')::int AS applied,
-          COUNT(*) FILTER (WHERE status = 'recorded')::int AS recorded,
-          COUNT(*) FILTER (WHERE status = 'rolled_back')::int AS rolled_back,
-          COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
-        FROM ${qualifiedTable}`,
-        );
-        const statsRow = (statsResult.rows ?? [])[0] ?? {};
-
-        // Get latest applied migration
-        const latestResult = await adapter.executeQuery(
-          `SELECT version, applied_at FROM ${qualifiedTable}
-         WHERE status = 'applied'
-         ORDER BY applied_at DESC LIMIT 1`,
-        );
-        const latestRow = (latestResult.rows ?? [])[0];
-
-        // Get distinct source systems
-        const systemsResult = await adapter.executeQuery(
-          `SELECT DISTINCT source_system FROM ${qualifiedTable}
-         WHERE source_system IS NOT NULL
-         ORDER BY source_system`,
-        );
-        const sourceSystems = (systemsResult.rows ?? []).map(
-          (r) => r["source_system"] as string,
-        );
-
-        let latestAppliedAt: string | null = null;
-        if (latestRow != null) {
-          const appliedAt = latestRow["applied_at"];
-          latestAppliedAt =
-            appliedAt instanceof Date
-              ? appliedAt.toISOString()
-              : ((appliedAt as string | null) ?? "");
-        }
-
-        return {
-          success: true,
-          initialized: true,
-          latestVersion:
-            latestRow != null ? (latestRow["version"] as string) : null,
-          latestAppliedAt,
-          counts: {
-            total: statsRow["total"] as number,
-            applied: statsRow["applied"] as number,
-            recorded: (statsRow["recorded"] as number | null) ?? 0,
-            rolledBack: statsRow["rolled_back"] as number,
-            failed: statsRow["failed"] as number,
-          },
-          sourceSystems,
-        };
+        return await handleMigrationStatus(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_migration_status",

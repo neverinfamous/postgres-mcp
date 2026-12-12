@@ -1,7 +1,7 @@
 /**
  * PostgreSQL pgvector - Search & Analysis
  *
- * High-level search and analysis: hybridSearch, performance.
+ * High-level search and analysis: hybridSearch (re-exports performance tool).
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -12,19 +12,353 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import {
-  sanitizeIdentifier,
-  sanitizeTableName,
-} from "../../../../utils/identifiers.js";
+import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { checkTableAndColumn } from "./data.js";
 import {
   HybridSearchOutputSchema,
-  VectorPerformanceOutputSchema,
   HybridSearchSchemaBase,
   HybridSearchSchema,
-  PerformanceSchemaBase,
-  PerformanceSchema,
 } from "../../schemas/index.js";
+
+export { createVectorPerformanceTool } from "./performance.js";
+
+interface HybridSearchParsed {
+  table: string;
+  vectorColumn: string;
+  textColumn?: string | undefined;
+  vector?: number[] | undefined;
+  textQuery?: string | undefined;
+  vectorWeight?: number | undefined;
+  limit?: number | undefined;
+  select?: string[] | undefined;
+}
+
+function validateHybridSearchInput(
+  parsed: HybridSearchParsed,
+): Record<string, unknown> | null {
+  const requiredParams = [
+    "table",
+    "vectorColumn",
+    "textColumn",
+    "vector",
+    "textQuery",
+  ];
+  if (parsed.table === "") {
+    return {
+      success: false,
+      error: "table (or tableName) parameter is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      requiredParams,
+    };
+  }
+  if (parsed.vectorColumn === "") {
+    return {
+      success: false,
+      error: "vectorColumn (or vectorCol) parameter is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      requiredParams,
+    };
+  }
+  if (!parsed.textColumn) {
+    return {
+      success: false,
+      error: "Validation error: textColumn is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+    };
+  }
+  if (!parsed.vector || !Array.isArray(parsed.vector)) {
+    return {
+      success: false,
+      error: "Validation error: vector is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+    };
+  }
+  if (!parsed.textQuery) {
+    return {
+      success: false,
+      error: "Validation error: textQuery is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+    };
+  }
+  return null;
+}
+
+async function resolveHybridTextExpression(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  resolvedTable: string,
+  vectorColumn: string,
+  textColumn: string,
+): Promise<
+  { ok: true; textExpr: string } | { ok: false; error: Record<string, unknown> }
+> {
+  const colTypeSql = `
+    SELECT data_type, udt_name
+    FROM information_schema.columns
+    WHERE table_schema = $1 AND table_name = $2 AND column_name = $3
+  `;
+  const colTypeResult = await adapter.executeQuery(colTypeSql, [
+    schemaName,
+    resolvedTable,
+    vectorColumn,
+  ]);
+  const colType = colTypeResult.rows?.[0];
+  const vecUdt = asOptionalString(colType?.["udt_name"]);
+  const vecDataType = asOptionalString(colType?.["data_type"]);
+
+  if (vecUdt === "tsvector" || vecDataType === "tsvector") {
+    return {
+      ok: false,
+      error: {
+        success: false,
+        error: `Column '${vectorColumn}' is tsvector, not vector. For hybrid search, vectorColumn must be a pgvector column (type 'vector'). Use textColumn for text search.`,
+        code: "INVALID_COLUMN_TYPE",
+        category: "validation",
+        suggestion:
+          "Specify a different vector column, or check your table structure with pg_describe_table",
+      },
+    };
+  }
+
+  if (vecUdt !== "vector" && colType !== undefined) {
+    const actualType = vecUdt ?? vecDataType ?? "unknown";
+    return {
+      ok: false,
+      error: {
+        success: false,
+        error: `Column '${vectorColumn}' has type '${actualType}', not 'vector'. Hybrid search requires a pgvector column.`,
+        code: "INVALID_COLUMN_TYPE",
+        category: "validation",
+        columnType: actualType,
+      },
+    };
+  }
+
+  const textColTypeResult = await adapter.executeQuery(colTypeSql, [
+    schemaName,
+    resolvedTable,
+    textColumn,
+  ]);
+  const textColType = textColTypeResult.rows?.[0];
+  const isTsvector =
+    asOptionalString(textColType?.["udt_name"]) === "tsvector" ||
+    asOptionalString(textColType?.["data_type"]) === "tsvector";
+
+  return {
+    ok: true,
+    textExpr: isTsvector
+      ? `"${textColumn}"`
+      : `to_tsvector('english', "${textColumn}")`,
+  };
+}
+
+function mapHybridQueryError(
+  error: unknown,
+  resolvedTable: string,
+  schemaName: string,
+  vectorColumn: string,
+  textColumn: string,
+  providedDim: number,
+): Record<string, unknown> {
+  if (!(error instanceof Error)) {
+    return {
+      success: false,
+      error: "An unexpected error occurred",
+      details: String(error),
+    };
+  }
+  const colMatch = /column "([^"]+)" does not exist/.exec(error.message);
+  if (colMatch) {
+    const missingCol = colMatch[1] ?? "";
+    const paramName =
+      missingCol === textColumn
+        ? "textColumn"
+        : missingCol === vectorColumn
+          ? "vectorColumn"
+          : "column";
+    return {
+      success: false,
+      error: `Column '${missingCol}' does not exist in table '${resolvedTable}'`,
+      code: "COLUMN_NOT_FOUND",
+      category: "validation",
+      parameterWithIssue: paramName,
+      suggestion: "Use pg_describe_table to find available columns",
+    };
+  }
+  const dimMatch = /different vector dimensions (\d+) and (\d+)/.exec(
+    error.message,
+  );
+  if (dimMatch) {
+    const dim1 = parseInt(dimMatch[1] ?? "0", 10);
+    const dim2 = parseInt(dimMatch[2] ?? "0", 10);
+    const expectedDim = dim1 === providedDim ? dim2 : dim1;
+    return {
+      success: false,
+      error: `Vector dimension mismatch: column expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
+      code: "DIMENSION_MISMATCH",
+      category: "query",
+      expectedDimensions: expectedDim,
+      providedDimensions: providedDim,
+      suggestion:
+        "Ensure your query vector has the same dimensions as the column.",
+    };
+  }
+  const relationMatch = /relation "([^"]+)" does not exist/.exec(error.message);
+  if (relationMatch) {
+    return {
+      success: false,
+      error: `Table "${relationMatch[1] ?? ""}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+      code: "TABLE_NOT_FOUND",
+      category: "resource",
+      suggestion: "Use pg_list_tables to find available tables",
+    };
+  }
+  return {
+    success: false,
+    error: error.message,
+    suggestion: "Check your query parameters and table structure",
+  };
+}
+
+async function resolveHybridSelectCols(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  resolvedTable: string,
+  select: string[] | undefined,
+): Promise<string> {
+  if (select !== undefined && select.length > 0) {
+    return select.map((c) => `t."${c}"`).join(", ");
+  }
+  const colsResult = await adapter.executeQuery(
+    `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND udt_name != 'vector' ORDER BY ordinal_position`,
+    [schemaName, resolvedTable],
+  );
+  const cols = (colsResult.rows ?? []).map((r) => asString(r["column_name"]));
+  return cols.length > 0 ? cols.map((c) => `t."${c}"`).join(", ") : "t.*";
+}
+
+function buildHybridSearchSql(
+  tableName: string,
+  vectorColumn: string,
+  vectorStr: string,
+  textExpr: string,
+  selectCols: string,
+  vectorWeight: number,
+  textWeight: number,
+  limitVal: number,
+): string {
+  return `
+    WITH vector_scores AS (
+      SELECT ctid, 1 - ("${vectorColumn}" <=> '${vectorStr}'::vector) as vector_score
+      FROM ${tableName}
+      WHERE "${vectorColumn}" IS NOT NULL
+      ORDER BY "${vectorColumn}" <=> '${vectorStr}'::vector
+      LIMIT ${String(limitVal * 3)}
+    ),
+    text_scores AS (
+      SELECT ctid, ts_rank(${textExpr}, plainto_tsquery($1)) as text_score
+      FROM ${tableName}
+      WHERE ${textExpr} @@ plainto_tsquery($1)
+    )
+    SELECT
+      ${selectCols},
+      COALESCE(v.vector_score, 0) * ${String(vectorWeight)} +
+      COALESCE(ts.text_score, 0) * ${String(textWeight)} as combined_score,
+      COALESCE(v.vector_score, 0) as vector_score,
+      COALESCE(ts.text_score, 0) as text_score
+    FROM ${tableName} t
+    LEFT JOIN vector_scores v ON t.ctid = v.ctid
+    LEFT JOIN text_scores ts ON t.ctid = ts.ctid
+    WHERE v.ctid IS NOT NULL OR ts.ctid IS NOT NULL
+    ORDER BY combined_score DESC
+    LIMIT ${String(limitVal)}
+  `;
+}
+
+async function handleHybridSearch(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = HybridSearchSchema.parse(params);
+    const inputErr = validateHybridSearchInput(parsed);
+    if (inputErr !== null) return inputErr;
+
+    const textColumn = parsed.textColumn ?? "";
+    const vector = parsed.vector ?? [];
+    const textQuery = parsed.textQuery ?? "";
+
+    const parts = parsed.table.includes(".") ? parsed.table.split(".") : null;
+    const schemaName = parts?.[0] ?? "public";
+    const resolvedTable = parts?.[1] ?? parsed.table;
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
+
+    const existenceError = await checkTableAndColumn(
+      adapter,
+      resolvedTable,
+      parsed.vectorColumn,
+      schemaName,
+    );
+    if (existenceError !== null) return { success: false, ...existenceError };
+
+    const typeCheck = await resolveHybridTextExpression(
+      adapter,
+      schemaName,
+      resolvedTable,
+      parsed.vectorColumn,
+      textColumn,
+    );
+    if (!typeCheck.ok) return typeCheck.error;
+
+    const vectorWeight = parsed.vectorWeight ?? 0.5;
+    const textWeight = Math.round((1 - vectorWeight) * 1000) / 1000;
+    const selectCols = await resolveHybridSelectCols(
+      adapter,
+      schemaName,
+      resolvedTable,
+      parsed.select,
+    );
+    const sql = buildHybridSearchSql(
+      tableName,
+      parsed.vectorColumn,
+      `[${vector.join(",")}]`,
+      typeCheck.textExpr,
+      selectCols,
+      vectorWeight,
+      textWeight,
+      parsed.limit ?? 10,
+    );
+
+    try {
+      const result = await adapter.executeQuery(sql, [textQuery]);
+      return {
+        success: true,
+        rows: result.rows,
+        count: result.rows?.length ?? 0,
+        vectorWeight,
+        textWeight,
+      };
+    } catch (error: unknown) {
+      return mapHybridQueryError(
+        error,
+        resolvedTable,
+        schemaName,
+        parsed.vectorColumn,
+        textColumn,
+        vector.length,
+      );
+    }
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_hybrid_search" });
+  }
+}
+
 export function createHybridSearchTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -37,510 +371,7 @@ export function createHybridSearchTool(
     outputSchema: HybridSearchOutputSchema,
     annotations: readOnly("Hybrid Search"),
     icons: getToolIcons("vector", readOnly("Hybrid Search")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = HybridSearchSchema.parse(params);
-
-        // Validate required parameters before using them
-        if (parsed.table === "") {
-          return {
-            success: false,
-            error: "table (or tableName) parameter is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: [
-              "table",
-              "vectorColumn",
-              "textColumn",
-              "vector",
-              "textQuery",
-            ],
-          };
-        }
-        if (parsed.vectorColumn === "") {
-          return {
-            success: false,
-            error: "vectorColumn (or vectorCol) parameter is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: [
-              "table",
-              "vectorColumn",
-              "textColumn",
-              "vector",
-              "textQuery",
-            ],
-          };
-        }
-        if (!parsed.textColumn) {
-          return {
-            success: false,
-            error: "Validation error: textColumn is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-          };
-        }
-        if (!parsed.vector || !Array.isArray(parsed.vector)) {
-          return {
-            success: false,
-            error: "Validation error: vector is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-          };
-        }
-        if (!parsed.textQuery) {
-          return {
-            success: false,
-            error: "Validation error: textQuery is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-          };
-        }
-
-        // Parse schema.table format (embedded schema takes priority)
-        let resolvedTable = parsed.table;
-        let resolvedSchema: string | undefined;
-        if (parsed.table.includes(".")) {
-          const parts = parsed.table.split(".");
-          resolvedSchema = parts[0];
-          resolvedTable = parts[1] ?? parsed.table;
-        }
-        const schemaName = resolvedSchema ?? "public";
-        const tableName = sanitizeTableName(resolvedTable, schemaName);
-
-        // P154: Verify table and vectorColumn exist before querying
-        const existenceError = await checkTableAndColumn(
-          adapter,
-          resolvedTable,
-          parsed.vectorColumn,
-          schemaName,
-        );
-        if (existenceError !== null) {
-          return { success: false, ...existenceError };
-        }
-
-        // Check column type - reject if it's a tsvector
-        const colTypeSql = `
-                SELECT data_type, udt_name
-                FROM information_schema.columns
-                WHERE table_schema = $1 AND table_name = $2 AND column_name = $3
-            `;
-        const colTypeResult = await adapter.executeQuery(colTypeSql, [
-          schemaName,
-          resolvedTable,
-          parsed.vectorColumn,
-        ]);
-        const colType = colTypeResult.rows?.[0] as
-          | { data_type?: string; udt_name?: string }
-          | undefined;
-
-        if (
-          colType?.udt_name === "tsvector" ||
-          colType?.data_type === "tsvector"
-        ) {
-          return {
-            success: false,
-            error: `Column '${parsed.vectorColumn}' is tsvector, not vector. For hybrid search, vectorColumn must be a pgvector column (type 'vector'). Use textColumn for text search.`,
-            code: "INVALID_COLUMN_TYPE",
-            category: "validation",
-            suggestion: `Specify a different vector column, or check your table structure with pg_describe_table`,
-          };
-        }
-
-        if (colType?.udt_name !== "vector" && colType !== undefined) {
-          const actualType = colType.udt_name ?? colType.data_type ?? "unknown";
-          return {
-            success: false,
-            error: `Column '${parsed.vectorColumn}' has type '${actualType}', not 'vector'. Hybrid search requires a pgvector column.`,
-            code: "INVALID_COLUMN_TYPE",
-            category: "validation",
-            columnType: actualType,
-          };
-        }
-
-        // Check textColumn type to determine if we need to_tsvector() wrapping
-        const textColTypeResult = await adapter.executeQuery(colTypeSql, [
-          schemaName,
-          resolvedTable,
-          parsed.textColumn,
-        ]);
-        const textColType = textColTypeResult.rows?.[0] as
-          | { data_type?: string; udt_name?: string }
-          | undefined;
-        const isTextColumnTsvector =
-          textColType?.udt_name === "tsvector" ||
-          textColType?.data_type === "tsvector";
-
-        // Use tsvector column directly, otherwise wrap with to_tsvector()
-        const textExpr = isTextColumnTsvector
-          ? `"${parsed.textColumn}"`
-          : `to_tsvector('english', "${parsed.textColumn}")`;
-
-        const vectorWeight = parsed.vectorWeight ?? 0.5;
-        // Fix floating point precision (e.g., 0.30000000000000004 -> 0.3)
-        const textWeight = Math.round((1 - vectorWeight) * 1000) / 1000;
-        const limitVal = parsed.limit ?? 10;
-        const vectorStr = `[${parsed.vector.join(",")}]`;
-
-        // Build select clause - use specified columns, excluding vector column if using t.*
-        let selectCols: string;
-        if (parsed.select !== undefined && parsed.select.length > 0) {
-          // Use only the explicitly selected columns
-          selectCols = parsed.select.map((c) => `t."${c}"`).join(", ");
-        } else {
-          // Get all columns except vector columns to avoid token waste
-          const colsSql = `
-                    SELECT column_name
-                    FROM information_schema.columns
-                    WHERE table_schema = $1 AND table_name = $2
-                    AND udt_name != 'vector'
-                    ORDER BY ordinal_position
-                `;
-          const colsResult = await adapter.executeQuery(colsSql, [
-            schemaName,
-            resolvedTable,
-          ]);
-          const cols = (colsResult.rows ?? []).map(
-            (r: Record<string, unknown>) => r["column_name"] as string,
-          );
-          selectCols =
-            cols.length > 0 ? cols.map((c) => `t."${c}"`).join(", ") : "t.*";
-        }
-
-        const sql = `
-                WITH vector_scores AS (
-                    SELECT
-                        ctid,
-                        1 - ("${parsed.vectorColumn}" <=> '${vectorStr}'::vector) as vector_score
-                    FROM ${tableName}
-                    WHERE "${parsed.vectorColumn}" IS NOT NULL
-                    ORDER BY "${parsed.vectorColumn}" <=> '${vectorStr}'::vector
-                    LIMIT ${String(limitVal * 3)}
-                ),
-                text_scores AS (
-                    SELECT
-                        ctid,
-                        ts_rank(${textExpr}, plainto_tsquery($1)) as text_score
-                    FROM ${tableName}
-                    WHERE ${textExpr} @@ plainto_tsquery($1)
-                )
-                SELECT
-                    ${selectCols},
-                    COALESCE(v.vector_score, 0) * ${String(vectorWeight)} +
-                    COALESCE(ts.text_score, 0) * ${String(textWeight)} as combined_score,
-                    COALESCE(v.vector_score, 0) as vector_score,
-                    COALESCE(ts.text_score, 0) as text_score
-                FROM ${tableName} t
-                LEFT JOIN vector_scores v ON t.ctid = v.ctid
-                LEFT JOIN text_scores ts ON t.ctid = ts.ctid
-                WHERE v.ctid IS NOT NULL OR ts.ctid IS NOT NULL
-                ORDER BY combined_score DESC
-                LIMIT ${String(limitVal)}
-            `;
-
-        try {
-          const result = await adapter.executeQuery(sql, [parsed.textQuery]);
-          return {
-            success: true,
-            rows: result.rows,
-            count: result.rows?.length ?? 0,
-            vectorWeight,
-            textWeight,
-          };
-        } catch (error: unknown) {
-          if (error instanceof Error) {
-            // Parse column not found errors
-            const colMatch = /column "([^"]+)" does not exist/.exec(
-              error.message,
-            );
-            if (colMatch) {
-              const missingCol = colMatch[1] ?? "";
-              // Determine which parameter has the issue
-              let paramName = "column";
-              if (missingCol === parsed.textColumn) {
-                paramName = "textColumn";
-              } else if (missingCol === parsed.vectorColumn) {
-                paramName = "vectorColumn";
-              }
-              return {
-                success: false,
-                error: `Column '${missingCol}' does not exist in table '${resolvedTable}'`,
-                code: "COLUMN_NOT_FOUND",
-                category: "validation",
-                parameterWithIssue: paramName,
-                suggestion: "Use pg_describe_table to find available columns",
-              };
-            }
-
-            // Parse dimension mismatch errors
-            const dimMatch = /different vector dimensions (\d+) and (\d+)/.exec(
-              error.message,
-            );
-            if (dimMatch) {
-              const dim1 = parseInt(dimMatch[1] ?? "0", 10);
-              const dim2 = parseInt(dimMatch[2] ?? "0", 10);
-              const providedDim = parsed.vector.length;
-              const expectedDim = dim1 === providedDim ? dim2 : dim1;
-              return {
-                success: false,
-                error: `Vector dimension mismatch: column expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
-                code: "DIMENSION_MISMATCH",
-                category: "query",
-                expectedDimensions: expectedDim,
-                providedDimensions: providedDim,
-                suggestion:
-                  "Ensure your query vector has the same dimensions as the column.",
-              };
-            }
-
-            // Parse relation not found errors
-            const relationMatch = /relation "([^"]+)" does not exist/.exec(
-              error.message,
-            );
-            if (relationMatch) {
-              const missingRelation = relationMatch[1] ?? "";
-              return {
-                success: false,
-                error: `Table "${missingRelation}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
-                code: "TABLE_NOT_FOUND",
-                category: "resource",
-                suggestion: "Use pg_list_tables to find available tables",
-              };
-            }
-
-            // Return generic database error as {success: false} instead of throwing
-            return {
-              success: false,
-              error: error.message,
-              suggestion: "Check your query parameters and table structure",
-            };
-          }
-          // For non-Error exceptions, return generic error
-          return {
-            success: false,
-            error: "An unexpected error occurred",
-            details: String(error),
-          };
-        }
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_hybrid_search" });
-      }
-    },
-  };
-}
-
-export function createVectorPerformanceTool(
-  adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_vector_performance",
-    description:
-      "Analyze vector search performance and index effectiveness. Provide testVector for benchmarking (recommended).",
-    group: "vector",
-    inputSchema: PerformanceSchemaBase,
-    outputSchema: VectorPerformanceOutputSchema,
-    annotations: readOnly("Vector Performance"),
-    icons: getToolIcons("vector", readOnly("Vector Performance")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = PerformanceSchema.parse(params);
-
-        // Validate required params
-        if (parsed.table === "") {
-          return {
-            success: false,
-            error: "table (or tableName) parameter is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: ["table", "column"],
-          };
-        }
-        if (parsed.column === "") {
-          return {
-            success: false,
-            error:
-              "column (or col) parameter is required for the vector column name",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: ["table", "column"],
-          };
-        }
-
-        const tableName = sanitizeTableName(parsed.table, parsed.schema);
-        const columnName = sanitizeIdentifier(parsed.column);
-        const schemaName = parsed.schema ?? "public";
-
-        // Two-step existence check: table first, then column
-        const existenceCheck = await checkTableAndColumn(
-          adapter,
-          parsed.table,
-          parsed.column,
-          schemaName,
-        );
-        if (existenceCheck) {
-          return { success: false, ...existenceCheck };
-        }
-
-        const indexSql = `
-                SELECT
-                    i.indexname,
-                    i.indexdef,
-                    pg_size_pretty(pg_relation_size((i.schemaname || '.' || i.indexname)::regclass)) as index_size,
-                    s.idx_scan,
-                    s.idx_tup_read
-                FROM pg_indexes i
-                LEFT JOIN pg_stat_user_indexes s ON s.indexrelname = i.indexname AND s.schemaname = i.schemaname
-                WHERE i.tablename = $1 AND i.schemaname = $2
-                AND i.indexdef LIKE '%vector%'
-            `;
-        const indexResult = await adapter.executeQuery(indexSql, [
-          parsed.table,
-          schemaName,
-        ]);
-
-        const statsSql = `
-                SELECT
-                    reltuples::bigint as estimated_rows,
-                    pg_size_pretty(pg_relation_size('${tableName}'::regclass)) as table_size
-                FROM pg_class c
-                JOIN pg_namespace n ON c.relnamespace = n.oid
-                WHERE c.relname = $1 AND n.nspname = $2
-            `;
-        const statsResult = await adapter.executeQuery(statsSql, [
-          parsed.table,
-          schemaName,
-        ]);
-        // PostgreSQL returns bigint as string, cast as needed
-        const stats = (statsResult.rows?.[0] ?? {}) as {
-          estimated_rows?: string | number;
-          table_size?: string;
-        };
-
-        let benchmark = null;
-        let testVectorSource: string | undefined;
-        let testVector = parsed.testVector;
-
-        // Auto-generate test vector from first row if not provided
-        if (testVector === undefined) {
-          try {
-            const sampleSql = `SELECT ${columnName}::text as vec FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`;
-            const sampleResult = await adapter.executeQuery(sampleSql);
-            const sampleRow = sampleResult.rows?.[0] as
-              | { vec?: string }
-              | undefined;
-            if (sampleRow?.vec !== undefined) {
-              // Parse vector string like "[0.1,0.2,0.3]" to array
-              const vecStr = sampleRow.vec.replace(/[[\]]/g, "");
-              testVector = vecStr.split(",").map(Number);
-              testVectorSource = "auto-generated from first row";
-            }
-          } catch {
-            // Silently ignore - benchmark just won't be available
-          }
-        } else {
-          testVectorSource = "user-provided";
-        }
-
-        if (testVector !== undefined && testVector.length > 0) {
-          const vectorStr = `[${testVector.join(",")}]`;
-          const benchSql = `
-                    EXPLAIN ANALYZE
-                    SELECT * FROM ${tableName}
-                    ORDER BY ${columnName} <-> '${vectorStr}'::vector
-                    LIMIT 10
-                `;
-          let benchResult;
-          try {
-            benchResult = await adapter.executeQuery(benchSql);
-          } catch (error: unknown) {
-            if (error instanceof Error) {
-              const dimMatch =
-                /different vector dimensions (\d+) and (\d+)/.exec(
-                  error.message,
-                );
-              if (dimMatch) {
-                const dim1 = parseInt(dimMatch[1] ?? "0", 10);
-                const dim2 = parseInt(dimMatch[2] ?? "0", 10);
-                const providedDim = testVector.length;
-                const expectedDim = dim1 === providedDim ? dim2 : dim1;
-                return {
-                  success: false,
-                  error: `Vector dimension mismatch: column expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
-                  code: "DIMENSION_MISMATCH",
-                  category: "query",
-                  expectedDimensions: expectedDim,
-                  providedDimensions: providedDim,
-                  suggestion:
-                    "Ensure your test vector has the same dimensions as the column.",
-                };
-              }
-            }
-            throw error;
-          }
-
-          // Truncate large vectors in EXPLAIN output to reduce payload size
-          // Pattern matches vector literals like '[0.1,0.2,...,0.9]'::vector
-          const vectorPattern = /\[[\d.,\s-e]+\]'::vector/g;
-          const truncatedRows = (benchResult.rows ?? []).map(
-            (row: Record<string, unknown>) => {
-              const planLine = row["QUERY PLAN"] as string | undefined;
-              if (planLine && planLine.length > 200) {
-                // Truncate long vector literals in query plan
-                const truncated = planLine.replace(
-                  vectorPattern,
-                  `[...${String(testVector.length)} dims]'::vector`,
-                );
-                return { "QUERY PLAN": truncated };
-              }
-              return row;
-            },
-          );
-          benchmark = truncatedRows;
-        }
-
-        // Convert PostgreSQL bigint strings to numbers for output schema compliance
-        const estimatedRows = Number(stats.estimated_rows ?? 0);
-        // Map indexes to convert bigint stats to numbers (idx_scan, idx_tup_read)
-        const indexes = (indexResult.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            ...row,
-            idx_scan: row["idx_scan"] != null ? Number(row["idx_scan"]) : null,
-            idx_tup_read:
-              row["idx_tup_read"] != null ? Number(row["idx_tup_read"]) : null,
-          }),
-        );
-
-        const response: Record<string, unknown> = {
-          success: true,
-          table: parsed.table,
-          column: parsed.column,
-          tableSize: stats.table_size,
-          // PostgreSQL returns -1 for tables that haven't been analyzed; normalize to 0
-          estimatedRows: estimatedRows < 0 ? 0 : estimatedRows,
-          indexes,
-          benchmark,
-          recommendations:
-            (indexResult.rows?.length ?? 0) === 0
-              ? [
-                  "No vector index found - consider creating one for better performance",
-                ]
-              : [],
-        };
-
-        if (testVectorSource !== undefined) {
-          response["testVectorSource"] = testVectorSource;
-        }
-        if (benchmark === null) {
-          response["hint"] =
-            "No vectors in table to auto-generate test. Provide testVector param for benchmarking.";
-        }
-
-        return response;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_vector_performance",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleHybridSearch(adapter, params),
   };
 }

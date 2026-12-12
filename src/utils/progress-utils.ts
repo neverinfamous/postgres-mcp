@@ -5,13 +5,34 @@
  * Follows MCP 2025-11-25 specification for notifications/progress.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { RequestContext } from "../types/index.js";
+import { isRecord } from "./type-guards.js";
+
+/** Minimal structural interface for servers capable of sending progress notifications */
+export interface ProgressNotificationServer {
+  server: {
+    notification: (notification: {
+      method: "notifications/progress";
+      params: {
+        progressToken: string | number;
+        progress: number;
+        total?: number;
+        message?: string;
+      };
+    }) => Promise<void>;
+  };
+}
+
+function isProgressServer(val: unknown): val is ProgressNotificationServer {
+  if (!isRecord(val)) return false;
+  const inner = val["server"];
+  return isRecord(inner) && typeof inner["notification"] === "function";
+}
 
 /** Context required to send progress notifications */
 export interface ProgressContext {
   /** MCP Server instance for sending notifications */
-  server: McpServer;
+  server: ProgressNotificationServer;
   /** Progress token from request _meta (if client requested progress) */
   progressToken?: string | number;
 }
@@ -23,11 +44,15 @@ export interface ProgressContext {
 export function buildProgressContext(
   ctx: RequestContext | undefined,
 ): ProgressContext | undefined {
-  if (ctx?.server === undefined || ctx.progressToken === undefined) {
+  if (
+    ctx?.server === undefined ||
+    ctx.progressToken === undefined ||
+    !isProgressServer(ctx.server)
+  ) {
     return undefined;
   }
   return {
-    server: ctx.server as McpServer,
+    server: ctx.server,
     progressToken: ctx.progressToken,
   };
 }

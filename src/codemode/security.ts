@@ -13,6 +13,81 @@ import {
   type SandboxResult,
 } from "./types.js";
 
+function scanQuotedString(
+  source: string,
+  start: number,
+  quote: string,
+): { text: string; nextIndex: number } {
+  const len = source.length;
+  let text = quote;
+  let i = start + 1;
+  while (i < len) {
+    const c = source[i] ?? "";
+    text += c;
+    i++;
+    if (c === "\\" && i < len) {
+      text += source[i] ?? "";
+      i++;
+      continue;
+    }
+    if (c === quote) break;
+  }
+  return { text, nextIndex: i };
+}
+
+function scanTemplateSegment(
+  source: string,
+  start: number,
+  templateExprBraceDepth: number[],
+): { text: string; nextIndex: number } {
+  const len = source.length;
+  let text = "";
+  let i = start;
+  while (i < len) {
+    const ch = source[i] ?? "";
+    if (ch === "\\") {
+      text += ch;
+      i++;
+      if (i < len) {
+        text += source[i] ?? "";
+        i++;
+      }
+      continue;
+    }
+    if (ch === "`") {
+      return { text: text + ch, nextIndex: i + 1 };
+    }
+    if (ch === "$" && source[i + 1] === "{") {
+      templateExprBraceDepth.push(1);
+      return { text: text + "${", nextIndex: i + 2 };
+    }
+    text += ch;
+    i++;
+  }
+  return { text, nextIndex: i };
+}
+
+function stepTemplateBrace(
+  ch: string,
+  templateExprBraceDepth: number[],
+): "none" | "consumed" | "closed" {
+  const topIdx = templateExprBraceDepth.length - 1;
+  const depth = templateExprBraceDepth[topIdx] ?? 1;
+  if (ch === "{") {
+    templateExprBraceDepth[topIdx] = depth + 1;
+    return "consumed";
+  }
+  if (ch === "}") {
+    if (depth === 1) {
+      templateExprBraceDepth.pop();
+      return "closed";
+    }
+    templateExprBraceDepth[topIdx] = depth - 1;
+    return "consumed";
+  }
+  return "none";
+}
+
 /**
  * Strip JavaScript block and line comments via a single-pass lexical scanner
  * that preserves single-quoted, double-quoted, and template string literals
@@ -25,95 +100,43 @@ function stripJsCommentsPreserveStrings(source: string): string {
   let i = 0;
   const templateExprBraceDepth: number[] = [];
 
-  const scanTemplateBody = (): void => {
-    while (i < len) {
-      const ch = source[i] ?? "";
-      if (ch === "\\") {
-        out += ch;
-        i++;
-        if (i < len) {
-          out += source[i] ?? "";
-          i++;
-        }
-        continue;
-      }
-      if (ch === "`") {
-        out += ch;
-        i++;
-        return;
-      }
-      if (ch === "$" && source[i + 1] === "{") {
-        out += "${";
-        i += 2;
-        templateExprBraceDepth.push(1);
-        return;
-      }
-      out += ch;
-      i++;
-    }
-  };
-
   while (i < len) {
     const ch = source[i] ?? "";
     const next = source[i + 1] ?? "";
 
     if (templateExprBraceDepth.length > 0) {
-      const topIdx = templateExprBraceDepth.length - 1;
-      const depth = templateExprBraceDepth[topIdx] ?? 1;
-      if (ch === "{") {
-        templateExprBraceDepth[topIdx] = depth + 1;
+      const brace = stepTemplateBrace(ch, templateExprBraceDepth);
+      if (brace === "consumed") {
         out += ch;
         i++;
         continue;
       }
-      if (ch === "}") {
-        if (depth === 1) {
-          templateExprBraceDepth.pop();
-          out += ch;
-          i++;
-          scanTemplateBody();
-          continue;
-        }
-        templateExprBraceDepth[topIdx] = depth - 1;
-        out += ch;
-        i++;
+      if (brace === "closed") {
+        const seg = scanTemplateSegment(source, i + 1, templateExprBraceDepth);
+        out += ch + seg.text;
+        i = seg.nextIndex;
         continue;
       }
     }
 
     if (ch === "'" || ch === '"') {
-      const quote = ch;
-      out += ch;
-      i++;
-      while (i < len) {
-        const c = source[i] ?? "";
-        out += c;
-        i++;
-        if (c === "\\" && i < len) {
-          out += source[i] ?? "";
-          i++;
-          continue;
-        }
-        if (c === quote) {
-          break;
-        }
-      }
+      const str = scanQuotedString(source, i, ch);
+      out += str.text;
+      i = str.nextIndex;
       continue;
     }
 
     if (ch === "`") {
-      out += ch;
-      i++;
-      scanTemplateBody();
+      const seg = scanTemplateSegment(source, i + 1, templateExprBraceDepth);
+      out += ch + seg.text;
+      i = seg.nextIndex;
       continue;
     }
 
     if (ch === "/" && next === "*") {
       i += 2;
       while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
-        if (source[i] === "\n") {
-          out += "\n";
-        }
+        if (source[i] === "\n") out += "\n";
         i++;
       }
       i += 2;
@@ -123,9 +146,7 @@ function stripJsCommentsPreserveStrings(source: string): string {
 
     if (ch === "/" && next === "/") {
       i += 2;
-      while (i < len && source[i] !== "\n") {
-        i++;
-      }
+      while (i < len && source[i] !== "\n") i++;
       continue;
     }
 

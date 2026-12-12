@@ -13,6 +13,11 @@ import { z } from "zod";
 import { ValidationError } from "../../../../types/errors.js";
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  isRecord,
+  asOptionalString,
+  asOptionalBoolean,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { toJsonString, resolveJsonbTable } from "./read.js";
@@ -140,9 +145,8 @@ export function createJsonbArrayTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("jsonb", readOnly("JSONB Array")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = params as { values?: unknown[]; elements?: unknown[] };
-        // Support both 'values' and 'elements' parameter names
-        const values = parsed.values ?? parsed.elements;
+        const parsed = isRecord(params) ? params : {};
+        const values = parsed["values"] ?? parsed["elements"];
         if (values === undefined) {
           throw new ValidationError(
             "Either 'values' or 'elements' must be provided",
@@ -186,26 +190,20 @@ export function createJsonbStripNullsTool(
     icons: getToolIcons("jsonb", write("JSONB Strip Nulls")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = JsonbStripNullsSchema.parse(params) as {
-          json?: unknown;
-          table?: string;
-          column?: string;
-          where?: string;
-          preview?: boolean;
-          schema?: string;
-        };
+        const raw: unknown = JsonbStripNullsSchema.parse(params);
+        const parsed = isRecord(raw) ? raw : {};
 
-        if (parsed.json !== undefined) {
+        if (parsed["json"] !== undefined) {
           const sql = `SELECT jsonb_strip_nulls($1::jsonb) as result`;
           const result = await adapter.executeQuery(sql, [
-            toJsonString(parsed.json),
+            toJsonString(parsed["json"]),
           ]);
           return { success: true, result: result.rows?.[0]?.["result"] };
         }
 
-        const table = parsed.table;
-        const column = parsed.column;
-        const whereClause = parsed.where;
+        const table = asOptionalString(parsed["table"]);
+        const column = asOptionalString(parsed["column"]);
+        const whereClause = asOptionalString(parsed["where"]);
         if (!table || !column) {
           throw new ValidationError(
             "table and column are required when not using raw json",
@@ -216,22 +214,18 @@ export function createJsonbStripNullsTool(
         const [qualifiedTable, tableError] = await resolveJsonbTable(
           adapter,
           table,
-          parsed.schema,
+          asOptionalString(parsed["schema"]),
         );
         if (tableError) return tableError;
 
         // Validate required 'where' parameter before SQL execution
-        if (
-          whereClause === undefined ||
-          typeof whereClause !== "string" ||
-          whereClause.trim() === ""
-        ) {
+        if (whereClause === undefined || whereClause.trim() === "") {
           throw new ValidationError(
             'pg_jsonb_strip_nulls requires a WHERE clause to identify rows to update. Example: where: "id = 1"',
           );
         }
 
-        if (parsed.preview === true) {
+        if (asOptionalBoolean(parsed["preview"]) === true) {
           // Preview mode - show before/after without modifying
           const previewSql = `SELECT "${column}" as before, jsonb_strip_nulls("${column}") as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
           const result = await adapter.executeQuery(previewSql);

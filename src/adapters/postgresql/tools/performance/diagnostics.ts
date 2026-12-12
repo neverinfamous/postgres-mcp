@@ -359,6 +359,85 @@ async function diagnoseTopTables(
 // Tool Factory
 // =============================================================================
 
+async function handleDiagnose(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const parsed = DiagnoseInputSchema.safeParse(params);
+    if (!parsed.success) {
+      throw new ValidationError(
+        `Validation error: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
+      );
+    }
+    const schema = parsed.data.schema;
+    const topN = Math.max(1, Math.min(100, parsed.data.topN ?? 5));
+    if (schema) {
+      const check = await adapter.executeQuery(
+        "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
+        [schema],
+      );
+      if (!check.rows || check.rows.length === 0) {
+        throw new Error(
+          `Schema "${schema}" does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+        );
+      }
+    }
+    const [
+      slowQueries,
+      blockingLocks,
+      connectionPressure,
+      cacheHitRatio,
+      diskUsage,
+      topTables,
+    ] = await Promise.all([
+      diagnoseSlowQueries(adapter),
+      diagnoseBlockingLocks(adapter),
+      diagnoseConnectionPressure(adapter),
+      diagnoseCacheHitRatio(adapter),
+      diagnoseDiskUsage(adapter),
+      diagnoseTopTables(adapter, topN, schema),
+    ]);
+    const sections = [
+      slowQueries,
+      blockingLocks,
+      connectionPressure,
+      cacheHitRatio,
+      topTables,
+    ];
+    const overallScore = Math.round(
+      sections.reduce((sum, s) => sum + statusWeight[s.status], 0) /
+        sections.length,
+    );
+    const overallStatus: HealthRating =
+      overallScore >= 90
+        ? "healthy"
+        : overallScore >= 60
+          ? "warning"
+          : "critical";
+    const allRecommendations = sections.flatMap((s) => s.recommendations);
+    return {
+      success: true as const,
+      sections: {
+        slowQueries,
+        blockingLocks,
+        connectionPressure,
+        cacheHitRatio,
+        diskUsage,
+        topTables,
+      },
+      overallScore,
+      overallStatus,
+      totalRecommendations: allRecommendations.length,
+      allRecommendations,
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_diagnose_database_performance",
+    });
+  }
+}
+
 export function createDiagnoseTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_diagnose_database_performance",
@@ -367,7 +446,7 @@ export function createDiagnoseTool(adapter: PostgresAdapter): ToolDefinition {
       "slow queries, blocking locks, connection pressure, cache hit ratio, " +
       "disk usage, and top tables by size and activity. Returns per-section " +
       "health ratings and recommendations with an overall health score.",
-    inputSchema: DiagnoseInputSchemaBase, // Split Schema: full ZodObject for MCP parameter visibility
+    inputSchema: DiagnoseInputSchemaBase,
     outputSchema: DiagnoseOutputSchema,
     group: "performance",
     annotations: readOnly("Diagnose database performance"),
@@ -375,90 +454,7 @@ export function createDiagnoseTool(adapter: PostgresAdapter): ToolDefinition {
       "performance",
       readOnly("Diagnose database performance"),
     ),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = DiagnoseInputSchema.safeParse(params);
-        if (!parsed.success) {
-          throw new ValidationError(
-            `Validation error: ${parsed.error.issues.map((i) => i.message).join("; ")}`,
-          );
-        }
-
-        const schema = parsed.data.schema;
-        const rawTopN = parsed.data.topN ?? 5;
-        const topN = Math.max(1, Math.min(100, rawTopN));
-
-        if (schema) {
-          const check = await adapter.executeQuery(
-            "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
-            [schema],
-          );
-          if (!check.rows || check.rows.length === 0) {
-            throw new Error(
-              `Schema "${schema}" does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
-            );
-          }
-        }
-
-        // Run all diagnostics in parallel
-        const [
-          slowQueries,
-          blockingLocks,
-          connectionPressure,
-          cacheHitRatio,
-          diskUsage,
-          topTables,
-        ] = await Promise.all([
-          diagnoseSlowQueries(adapter),
-          diagnoseBlockingLocks(adapter),
-          diagnoseConnectionPressure(adapter),
-          diagnoseCacheHitRatio(adapter),
-          diagnoseDiskUsage(adapter),
-          diagnoseTopTables(adapter, topN, schema),
-        ]);
-
-        // Calculate overall score
-        const sections = [
-          slowQueries,
-          blockingLocks,
-          connectionPressure,
-          cacheHitRatio,
-          topTables,
-        ];
-        const overallScore = Math.round(
-          sections.reduce((sum, s) => sum + statusWeight[s.status], 0) /
-            sections.length,
-        );
-
-        const overallStatus: HealthRating =
-          overallScore >= 90
-            ? "healthy"
-            : overallScore >= 60
-              ? "warning"
-              : "critical";
-
-        const allRecommendations = sections.flatMap((s) => s.recommendations);
-
-        return {
-          success: true as const,
-          sections: {
-            slowQueries,
-            blockingLocks,
-            connectionPressure,
-            cacheHitRatio,
-            diskUsage,
-            topTables,
-          },
-          overallScore,
-          overallStatus,
-          totalRecommendations: allRecommendations.length,
-          allRecommendations,
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_diagnose_database_performance",
-        });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleDiagnose(adapter, params),
   };
 }

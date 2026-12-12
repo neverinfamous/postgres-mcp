@@ -11,6 +11,7 @@ import type { AuditInterceptor } from "../../audit/index.js";
 import { METHOD_ALIASES, GROUP_EXAMPLES } from "./maps.js";
 import { TOP_LEVEL_ALIASES } from "./aliases.js";
 import { createGroupApi, toolNameToMethodName } from "./group-api.js";
+import { isRecord } from "../../utils/type-guards.js";
 
 /**
  * Main API class exposing all tool groups
@@ -56,158 +57,35 @@ export class PgApi {
   private readonly toolsByGroup: Map<string, ToolDefinition[]>;
 
   constructor(adapter: PostgresAdapter) {
-    // Get all tool definitions and group them
-    const allTools = adapter.getToolDefinitions();
-    this.toolsByGroup = this.groupTools(allTools);
-
-    // §1: Get audit interceptor for Code Mode blindspot fix
+    this.toolsByGroup = this.groupTools(adapter.getToolDefinitions());
     const audit: AuditInterceptor | null = adapter.getAuditInterceptor();
+    const mk = (group: string): Record<string, (...args: unknown[]) => Promise<unknown>> =>
+      createGroupApi(adapter, group, this.toolsByGroup.get(group) ?? [], audit);
 
-    // Create group-specific APIs (all wrapped with audit interceptor when enabled)
-    this.core = createGroupApi(
-      adapter,
-      "core",
-      this.toolsByGroup.get("core") ?? [],
-      audit,
-    );
-    this.transactions = createGroupApi(
-      adapter,
-      "transactions",
-      this.toolsByGroup.get("transactions") ?? [],
-      audit,
-    );
-    this.jsonb = createGroupApi(
-      adapter,
-      "jsonb",
-      this.toolsByGroup.get("jsonb") ?? [],
-      audit,
-    );
-    this.text = createGroupApi(
-      adapter,
-      "text",
-      this.toolsByGroup.get("text") ?? [],
-      audit,
-    );
-    this.performance = createGroupApi(
-      adapter,
-      "performance",
-      this.toolsByGroup.get("performance") ?? [],
-      audit,
-    );
-    this.admin = createGroupApi(
-      adapter,
-      "admin",
-      this.toolsByGroup.get("admin") ?? [],
-      audit,
-    );
-    this.monitoring = createGroupApi(
-      adapter,
-      "monitoring",
-      this.toolsByGroup.get("monitoring") ?? [],
-      audit,
-    );
-    this.backup = createGroupApi(
-      adapter,
-      "backup",
-      this.toolsByGroup.get("backup") ?? [],
-      audit,
-    );
-    this.schema = createGroupApi(
-      adapter,
-      "schema",
-      this.toolsByGroup.get("schema") ?? [],
-      audit,
-    );
-    this.vector = createGroupApi(
-      adapter,
-      "vector",
-      this.toolsByGroup.get("vector") ?? [],
-      audit,
-    );
-    this.postgis = createGroupApi(
-      adapter,
-      "postgis",
-      this.toolsByGroup.get("postgis") ?? [],
-      audit,
-    );
-    this.partitioning = createGroupApi(
-      adapter,
-      "partitioning",
-      this.toolsByGroup.get("partitioning") ?? [],
-      audit,
-    );
-    this.stats = createGroupApi(
-      adapter,
-      "stats",
-      this.toolsByGroup.get("stats") ?? [],
-      audit,
-    );
-    this.cron = createGroupApi(
-      adapter,
-      "cron",
-      this.toolsByGroup.get("cron") ?? [],
-      audit,
-    );
-    this.partman = createGroupApi(
-      adapter,
-      "partman",
-      this.toolsByGroup.get("partman") ?? [],
-      audit,
-    );
-    this.kcache = createGroupApi(
-      adapter,
-      "kcache",
-      this.toolsByGroup.get("kcache") ?? [],
-      audit,
-    );
-    this.citext = createGroupApi(
-      adapter,
-      "citext",
-      this.toolsByGroup.get("citext") ?? [],
-      audit,
-    );
-    this.ltree = createGroupApi(
-      adapter,
-      "ltree",
-      this.toolsByGroup.get("ltree") ?? [],
-      audit,
-    );
-    this.pgcrypto = createGroupApi(
-      adapter,
-      "pgcrypto",
-      this.toolsByGroup.get("pgcrypto") ?? [],
-      audit,
-    );
-    this.introspection = createGroupApi(
-      adapter,
-      "introspection",
-      this.toolsByGroup.get("introspection") ?? [],
-      audit,
-    );
-    this.migration = createGroupApi(
-      adapter,
-      "migration",
-      this.toolsByGroup.get("migration") ?? [],
-      audit,
-    );
-    this.security = createGroupApi(
-      adapter,
-      "security",
-      this.toolsByGroup.get("security") ?? [],
-      audit,
-    );
-    this.roles = createGroupApi(
-      adapter,
-      "roles",
-      this.toolsByGroup.get("roles") ?? [],
-      audit,
-    );
-    this.docstore = createGroupApi(
-      adapter,
-      "docstore",
-      this.toolsByGroup.get("docstore") ?? [],
-      audit,
-    );
+    this.core = mk("core");
+    this.transactions = mk("transactions");
+    this.jsonb = mk("jsonb");
+    this.text = mk("text");
+    this.performance = mk("performance");
+    this.admin = mk("admin");
+    this.monitoring = mk("monitoring");
+    this.backup = mk("backup");
+    this.schema = mk("schema");
+    this.vector = mk("vector");
+    this.postgis = mk("postgis");
+    this.partitioning = mk("partitioning");
+    this.stats = mk("stats");
+    this.cron = mk("cron");
+    this.partman = mk("partman");
+    this.kcache = mk("kcache");
+    this.citext = mk("citext");
+    this.ltree = mk("ltree");
+    this.pgcrypto = mk("pgcrypto");
+    this.introspection = mk("introspection");
+    this.migration = mk("migration");
+    this.security = mk("security");
+    this.roles = mk("roles");
+    this.docstore = mk("docstore");
   }
 
   /**
@@ -343,10 +221,8 @@ export class PgApi {
 
     // Add all top-level aliases from the data-driven constant
     for (const { group, bindingName, methodName } of TOP_LEVEL_ALIASES) {
-      const groupApi = bindings[group] as
-        | Record<string, (...args: unknown[]) => Promise<unknown>>
-        | undefined;
-      if (groupApi?.[methodName] !== undefined) {
+      const groupApi = bindings[group];
+      if (isRecord(groupApi) && groupApi[methodName] !== undefined) {
         bindings[bindingName] = groupApi[methodName];
       }
     }

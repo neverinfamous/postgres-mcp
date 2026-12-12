@@ -6,27 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupCitextPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_citext",
-    description:
-      "Complete guide for setting up case-insensitive text columns with citext for emails, usernames, and tags.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: email, username, tags, domains",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "email";
-
-      return Promise.resolve(`# citext Setup Guide - ${useCase.charAt(0).toUpperCase() + useCase.slice(1)}s
-
-## citext Overview
+const CITEXT_INTRO = `## citext Overview
 
 citext provides a **case-insensitive text type** that handles comparison at the type level:
 - No need for \`LOWER()\` in every query
@@ -63,10 +43,10 @@ SELECT * FROM pg_extension WHERE extname = 'citext';
 \`\`\`
 
 ### 2. Create Table with citext
+`;
 
-${
-  useCase === "email"
-    ? `\`\`\`sql
+const CITEXT_USE_CASES: Record<string, string> = {
+  email: `\`\`\`sql
 CREATE TABLE users (
     id SERIAL PRIMARY KEY,
     email CITEXT UNIQUE NOT NULL,
@@ -82,9 +62,8 @@ INSERT INTO users (email, name) VALUES ('user@example.com', 'Test');
 SELECT * FROM users WHERE email = 'USER@EXAMPLE.COM';  -- ✓ Matches
 SELECT * FROM users WHERE email = 'User@Example.Com';  -- ✓ Matches
 \`\`\`
-`
-    : useCase === "username"
-      ? `\`\`\`sql
+`,
+  username: `\`\`\`sql
 CREATE TABLE accounts (
     id SERIAL PRIMARY KEY,
     username CITEXT UNIQUE NOT NULL,
@@ -96,9 +75,8 @@ CREATE TABLE accounts (
 INSERT INTO accounts (username, display_name) VALUES ('JohnDoe', 'John Doe');
 INSERT INTO accounts (username, display_name) VALUES ('johndoe', 'Other');  -- ✗ Fails - duplicate!
 \`\`\`
-`
-      : useCase === "tags"
-        ? `\`\`\`sql
+`,
+  tags: `\`\`\`sql
 CREATE TABLE posts (
     id SERIAL PRIMARY KEY,
     title VARCHAR(255),
@@ -121,8 +99,8 @@ INSERT INTO tags (name) VALUES ('JavaScript');
 INSERT INTO tags (name) VALUES ('javascript');  -- ✗ Fails - duplicate!
 SELECT * FROM tags WHERE name = 'JAVASCRIPT';  -- ✓ Matches
 \`\`\`
-`
-        : `\`\`\`sql
+`,
+  domains: `\`\`\`sql
 CREATE TABLE websites (
     id SERIAL PRIMARY KEY,
     domain CITEXT UNIQUE NOT NULL,
@@ -134,9 +112,10 @@ CREATE TABLE websites (
 INSERT INTO websites (domain) VALUES ('Example.Com');
 SELECT * FROM websites WHERE domain = 'EXAMPLE.COM';  -- ✓ Matches
 \`\`\`
-`
-}
+`,
+};
 
+const CITEXT_FOOTER = `
 ### 3. Migrating Existing Columns
 
 Use \`pg_citext_convert_column\` or manually:
@@ -229,7 +208,32 @@ SELECT * FROM users WHERE email LIKE '%@example%';  -- Case-insensitive!
 - B-tree indexes work normally
 - Slightly slower than text for exact matches
 
-**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!`);
+**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!`;
+
+export function createSetupCitextPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_citext",
+    description:
+      "Complete guide for setting up case-insensitive text columns with citext for emails, usernames, and tags.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: email, username, tags, domains",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const useCase = args["useCase"] ?? "email";
+      const title = useCase.charAt(0).toUpperCase() + useCase.slice(1);
+      const example =
+        CITEXT_USE_CASES[useCase] ?? CITEXT_USE_CASES["domains"] ?? "";
+
+      return Promise.resolve(
+        `# citext Setup Guide - ${title}s\n\n${CITEXT_INTRO}\n${example}\n${CITEXT_FOOTER}`,
+      );
     },
   };
 }

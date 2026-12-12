@@ -33,9 +33,93 @@ import {
   TextRowsOutputSchema,
 } from "../../schemas/index.js";
 
+function resolveMatchLimit(safeLimit: number | undefined): number {
+  if (safeLimit === undefined) return 100;
+  if (safeLimit < 0) {
+    throw new ValidationError("limit must be non-negative", {
+      code: "VALIDATION_ERROR",
+    });
+  }
+  if (safeLimit === 0) {
+    throw new ValidationError(
+      "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
+      { code: "VALIDATION_ERROR" },
+    );
+  }
+  if (safeLimit > 100) {
+    throw new ValidationError(
+      "limit must not exceed 100 to prevent large payloads",
+      { code: "VALIDATION_ERROR" },
+    );
+  }
+  return safeLimit;
+}
+
 // =============================================================================
 // pg_trigram_similarity
 // =============================================================================
+
+async function handleTrigramSimilarity(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = TrigramSimilaritySchema.parse(params);
+    // Coerce numeric params: wrong-type values silently default
+    const rawThresh = Number(parsed.threshold);
+    const thresh =
+      parsed.threshold === undefined ? 0.3 : isNaN(rawThresh) ? 0.3 : rawThresh;
+
+    if (thresh < 0 || thresh > 1) {
+      throw new ValidationError("threshold must be between 0 and 1", {
+        code: "VALIDATION_ERROR",
+      });
+    }
+    const limitVal = resolveMatchLimit(parsed.limit);
+    const limitClause = buildLimitClause(limitVal);
+
+    const resolvedTable = parsed.table ?? parsed.tableName;
+    if (!resolvedTable) {
+      throw new ValidationError("Either 'table' or 'tableName' is required");
+    }
+    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    if (!parsed.column || !parsed.value) {
+      throw new ValidationError("column and value are required");
+    }
+    const columnName = sanitizeIdentifier(parsed.column);
+    const selectCols =
+      parsed.select !== undefined && parsed.select.length > 0
+        ? sanitizeIdentifiers(parsed.select).join(", ")
+        : "*";
+    const additionalWhere = parsed.where
+      ? ` AND (${sanitizeWhereClause(parsed.where)})`
+      : "";
+
+    const sql = `SELECT ${selectCols}, similarity(${columnName}, $1) as similarity
+                        FROM ${tableName}
+                        WHERE similarity(${columnName}, $1) > ${String(thresh)}${additionalWhere}
+                        ORDER BY similarity DESC${limitClause}`;
+
+    const result = await adapter.executeQuery(sql, [parsed.value]);
+    const count = result.rows?.length ?? 0;
+    const truncated = count === limitVal;
+    return {
+      success: true,
+      rows: result.rows,
+      count,
+      ...(truncated
+        ? {
+            truncated: true,
+            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+          }
+        : {}),
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_trigram_similarity",
+    });
+  }
+}
 
 export function createTrigramSimilarityTool(
   adapter: PostgresAdapter,
@@ -49,96 +133,89 @@ export function createTrigramSimilarityTool(
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Trigram Similarity"),
     icons: getToolIcons("text", readOnly("Trigram Similarity")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = TrigramSimilaritySchema.parse(params);
-        // Coerce numeric params: wrong-type values silently default
-        const rawThresh = Number(parsed.threshold);
-        const thresh =
-          parsed.threshold === undefined
-            ? 0.3
-            : isNaN(rawThresh)
-              ? 0.3
-              : rawThresh;
-
-        if (thresh < 0 || thresh > 1) {
-          throw new ValidationError("threshold must be between 0 and 1", {
-            code: "VALIDATION_ERROR",
-          });
-        }
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
-
-        // The preprocessor guarantees table is set (converts tableName → table)
-        const resolvedTable = parsed.table ?? parsed.tableName;
-        if (!resolvedTable) {
-          throw new ValidationError(
-            "Either 'table' or 'tableName' is required",
-          );
-        }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-        if (!parsed.column || !parsed.value) {
-          throw new ValidationError("column and value are required");
-        }
-        const columnName = sanitizeIdentifier(parsed.column);
-        const selectCols =
-          parsed.select !== undefined && parsed.select.length > 0
-            ? sanitizeIdentifiers(parsed.select).join(", ")
-            : "*";
-        const additionalWhere = parsed.where
-          ? ` AND (${sanitizeWhereClause(parsed.where)})`
-          : "";
-
-        const sql = `SELECT ${selectCols}, similarity(${columnName}, $1) as similarity
-                        FROM ${tableName}
-                        WHERE similarity(${columnName}, $1) > ${String(thresh)}${additionalWhere}
-                        ORDER BY similarity DESC${limitClause}`;
-
-        const result = await adapter.executeQuery(sql, [parsed.value]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
-        return {
-          success: true,
-          rows: result.rows,
-          count,
-          ...(truncated
-            ? {
-                truncated: true,
-                hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-              }
-            : {}),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_trigram_similarity",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleTrigramSimilarity(adapter, params),
   };
 }
 
 // =============================================================================
 // pg_fuzzy_match
 // =============================================================================
+
+async function handleFuzzyMatch(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = FuzzyMatchSchema.parse(params);
+
+    const VALID_METHODS = [
+      "levenshtein",
+      "damerau-levenshtein",
+      "soundex",
+      "metaphone",
+    ];
+    const rawMethod = parsed.method ?? "levenshtein";
+    if (!VALID_METHODS.includes(rawMethod)) {
+      throw new ValidationError(
+        `Invalid method "${rawMethod}". Valid methods: ${VALID_METHODS.join(", ")}`,
+      );
+    }
+    const method = rawMethod;
+    const rawMaxDist = Number(parsed.maxDistance);
+    const maxDist =
+      parsed.maxDistance === undefined ? 3 : isNaN(rawMaxDist) ? 3 : rawMaxDist;
+    const limitVal = resolveMatchLimit(parsed.limit);
+    const limitClause = buildLimitClause(limitVal);
+
+    const resolvedTable = parsed.table ?? parsed.tableName;
+    if (!resolvedTable) {
+      throw new ValidationError("Either 'table' or 'tableName' is required");
+    }
+    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    if (!parsed.column || !parsed.value) {
+      throw new ValidationError("column and value are required");
+    }
+    const columnName = sanitizeIdentifier(parsed.column);
+    const selectCols =
+      parsed.select !== undefined && parsed.select.length > 0
+        ? sanitizeIdentifiers(parsed.select).join(", ")
+        : "*";
+    const additionalWhere = parsed.where
+      ? ` AND (${sanitizeWhereClause(parsed.where)})`
+      : "";
+
+    let sql: string;
+    if (method === "soundex") {
+      sql = `SELECT ${selectCols}, soundex(${columnName}) as code FROM ${tableName} WHERE soundex(${columnName}) = soundex($1)${additionalWhere}${limitClause}`;
+    } else if (method === "metaphone") {
+      sql = `SELECT ${selectCols}, metaphone(${columnName}, 10) as code FROM ${tableName} WHERE metaphone(${columnName}, 10) = metaphone($1, 10)${additionalWhere}${limitClause}`;
+    } else if (method === "damerau-levenshtein") {
+      sql = `SELECT ${selectCols}, levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) as distance FROM ${tableName} WHERE levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
+    } else {
+      sql = `SELECT ${selectCols}, levenshtein(${columnName}, $1) as distance FROM ${tableName} WHERE levenshtein(${columnName}, $1) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
+    }
+
+    const result = await adapter.executeQuery(sql, [parsed.value]);
+    const count = result.rows?.length ?? 0;
+    const truncated = count === limitVal;
+    return {
+      success: true,
+      rows: result.rows,
+      count,
+      ...(truncated
+        ? {
+            truncated: true,
+            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+          }
+        : {}),
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_fuzzy_match",
+    });
+  }
+}
 
 export function createFuzzyMatchTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -150,111 +227,62 @@ export function createFuzzyMatchTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Fuzzy Match"),
     icons: getToolIcons("text", readOnly("Fuzzy Match")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = FuzzyMatchSchema.parse(params);
-
-        // Validate method (moved from z.enum to handler for structured error)
-        const VALID_METHODS = [
-          "levenshtein",
-          "damerau-levenshtein",
-          "soundex",
-          "metaphone",
-        ];
-        const rawMethod = parsed.method ?? "levenshtein";
-        if (!VALID_METHODS.includes(rawMethod)) {
-          throw new ValidationError(
-            `Invalid method "${rawMethod}". Valid methods: ${VALID_METHODS.join(", ")}`,
-          );
-        }
-        const method = rawMethod;
-
-        const rawMaxDist = Number(parsed.maxDistance);
-        const maxDist =
-          parsed.maxDistance === undefined
-            ? 3
-            : isNaN(rawMaxDist)
-              ? 3
-              : rawMaxDist;
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
-
-        // The preprocessor guarantees table is set (converts tableName → table)
-        const resolvedTable = parsed.table ?? parsed.tableName;
-        if (!resolvedTable) {
-          throw new ValidationError(
-            "Either 'table' or 'tableName' is required",
-          );
-        }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-        if (!parsed.column || !parsed.value) {
-          throw new ValidationError("column and value are required");
-        }
-        const columnName = sanitizeIdentifier(parsed.column);
-        const selectCols =
-          parsed.select !== undefined && parsed.select.length > 0
-            ? sanitizeIdentifiers(parsed.select).join(", ")
-            : "*";
-        const additionalWhere = parsed.where
-          ? ` AND (${sanitizeWhereClause(parsed.where)})`
-          : "";
-
-        let sql: string;
-        if (method === "soundex") {
-          sql = `SELECT ${selectCols}, soundex(${columnName}) as code FROM ${tableName} WHERE soundex(${columnName}) = soundex($1)${additionalWhere}${limitClause}`;
-        } else if (method === "metaphone") {
-          sql = `SELECT ${selectCols}, metaphone(${columnName}, 10) as code FROM ${tableName} WHERE metaphone(${columnName}, 10) = metaphone($1, 10)${additionalWhere}${limitClause}`;
-        } else if (method === "damerau-levenshtein") {
-          sql = `SELECT ${selectCols}, levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) as distance FROM ${tableName} WHERE levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
-        } else {
-          sql = `SELECT ${selectCols}, levenshtein(${columnName}, $1) as distance FROM ${tableName} WHERE levenshtein(${columnName}, $1) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
-        }
-
-        const result = await adapter.executeQuery(sql, [parsed.value]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
-        return {
-          success: true,
-          rows: result.rows,
-          count,
-          ...(truncated
-            ? {
-                truncated: true,
-                hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-              }
-            : {}),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_fuzzy_match",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleFuzzyMatch(adapter, params),
   };
 }
 
 // =============================================================================
 // pg_regexp_match
 // =============================================================================
+
+async function handleRegexpMatch(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = RegexpMatchSchema.parse(params);
+    const resolvedTable = parsed.table ?? parsed.tableName;
+    if (!resolvedTable) {
+      throw new ValidationError("Either 'table' or 'tableName' is required");
+    }
+    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    if (!parsed.column || !parsed.pattern) {
+      throw new ValidationError("column and pattern are required");
+    }
+    const columnName = sanitizeIdentifier(parsed.column);
+    const selectCols =
+      parsed.select !== undefined && parsed.select.length > 0
+        ? sanitizeIdentifiers(parsed.select).join(", ")
+        : "*";
+    const op = parsed.flags?.includes("i") ? "~*" : "~";
+    const additionalWhere = parsed.where
+      ? ` AND (${sanitizeWhereClause(parsed.where)})`
+      : "";
+    const limitVal = resolveMatchLimit(parsed.limit);
+    const limitClause = buildLimitClause(limitVal);
+
+    const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
+    const result = await adapter.executeQuery(sql, [parsed.pattern]);
+    const count = result.rows?.length ?? 0;
+    const truncated = count === limitVal;
+    return {
+      success: true,
+      rows: result.rows,
+      count,
+      ...(truncated
+        ? {
+            truncated: true,
+            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+          }
+        : {}),
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_regexp_match",
+    });
+  }
+}
 
 export function createRegexpMatchTool(
   adapter: PostgresAdapter,
@@ -267,72 +295,7 @@ export function createRegexpMatchTool(
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Regexp Match"),
     icons: getToolIcons("text", readOnly("Regexp Match")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = RegexpMatchSchema.parse(params);
-
-        // The preprocessor guarantees table is set (converts tableName → table)
-        const resolvedTable = parsed.table ?? parsed.tableName;
-        if (!resolvedTable) {
-          throw new ValidationError(
-            "Either 'table' or 'tableName' is required",
-          );
-        }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-        if (!parsed.column || !parsed.pattern) {
-          throw new ValidationError("column and pattern are required");
-        }
-        const columnName = sanitizeIdentifier(parsed.column);
-        const selectCols =
-          parsed.select !== undefined && parsed.select.length > 0
-            ? sanitizeIdentifiers(parsed.select).join(", ")
-            : "*";
-        const op = parsed.flags?.includes("i") ? "~*" : "~";
-        const additionalWhere = parsed.where
-          ? ` AND (${sanitizeWhereClause(parsed.where)})`
-          : "";
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
-
-        const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
-        const result = await adapter.executeQuery(sql, [parsed.pattern]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
-        return {
-          success: true,
-          rows: result.rows,
-          count,
-          ...(truncated
-            ? {
-                truncated: true,
-                hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-              }
-            : {}),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_regexp_match",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleRegexpMatch(adapter, params),
   };
 }

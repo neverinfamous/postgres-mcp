@@ -9,6 +9,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
   RequestContext,
+  ErrorResponse,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -40,9 +41,152 @@ const EXTENSION_ALIASES: Record<string, string> = {
   fuzzy: "fuzzystrmatch",
 };
 
+const VALID_CONSTRAINT_TYPES = new Set<string>([
+  "primary_key",
+  "foreign_key",
+  "unique",
+  "check",
+]);
+
+async function assertSchemaExists(
+  adapter: PostgresAdapter,
+  schema: string,
+): Promise<void> {
+  const schemaCheck = await adapter.executeQuery(
+    `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+    [schema],
+  );
+  if ((schemaCheck.rows?.length ?? 0) === 0) {
+    throw new ValidationError(
+      `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+    );
+  }
+}
+
+async function assertTableExists(
+  adapter: PostgresAdapter,
+  schema: string,
+  table: string,
+): Promise<void> {
+  const tableCheck = await adapter.executeQuery(
+    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+    [schema, table],
+  );
+  if ((tableCheck.rows?.length ?? 0) === 0) {
+    throw new ValidationError(
+      `Table '${schema}.${table}' not found. Use pg_list_tables to see available tables.`,
+    );
+  }
+}
+
+function splitSchemaTable(
+  table: string | undefined,
+  schema: string | undefined,
+): { table: string | undefined; schema: string | undefined } {
+  if (typeof table === "string" && table.includes(".") && schema === undefined) {
+    const parts = table.split(".");
+    const s = parts[0];
+    const t = parts[1];
+    if (parts.length === 2 && s !== undefined && s !== "" && t !== undefined && t !== "") {
+      return { schema: s, table: t };
+    }
+  }
+  return { schema, table };
+}
+
+function appendExcludeConditions(
+  exclude: readonly string[],
+  queryParams: unknown[],
+  conditions: string[],
+): void {
+  // Expand well-known aliases (e.g. "pgvector" -> ["pgvector", "vector"])
+  const normalizedExclude = exclude.flatMap((s) => {
+    const alias = EXTENSION_ALIASES[s];
+    return alias !== undefined ? [s, alias] : [s];
+  });
+  const excludePlaceholders = normalizedExclude.map((s) => {
+    queryParams.push(s);
+    return `$${String(queryParams.length)}`;
+  });
+  const excludeList = excludePlaceholders.join(", ");
+  conditions.push(`n.nspname NOT IN (${excludeList})`);
+  conditions.push(`NOT EXISTS (
+                      SELECT 1 FROM pg_depend d
+                      JOIN pg_extension e ON d.refobjid = e.oid
+                      WHERE d.objid = p.oid
+                      AND d.deptype = 'e'
+                      AND e.extname IN (${excludeList})
+                  )`);
+}
+
 // =============================================================================
 // pg_list_functions
 // =============================================================================
+
+async function handleListFunctions(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    // Use full schema with preprocessing for validation
+    const parsed = ListFunctionsSchema.parse(params);
+    const queryParams: unknown[] = [];
+
+    if (parsed.schema !== undefined) {
+      await assertSchemaExists(adapter, parsed.schema);
+    }
+
+    const conditions: string[] = [
+      "n.nspname NOT IN ('pg_catalog', 'information_schema')",
+    ];
+
+    if (parsed.schema !== undefined) {
+      queryParams.push(parsed.schema);
+      conditions.push(`n.nspname = $${String(queryParams.length)}`);
+    }
+
+    if (parsed.exclude !== undefined && parsed.exclude.length > 0) {
+      appendExcludeConditions(parsed.exclude, queryParams, conditions);
+    }
+
+    if (parsed.language !== undefined) {
+      queryParams.push(parsed.language);
+      conditions.push(`l.lanname = $${String(queryParams.length)}`);
+    }
+
+    // Safe coercion for limit
+    const rawLimit = Number(parsed.limit);
+    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+
+    const sql = `SELECT n.nspname as schema, p.proname as name,
+                          pg_get_function_arguments(p.oid) as arguments,
+                          pg_get_function_result(p.oid) as returns,
+                          l.lanname as language,
+                          p.provolatile as volatility
+                          FROM pg_proc p
+                          JOIN pg_namespace n ON n.oid = p.pronamespace
+                          JOIN pg_language l ON l.oid = p.prolang
+                          WHERE ${conditions.join(" AND ")}
+                          ORDER BY n.nspname, p.proname
+                          ${limitVal > 0 ? `LIMIT ${String(limitVal)}` : ""}`;
+
+    const result =
+      queryParams.length > 0
+        ? await adapter.executeQuery(sql, queryParams)
+        : await adapter.executeQuery(sql);
+    return {
+      functions: result.rows,
+      count: result.rows?.length ?? 0,
+      limit: limitVal,
+      note:
+        limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
+          ? `Results limited to ${String(limitVal)}. Use 'limit' param for more, or 'exclude' to filter out extension schemas.`
+          : undefined,
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_list_functions" });
+  }
+}
 
 export function createListFunctionsTool(
   adapter: PostgresAdapter,
@@ -57,95 +201,8 @@ export function createListFunctionsTool(
     outputSchema: ListFunctionsOutputSchema,
     annotations: readOnly("List Functions"),
     icons: getToolIcons("schema", readOnly("List Functions")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        // Use full schema with preprocessing for validation
-        const parsed = ListFunctionsSchema.parse(params);
-        const queryParams: unknown[] = [];
-
-        // Validate schema existence when filtering by schema
-        if (parsed.schema !== undefined) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-            [parsed.schema],
-          );
-          if ((schemaCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-            );
-          }
-        }
-
-        const conditions: string[] = [
-          "n.nspname NOT IN ('pg_catalog', 'information_schema')",
-        ];
-
-        if (parsed.schema !== undefined) {
-          queryParams.push(parsed.schema);
-          conditions.push(`n.nspname = $${String(queryParams.length)}`);
-        }
-
-        if (parsed.exclude !== undefined && parsed.exclude.length > 0) {
-          // Expand well-known aliases (e.g. "pgvector" -> ["pgvector", "vector"])
-          const normalizedExclude = parsed.exclude.flatMap((s) => {
-            const alias = EXTENSION_ALIASES[s];
-            return alias ? [s, alias] : [s];
-          });
-          const excludePlaceholders = normalizedExclude.map((s) => {
-            queryParams.push(s);
-            return `$${String(queryParams.length)}`;
-          });
-          const excludeList = excludePlaceholders.join(", ");
-          // Exclude by schema name
-          conditions.push(`n.nspname NOT IN (${excludeList})`);
-          // Also exclude extension-owned functions (e.g., ltree functions in public schema)
-          conditions.push(`NOT EXISTS (
-                      SELECT 1 FROM pg_depend d
-                      JOIN pg_extension e ON d.refobjid = e.oid
-                      WHERE d.objid = p.oid
-                      AND d.deptype = 'e'
-                      AND e.extname IN (${excludeList})
-                  )`);
-        }
-
-        if (parsed.language !== undefined) {
-          queryParams.push(parsed.language);
-          conditions.push(`l.lanname = $${String(queryParams.length)}`);
-        }
-
-        // Safe coercion for limit
-        const rawLimit = Number(parsed.limit);
-        const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-
-        const sql = `SELECT n.nspname as schema, p.proname as name,
-                          pg_get_function_arguments(p.oid) as arguments,
-                          pg_get_function_result(p.oid) as returns,
-                          l.lanname as language,
-                          p.provolatile as volatility
-                          FROM pg_proc p
-                          JOIN pg_namespace n ON n.oid = p.pronamespace
-                          JOIN pg_language l ON l.oid = p.prolang
-                          WHERE ${conditions.join(" AND ")}
-                          ORDER BY n.nspname, p.proname
-                          ${limitVal > 0 ? `LIMIT ${String(limitVal)}` : ""}`;
-
-        const result =
-          queryParams.length > 0
-            ? await adapter.executeQuery(sql, queryParams)
-            : await adapter.executeQuery(sql);
-        return {
-          functions: result.rows,
-          count: result.rows?.length ?? 0,
-          limit: limitVal,
-          note:
-            limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
-              ? `Results limited to ${String(limitVal)}. Use 'limit' param for more, or 'exclude' to filter out extension schemas.`
-              : undefined,
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_list_functions" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListFunctions(adapter, params),
   };
 }
 
@@ -153,77 +210,37 @@ export function createListFunctionsTool(
 // pg_list_triggers
 // =============================================================================
 
-export function createListTriggersTool(
+async function handleListTriggers(
   adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_list_triggers",
-    description: "List all triggers.",
-    group: "schema",
-    inputSchema: ListTriggersSchemaBase,
-    outputSchema: ListTriggersOutputSchema,
-    annotations: readOnly("List Triggers"),
-    icons: getToolIcons("schema", readOnly("List Triggers")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = ListTriggersSchema.parse(params ?? {});
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = ListTriggersSchema.parse(params ?? {});
+    const { schema: schemaName, table: tableName } = splitSchemaTable(
+      parsed.table,
+      parsed.schema,
+    );
+    const resolvedSchema = schemaName ?? "public";
 
-        // Parse schema.table format
-        let tableName = parsed.table;
-        let schemaName = parsed.schema;
-        if (
-          typeof tableName === "string" &&
-          tableName.includes(".") &&
-          !schemaName
-        ) {
-          const parts = tableName.split(".");
-          if (parts.length === 2 && parts[0] && parts[1]) {
-            schemaName = parts[0];
-            tableName = parts[1];
-          }
-        }
+    if (schemaName !== undefined && schemaName !== "") {
+      await assertSchemaExists(adapter, schemaName);
+    }
+    if (tableName !== undefined && tableName !== "") {
+      await assertTableExists(adapter, resolvedSchema, tableName);
+    }
 
-        const resolvedSchema = schemaName ?? "public";
+    const queryParams: unknown[] = [];
+    let whereClause = "n.nspname NOT IN ('pg_catalog', 'information_schema')";
+    if (schemaName !== undefined && schemaName !== "") {
+      queryParams.push(schemaName);
+      whereClause += ` AND n.nspname = $${String(queryParams.length)}`;
+    }
+    if (tableName !== undefined && tableName !== "") {
+      queryParams.push(tableName);
+      whereClause += ` AND c.relname = $${String(queryParams.length)}`;
+    }
 
-        // Validate schema existence when filtering by schema
-        if (schemaName) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-            [schemaName],
-          );
-          if ((schemaCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Schema '${schemaName}' does not exist. Use pg_list_schemas to see available schemas.`,
-            );
-          }
-        }
-
-        // Validate table existence when filtering by table
-        if (tableName) {
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-            [resolvedSchema, tableName],
-          );
-          if ((tableCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Table '${resolvedSchema}.${tableName}' not found. Use pg_list_tables to see available tables.`,
-            );
-          }
-        }
-
-        const queryParams: unknown[] = [];
-        let whereClause =
-          "n.nspname NOT IN ('pg_catalog', 'information_schema')";
-        if (schemaName) {
-          queryParams.push(schemaName);
-          whereClause += ` AND n.nspname = $${String(queryParams.length)}`;
-        }
-        if (tableName) {
-          queryParams.push(tableName);
-          whereClause += ` AND c.relname = $${String(queryParams.length)}`;
-        }
-
-        const sql = `SELECT n.nspname as schema, c.relname as table_name, t.tgname as name,
+    const sql = `SELECT n.nspname as schema, c.relname as table_name, t.tgname as name,
                           CASE t.tgtype::int & 2 WHEN 2 THEN 'BEFORE' ELSE 'AFTER' END as timing,
                           array_remove(ARRAY[
                               CASE WHEN t.tgtype::int & 4 = 4 THEN 'INSERT' END,
@@ -241,29 +258,42 @@ export function createListTriggersTool(
                           AND ${whereClause}
                           ORDER BY n.nspname, c.relname, t.tgname`;
 
-        const rawLimit = Number(parsed.limit);
-        const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-        const finalSql =
-          limitVal > 0 ? `${sql} LIMIT ${String(limitVal)}` : sql;
+    const rawLimit = Number(parsed.limit);
+    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const finalSql = limitVal > 0 ? `${sql} LIMIT ${String(limitVal)}` : sql;
 
-        const result =
-          queryParams.length > 0
-            ? await adapter.executeQuery(finalSql, queryParams)
-            : await adapter.executeQuery(finalSql);
+    const result =
+      queryParams.length > 0
+        ? await adapter.executeQuery(finalSql, queryParams)
+        : await adapter.executeQuery(finalSql);
 
-        return {
-          triggers: result.rows,
-          count: result.rows?.length ?? 0,
-          limit: limitVal,
-          note:
-            limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
-              ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
-              : undefined,
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_list_triggers" });
-      }
-    },
+    return {
+      triggers: result.rows,
+      count: result.rows?.length ?? 0,
+      limit: limitVal,
+      note:
+        limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
+          ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
+          : undefined,
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_list_triggers" });
+  }
+}
+
+export function createListTriggersTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_list_triggers",
+    description: "List all triggers.",
+    group: "schema",
+    inputSchema: ListTriggersSchemaBase,
+    outputSchema: ListTriggersOutputSchema,
+    annotations: readOnly("List Triggers"),
+    icons: getToolIcons("schema", readOnly("List Triggers")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListTriggers(adapter, params),
   };
 }
 
@@ -271,102 +301,70 @@ export function createListTriggersTool(
 // pg_list_constraints
 // =============================================================================
 
-export function createListConstraintsTool(
+function buildConstraintWhereClause(
+  schema: string | undefined,
+  table: string | undefined,
+  type: string | undefined,
+  queryParams: unknown[],
+): string {
+  let whereClause =
+    "n.nspname NOT IN ('pg_catalog', 'information_schema') AND con.contype != 'n'";
+  if (schema !== undefined && schema !== "") {
+    queryParams.push(schema);
+    whereClause += ` AND n.nspname = $${String(queryParams.length)}`;
+  }
+  if (table !== undefined && table !== "") {
+    queryParams.push(table);
+    whereClause += ` AND c.relname = $${String(queryParams.length)}`;
+  }
+  if (type !== undefined && type !== "") {
+    const typeMap: Record<string, string> = {
+      primary_key: "p",
+      foreign_key: "f",
+      unique: "u",
+      check: "c",
+    };
+    queryParams.push(typeMap[type] ?? "");
+    whereClause += ` AND con.contype = $${String(queryParams.length)}`;
+  }
+  return whereClause;
+}
+
+async function handleListConstraints(
   adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_list_constraints",
-    description:
-      "List table constraints (primary keys, foreign keys, unique, check).",
-    group: "schema",
-    inputSchema: ListConstraintsSchemaBase,
-    outputSchema: ListConstraintsOutputSchema,
-    annotations: readOnly("List Constraints"),
-    icons: getToolIcons("schema", readOnly("List Constraints")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = ListConstraintsSchema.parse(params ?? {});
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = ListConstraintsSchema.parse(params ?? {});
 
-        // Validate type enum value if provided
-        const validTypes = [
-          "primary_key",
-          "foreign_key",
-          "unique",
-          "check",
-        ] as const;
-        if (
-          parsed.type !== undefined &&
-          !validTypes.includes(parsed.type as (typeof validTypes)[number])
-        ) {
-          throw new ValidationError(
-            `type must be one of: ${validTypes.join(", ")}`,
-          );
-        }
+    if (
+      parsed.type !== undefined &&
+      !VALID_CONSTRAINT_TYPES.has(parsed.type)
+    ) {
+      throw new ValidationError(
+        `type must be one of: primary_key, foreign_key, unique, check`,
+      );
+    }
 
-        // Parse schema.table format
-        if (
-          typeof parsed.table === "string" &&
-          parsed.table.includes(".") &&
-          !parsed.schema
-        ) {
-          const parts = parsed.table.split(".");
-          if (parts.length === 2 && parts[0] && parts[1]) {
-            parsed.schema = parts[0];
-            parsed.table = parts[1];
-          }
-        }
+    const { schema, table } = splitSchemaTable(parsed.table, parsed.schema);
+    const schemaName = schema ?? "public";
 
-        const schemaName = parsed.schema ?? "public";
+    if (schema !== undefined && schema !== "") {
+      await assertSchemaExists(adapter, schema);
+    }
+    if (table !== undefined && table !== "") {
+      await assertTableExists(adapter, schemaName, table);
+    }
 
-        // Validate schema existence when filtering by schema
-        if (parsed.schema) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-            [parsed.schema],
-          );
-          if ((schemaCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-            );
-          }
-        }
+    const queryParams: unknown[] = [];
+    const whereClause = buildConstraintWhereClause(
+      schema,
+      table,
+      parsed.type,
+      queryParams,
+    );
 
-        // Validate table existence when filtering by table
-        if (parsed.table) {
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-            [schemaName, parsed.table],
-          );
-          if ((tableCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Table '${schemaName}.${parsed.table}' not found. Use pg_list_tables to see available tables.`,
-            );
-          }
-        }
-
-        const queryParams: unknown[] = [];
-        let whereClause =
-          "n.nspname NOT IN ('pg_catalog', 'information_schema') AND con.contype != 'n'";
-        if (parsed.schema) {
-          queryParams.push(parsed.schema);
-          whereClause += ` AND n.nspname = $${String(queryParams.length)}`;
-        }
-        if (parsed.table) {
-          queryParams.push(parsed.table);
-          whereClause += ` AND c.relname = $${String(queryParams.length)}`;
-        }
-        if (parsed.type) {
-          const typeMap: Record<string, string> = {
-            primary_key: "p",
-            foreign_key: "f",
-            unique: "u",
-            check: "c",
-          };
-          queryParams.push(typeMap[parsed.type] ?? "");
-          whereClause += ` AND con.contype = $${String(queryParams.length)}`;
-        }
-
-        const sql = `SELECT n.nspname as schema, c.relname as table_name, con.conname as name,
+    const sql = `SELECT n.nspname as schema, c.relname as table_name, con.conname as name,
                           CASE con.contype
                               WHEN 'p' THEN 'primary_key'
                               WHEN 'f' THEN 'foreign_key'
@@ -380,30 +378,44 @@ export function createListConstraintsTool(
                           WHERE ${whereClause}
                           ORDER BY n.nspname, c.relname, con.conname`;
 
-        const rawLimit = Number(parsed.limit);
-        const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-        const finalSql =
-          limitVal > 0 ? `${sql} LIMIT ${String(limitVal)}` : sql;
+    const rawLimit = Number(parsed.limit);
+    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const finalSql = limitVal > 0 ? `${sql} LIMIT ${String(limitVal)}` : sql;
 
-        const result =
-          queryParams.length > 0
-            ? await adapter.executeQuery(finalSql, queryParams)
-            : await adapter.executeQuery(finalSql);
+    const result =
+      queryParams.length > 0
+        ? await adapter.executeQuery(finalSql, queryParams)
+        : await adapter.executeQuery(finalSql);
 
-        return {
-          constraints: result.rows,
-          count: result.rows?.length ?? 0,
-          limit: limitVal,
-          note:
-            limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
-              ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
-              : undefined,
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_list_constraints",
-        });
-      }
-    },
+    return {
+      constraints: result.rows,
+      count: result.rows?.length ?? 0,
+      limit: limitVal,
+      note:
+        limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
+          ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
+          : undefined,
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_list_constraints",
+    });
+  }
+}
+
+export function createListConstraintsTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_list_constraints",
+    description:
+      "List table constraints (primary keys, foreign keys, unique, check).",
+    group: "schema",
+    inputSchema: ListConstraintsSchemaBase,
+    outputSchema: ListConstraintsOutputSchema,
+    annotations: readOnly("List Constraints"),
+    icons: getToolIcons("schema", readOnly("List Constraints")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListConstraints(adapter, params),
   };
 }

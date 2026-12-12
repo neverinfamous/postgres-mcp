@@ -9,6 +9,7 @@ import type { PoolClient } from "pg";
 import { ConnectionError, TransactionError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { quoteIdentifier } from "../../utils/identifiers.js";
+import { getErrnoCode } from "../../utils/type-guards.js";
 import { parsePostgresError } from "./tools/core/error-helpers.js";
 import type { ConnectionPool } from "../../pool/connection-pool.js";
 
@@ -70,9 +71,7 @@ export async function commitTransaction(
     try {
       await client.query("SELECT 1");
     } catch (probeError) {
-      const pgCode = (probeError as Record<string, unknown>)["code"] as
-        | string
-        | undefined;
+      const pgCode = getErrnoCode(probeError);
       if (
         pgCode === "25P02" ||
         (probeError instanceof Error &&

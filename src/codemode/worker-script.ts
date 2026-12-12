@@ -6,16 +6,11 @@
  * within a secondary `vm.createContext` boundary.
  */
 
-import { parentPort, workerData } from "node:worker_threads";
+import { parentPort, workerData, MessagePort } from "node:worker_threads";
 import * as vm from "node:vm";
-import type { MessagePort } from "node:worker_threads";
-import type {
-  RpcRequest,
-  RpcResponse,
-  SandboxResult,
-  ExecutionMetrics,
-} from "./types.js";
+import type { RpcRequest, RpcResponse, SandboxResult } from "./types.js";
 import { transformAutoReturn } from "./auto-return.js";
+import { asNumber, asString, isRecord } from "../utils/type-guards.js";
 
 // =============================================================================
 // Worker Data
@@ -29,12 +24,40 @@ interface WorkerInit {
   maxResultSize: number;
 }
 
+function parseWorkerInit(data: unknown): WorkerInit {
+  if (!isRecord(data)) {
+    throw new Error("Invalid workerData: expected object");
+  }
+  const port = data["rpcPort"];
+  if (!(port instanceof MessagePort)) {
+    throw new Error("Invalid workerData: missing rpcPort");
+  }
+  const rawMethods = data["methodList"];
+  const methodList: Record<string, string[]> = {};
+  if (isRecord(rawMethods)) {
+    for (const [k, v] of Object.entries(rawMethods)) {
+      if (Array.isArray(v)) {
+        methodList[k] = v.filter((item): item is string => typeof item === "string");
+      }
+    }
+  }
+  return {
+    code: asString(data["code"]),
+    methodList,
+    timeoutMs: asNumber(data["timeoutMs"], 30000),
+    rpcPort: port,
+    maxResultSize: asNumber(data["maxResultSize"], 100 * 1024),
+  };
+}
+
+const workerInit = parseWorkerInit(workerData);
 const {
   code,
   methodList,
   timeoutMs,
   rpcPort: workerRpcPort,
-} = workerData as WorkerInit;
+  maxResultSize: egressLimit,
+} = workerInit;
 
 // =============================================================================
 // RPC Client (Worker Side)
@@ -156,171 +179,143 @@ function buildApiProxy(
 // Execution
 // =============================================================================
 
+function createSandboxContext(pgApi: Record<string, unknown>): vm.Context {
+  const sandbox: Record<string, unknown> = {
+    pg: pgApi,
+    console: {
+      log: (...args: unknown[]) => args,
+      warn: (...args: unknown[]) => args,
+      error: (...args: unknown[]) => args,
+      info: (...args: unknown[]) => args,
+      debug: (...args: unknown[]) => args,
+    },
+    setTimeout: undefined,
+    setInterval: undefined,
+    setImmediate: undefined,
+    process: undefined,
+    require: undefined,
+    __dirname: undefined,
+    __filename: undefined,
+    global: undefined,
+    globalThis: undefined,
+    Proxy: undefined,
+  };
+
+  const context = vm.createContext(sandbox, {
+    name: "codemode-worker-sandbox",
+    codeGeneration: { strings: false, wasm: false },
+  });
+
+  vm.runInContext(
+    `(function() {
+      "use strict";
+      const builtins = [
+        Object, Function, Array, String, Number, Boolean, RegExp,
+        Error, TypeError, RangeError, ReferenceError, SyntaxError,
+        URIError, EvalError, Map, Set, WeakMap, WeakSet,
+        Promise, Date, ArrayBuffer, DataView,
+        Int8Array, Uint8Array, Uint8ClampedArray,
+        Int16Array, Uint16Array, Int32Array, Uint32Array,
+        Float32Array, Float64Array, BigInt64Array, BigUint64Array,
+        JSON, Math,
+      ];
+      for (const B of builtins) {
+        if (B && typeof B === "function" && B.prototype) {
+          try { Object.freeze(B.prototype); } catch(e) {}
+        }
+        try { Object.freeze(B); } catch(e) {}
+      }
+      try { Object.freeze(Object.prototype); } catch(e) {}
+      try { Object.freeze(Function.prototype); } catch(e) {}
+    })()`,
+    context,
+  );
+  return context;
+}
+
+function checkEgressLimit(result: unknown, limit: number): string | null {
+  try {
+    let bytes = 0;
+    const seen = new Set<object>();
+    JSON.stringify(result, (_key: string, value: unknown) => {
+      if (typeof value === "object" && value !== null) {
+        if (seen.has(value)) return "[Circular]";
+        seen.add(value);
+      }
+      if (typeof value === "string") {
+        bytes += Buffer.byteLength(value, "utf8") + 2;
+      } else if (typeof value === "number" || typeof value === "boolean") {
+        bytes += Buffer.byteLength(String(value), "utf8");
+      } else {
+        bytes += 5;
+      }
+      if (bytes > limit) throw new Error(`EgressLimitExceeded:${String(bytes)}`);
+      return value;
+    });
+    return null;
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith("EgressLimitExceeded:")) {
+      const actualBytesStr = err.message.split(":")[1];
+      const actualBytes =
+        actualBytesStr !== undefined ? Number(actualBytesStr) : limit + 1;
+      return `Output limit exceeded: Result serialization exceeded the ${String(Math.round(limit / 1024))}KB boundary (actual: >${(actualBytes / 1024).toFixed(1)}KB). Aggregate or filter results to reduce payload size.`;
+    }
+    return null;
+  }
+}
+
 async function executeCode(): Promise<SandboxResult> {
   const startCpu = process.cpuUsage();
   const startTime = performance.now();
 
   try {
-    const pgApi = buildApiProxy(methodList);
-
-    // Build sandbox context with nulled dangerous globals
-    // Built-ins (JSON, Math, Promise, etc.) inherit from the worker's global scope
-    const sandbox: Record<string, unknown> = {
-      pg: pgApi,
-      console: {
-        log: (...args: unknown[]) => args,
-        warn: (...args: unknown[]) => args,
-        error: (...args: unknown[]) => args,
-        info: (...args: unknown[]) => args,
-        debug: (...args: unknown[]) => args,
-      },
-      // Nulled globals
-      setTimeout: undefined,
-      setInterval: undefined,
-      setImmediate: undefined,
-      process: undefined,
-      require: undefined,
-      __dirname: undefined,
-      __filename: undefined,
-      global: undefined,
-      globalThis: undefined,
-      Proxy: undefined,
-    };
-
-    const context = vm.createContext(sandbox, {
-      name: "codemode-worker-sandbox",
-      codeGeneration: {
-        strings: false,
-        wasm: false,
-      },
-    });
-
-    // H-1 Remediation: Freeze built-in prototypes inside the sandbox
-    // to prevent dynamic constructor chain escapes like:
-    //   const c = 'con'+'structor'; Error()[c][c]('return process')()
-    // By freezing prototypes, the `constructor` property becomes
-    // non-configurable and returns a frozen function that cannot be
-    // used to reach the real Function constructor.
-    vm.runInContext(
-      `(function() {
-        "use strict";
-        const builtins = [
-          Object, Function, Array, String, Number, Boolean, RegExp,
-          Error, TypeError, RangeError, ReferenceError, SyntaxError,
-          URIError, EvalError, Map, Set, WeakMap, WeakSet,
-          Promise, Date, ArrayBuffer, DataView,
-          Int8Array, Uint8Array, Uint8ClampedArray,
-          Int16Array, Uint16Array, Int32Array, Uint32Array,
-          Float32Array, Float64Array, BigInt64Array, BigUint64Array,
-          JSON, Math,
-        ];
-        for (const B of builtins) {
-          if (B && typeof B === "function" && B.prototype) {
-            try { Object.freeze(B.prototype); } catch(e) {}
-          }
-          try { Object.freeze(B); } catch(e) {}
-        }
-        // Freeze Object.prototype to block __proto__ traversal
-        try { Object.freeze(Object.prototype); } catch(e) {}
-        // Freeze Function.prototype to block constructor chain
-        try { Object.freeze(Function.prototype); } catch(e) {}
-      })()`,
-      context,
-    );
-
+    const context = createSandboxContext(buildApiProxy(methodList));
     const wrappedCode = `(async () => { ${transformAutoReturn(code)} })()`;
     const script = new vm.Script(wrappedCode, {
       filename: "codemode-execution.js",
     });
 
-    const resultPromise = script.runInContext(context, {
+    const rawResult: unknown = script.runInContext(context, {
       timeout: timeoutMs,
-    }) as Promise<unknown>;
+    });
+    const result: unknown = await rawResult;
 
-    const result = await resultPromise;
-
-    // Streaming egress boundary enforcement: abort serialization mid-flight
-    // if the result exceeds maxResultSize. This prevents OOM from materializing
-    // a multi-hundred-MB string before checking its length.
-    const egressLimit = (workerData as WorkerInit).maxResultSize;
-    try {
-      let bytes = 0;
-      const seen = new Set();
-
-      JSON.stringify(
-        result,
-        (_key: string, value: unknown) => {
-          if (typeof value === "object" && value !== null) {
-            if (seen.has(value)) return "[Circular]";
-            seen.add(value);
-          }
-          if (typeof value === "string") {
-            bytes += Buffer.byteLength(value, "utf8") + 2; // include quotes
-          } else if (
-            typeof value === "number" ||
-            typeof value === "boolean"
-          ) {
-            bytes += Buffer.byteLength(String(value), "utf8");
-          } else {
-            bytes += 5; // brackets/keys/null overhead
-          }
-
-          if (bytes > egressLimit) {
-            throw new Error(`EgressLimitExceeded:${String(bytes)}`);
-          }
-          return value;
+    const egressError = checkEgressLimit(result, egressLimit);
+    if (egressError !== null) {
+      const endCpu = process.cpuUsage(startCpu);
+      return {
+        success: false,
+        error: egressError,
+        metrics: {
+          wallTimeMs: Math.round(performance.now() - startTime),
+          cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
+          memoryUsedMb: 0,
         },
-      );
-    } catch (err) {
-      if (
-        err instanceof Error &&
-        err.message.startsWith("EgressLimitExceeded:")
-      ) {
-        const actualBytesStr = err.message.split(":")[1];
-        const actualBytes =
-          actualBytesStr !== undefined
-            ? Number(actualBytesStr)
-            : egressLimit + 1;
-        const actualKb = (actualBytes / 1024).toFixed(1);
-        const endTime = performance.now();
-        const endCpu = process.cpuUsage(startCpu);
-        return {
-          success: false,
-          error: `Output limit exceeded: Result serialization exceeded the ${String(Math.round(egressLimit / 1024))}KB boundary (actual: >${actualKb}KB). Aggregate or filter results to reduce payload size.`,
-          metrics: {
-            wallTimeMs: Math.round(endTime - startTime),
-            cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
-            memoryUsedMb: 0,
-          },
-        };
-      }
-      // Non-egress serialization error — still return the result
+      };
     }
 
-    const endTime = performance.now();
     const endCpu = process.cpuUsage(startCpu);
-    const metrics: ExecutionMetrics = {
-      wallTimeMs: Math.round(endTime - startTime),
-      cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
-      memoryUsedMb: 0, // Measured on host side via RSS delta
+    return {
+      success: true,
+      result,
+      metrics: {
+        wallTimeMs: Math.round(performance.now() - startTime),
+        cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
+        memoryUsedMb: 0,
+      },
     };
-
-    return { success: true, result, metrics };
   } catch (err) {
-    const endTime = performance.now();
     const endCpu = process.cpuUsage(startCpu);
     const error = err instanceof Error ? err : new Error(String(err));
-    const metrics: ExecutionMetrics = {
-      wallTimeMs: Math.round(endTime - startTime),
-      cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
-      memoryUsedMb: 0,
-    };
-
     return {
       success: false,
       error: error.message,
       stack: error.stack,
-      metrics,
+      metrics: {
+        wallTimeMs: Math.round(performance.now() - startTime),
+        cpuTimeMs: Math.round((endCpu.user + endCpu.system) / 1000),
+        memoryUsedMb: 0,
+      },
     };
   }
 }

@@ -20,6 +20,92 @@ interface BlockingRelationship {
   blockedDuration: string;
 }
 
+interface BlockingSummary {
+  blockingRelationships: BlockingRelationship[];
+  blockingCount: number;
+  blockedCount: number;
+}
+
+const ACTIVITY_QUERY = `
+    SELECT pid, usename, datname, client_addr, state,
+           query_start, state_change,
+           now() - query_start as duration,
+           CASE 
+               WHEN now() - query_start < interval '1 second' THEN '<1s'
+               WHEN now() - query_start < interval '1 minute' THEN 
+                   EXTRACT(EPOCH FROM (now() - query_start))::int || 's'
+               WHEN now() - query_start < interval '1 hour' THEN 
+                   EXTRACT(EPOCH FROM (now() - query_start))::int / 60 || 'm ' ||
+                   EXTRACT(EPOCH FROM (now() - query_start))::int % 60 || 's'
+               ELSE 
+                   EXTRACT(EPOCH FROM (now() - query_start))::int / 3600 || 'h ' ||
+                   (EXTRACT(EPOCH FROM (now() - query_start))::int % 3600) / 60 || 'm'
+           END as duration_formatted,
+           LEFT(query, 200) as query_preview,
+           wait_event_type,
+           wait_event
+    FROM pg_stat_activity
+    WHERE pid != pg_backend_pid()
+    ORDER BY query_start NULLS LAST
+`;
+
+const STATE_COUNTS_QUERY = `
+    SELECT state, count(*) as count
+    FROM pg_stat_activity
+    WHERE pid != pg_backend_pid()
+    GROUP BY state
+`;
+
+const BLOCKING_QUERY = `
+    SELECT 
+        blocker.pid as blocker_pid,
+        LEFT(blocker.query, 100) as blocker_query,
+        blocked.pid as blocked_pid,
+        LEFT(blocked.query, 100) as blocked_query,
+        CASE 
+            WHEN now() - blocked.query_start < interval '1 second' THEN '<1s'
+            WHEN now() - blocked.query_start < interval '1 minute' THEN 
+                EXTRACT(EPOCH FROM (now() - blocked.query_start))::int || 's'
+            ELSE 
+                EXTRACT(EPOCH FROM (now() - blocked.query_start))::int / 60 || 'm'
+        END as blocked_duration
+    FROM pg_stat_activity blocked
+    JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) as blocker_pid ON true
+    JOIN pg_stat_activity blocker ON blocker.pid = blocker_pid
+    WHERE blocked.pid != pg_backend_pid()
+    LIMIT 20
+`;
+
+async function fetchBlockingSummary(
+  adapter: PostgresAdapter,
+): Promise<BlockingSummary> {
+  try {
+    const blockingResult = await adapter.executeQuery(BLOCKING_QUERY);
+    if (!blockingResult.rows || blockingResult.rows.length === 0) {
+      return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
+    }
+
+    const blockingRelationships = blockingResult.rows.map((row) => ({
+      blockerPid: Number(row["blocker_pid"]),
+      blockerQuery: toStr(row["blocker_query"]),
+      blockedPid: Number(row["blocked_pid"]),
+      blockedQuery: toStr(row["blocked_query"]),
+      blockedDuration: toStr(row["blocked_duration"]),
+    }));
+
+    const blockers = new Set(blockingRelationships.map((r) => r.blockerPid));
+    const blocked = new Set(blockingRelationships.map((r) => r.blockedPid));
+    return {
+      blockingRelationships,
+      blockingCount: blockers.size,
+      blockedCount: blocked.size,
+    };
+  } catch {
+    // pg_blocking_pids might not be available in older versions
+    return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
+  }
+}
+
 export function createActivityResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -31,100 +117,23 @@ export function createActivityResource(
     mimeType: "application/json",
     annotations: HIGH_PRIORITY,
     handler: async (_uri: string, _context: RequestContext) => {
-      // Get connections with formatted duration
-      const result = await adapter.executeQuery(`
-                SELECT pid, usename, datname, client_addr, state,
-                       query_start, state_change,
-                       now() - query_start as duration,
-                       CASE 
-                           WHEN now() - query_start < interval '1 second' THEN '<1s'
-                           WHEN now() - query_start < interval '1 minute' THEN 
-                               EXTRACT(EPOCH FROM (now() - query_start))::int || 's'
-                           WHEN now() - query_start < interval '1 hour' THEN 
-                               EXTRACT(EPOCH FROM (now() - query_start))::int / 60 || 'm ' ||
-                               EXTRACT(EPOCH FROM (now() - query_start))::int % 60 || 's'
-                           ELSE 
-                               EXTRACT(EPOCH FROM (now() - query_start))::int / 3600 || 'h ' ||
-                               (EXTRACT(EPOCH FROM (now() - query_start))::int % 3600) / 60 || 'm'
-                       END as duration_formatted,
-                       LEFT(query, 200) as query_preview,
-                       wait_event_type,
-                       wait_event
-                FROM pg_stat_activity
-                WHERE pid != pg_backend_pid()
-                ORDER BY query_start NULLS LAST
-            `);
+      const result = await adapter.executeQuery(ACTIVITY_QUERY);
+      const counts = await adapter.executeQuery(STATE_COUNTS_QUERY);
+      const { blockingRelationships, blockingCount, blockedCount } =
+        await fetchBlockingSummary(adapter);
 
-      // Connection counts by state
-      const counts = await adapter.executeQuery(`
-                SELECT state, count(*) as count
-                FROM pg_stat_activity
-                WHERE pid != pg_backend_pid()
-                GROUP BY state
-            `);
-
-      // Detect blocking relationships
-      let blockingRelationships: BlockingRelationship[] = [];
-      let blockingCount = 0;
-      let blockedCount = 0;
-
-      try {
-        const blockingResult = await adapter.executeQuery(`
-                    SELECT 
-                        blocker.pid as blocker_pid,
-                        LEFT(blocker.query, 100) as blocker_query,
-                        blocked.pid as blocked_pid,
-                        LEFT(blocked.query, 100) as blocked_query,
-                        CASE 
-                            WHEN now() - blocked.query_start < interval '1 second' THEN '<1s'
-                            WHEN now() - blocked.query_start < interval '1 minute' THEN 
-                                EXTRACT(EPOCH FROM (now() - blocked.query_start))::int || 's'
-                            ELSE 
-                                EXTRACT(EPOCH FROM (now() - blocked.query_start))::int / 60 || 'm'
-                        END as blocked_duration
-                    FROM pg_stat_activity blocked
-                    JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) as blocker_pid ON true
-                    JOIN pg_stat_activity blocker ON blocker.pid = blocker_pid
-                    WHERE blocked.pid != pg_backend_pid()
-                    LIMIT 20
-                `);
-
-        if (blockingResult.rows && blockingResult.rows.length > 0) {
-          blockingRelationships = blockingResult.rows.map((row) => ({
-            blockerPid: Number(row["blocker_pid"]),
-            blockerQuery: toStr(row["blocker_query"]),
-            blockedPid: Number(row["blocked_pid"]),
-            blockedQuery: toStr(row["blocked_query"]),
-            blockedDuration: toStr(row["blocked_duration"]),
-          }));
-
-          // Count unique blockers and blocked
-          const blockers = new Set(
-            blockingRelationships.map((r) => r.blockerPid),
-          );
-          const blocked = new Set(
-            blockingRelationships.map((r) => r.blockedPid),
-          );
-          blockingCount = blockers.size;
-          blockedCount = blocked.size;
-        }
-      } catch {
-        // pg_blocking_pids might not be available in older versions
-      }
-
-      // Generate summary
-      const activeCount =
-        result.rows?.filter(
-          (r: Record<string, unknown>) => r["state"] === "active",
-        ).length ?? 0;
-      const idleCount =
-        result.rows?.filter(
-          (r: Record<string, unknown>) => r["state"] === "idle",
-        ).length ?? 0;
+      const rows = result.rows ?? [];
+      const activeCount = rows.filter(
+        (r: Record<string, unknown>) => r["state"] === "active",
+      ).length;
+      const idleCount = rows.filter(
+        (r: Record<string, unknown>) => r["state"] === "idle",
+      ).length;
+      const total = rows.length;
 
       return {
         connections: result.rows,
-        total: result.rows?.length ?? 0,
+        total,
         byState: counts.rows,
         activeQueries: activeCount,
         idleConnections: idleCount,
@@ -133,8 +142,8 @@ export function createActivityResource(
         blockedCount,
         summary:
           blockedCount > 0
-            ? `${String(result.rows?.length ?? 0)} connections (${String(activeCount)} active). ${String(blockedCount)} queries blocked by ${String(blockingCount)} blocker(s).`
-            : `${String(result.rows?.length ?? 0)} connections (${String(activeCount)} active, ${String(idleCount)} idle). No blocking detected.`,
+            ? `${String(total)} connections (${String(activeCount)} active). ${String(blockedCount)} queries blocked by ${String(blockingCount)} blocker(s).`
+            : `${String(total)} connections (${String(activeCount)} active, ${String(idleCount)} idle). No blocking detected.`,
       };
     },
   };

@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ZodType } from "zod";
+import { ZodType } from "zod";
 import { logger } from "../utils/logger.js";
+import { isRecord } from "../utils/type-guards.js";
 import type {
   ToolDefinition,
   ResourceDefinition,
@@ -34,11 +35,24 @@ export function registerAdapterTools(
   );
 }
 
-export function registerSingleTool(
-  adapter: DatabaseAdapter,
-  server: McpServer,
-  tool: ToolDefinition,
-): void {
+function extractProgressToken(extra: unknown): string | number | undefined {
+  if (!isRecord(extra)) return undefined;
+  const meta = extra["_meta"];
+  if (!isRecord(meta)) return undefined;
+  const token = meta["progressToken"];
+  return typeof token === "string" || typeof token === "number"
+    ? token
+    : undefined;
+}
+
+function buildToolOptions(tool: ToolDefinition): {
+  description: string;
+  title?: string;
+  inputSchema?: ZodType;
+  outputSchema?: ZodType;
+  annotations?: ToolAnnotations;
+  icons?: ToolIcon[];
+} {
   const toolOptions: {
     description: string;
     title?: string;
@@ -46,30 +60,108 @@ export function registerSingleTool(
     outputSchema?: ZodType;
     annotations?: ToolAnnotations;
     icons?: ToolIcon[];
-  } = {
-    description: tool.description,
+  } = { description: tool.description };
+
+  if (tool.annotations?.title) toolOptions.title = tool.annotations.title;
+  if (tool.inputSchema instanceof ZodType) {
+    toolOptions.inputSchema = tool.inputSchema;
+  }
+  if (tool.outputSchema instanceof ZodType) {
+    toolOptions.outputSchema = tool.outputSchema;
+  }
+  if (tool.annotations) toolOptions.annotations = tool.annotations;
+  if (tool.icons && tool.icons.length > 0) toolOptions.icons = tool.icons;
+  return toolOptions;
+}
+
+function formatStructuredToolResult(result: unknown): {
+  content: { type: "text"; text: string }[];
+  structuredContent?: Record<string, unknown>;
+} {
+  const record = isRecord(result) ? result : {};
+  const enriched = JSON.stringify({ ...record, _meta: { tokenEstimate: 0 } });
+  const tokenEstimate = Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
+  const finalText = enriched.replace(
+    '"tokenEstimate":0',
+    `"tokenEstimate":${String(tokenEstimate)}`,
+  );
+  return {
+    content: [{ type: "text" as const, text: finalText }],
+    structuredContent: record,
   };
+}
 
-  if (tool.annotations?.title) {
-    toolOptions.title = tool.annotations.title;
+function formatToolErrorResult(
+  error: unknown,
+  hasOutputSchema: boolean,
+): {
+  content: { type: "text"; text: string }[];
+  structuredContent?: Record<string, unknown>;
+  isError: true;
+} {
+  const errorMessage = error instanceof Error ? error.message : String(error);
+  if (!hasOutputSchema) {
+    return {
+      content: [{ type: "text" as const, text: `Error: ${errorMessage}` }],
+      isError: true,
+    };
   }
+  const errorResult = {
+    success: false,
+    error: errorMessage,
+    code: "INTERNAL_ERROR",
+    category: "internal",
+    recoverable: false,
+  };
+  const enriched = JSON.stringify({
+    ...errorResult,
+    _meta: { tokenEstimate: 0 },
+  });
+  const tokenEstimate = Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
+  const finalText = enriched.replace(
+    '"tokenEstimate":0',
+    `"tokenEstimate":${String(tokenEstimate)}`,
+  );
+  return {
+    content: [{ type: "text" as const, text: finalText }],
+    structuredContent: errorResult,
+    isError: true,
+  };
+}
 
-  if (tool.inputSchema !== undefined) {
-    toolOptions.inputSchema = tool.inputSchema as ZodType;
+function formatPlainToolResult(result: unknown): {
+  content: { type: "text"; text: string }[];
+} {
+  if (typeof result === "object" && result !== null) {
+    const withMeta = JSON.stringify(
+      { ...result, _meta: { tokenEstimate: 0 } },
+      null,
+      2,
+    );
+    const tokenEstimate = Math.ceil(Buffer.byteLength(withMeta, "utf8") / 4);
+    const finalText = withMeta.replace(
+      '"tokenEstimate": 0',
+      `"tokenEstimate": ${String(tokenEstimate)}`,
+    );
+    return { content: [{ type: "text" as const, text: finalText }] };
   }
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text:
+          typeof result === "string" ? result : JSON.stringify(result, null, 2),
+      },
+    ],
+  };
+}
 
-  if (tool.outputSchema !== undefined) {
-    toolOptions.outputSchema = tool.outputSchema as ZodType;
-  }
-
-  if (tool.annotations) {
-    toolOptions.annotations = tool.annotations;
-  }
-
-  if (tool.icons && tool.icons.length > 0) {
-    toolOptions.icons = tool.icons;
-  }
-
+export function registerSingleTool(
+  adapter: DatabaseAdapter,
+  server: McpServer,
+  tool: ToolDefinition,
+): void {
+  const toolOptions = buildToolOptions(tool);
   const hasOutputSchema = Boolean(tool.outputSchema);
 
   server.registerTool(
@@ -79,16 +171,14 @@ export function registerSingleTool(
       try {
         const authCtx = getAuthContext();
         if (authCtx?.authenticated) {
-          const requiredScope = getRequiredScope(tool.name);
-          requireScope(authCtx, requiredScope);
+          requireScope(authCtx, getRequiredScope(tool.name));
         }
 
-        const extraMeta = extra as {
-          _meta?: { progressToken?: string | number };
-        };
-        const progressToken = extraMeta?._meta?.progressToken;
-
-        const context = adapter.createContext(undefined, server, progressToken);
+        const context = adapter.createContext(
+          undefined,
+          server,
+          extractProgressToken(extra),
+        );
         const auditInterceptor = adapter.getAuditInterceptor();
         const result = auditInterceptor
           ? await auditInterceptor.around(
@@ -99,103 +189,11 @@ export function registerSingleTool(
             )
           : await tool.handler(args, context);
 
-        if (hasOutputSchema) {
-          const enriched = JSON.stringify({
-            ...(result as object),
-            _meta: { tokenEstimate: 0 },
-          });
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(enriched, "utf8") / 4,
-          );
-          const finalText = enriched.replace(
-            '"tokenEstimate":0',
-            `"tokenEstimate":${String(tokenEstimate)}`,
-          );
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: finalText,
-              },
-            ],
-            structuredContent: result as Record<string, unknown>,
-          };
-        }
-
-        if (typeof result === "object" && result !== null) {
-          const withMeta = JSON.stringify(
-            { ...result, _meta: { tokenEstimate: 0 } },
-            null,
-            2,
-          );
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(withMeta, "utf8") / 4,
-          );
-          const finalText = withMeta.replace(
-            '"tokenEstimate": 0',
-            `"tokenEstimate": ${String(tokenEstimate)}`,
-          );
-          return {
-            content: [{ type: "text" as const, text: finalText }],
-          };
-        }
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text:
-                typeof result === "string"
-                  ? result
-                  : JSON.stringify(result, null, 2),
-            },
-          ],
-        };
+        return hasOutputSchema
+          ? formatStructuredToolResult(result)
+          : formatPlainToolResult(result);
       } catch (error: unknown) {
-        const errorMessage =
-          error instanceof Error ? error.message : String(error);
-
-        if (hasOutputSchema) {
-          const errorResult = {
-            success: false,
-            error: errorMessage,
-            code: "INTERNAL_ERROR",
-            category: "internal",
-            recoverable: false,
-          };
-
-          const enriched = JSON.stringify({
-            ...errorResult,
-            _meta: { tokenEstimate: 0 },
-          });
-          const tokenEstimate = Math.ceil(
-            Buffer.byteLength(enriched, "utf8") / 4,
-          );
-          const finalText = enriched.replace(
-            '"tokenEstimate":0',
-            `"tokenEstimate":${String(tokenEstimate)}`,
-          );
-
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: finalText,
-              },
-            ],
-            structuredContent: errorResult,
-            isError: true,
-          };
-        }
-
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `Error: ${errorMessage}`,
-            },
-          ],
-          isError: true,
-        };
+        return formatToolErrorResult(error, hasOutputSchema);
       }
     },
   );

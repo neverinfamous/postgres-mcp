@@ -42,15 +42,7 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("admin", admin("Vacuum")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
-        const parsed = VacuumSchema.parse(params) as {
-          table?: string;
-          schema?: string;
-          full?: boolean;
-          verbose?: boolean;
-          analyze?: boolean;
-          skipLocked?: boolean;
-          truncate?: boolean;
-        };
+        const parsed = VacuumSchema.parse(params);
         const { table, schema, full, verbose, analyze, skipLocked, truncate } =
           parsed;
 
@@ -111,14 +103,7 @@ export function createVacuumAnalyzeTool(
     icons: getToolIcons("admin", admin("Vacuum Analyze")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
-        const parsed = VacuumSchema.parse(params) as {
-          table?: string;
-          schema?: string;
-          full?: boolean;
-          verbose?: boolean;
-          skipLocked?: boolean;
-          truncate?: boolean;
-        };
+        const parsed = VacuumSchema.parse(params);
         const { table, schema, verbose, full, skipLocked, truncate } = parsed;
 
         const progress = buildProgressContext(context);
@@ -175,13 +160,7 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("admin", admin("Analyze")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
-        const parsed = AnalyzeSchema.parse(params) as {
-          table?: string;
-          schema?: string;
-          columns?: string[];
-          verbose?: boolean;
-          skipLocked?: boolean;
-        };
+        const parsed = AnalyzeSchema.parse(params);
         const { table, schema, columns, verbose, skipLocked } = parsed;
 
         const progress = buildProgressContext(context);

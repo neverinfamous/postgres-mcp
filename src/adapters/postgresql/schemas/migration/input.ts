@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
 // =============================================================================
@@ -79,13 +80,11 @@ const MigrationRecordParseSchema = z.object({
 });
 
 export const MigrationRecordSchema = z.preprocess((input: unknown) => {
-  if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
-    if (obj["migrationSql"] === undefined) {
-      if (obj["sql"] !== undefined) return { ...obj, migrationSql: obj["sql"] };
-      if (obj["query"] !== undefined)
-        return { ...obj, migrationSql: obj["query"] };
-    }
+  if (isRecord(input) && input["migrationSql"] === undefined) {
+    if (input["sql"] !== undefined)
+      return { ...input, migrationSql: input["sql"] };
+    if (input["query"] !== undefined)
+      return { ...input, migrationSql: input["query"] };
   }
   return input;
 }, MigrationRecordParseSchema);

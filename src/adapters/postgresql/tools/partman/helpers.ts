@@ -9,6 +9,7 @@ import {
   ValidationError,
   ExtensionNotAvailableError,
 } from "../../../../types/index.js";
+import { asOptionalString } from "../../../../utils/type-guards.js";
 
 /**
  * Default row limit for partman list/analysis tools.
@@ -46,7 +47,7 @@ export async function getPartmanSchema(
         LIMIT 1
     `);
 
-  const schema = result.rows?.[0]?.["table_schema"] as string | undefined;
+  const schema = asOptionalString(result.rows?.[0]?.["table_schema"]);
 
   if (!schema) {
     throw new ExtensionNotAvailableError("pg_partman", {

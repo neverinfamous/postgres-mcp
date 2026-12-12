@@ -10,6 +10,8 @@ import type { PoolClient, QueryResult as PgQueryResult } from "pg";
 import type { PoolConfig, PoolStats, HealthStatus } from "../types/index.js";
 import { PoolError, ConnectionError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
+import { asOptionalString, isRecord } from "../utils/type-guards.js";
+import { runSequential } from "../utils/async-helpers.js";
 
 /**
  * Default statement timeout in milliseconds.
@@ -131,9 +133,11 @@ export class ConnectionPool {
       const result = await client.query("SELECT version()");
       client.release();
 
-      const version = result.rows[0] as { version?: string } | undefined;
+      const firstRow: unknown = result.rows[0];
       logger.info("PostgreSQL connection pool initialized", {
-        version: version?.version ?? "unknown",
+        version: isRecord(firstRow)
+          ? (asOptionalString(firstRow["version"]) ?? "unknown")
+          : "unknown",
       });
     } catch (error: unknown) {
       // Clean up pool on initialization failure
@@ -264,17 +268,16 @@ export class ConnectionPool {
         "SELECT version(), current_database()",
       );
       const latencyMs = Date.now() - startTime;
-      const row = result.rows[0] as
-        | { version?: string; current_database?: string }
-        | undefined;
+      const firstRow: unknown = result.rows[0];
+      const row = isRecord(firstRow) ? firstRow : undefined;
 
       return {
         connected: true,
         latencyMs,
-        version: row?.version ?? undefined,
+        version: asOptionalString(row?.["version"]),
         poolStats: this.getStats(),
         details: {
-          database: row?.current_database,
+          database: asOptionalString(row?.["current_database"]),
         },
       };
     } catch (error: unknown) {
@@ -338,9 +341,9 @@ export class ConnectionPool {
     }
 
     try {
-      for (const sql of this.config.initializationSql) {
-        await client.query(sql);
-      }
+      await runSequential(this.config.initializationSql, (sql) =>
+        client.query(sql),
+      );
       this.initializedConnections.add(client);
     } catch (error: unknown) {
       client.release();

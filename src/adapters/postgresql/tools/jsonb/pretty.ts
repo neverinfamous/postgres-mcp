@@ -13,6 +13,12 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  isRecord,
+  asOptionalString,
+  asNullableNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
@@ -22,6 +28,65 @@ import {
   JsonbPrettySchema,
   JsonbPrettyOutputSchema,
 } from "../../schemas/jsonb/pretty.js";
+
+async function handleJsonbPretty(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const raw: unknown = JsonbPrettySchema.parse(params);
+    const parsed = isRecord(raw) ? raw : {};
+
+    const rawJson =
+      asOptionalString(parsed["json"]) ?? asOptionalString(parsed["value"]);
+    if (rawJson) {
+      try {
+        const obj: unknown = JSON.parse(rawJson);
+        return { success: true, formatted: JSON.stringify(obj, null, 2) };
+      } catch {
+        throw new ValidationError("Invalid JSON string");
+      }
+    }
+
+    const table =
+      asOptionalString(parsed["table"]) ??
+      asOptionalString(parsed["tableName"]);
+    const column =
+      asOptionalString(parsed["column"]) ?? asOptionalString(parsed["col"]);
+    if (!table || !column) {
+      throw new ValidationError(
+        "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
+      );
+    }
+
+    const [qualifiedTable, tableError] = await resolveJsonbTable(
+      adapter,
+      table,
+      asOptionalString(parsed["schema"]),
+    );
+    if (tableError) return tableError;
+
+    const where =
+      asOptionalString(parsed["where"]) ?? asOptionalString(parsed["filter"]);
+    const whereClause = where ? ` WHERE ${sanitizeWhereClause(where)}` : "";
+    const limit = asNullableNumber(parsed["limit"]) ?? 10;
+
+    const sql = `SELECT jsonb_pretty("${column}") AS formatted FROM ${qualifiedTable}${whereClause} LIMIT ${String(limit)}`;
+    const result = await adapter.executeQuery(sql);
+    const rows = (result.rows ?? []).map((row) => ({
+      formatted: asString(row["formatted"], "null"),
+    }));
+
+    const response: Record<string, unknown> = {
+      success: true,
+      count: rows.length,
+    };
+    if (rows.length > 0) response["rows"] = rows;
+    return response;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_jsonb_pretty" });
+  }
+}
 
 export function createJsonbPrettyTool(
   adapter: PostgresAdapter,
@@ -35,83 +100,7 @@ export function createJsonbPrettyTool(
     outputSchema: JsonbPrettyOutputSchema,
     annotations: readOnly("JSONB Pretty Print"),
     icons: getToolIcons("jsonb", readOnly("JSONB Pretty Print")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = JsonbPrettySchema.parse(params) as {
-          json?: string;
-          value?: string;
-          table?: string;
-          tableName?: string;
-          column?: string;
-          col?: string;
-          where?: string;
-          filter?: string;
-          limit?: number;
-          schema?: string;
-        };
-
-        // Mode 1: Raw JSON string (accepts both 'json' and 'value' alias)
-        const rawJson = parsed.json ?? parsed.value;
-        if (rawJson) {
-          try {
-            const obj: unknown = JSON.parse(rawJson);
-            const pretty = JSON.stringify(obj, null, 2);
-            return {
-              success: true,
-              formatted: pretty,
-            };
-          } catch {
-            throw new ValidationError("Invalid JSON string");
-          }
-        }
-
-        // Mode 2: Table column extraction using PostgreSQL's jsonb_pretty()
-        const table = parsed.table ?? parsed.tableName;
-        const column = parsed.column ?? parsed.col;
-
-        if (!table || !column) {
-          throw new ValidationError(
-            "Either 'json' (raw string) or 'table' + 'column' (table mode) is required",
-          );
-        }
-
-        const [qualifiedTable, tableError] = await resolveJsonbTable(
-          adapter,
-          table,
-          parsed.schema,
-        );
-        if (tableError) return tableError;
-
-        const where = parsed.where ?? parsed.filter;
-        const whereClause = where ? ` WHERE ${sanitizeWhereClause(where)}` : "";
-        const limit =
-          parsed.limit === undefined || Number.isNaN(parsed.limit)
-            ? 10
-            : parsed.limit;
-
-        const sql = `SELECT jsonb_pretty("${column}") AS formatted FROM ${qualifiedTable}${whereClause} LIMIT ${String(limit)}`;
-
-        const result = await adapter.executeQuery(sql);
-        const rows = (result.rows ?? []).map((row) => ({
-          formatted: (row as { formatted: string }).formatted ?? "null",
-        }));
-
-        const response: {
-          success: boolean;
-          rows?: { formatted: string }[];
-          count: number;
-        } = {
-          success: true,
-          count: rows.length,
-        };
-        if (rows.length > 0) {
-          response.rows = rows;
-        }
-
-        return response;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_jsonb_pretty" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleJsonbPretty(adapter, params),
   };
 }

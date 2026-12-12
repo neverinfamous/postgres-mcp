@@ -7,6 +7,7 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { asString } from "../../../../utils/type-guards.js";
 
 // =============================================================================
 // P-Value Calculation Utilities
@@ -213,7 +214,7 @@ export async function validateNumericColumn(
     table,
     column,
   ]);
-  const typeRow = typeResult.rows?.[0] as { data_type: string } | undefined;
+  const typeRow = typeResult.rows?.[0];
 
   if (!typeRow) {
     // Check if table exists
@@ -231,9 +232,10 @@ export async function validateNumericColumn(
     throw new ValidationError(`Column "${column}" does not exist`);
   }
 
-  if (!numericTypes.includes(typeRow.data_type)) {
+  const dataType = asString(typeRow["data_type"]);
+  if (!numericTypes.includes(dataType)) {
     throw new ValidationError(
-      `Column "${column}" is type "${typeRow.data_type}" but must be a numeric type for statistical analysis`,
+      `Column "${column}" is type "${dataType}" but must be a numeric type for statistical analysis`,
     );
   }
 }

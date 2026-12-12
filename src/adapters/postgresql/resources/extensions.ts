@@ -10,12 +10,61 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import { asString } from "../../../utils/type-guards.js";
 
 interface ExtensionRecommendation {
   extension: string;
   priority: "HIGH" | "MEDIUM" | "OPTIONAL";
   sql: string;
   reason: string;
+}
+
+const CRITICAL_EXTENSIONS = ["pg_stat_statements", "hypopg"] as const;
+const OPTIONAL_EXTENSIONS = [
+  "vector",
+  "postgis",
+  "pg_trgm",
+  "fuzzystrmatch",
+] as const;
+
+const OPTIONAL_REASON_MAP: Record<string, string> = {
+  vector: "Enables AI-native semantic search",
+  postgis: "Enables geospatial operations",
+  pg_trgm: "Enables fuzzy text search",
+  fuzzystrmatch: "Enables phonetic matching",
+};
+
+function buildExtensionRecommendations(
+  installedNames: readonly string[],
+): ExtensionRecommendation[] {
+  const recommendations: ExtensionRecommendation[] = [];
+
+  for (const extName of CRITICAL_EXTENSIONS) {
+    if (!installedNames.includes(extName)) {
+      recommendations.push({
+        extension: extName,
+        priority: "HIGH",
+        sql: `CREATE EXTENSION IF NOT EXISTS ${extName};`,
+        reason:
+          extName === "pg_stat_statements"
+            ? "Critical for performance monitoring"
+            : "Enables risk-free index testing",
+      });
+    }
+  }
+
+  for (const extName of OPTIONAL_EXTENSIONS) {
+    if (!installedNames.includes(extName)) {
+      recommendations.push({
+        extension: extName,
+        priority: "OPTIONAL",
+        sql: `CREATE EXTENSION IF NOT EXISTS ${extName};`,
+        reason: OPTIONAL_REASON_MAP[extName] ?? "Adds useful functionality",
+      });
+    }
+  }
+
+  return recommendations;
 }
 
 export function createExtensionsResource(
@@ -29,7 +78,6 @@ export function createExtensionsResource(
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
     handler: async (_uri: string, _context: RequestContext) => {
-      // Get installed extensions
       const installedResult = await adapter.executeQuery(`
                 SELECT 
                     e.extname,
@@ -43,11 +91,10 @@ export function createExtensionsResource(
                 ORDER BY e.extname
             `);
       const installed = installedResult.rows ?? [];
-      const installedNames = installed.map(
-        (e: Record<string, unknown>) => e["extname"] as string,
+      const installedNames = installed.map((e: Record<string, unknown>) =>
+        asString(e["extname"]),
       );
 
-      // Get available but not installed extensions
       const availableResult = await adapter.executeQuery(`
                 SELECT name, default_version, comment
                 FROM pg_available_extensions
@@ -57,54 +104,11 @@ export function createExtensionsResource(
             `);
       const available = availableResult.rows ?? [];
 
-      // Generate recommendations
-      const recommendations: ExtensionRecommendation[] = [];
-
-      const criticalExtensions = ["pg_stat_statements", "hypopg"];
-      const optionalExtensions = [
-        "vector",
-        "postgis",
-        "pg_trgm",
-        "fuzzystrmatch",
-      ];
-
-      for (const extName of criticalExtensions) {
-        if (!installedNames.includes(extName)) {
-          recommendations.push({
-            extension: extName,
-            priority: "HIGH",
-            sql: `CREATE EXTENSION IF NOT EXISTS ${extName};`,
-            reason:
-              extName === "pg_stat_statements"
-                ? "Critical for performance monitoring"
-                : "Enables risk-free index testing",
-          });
-        }
-      }
-
-      const reasonMap: Record<string, string> = {
-        vector: "Enables AI-native semantic search",
-        postgis: "Enables geospatial operations",
-        pg_trgm: "Enables fuzzy text search",
-        fuzzystrmatch: "Enables phonetic matching",
-      };
-
-      for (const extName of optionalExtensions) {
-        if (!installedNames.includes(extName)) {
-          recommendations.push({
-            extension: extName,
-            priority: "OPTIONAL",
-            sql: `CREATE EXTENSION IF NOT EXISTS ${extName};`,
-            reason: reasonMap[extName] ?? "Adds useful functionality",
-          });
-        }
-      }
-
       return {
         installedCount: installed.length,
         installedExtensions: installed,
         availableExtensions: available,
-        recommendations,
+        recommendations: buildExtensionRecommendations(installedNames),
       };
     },
   };

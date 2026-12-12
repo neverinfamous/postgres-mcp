@@ -43,8 +43,7 @@ export function getAllToolNames(): string[] {
   if (cachedAllToolNames) {
     return cachedAllToolNames;
   }
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
-  cachedAllToolNames = groups.flatMap((group) => TOOL_GROUPS[group]);
+  cachedAllToolNames = Object.values(TOOL_GROUPS).flat();
   return cachedAllToolNames;
 }
 
@@ -57,9 +56,9 @@ function getToolToGroupMap(): Map<string, ToolGroup> {
   }
 
   toolToGroupMap = new Map<string, ToolGroup>();
-  const groups = Object.keys(TOOL_GROUPS) as ToolGroup[];
-  for (const group of groups) {
-    for (const tool of TOOL_GROUPS[group]) {
+  for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    if (!isToolGroup(group)) continue;
+    for (const tool of tools) {
       toolToGroupMap.set(tool, group);
     }
   }
@@ -79,11 +78,8 @@ export function getToolGroup(toolName: string): ToolGroup | undefined {
  */
 export function getEnabledGroups(enabledTools: Set<string>): Set<ToolGroup> {
   const groups = new Set<ToolGroup>();
-  for (const [group, tools] of Object.entries(TOOL_GROUPS) as [
-    ToolGroup,
-    string[],
-  ][]) {
-    if (tools.some((tool) => enabledTools.has(tool))) {
+  for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    if (isToolGroup(group) && tools.some((tool) => enabledTools.has(tool))) {
       groups.add(group);
     }
   }
@@ -94,7 +90,55 @@ export function getEnabledGroups(enabledTools: Set<string>): Set<ToolGroup> {
  * Check if a name is a valid tool group
  */
 export function isToolGroup(name: string): name is ToolGroup {
-  return name in TOOL_GROUPS;
+  return Object.hasOwn(TOOL_GROUPS, name);
+}
+
+/** Apply a single parsed filter token (+group, -group, +tool, -tool, all). */
+function applyFilterPart(
+  part: string,
+  allTools: readonly string[],
+  enabledTools: Set<string>,
+  rules: ToolFilterConfig["rules"],
+): void {
+  let isInclude = true;
+  let isExclude = false;
+  let target = part;
+
+  if (part.startsWith("+")) {
+    isInclude = true;
+    target = part.substring(1);
+  } else if (part.startsWith("-")) {
+    isInclude = false;
+    isExclude = true;
+    target = part.substring(1);
+  }
+
+  if (target === "all") {
+    if (isExclude) {
+      enabledTools.clear();
+    } else {
+      for (const tool of allTools) enabledTools.add(tool);
+    }
+    return;
+  }
+
+  const isGroup = isToolGroup(target);
+  rules.push({
+    type: isInclude ? "include" : "exclude",
+    target,
+    isGroup,
+  });
+
+  const targets: readonly string[] = isToolGroup(target)
+    ? TOOL_GROUPS[target]
+    : [target];
+  for (const tool of targets) {
+    if (isExclude) {
+      enabledTools.delete(tool);
+    } else {
+      enabledTools.add(tool);
+    }
+  }
 }
 
 /**
@@ -110,11 +154,7 @@ export function parseToolFilter(
   const enabledTools = new Set<string>(allTools);
 
   if (!filterString || filterString.trim() === "") {
-    return {
-      raw: "",
-      rules: [],
-      enabledTools,
-    };
+    return { raw: "", rules: [], enabledTools };
   }
 
   const rules: ToolFilterConfig["rules"] = [];
@@ -123,91 +163,21 @@ export function parseToolFilter(
     .map((p) => p.trim())
     .filter((p) => p);
 
-  if (parts.length === 0) {
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools,
-    };
-  }
-
-  // If first rule is exclusion (-), start with ALL tools
-  // If first rule is inclusion (+) or no prefix, start with NO tools (whitelist mode)
   const firstPart = parts[0];
   if (!firstPart) {
-    return {
-      raw: filterString,
-      rules: [],
-      enabledTools,
-    };
+    return { raw: filterString, rules: [], enabledTools };
   }
-  const startsWithExclude = firstPart.startsWith("-");
 
+  const startsWithExclude = firstPart.startsWith("-");
   if (!startsWithExclude) {
     enabledTools.clear();
   }
 
   for (const part of parts) {
-    if (!part) continue;
-
-    let isInclude = true; // Default to include
-    let isExclude = false;
-    let target = part;
-
-    if (part.startsWith("+")) {
-      isInclude = true;
-      target = part.substring(1);
-    } else if (part.startsWith("-")) {
-      isInclude = false;
-      isExclude = true;
-      target = part.substring(1);
-    }
-
-    // Special case: 'all'
-    if (target === "all") {
-      if (isExclude) {
-        enabledTools.clear();
-      } else {
-        for (const tool of allTools) {
-          enabledTools.add(tool);
-        }
-      }
-      continue;
-    }
-
-    const targetIsGroup = isToolGroup(target);
-
-    rules.push({
-      type: isInclude ? "include" : "exclude",
-      target,
-      isGroup: targetIsGroup,
-    });
-
-    if (targetIsGroup) {
-      const groupTools = TOOL_GROUPS[target as ToolGroup];
-      if (isExclude) {
-        for (const tool of groupTools) {
-          enabledTools.delete(tool);
-        }
-      } else {
-        for (const tool of groupTools) {
-          enabledTools.add(tool);
-        }
-      }
-    } else {
-      // Individual tool
-      if (isExclude) {
-        enabledTools.delete(target);
-      } else {
-        enabledTools.add(target);
-      }
-    }
+    if (part) applyFilterPart(part, allTools, enabledTools, rules);
   }
 
   // Auto-inject codemode tools (pg_execute_code) in whitelist mode only.
-  // In blacklist mode (starts with -), codemode is already in the initial set
-  // and user exclusions are respected. In whitelist mode, raw group filters
-  // (e.g., "core") would otherwise miss codemode — every meta-group includes it.
   if (!startsWithExclude && enabledTools.size > 0) {
     const codemodeExplicitlyExcluded = parts.some(
       (p) => p === "-codemode" || p === "-pg_execute_code",
@@ -219,11 +189,7 @@ export function parseToolFilter(
     }
   }
 
-  return {
-    raw: filterString,
-    rules,
-    enabledTools,
-  };
+  return { raw: filterString, rules, enabledTools };
 }
 
 /**

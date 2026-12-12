@@ -10,6 +10,8 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
+import { getErrnoCode } from "../../../utils/type-guards.js";
+import { runSequential } from "../../../utils/async-helpers.js";
 import { formatHandlerErrorResponse } from "./core/error-helpers.js";
 import { ValidationError } from "../../../types/errors.js";
 import {
@@ -121,9 +123,7 @@ function createTransactionStatusTool(adapter: PostgresAdapter): ToolDefinition {
             message: "Transaction is active and ready for operations.",
           };
         } catch (probeError) {
-          const pgCode = (probeError as Record<string, unknown>)["code"] as
-            | string
-            | undefined;
+          const pgCode = getErrnoCode(probeError);
           if (
             pgCode === "25P02" ||
             (probeError instanceof Error &&
@@ -295,6 +295,121 @@ function createRollbackToSavepointTool(
   };
 }
 
+async function executeTransactionStatements(
+  adapter: PostgresAdapter,
+  txId: string,
+  isJoiningExisting: boolean,
+  statements: readonly { sql: string; params?: unknown[] | undefined }[],
+  limit: number,
+  results: unknown[],
+): Promise<void> {
+  const client = adapter.getTransactionConnection(txId);
+  if (!client) {
+    throw new ValidationError(
+      isJoiningExisting
+        ? `Transaction not found: ${txId}`
+        : "Transaction connection lost",
+    );
+  }
+
+  await runSequential(statements, async (stmt) => {
+    const result = await adapter.executeOnConnection(
+      client,
+      stmt.sql,
+      stmt.params,
+    );
+    results.push({
+      sql: stmt.sql,
+      rowsAffected:
+        typeof result.rowsAffected === "string"
+          ? parseInt(result.rowsAffected, 10)
+          : (result.rowsAffected ?? 0),
+      rowCount: result.rows?.length ?? 0,
+      // Include returned rows when using RETURNING clause
+      ...(result.rows &&
+        result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),
+    });
+  });
+
+  // Only auto-commit if we created a new transaction
+  // If joining an existing transaction, let the caller control commit/rollback
+  if (!isJoiningExisting) {
+    await adapter.commitTransaction(txId);
+  }
+}
+
+async function handleTransactionExecute(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  let parsed: z.infer<typeof TransactionExecuteSchema>;
+
+  try {
+    parsed = await TransactionExecuteSchema.parseAsync(params);
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_transaction_execute",
+    });
+  }
+
+  const { statements, transactionId, isolationLevel, read_only, limit } =
+    parsed;
+
+  // Check if joining an existing transaction or creating a new one
+  const isJoiningExisting = transactionId !== undefined;
+  const txId = isJoiningExisting
+    ? transactionId
+    : await adapter.beginTransaction(isolationLevel, read_only);
+
+  const results: unknown[] = [];
+
+  try {
+    await executeTransactionStatements(
+      adapter,
+      txId,
+      isJoiningExisting,
+      statements,
+      limit,
+      results,
+    );
+
+    return {
+      success: true,
+      statementsExecuted: statements.length,
+      results,
+      // Include transactionId in response when joining existing transaction
+      // so caller knows transaction is still open
+      ...(isJoiningExisting && { transactionId: txId }),
+    };
+  } catch (error: unknown) {
+    // Only auto-rollback if we created a new transaction
+    // If joining an existing transaction, let the caller control cleanup
+    if (!isJoiningExisting) {
+      try {
+        await adapter.rollbackTransaction(txId);
+      } catch {
+        // Best effort rollback — connection may already be broken
+      }
+    }
+
+    // Build structured error response with partial results and rollback context
+    const errResponse = formatHandlerErrorResponse(error, {
+      tool: "pg_transaction_execute",
+    });
+
+    return {
+      ...errResponse,
+      error: `${errResponse.error}${!isJoiningExisting ? " Transaction was automatically rolled back." : ""}`,
+      statementsExecuted: results.length,
+      statementsTotal: statements.length,
+      failedStatement: statements[results.length]?.sql,
+      ...(isJoiningExisting
+        ? { transactionId: txId }
+        : { autoRolledBack: true }),
+    };
+  }
+}
+
 function createTransactionExecuteTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -307,98 +422,7 @@ function createTransactionExecuteTool(
     outputSchema: TransactionExecuteOutputSchema,
     annotations: write("Transaction Execute"),
     icons: getToolIcons("transactions", write("Transaction Execute")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      let parsed: z.infer<typeof TransactionExecuteSchema>;
-
-      try {
-        parsed = await TransactionExecuteSchema.parseAsync(params);
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_transaction_execute",
-        });
-      }
-
-      const { statements, transactionId, isolationLevel, read_only, limit } =
-        parsed;
-
-      // Check if joining an existing transaction or creating a new one
-      const isJoiningExisting = transactionId !== undefined;
-      const txId = isJoiningExisting
-        ? transactionId
-        : await adapter.beginTransaction(isolationLevel, read_only);
-
-      const results: unknown[] = [];
-
-      try {
-        const client = adapter.getTransactionConnection(txId);
-        if (!client) {
-          throw new ValidationError(
-            isJoiningExisting
-              ? `Transaction not found: ${txId}`
-              : "Transaction connection lost",
-          );
-        }
-
-        for (const stmt of statements) {
-          const result = await adapter.executeOnConnection(
-            client,
-            stmt.sql,
-            stmt.params,
-          );
-          results.push({
-            sql: stmt.sql,
-            rowsAffected:
-              typeof result.rowsAffected === "string"
-                ? parseInt(result.rowsAffected, 10)
-                : (result.rowsAffected ?? 0),
-            rowCount: result.rows?.length ?? 0,
-            // Include returned rows when using RETURNING clause
-            ...(result.rows &&
-              result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),
-          });
-        }
-
-        // Only auto-commit if we created a new transaction
-        // If joining an existing transaction, let the caller control commit/rollback
-        if (!isJoiningExisting) {
-          await adapter.commitTransaction(txId);
-        }
-
-        return {
-          success: true,
-          statementsExecuted: statements.length,
-          results,
-          // Include transactionId in response when joining existing transaction
-          // so caller knows transaction is still open
-          ...(isJoiningExisting && { transactionId: txId }),
-        };
-      } catch (error: unknown) {
-        // Only auto-rollback if we created a new transaction
-        // If joining an existing transaction, let the caller control cleanup
-        if (!isJoiningExisting) {
-          try {
-            await adapter.rollbackTransaction(txId);
-          } catch {
-            // Best effort rollback — connection may already be broken
-          }
-        }
-
-        // Build structured error response with partial results and rollback context
-        const errResponse = formatHandlerErrorResponse(error, {
-          tool: "pg_transaction_execute",
-        });
-
-        return {
-          ...errResponse,
-          error: `${errResponse.error}${!isJoiningExisting ? " Transaction was automatically rolled back." : ""}`,
-          statementsExecuted: results.length,
-          statementsTotal: statements.length,
-          failedStatement: statements[results.length]?.sql,
-          ...(isJoiningExisting
-            ? { transactionId: txId }
-            : { autoRolledBack: true }),
-        };
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleTransactionExecute(adapter, params),
   };
 }

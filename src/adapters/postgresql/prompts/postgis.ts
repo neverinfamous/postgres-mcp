@@ -6,59 +6,8 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupPostgisPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_postgis",
-    description:
-      "Complete guide for setting up geospatial operations with PostGIS including spatial types, indexing, and queries.",
-    arguments: [
-      {
-        name: "useCase",
-        description:
-          "Use case: mapping, distance_calc, spatial_analysis, routing",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "mapping";
-
-      let content = `# PostGIS Setup Guide - ${useCase
-        .split("_")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ")}
-
-## PostGIS Overview
-
-PostGIS provides:
-- 400+ spatial functions
-- Spatial indexing (GiST, BRIN, SP-GiST)
-- Geometry and Geography data types
-- Spatial relationship analysis
-
-## Setup Steps
-
-### 1. Install PostGIS
-
-\`\`\`sql
-CREATE EXTENSION IF NOT EXISTS postgis;
-SELECT PostGIS_Full_Version();
-\`\`\`
-
-### 2. Spatial Data Types
-
-**Geometry (Planar):** For local/regional mapping, uses projected coordinates
-**Geography (Spherical):** For global mapping, uses lat/lon (WGS84)
-
-**For ${useCase}:** Use ${useCase === "mapping" || useCase === "routing" ? "Geography for global mapping" : "Geometry for local analysis"}.
-
-### 3. Create Spatial Table
-`;
-
-      if (useCase === "mapping") {
-        content += `
+const POSTGIS_USE_CASES: Record<string, string> = {
+  mapping: `
 \`\`\`sql
 CREATE TABLE locations (
     id SERIAL PRIMARY KEY,
@@ -71,9 +20,8 @@ CREATE TABLE locations (
 INSERT INTO locations (name, location)
 VALUES ('San Francisco', ST_GeographyFromText('POINT(-122.4194 37.7749)'));
 \`\`\`
-`;
-      } else if (useCase === "distance_calc") {
-        content += `
+`,
+  distance_calc: `
 \`\`\`sql
 CREATE TABLE points_of_interest (
     id SERIAL PRIMARY KEY,
@@ -89,9 +37,8 @@ FROM points_of_interest
 ORDER BY location <-> ST_GeographyFromText('POINT(-122.4194 37.7749)')
 LIMIT 10;
 \`\`\`
-`;
-      } else if (useCase === "spatial_analysis") {
-        content += `
+`,
+  spatial_analysis: `
 \`\`\`sql
 CREATE TABLE regions (
     id SERIAL PRIMARY KEY,
@@ -105,9 +52,8 @@ SELECT r.name FROM regions r
 WHERE ST_Contains(r.boundary::geometry,
     ST_GeographyFromText('POINT(-122.4194 37.7749)')::geometry);
 \`\`\`
-`;
-      } else {
-        content += `
+`,
+  routing: `
 \`\`\`sql
 CREATE TABLE roads (
     id SERIAL PRIMARY KEY,
@@ -122,10 +68,10 @@ SELECT name, road_type FROM roads
 WHERE ST_DWithin(geometry,
     ST_GeographyFromText('POINT(-122.4194 37.7749)'), 1000);
 \`\`\`
-`;
-      }
+`,
+};
 
-      content += `
+const POSTGIS_FOOTER = `
 ### 4. Create Spatial Index
 
 \`\`\`sql
@@ -201,7 +147,63 @@ FROM locations;
 
 **Pro Tip:** PostGIS is PostgreSQL's GIS superpower - it's the industry standard for spatial databases!`;
 
-      return Promise.resolve(content);
+export function createSetupPostgisPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_postgis",
+    description:
+      "Complete guide for setting up geospatial operations with PostGIS including spatial types, indexing, and queries.",
+    arguments: [
+      {
+        name: "useCase",
+        description:
+          "Use case: mapping, distance_calc, spatial_analysis, routing",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const useCase = args["useCase"] ?? "mapping";
+      const title = useCase
+        .split("_")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+      const typeAdvice =
+        useCase === "mapping" || useCase === "routing"
+          ? "Geography for global mapping"
+          : "Geometry for local analysis";
+      const example =
+        POSTGIS_USE_CASES[useCase] ?? POSTGIS_USE_CASES["routing"] ?? "";
+
+      return Promise.resolve(`# PostGIS Setup Guide - ${title}
+
+## PostGIS Overview
+
+PostGIS provides:
+- 400+ spatial functions
+- Spatial indexing (GiST, BRIN, SP-GiST)
+- Geometry and Geography data types
+- Spatial relationship analysis
+
+## Setup Steps
+
+### 1. Install PostGIS
+
+\`\`\`sql
+CREATE EXTENSION IF NOT EXISTS postgis;
+SELECT PostGIS_Full_Version();
+\`\`\`
+
+### 2. Spatial Data Types
+
+**Geometry (Planar):** For local/regional mapping, uses projected coordinates
+**Geography (Spherical):** For global mapping, uses lat/lon (WGS84)
+
+**For ${useCase}:** Use ${typeAdvice}.
+
+### 3. Create Spatial Table
+${example}${POSTGIS_FOOTER}`);
     },
   };
 }

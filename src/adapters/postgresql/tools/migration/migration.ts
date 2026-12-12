@@ -18,6 +18,7 @@ import {
   formatPostgresError,
 } from "../core/error-helpers.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import { asNullableNumber } from "../../../../utils/type-guards.js";
 import {
   MigrationInitSchemaBase,
   MigrationInitSchema,
@@ -90,7 +91,7 @@ export function createMigrationInitTool(
           `SELECT COUNT(*)::int AS count FROM ${qualifiedTable}`,
         );
         const countRow = (countResult.rows ?? [])[0];
-        const existingRecords = (countRow?.["count"] as number | null) ?? 0;
+        const existingRecords = asNullableNumber(countRow?.["count"]) ?? 0;
 
         return {
           success: true,
@@ -187,6 +188,83 @@ export function createMigrationRecordTool(
 // pg_migration_apply
 // =============================================================================
 
+async function executeMigrationApplyTx(
+  adapter: PostgresAdapter,
+  qualifiedTable: string,
+  parsed: ReturnType<typeof MigrationApplySchema.parse>,
+  migrationHash: string,
+): Promise<Record<string, unknown>> {
+  const transactionId = await adapter.beginTransaction();
+  try {
+    const client = adapter.getTransactionConnection(transactionId);
+    if (!client) throw new Error("Could not acquire transaction connection");
+
+    await adapter.executeOnConnection(client, parsed.migrationSql);
+
+    const result = await adapter.executeOnConnection(
+      client,
+      `INSERT INTO ${qualifiedTable}
+       (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       RETURNING *`,
+      [
+        parsed.version,
+        parsed.description ?? null,
+        parsed.appliedBy ?? null,
+        migrationHash,
+        parsed.migrationSql,
+        parsed.sourceSystem ?? null,
+        parsed.rollbackSql ?? null,
+      ],
+    );
+
+    await adapter.commitTransaction(transactionId);
+    adapter.invalidateSchemaCache();
+
+    const resultRows = result.rows ?? [];
+    if (resultRows.length === 0) {
+      return {
+        success: false,
+        error: "Migration was applied but failed to insert tracking record.",
+      };
+    }
+    return {
+      success: true,
+      record: formatRecord(resultRows[0] ?? {}),
+    };
+  } catch (err: unknown) {
+    await adapter.rollbackTransaction(transactionId);
+
+    const message = formatPostgresError(err, {
+      tool: "pg_migration_apply",
+    });
+
+    try {
+      await adapter.executeQuery(
+        `INSERT INTO ${qualifiedTable}
+         (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status, error_information)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'failed', $8)`,
+        [
+          parsed.version,
+          parsed.description ?? null,
+          parsed.appliedBy ?? null,
+          migrationHash,
+          parsed.migrationSql,
+          parsed.sourceSystem ?? null,
+          parsed.rollbackSql ?? null,
+          message,
+        ],
+      );
+    } catch {
+      // Best-effort: if we can't record the failure, still return the error
+    }
+
+    throw new QueryError(
+      `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.`,
+    );
+  }
+}
+
 export function createMigrationApplyTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -222,83 +300,12 @@ export function createMigrationApplyTool(
         );
         if (duplicateError) return duplicateError;
 
-        // Execute migration SQL and record atomically
-        const transactionId = await adapter.beginTransaction();
-        try {
-          const client = adapter.getTransactionConnection(transactionId);
-          if (!client)
-            throw new Error("Could not acquire transaction connection");
-
-          // Execute the migration SQL
-          await adapter.executeOnConnection(client, parsed.migrationSql);
-
-          // Record in tracking table
-          const result = await adapter.executeOnConnection(
-            client,
-            `INSERT INTO ${qualifiedTable}
-           (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)
-           RETURNING *`,
-            [
-              parsed.version,
-              parsed.description ?? null,
-              parsed.appliedBy ?? null,
-              migrationHash,
-              parsed.migrationSql,
-              parsed.sourceSystem ?? null,
-              parsed.rollbackSql ?? null,
-            ],
-          );
-
-          await adapter.commitTransaction(transactionId);
-          adapter.invalidateSchemaCache();
-
-          const resultRows = result.rows ?? [];
-          if (resultRows.length === 0) {
-            return {
-              success: false,
-              error:
-                "Migration was applied but failed to insert tracking record.",
-            };
-          }
-          const row = resultRows[0] ?? {};
-          return {
-            success: true,
-            record: formatRecord(row),
-          };
-        } catch (err: unknown) {
-          // Roll back the entire transaction (migration SQL + INSERT)
-          await adapter.rollbackTransaction(transactionId);
-
-          const message = formatPostgresError(err, {
-            tool: "pg_migration_apply",
-          });
-
-          // Record a 'failed' entry outside the rolled-back transaction
-          try {
-            await adapter.executeQuery(
-              `INSERT INTO ${qualifiedTable}
-             (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status, error_information)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, 'failed', $8)`,
-              [
-                parsed.version,
-                parsed.description ?? null,
-                parsed.appliedBy ?? null,
-                migrationHash,
-                parsed.migrationSql,
-                parsed.sourceSystem ?? null,
-                parsed.rollbackSql ?? null,
-                message,
-              ],
-            );
-          } catch {
-            // Best-effort: if we can't record the failure, still return the error
-          }
-
-          throw new QueryError(
-            `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.`,
-          );
-        }
+        return await executeMigrationApplyTx(
+          adapter,
+          qualifiedTable,
+          parsed,
+          migrationHash,
+        );
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_migration_apply",

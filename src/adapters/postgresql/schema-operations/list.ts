@@ -6,8 +6,46 @@
  */
 
 import type { SchemaInfo, TableInfo, IndexInfo } from "../../../types/index.js";
+import { asBoolean, asString, isRecord } from "../../../utils/type-guards.js";
 import type { QueryExecutor, CacheHelpers } from "./describe.js";
 import { parseColumnsArray, extractIndexColumns } from "./describe.js";
+import { isTableInfo, toTableType } from "./describe-helpers.js";
+
+const INDEX_TYPES = new Set<string>([
+  "btree",
+  "hash",
+  "gist",
+  "gin",
+  "spgist",
+  "brin",
+]);
+
+function isIndexType(val: unknown): val is IndexInfo["type"] {
+  return typeof val === "string" && INDEX_TYPES.has(val);
+}
+
+function toIndexType(val: unknown): IndexInfo["type"] {
+  return isIndexType(val) ? val : "btree";
+}
+
+function isIndexInfo(val: unknown): val is IndexInfo {
+  return (
+    isRecord(val) &&
+    typeof val["name"] === "string" &&
+    typeof val["tableName"] === "string" &&
+    Array.isArray(val["columns"]) &&
+    typeof val["unique"] === "boolean" &&
+    isIndexType(val["type"])
+  );
+}
+
+function isIndexInfoArray(val: unknown): val is IndexInfo[] {
+  return Array.isArray(val) && val.every(isIndexInfo);
+}
+
+function isTableInfoArray(val: unknown): val is TableInfo[] {
+  return Array.isArray(val) && val.every(isTableInfo);
+}
 
 // ---------------------------------------------------------------------------
 // Schema query functions
@@ -49,8 +87,8 @@ export async function queryAllIndexes(
   cache: CacheHelpers,
 ): Promise<IndexInfo[]> {
   // Check cache first
-  const cached = cache.getCached("all_indexes") as IndexInfo[] | undefined;
-  if (cached) return cached;
+  const cached = cache.getCached("all_indexes");
+  if (isIndexInfoArray(cached)) return cached;
 
   const result = await executeQuery(`
             SELECT
@@ -80,14 +118,14 @@ export async function queryAllIndexes(
 
   const indexes = (result.rows ?? []).map((row) => {
     const rawColumns = parseColumnsArray(row["columns"]);
-    const definition = row["definition"] as string;
-    const indexType = row["type"] as IndexInfo["type"];
+    const definition = asString(row["definition"]);
+    const indexType = toIndexType(row["type"]);
     return {
-      name: row["name"] as string,
-      tableName: row["table_name"] as string,
-      schemaName: row["schema_name"] as string,
+      name: asString(row["name"]),
+      tableName: asString(row["table_name"]),
+      schemaName: asString(row["schema_name"]),
       columns: extractIndexColumns(rawColumns, definition),
-      unique: row["is_unique"] as boolean,
+      unique: asBoolean(row["is_unique"]),
       type: indexType,
       sizeBytes: Number(row["size_bytes"]) || undefined,
       numberOfScans: Number(row["num_scans"]) || undefined,
@@ -108,8 +146,8 @@ export async function queryListTables(
   cache: CacheHelpers,
 ): Promise<TableInfo[]> {
   // Performance optimization: return cached result if within TTL
-  const cached = cache.getCached("list_tables") as TableInfo[] | undefined;
-  if (cached) return cached;
+  const cached = cache.getCached("list_tables");
+  if (isTableInfoArray(cached)) return cached;
 
   const result = await executeQuery(`
             SELECT
@@ -148,10 +186,10 @@ export async function queryListTables(
       rowCount !== null ? Number(rowCount) : liveRowEstimate;
 
     return {
-      name: row["name"] as string,
-      schema: row["schema"] as string,
-      type: row["type"] as TableInfo["type"],
-      owner: row["owner"] as string,
+      name: asString(row["name"]),
+      schema: asString(row["schema"]),
+      type: toTableType(row["type"]),
+      owner: asString(row["owner"]),
       rowCount: effectiveRowCount,
       // Omit zero/null/false defaults to reduce payload
       ...(Number(row["size_bytes"]) > 0
@@ -160,7 +198,7 @@ export async function queryListTables(
       ...(Number(row["total_size_bytes"]) > 0
         ? { totalSizeBytes: Number(row["total_size_bytes"]) }
         : {}),
-      ...(row["comment"] != null ? { comment: row["comment"] as string } : {}),
+      ...(row["comment"] != null ? { comment: asString(row["comment"]) } : {}),
       ...(statsStale ? { statsStale: true as const } : {}),
     };
   });
@@ -183,7 +221,7 @@ export async function queryListSchemas(
               AND nspname !~ '^pg_temp'
             ORDER BY nspname
         `);
-  return (result.rows ?? []).map((row) => row["nspname"] as string);
+  return (result.rows ?? []).map((row) => asString(row["nspname"]));
 }
 
 /**
@@ -223,14 +261,14 @@ export async function queryTableIndexes(
 
   return (result.rows ?? []).map((row) => {
     const rawColumns = parseColumnsArray(row["columns"]);
-    const definition = row["definition"] as string;
-    const indexType = row["type"] as IndexInfo["type"];
+    const definition = asString(row["definition"]);
+    const indexType = toIndexType(row["type"]);
     return {
-      name: row["name"] as string,
+      name: asString(row["name"]),
       tableName,
       schemaName,
       columns: extractIndexColumns(rawColumns, definition),
-      unique: row["is_unique"] as boolean,
+      unique: asBoolean(row["is_unique"]),
       type: indexType,
       sizeBytes: Number(row["size_bytes"]) || undefined,
       numberOfScans: Number(row["num_scans"]) || undefined,
@@ -255,5 +293,5 @@ export async function queryIsExtensionAvailable(
         `,
     [extensionName],
   );
-  return (result.rows?.[0]?.["available"] as boolean) ?? false;
+  return asBoolean(result.rows?.[0]?.["available"], false);
 }

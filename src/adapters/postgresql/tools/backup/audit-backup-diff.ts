@@ -1,0 +1,364 @@
+/**
+ * PostgreSQL Audit Backup Tools - Diff Helper & Tool
+ *
+ * Compares a pre-mutation backup snapshot against the live database schema
+ * and optionally reports row count / storage volume drift.
+ */
+
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import type {
+  ToolDefinition,
+  RequestContext,
+} from "../../../../types/index.js";
+import { readOnly } from "../../../../utils/annotations.js";
+import { getToolIcons } from "../../../../utils/icons.js";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { ValidationError, QueryError } from "../../../../types/index.js";
+import type { BackupManager } from "../../../../audit/backup-manager.js";
+import {
+  asNullableNumber,
+  asNumber,
+  asString,
+  isRecord,
+} from "../../../../utils/type-guards.js";
+import {
+  AuditDiffBackupSchemaBase,
+  AuditDiffBackupSchema,
+  AuditDiffBackupOutputSchema,
+} from "../../schemas/index.js";
+
+interface VolumeDrift {
+  rowCountSnapshot?: number;
+  rowCountCurrent?: number;
+  sizeBytesSnapshot?: number;
+  sizeBytesCurrent?: number;
+  summary: string;
+}
+
+function formatPrimaryKeyLine(pkSql: string): string | undefined {
+  const match = /USING btree \((.+?)\)/i.exec(pkSql);
+  const pkCols = match?.[1];
+  if (pkCols === undefined) {
+    return undefined;
+  }
+  // pg_get_indexdef might not quote column names, whereas pg_dump always does.
+  // Quote them here to match the snapshot DDL and avoid false positive drift.
+  const quotedCols = pkCols
+    .split(",")
+    .map((c) => {
+      const trimmed = c.trim();
+      return trimmed.startsWith('"') ? trimmed : `"${trimmed}"`;
+    })
+    .join(", ");
+  return `    PRIMARY KEY (${quotedCols})`;
+}
+
+function prependSequenceIfNeeded(
+  currentDdl: string,
+  snapshotDdl: string,
+  schema: string,
+  target: string,
+): string {
+  if (!snapshotDdl.includes("CREATE SEQUENCE")) {
+    return currentDdl;
+  }
+  const seqRegex = /CREATE SEQUENCE IF NOT EXISTS "([^"]+)"\."([^"]+)"/i;
+  const seqMatch = seqRegex.exec(snapshotDdl);
+  const seqSchema = seqMatch?.[1];
+  const seqName = seqMatch?.[2];
+  if (seqSchema !== undefined && seqName !== undefined) {
+    return `CREATE SEQUENCE IF NOT EXISTS "${seqSchema}"."${seqName}";\n${currentDdl}`;
+  }
+  return `CREATE SEQUENCE IF NOT EXISTS "${schema}"."${target}_id_seq";\n${currentDdl}`;
+}
+
+async function fetchLiveTableDdl(
+  adapter: PostgresAdapter,
+  target: string,
+  schema: string,
+  snapshotDdl: string,
+): Promise<{ objectExists: boolean; currentDdl: string }> {
+  try {
+    adapter.invalidateTableCache(target, schema);
+    const tableInfo = await adapter.describeTable(target, schema);
+    const columns = tableInfo.columns ?? [];
+
+    if (columns.length === 0) {
+      return {
+        objectExists: false,
+        currentDdl: `-- Object "${schema}"."${target}" does not exist (dropped?)`,
+      };
+    }
+
+    const ddlInfo = await adapter.executeQuery(
+      `SELECT
+         pg_catalog.pg_get_indexdef(i.indexrelid, 0, true) AS ddl
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_index i ON c.oid = i.indrelid
+       JOIN pg_catalog.pg_class c2 ON i.indexrelid = c2.oid
+       WHERE c.relname = $1 AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2) AND i.indisprimary = true`,
+      [target, schema],
+    );
+
+    const currLines = columns.map((col) => {
+      let line = `    "${col.name}" ${col.type}`;
+      if (col.defaultValue !== undefined && col.defaultValue !== null) {
+        const defVal =
+          typeof col.defaultValue === "string"
+            ? col.defaultValue
+            : JSON.stringify(col.defaultValue);
+        line += ` DEFAULT ${defVal}`;
+      }
+      if (!col.nullable) line += " NOT NULL";
+      return line;
+    });
+
+    const pkDdlRaw = ddlInfo.rows?.[0]?.["ddl"];
+    const pkSql = typeof pkDdlRaw === "string" ? pkDdlRaw : undefined;
+    if (pkSql !== undefined && snapshotDdl.includes("PRIMARY KEY")) {
+      const pkLine = formatPrimaryKeyLine(pkSql);
+      if (pkLine !== undefined) {
+        currLines.push(pkLine);
+      }
+    }
+
+    const baseDdl = `CREATE TABLE "${schema}"."${target}" (\n${currLines.join(",\n")}\n);`;
+    return {
+      objectExists: true,
+      currentDdl: prependSequenceIfNeeded(baseDdl, snapshotDdl, schema, target),
+    };
+  } catch {
+    return {
+      objectExists: false,
+      currentDdl: `-- Object "${schema}"."${target}" does not exist or cannot be described`,
+    };
+  }
+}
+
+function computeLineDiff(
+  snapshotDdl: string,
+  currentDdl: string,
+): { additions: string[]; removals: string[] } {
+  const snapshotLines = snapshotDdl.split("\n");
+  const currentLines = currentDdl.split("\n");
+  const additions = currentLines
+    .filter((line) => !snapshotLines.includes(line))
+    .map((line) => line.trim());
+  const removals = snapshotLines
+    .filter((line) => !currentLines.includes(line))
+    .map((line) => line.trim());
+  return { additions, removals };
+}
+
+function buildVolumeSummary(
+  rowSnap: number | undefined,
+  rowCurr: number | undefined,
+  sizeSnap: number | undefined,
+  sizeCurr: number | undefined,
+): string {
+  const parts: string[] = [];
+  if (rowSnap !== undefined && rowCurr !== undefined) {
+    if (rowCurr === 0 && rowSnap > 0) {
+      parts.push(`Row count dropped from ${String(rowSnap)} → 0`);
+    } else if (rowCurr !== rowSnap) {
+      parts.push(
+        `Row count changed from ${String(rowSnap)} → ${String(rowCurr)}`,
+      );
+    }
+  }
+  if (sizeSnap !== undefined && sizeCurr !== undefined && sizeCurr !== sizeSnap) {
+    const snapMB = (sizeSnap / (1024 * 1024)).toFixed(1);
+    const currMB = (sizeCurr / (1024 * 1024)).toFixed(1);
+    parts.push(`Size changed from ${snapMB}MB → ${currMB}MB`);
+  }
+  return parts.length > 0 ? parts.join("; ") : "No volume change detected";
+}
+
+async function resolveCurrentRowCount(
+  adapter: PostgresAdapter,
+  schema: string,
+  target: string,
+  rawRowCount: unknown,
+): Promise<number | undefined> {
+  const rawStr = asString(rawRowCount);
+  if (rawStr === "-1" || rawRowCount === -1) {
+    try {
+      const countRes = await adapter.executeQuery(
+        `SELECT count(*)::int as exact_count FROM "${schema}"."${target}"`,
+      );
+      const exact = asNullableNumber(countRes.rows?.[0]?.["exact_count"]);
+      return exact ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  if (rawRowCount === undefined || rawRowCount === null) {
+    return undefined;
+  }
+  const parsed = asNumber(rawRowCount, -1);
+  return parsed === -1 ? undefined : Math.trunc(parsed);
+}
+
+async function computeVolumeDrift(
+  adapter: PostgresAdapter,
+  schema: string,
+  target: string,
+  rowCountSnapshot: number | undefined,
+  sizeBytesSnapshot: number | undefined,
+): Promise<VolumeDrift | undefined> {
+  try {
+    const sizeResult = await adapter.executeQuery(
+      `SELECT reltuples::bigint AS row_count,
+              relpages * current_setting('block_size')::int AS total_size_bytes
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relname = $1 AND n.nspname = $2`,
+      [target, schema],
+    );
+    const currentStats = sizeResult.rows?.[0];
+    if (!isRecord(currentStats)) {
+      return undefined;
+    }
+
+    const rowSnap = rowCountSnapshot === -1 ? undefined : rowCountSnapshot;
+    const rowCurr = await resolveCurrentRowCount(
+      adapter,
+      schema,
+      target,
+      currentStats["row_count"],
+    );
+    const sizeCurrRaw = currentStats["total_size_bytes"];
+    const sizeCurr = typeof sizeCurrRaw === "number" ? sizeCurrRaw : undefined;
+
+    return {
+      ...(rowSnap !== undefined && { rowCountSnapshot: rowSnap }),
+      ...(rowCurr !== undefined && { rowCountCurrent: rowCurr }),
+      ...(sizeBytesSnapshot !== undefined && { sizeBytesSnapshot }),
+      ...(sizeCurr !== undefined && { sizeBytesCurrent: sizeCurr }),
+      summary: buildVolumeSummary(rowSnap, rowCurr, sizeBytesSnapshot, sizeCurr),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function hasVolumeChanged(drift: VolumeDrift | undefined): boolean {
+  if (!drift) {
+    return false;
+  }
+  const rowsChanged =
+    drift.rowCountCurrent !== undefined &&
+    drift.rowCountSnapshot !== undefined &&
+    drift.rowCountCurrent !== drift.rowCountSnapshot;
+  const sizeChanged =
+    drift.sizeBytesCurrent !== undefined &&
+    drift.sizeBytesSnapshot !== undefined &&
+    drift.sizeBytesCurrent !== drift.sizeBytesSnapshot;
+  return rowsChanged || sizeChanged;
+}
+
+function capDiffLines(lines: string[], compact: boolean): string[] {
+  if (compact && lines.length > 50) {
+    return [...lines.slice(0, 50), `... and ${String(lines.length - 50)} more`];
+  }
+  return lines;
+}
+
+async function handleAuditDiffBackup(
+  adapter: PostgresAdapter,
+  backupManager: BackupManager | null,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  if (!backupManager) {
+    throw new ValidationError(
+      "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.",
+    );
+  }
+
+  const parsed = AuditDiffBackupSchema.parse(params);
+  if (!parsed.filename) {
+    throw new ValidationError("filename parameter is required");
+  }
+
+  const snapshot = await backupManager.getSnapshot(parsed.filename);
+  if (!snapshot) {
+    const err = new QueryError(`Snapshot not found: ${parsed.filename}`);
+    Object.assign(err, { code: "RESOURCE_NOT_FOUND" });
+    throw err;
+  }
+
+  const { target, schema } = snapshot.metadata;
+  const { objectExists, currentDdl } = await fetchLiveTableDdl(
+    adapter,
+    target,
+    schema,
+    snapshot.ddl,
+  );
+  const { additions, removals } = computeLineDiff(snapshot.ddl, currentDdl);
+  const schemaDrift = additions.length > 0 || removals.length > 0;
+
+  const shouldCheckVolume =
+    objectExists &&
+    (snapshot.metadata.rowCount !== undefined ||
+      snapshot.metadata.totalSizeBytes !== undefined);
+  const volumeDrift = shouldCheckVolume
+    ? await computeVolumeDrift(
+        adapter,
+        schema,
+        target,
+        snapshot.metadata.rowCount,
+        snapshot.metadata.totalSizeBytes,
+      )
+    : undefined;
+
+  const compact = parsed.compact;
+  return {
+    success: true,
+    metadata: snapshot.metadata,
+    objectExists,
+    hasDrift: schemaDrift || hasVolumeChanged(volumeDrift),
+    ...(schemaDrift && {
+      diff: {
+        ...(additions.length > 0 && {
+          additions: capDiffLines(additions, compact),
+        }),
+        ...(removals.length > 0 && {
+          removals: capDiffLines(removals, compact),
+        }),
+      },
+    }),
+    ...(volumeDrift !== undefined && { volumeDrift }),
+    ...(!compact && {
+      snapshotDdl: snapshot.ddl,
+      currentDdl,
+    }),
+  };
+}
+
+/**
+ * Create pg_audit_diff_backup tool — compares snapshot DDL against live schema.
+ */
+export function createAuditDiffBackupTool(
+  adapter: PostgresAdapter,
+  backupManager: BackupManager | null,
+): ToolDefinition {
+  return {
+    name: "pg_audit_diff_backup",
+    description:
+      "Compare a backup snapshot's DDL against the current live schema to show drift since the snapshot was taken.",
+    group: "backup",
+    inputSchema: AuditDiffBackupSchemaBase,
+    outputSchema: AuditDiffBackupOutputSchema,
+    annotations: readOnly("Audit Diff Backup"),
+    icons: getToolIcons("backup", readOnly("Audit Diff Backup")),
+    handler: async (params: unknown, _context: RequestContext) => {
+      try {
+        return await handleAuditDiffBackup(adapter, backupManager, params);
+      } catch (error: unknown) {
+        return formatHandlerErrorResponse(error, {
+          tool: "pg_audit_diff_backup",
+        });
+      }
+    },
+  };
+}

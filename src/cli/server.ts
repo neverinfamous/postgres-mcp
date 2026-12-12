@@ -63,6 +63,37 @@ export async function startStdioServer(
   await server.start();
 }
 
+function initHttpOAuth(
+  oauthConfig: OAuthConfig | undefined,
+  host: string,
+  port: number,
+): {
+  resourceServer?: OAuthResourceServer | undefined;
+  tokenValidator?: TokenValidator | undefined;
+} {
+  if (
+    !oauthConfig?.enabled ||
+    !oauthConfig.issuer ||
+    !oauthConfig.jwksUri ||
+    !oauthConfig.audience
+  ) {
+    return {};
+  }
+  return {
+    resourceServer: new OAuthResourceServer({
+      resource: `http://${host}:${String(port)}`,
+      authorizationServers: [oauthConfig.issuer],
+      scopesSupported: [...ALL_SCOPES],
+    }),
+    tokenValidator: new TokenValidator({
+      jwksUri: oauthConfig.jwksUri,
+      issuer: oauthConfig.issuer,
+      audience: oauthConfig.audience,
+      clockTolerance: oauthConfig.clockTolerance,
+    }),
+  };
+}
+
 /**
  * Start the server with HTTP transport
  */
@@ -81,31 +112,12 @@ export async function startHttpServer(
     process.env["HOST"] ??
     "127.0.0.1";
 
-  // Create OAuth components if enabled
-  let resourceServer: OAuthResourceServer | undefined;
-  let tokenValidator: TokenValidator | undefined;
+  const { resourceServer, tokenValidator } = initHttpOAuth(
+    oauthConfig,
+    host,
+    port,
+  );
 
-  if (
-    oauthConfig?.enabled &&
-    oauthConfig.issuer &&
-    oauthConfig.jwksUri &&
-    oauthConfig.audience
-  ) {
-    resourceServer = new OAuthResourceServer({
-      resource: `http://${host}:${String(port)}`,
-      authorizationServers: [oauthConfig.issuer],
-      scopesSupported: [...ALL_SCOPES],
-    });
-
-    tokenValidator = new TokenValidator({
-      jwksUri: oauthConfig.jwksUri,
-      issuer: oauthConfig.issuer,
-      audience: oauthConfig.audience,
-      clockTolerance: oauthConfig.clockTolerance,
-    });
-  }
-
-  // Create MCP server
   const mcpServer = new PostgresMcpServer({
     name: "postgres-mcp",
     version: VERSION,
@@ -114,11 +126,8 @@ export async function startHttpServer(
     instructionLevel,
     auditConfig,
   });
-
-  // ALWAYS register components (tools, resources, prompts) regardless of transport
   mcpServer.registerComponents();
 
-  // Build HTTP transport config
   const resolvedToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
   const transportConfig: HttpTransportConfig = {
     port,
@@ -132,12 +141,10 @@ export async function startHttpServer(
   if (resourceServer) transportConfig.resourceServer = resourceServer;
   if (tokenValidator) transportConfig.tokenValidator = tokenValidator;
 
-  // Create HTTP transport with OAuth
   const httpTransport = new HttpTransport(
     transportConfig,
     async (transport) => {
       const server = mcpServer.getMcpServer();
-      // Close any existing transport before connecting (SDK throws if already connected)
       if (server.isConnected()) {
         await server.close();
       }
@@ -145,7 +152,6 @@ export async function startHttpServer(
     },
   );
 
-  // Handle shutdown
   const shutdown = (): void => {
     logger.info("Shutting down...");
     void httpTransport
@@ -158,13 +164,10 @@ export async function startHttpServer(
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 
-  // Start HTTP server
   await httpTransport.start();
-
   logger.info(
     `PostgreSQL MCP Server started on http://${host}:${String(port)}`,
   );
-
   if (oauthConfig?.enabled) {
     logger.info(
       "OAuth 2.1 protected resource metadata available at /.well-known/oauth-protected-resource",

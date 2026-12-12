@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import {
   ErrorCategory,
   type ErrorResponse,
@@ -80,8 +81,8 @@ export async function validateTableExists(
  * - Parse schema.table format
  */
 export function preprocessTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName/name → table
   if (result["table"] === undefined) {
@@ -113,15 +114,14 @@ export function preprocessTableParams(input: unknown): unknown {
  */
 function preprocessUpsertParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
-  if (typeof result !== "object" || result === null) return result;
-  const obj = result as Record<string, unknown>;
+  if (!isRecord(result)) return result;
 
   // Alias: values → data
-  if (obj["data"] === undefined && obj["values"] !== undefined) {
-    obj["data"] = obj["values"];
+  if (result["data"] === undefined && result["values"] !== undefined) {
+    result["data"] = result["values"];
   }
 
-  return obj;
+  return result;
 }
 
 // =============================================================================
@@ -291,16 +291,15 @@ export const CountSchemaBase = z.object({
  */
 function preprocessCountParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
-  if (typeof result !== "object" || result === null) return result;
-  const obj = result as Record<string, unknown>;
+  if (!isRecord(result)) return result;
 
   // Alias: condition/filter → where
-  if (obj["where"] === undefined) {
-    if (obj["condition"] !== undefined) obj["where"] = obj["condition"];
-    else if (obj["filter"] !== undefined) obj["where"] = obj["filter"];
+  if (result["where"] === undefined) {
+    if (result["condition"] !== undefined) result["where"] = result["condition"];
+    else if (result["filter"] !== undefined) result["where"] = result["filter"];
   }
 
-  return obj;
+  return result;
 }
 
 // Internal parsing schema - table optional for alias resolution
@@ -393,16 +392,15 @@ const ExistsParseSchema = z.object({
  */
 function preprocessExistsParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
-  if (typeof result !== "object" || result === null) return result;
-  const obj = result as Record<string, unknown>;
+  if (!isRecord(result)) return result;
 
   // Alias: condition/filter → where
-  if (obj["where"] === undefined) {
-    if (obj["condition"] !== undefined) obj["where"] = obj["condition"];
-    else if (obj["filter"] !== undefined) obj["where"] = obj["filter"];
+  if (result["where"] === undefined) {
+    if (result["condition"] !== undefined) result["where"] = result["condition"];
+    else if (result["filter"] !== undefined) result["where"] = result["filter"];
   }
 
-  return obj;
+  return result;
 }
 
 export const ExistsSchema = z

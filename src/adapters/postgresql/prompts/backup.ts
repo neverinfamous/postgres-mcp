@@ -6,35 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createBackupStrategyPrompt(): PromptDefinition {
-  return {
-    name: "pg_backup_strategy",
-    description:
-      "Design enterprise backup strategy with logical, physical, and continuous archiving options.",
-    arguments: [
-      {
-        name: "backupType",
-        description: "Backup type: logical, physical, or continuous",
-        required: false,
-      },
-      {
-        name: "retentionDays",
-        description: "Retention period in days (default: 30)",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const backupType = args["backupType"] ?? "logical";
-      const retentionDays = args["retentionDays"] ?? "30";
-
-      let content = `# Enterprise Backup Strategy - ${backupType.charAt(0).toUpperCase() + backupType.slice(1)} Backup
-
-Retention Period: **${retentionDays} days**
-
-## Backup Types Overview
+const BACKUP_HEADER_AND_OVERVIEW = `## Backup Types Overview
 
 **Logical Backup (pg_dump/pg_dumpall):**
 - ✅ Portable across PostgreSQL versions
@@ -64,8 +36,8 @@ Use \`pg_capacity_planning\` to analyze growth patterns.
 ### 2. Backup Schedule
 `;
 
-      if (backupType === "logical") {
-        content += `
+const BACKUP_SCHEDULES: Record<string, string> = {
+  logical: `
 **Logical Backup Schedule:**
 
 - **Full Backup:** Daily at 2:00 AM
@@ -77,9 +49,8 @@ Use \`pg_capacity_planning\` to analyze growth patterns.
   \`\`\`bash
   pg_dump --schema-only -f /backup/schema_$(date +%Y%m%d).sql dbname
   \`\`\`
-`;
-      } else if (backupType === "physical") {
-        content += `
+`,
+  physical: `
 **Physical Backup Schedule:**
 
 - **Base Backup:** Weekly on Sunday at 2:00 AM
@@ -92,18 +63,17 @@ Use \`pg_capacity_planning\` to analyze growth patterns.
   archive_mode = on
   archive_command = 'cp %p /backup/wal/%f'
   \`\`\`
-`;
-      } else {
-        content += `
+`,
+  continuous: `
 **Continuous Archiving Schedule:**
 
 - **Base Backup:** Weekly on Sunday at 2:00 AM
 - **WAL Archiving:** Continuous (every 16MB or 1 minute)
 - **PITR:** Available to any point in time
-`;
-      }
+`,
+};
 
-      content += `
+const BACKUP_FOOTER = `
 ### 3. Implement Backup
 
 Use \`pg_backup_logical\` or \`pg_backup_physical\` tool.
@@ -133,7 +103,40 @@ pg_restore -d dbname /backup/latest.dump
 
 **Pro Tip:** The best backup is the one you've successfully restored - test your backups regularly!`;
 
-      return Promise.resolve(content);
+export function createBackupStrategyPrompt(): PromptDefinition {
+  return {
+    name: "pg_backup_strategy",
+    description:
+      "Design enterprise backup strategy with logical, physical, and continuous archiving options.",
+    arguments: [
+      {
+        name: "backupType",
+        description: "Backup type: logical, physical, or continuous",
+        required: false,
+      },
+      {
+        name: "retentionDays",
+        description: "Retention period in days (default: 30)",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const backupType = args["backupType"] ?? "logical";
+      const retentionDays = args["retentionDays"] ?? "30";
+      const schedule =
+        BACKUP_SCHEDULES[backupType] ?? BACKUP_SCHEDULES["continuous"] ?? "";
+      const title = backupType.charAt(0).toUpperCase() + backupType.slice(1);
+
+      return Promise.resolve(
+        `# Enterprise Backup Strategy - ${title} Backup
+
+Retention Period: **${retentionDays} days**
+
+${BACKUP_HEADER_AND_OVERVIEW}${schedule}${BACKUP_FOOTER}`,
+      );
     },
   };
 }

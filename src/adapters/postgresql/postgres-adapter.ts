@@ -35,6 +35,8 @@ import type {
 import { ConnectionError, QueryError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { VERSION } from "../../utils/version.js";
+import { asRecordArray } from "../../utils/type-guards.js";
+import { runSequential } from "../../utils/async-helpers.js";
 import {
   assertWriteAllowedInContext,
   isReadonlyContextActive,
@@ -118,7 +120,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       password: config.password ?? "",
       database: config.database ?? "postgres",
       pool: config.pool,
-      ssl: config.options?.ssl as boolean | undefined,
+      ssl: config.options?.ssl,
       statementTimeout: config.options?.statementTimeout,
       applicationName: config.options?.applicationName ?? "postgres-mcp",
     };
@@ -144,16 +146,19 @@ export class PostgresAdapter extends DatabaseAdapter {
       return;
     }
 
-    // Close any active transactions
-    for (const [id, client] of this.activeTransactions) {
-      try {
-        await client.query("ROLLBACK");
-        client.release();
-        logger.warn(`Rolled back orphaned transaction: ${id}`);
-      } catch {
-        // Ignore errors during cleanup
-      }
-    }
+    // Close any active transactions sequentially
+    await runSequential(
+      Array.from(this.activeTransactions.entries()),
+      async ([id, client]) => {
+        try {
+          await client.query("ROLLBACK");
+          client.release();
+          logger.warn(`Rolled back orphaned transaction: ${id}`);
+        } catch {
+          // Ignore errors during cleanup
+        }
+      },
+    );
     this.activeTransactions.clear();
 
     await this.pool.shutdown();
@@ -255,7 +260,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       const executionTimeMs = Date.now() - startTime;
 
       return {
-        rows: result.rows as Record<string, unknown>[],
+        rows: asRecordArray(result.rows),
         rowsAffected: result.rowCount ?? undefined,
         command: result.command,
         executionTimeMs,
@@ -278,15 +283,8 @@ export class PostgresAdapter extends DatabaseAdapter {
     isolationLevel?: string,
     readOnly?: boolean,
   ): Promise<string> {
-    if (readOnly !== true) {
-      assertWriteAllowedInContext("beginTransaction");
-    }
-    return txBegin(
-      this.pool,
-      this.activeTransactions,
-      isolationLevel,
-      readOnly,
-    );
+    if (readOnly !== true) assertWriteAllowedInContext("beginTransaction");
+    return txBegin(this.pool, this.activeTransactions, isolationLevel, readOnly);
   }
 
   async commitTransaction(transactionId: string): Promise<void> {
@@ -302,33 +300,21 @@ export class PostgresAdapter extends DatabaseAdapter {
     transactionId: string,
     savepointName: string,
   ): Promise<void> {
-    return txCreateSavepoint(
-      this.activeTransactions,
-      transactionId,
-      savepointName,
-    );
+    return txCreateSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
   async releaseSavepoint(
     transactionId: string,
     savepointName: string,
   ): Promise<void> {
-    return txReleaseSavepoint(
-      this.activeTransactions,
-      transactionId,
-      savepointName,
-    );
+    return txReleaseSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
   async rollbackToSavepoint(
     transactionId: string,
     savepointName: string,
   ): Promise<void> {
-    return txRollbackToSavepoint(
-      this.activeTransactions,
-      transactionId,
-      savepointName,
-    );
+    return txRollbackToSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
   /**

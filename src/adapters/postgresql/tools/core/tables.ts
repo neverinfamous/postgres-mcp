@@ -11,6 +11,11 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  asOptionalString,
+  asString,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import {
   ListTablesSchemaBase,
@@ -128,7 +133,7 @@ export function createDescribeTableTool(
           throw new Error(`relation "${table}" does not exist`);
         }
 
-        const relkind = typeCheck.rows[0]?.["relkind"] as string;
+        const relkind = asString(typeCheck.rows[0]?.["relkind"]);
 
         // Sequences have relkind 'S'
         if (relkind === "S") {
@@ -161,6 +166,131 @@ export function createDescribeTableTool(
   };
 }
 
+function buildCreateTableColumnDefs(
+  columns: {
+    name: string;
+    type: string;
+    primaryKey?: boolean | undefined;
+    unique?: boolean | undefined;
+    nullable?: boolean | undefined;
+    default?: string | undefined;
+    check?: string | undefined;
+    references?: {
+      table: string;
+      column: string;
+      onDelete?: string | undefined;
+      onUpdate?: string | undefined;
+    } | undefined;
+  }[],
+  primaryKey: string[] | undefined,
+  constraints:
+    | {
+        type: string;
+        name?: string | undefined;
+        expression?: string | undefined;
+        columns?: string[] | undefined;
+      }[]
+    | undefined,
+): { columnDefs: string[]; isCompositePK: boolean; pkNames: string[] } {
+  const explicitPK = primaryKey && primaryKey.length > 0 ? primaryKey : null;
+  const pkColumns = explicitPK
+    ? columns.filter((col) => explicitPK.includes(col.name))
+    : columns.filter((col) => col.primaryKey === true);
+  const isCompositePK = pkColumns.length > 1 || explicitPK !== null;
+
+  const columnDefs = columns.map((col) => {
+    const parts = [`"${col.name}"`, col.type];
+    if (col.primaryKey && !isCompositePK && explicitPK === null) {
+      parts.push("PRIMARY KEY");
+    }
+    if (col.unique && !col.primaryKey) parts.push("UNIQUE");
+    if (col.nullable === false) parts.push("NOT NULL");
+    if (col.default !== undefined) parts.push(`DEFAULT ${col.default}`);
+    if (col.check !== undefined) parts.push(`CHECK (${col.check})`);
+    if (col.references) {
+      let ref = `REFERENCES "${col.references.table}"("${col.references.column}")`;
+      if (col.references.onDelete) ref += ` ON DELETE ${col.references.onDelete}`;
+      if (col.references.onUpdate) ref += ` ON UPDATE ${col.references.onUpdate}`;
+      parts.push(ref);
+    }
+    return parts.join(" ");
+  });
+
+  if (explicitPK && explicitPK.length > 0) {
+    columnDefs.push(`PRIMARY KEY (${explicitPK.map((c) => `"${c}"`).join(", ")})`);
+  } else if (isCompositePK && pkColumns.length > 0) {
+    columnDefs.push(
+      `PRIMARY KEY (${pkColumns.map((col) => `"${col.name}"`).join(", ")})`,
+    );
+  }
+
+  for (const constraint of constraints ?? []) {
+    const constraintName = constraint.name
+      ? `CONSTRAINT "${constraint.name}" `
+      : "";
+    if (constraint.type === "check" && constraint.expression) {
+      columnDefs.push(`${constraintName}CHECK (${constraint.expression})`);
+    } else if (
+      constraint.type === "unique" &&
+      constraint.columns &&
+      constraint.columns.length > 0
+    ) {
+      columnDefs.push(
+        `${constraintName}UNIQUE (${constraint.columns.map((c) => `"${c}"`).join(", ")})`,
+      );
+    }
+  }
+
+  return {
+    columnDefs,
+    isCompositePK,
+    pkNames: pkColumns.map((c) => c.name),
+  };
+}
+
+async function handleCreateTable(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  const { name, schema, columns, primaryKey, constraints, ifNotExists } =
+    CreateTableSchema.parse(params);
+  const schemaName = schema ?? "public";
+  const schemaPrefix = schema ? `"${schema}".` : "";
+  const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
+
+  if (ifNotExists === true) {
+    const checkResult = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, name],
+    );
+    if (checkResult.rows && checkResult.rows.length > 0) {
+      return {
+        success: true,
+        table: `${schemaName}.${name}`,
+        ifNotExists: true,
+        alreadyExists: true,
+        message: `Table ${name} already exists`,
+      };
+    }
+  }
+
+  const { columnDefs, isCompositePK, pkNames } = buildCreateTableColumnDefs(
+    columns,
+    primaryKey,
+    constraints,
+  );
+  const sql = `CREATE TABLE ${ifNotExistsClause}${schemaPrefix}"${name}" (\n  ${columnDefs.join(",\n  ")}\n)`;
+  await adapter.executeQuery(sql);
+  adapter.invalidateTableCache(name, schemaName);
+
+  return {
+    success: true,
+    table: `${schemaName}.${name}`,
+    sql,
+    ...(isCompositePK && { compositePrimaryKey: pkNames }),
+  };
+}
+
 /**
  * Create a new table
  */
@@ -178,139 +308,18 @@ export function createCreateTableTool(
     icons: getToolIcons("core", write("Create Table")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { name, schema, columns, primaryKey, constraints, ifNotExists } =
-          CreateTableSchema.parse(params);
-
-        const schemaPrefix = schema ? `"${schema}".` : "";
-        const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
-
-        // If ifNotExists is true, check if table already exists BEFORE creating
-        if (ifNotExists === true) {
-          const schemaName = schema ?? "public";
-          const checkSql = `
-            SELECT 1 FROM information_schema.tables 
-            WHERE table_schema = $1 AND table_name = $2
-          `;
-          const checkResult = await adapter.executeQuery(checkSql, [
-            schemaName,
-            name,
-          ]);
-          if (checkResult.rows && checkResult.rows.length > 0) {
-            return {
-              success: true,
-              table: `${schemaName}.${name}`,
-              ifNotExists: true,
-              alreadyExists: true,
-              message: `Table ${name} already exists`,
-            };
-          }
-        }
-
-        // Determine primary key: prefer explicit primaryKey array, else column-level
-        const explicitPK =
-          primaryKey && primaryKey.length > 0 ? primaryKey : null;
-        const pkColumns = explicitPK
-          ? columns.filter((col) => explicitPK.includes(col.name))
-          : columns.filter((col) => col.primaryKey === true);
-        const isCompositePK = pkColumns.length > 1 || explicitPK !== null;
-
-        const columnDefs = columns.map((col) => {
-          const parts = [`"${col.name}"`, col.type];
-
-          // Only add inline PRIMARY KEY for single-column PKs defined at column level (not explicitPK)
-          if (col.primaryKey && !isCompositePK && explicitPK === null) {
-            parts.push("PRIMARY KEY");
-          }
-          if (col.unique && !col.primaryKey) {
-            parts.push("UNIQUE");
-          }
-          if (col.nullable === false) {
-            parts.push("NOT NULL");
-          }
-          if (col.default !== undefined) {
-            parts.push(`DEFAULT ${col.default}`);
-          }
-          if (col.check !== undefined) {
-            parts.push(`CHECK (${col.check})`);
-          }
-          if (col.references) {
-            let ref = `REFERENCES "${col.references.table}"("${col.references.column}")`;
-            if (col.references.onDelete) {
-              ref += ` ON DELETE ${col.references.onDelete}`;
-            }
-            if (col.references.onUpdate) {
-              ref += ` ON UPDATE ${col.references.onUpdate}`;
-            }
-            parts.push(ref);
-          }
-
-          return parts.join(" ");
-        });
-
-        // Add table-level PRIMARY KEY constraint
-        if (explicitPK && explicitPK.length > 0) {
-          const pkColumnNames = explicitPK.map((c) => `"${c}"`).join(", ");
-          columnDefs.push(`PRIMARY KEY (${pkColumnNames})`);
-        } else if (isCompositePK && pkColumns.length > 0) {
-          const pkColumnNames = pkColumns
-            .map((col) => `"${col.name}"`)
-            .join(", ");
-          columnDefs.push(`PRIMARY KEY (${pkColumnNames})`);
-        }
-
-        // Add table-level constraints (CHECK, UNIQUE)
-        if (constraints && constraints.length > 0) {
-          for (const constraint of constraints) {
-            if (constraint.type === "check" && constraint.expression) {
-              const constraintName = constraint.name
-                ? `CONSTRAINT "${constraint.name}" `
-                : "";
-              columnDefs.push(
-                `${constraintName}CHECK (${constraint.expression})`,
-              );
-            } else if (
-              constraint.type === "unique" &&
-              constraint.columns &&
-              constraint.columns.length > 0
-            ) {
-              const constraintName = constraint.name
-                ? `CONSTRAINT "${constraint.name}" `
-                : "";
-              const uniqueCols = constraint.columns
-                .map((c) => `"${c}"`)
-                .join(", ");
-              columnDefs.push(`${constraintName}UNIQUE (${uniqueCols})`);
-            }
-          }
-        }
-
-        const sql = `CREATE TABLE ${ifNotExistsClause}${schemaPrefix}"${name}" (\n  ${columnDefs.join(",\n  ")}\n)`;
-
-        await adapter.executeQuery(sql);
-
-        // Manually invalidate metadata cache for deterministic updates
-        // This is necessary because pg_create_table uses executeQuery directly
-        // to bypass validateQuery, meaning it misses executeWriteQuery's cache invalidation.
-        adapter.invalidateTableCache(name, schema ?? "public");
-
-        return {
-          success: true,
-          table: `${schema ?? "public"}.${name}`,
-          sql,
-          // Add hint about composite primary key if used
-          ...(isCompositePK && {
-            compositePrimaryKey: pkColumns.map((c) => c.name),
-          }),
-        };
+        return await handleCreateTable(adapter, params);
       } catch (error: unknown) {
-        const rawTable = (params as Record<string, unknown> | null)?.["name"];
-        const rawSchema = (params as Record<string, unknown> | null)?.[
-          "schema"
-        ];
+        const rawTable = isRecord(params)
+          ? asOptionalString(params["name"])
+          : undefined;
+        const rawSchema = isRecord(params)
+          ? asOptionalString(params["schema"])
+          : undefined;
         return formatHandlerErrorResponse(error, {
           tool: "pg_create_table",
-          ...(typeof rawTable === "string" && { table: rawTable }),
-          ...(typeof rawSchema === "string" && { schema: rawSchema }),
+          ...(rawTable !== undefined && { table: rawTable }),
+          ...(rawSchema !== undefined && { schema: rawSchema }),
         });
       }
     },
@@ -359,17 +368,18 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
           existed,
         };
       } catch (error: unknown) {
-        const rawTable =
-          (params as Record<string, unknown> | null)?.["table"] ??
-          (params as Record<string, unknown> | null)?.["tableName"] ??
-          (params as Record<string, unknown> | null)?.["name"];
-        const rawSchema = (params as Record<string, unknown> | null)?.[
-          "schema"
-        ];
+        const rawTable = isRecord(params)
+          ? (asOptionalString(params["table"]) ??
+            asOptionalString(params["tableName"]) ??
+            asOptionalString(params["name"]))
+          : undefined;
+        const rawSchema = isRecord(params)
+          ? asOptionalString(params["schema"])
+          : undefined;
         return formatHandlerErrorResponse(error, {
           tool: "pg_drop_table",
-          ...(typeof rawTable === "string" && { table: rawTable }),
-          ...(typeof rawSchema === "string" && { schema: rawSchema }),
+          ...(rawTable !== undefined && { table: rawTable }),
+          ...(rawSchema !== undefined && { schema: rawSchema }),
         });
       }
     },

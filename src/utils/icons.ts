@@ -253,9 +253,31 @@ export function getCategoryIcon(group: ToolGroup): ToolIcon[] {
  * Get all category icons for documentation/discovery
  */
 export function getAllCategoryIcons(): Record<ToolGroup, ToolIcon[]> {
-  const result = {} as Record<ToolGroup, ToolIcon[]>;
-  for (const group of Object.keys(CATEGORY_ICONS) as ToolGroup[]) {
-    result[group] = createCategoryIcon(group);
-  }
-  return result;
+  return {
+    core: createCategoryIcon("core"),
+    transactions: createCategoryIcon("transactions"),
+    jsonb: createCategoryIcon("jsonb"),
+    text: createCategoryIcon("text"),
+    performance: createCategoryIcon("performance"),
+    admin: createCategoryIcon("admin"),
+    monitoring: createCategoryIcon("monitoring"),
+    backup: createCategoryIcon("backup"),
+    schema: createCategoryIcon("schema"),
+    vector: createCategoryIcon("vector"),
+    postgis: createCategoryIcon("postgis"),
+    partitioning: createCategoryIcon("partitioning"),
+    stats: createCategoryIcon("stats"),
+    cron: createCategoryIcon("cron"),
+    partman: createCategoryIcon("partman"),
+    kcache: createCategoryIcon("kcache"),
+    citext: createCategoryIcon("citext"),
+    ltree: createCategoryIcon("ltree"),
+    pgcrypto: createCategoryIcon("pgcrypto"),
+    roles: createCategoryIcon("roles"),
+    security: createCategoryIcon("security"),
+    introspection: createCategoryIcon("introspection"),
+    migration: createCategoryIcon("migration"),
+    docstore: createCategoryIcon("docstore"),
+    codemode: createCategoryIcon("codemode"),
+  };
 }

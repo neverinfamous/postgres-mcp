@@ -18,8 +18,9 @@ import { toolNameToMethodName } from "../../../../codemode/api/group-api.js";
 import { METHOD_ALIASES } from "../../../../codemode/api/maps.js";
 import { TOP_LEVEL_ALIASES } from "../../../../codemode/api/aliases.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
-import type { ExecuteCodeOptions } from "../../../../codemode/types.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { runSequential } from "../../../../utils/async-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { ErrorResponseFields } from "../../schemas/error-response-fields.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 
@@ -29,11 +30,10 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
  * so strict `z.boolean()` rejects them with `VALIDATION_ERROR`).
  */
 function preprocessPgExecuteCodeParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+  if (!isRecord(input)) {
     return input;
   }
-  const raw = input as Record<string, unknown>;
-  const out: Record<string, unknown> = { ...raw };
+  const out: Record<string, unknown> = { ...input };
 
   let hasTrue = false;
   let hasExplicitFalse = false;
@@ -41,8 +41,8 @@ function preprocessPgExecuteCodeParams(input: unknown): unknown {
   let hasInvalid = false;
 
   for (const key of ["readonly", "readOnly", "read_only"] as const) {
-    if (key in raw) {
-      const val = raw[key];
+    if (key in input) {
+      const val = input[key];
       if (val === undefined || val === null) {
         continue;
       }
@@ -171,11 +171,9 @@ function ensureInitialized(): {
   sandboxPool ??= createSandboxPool(
     process.env["CODEMODE_WORKER"] === "true" ? "worker" : "vm",
   );
-  if (
-    "initialize" in sandboxPool &&
-    typeof sandboxPool.initialize === "function"
-  ) {
-    (sandboxPool as { initialize: () => void }).initialize();
+  const init: unknown = Reflect.get(sandboxPool, "initialize");
+  if (typeof init === "function") {
+    Reflect.apply(init, sandboxPool, []);
   }
   securityManager ??= new CodeModeSecurityManager();
   return { pool: sandboxPool, security: securityManager };
@@ -189,12 +187,89 @@ export function isPostgresWriteTool(tool: ToolDefinition): boolean {
   return tool.annotations?.readOnlyHint !== true;
 }
 
-export function createExecuteCodeTool(
+async function handleExecuteCode(
   adapter: PostgresAdapter,
-): ToolDefinition {
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const { code, readonly, timeout } = ExecuteCodeSchema.parse(params);
+  const { pool, security } = ensureInitialized();
+
+  const validation = security.validateCode(code);
+  if (!validation.valid) {
+    return {
+      success: false,
+      error: `Code validation failed: ${validation.errors.join("; ")}`,
+      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+    };
+  }
+
+  const clientId = "default";
+  if (!security.checkRateLimit(clientId)) {
+    return {
+      success: false,
+      error: "Rate limit exceeded. Please wait before executing more code.",
+      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+    };
+  }
+
+  const pgApi = createPgApi(adapter);
+  const bindings = pgApi.createSandboxBindings();
+
+  const isReadonlyExec = readonly === true;
+  if (isReadonlyExec) {
+    enforceReadonly(bindings, adapter);
+  }
+
+  const totalMethods = Object.values(bindings).reduce(
+    (sum: number, group) =>
+      isRecord(group) ? sum + Object.keys(group).length : sum,
+    0,
+  );
+  if (totalMethods === 0) {
+    return {
+      success: false,
+      error:
+        "pg.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
+      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+    };
+  }
+
+  const transactionsBefore = new Set(adapter.getActiveTransactionIds());
+  const result = isReadonlyExec
+    ? await runInReadonlyContext(true, () =>
+        pool.execute(code, bindings, timeout),
+      )
+    : await pool.execute(code, bindings, timeout);
+
+  if (!result.success) {
+    const orphanedTransactions = adapter
+      .getActiveTransactionIds()
+      .filter((txId) => !transactionsBefore.has(txId));
+    await runSequential(orphanedTransactions, (txId) =>
+      adapter.cleanupTransaction(txId),
+    );
+  }
+
+  if (result.success && result.result !== undefined) {
+    result.result = security.sanitizeResult(result.result);
+  }
+
+  const resultJson = JSON.stringify(result.result ?? null);
+  const tokenEstimate = Math.ceil(Buffer.byteLength(resultJson, "utf8") / 4);
+  security.auditLog(
+    security.createExecutionRecord(code, result, isReadonlyExec, clientId),
+  );
   return {
-    name: "pg_execute_code",
-    description: `Execute TypeScript/JavaScript code in a sandboxed environment with access to all PostgreSQL tools via the pg.* API.
+    ...result,
+    metrics:
+      result.metrics != null
+        ? { ...result.metrics, tokenEstimate }
+        : undefined,
+    hint: "Tip: Use pg.help() to list all groups, or pg.core.help() for group-specific methods.",
+  };
+}
+
+const EXECUTE_CODE_DESCRIPTION = `Execute TypeScript/JavaScript code in a sandboxed environment with access to all PostgreSQL tools via the pg.* API.
 
 Available API groups:
 - pg.core: readQuery, writeQuery, listTables, describeTable, createTable, createIndex, etc. (18 methods)
@@ -226,7 +301,14 @@ for (const t of tables.tables) {
     results.push({ table: t.name, rows: count.rows[0].n });
 }
 return results;
-\`\`\``,
+\`\`\``;
+
+export function createExecuteCodeTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_execute_code",
+    description: EXECUTE_CODE_DESCRIPTION,
     group: "codemode",
     tags: ["code", "execute", "sandbox", "script", "batch"],
     inputSchema: ExecuteCodeSchemaBase,
@@ -242,104 +324,7 @@ return results;
     icons: getToolIcons("codemode", { destructiveHint: true }),
     handler: async (params: unknown) => {
       try {
-        const { code, readonly, timeout } = ExecuteCodeSchema.parse(
-          params,
-        ) as ExecuteCodeOptions;
-
-        const { pool, security } = ensureInitialized();
-
-        const validation = security.validateCode(code);
-        if (!validation.valid) {
-          return {
-            success: false,
-            error: `Code validation failed: ${validation.errors.join("; ")}`,
-            metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-          };
-        }
-
-        const clientId = "default";
-        if (!security.checkRateLimit(clientId)) {
-          return {
-            success: false,
-            error:
-              "Rate limit exceeded. Please wait before executing more code.",
-            metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-          };
-        }
-
-        const pgApi = createPgApi(adapter);
-        const bindings = pgApi.createSandboxBindings();
-
-        const isReadonlyExec = readonly === true;
-        if (isReadonlyExec) {
-          enforceReadonly(bindings, adapter);
-        }
-
-        const totalMethods = Object.values(bindings).reduce(
-          (sum: number, group) => {
-            if (typeof group === "object" && group !== null) {
-              return sum + Object.keys(group).length;
-            }
-            return sum;
-          },
-          0,
-        );
-        if (totalMethods === 0) {
-          return {
-            success: false,
-            error:
-              "pg.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
-            metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-          };
-        }
-
-        const transactionsBefore = new Set(adapter.getActiveTransactionIds());
-
-        const result = isReadonlyExec
-          ? await runInReadonlyContext(true, () =>
-              pool.execute(code, bindings, timeout),
-            )
-          : await pool.execute(code, bindings, timeout);
-
-        if (!result.success) {
-          const transactionsAfter = adapter.getActiveTransactionIds();
-          const orphanedTransactions = transactionsAfter.filter(
-            (txId) => !transactionsBefore.has(txId),
-          );
-
-          for (const txId of orphanedTransactions) {
-            await adapter.cleanupTransaction(txId);
-          }
-        }
-
-        if (result.success && result.result !== undefined) {
-          result.result = security.sanitizeResult(result.result);
-        }
-
-        const resultJson = JSON.stringify(result.result ?? null);
-        const tokenEstimate = Math.ceil(
-          Buffer.byteLength(resultJson, "utf8") / 4,
-        );
-
-        const record = security.createExecutionRecord(
-          code,
-          result,
-          isReadonlyExec,
-          clientId,
-        );
-        security.auditLog(record);
-
-        const helpHint =
-          "Tip: Use pg.help() to list all groups, or pg.core.help() for group-specific methods.";
-
-        return {
-          ...result,
-          metrics:
-            result.metrics != null
-              ? { ...result.metrics, tokenEstimate }
-              : undefined,
-          hint: helpHint,
-        };
+        return await handleExecuteCode(adapter, params);
       } catch (error) {
         return formatHandlerErrorResponse(error, { tool: "pg_execute_code" });
       }
@@ -389,20 +374,19 @@ export function enforceReadonly(
 
   // Record every original unguarded write function reference BEFORE replacing
   // group methods so top-level bindings and ad-hoc aliases are swept fail-closed.
-  const unguardedWriteFns = new Set<(...args: unknown[]) => unknown>();
+  const unguardedWriteFns = new Set<unknown>();
   for (const [groupKey, groupVal] of Object.entries(bindings)) {
-    if (typeof groupVal !== "object" || groupVal === null) continue;
-    const group = groupVal as Record<string, unknown>;
+    if (!isRecord(groupVal)) continue;
     const groupAliases = METHOD_ALIASES[groupKey] ?? {};
 
-    for (const [methodName, methodFn] of Object.entries(group)) {
+    for (const [methodName, methodFn] of Object.entries(groupVal)) {
       if (typeof methodFn !== "function" || methodName === "help") continue;
       const canonicalTarget = groupAliases[methodName] ?? methodName;
       if (
         writableMethods.has(`${groupKey}.${methodName}`) ||
         writableMethods.has(`${groupKey}.${canonicalTarget}`)
       ) {
-        unguardedWriteFns.add(methodFn as (...args: unknown[]) => unknown);
+        unguardedWriteFns.add(methodFn);
       }
     }
   }
@@ -421,19 +405,18 @@ export function enforceReadonly(
 
   // 1. Replace group-level canonical + alias write methods
   for (const [groupKey, groupVal] of Object.entries(bindings)) {
-    if (typeof groupVal !== "object" || groupVal === null) continue;
-    const group = groupVal as Record<string, unknown>;
+    if (!isRecord(groupVal)) continue;
     const groupAliases = METHOD_ALIASES[groupKey] ?? {};
 
-    for (const [methodName, methodFn] of Object.entries(group)) {
+    for (const [methodName, methodFn] of Object.entries(groupVal)) {
       if (typeof methodFn !== "function" || methodName === "help") continue;
       const canonicalTarget = groupAliases[methodName] ?? methodName;
       if (
         writableMethods.has(`${groupKey}.${methodName}`) ||
         writableMethods.has(`${groupKey}.${canonicalTarget}`) ||
-        unguardedWriteFns.has(methodFn as (...args: unknown[]) => unknown)
+        unguardedWriteFns.has(methodFn)
       ) {
-        group[methodName] = createReadonlyBlocker(`${groupKey}.${methodName}`);
+        groupVal[methodName] = createReadonlyBlocker(`${groupKey}.${methodName}`);
       }
     }
   }
@@ -441,10 +424,7 @@ export function enforceReadonly(
   // 2. Replace top-level write aliases and sweep any surviving write references
   for (const [key, val] of Object.entries(bindings)) {
     if (key === "help" || typeof val !== "function") continue;
-    if (
-      writableTopLevel.has(key) ||
-      unguardedWriteFns.has(val as (...args: unknown[]) => unknown)
-    ) {
+    if (writableTopLevel.has(key) || unguardedWriteFns.has(val)) {
       bindings[key] = createReadonlyBlocker(`pg.${key}`);
     }
   }
@@ -452,8 +432,9 @@ export function enforceReadonly(
 
 export function cleanupCodeMode(): void {
   if (sandboxPool) {
-    if ("dispose" in sandboxPool && typeof sandboxPool.dispose === "function") {
-      (sandboxPool as { dispose: () => void }).dispose();
+    const dispose: unknown = Reflect.get(sandboxPool, "dispose");
+    if (typeof dispose === "function") {
+      Reflect.apply(dispose, sandboxPool, []);
     }
     sandboxPool = null;
   }

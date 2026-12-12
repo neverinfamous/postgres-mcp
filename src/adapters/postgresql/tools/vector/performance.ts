@@ -1,0 +1,244 @@
+/**
+ * PostgreSQL pgvector - Performance Analysis
+ *
+ * Vector index effectiveness and EXPLAIN ANALYZE benchmarking tool.
+ */
+
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import type {
+  ToolDefinition,
+  RequestContext,
+} from "../../../../types/index.js";
+import { readOnly } from "../../../../utils/annotations.js";
+import { getToolIcons } from "../../../../utils/icons.js";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import { asNumber, asOptionalString } from "../../../../utils/type-guards.js";
+import { checkTableAndColumn } from "./data.js";
+import {
+  VectorPerformanceOutputSchema,
+  PerformanceSchemaBase,
+  PerformanceSchema,
+} from "../../schemas/index.js";
+
+function mapDimensionMismatch(
+  error: unknown,
+  providedDim: number,
+): Record<string, unknown> | null {
+  if (!(error instanceof Error)) return null;
+  const dimMatch = /different vector dimensions (\d+) and (\d+)/.exec(
+    error.message,
+  );
+  if (!dimMatch) return null;
+  const dim1 = parseInt(dimMatch[1] ?? "0", 10);
+  const dim2 = parseInt(dimMatch[2] ?? "0", 10);
+  const expectedDim = dim1 === providedDim ? dim2 : dim1;
+  return {
+    success: false,
+    error: `Vector dimension mismatch: column expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
+    code: "DIMENSION_MISMATCH",
+    category: "query",
+    expectedDimensions: expectedDim,
+    providedDimensions: providedDim,
+    suggestion:
+      "Ensure your test vector has the same dimensions as the column.",
+  };
+}
+
+async function resolveTestVector(
+  adapter: PostgresAdapter,
+  tableName: string,
+  columnName: string,
+  provided: number[] | undefined,
+): Promise<{ testVector: number[] | undefined; source: string | undefined }> {
+  if (provided !== undefined) {
+    return { testVector: provided, source: "user-provided" };
+  }
+  try {
+    const sampleResult = await adapter.executeQuery(
+      `SELECT ${columnName}::text as vec FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
+    );
+    const vecRaw = asOptionalString(sampleResult.rows?.[0]?.["vec"]);
+    if (vecRaw !== undefined) {
+      const vecStr = vecRaw.replace(/[[\]]/g, "");
+      return {
+        testVector: vecStr.split(",").map(Number),
+        source: "auto-generated from first row",
+      };
+    }
+  } catch {
+    // Silently ignore - benchmark just won't be available
+  }
+  return { testVector: undefined, source: undefined };
+}
+
+async function runPerformanceBenchmark(
+  adapter: PostgresAdapter,
+  tableName: string,
+  columnName: string,
+  testVector: number[],
+): Promise<
+  | { ok: true; rows: Record<string, unknown>[] }
+  | { ok: false; error: Record<string, unknown> }
+> {
+  const vectorStr = `[${testVector.join(",")}]`;
+  const benchSql = `
+    EXPLAIN ANALYZE
+    SELECT * FROM ${tableName}
+    ORDER BY ${columnName} <-> '${vectorStr}'::vector
+    LIMIT 10
+  `;
+  let benchResult;
+  try {
+    benchResult = await adapter.executeQuery(benchSql);
+  } catch (error: unknown) {
+    const mapped = mapDimensionMismatch(error, testVector.length);
+    if (mapped !== null) return { ok: false, error: mapped };
+    throw error;
+  }
+
+  const vectorPattern = /\[[\d.,\s-e]+\]'::vector/g;
+  const rows = (benchResult.rows ?? []).map((row: Record<string, unknown>) => {
+    const planLine = asOptionalString(row["QUERY PLAN"]);
+    if (planLine !== undefined && planLine.length > 200) {
+      return {
+        "QUERY PLAN": planLine.replace(
+          vectorPattern,
+          `[...${String(testVector.length)} dims]'::vector`,
+        ),
+      };
+    }
+    return row;
+  });
+  return { ok: true, rows };
+}
+
+function formatPerformanceResponse(
+  table: string,
+  column: string,
+  statsRow: Record<string, unknown>,
+  indexRows: Record<string, unknown>[],
+  benchmark: Record<string, unknown>[] | null,
+  testVectorSource: string | undefined,
+): Record<string, unknown> {
+  const estimatedRows = asNumber(statsRow["estimated_rows"], 0);
+  const indexes = indexRows.map((row) => ({
+    ...row,
+    idx_scan: row["idx_scan"] != null ? Number(row["idx_scan"]) : null,
+    idx_tup_read:
+      row["idx_tup_read"] != null ? Number(row["idx_tup_read"]) : null,
+  }));
+  return {
+    success: true,
+    table,
+    column,
+    tableSize: asOptionalString(statsRow["table_size"]),
+    estimatedRows: estimatedRows < 0 ? 0 : estimatedRows,
+    indexes,
+    benchmark,
+    recommendations:
+      indexRows.length === 0
+        ? [
+            "No vector index found - consider creating one for better performance",
+          ]
+        : [],
+    ...(testVectorSource !== undefined ? { testVectorSource } : {}),
+    ...(benchmark === null
+      ? {
+          hint: "No vectors in table to auto-generate test. Provide testVector param for benchmarking.",
+        }
+      : {}),
+  };
+}
+
+async function handleVectorPerformance(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = PerformanceSchema.parse(params);
+    if (parsed.table === "" || parsed.column === "") {
+      return {
+        success: false,
+        error:
+          parsed.table === ""
+            ? "table (or tableName) parameter is required"
+            : "column (or col) parameter is required for the vector column name",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        requiredParams: ["table", "column"],
+      };
+    }
+
+    const tableName = sanitizeTableName(parsed.table, parsed.schema);
+    const columnName = sanitizeIdentifier(parsed.column);
+    const schemaName = parsed.schema ?? "public";
+    const existenceCheck = await checkTableAndColumn(
+      adapter,
+      parsed.table,
+      parsed.column,
+      schemaName,
+    );
+    if (existenceCheck) return { success: false, ...existenceCheck };
+
+    const indexResult = await adapter.executeQuery(
+      `SELECT i.indexname, i.indexdef, pg_size_pretty(pg_relation_size((i.schemaname || '.' || i.indexname)::regclass)) as index_size, s.idx_scan, s.idx_tup_read FROM pg_indexes i LEFT JOIN pg_stat_user_indexes s ON s.indexrelname = i.indexname AND s.schemaname = i.schemaname WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
+      [parsed.table, schemaName],
+    );
+    const statsResult = await adapter.executeQuery(
+      `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_relation_size('${tableName}'::regclass)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+      [parsed.table, schemaName],
+    );
+    const { testVector, source } = await resolveTestVector(
+      adapter,
+      tableName,
+      columnName,
+      parsed.testVector,
+    );
+
+    let benchmark: Record<string, unknown>[] | null = null;
+    if (testVector !== undefined && testVector.length > 0) {
+      const bench = await runPerformanceBenchmark(
+        adapter,
+        tableName,
+        columnName,
+        testVector,
+      );
+      if (!bench.ok) return bench.error;
+      benchmark = bench.rows;
+    }
+
+    return formatPerformanceResponse(
+      parsed.table,
+      parsed.column,
+      statsResult.rows?.[0] ?? {},
+      indexResult.rows ?? [],
+      benchmark,
+      source,
+    );
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_vector_performance",
+    });
+  }
+}
+
+export function createVectorPerformanceTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_vector_performance",
+    description:
+      "Analyze vector search performance and index effectiveness. Provide testVector for benchmarking (recommended).",
+    group: "vector",
+    inputSchema: PerformanceSchemaBase,
+    outputSchema: VectorPerformanceOutputSchema,
+    annotations: readOnly("Vector Performance"),
+    icons: getToolIcons("vector", readOnly("Vector Performance")),
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleVectorPerformance(adapter, params),
+  };
+}

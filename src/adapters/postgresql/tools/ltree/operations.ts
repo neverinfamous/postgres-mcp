@@ -13,6 +13,11 @@ import {
 } from "../../../../types/index.js";
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  asBoolean,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LtreeMatchSchema,
@@ -33,6 +38,60 @@ export function getOperationsTools(adapter: PostgresAdapter): ToolDefinition[] {
     createLtreeConvertColumnTool(adapter),
     createLtreeCreateIndexTool(adapter),
   ];
+}
+
+async function assertLtreeColumnExists(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  table: string,
+  column: string,
+  qualifiedTable: string,
+): Promise<{ dataType: string; udtName: string }> {
+  const colCheck = await adapter.executeQuery(
+    `SELECT data_type, udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+    [schemaName, table, column],
+  );
+  if (!colCheck.rows || colCheck.rows.length === 0) {
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, table],
+    );
+    if (!tableCheck.rows || tableCheck.rows.length === 0) {
+      throw new ValidationError(`Table ${qualifiedTable} does not exist.`, {
+        table: qualifiedTable,
+      });
+    }
+    throw new ValidationError(
+      `Column "${column}" not found in table ${qualifiedTable}.`,
+      { column, table: qualifiedTable },
+    );
+  }
+  return {
+    dataType: asString(colCheck.rows[0]?.["data_type"]),
+    udtName: asString(colCheck.rows[0]?.["udt_name"]),
+  };
+}
+
+async function assertColumnIsLtree(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  table: string,
+  column: string,
+  qualifiedTable: string,
+): Promise<void> {
+  const { udtName } = await assertLtreeColumnExists(
+    adapter,
+    schemaName,
+    table,
+    column,
+    qualifiedTable,
+  );
+  if (udtName !== "ltree") {
+    throw new ValidationError(
+      `Column "${column}" is not an ltree type (found: ${udtName}). Use an ltree column or convert with pg_ltree_convert_column.`,
+      { foundType: udtName, column },
+    );
+  }
 }
 
 function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
@@ -60,41 +119,19 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         const qualifiedTable = `"${schemaName}"."${table}"`;
         const limitClause = limit !== undefined ? `LIMIT ${String(limit)}` : "";
 
-        // Validate table exists and column is ltree type
-        const colCheck = await adapter.executeQuery(
-          `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-          [schemaName, table, column],
+        await assertColumnIsLtree(
+          adapter,
+          schemaName,
+          table,
+          column,
+          qualifiedTable,
         );
-        if (!colCheck.rows || colCheck.rows.length === 0) {
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-            [schemaName, table],
-          );
-          if (!tableCheck.rows || tableCheck.rows.length === 0) {
-            throw new ValidationError(
-              `Table ${qualifiedTable} does not exist.`,
-              { table: qualifiedTable },
-            );
-          }
-          throw new ValidationError(
-            `Column "${column}" not found in table ${qualifiedTable}.`,
-            { column, table: qualifiedTable },
-          );
-        }
-        const udtName = colCheck.rows[0]?.["udt_name"] as string;
-        if (udtName !== "ltree") {
-          throw new ValidationError(
-            `Column "${column}" is not an ltree type (found: ${udtName}). Use an ltree column or convert with pg_ltree_convert_column.`,
-            { foundType: udtName, column },
-          );
-        }
 
-        // Get total count when limit is applied for truncation indicators
         let totalCount: number | undefined;
         if (limit !== undefined) {
           const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE "${column}" ~ $1::lquery`;
           const countResult = await adapter.executeQuery(countSql, [pattern]);
-          totalCount = countResult.rows?.[0]?.["total"] as number;
+          totalCount = asNumber(countResult.rows?.[0]?.["total"]);
         }
 
         const sql = `SELECT *, nlevel("${column}") as depth FROM ${qualifiedTable} WHERE "${column}" ~ $1::lquery ORDER BY "${column}" ${limitClause}`;
@@ -110,7 +147,6 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
           response["rows"] = result.rows;
         }
 
-        // Add truncation indicators when limit is applied
         if (limit !== undefined && totalCount !== undefined) {
           response["truncated"] = resultCount < totalCount;
           response["totalCount"] = totalCount;
@@ -123,6 +159,113 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         });
       }
     },
+  };
+}
+
+async function assertNoDependentViews(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  table: string,
+  column: string,
+): Promise<void> {
+  const depCheck = await adapter.executeQuery(
+    `
+    SELECT DISTINCT
+      c.relname as dependent_view,
+      n.nspname as view_schema
+    FROM pg_depend d
+    JOIN pg_rewrite r ON d.objid = r.oid
+    JOIN pg_class c ON r.ev_class = c.oid
+    JOIN pg_namespace n ON c.relnamespace = n.oid
+    JOIN pg_class t ON d.refobjid = t.oid
+    JOIN pg_namespace tn ON t.relnamespace = tn.oid
+    JOIN pg_attribute a ON d.refobjid = a.attrelid AND d.refobjsubid = a.attnum
+    WHERE c.relkind = 'v'
+      AND tn.nspname = $1
+      AND t.relname = $2
+      AND a.attname = $3
+    `,
+    [schemaName, table, column],
+  );
+
+  const dependentViews = depCheck.rows ?? [];
+  if (dependentViews.length > 0) {
+    throw new ValidationError(
+      "Column has dependent views that must be dropped before conversion",
+      {
+        dependentViews: dependentViews.map(
+          (v) => `${asString(v["view_schema"])}.${asString(v["dependent_view"])}`,
+        ),
+        hint: "Drop the listed views, run this conversion, then recreate the views. PostgreSQL cannot ALTER COLUMN TYPE when views depend on it.",
+      },
+    );
+  }
+}
+
+async function handleLtreeConvertColumn(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const { table, column, schema } = LtreeConvertColumnSchema.parse(params);
+  const schemaName = schema ?? "public";
+  const qualifiedTable = `"${schemaName}"."${table}"`;
+
+  const extCheck = await adapter.executeQuery(`
+    SELECT EXISTS(
+      SELECT 1 FROM pg_extension WHERE extname = 'ltree'
+    ) as installed
+  `);
+  const hasExt = asBoolean(extCheck.rows?.[0]?.["installed"]);
+  if (!hasExt) {
+    throw new ValidationError(
+      "ltree extension is not installed. Run pg_ltree_create_extension first.",
+      { extension: "ltree" },
+    );
+  }
+
+  const { dataType, udtName } = await assertLtreeColumnExists(
+    adapter,
+    schemaName,
+    table,
+    column,
+    qualifiedTable,
+  );
+  const currentType = dataType === "USER-DEFINED" ? udtName : dataType;
+
+  if (udtName === "ltree") {
+    return {
+      success: true,
+      message: `Column ${column} is already ltree`,
+      table: qualifiedTable,
+      previousType: "ltree",
+      wasAlreadyLtree: true,
+    };
+  }
+
+  const allowedTypes = ["text", "varchar", "character varying", "bpchar"];
+  const normalizedType = dataType.toLowerCase();
+  if (!allowedTypes.includes(normalizedType)) {
+    throw new ValidationError(
+      `Cannot convert column "${column}" of type "${currentType}" to ltree. Only text-based columns can be converted.`,
+      {
+        currentType,
+        allowedTypes: ["text", "varchar", "character varying"],
+        suggestion:
+          "Create a new TEXT column with ltree-formatted paths, then convert that column.",
+      },
+    );
+  }
+
+  await assertNoDependentViews(adapter, schemaName, table, column);
+
+  await adapter.executeQuery(
+    `ALTER TABLE ${qualifiedTable} ALTER COLUMN "${column}" TYPE ltree USING "${column}"::ltree`,
+  );
+  return {
+    success: true,
+    message: `Column ${column} converted to ltree`,
+    table: qualifiedTable,
+    previousType: currentType,
   };
 }
 
@@ -140,127 +283,73 @@ function createLtreeConvertColumnTool(
     icons: getToolIcons("ltree", write("Convert to Ltree")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, column, schema } =
-          LtreeConvertColumnSchema.parse(params);
-        const schemaName = schema ?? "public";
-        const qualifiedTable = `"${schemaName}"."${table}"`;
-
-        // Check if ltree extension is installed
-        const extCheck = await adapter.executeQuery(`
-          SELECT EXISTS(
-            SELECT 1 FROM pg_extension WHERE extname = 'ltree'
-          ) as installed
-        `);
-        const hasExt = (extCheck.rows?.[0]?.["installed"] as boolean) ?? false;
-        if (!hasExt) {
-          throw new ValidationError(
-            "ltree extension is not installed. Run pg_ltree_create_extension first.",
-            { extension: "ltree" },
-          );
-        }
-
-        const colCheck = await adapter.executeQuery(
-          `SELECT data_type, udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-          [schemaName, table, column],
-        );
-        if (!colCheck.rows || colCheck.rows.length === 0) {
-          // Distinguish table-not-found from column-not-found
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-            [schemaName, table],
-          );
-          if (!tableCheck.rows || tableCheck.rows.length === 0) {
-            throw new ValidationError(
-              `Table ${qualifiedTable} does not exist. Verify the table name.`,
-              { table: qualifiedTable },
-            );
-          }
-          throw new ValidationError(
-            `Column "${column}" not found in table ${qualifiedTable}. Verify the column name.`,
-            { column, table: qualifiedTable },
-          );
-        }
-
-        const dataType = colCheck.rows[0]?.["data_type"] as string;
-        const udtName = colCheck.rows[0]?.["udt_name"] as string;
-        const currentType = dataType === "USER-DEFINED" ? udtName : dataType;
-
-        if (udtName === "ltree") {
-          return {
-            success: true,
-            message: `Column ${column} is already ltree`,
-            table: qualifiedTable,
-            previousType: "ltree",
-            wasAlreadyLtree: true,
-          };
-        }
-
-        // Validate source column is text-based (like citext tool does)
-        const allowedTypes = ["text", "varchar", "character varying", "bpchar"];
-        const normalizedType = dataType.toLowerCase();
-        if (!allowedTypes.includes(normalizedType)) {
-          throw new ValidationError(
-            `Cannot convert column "${column}" of type "${currentType}" to ltree. Only text-based columns can be converted.`,
-            {
-              currentType,
-              allowedTypes: ["text", "varchar", "character varying"],
-              suggestion:
-                "Create a new TEXT column with ltree-formatted paths, then convert that column.",
-            },
-          );
-        }
-
-        // Check for dependent views before attempting the conversion
-        const depCheck = await adapter.executeQuery(
-          `
-          SELECT DISTINCT
-            c.relname as dependent_view,
-            n.nspname as view_schema
-          FROM pg_depend d
-          JOIN pg_rewrite r ON d.objid = r.oid
-          JOIN pg_class c ON r.ev_class = c.oid
-          JOIN pg_namespace n ON c.relnamespace = n.oid
-          JOIN pg_class t ON d.refobjid = t.oid
-          JOIN pg_namespace tn ON t.relnamespace = tn.oid
-          JOIN pg_attribute a ON d.refobjid = a.attrelid AND d.refobjsubid = a.attnum
-          WHERE c.relkind = 'v'
-            AND tn.nspname = $1
-            AND t.relname = $2
-            AND a.attname = $3
-          `,
-          [schemaName, table, column],
-        );
-
-        const dependentViews = depCheck.rows ?? [];
-
-        if (dependentViews.length > 0) {
-          throw new ValidationError(
-            "Column has dependent views that must be dropped before conversion",
-            {
-              dependentViews: dependentViews.map(
-                (v) =>
-                  `${v["view_schema"] as string}.${v["dependent_view"] as string}`,
-              ),
-              hint: "Drop the listed views, run this conversion, then recreate the views. PostgreSQL cannot ALTER COLUMN TYPE when views depend on it.",
-            },
-          );
-        }
-
-        await adapter.executeQuery(
-          `ALTER TABLE ${qualifiedTable} ALTER COLUMN "${column}" TYPE ltree USING "${column}"::ltree`,
-        );
-        return {
-          success: true,
-          message: `Column ${column} converted to ltree`,
-          table: qualifiedTable,
-          previousType: currentType,
-        };
+        return await handleLtreeConvertColumn(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_ltree_convert_column",
         });
       }
     },
+  };
+}
+
+async function handleLtreeCreateIndex(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const { table, column, indexName, schema } = LtreeIndexSchema.parse(params);
+  const schemaName = schema ?? "public";
+  const qualifiedTable = `"${schemaName}"."${table}"`;
+  const idxName = indexName ?? `idx_${table}_${column}_ltree`;
+
+  await assertColumnIsLtree(adapter, schemaName, table, column, qualifiedTable);
+
+  const idxCheck = await adapter.executeQuery(
+    `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2) as exists`,
+    [schemaName, idxName],
+  );
+  if (asBoolean(idxCheck.rows?.[0]?.["exists"])) {
+    return {
+      success: true,
+      message: `Index ${idxName} already exists`,
+      indexName: idxName,
+      table: qualifiedTable,
+      column,
+      indexType: "gist",
+      alreadyExists: true,
+    };
+  }
+
+  const semanticCheck = await adapter.executeQuery(
+    `SELECT indexname FROM pg_indexes
+     WHERE schemaname = $1 AND tablename = $2
+       AND indexdef ILIKE '%using gist%'
+       AND (indexdef ILIKE $3 OR indexdef ILIKE $4)`,
+    [schemaName, table, `%(${column})%`, `%("${column}")%`],
+  );
+  if (semanticCheck.rows && semanticCheck.rows.length > 0) {
+    const existingName = asString(semanticCheck.rows[0]?.["indexname"]);
+    return {
+      success: true,
+      message: `GiST index already exists on column "${column}" as "${existingName}"`,
+      indexName: existingName,
+      table: qualifiedTable,
+      column,
+      indexType: "gist",
+      alreadyExists: true,
+    };
+  }
+
+  await adapter.executeQuery(
+    `CREATE INDEX "${idxName}" ON ${qualifiedTable} USING GIST ("${column}")`,
+  );
+  return {
+    success: true,
+    message: `GiST index created`,
+    indexName: idxName,
+    table: qualifiedTable,
+    column,
+    indexType: "gist",
   };
 }
 
@@ -276,88 +365,7 @@ function createLtreeCreateIndexTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("ltree", write("Create Ltree Index")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { table, column, indexName, schema } =
-          LtreeIndexSchema.parse(params);
-        const schemaName = schema ?? "public";
-        const qualifiedTable = `"${schemaName}"."${table}"`;
-        const idxName = indexName ?? `idx_${table}_${column}_ltree`;
-
-        // Validate table exists and column is ltree type
-        const colCheck = await adapter.executeQuery(
-          `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-          [schemaName, table, column],
-        );
-        if (!colCheck.rows || colCheck.rows.length === 0) {
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-            [schemaName, table],
-          );
-          if (!tableCheck.rows || tableCheck.rows.length === 0) {
-            throw new ValidationError(
-              `Table ${qualifiedTable} does not exist.`,
-              { table: qualifiedTable },
-            );
-          }
-          throw new ValidationError(
-            `Column "${column}" not found in table ${qualifiedTable}.`,
-            { column, table: qualifiedTable },
-          );
-        }
-        const udtName = colCheck.rows[0]?.["udt_name"] as string;
-        if (udtName !== "ltree") {
-          throw new ValidationError(
-            `Column "${column}" is not an ltree type (found: ${udtName}). Use an ltree column or convert with pg_ltree_convert_column.`,
-            { foundType: udtName, column },
-          );
-        }
-
-        // Check for existing index by name
-        const idxCheck = await adapter.executeQuery(
-          `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2) as exists`,
-          [schemaName, idxName],
-        );
-        if (idxCheck.rows?.[0]?.["exists"] as boolean)
-          return {
-            success: true,
-            message: `Index ${idxName} already exists`,
-            indexName: idxName,
-            table: qualifiedTable,
-            column,
-            indexType: "gist",
-            alreadyExists: true,
-          };
-
-        // Check for existing GiST index on same table+column (semantic duplicate)
-        const semanticCheck = await adapter.executeQuery(
-          `SELECT indexname FROM pg_indexes
-           WHERE schemaname = $1 AND tablename = $2
-             AND indexdef ILIKE '%using gist%'
-             AND (indexdef ILIKE $3 OR indexdef ILIKE $4)`,
-          [schemaName, table, `%(${column})%`, `%("${column}")%`],
-        );
-        if (semanticCheck.rows && semanticCheck.rows.length > 0) {
-          const existingName = semanticCheck.rows[0]?.["indexname"] as string;
-          return {
-            success: true,
-            message: `GiST index already exists on column "${column}" as "${existingName}"`,
-            indexName: existingName,
-            table: qualifiedTable,
-            column,
-            indexType: "gist",
-            alreadyExists: true,
-          };
-        }
-        await adapter.executeQuery(
-          `CREATE INDEX "${idxName}" ON ${qualifiedTable} USING GIST ("${column}")`,
-        );
-        return {
-          success: true,
-          message: `GiST index created`,
-          indexName: idxName,
-          table: qualifiedTable,
-          column,
-          indexType: "gist",
-        };
+        return await handleLtreeCreateIndex(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_ltree_create_index",

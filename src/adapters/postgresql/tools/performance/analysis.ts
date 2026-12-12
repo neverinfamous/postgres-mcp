@@ -11,6 +11,12 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { toNum } from "../../../../utils/query-helpers.js";
+import { runSequential } from "../../../../utils/async-helpers.js";
+import {
+  asOptionalString,
+  asRecordArray,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 import {
   SeqScanTablesOutputSchema,
   SeqScanTablesSchemaBase,
@@ -105,248 +111,224 @@ export function createSeqScanTablesTool(
   };
 }
 
-export function createIndexRecommendationsTool(
-  adapter: PostgresAdapter,
-): ToolDefinition {
-  // Helper to check if HypoPG extension is available
-  const checkHypoPG = async (): Promise<boolean> => {
-    try {
-      const result = await adapter.executeQuery(
-        "SELECT 1 FROM pg_extension WHERE extname = 'hypopg'",
-      );
-      return (result.rows?.length ?? 0) > 0;
-    } catch {
-      return false;
+interface IndexCandidate {
+  table: string;
+  column: string;
+  indexDDL: string;
+}
+
+interface HypoPgRecommendation {
+  table: string;
+  column: string;
+  suggestedIndex: string;
+  baselineCost: number;
+  improvedCost: number;
+  improvement: string;
+}
+
+async function checkHypoPG(adapter: PostgresAdapter): Promise<boolean> {
+  try {
+    const result = await adapter.executeQuery(
+      "SELECT 1 FROM pg_extension WHERE extname = 'hypopg'",
+    );
+    return (result.rows?.length ?? 0) > 0;
+  } catch {
+    return false;
+  }
+}
+
+function extractPlanRoot(
+  row: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (row === undefined) return undefined;
+  const queryPlan = row["QUERY PLAN"];
+  if (!Array.isArray(queryPlan) || queryPlan.length === 0) return undefined;
+  const first: unknown = queryPlan[0];
+  if (!isRecord(first)) return undefined;
+  const plan = first["Plan"];
+  return isRecord(plan) ? plan : undefined;
+}
+
+function extractCost(plan: Record<string, unknown> | undefined): number | null {
+  if (plan === undefined) return null;
+  const totalCost = plan["Total Cost"];
+  return typeof totalCost === "number" ? totalCost : null;
+}
+
+function extractSeqScanCandidates(
+  node: Record<string, unknown> | undefined,
+  depth = 0,
+): IndexCandidate[] {
+  if (node === undefined || depth > 20) return [];
+  const candidates: IndexCandidate[] = [];
+  const nodeType = asOptionalString(node["Node Type"]);
+  const relationName = asOptionalString(node["Relation Name"]);
+  const filter = asOptionalString(node["Filter"]);
+
+  if (
+    nodeType === "Seq Scan" &&
+    relationName !== undefined &&
+    filter !== undefined
+  ) {
+    const colMatch = /\((\w+)\s*[=<>!]/.exec(filter);
+    if (colMatch?.[1] !== undefined) {
+      candidates.push({
+        table: relationName,
+        column: colMatch[1],
+        indexDDL: `CREATE INDEX ON ${relationName} (${colMatch[1]})`,
+      });
     }
-  };
-
-  // Helper to extract cost from EXPLAIN JSON plan
-  const extractCost = (
-    plan: Record<string, unknown> | undefined,
-  ): number | null => {
-    if (plan === undefined) return null;
-    const totalCost = plan["Total Cost"];
-    return typeof totalCost === "number" ? totalCost : null;
-  };
-
-  // Type for index candidate
-  interface IndexCandidate {
-    table: string;
-    column: string;
-    indexDDL: string;
   }
 
-  // Helper to extract Seq Scan candidates from EXPLAIN plan
-  const extractSeqScanCandidates = (
-    node: Record<string, unknown> | undefined,
-    depth = 0,
-  ): IndexCandidate[] => {
-    if (node === undefined || depth > 20) return [];
+  const plans = asRecordArray(node["Plans"]);
+  for (const child of plans) {
+    candidates.push(...extractSeqScanCandidates(child, depth + 1));
+  }
+  return candidates;
+}
 
-    const candidates: IndexCandidate[] = [];
-    const nodeType = node["Node Type"] as string | undefined;
-    const relationName = node["Relation Name"] as string | undefined;
-    const filter = node["Filter"] as string | undefined;
-
-    if (
-      nodeType === "Seq Scan" &&
-      relationName !== undefined &&
-      filter !== undefined
-    ) {
-      // Extract column from filter (handles patterns like "(column = value)" or "(column > value)")
-      const colMatch = /\((\w+)\s*[=<>!]/.exec(filter);
-      if (colMatch?.[1] !== undefined) {
-        candidates.push({
-          table: relationName,
-          column: colMatch[1],
-          indexDDL: `CREATE INDEX ON ${relationName} (${colMatch[1]})`,
-        });
-      }
+async function testHypoPgCandidate(
+  adapter: PostgresAdapter,
+  candidate: IndexCandidate,
+  sqlStr: string,
+  queryParams: readonly unknown[],
+  baselineCost: number,
+): Promise<HypoPgRecommendation | null> {
+  try {
+    await adapter.executeQuery(
+      `SELECT hypopg_create_index('${candidate.indexDDL.replace(/'/g, "''")}')`,
+    );
+    const improvedResult = await adapter.executeQuery(
+      `EXPLAIN (FORMAT JSON) ${sqlStr}`,
+      [...queryParams],
+    );
+    const improvedCost = extractCost(extractPlanRoot(improvedResult.rows?.[0]));
+    await adapter.executeQuery("SELECT hypopg_reset()");
+    if (improvedCost !== null && improvedCost < baselineCost) {
+      const improvementPct =
+        ((baselineCost - improvedCost) / baselineCost) * 100;
+      return {
+        table: candidate.table,
+        column: candidate.column,
+        suggestedIndex: candidate.indexDDL,
+        baselineCost,
+        improvedCost,
+        improvement: `${improvementPct.toFixed(1)}% cost reduction`,
+      };
     }
+    return null;
+  } catch {
+    await adapter.executeQuery("SELECT hypopg_reset()").catch(() => {
+      /* ignore reset failure */
+    });
+    return null;
+  }
+}
 
-    // Recurse into child plans
-    const plans = node["Plans"] as Record<string, unknown>[] | undefined;
-    if (Array.isArray(plans)) {
-      for (const child of plans) {
-        candidates.push(...extractSeqScanCandidates(child, depth + 1));
-      }
-    }
+async function analyzeQueryIndexRecommendations(
+  adapter: PostgresAdapter,
+  sqlStr: string,
+  queryParams: readonly unknown[],
+): Promise<Record<string, unknown>> {
+  const hypopgAvailable = await checkHypoPG(adapter);
+  const baselineResult = await adapter.executeQuery(
+    `EXPLAIN (FORMAT JSON) ${sqlStr}`,
+    [...queryParams],
+  );
+  const baselinePlan = extractPlanRoot(baselineResult.rows?.[0]);
+  const baselineCost = extractCost(baselinePlan);
+  const candidates = extractSeqScanCandidates(baselinePlan);
 
-    return candidates;
-  };
+  if (candidates.length === 0 || baselineCost === null) {
+    return {
+      success: true as const,
+      queryAnalysis: true,
+      hypopgAvailable,
+      baselineCost,
+      recommendations: [],
+      hint: "Query appears well-indexed. No sequential scans with filterable columns detected.",
+    };
+  }
+
+  if (!hypopgAvailable) {
+    return {
+      success: true as const,
+      queryAnalysis: true,
+      hypopgAvailable: false,
+      baselineCost,
+      recommendations: candidates.map((c) => ({
+        table: c.table,
+        column: c.column,
+        suggestedIndex: c.indexDDL,
+        recommendation:
+          "Sequential scan detected - consider adding this index",
+      })),
+      hint: "Install HypoPG extension for precise cost improvement analysis. Basic recommendations provided based on EXPLAIN output.",
+    };
+  }
+
+  let results: (HypoPgRecommendation | null)[];
+  try {
+    await adapter.executeQuery("SELECT hypopg_reset()");
+    results = await runSequential(candidates, (candidate) =>
+      testHypoPgCandidate(adapter, candidate, sqlStr, queryParams, baselineCost),
+    );
+  } finally {
+    await adapter.executeQuery("SELECT hypopg_reset()").catch(() => {
+      /* ignore cleanup failure */
+    });
+  }
+
+  const recommendations = results
+    .filter((r): r is HypoPgRecommendation => r !== null)
+    .sort((a, b) => parseFloat(b.improvement) - parseFloat(a.improvement));
 
   return {
-    name: "pg_index_recommendations",
-    description:
-      "Suggest missing indexes based on table statistics or query analysis. When sql is provided and HypoPG is installed, creates hypothetical indexes to measure potential performance improvement.",
-    group: "performance",
-    inputSchema: IndexRecommendationsInputSchemaBase, // Base schema for MCP visibility
-    outputSchema: IndexRecommendationsOutputSchema,
-    annotations: readOnly("Index Recommendations"),
-    icons: getToolIcons("performance", readOnly("Index Recommendations")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = IndexRecommendationsInputSchema.parse(params);
-        const schemaName =
-          typeof parsed.schema === "string" ? parsed.schema : "public";
-        const queryParams = Array.isArray(parsed.params) ? parsed.params : [];
+    success: true as const,
+    queryAnalysis: true,
+    hypopgAvailable: true,
+    baselineCost,
+    recommendations,
+    hint:
+      recommendations.length > 0
+        ? `Found ${String(recommendations.length)} index(es) that would improve query performance. Review and create indexes as needed.`
+        : "No indexes found that would significantly improve this query.",
+  };
+}
 
-        // If SQL query provided, perform query-specific analysis
-        if (typeof parsed.sql === "string" && parsed.sql.trim() !== "") {
-          const sqlStr = parsed.sql;
-          const hypopgAvailable = await checkHypoPG();
+async function handleIndexRecommendations(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const parsed = IndexRecommendationsInputSchema.parse(params);
+    const schemaName =
+      typeof parsed.schema === "string" ? parsed.schema : "public";
+    const queryParams = Array.isArray(parsed.params) ? parsed.params : [];
 
-          // Get baseline EXPLAIN plan (with parameter binding support)
-          const baselineResult = await adapter.executeQuery(
-            `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-            queryParams,
-          );
-          const baselinePlanRow = baselineResult.rows?.[0] as
-            | { "QUERY PLAN"?: unknown[] }
-            | undefined;
-          const baselinePlan = baselinePlanRow?.["QUERY PLAN"]?.[0] as
-            | { Plan?: Record<string, unknown> }
-            | undefined;
-          const baselineCost = extractCost(baselinePlan?.Plan);
+    if (typeof parsed.sql === "string" && parsed.sql.trim() !== "") {
+      return await analyzeQueryIndexRecommendations(
+        adapter,
+        parsed.sql,
+        queryParams,
+      );
+    }
 
-          // Extract Seq Scan candidates
-          const candidates = extractSeqScanCandidates(baselinePlan?.Plan);
+    const statsParams: string[] = [schemaName];
+    const schemaClause = `AND schemaname = $${String(statsParams.length)}`;
+    let tableClause = "";
+    if (typeof parsed.table === "string") {
+      statsParams.push(parsed.table);
+      tableClause = `AND relname = $${String(statsParams.length)}`;
+    }
 
-          // If no candidates or no baseline cost, return basic analysis
-          if (candidates.length === 0 || baselineCost === null) {
-            return {
-              success: true as const,
-              queryAnalysis: true,
-              hypopgAvailable,
-              baselineCost,
-              recommendations: [],
-              hint: "Query appears well-indexed. No sequential scans with filterable columns detected.",
-            };
-          }
+    await validatePerformanceTableExists(
+      adapter,
+      typeof parsed.table === "string" ? parsed.table : undefined,
+      schemaName,
+    );
 
-          // If HypoPG is available, create hypothetical indexes and measure improvement
-          if (hypopgAvailable) {
-            const recommendations: {
-              table: string;
-              column: string;
-              suggestedIndex: string;
-              baselineCost: number;
-              improvedCost: number;
-              improvement: string;
-            }[] = [];
-
-            try {
-              // Reset any existing hypothetical indexes
-              await adapter.executeQuery("SELECT hypopg_reset()");
-
-              // Test each candidate index
-              for (const candidate of candidates) {
-                try {
-                  // Create hypothetical index
-                  await adapter.executeQuery(
-                    `SELECT hypopg_create_index('${candidate.indexDDL.replace(/'/g, "''")}')`,
-                  );
-
-                  // Re-run EXPLAIN with hypothetical index (with parameter binding)
-                  const improvedResult = await adapter.executeQuery(
-                    `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-                    queryParams,
-                  );
-                  const improvedPlanRow = improvedResult.rows?.[0] as
-                    | { "QUERY PLAN"?: unknown[] }
-                    | undefined;
-                  const improvedPlan = improvedPlanRow?.["QUERY PLAN"]?.[0] as
-                    | { Plan?: Record<string, unknown> }
-                    | undefined;
-                  const improvedCost = extractCost(improvedPlan?.Plan);
-
-                  if (improvedCost !== null && improvedCost < baselineCost) {
-                    const improvementPct =
-                      ((baselineCost - improvedCost) / baselineCost) * 100;
-                    recommendations.push({
-                      table: candidate.table,
-                      column: candidate.column,
-                      suggestedIndex: candidate.indexDDL,
-                      baselineCost,
-                      improvedCost,
-                      improvement: `${improvementPct.toFixed(1)}% cost reduction`,
-                    });
-                  }
-
-                  // Reset for next candidate
-                  await adapter.executeQuery("SELECT hypopg_reset()");
-                } catch {
-                  // Skip this candidate if it fails
-                  await adapter
-                    .executeQuery("SELECT hypopg_reset()")
-                    .catch(() => {
-                      /* ignore */
-                    });
-                }
-              }
-            } finally {
-              // Ensure cleanup
-              await adapter.executeQuery("SELECT hypopg_reset()").catch(() => {
-                /* ignore */
-              });
-            }
-
-            // Sort by improvement
-            recommendations.sort((a, b) => {
-              const aImprv = parseFloat(a.improvement);
-              const bImprv = parseFloat(b.improvement);
-              return bImprv - aImprv;
-            });
-
-            return {
-              success: true as const,
-              queryAnalysis: true,
-              hypopgAvailable: true,
-              baselineCost,
-              recommendations,
-              hint:
-                recommendations.length > 0
-                  ? `Found ${String(recommendations.length)} index(es) that would improve query performance. Review and create indexes as needed.`
-                  : "No indexes found that would significantly improve this query.",
-            };
-          }
-
-          // HypoPG not available - return basic recommendations without cost analysis
-          const basicRecommendations = candidates.map((c) => ({
-            table: c.table,
-            column: c.column,
-            suggestedIndex: c.indexDDL,
-            recommendation:
-              "Sequential scan detected - consider adding this index",
-          }));
-
-          return {
-            success: true as const,
-            queryAnalysis: true,
-            hypopgAvailable: false,
-            baselineCost,
-            recommendations: basicRecommendations,
-            hint: "Install HypoPG extension for precise cost improvement analysis. Basic recommendations provided based on EXPLAIN output.",
-          };
-        }
-
-        // Fall back to table statistics-based recommendations
-        const statsParams: string[] = [schemaName];
-        const schemaClause = `AND schemaname = $${String(statsParams.length)}`;
-        let tableClause = "";
-        if (typeof parsed.table === "string") {
-          statsParams.push(parsed.table);
-          tableClause = `AND relname = $${String(statsParams.length)}`;
-        }
-
-        // P154: Validate table/schema existence in table-stats path (throws ValidationError on failure)
-        await validatePerformanceTableExists(
-          adapter,
-          typeof parsed.table === "string" ? parsed.table : undefined,
-          schemaName,
-        );
-
-        const sql = `SELECT schemaname, relname as table_name,
+    const sql = `SELECT schemaname, relname as table_name,
                         seq_scan, idx_scan,
                         n_live_tup as row_count,
                         pg_size_pretty(pg_table_size(relid)) as size,
@@ -360,27 +342,41 @@ export function createIndexRecommendationsTool(
                         ORDER BY seq_scan DESC
                         LIMIT 20`;
 
-        const result = await adapter.executeQuery(sql, statsParams);
-        // Coerce numeric fields to JavaScript numbers
-        const recommendations = (result.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            ...row,
-            seq_scan: toNum(row["seq_scan"]),
-            idx_scan: toNum(row["idx_scan"]),
-            row_count: toNum(row["row_count"]),
-          }),
-        );
-        return {
-          success: true as const,
-          queryAnalysis: false,
-          recommendations,
-          hint: "Based on table statistics. Provide a SQL query for query-specific recommendations.",
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_index_recommendations",
-        });
-      }
-    },
+    const result = await adapter.executeQuery(sql, statsParams);
+    const recommendations = (result.rows ?? []).map(
+      (row: Record<string, unknown>) => ({
+        ...row,
+        seq_scan: toNum(row["seq_scan"]),
+        idx_scan: toNum(row["idx_scan"]),
+        row_count: toNum(row["row_count"]),
+      }),
+    );
+    return {
+      success: true as const,
+      queryAnalysis: false,
+      recommendations,
+      hint: "Based on table statistics. Provide a SQL query for query-specific recommendations.",
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_index_recommendations",
+    });
+  }
+}
+
+export function createIndexRecommendationsTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_index_recommendations",
+    description:
+      "Suggest missing indexes based on table statistics or query analysis. When sql is provided and HypoPG is installed, creates hypothetical indexes to measure potential performance improvement.",
+    group: "performance",
+    inputSchema: IndexRecommendationsInputSchemaBase,
+    outputSchema: IndexRecommendationsOutputSchema,
+    annotations: readOnly("Index Recommendations"),
+    icons: getToolIcons("performance", readOnly("Index Recommendations")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleIndexRecommendations(adapter, params),
   };
 }

@@ -101,17 +101,9 @@ export function createStatsRowNumberTool(
     icons: getToolIcons("stats", readOnly("Window ROW_NUMBER")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsRowNumberSchema.parse(params) as {
-          table: string;
-          orderBy: string;
-          partitionBy?: string;
-          selectColumns?: string[];
-          schema?: string;
-          where?: string;
-          limit?: number;
-        };
+        const parsed = StatsRowNumberSchema.parse(params);
 
-        const limit = resolveLimit(parsed.limit);
+        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const windowExpr = `(ROW_NUMBER() OVER(${partition} ORDER BY "${parsed.orderBy}"))::integer`;
 
@@ -156,19 +148,10 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("stats", readOnly("Window RANK")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsRankSchema.parse(params) as {
-          table: string;
-          orderBy: string;
-          partitionBy?: string;
-          selectColumns?: string[];
-          method?: "rank" | "dense_rank" | "percent_rank";
-          schema?: string;
-          where?: string;
-          limit?: number;
-        };
+        const parsed = StatsRankSchema.parse(params);
 
         const rankType = parsed.method ?? "rank";
-        const limit = resolveLimit(parsed.limit);
+        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const fnName = rankType.toUpperCase();
         const cast = rankType === "percent_rank" ? "::real" : "::integer";
@@ -216,22 +199,10 @@ export function createStatsLagLeadTool(
     icons: getToolIcons("stats", readOnly("Window LAG/LEAD")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsLagLeadSchema.parse(params) as {
-          table: string;
-          column: string;
-          orderBy: string;
-          direction: "lag" | "lead";
-          offset?: number;
-          defaultValue?: string;
-          partitionBy?: string;
-          selectColumns?: string[];
-          schema?: string;
-          where?: string;
-          limit?: number;
-        };
+        const parsed = StatsLagLeadSchema.parse(params);
 
-        const offset = parsed.offset ?? 1;
-        const limit = resolveLimit(parsed.limit);
+        const offset = typeof parsed.offset === "number" ? parsed.offset : 1;
+        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const fnName = parsed.direction.toUpperCase();
         const defaultArg =
@@ -286,18 +257,9 @@ export function createStatsRunningTotalTool(
     icons: getToolIcons("stats", readOnly("Window Running Total")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsRunningTotalSchema.parse(params) as {
-          table: string;
-          column: string;
-          orderBy: string;
-          partitionBy?: string;
-          selectColumns?: string[];
-          schema?: string;
-          where?: string;
-          limit?: number;
-        };
+        const parsed = StatsRunningTotalSchema.parse(params);
 
-        const limit = resolveLimit(parsed.limit);
+        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const windowExpr = `SUM("${parsed.column}") OVER(${partition} ORDER BY "${parsed.orderBy}" ROWS UNBOUNDED PRECEDING)`;
 
@@ -345,22 +307,13 @@ export function createStatsMovingAvgTool(
     icons: getToolIcons("stats", readOnly("Window Moving Average")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsMovingAvgSchema.parse(params) as {
-          table: string;
-          column: string;
-          orderBy: string;
-          windowSize: number;
-          partitionBy?: string;
-          selectColumns?: string[];
-          schema?: string;
-          where?: string;
-          limit?: number;
-        };
+        const parsed = StatsMovingAvgSchema.parse(params);
 
-        const windowSize = Number.isNaN(parsed.windowSize)
-          ? 3
-          : parsed.windowSize;
-        const limit = resolveLimit(parsed.limit);
+        const windowSize =
+          typeof parsed.windowSize === "number" && !Number.isNaN(parsed.windowSize)
+            ? parsed.windowSize
+            : 3;
+        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const preceding = windowSize - 1;
         const windowExpr = `AVG("${parsed.column}") OVER(${partition} ORDER BY "${parsed.orderBy}" ROWS BETWEEN ${String(preceding)} PRECEDING AND CURRENT ROW)`;
@@ -408,19 +361,13 @@ export function createStatsNtileTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("stats", readOnly("Window NTILE")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsNtileSchema.parse(params) as {
-          table: string;
-          orderBy: string;
-          buckets: number;
-          partitionBy?: string;
-          selectColumns?: string[];
-          schema?: string;
-          where?: string;
-          limit?: number;
-        };
+        const parsed = StatsNtileSchema.parse(params);
 
-        const buckets = Number.isNaN(parsed.buckets) ? 4 : parsed.buckets;
-        const limit = resolveLimit(parsed.limit);
+        const buckets =
+          typeof parsed.buckets === "number" && !Number.isNaN(parsed.buckets)
+            ? parsed.buckets
+            : 4;
+        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const windowExpr = `(NTILE(${String(buckets)}) OVER(${partition} ORDER BY "${parsed.orderBy}"))::integer`;
 

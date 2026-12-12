@@ -14,6 +14,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, admin } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { asString } from "../../../../utils/type-guards.js";
 import {
   SecurityAuditSchemaBase,
   SecurityAuditSchema,
@@ -43,6 +44,237 @@ interface AuditFinding {
 // pg_security_audit
 // =============================================================================
 
+async function checkSslFinding(adapter: PostgresAdapter): Promise<AuditFinding> {
+  try {
+    const sslResult = await adapter.executeQuery(
+      `SELECT current_setting('ssl', true) as ssl_enabled`,
+    );
+    const sslEnabled = sslResult.rows?.[0]?.["ssl_enabled"] === "on";
+    return {
+      check: "SSL/TLS",
+      severity: sslEnabled ? "info" : "critical",
+      status: sslEnabled ? "pass" : "fail",
+      message: sslEnabled
+        ? "SSL is enabled"
+        : "SSL is not enabled — connections are unencrypted",
+      recommendation: sslEnabled
+        ? undefined
+        : "Enable SSL by setting ssl = on in postgresql.conf and configuring certificates",
+    };
+  } catch {
+    return {
+      check: "SSL/TLS",
+      severity: "warning",
+      status: "warn",
+      message: "Could not determine SSL status",
+    };
+  }
+}
+
+async function checkPasswordEncryptionFinding(
+  adapter: PostgresAdapter,
+): Promise<AuditFinding> {
+  try {
+    const encResult = await adapter.executeQuery(
+      `SELECT current_setting('password_encryption', true) as method`,
+    );
+    const method = asString(encResult.rows?.[0]?.["method"], "unknown");
+    const isScram = method === "scram-sha-256";
+    return {
+      check: "Password Encryption",
+      severity: isScram ? "info" : "warning",
+      status: isScram ? "pass" : "warn",
+      message: `Password encryption method: ${method}`,
+      recommendation: isScram
+        ? undefined
+        : "Upgrade to scram-sha-256: ALTER SYSTEM SET password_encryption = 'scram-sha-256'",
+    };
+  } catch {
+    return {
+      check: "Password Encryption",
+      severity: "warning",
+      status: "warn",
+      message: "Could not determine password encryption method",
+    };
+  }
+}
+
+async function checkConnectionLoggingFinding(
+  adapter: PostgresAdapter,
+): Promise<AuditFinding | null> {
+  try {
+    const logResult = await adapter.executeQuery(`
+      SELECT name, setting
+      FROM pg_settings
+      WHERE name IN ('log_connections', 'log_disconnections')
+    `);
+    const settings: Record<string, string> = Object.fromEntries(
+      (logResult.rows ?? []).map((r: Record<string, unknown>) => [
+        asString(r["name"]),
+        asString(r["setting"]),
+      ]),
+    );
+    const logConn = settings["log_connections"] === "on";
+    const logDisconn = settings["log_disconnections"] === "on";
+    return {
+      check: "Connection Logging",
+      severity: logConn && logDisconn ? "info" : "warning",
+      status: logConn && logDisconn ? "pass" : "warn",
+      message: `log_connections: ${logConn ? "on" : "off"}, log_disconnections: ${logDisconn ? "on" : "off"}`,
+      recommendation:
+        logConn && logDisconn
+          ? undefined
+          : "Enable connection auditing: ALTER SYSTEM SET log_connections = on; ALTER SYSTEM SET log_disconnections = on",
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function checkSuperuserFinding(
+  adapter: PostgresAdapter,
+): Promise<AuditFinding | null> {
+  try {
+    const superResult = await adapter.executeQuery(`
+      SELECT count(*) as cnt FROM pg_roles WHERE rolsuper = true
+    `);
+    const superCount = Number(superResult.rows?.[0]?.["cnt"] ?? 0);
+    return {
+      check: "Superuser Exposure",
+      severity: superCount > 2 ? "warning" : "info",
+      status: superCount > 2 ? "warn" : "pass",
+      message: `${String(superCount)} superuser role(s) found`,
+      recommendation:
+        superCount > 2
+          ? "Minimize superuser roles. Use GRANT for specific privileges instead."
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function checkPasswordlessRolesFinding(
+  adapter: PostgresAdapter,
+): Promise<AuditFinding> {
+  try {
+    const noPwResult = await adapter.executeQuery(`
+      SELECT count(*) as cnt
+      FROM pg_authid
+      WHERE rolcanlogin = true
+        AND rolpassword IS NULL
+    `);
+    const noPwCount = Number(noPwResult.rows?.[0]?.["cnt"] ?? 0);
+    if (noPwCount > 0) {
+      return {
+        check: "Passwordless Login Roles",
+        severity: "critical",
+        status: "fail",
+        message: `${String(noPwCount)} login role(s) have no password set`,
+        recommendation:
+          "Set passwords for all login roles or disable login: ALTER ROLE rolename NOLOGIN",
+      };
+    }
+    return {
+      check: "Passwordless Login Roles",
+      severity: "info",
+      status: "pass",
+      message: "All login roles have passwords set",
+    };
+  } catch {
+    // pg_authid requires superuser — skip gracefully
+    return {
+      check: "Passwordless Login Roles",
+      severity: "info",
+      status: "warn",
+      message: "Cannot check pg_authid (requires superuser). Skipped.",
+    };
+  }
+}
+
+async function checkHbaTrustFinding(
+  adapter: PostgresAdapter,
+): Promise<AuditFinding> {
+  try {
+    const hbaResult = await adapter.executeQuery(`
+      SELECT type, auth_method, count(*) as cnt
+      FROM pg_hba_file_rules
+      WHERE error IS NULL
+      GROUP BY type, auth_method
+      ORDER BY type, auth_method
+    `);
+    const trustRules = (hbaResult.rows ?? []).filter(
+      (r: Record<string, unknown>) => r["auth_method"] === "trust",
+    );
+    const trustCount = trustRules.reduce(
+      (sum: number, r: Record<string, unknown>) => sum + Number(r["cnt"] ?? 0),
+      0,
+    );
+    if (trustCount > 0) {
+      return {
+        check: "HBA Trust Authentication",
+        severity: "critical",
+        status: "fail",
+        message: `${String(trustCount)} pg_hba.conf rule(s) use 'trust' authentication (no password required)`,
+        recommendation:
+          "Replace 'trust' with 'scram-sha-256' or 'md5' in pg_hba.conf",
+      };
+    }
+    return {
+      check: "HBA Trust Authentication",
+      severity: "info",
+      status: "pass",
+      message: "No 'trust' authentication rules found",
+    };
+  } catch {
+    return {
+      check: "HBA Rules",
+      severity: "info",
+      status: "warn",
+      message:
+        "Cannot read pg_hba_file_rules (requires superuser or pg_read_all_settings). Skipped.",
+    };
+  }
+}
+
+async function handleSecurityAudit(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = SecurityAuditSchema.parse(params);
+    const limit = parsed.limit ?? 20;
+    const includeHba = parsed.includeHba ?? true;
+
+    const findings: AuditFinding[] = [
+      await checkSslFinding(adapter),
+      await checkPasswordEncryptionFinding(adapter),
+    ];
+    const logFinding = await checkConnectionLoggingFinding(adapter);
+    if (logFinding !== null) findings.push(logFinding);
+    const superFinding = await checkSuperuserFinding(adapter);
+    if (superFinding !== null) findings.push(superFinding);
+    findings.push(await checkPasswordlessRolesFinding(adapter));
+    if (includeHba) {
+      findings.push(await checkHbaTrustFinding(adapter));
+    }
+
+    const limitedFindings = findings.slice(0, limit);
+    return {
+      success: true,
+      findings: limitedFindings,
+      summary: {
+        total: limitedFindings.length,
+        passed: limitedFindings.filter((f) => f.status === "pass").length,
+        warnings: limitedFindings.filter((f) => f.status === "warn").length,
+        critical: limitedFindings.filter((f) => f.status === "fail").length,
+      },
+    };
+  } catch (err) {
+    return formatHandlerErrorResponse(err, { tool: "pg_security_audit" });
+  }
+}
+
 /**
  * Comprehensive security posture audit
  */
@@ -58,229 +290,8 @@ export function createSecurityAuditTool(
     outputSchema: SecurityAuditOutputSchema,
     annotations: admin("Security Audit"),
     icons: getToolIcons("security", admin("Security Audit")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = SecurityAuditSchema.parse(params) as {
-          limit?: number;
-          includeHba?: boolean;
-        };
-        const limit = parsed.limit ?? 20;
-        const includeHba = parsed.includeHba ?? true;
-
-        const findings: AuditFinding[] = [];
-
-        // 1. Check SSL status
-        try {
-          const sslResult = await adapter.executeQuery(
-            `SELECT current_setting('ssl', true) as ssl_enabled`,
-          );
-          const sslEnabled = sslResult.rows?.[0]?.["ssl_enabled"] === "on";
-          findings.push({
-            check: "SSL/TLS",
-            severity: sslEnabled ? "info" : "critical",
-            status: sslEnabled ? "pass" : "fail",
-            message: sslEnabled
-              ? "SSL is enabled"
-              : "SSL is not enabled — connections are unencrypted",
-            recommendation: sslEnabled
-              ? undefined
-              : "Enable SSL by setting ssl = on in postgresql.conf and configuring certificates",
-          });
-        } catch {
-          findings.push({
-            check: "SSL/TLS",
-            severity: "warning",
-            status: "warn",
-            message: "Could not determine SSL status",
-          });
-        }
-
-        // 2. Check password encryption method
-        try {
-          const encResult = await adapter.executeQuery(
-            `SELECT current_setting('password_encryption', true) as method`,
-          );
-          const method =
-            (encResult.rows?.[0]?.["method"] as string) ?? "unknown";
-          const isScram = method === "scram-sha-256";
-          findings.push({
-            check: "Password Encryption",
-            severity: isScram ? "info" : "warning",
-            status: isScram ? "pass" : "warn",
-            message: `Password encryption method: ${method}`,
-            recommendation: isScram
-              ? undefined
-              : "Upgrade to scram-sha-256: ALTER SYSTEM SET password_encryption = 'scram-sha-256'",
-          });
-        } catch {
-          findings.push({
-            check: "Password Encryption",
-            severity: "warning",
-            status: "warn",
-            message: "Could not determine password encryption method",
-          });
-        }
-
-        // 3. Check connection logging
-        try {
-          const logResult = await adapter.executeQuery(`
-            SELECT name, setting
-            FROM pg_settings
-            WHERE name IN ('log_connections', 'log_disconnections')
-          `);
-          const settings: Record<string, string> = Object.fromEntries(
-            (logResult.rows ?? []).map((r: Record<string, unknown>) => [
-              r["name"] as string,
-              r["setting"] as string,
-            ]),
-          );
-          const logConn = settings["log_connections"] === "on";
-          const logDisconn = settings["log_disconnections"] === "on";
-          findings.push({
-            check: "Connection Logging",
-            severity: logConn && logDisconn ? "info" : "warning",
-            status: logConn && logDisconn ? "pass" : "warn",
-            message: `log_connections: ${logConn ? "on" : "off"}, log_disconnections: ${logDisconn ? "on" : "off"}`,
-            recommendation:
-              logConn && logDisconn
-                ? undefined
-                : "Enable connection auditing: ALTER SYSTEM SET log_connections = on; ALTER SYSTEM SET log_disconnections = on",
-          });
-        } catch {
-          // Skip if settings not accessible
-        }
-
-        // 4. Check superuser count
-        try {
-          const superResult = await adapter.executeQuery(`
-            SELECT count(*) as cnt FROM pg_roles WHERE rolsuper = true
-          `);
-          const superCount = Number(superResult.rows?.[0]?.["cnt"] ?? 0);
-          findings.push({
-            check: "Superuser Exposure",
-            severity: superCount > 2 ? "warning" : "info",
-            status: superCount > 2 ? "warn" : "pass",
-            message: `${String(superCount)} superuser role(s) found`,
-            recommendation:
-              superCount > 2
-                ? "Minimize superuser roles. Use GRANT for specific privileges instead."
-                : undefined,
-          });
-        } catch {
-          // Skip if roles not accessible
-        }
-
-        // 5. Check for roles with no password
-        try {
-          const noPwResult = await adapter.executeQuery(`
-            SELECT count(*) as cnt
-            FROM pg_authid
-            WHERE rolcanlogin = true
-              AND rolpassword IS NULL
-          `);
-          const noPwCount = Number(noPwResult.rows?.[0]?.["cnt"] ?? 0);
-          if (noPwCount > 0) {
-            findings.push({
-              check: "Passwordless Login Roles",
-              severity: "critical",
-              status: "fail",
-              message: `${String(noPwCount)} login role(s) have no password set`,
-              recommendation:
-                "Set passwords for all login roles or disable login: ALTER ROLE rolename NOLOGIN",
-            });
-          } else {
-            findings.push({
-              check: "Passwordless Login Roles",
-              severity: "info",
-              status: "pass",
-              message: "All login roles have passwords set",
-            });
-          }
-        } catch {
-          // pg_authid requires superuser — skip gracefully
-          findings.push({
-            check: "Passwordless Login Roles",
-            severity: "info",
-            status: "warn",
-            message: "Cannot check pg_authid (requires superuser). Skipped.",
-          });
-        }
-
-        // 6. Check pg_hba.conf rules if requested
-        if (includeHba) {
-          try {
-            const hbaResult = await adapter.executeQuery(`
-              SELECT type, auth_method, count(*) as cnt
-              FROM pg_hba_file_rules
-              WHERE error IS NULL
-              GROUP BY type, auth_method
-              ORDER BY type, auth_method
-            `);
-
-            const trustRules = (hbaResult.rows ?? []).filter(
-              (r: Record<string, unknown>) => r["auth_method"] === "trust",
-            );
-            const trustCount = trustRules.reduce(
-              (sum: number, r: Record<string, unknown>) =>
-                sum + Number(r["cnt"] ?? 0),
-              0,
-            );
-
-            if (trustCount > 0) {
-              findings.push({
-                check: "HBA Trust Authentication",
-                severity: "critical",
-                status: "fail",
-                message: `${String(trustCount)} pg_hba.conf rule(s) use 'trust' authentication (no password required)`,
-                recommendation:
-                  "Replace 'trust' with 'scram-sha-256' or 'md5' in pg_hba.conf",
-              });
-            } else {
-              findings.push({
-                check: "HBA Trust Authentication",
-                severity: "info",
-                status: "pass",
-                message: "No 'trust' authentication rules found",
-              });
-            }
-          } catch {
-            findings.push({
-              check: "HBA Rules",
-              severity: "info",
-              status: "warn",
-              message:
-                "Cannot read pg_hba_file_rules (requires superuser or pg_read_all_settings). Skipped.",
-            });
-          }
-        }
-
-        // Limit findings
-        const limitedFindings = findings.slice(0, limit);
-
-        // Build summary
-        const summaryObj = {
-          total: limitedFindings.length,
-          passed: limitedFindings.filter((f) => f.status === "pass").length,
-          warnings: limitedFindings.filter((f) => f.status === "warn").length,
-          critical: limitedFindings.filter((f) => f.status === "fail").length,
-        };
-
-        return {
-          success: true,
-          findings: limitedFindings,
-          summary: summaryObj,
-        };
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_security_audit",
-          });
-        }
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_security_audit",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleSecurityAudit(adapter, params),
   };
 }
 
@@ -325,10 +336,9 @@ export function createSecurityFirewallStatusTool(
           let totalRules = 0;
 
           for (const row of rows) {
-            const r = row;
-            const type = r["type"] as string;
-            const method = r["auth_method"] as string;
-            const cnt = Number(r["cnt"] ?? 0);
+            const type = asString(row["type"]);
+            const method = asString(row["auth_method"]);
+            const cnt = Number(row["cnt"] ?? 0);
 
             rulesByType[type] = (rulesByType[type] ?? 0) + cnt;
             authMethods[method] = (authMethods[method] ?? 0) + cnt;
@@ -374,6 +384,86 @@ export function createSecurityFirewallStatusTool(
 // pg_security_firewall_rules
 // =============================================================================
 
+const VALID_HBA_TYPES: readonly string[] = [
+  "local",
+  "host",
+  "hostssl",
+  "hostnossl",
+  "hostgssenc",
+  "hostnogssenc",
+];
+
+async function handleFirewallRules(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { user, type } = FirewallRulesSchema.parse(params);
+
+    if (type && !VALID_HBA_TYPES.includes(type)) {
+      return formatHandlerErrorResponse(
+        new Error(
+          `Invalid type: '${type}' — expected one of: ${VALID_HBA_TYPES.join(", ")}`,
+        ),
+        { tool: "pg_security_firewall_rules" },
+      );
+    }
+
+    try {
+      let query = `
+        SELECT
+          line_number,
+          type,
+          database,
+          user_name,
+          address,
+          netmask,
+          auth_method,
+          options
+        FROM pg_hba_file_rules
+        WHERE error IS NULL
+      `;
+
+      const conditions: string[] = [];
+      const queryParams: string[] = [];
+
+      if (user) {
+        queryParams.push(user);
+        conditions.push(`$${String(queryParams.length)} = ANY(user_name)`);
+      }
+      if (type) {
+        queryParams.push(type);
+        conditions.push(`type = $${String(queryParams.length)}`);
+      }
+
+      if (conditions.length > 0) {
+        query += " AND " + conditions.join(" AND ");
+      }
+
+      query += " ORDER BY line_number";
+
+      const result = await adapter.executeQuery(query, queryParams);
+
+      return {
+        success: true,
+        rules: result.rows ?? [],
+        count: result.rows?.length ?? 0,
+      };
+    } catch {
+      return formatHandlerErrorResponse(
+        new Error(
+          "pg_hba_file_rules not accessible. Requires superuser or pg_read_all_settings role.",
+        ),
+        { tool: "pg_security_firewall_rules" },
+      );
+    }
+  } catch (err) {
+    return formatHandlerErrorResponse(err, {
+      tool: "pg_security_firewall_rules",
+    });
+  }
+}
+
 /**
  * List pg_hba.conf rules (detailed)
  */
@@ -389,90 +479,7 @@ export function createSecurityFirewallRulesTool(
     outputSchema: FirewallRulesOutputSchema,
     annotations: admin("HBA/Firewall Rules"),
     icons: getToolIcons("security", admin("HBA/Firewall Rules")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = FirewallRulesSchema.parse(params) as {
-          user?: string;
-          type?: string;
-        };
-        const { user, type } = parsed;
-
-        // Validate type if provided
-        const validTypes = [
-          "local",
-          "host",
-          "hostssl",
-          "hostnossl",
-          "hostgssenc",
-          "hostnogssenc",
-        ] as const;
-        if (type && !validTypes.includes(type as (typeof validTypes)[number])) {
-          return formatHandlerErrorResponse(
-            new Error(
-              `Invalid type: '${type}' — expected one of: ${validTypes.join(", ")}`,
-            ),
-            { tool: "pg_security_firewall_rules" },
-          );
-        }
-
-        try {
-          let query = `
-            SELECT
-              line_number,
-              type,
-              database,
-              user_name,
-              address,
-              netmask,
-              auth_method,
-              options
-            FROM pg_hba_file_rules
-            WHERE error IS NULL
-          `;
-
-          const conditions: string[] = [];
-          const queryParams: string[] = [];
-
-          if (user) {
-            queryParams.push(user);
-            conditions.push(`$${String(queryParams.length)} = ANY(user_name)`);
-          }
-          if (type) {
-            queryParams.push(type);
-            conditions.push(`type = $${String(queryParams.length)}`);
-          }
-
-          if (conditions.length > 0) {
-            query += " AND " + conditions.join(" AND ");
-          }
-
-          query += " ORDER BY line_number";
-
-          const result = await adapter.executeQuery(query, queryParams);
-
-          return {
-            success: true,
-            rules: result.rows ?? [],
-            count: result.rows?.length ?? 0,
-          };
-        } catch {
-          return formatHandlerErrorResponse(
-            new Error(
-              "pg_hba_file_rules not accessible. Requires superuser or pg_read_all_settings role.",
-            ),
-            { tool: "pg_security_firewall_rules" },
-          );
-        }
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_security_firewall_rules",
-          });
-        }
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_security_firewall_rules",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleFirewallRules(adapter, params),
   };
 }

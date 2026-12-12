@@ -9,6 +9,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../utils/type-guards.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 
 /**
@@ -20,10 +21,10 @@ function preprocessTableParams(input: unknown): unknown {
   if (input === null || input === undefined) {
     return {};
   }
-  if (typeof input !== "object") {
+  if (!isRecord(input)) {
     return input;
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
@@ -126,10 +127,10 @@ export const AnalyzeSchema = z.preprocess(
  * - Alias: tableName/table/indexName → name
  */
 function preprocessReindexParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
   // Alias: tableName → name
   if (result["tableName"] !== undefined && result["name"] === undefined) {
     result["name"] = result["tableName"];
@@ -189,11 +190,10 @@ export const ReindexSchema = z
   .refine(
     (data) => {
       const validTargets = ["table", "index", "schema", "database", "system"];
-      const parsed = data as { target: string; name?: string };
-      if (!validTargets.includes(parsed.target)) {
+      if (!isRecord(data) || typeof data.target !== "string") {
         return false;
       }
-      return true;
+      return validTargets.includes(data.target);
     },
     {
       error:
@@ -203,8 +203,10 @@ export const ReindexSchema = z
   .refine(
     (data) => {
       // name is required for table, index, and schema targets
-      const parsed = data as { target: string; name?: string };
-      if (parsed.target !== "database" && parsed.name === undefined) {
+      if (!isRecord(data) || typeof data.target !== "string") {
+        return false;
+      }
+      if (data.target !== "database" && data.name === undefined) {
         return false;
       }
       return true;
@@ -220,10 +222,10 @@ export const ReindexSchema = z
  * - Alias: processId → pid
  */
 function preprocessPidParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
   // Alias: processId → pid
   if (result["processId"] !== undefined && result["pid"] === undefined) {
     result["pid"] = result["processId"];
@@ -268,10 +270,10 @@ export const ResetStatsSchemaBase = z.object({});
  * - Alias: param/setting → name
  */
 function preprocessSetConfigParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
   if (result["param"] !== undefined && result["name"] === undefined) {
     result["name"] = result["param"];
   }
@@ -311,10 +313,10 @@ export const SetConfigSchema = z.preprocess(
  * - Handle undefined input for database-wide CLUSTER
  */
 function preprocessClusterParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return {};
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
@@ -372,8 +374,10 @@ export const ClusterSchema = z
   .refine(
     (data) => {
       // If index is specified, table MUST be specified
-      const parsed = data as { table?: string; index?: string };
-      if (parsed.index !== undefined && parsed.table === undefined) {
+      if (!isRecord(data)) {
+        return true;
+      }
+      if (data.index !== undefined && data.table === undefined) {
         return false;
       }
       return true;
@@ -466,8 +470,8 @@ export const AppendInsightSchemaBase = z.object({
 // Preprocess schema for handlers
 export const AppendInsightSchema = z.preprocess(
   (input: unknown) => {
-    if (typeof input !== "object" || input === null) return input;
-    const result = { ...(input as Record<string, unknown>) };
+    if (!isRecord(input)) return input;
+    const result: Record<string, unknown> = { ...input };
     if (result["text"] !== undefined && result["insight"] === undefined) {
       result["insight"] = result["text"];
     }

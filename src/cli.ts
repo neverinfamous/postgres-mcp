@@ -70,6 +70,180 @@ interface ListToolsOptions {
   group?: string;
 }
 
+const VALID_LOG_LEVELS = new Set<string>([
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "critical",
+  "alert",
+  "emergency",
+]);
+const VALID_TRANSPORTS = new Set<string>(["stdio", "http", "sse"]);
+const VALID_INSTRUCTION_LEVELS = new Set<string>([
+  "essential",
+  "standard",
+  "full",
+]);
+
+function isLogLevel(val: string | undefined): val is NonNullable<CliOptions["logLevel"]> {
+  return val !== undefined && VALID_LOG_LEVELS.has(val);
+}
+
+function isTransportType(val: string | undefined): val is TransportType {
+  return val !== undefined && VALID_TRANSPORTS.has(val);
+}
+
+function isInstructionLevel(val: string | undefined): val is InstructionLevel {
+  return val !== undefined && VALID_INSTRUCTION_LEVELS.has(val);
+}
+
+function buildAuditConfigFromOptions(options: CliOptions):
+  | {
+      enabled: boolean;
+      logPath: string;
+      redact: boolean;
+      auditReads: boolean;
+      maxSizeBytes: number;
+      backup:
+        | {
+            enabled: boolean;
+            includeData: boolean;
+            maxAgeDays: number;
+            maxCount: number;
+            maxDataSizeBytes: number;
+          }
+        | undefined;
+    }
+  | undefined {
+  const auditLogPath = options.auditLog ?? process.env["AUDIT_LOG_PATH"];
+  if (!auditLogPath) return undefined;
+  const auditRedact =
+    options.auditRedact ?? process.env["AUDIT_REDACT"] === "true";
+  const auditReads =
+    options.auditReads ?? process.env["AUDIT_READS"] === "true";
+  const auditLogMaxSize =
+    options.auditLogMaxSize ??
+    Number(
+      process.env["AUDIT_LOG_MAX_SIZE"] ?? DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES,
+    );
+  const backupEnabled =
+    options.auditBackup ?? process.env["AUDIT_BACKUP"] === "true";
+  return {
+    enabled: true,
+    logPath: auditLogPath,
+    redact: auditRedact,
+    auditReads,
+    maxSizeBytes: auditLogMaxSize,
+    backup: backupEnabled
+      ? {
+          enabled: true,
+          includeData:
+            options.auditBackupData ??
+            process.env["AUDIT_BACKUP_DATA"] === "true",
+          maxAgeDays:
+            options.auditBackupMaxAge ??
+            Number(
+              process.env["AUDIT_BACKUP_MAX_AGE"] ??
+                DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS,
+            ),
+          maxCount:
+            options.auditBackupMaxCount ??
+            Number(
+              process.env["AUDIT_BACKUP_MAX_COUNT"] ??
+                DEFAULT_AUDIT_BACKUP_MAX_COUNT,
+            ),
+          maxDataSizeBytes:
+            options.auditBackupMaxDataSize ??
+            Number(
+              process.env["AUDIT_BACKUP_MAX_DATA_SIZE"] ??
+                DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES,
+            ),
+        }
+      : undefined,
+  };
+}
+
+async function runStartAction(options: CliOptions): Promise<void> {
+  const rawLogLevel = options.logLevel ?? process.env["LOG_LEVEL"];
+  if (isLogLevel(rawLogLevel)) {
+    logger.setLevel(rawLogLevel);
+  }
+
+  const dbConfig = buildDatabaseConfig(options);
+  const oauthConfig = await buildOAuthConfig(options);
+  const adapter = new PostgresAdapter();
+
+  try {
+    await adapter.connect(dbConfig);
+
+    const toolFilter =
+      options.toolFilter ??
+      process.env["POSTGRES_TOOL_FILTER"] ??
+      process.env["MCP_TOOL_FILTER"];
+
+    if (toolFilter) {
+      logger.info(getFilterSummary(parseToolFilter(toolFilter)));
+    }
+    if (oauthConfig?.enabled) {
+      logger.info("OAuth 2.1 authentication enabled", {
+        issuer: oauthConfig.issuer,
+      });
+    }
+
+    const auditConfig = buildAuditConfigFromOptions(options);
+    const rawTransport =
+      options.transport ?? process.env["MCP_TRANSPORT"] ?? "stdio";
+    const transport: TransportType = isTransportType(rawTransport)
+      ? rawTransport
+      : "stdio";
+    const rawInstructionLevel =
+      options.instructionLevel ??
+      process.env["MCP_INSTRUCTION_LEVEL"] ??
+      "standard";
+    const instructionLevel: InstructionLevel = isInstructionLevel(
+      rawInstructionLevel,
+    )
+      ? rawInstructionLevel
+      : "standard";
+
+    if (transport === "http" || transport === "sse") {
+      if (
+        !oauthConfig?.enabled &&
+        !options.authToken &&
+        !process.env["MCP_AUTH_TOKEN"]
+      ) {
+        logger.warn(
+          "HTTP transport started WITHOUT authentication — all clients have unrestricted access. " +
+            "Enable OAuth with --oauth-enabled or use --auth-token for simple bearer auth.",
+        );
+      }
+      await startHttpServer(
+        adapter,
+        toolFilter,
+        instructionLevel,
+        oauthConfig,
+        options,
+        auditConfig,
+      );
+    } else {
+      await startStdioServer(
+        adapter,
+        toolFilter,
+        instructionLevel,
+        auditConfig,
+      );
+    }
+  } catch (error: unknown) {
+    logger.error("Failed to start server", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    await adapter.disconnect();
+    process.exit(1);
+  }
+}
+
 const program = new Command();
 
 program
@@ -195,139 +369,7 @@ program
     "Maximum audit log file size in bytes before rotation (default: 10485760 / 10MB, env: AUDIT_LOG_MAX_SIZE)",
     parseInt,
   )
-  .action(async (options: CliOptions) => {
-    // Set log level
-    const logLevel =
-      options.logLevel ?? (process.env["LOG_LEVEL"] as typeof options.logLevel);
-    if (logLevel) {
-      logger.setLevel(logLevel);
-    }
-
-    // Build database config
-    const dbConfig = buildDatabaseConfig(options);
-
-    // Build OAuth config
-    const oauthConfig = await buildOAuthConfig(options);
-
-    // Create adapter and connect
-    const adapter = new PostgresAdapter();
-
-    try {
-      await adapter.connect(dbConfig);
-
-      // Get tool filter from option or environment
-      const toolFilter =
-        options.toolFilter ??
-        process.env["POSTGRES_TOOL_FILTER"] ??
-        process.env["MCP_TOOL_FILTER"];
-
-      if (toolFilter) {
-        const filterConfig = parseToolFilter(toolFilter);
-        logger.info(getFilterSummary(filterConfig));
-      }
-
-      // Log OAuth status
-      if (oauthConfig?.enabled) {
-        logger.info("OAuth 2.1 authentication enabled", {
-          issuer: oauthConfig.issuer,
-        });
-      }
-
-      // Build audit config from CLI options + env
-      const auditLogPath = options.auditLog ?? process.env["AUDIT_LOG_PATH"];
-      const auditRedact =
-        options.auditRedact ?? process.env["AUDIT_REDACT"] === "true";
-      const auditReads =
-        options.auditReads ?? process.env["AUDIT_READS"] === "true";
-      const auditLogMaxSize =
-        options.auditLogMaxSize ??
-        Number(
-          process.env["AUDIT_LOG_MAX_SIZE"] ?? DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES,
-        );
-      const auditConfig = auditLogPath
-        ? {
-            enabled: true,
-            logPath: auditLogPath,
-            redact: auditRedact,
-            auditReads,
-            maxSizeBytes: auditLogMaxSize,
-            backup:
-              (options.auditBackup ?? process.env["AUDIT_BACKUP"] === "true")
-                ? {
-                    enabled: true,
-                    includeData:
-                      options.auditBackupData ??
-                      process.env["AUDIT_BACKUP_DATA"] === "true",
-                    maxAgeDays:
-                      options.auditBackupMaxAge ??
-                      Number(
-                        process.env["AUDIT_BACKUP_MAX_AGE"] ??
-                          DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS,
-                      ),
-                    maxCount:
-                      options.auditBackupMaxCount ??
-                      Number(
-                        process.env["AUDIT_BACKUP_MAX_COUNT"] ??
-                          DEFAULT_AUDIT_BACKUP_MAX_COUNT,
-                      ),
-                    maxDataSizeBytes:
-                      options.auditBackupMaxDataSize ??
-                      Number(
-                        process.env["AUDIT_BACKUP_MAX_DATA_SIZE"] ??
-                          DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES,
-                      ),
-                  }
-                : undefined,
-          }
-        : undefined;
-
-      // Determine transport type
-      const transport = (options.transport ??
-        process.env["MCP_TRANSPORT"] ??
-        "stdio") as TransportType;
-
-      // Determine instruction level
-      const instructionLevel = (options.instructionLevel ??
-        process.env["MCP_INSTRUCTION_LEVEL"] ??
-        "standard") as InstructionLevel;
-
-      if (transport === "http" || transport === "sse") {
-        if (
-          !oauthConfig?.enabled &&
-          !options.authToken &&
-          !process.env["MCP_AUTH_TOKEN"]
-        ) {
-          logger.warn(
-            "HTTP transport started WITHOUT authentication — all clients have unrestricted access. " +
-              "Enable OAuth with --oauth-enabled or use --auth-token for simple bearer auth.",
-          );
-        }
-        // Start with HTTP transport
-        await startHttpServer(
-          adapter,
-          toolFilter,
-          instructionLevel,
-          oauthConfig,
-          options,
-          auditConfig,
-        );
-      } else {
-        // Start with stdio transport (default)
-        await startStdioServer(
-          adapter,
-          toolFilter,
-          instructionLevel,
-          auditConfig,
-        );
-      }
-    } catch (error: unknown) {
-      logger.error("Failed to start server", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      await adapter.disconnect();
-      process.exit(1);
-    }
-  });
+  .action(runStartAction);
 
 // List tools command
 program

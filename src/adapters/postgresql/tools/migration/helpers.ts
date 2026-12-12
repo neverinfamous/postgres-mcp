@@ -6,6 +6,11 @@
 
 import { createHash } from "node:crypto";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import {
+  asNullableString,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 
 // =============================================================================
 // Migration tracking — shared helpers
@@ -100,8 +105,8 @@ export async function checkDuplicateHash(
   const dupRows = dupCheck.rows ?? [];
   if (dupRows.length > 0) {
     const dup = dupRows[0] ?? {};
-    const dupId = dup["id"] as number;
-    const dupVersion = dup["version"] as string;
+    const dupId = asNumber(dup["id"]);
+    const dupVersion = asString(dup["version"]);
     return {
       migrationHash,
       duplicateError: {
@@ -135,19 +140,19 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
   const appliedAtStr =
     appliedAt instanceof Date
       ? appliedAt.toISOString()
-      : ((appliedAt as string | null) ?? "");
+      : (asNullableString(appliedAt) ?? "");
   return {
-    id: row["id"] as number,
-    version: row["version"] as string,
-    description: (row["description"] as string | null) ?? null,
+    id: asNumber(row["id"]),
+    version: asString(row["version"]),
+    description: asNullableString(row["description"]),
     appliedAt: appliedAtStr,
-    appliedBy: (row["applied_by"] as string | null) ?? null,
-    migrationHash: row["migration_hash"] as string,
-    sourceSystem: (row["source_system"] as string | null) ?? null,
-    status: row["status"] as string,
+    appliedBy: asNullableString(row["applied_by"]),
+    migrationHash: asString(row["migration_hash"]),
+    sourceSystem: asNullableString(row["source_system"]),
+    status: asString(row["status"]),
     ...(row["error_information"] !== undefined
       ? {
-          errorInformation: (row["error_information"] as string | null) ?? null,
+          errorInformation: asNullableString(row["error_information"]),
         }
       : {}),
   };

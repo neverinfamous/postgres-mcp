@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { asNullableNumber, isRecord } from "../../../../utils/type-guards.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 
@@ -16,10 +17,10 @@ import { ValidationError } from "../../../../types/errors.js";
  * Exported for use in tool files with inline schemas.
  */
 export function preprocessPostgisParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName -> table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
@@ -79,19 +80,18 @@ export function preprocessPoint(
   point: unknown,
   validateBounds = true,
 ): { lat: number; lng: number } | undefined {
-  if (typeof point !== "object" || point === null) {
+  if (!isRecord(point)) {
     return undefined;
   }
-  const p = point as Record<string, unknown>;
 
   // Resolve lat aliases
-  const lat = (p["lat"] ?? p["latitude"] ?? p["y"]) as number | undefined;
+  const lat = asNullableNumber(point["lat"] ?? point["latitude"] ?? point["y"]);
   // Resolve lng aliases
-  const lng = (p["lng"] ?? p["lon"] ?? p["longitude"] ?? p["x"]) as
-    | number
-    | undefined;
+  const lng = asNullableNumber(
+    point["lng"] ?? point["lon"] ?? point["longitude"] ?? point["x"],
+  );
 
-  if (lat !== undefined && lng !== undefined) {
+  if (lat !== null && lng !== null) {
     // Validate coordinate bounds for consistency with pg_geocode
     if (validateBounds) {
       if (lat < -90 || lat > 90) {

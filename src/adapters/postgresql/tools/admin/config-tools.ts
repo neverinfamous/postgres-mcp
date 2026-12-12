@@ -11,6 +11,7 @@ import type {
 } from "../../../../types/index.js";
 import { admin } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   sanitizeIdentifier,
@@ -66,11 +67,7 @@ export function createSetConfigTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("admin", admin("Set Configuration")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = SetConfigSchema.parse(params) as {
-          name: string;
-          value: string;
-          isLocal?: boolean;
-        };
+        const parsed = SetConfigSchema.parse(params);
         const local = parsed.isLocal ?? false;
         const sql = `SELECT set_config($1, $2, $3)`;
         const result = await adapter.executeQuery(sql, [
@@ -78,7 +75,7 @@ export function createSetConfigTool(adapter: PostgresAdapter): ToolDefinition {
           parsed.value,
           local,
         ]);
-        const actualValue = result.rows?.[0]?.["set_config"] as string;
+        const actualValue = asString(result.rows?.[0]?.["set_config"]);
         return {
           success: true,
           message: `Set ${parsed.name} = ${actualValue}`,
@@ -123,17 +120,16 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
     annotations: admin("Cluster Table"),
     icons: getToolIcons("admin", admin("Cluster Table")),
     handler: async (params: unknown, context: RequestContext) => {
-      let parsedTarget: { table?: string; index?: string; schema?: string } =
-        {};
+      let parsedTarget: {
+        table?: string | undefined;
+        index?: string | undefined;
+        schema?: string | undefined;
+      } = {};
       try {
         const progress = buildProgressContext(context);
         await sendProgress(progress, 1, 2, "Starting CLUSTER...");
 
-        const parsed = ClusterSchema.parse(params) as {
-          table?: string;
-          index?: string;
-          schema?: string;
-        };
+        const parsed = ClusterSchema.parse(params);
         parsedTarget = parsed;
 
         // Database-wide CLUSTER (all previously clustered tables)

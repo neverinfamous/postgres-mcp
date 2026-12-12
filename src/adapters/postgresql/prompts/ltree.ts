@@ -6,35 +6,22 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupLtreePrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_ltree",
-    description:
-      "Complete guide for setting up hierarchical tree-structured data with ltree for categories, org charts, and file paths.",
-    arguments: [
-      {
-        name: "useCase",
-        description: "Use case: categories, org_chart, file_paths, taxonomy",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const useCase = args["useCase"] ?? "categories";
+interface LtreeExample {
+  table: string;
+  data: string;
+  tableName: string;
+  columnName: string;
+}
 
-      let exampleTable: string;
-      let exampleData: string;
-
-      if (useCase === "categories") {
-        exampleTable = `CREATE TABLE categories (
+const LTREE_EXAMPLES: Record<string, LtreeExample> = {
+  categories: {
+    table: `CREATE TABLE categories (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     path LTREE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO categories (name, path) VALUES
+);`,
+    data: `INSERT INTO categories (name, path) VALUES
 ('Electronics', 'electronics'),
 ('Computers', 'electronics.computers'),
 ('Laptops', 'electronics.computers.laptops'),
@@ -43,97 +30,70 @@ export function createSetupLtreePrompt(): PromptDefinition {
 ('Smartphones', 'electronics.phones.smartphones'),
 ('Clothing', 'clothing'),
 ('Men', 'clothing.men'),
-('Women', 'clothing.women');`;
-      } else if (useCase === "org_chart") {
-        exampleTable = `CREATE TABLE employees (
+('Women', 'clothing.women');`,
+    tableName: "categories",
+    columnName: "path",
+  },
+  org_chart: {
+    table: `CREATE TABLE employees (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     title VARCHAR(100),
     org_path LTREE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO employees (name, title, org_path) VALUES
+);`,
+    data: `INSERT INTO employees (name, title, org_path) VALUES
 ('Alice', 'CEO', 'ceo'),
 ('Bob', 'CTO', 'ceo.cto'),
 ('Carol', 'CFO', 'ceo.cfo'),
 ('Dave', 'Engineering Manager', 'ceo.cto.eng'),
 ('Eve', 'Senior Developer', 'ceo.cto.eng.dev1'),
 ('Frank', 'Junior Developer', 'ceo.cto.eng.dev2'),
-('Grace', 'Finance Manager', 'ceo.cfo.finance');`;
-      } else if (useCase === "file_paths") {
-        exampleTable = `CREATE TABLE files (
+('Grace', 'Finance Manager', 'ceo.cfo.finance');`,
+    tableName: "employees",
+    columnName: "org_path",
+  },
+  file_paths: {
+    table: `CREATE TABLE files (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     file_type VARCHAR(50),
     path LTREE NOT NULL,
     size_bytes BIGINT,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO files (name, file_type, path, size_bytes) VALUES
+);`,
+    data: `INSERT INTO files (name, file_type, path, size_bytes) VALUES
 ('home', 'directory', 'home', 0),
 ('user1', 'directory', 'home.user1', 0),
 ('documents', 'directory', 'home.user1.documents', 0),
 ('report.pdf', 'file', 'home.user1.documents.report_pdf', 1024),
 ('photos', 'directory', 'home.user1.photos', 0),
-('vacation.jpg', 'file', 'home.user1.photos.vacation_jpg', 2048);`;
-      } else {
-        exampleTable = `CREATE TABLE species (
+('vacation.jpg', 'file', 'home.user1.photos.vacation_jpg', 2048);`,
+    tableName: "files",
+    columnName: "path",
+  },
+  taxonomy: {
+    table: `CREATE TABLE species (
     id SERIAL PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
     scientific_name VARCHAR(255),
     taxonomy LTREE NOT NULL,
     created_at TIMESTAMPTZ DEFAULT NOW()
-);`;
-        exampleData = `INSERT INTO species (name, scientific_name, taxonomy) VALUES
+);`,
+    data: `INSERT INTO species (name, scientific_name, taxonomy) VALUES
 ('Animals', NULL, 'animalia'),
 ('Mammals', NULL, 'animalia.mammalia'),
 ('Primates', NULL, 'animalia.mammalia.primates'),
 ('Human', 'Homo sapiens', 'animalia.mammalia.primates.homo_sapiens'),
 ('Carnivora', NULL, 'animalia.mammalia.carnivora'),
 ('Dog', 'Canis familiaris', 'animalia.mammalia.carnivora.canis_familiaris'),
-('Cat', 'Felis catus', 'animalia.mammalia.carnivora.felis_catus');`;
-      }
+('Cat', 'Felis catus', 'animalia.mammalia.carnivora.felis_catus');`,
+    tableName: "species",
+    columnName: "taxonomy",
+  },
+};
 
-      return Promise.resolve(`# ltree Setup Guide - ${useCase
-        .split("_")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ")}
-
-## ltree Overview
-
-ltree provides **hierarchical label tree** storage for PostgreSQL:
-- Efficient ancestor/descendant queries
-- Pattern matching with lquery
-- Full-text search with ltxtquery
-- GiST index support
-
-**Perfect for:** Categories, org charts, threaded comments, file systems, taxonomies
-
-## Setup Steps
-
-### 1. Install ltree
-
-\`\`\`sql
-CREATE EXTENSION IF NOT EXISTS ltree;
-SELECT * FROM pg_extension WHERE extname = 'ltree';
-\`\`\`
-
-### 2. Create Table with ltree
-
-\`\`\`sql
-${exampleTable}
-
--- Create GiST index for fast hierarchical queries
-CREATE INDEX idx_path_gist ON ${useCase === "org_chart" ? "employees" : useCase === "file_paths" ? "files" : useCase === "taxonomy" ? "species" : "categories"} USING GIST (${useCase === "org_chart" ? "org_path" : useCase === "taxonomy" ? "taxonomy" : "path"});
-\`\`\`
-
-### 3. Insert Hierarchical Data
-
-\`\`\`sql
-${exampleData}
-\`\`\`
-
-### 4. Path Syntax
+const LTREE_BODY = `### 4. Path Syntax
 
 ltree labels:
 - Use \`.\` as separator
@@ -283,7 +243,71 @@ CREATE INDEX ON categories USING GIN (path);
 | Find ancestors | ✓ Fast with index | Slow (recursive CTE) |
 | Move subtree | Requires updating all paths | Update one parent_id |
 | Storage | Path in each row | Single integer |
-| Insert | Simple | Simple |
+| Insert | Simple | Simple |`;
+
+export function createSetupLtreePrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_ltree",
+    description:
+      "Complete guide for setting up hierarchical tree-structured data with ltree for categories, org charts, and file paths.",
+    arguments: [
+      {
+        name: "useCase",
+        description: "Use case: categories, org_chart, file_paths, taxonomy",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const useCase = args["useCase"] ?? "categories";
+      const example =
+        LTREE_EXAMPLES[useCase] ??
+        LTREE_EXAMPLES["taxonomy"] ??
+        ({ table: "", data: "", tableName: "species", columnName: "taxonomy" });
+      const title = useCase
+        .split("_")
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+        .join(" ");
+
+      return Promise.resolve(`# ltree Setup Guide - ${title}
+
+## ltree Overview
+
+ltree provides **hierarchical label tree** storage for PostgreSQL:
+- Efficient ancestor/descendant queries
+- Pattern matching with lquery
+- Full-text search with ltxtquery
+- GiST index support
+
+**Perfect for:** Categories, org charts, threaded comments, file systems, taxonomies
+
+## Setup Steps
+
+### 1. Install ltree
+
+\`\`\`sql
+CREATE EXTENSION IF NOT EXISTS ltree;
+SELECT * FROM pg_extension WHERE extname = 'ltree';
+\`\`\`
+
+### 2. Create Table with ltree
+
+\`\`\`sql
+${example.table}
+
+-- Create GiST index for fast hierarchical queries
+CREATE INDEX idx_path_gist ON ${example.tableName} USING GIST (${example.columnName});
+\`\`\`
+
+### 3. Insert Hierarchical Data
+
+\`\`\`sql
+${example.data}
+\`\`\`
+
+${LTREE_BODY}
 
 **Pro Tip:** For ${useCase}, ltree queries are 10-100x faster than recursive CTEs for large hierarchies!`);
     },

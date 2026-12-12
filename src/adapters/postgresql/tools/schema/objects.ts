@@ -9,6 +9,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
   RequestContext,
+  ErrorResponse,
 } from "../../../../types/index.js";
 import { z } from "zod";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
@@ -195,47 +196,36 @@ export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_list_sequences
 // =============================================================================
 
-export function createListSequencesTool(
+async function handleListSequences(
   adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_list_sequences",
-    description: "List all sequences in the database.",
-    group: "schema",
-    inputSchema: ListSequencesSchemaBase,
-    outputSchema: ListSequencesOutputSchema,
-    annotations: readOnly("List Sequences"),
-    icons: getToolIcons("schema", readOnly("List Sequences")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = ListSequencesSchema.parse(params ?? {});
-        const queryParams: unknown[] = [];
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = ListSequencesSchema.parse(params ?? {});
+    const queryParams: unknown[] = [];
 
-        // Validate schema existence when filtering by schema
-        if (parsed.schema) {
-          const schemaCheck = await adapter.executeQuery(
-            `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-            [parsed.schema],
-          );
-          if ((schemaCheck.rows?.length ?? 0) === 0) {
-            throw new ValidationError(
-              `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-            );
-          }
-        }
+    if (parsed.schema) {
+      const schemaCheck = await adapter.executeQuery(
+        `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+        [parsed.schema],
+      );
+      if ((schemaCheck.rows?.length ?? 0) === 0) {
+        throw new ValidationError(
+          `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+        );
+      }
+    }
 
-        const schemaClause = parsed.schema
-          ? (queryParams.push(parsed.schema),
-            `AND n.nspname = $${String(queryParams.length)}`)
-          : "";
+    const schemaClause = parsed.schema
+      ? (queryParams.push(parsed.schema),
+        `AND n.nspname = $${String(queryParams.length)}`)
+      : "";
 
-        // Default limit: 50, 0 = no limit (safe coercion)
-        const rawLimit = Number(parsed.limit);
-        const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-        const limitClause = limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : "";
+    const rawLimit = Number(parsed.limit);
+    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const limitClause = limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : "";
 
-        // Use subquery for owned_by to avoid duplicate rows from JOINs
-        const sql = `SELECT n.nspname as schema, c.relname as name,
+    const sql = `SELECT n.nspname as schema, c.relname as name,
                           (SELECT tc.relname || '.' || a.attname
                            FROM pg_depend d
                            JOIN pg_class tc ON tc.oid = d.refobjid
@@ -250,58 +240,151 @@ export function createListSequencesTool(
                           ORDER BY n.nspname, c.relname
                           ${limitClause}`;
 
-        const result =
-          queryParams.length > 0
-            ? await adapter.executeQuery(sql, queryParams)
-            : await adapter.executeQuery(sql);
-        let sequences = result.rows ?? [];
+    const result =
+      queryParams.length > 0
+        ? await adapter.executeQuery(sql, queryParams)
+        : await adapter.executeQuery(sql);
+    let sequences = result.rows ?? [];
 
-        // Check if there are more results than the limit
-        const hasMore = limitVal > 0 && sequences.length > limitVal;
-        if (hasMore) {
-          sequences = sequences.slice(0, limitVal);
-        }
+    const hasMore = limitVal > 0 && sequences.length > limitVal;
+    if (hasMore) {
+      sequences = sequences.slice(0, limitVal);
+    }
 
-        const response: Record<string, unknown> = {
-          sequences,
-          count: sequences.length,
-        };
+    const response: Record<string, unknown> = {
+      sequences,
+      count: sequences.length,
+      truncated: hasMore,
+    };
 
-        // Always include truncated field for consistent response structure
-        response["truncated"] = hasMore;
-        if (hasMore) {
-          // Get total count
-          const countParams: unknown[] = [];
-          const countSchemaClause = parsed.schema
-            ? (countParams.push(parsed.schema),
-              `AND n.nspname = $${String(countParams.length)}`)
-            : "";
-          const countSql = `SELECT COUNT(*)::int as total FROM pg_class c
+    if (hasMore) {
+      const countParams: unknown[] = [];
+      const countSchemaClause = parsed.schema
+        ? (countParams.push(parsed.schema),
+          `AND n.nspname = $${String(countParams.length)}`)
+        : "";
+      const countSql = `SELECT COUNT(*)::int as total FROM pg_class c
                             JOIN pg_namespace n ON n.oid = c.relnamespace
                             WHERE c.relkind = 'S'
                             AND n.nspname NOT IN ('pg_catalog', 'information_schema')
                             ${countSchemaClause}`;
-          const countResult =
-            countParams.length > 0
-              ? await adapter.executeQuery(countSql, countParams)
-              : await adapter.executeQuery(countSql);
-          response["totalCount"] =
-            countResult.rows?.[0]?.["total"] ?? sequences.length;
-          response["note"] =
-            `Results limited to ${String(limitVal)}. Use 'limit: 0' for all sequences.`;
-        }
+      const countResult =
+        countParams.length > 0
+          ? await adapter.executeQuery(countSql, countParams)
+          : await adapter.executeQuery(countSql);
+      response["totalCount"] =
+        countResult.rows?.[0]?.["total"] ?? sequences.length;
+      response["note"] =
+        `Results limited to ${String(limitVal)}. Use 'limit: 0' for all sequences.`;
+    }
 
-        return response;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_list_sequences" });
-      }
-    },
+    return response;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_list_sequences" });
+  }
+}
+
+export function createListSequencesTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_list_sequences",
+    description: "List all sequences in the database.",
+    group: "schema",
+    inputSchema: ListSequencesSchemaBase,
+    outputSchema: ListSequencesOutputSchema,
+    annotations: readOnly("List Sequences"),
+    icons: getToolIcons("schema", readOnly("List Sequences")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleListSequences(adapter, params),
   };
 }
 
 // =============================================================================
 // pg_create_sequence
 // =============================================================================
+
+async function handleCreateSequence(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const {
+      name,
+      schema,
+      start,
+      increment,
+      minValue,
+      maxValue,
+      cache,
+      cycle,
+      ownedBy,
+      ifNotExists,
+    } = CreateSequenceSchema.parse(params);
+
+    const schemaName = schema ?? "public";
+
+    let alreadyExists: boolean | undefined;
+    if (ifNotExists === true) {
+      const existsResult = await adapter.executeQuery(
+        `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname = $1 AND c.relname = $2`,
+        [schemaName, name],
+      );
+      alreadyExists = (existsResult.rows?.length ?? 0) > 0;
+    }
+
+    const schemaPrefix = schema ? `${sanitizeIdentifier(schema)}.` : "";
+    const ifNotExistsClause = ifNotExists === true ? "IF NOT EXISTS " : "";
+    const parts = [
+      `CREATE SEQUENCE ${ifNotExistsClause}${schemaPrefix}${sanitizeIdentifier(name)}`,
+    ];
+
+    if (start !== undefined) parts.push(`START WITH ${String(start)}`);
+    if (increment !== undefined)
+      parts.push(`INCREMENT BY ${String(increment)}`);
+    if (minValue !== undefined) parts.push(`MINVALUE ${String(minValue)}`);
+    if (maxValue !== undefined) parts.push(`MAXVALUE ${String(maxValue)}`);
+    if (cache !== undefined) parts.push(`CACHE ${String(cache)}`);
+    if (cycle) parts.push("CYCLE");
+    if (ownedBy !== undefined) {
+      const ownedByParts = ownedBy.split(".");
+      if (ownedByParts.length < 2 || ownedByParts.length > 3) {
+        throw new ValidationError(
+          `Invalid ownedBy format: '${ownedBy}'. Expected 'table.column' or 'schema.table.column'.`,
+        );
+      }
+      const sanitizedOwnedBy = ownedByParts
+        .map((p) => sanitizeIdentifier(p))
+        .join(".");
+      parts.push(`OWNED BY ${sanitizedOwnedBy}`);
+    }
+
+    const sql = parts.join(" ");
+    try {
+      await adapter.executeQuery(sql);
+    } catch (error: unknown) {
+      return formatHandlerErrorResponse(error, {
+        tool: "pg_create_sequence",
+        objectType: "sequence",
+        ...(schema !== undefined && { schema }),
+      });
+    }
+
+    const result: Record<string, unknown> = {
+      success: true,
+      sequence: `${schemaName}.${name}`,
+      ifNotExists: ifNotExists ?? false,
+    };
+    if (alreadyExists !== undefined) {
+      result["alreadyExists"] = alreadyExists;
+    }
+    return result;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_create_sequence",
+    });
+  }
+}
 
 export function createCreateSequenceTool(
   adapter: PostgresAdapter,
@@ -315,86 +398,8 @@ export function createCreateSequenceTool(
     outputSchema: CreateSequenceOutputSchema,
     annotations: write("Create Sequence"),
     icons: getToolIcons("schema", write("Create Sequence")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const {
-          name,
-          schema,
-          start,
-          increment,
-          minValue,
-          maxValue,
-          cache,
-          cycle,
-          ownedBy,
-          ifNotExists,
-        } = CreateSequenceSchema.parse(params);
-
-        const schemaName = schema ?? "public";
-
-        // Check if sequence already exists when ifNotExists is true
-        let alreadyExists: boolean | undefined;
-        if (ifNotExists === true) {
-          const existsResult = await adapter.executeQuery(
-            `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname = $1 AND c.relname = $2`,
-            [schemaName, name],
-          );
-          alreadyExists = (existsResult.rows?.length ?? 0) > 0;
-        }
-
-        const schemaPrefix = schema ? `${sanitizeIdentifier(schema)}.` : "";
-        const ifNotExistsClause = ifNotExists === true ? "IF NOT EXISTS " : "";
-        const parts = [
-          `CREATE SEQUENCE ${ifNotExistsClause}${schemaPrefix}${sanitizeIdentifier(name)}`,
-        ];
-
-        if (start !== undefined) parts.push(`START WITH ${String(start)}`);
-        if (increment !== undefined)
-          parts.push(`INCREMENT BY ${String(increment)}`);
-        if (minValue !== undefined) parts.push(`MINVALUE ${String(minValue)}`);
-        if (maxValue !== undefined) parts.push(`MAXVALUE ${String(maxValue)}`);
-        if (cache !== undefined) parts.push(`CACHE ${String(cache)}`);
-        if (cycle) parts.push("CYCLE");
-        if (ownedBy !== undefined) {
-          // Validate and sanitize ownedBy: table.column or schema.table.column
-          const ownedByParts = ownedBy.split(".");
-          if (ownedByParts.length < 2 || ownedByParts.length > 3) {
-            throw new ValidationError(
-              `Invalid ownedBy format: '${ownedBy}'. Expected 'table.column' or 'schema.table.column'.`,
-            );
-          }
-          const sanitizedOwnedBy = ownedByParts
-            .map((p) => sanitizeIdentifier(p))
-            .join(".");
-          parts.push(`OWNED BY ${sanitizedOwnedBy}`);
-        }
-
-        const sql = parts.join(" ");
-        try {
-          await adapter.executeQuery(sql);
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error, {
-            tool: "pg_create_sequence",
-            objectType: "sequence",
-            ...(schema !== undefined && { schema }),
-          });
-        }
-
-        const result: Record<string, unknown> = {
-          success: true,
-          sequence: `${schemaName}.${name}`,
-          ifNotExists: ifNotExists ?? false,
-        };
-        if (alreadyExists !== undefined) {
-          result["alreadyExists"] = alreadyExists;
-        }
-        return result;
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_create_sequence",
-        });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleCreateSequence(adapter, params),
   };
 }
 

@@ -23,6 +23,98 @@ import {
   type RpcRequest,
   type RpcResponse,
 } from "./types.js";
+import { isRecord } from "../utils/type-guards.js";
+
+function serializeWorkerBindings(
+  apiBindings: Record<string, unknown>,
+): Record<string, string[]> {
+  const methodList: Record<string, string[]> = {};
+  const topLevel: string[] = [];
+
+  for (const [key, value] of Object.entries(apiBindings)) {
+    if (typeof value === "function") {
+      topLevel.push(key);
+    } else if (isRecord(value)) {
+      const methods = Object.entries(value)
+        .filter(([, methodValue]) => typeof methodValue === "function")
+        .map(([methodName]) => methodName);
+      if (methods.length > 0) methodList[key] = methods;
+    }
+  }
+  if (topLevel.length > 0) methodList["_topLevel"] = topLevel;
+  return methodList;
+}
+
+function resolveMaxResultSize(): number {
+  const raw = process.env["CODE_MODE_MAX_RESULT_SIZE"]
+    ? parseInt(process.env["CODE_MODE_MAX_RESULT_SIZE"], 10)
+    : 100 * 1024;
+  if (Number.isNaN(raw) || raw <= 0) return 100 * 1024;
+  return Math.min(raw, 50 * 1024 * 1024);
+}
+
+function isAsyncCallable(
+  val: unknown,
+): val is (...args: unknown[]) => Promise<unknown> {
+  return typeof val === "function";
+}
+
+function attachWorkerHandlers(
+  worker: Worker,
+  hostPort: MessagePort,
+  timeoutHandle: NodeJS.Timeout,
+  startTime: number,
+  startRss: number,
+  resolve: (result: SandboxResult) => void,
+): void {
+  worker.on("message", (msg: SandboxResult) => {
+    clearTimeout(timeoutHandle);
+    hostPort.close();
+    const endTime = performance.now();
+    const endRss = process.memoryUsage.rss();
+    msg.metrics = {
+      wallTimeMs: Math.round(endTime - startTime),
+      cpuTimeMs: msg.metrics.cpuTimeMs,
+      memoryUsedMb: Math.round((endRss - startRss) / 1024 / 1024),
+    };
+    resolve(msg);
+  });
+
+  worker.on("error", (err: Error) => {
+    clearTimeout(timeoutHandle);
+    hostPort.close();
+    resolve({
+      success: false,
+      error: err.message,
+      stack: err.stack,
+      metrics: {
+        wallTimeMs: Math.round(performance.now() - startTime),
+        cpuTimeMs: 0,
+        memoryUsedMb: Math.round(
+          (process.memoryUsage.rss() - startRss) / 1024 / 1024,
+        ),
+      },
+    });
+  });
+
+  worker.on("exit", (exitCode) => {
+    clearTimeout(timeoutHandle);
+    hostPort.close();
+    if (exitCode !== 0) {
+      resolve({
+        success: false,
+        error: `Worker exited with code ${String(exitCode)} (likely timeout or OOM)`,
+        metrics: {
+          wallTimeMs: Math.round(performance.now() - startTime),
+          cpuTimeMs: 0,
+          memoryUsedMb: Math.round(
+            (process.memoryUsage.rss() - startRss) / 1024 / 1024,
+          ),
+        },
+      });
+    }
+  });
+}
 
 // =============================================================================
 // Worker Script Path Resolution
@@ -68,37 +160,8 @@ export class WorkerSandbox {
     const startRss = process.memoryUsage.rss();
 
     return new Promise<SandboxResult>((resolve) => {
-      // Serialize bindings: group objects → method name arrays,
-      // top-level functions → collected under '_topLevel'
-      const methodList: Record<string, string[]> = {};
-      const topLevel: string[] = [];
-
-      for (const [key, value] of Object.entries(apiBindings)) {
-        if (typeof value === "function") {
-          topLevel.push(key);
-        } else if (typeof value === "object" && value !== null) {
-          const methods: string[] = [];
-          for (const [methodName, methodValue] of Object.entries(
-            value as Record<string, unknown>,
-          )) {
-            if (typeof methodValue === "function") {
-              methods.push(methodName);
-            }
-          }
-          if (methods.length > 0) {
-            methodList[key] = methods;
-          }
-        }
-      }
-
-      if (topLevel.length > 0) {
-        methodList["_topLevel"] = topLevel;
-      }
-
-      // Create MessageChannel for RPC
+      const methodList = serializeWorkerBindings(apiBindings);
       const { port1: hostPort, port2: workerPort } = new MessageChannel();
-
-      // Resource limits
       const resourceLimits: ResourceLimits = {
         maxOldGenerationSizeMb: this.options.memoryLimitMb,
         maxYoungGenerationSizeMb: Math.max(
@@ -107,97 +170,36 @@ export class WorkerSandbox {
         ),
       };
 
-      // Resolve max result size from env (default 100KB, cap 50MB)
-      let maxResultSize = process.env["CODE_MODE_MAX_RESULT_SIZE"]
-        ? parseInt(process.env["CODE_MODE_MAX_RESULT_SIZE"], 10)
-        : 100 * 1024;
-
-      if (Number.isNaN(maxResultSize) || maxResultSize <= 0) {
-        maxResultSize = 100 * 1024;
-      } else if (maxResultSize > 50 * 1024 * 1024) {
-        maxResultSize = 50 * 1024 * 1024; // Cap at 50MB
-      }
-
       const worker = new Worker(getWorkerScriptPath(), {
         workerData: {
           code,
           methodList,
           timeoutMs: effectiveTimeout,
           rpcPort: workerPort,
-          maxResultSize,
+          maxResultSize: resolveMaxResultSize(),
         },
         transferList: [workerPort],
         resourceLimits,
       });
 
-      // Hard timeout — terminate worker if it runs too long
       const timeoutHandle = setTimeout(() => {
         worker.terminate().catch(() => {
           // Worker already dead
         });
-      }, effectiveTimeout + 1000); // +1s grace for cleanup
+      }, effectiveTimeout + 1000);
 
-      // Handle RPC requests from the worker (via MessageChannel)
       hostPort.on("message", (msg: RpcRequest) => {
         void handleRpcRequest(msg, apiBindings, hostPort, methodList);
       });
 
-      // Handle worker completion (results sent via parentPort)
-      worker.on("message", (msg: SandboxResult) => {
-        clearTimeout(timeoutHandle);
-        hostPort.close();
-
-        const endTime = performance.now();
-        const endRss = process.memoryUsage.rss();
-        const result = msg;
-        result.metrics = {
-          wallTimeMs: Math.round(endTime - startTime),
-          cpuTimeMs: result.metrics.cpuTimeMs,
-          memoryUsedMb: Math.round((endRss - startRss) / 1024 / 1024),
-        };
-
-        resolve(result);
-      });
-
-      // Handle worker errors and exit
-      worker.on("error", (err: Error) => {
-        clearTimeout(timeoutHandle);
-        hostPort.close();
-
-        const endTime = performance.now();
-        const endRss = process.memoryUsage.rss();
-        const errorMessage: string = err.message;
-        const errorStack: string | undefined = err.stack;
-        resolve({
-          success: false,
-          error: errorMessage,
-          stack: errorStack,
-          metrics: {
-            wallTimeMs: Math.round(endTime - startTime),
-            cpuTimeMs: 0,
-            memoryUsedMb: Math.round((endRss - startRss) / 1024 / 1024),
-          },
-        });
-      });
-
-      worker.on("exit", (exitCode) => {
-        clearTimeout(timeoutHandle);
-        hostPort.close();
-
-        if (exitCode !== 0) {
-          const endTime = performance.now();
-          const endRss = process.memoryUsage.rss();
-          resolve({
-            success: false,
-            error: `Worker exited with code ${String(exitCode)} (likely timeout or OOM)`,
-            metrics: {
-              wallTimeMs: Math.round(endTime - startTime),
-              cpuTimeMs: 0,
-              memoryUsedMb: Math.round((endRss - startRss) / 1024 / 1024),
-            },
-          });
-        }
-      });
+      attachWorkerHandlers(
+        worker,
+        hostPort,
+        timeoutHandle,
+        startTime,
+        startRss,
+        resolve,
+      );
     });
   }
 }
@@ -235,19 +237,13 @@ async function handleRpcRequest(
       target = apiBindings[req.method];
     } else {
       const groupApi = apiBindings[req.group];
-      if (
-        groupApi !== undefined &&
-        groupApi !== null &&
-        typeof groupApi === "object"
-      ) {
-        target = (groupApi as Record<string, unknown>)[req.method];
+      if (isRecord(groupApi)) {
+        target = groupApi[req.method];
       }
     }
 
-    if (typeof target === "function") {
-      response.result = await (
-        target as (...args: unknown[]) => Promise<unknown>
-      )(...req.args);
+    if (isAsyncCallable(target)) {
+      response.result = await target(...req.args);
     } else {
       response.error = `Unknown method: ${req.group}.${req.method}`;
     }

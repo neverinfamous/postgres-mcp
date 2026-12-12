@@ -11,6 +11,10 @@ import {
   type RequestContext,
   ValidationError,
 } from "../../../../types/index.js";
+import {
+  asBoolean,
+  asNullableString,
+} from "../../../../utils/type-guards.js";
 import { write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -226,13 +230,10 @@ export function createCronUnscheduleTool(
             useJobName ? parsed.jobName : parsed.jobId,
           ]);
           if (lookupResult.rows && lookupResult.rows.length > 0) {
-            const row = lookupResult.rows[0] as {
-              jobid: unknown;
-              jobname: unknown;
-            };
+            const row = lookupResult.rows[0];
             jobInfo = {
-              jobid: Number(row.jobid),
-              jobname: row.jobname as string | null,
+              jobid: Number(row?.["jobid"]),
+              jobname: asNullableString(row?.["jobname"]),
             };
           }
         } catch {
@@ -258,7 +259,7 @@ export function createCronUnscheduleTool(
         }
 
         const result = await adapter.executeQuery(sql, queryParams);
-        const removed = result.rows?.[0]?.["removed"] as boolean;
+        const removed = asBoolean(result.rows?.[0]?.["removed"]);
 
         // Return complete job info from lookup
         const resolvedJobId = jobInfo?.jobid ?? parsed.jobId ?? null;

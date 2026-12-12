@@ -11,6 +11,145 @@ import type { ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/index.js";
 import { METHOD_ALIASES } from "./maps.js";
 import { normalizeParams } from "./normalize.js";
+import {
+  asOptionalString,
+  asRecordArray,
+  isRecord,
+} from "../../utils/type-guards.js";
+
+function registerTextWrappers(
+  api: Record<string, (...args: unknown[]) => Promise<unknown>>,
+): void {
+  const fuzzyMatchFn = api["fuzzyMatch"];
+  if (fuzzyMatchFn === undefined) return;
+  api["soundex"] = async (...args: unknown[]) => {
+    const normalized = normalizeParams("soundex", args);
+    const params = isRecord(normalized) ? normalized : {};
+    return fuzzyMatchFn({ ...params, method: "soundex" });
+  };
+  api["metaphone"] = async (...args: unknown[]) => {
+    const normalized = normalizeParams("metaphone", args);
+    const params = isRecord(normalized) ? normalized : {};
+    return fuzzyMatchFn({ ...params, method: "metaphone" });
+  };
+}
+
+function parseTableAndSchema(arg0: unknown): {
+  tableName: string;
+  schemaName: string;
+} {
+  let tableName = "";
+  let schemaName = "public";
+
+  if (typeof arg0 === "string") {
+    if (arg0.includes(".")) {
+      const parts = arg0.split(".");
+      schemaName = parts[0] ?? "public";
+      tableName = parts[1] ?? "";
+    } else {
+      tableName = arg0;
+    }
+    return { tableName, schemaName };
+  }
+
+  if (isRecord(arg0)) {
+    const tableVal = arg0["table"] ?? arg0["name"];
+    if (typeof tableVal === "string") {
+      if (tableVal.includes(".")) {
+        const parts = tableVal.split(".");
+        schemaName = parts[0] ?? "public";
+        tableName = parts[1] ?? "";
+      } else {
+        tableName = tableVal;
+      }
+    }
+    const schemaVal = asOptionalString(arg0["schema"]);
+    if (
+      schemaVal !== undefined &&
+      !(typeof tableVal === "string" && tableVal.includes("."))
+    ) {
+      schemaName = schemaVal;
+    }
+  }
+  return { tableName, schemaName };
+}
+
+function registerPerformanceWrappers(
+  adapter: PostgresAdapter,
+  api: Record<string, (...args: unknown[]) => Promise<unknown>>,
+): void {
+  const locksFn = api["locks"];
+  if (locksFn !== undefined) {
+    api["blockingQueries"] = async () => locksFn({ showBlocked: true });
+  }
+
+  const statActivityFn = api["statActivity"];
+  if (statActivityFn !== undefined) {
+    api["longRunningQueries"] = async (...args: unknown[]) => {
+      let minSeconds: number | undefined;
+      const arg0 = args[0];
+      if (typeof arg0 === "number") {
+        minSeconds = arg0;
+      } else if (isRecord(arg0)) {
+        const secVal =
+          arg0["seconds"] ??
+          arg0["threshold"] ??
+          arg0["minSeconds"] ??
+          arg0["minDuration"];
+        if (typeof secVal === "number") minSeconds = secVal;
+      }
+
+      const rawResult = await statActivityFn({ includeIdle: false });
+      const connections = isRecord(rawResult)
+        ? asRecordArray(rawResult["connections"])
+        : [];
+      const threshold = minSeconds ?? 5;
+      const longRunning = connections.filter((conn) => {
+        const duration = conn["duration"];
+        if (typeof duration !== "string") return false;
+        const parts = duration.split(":");
+        if (parts.length < 3) return false;
+        const totalSeconds =
+          parseInt(parts[0] ?? "0", 10) * 3600 +
+          parseInt(parts[1] ?? "0", 10) * 60 +
+          parseFloat(parts[2] ?? "0");
+        return totalSeconds >= threshold;
+      });
+      return {
+        longRunningQueries: longRunning,
+        count: longRunning.length,
+        threshold: `${String(threshold)} seconds`,
+      };
+    };
+    api["runningQueries"] = api["longRunningQueries"];
+  }
+
+  api["analyzeTable"] = async (...args: unknown[]): Promise<unknown> => {
+    const { tableName, schemaName } = parseTableAndSchema(args[0]);
+    if (tableName === "") {
+      return {
+        error: "Table name required",
+        usage:
+          'pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
+      };
+    }
+    const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
+    if (!PG_IDENT_RE.test(schemaName) || !PG_IDENT_RE.test(tableName)) {
+      return {
+        success: false,
+        error: `Invalid schema or table identifier: ${schemaName}.${tableName}`,
+        code: "VALIDATION_ERROR",
+      };
+    }
+    const qualifiedName = `"${schemaName}"."${tableName}"`;
+    await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
+    return {
+      success: true,
+      message: `ANALYZE completed on ${qualifiedName}`,
+      hint: "Table statistics updated for query planner optimization.",
+    };
+  };
+}
 
 /**
  * Dynamic API generator for tool groups.
@@ -64,155 +203,9 @@ export function createGroupApi(
     }
   }
 
-  // Add special wrapper functions for text group (soundex/metaphone call fuzzyMatch with method param)
-  if (groupName === "text" && api["fuzzyMatch"] !== undefined) {
-    const fuzzyMatchFn = api["fuzzyMatch"];
-
-    // pg.text.soundex({table, column, value}) → fuzzyMatch({table, column, value, method: 'soundex'})
-    api["soundex"] = async (...args: unknown[]) => {
-      const normalizedParams = normalizeParams("soundex", args) as
-        | Record<string, unknown>
-        | undefined;
-      return fuzzyMatchFn({ ...normalizedParams, method: "soundex" });
-    };
-
-    // pg.text.metaphone({table, column, value}) → fuzzyMatch({table, column, value, method: 'metaphone'})
-    api["metaphone"] = async (...args: unknown[]) => {
-      const normalizedParams = normalizeParams("metaphone", args) as
-        | Record<string, unknown>
-        | undefined;
-      return fuzzyMatchFn({ ...normalizedParams, method: "metaphone" });
-    };
-  }
-
-  // Add special wrapper functions for performance group
-  if (groupName === "performance") {
-    const locksFn = api["locks"];
-    const statActivityFn = api["statActivity"];
-
-    // pg.performance.blockingQueries() → locks({ showBlocked: true })
-    if (locksFn !== undefined) {
-      api["blockingQueries"] = async () => {
-        return locksFn({ showBlocked: true });
-      };
-    }
-
-    // pg.performance.longRunningQueries(seconds?) → {longRunningQueries, count, threshold}
-    if (statActivityFn !== undefined) {
-      api["longRunningQueries"] = async (...args: unknown[]) => {
-        // Support both: longRunningQueries(10) and longRunningQueries({seconds: 10})
-        let minSeconds: number | undefined;
-        const arg0 = args[0];
-        if (typeof arg0 === "number") {
-          minSeconds = arg0;
-        } else if (typeof arg0 === "object" && arg0 !== null) {
-          const obj = arg0 as Record<string, unknown>;
-          const secVal =
-            obj["seconds"] ??
-            obj["threshold"] ??
-            obj["minSeconds"] ??
-            obj["minDuration"];
-          if (typeof secVal === "number") {
-            minSeconds = secVal;
-          }
-        }
-
-        const result = (await statActivityFn({ includeIdle: false })) as {
-          connections: Record<string, unknown>[];
-          count: number;
-        };
-        const threshold = minSeconds ?? 5; // Default 5 seconds
-        const longRunning = result.connections.filter((conn) => {
-          const duration = conn["duration"];
-          if (typeof duration === "string") {
-            // Parse interval like "00:00:10.123"
-            const parts = duration.split(":");
-            if (parts.length >= 3) {
-              const hours = parseInt(parts[0] ?? "0", 10);
-              const mins = parseInt(parts[1] ?? "0", 10);
-              const secs = parseFloat(parts[2] ?? "0");
-              const totalSeconds = hours * 3600 + mins * 60 + secs;
-              return totalSeconds >= threshold;
-            }
-          }
-          return false;
-        });
-        return {
-          longRunningQueries: longRunning,
-          count: longRunning.length,
-          threshold: `${String(threshold)} seconds`,
-        };
-      };
-      // Add alias: runningQueries → longRunningQueries
-      api["runningQueries"] = api["longRunningQueries"];
-    }
-
-    // pg.performance.analyzeTable() → Actually runs ANALYZE (cross-group bridge to admin)
-    api["analyzeTable"] = async (...args: unknown[]): Promise<unknown> => {
-      const arg0 = args[0];
-      let tableName = "";
-      let schemaName = "public";
-
-      if (typeof arg0 === "string") {
-        // Handle schema.table format
-        if (arg0.includes(".")) {
-          const parts = arg0.split(".");
-          schemaName = parts[0] ?? "public";
-          tableName = parts[1] ?? "";
-        } else {
-          tableName = arg0;
-        }
-      } else if (typeof arg0 === "object" && arg0 !== null) {
-        const obj = arg0 as Record<string, unknown>;
-        const tableVal = obj["table"] ?? obj["name"];
-        if (typeof tableVal === "string") {
-          // Handle schema.table format in object form too
-          if (tableVal.includes(".")) {
-            const parts = tableVal.split(".");
-            schemaName = parts[0] ?? "public";
-            tableName = parts[1] ?? "";
-          } else {
-            tableName = tableVal;
-          }
-        }
-        // Only use explicit schema if table didn't contain schema prefix
-        const schemaVal = obj["schema"];
-        if (
-          typeof schemaVal === "string" &&
-          !tableVal?.toString().includes(".")
-        ) {
-          schemaName = schemaVal;
-        }
-      }
-
-      if (tableName === "") {
-        return {
-          error: "Table name required",
-          usage:
-            'pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
-        };
-      }
-
-      const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
-      if (!PG_IDENT_RE.test(schemaName) || !PG_IDENT_RE.test(tableName)) {
-        return {
-          success: false,
-          error: `Invalid schema or table identifier: ${schemaName}.${tableName}`,
-          code: "VALIDATION_ERROR",
-        };
-      }
-
-      // Execute ANALYZE with safely validated identifiers
-      const qualifiedName = `"${schemaName}"."${tableName}"`;
-      await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
-
-      return {
-        success: true,
-        message: `ANALYZE completed on ${qualifiedName}`,
-        hint: "Table statistics updated for query planner optimization.",
-      };
-    };
-  }
+  // Add special wrapper functions for text & performance groups
+  if (groupName === "text") registerTextWrappers(api);
+  if (groupName === "performance") registerPerformanceWrappers(adapter, api);
 
   return api;
 }

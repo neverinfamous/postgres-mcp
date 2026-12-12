@@ -16,6 +16,7 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { validateNumericColumn } from "./validators.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { asString } from "../../../../utils/type-guards.js";
 import {
   StatsOutliersSchemaBase,
   StatsOutliersSchema,
@@ -39,32 +40,23 @@ export function createStatsOutliersTool(
     icons: getToolIcons("stats", readOnly("Outlier Detection")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = StatsOutliersSchema.parse(params) as {
-          table: string;
-          column: string;
-          method?: "iqr" | "zscore";
-          threshold?: number;
-          schema?: string;
-          where?: string;
-          limit?: number;
-          maxOutliers?: number;
-        };
+        const parsed = StatsOutliersSchema.parse(params);
 
         const { table, column, schema, where } = parsed;
         const method = parsed.method ?? "iqr";
         const maxOutliers =
-          parsed.maxOutliers === undefined || Number.isNaN(parsed.maxOutliers)
-            ? 50
-            : parsed.maxOutliers;
+          typeof parsed.maxOutliers === "number" && !Number.isNaN(parsed.maxOutliers)
+            ? parsed.maxOutliers
+            : 50;
         if (maxOutliers > 1000) {
           throw new ValidationError(
             "Parameter 'maxOutliers' cannot exceed 1000.",
           );
         }
         const limit =
-          parsed.limit === undefined || Number.isNaN(parsed.limit)
-            ? 10000
-            : parsed.limit;
+          typeof parsed.limit === "number" && !Number.isNaN(parsed.limit)
+            ? parsed.limit
+            : 10000;
 
         const schemaName = schema ?? "public";
         const schemaPrefix = schema ? `"${schema}".` : "";
@@ -77,7 +69,7 @@ export function createStatsOutliersTool(
           return await detectZScoreOutliers(
             adapter,
             { table, column, schemaPrefix, whereClause },
-            parsed.threshold ?? 3,
+            typeof parsed.threshold === "number" ? parsed.threshold : 3,
             limit,
             maxOutliers,
           );
@@ -86,7 +78,7 @@ export function createStatsOutliersTool(
         return await detectIqrOutliers(
           adapter,
           { table, column, schemaPrefix, whereClause },
-          parsed.threshold ?? 1.5,
+          typeof parsed.threshold === "number" ? parsed.threshold : 1.5,
           limit,
           maxOutliers,
         );
@@ -129,11 +121,9 @@ async function detectZScoreOutliers(
     ${whereClause}
   `;
   const statsResult = await adapter.executeQuery(statsSql);
-  const statsRow = statsResult.rows?.[0] as
-    | { mean: unknown; stddev: unknown; total_count: unknown }
-    | undefined;
+  const statsRow = statsResult.rows?.[0];
 
-  if (statsRow?.mean == null || statsRow.stddev == null) {
+  if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
     return {
       success: true,
       method: "zscore",
@@ -143,9 +133,9 @@ async function detectZScoreOutliers(
     };
   }
 
-  const mean = Number(statsRow.mean);
-  const stdDev = Number(statsRow.stddev);
-  const totalRows = Number(statsRow.total_count);
+  const mean = Number(statsRow["mean"]);
+  const stdDev = Number(statsRow["stddev"]);
+  const totalRows = Number(statsRow["total_count"]);
 
   if (stdDev === 0) {
     return {
@@ -172,8 +162,8 @@ async function detectZScoreOutliers(
 
   const outlierResult = await adapter.executeQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: Number((row as { value: unknown; ctid: string }).value),
-    ctid: (row as { value: unknown; ctid: string }).ctid,
+    value: Number(row["value"]),
+    ctid: asString(row["ctid"]),
   }));
 
   const truncated = allOutliers.length > maxOutliers;
@@ -219,11 +209,9 @@ async function detectIqrOutliers(
     ${whereClause}
   `;
   const statsResult = await adapter.executeQuery(statsSql);
-  const statsRow = statsResult.rows?.[0] as
-    | { q1: unknown; q3: unknown; total_count: unknown }
-    | undefined;
+  const statsRow = statsResult.rows?.[0];
 
-  if (statsRow?.q1 == null || statsRow.q3 == null) {
+  if (statsRow?.["q1"] == null || statsRow["q3"] == null) {
     return {
       success: true,
       method: "iqr",
@@ -233,10 +221,10 @@ async function detectIqrOutliers(
     };
   }
 
-  const q1 = Number(statsRow.q1);
-  const q3 = Number(statsRow.q3);
+  const q1 = Number(statsRow["q1"]);
+  const q3 = Number(statsRow["q3"]);
   const iqr = q3 - q1;
-  const totalRows = Number(statsRow.total_count);
+  const totalRows = Number(statsRow["total_count"]);
 
   const lowerBound = q1 - multiplier * iqr;
   const upperBound = q3 + multiplier * iqr;
@@ -253,8 +241,8 @@ async function detectIqrOutliers(
 
   const outlierResult = await adapter.executeQuery(outlierSql);
   const allOutliers = (outlierResult.rows ?? []).map((row) => ({
-    value: Number((row as { value: unknown; ctid: string }).value),
-    ctid: (row as { value: unknown; ctid: string }).ctid,
+    value: Number(row["value"]),
+    ctid: asString(row["ctid"]),
   }));
 
   const truncated = allOutliers.length > maxOutliers;

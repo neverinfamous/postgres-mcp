@@ -28,6 +28,14 @@ import {
 import { join, dirname, basename } from "node:path";
 import { gunzipSync, gzip as gzipCb } from "node:zlib";
 import { promisify } from "node:util";
+import { runSequential } from "../utils/async-helpers.js";
+import {
+  SNAPSHOT_TOOL_ARGS,
+  buildTableDdl,
+  captureVolumeMetadata,
+  captureTableData,
+  parseSnapshotContent,
+} from "./backup-capture.js";
 
 const gzipAsync = promisify(gzipCb);
 import type {
@@ -36,53 +44,11 @@ import type {
   SnapshotContent,
 } from "./types.js";
 
-/**
- * Tools that should receive pre-mutation snapshots, mapped to the
- * argument key that identifies the target object.
- *
- * Tools not in this map are audited but don't trigger snapshots.
- */
-const SNAPSHOT_TOOL_ARGS: Record<
-  string,
-  { targetKey: string; schemaKey?: string }
-> = {
-  // Core group — destructive (admin scope via override)
-  pg_drop_table: { targetKey: "table", schemaKey: "schema" },
-  pg_drop_index: { targetKey: "index", schemaKey: "schema" },
-  pg_truncate: { targetKey: "table", schemaKey: "schema" },
-
-  // Admin group
-  pg_vacuum: { targetKey: "table", schemaKey: "schema" },
-  pg_reindex: { targetKey: "table", schemaKey: "schema" },
-  pg_cluster: { targetKey: "table", schemaKey: "schema" },
-
-  // Backup group — import overwrites
-  pg_copy_import: { targetKey: "table", schemaKey: "schema" },
-
-  // Schema group — destructive
-  pg_drop_schema: { targetKey: "schema" },
-  pg_drop_view: { targetKey: "view", schemaKey: "schema" },
-  pg_drop_sequence: { targetKey: "sequence", schemaKey: "schema" },
-
-  // Partitioning group
-  pg_detach_partition: { targetKey: "partition", schemaKey: "schema" },
-
-  // Migration group — full-schema snapshots
-  pg_migration_apply: { targetKey: "sql" },
-  pg_migration_rollback: { targetKey: "id" },
-};
-
 /** File extension for compressed snapshot files */
 const SNAPSHOT_EXT = ".snapshot.json.gz";
 
 /** Legacy uncompressed extension for backward compatibility */
 const SNAPSHOT_EXT_LEGACY = ".snapshot.json";
-
-/** How many data rows to include in snapshot samples */
-const MAX_SAMPLE_ROWS = 100;
-
-/** Default max data size for snapshot data capture (50 MB) */
-const DEFAULT_MAX_DATA_SIZE_BYTES = 50 * 1024 * 1024;
 
 /**
  * Interface for database queries needed by the backup manager.
@@ -117,14 +83,9 @@ export class BackupManager {
 
   constructor(config: BackupConfig, auditLogPath: string) {
     this.config = config;
-    // Snapshots live alongside the audit log file
-    const logDir = dirname(auditLogPath);
-    this.snapshotDir = join(logDir, "snapshots");
+    this.snapshotDir = join(dirname(auditLogPath), "snapshots");
   }
 
-  /**
-   * Check if a tool should receive a pre-mutation snapshot.
-   */
   shouldSnapshot(toolName: string): boolean {
     return this.config.enabled && toolName in SNAPSHOT_TOOL_ARGS;
   }
@@ -147,41 +108,20 @@ export class BackupManager {
       const mapping = SNAPSHOT_TOOL_ARGS[toolName];
       if (!mapping) return undefined;
 
-      const rawTarget = args[mapping.targetKey];
-      const target = typeof rawTarget === "string" ? rawTarget : "unknown";
-      const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
-      const schema = typeof rawSchema === "string" ? rawSchema : "public";
-
-      // Migration tools get a full-schema snapshot
-      if (
-        toolName === "pg_migration_apply" ||
-        toolName === "pg_migration_rollback"
-      ) {
-        return await this.captureSchemaSnapshot(
-          logAs ?? toolName,
-          target,
-          requestId,
-        );
-      }
-
-      // Schema drop gets a schema-level snapshot
-      if (toolName === "pg_drop_schema") {
-        return await this.captureSchemaDropSnapshot(
-          logAs ?? toolName,
-          target,
-          requestId,
-          adapter,
-        );
-      }
-
-      // All others get a table/object DDL snapshot
-      return await this.captureObjectSnapshot(
-        logAs ?? toolName,
-        target,
-        schema,
-        requestId,
-        adapter,
-      );
+    const rawTarget = args[mapping.targetKey];
+    const target = typeof rawTarget === "string" ? rawTarget : "unknown";
+    const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
+    const schema = typeof rawSchema === "string" ? rawSchema : "public";
+    if (
+      toolName === "pg_migration_apply" ||
+      toolName === "pg_migration_rollback"
+    ) {
+      return await this.captureSchemaSnapshot(logAs ?? toolName, target, requestId);
+    }
+    if (toolName === "pg_drop_schema") {
+      return await this.captureSchemaDropSnapshot(logAs ?? toolName, target, requestId, adapter);
+    }
+    return await this.captureObjectSnapshot(logAs ?? toolName, target, schema, requestId, adapter);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       process.stderr.write(
@@ -198,20 +138,23 @@ export class BackupManager {
     try {
       await this.ensureDirectory();
       const files = await readdir(this.snapshotDir);
-      const snapshots: SnapshotMetadata[] = [];
-
-      for (const file of files) {
-        if (!file.endsWith(SNAPSHOT_EXT) && !file.endsWith(SNAPSHOT_EXT_LEGACY))
-          continue;
-        try {
-          const parsed = await this.readSnapshotFile(file);
-          if (parsed) {
-            snapshots.push({ ...parsed.metadata, filename: file });
-          }
-        } catch {
-          // Skip corrupt snapshot files
-        }
-      }
+      const results: (SnapshotMetadata | null)[] = await Promise.all(
+        files
+          .filter(
+            (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
+          )
+          .map(async (file): Promise<SnapshotMetadata | null> => {
+            try {
+              const parsed = await this.readSnapshotFile(file);
+              return parsed ? { ...parsed.metadata, filename: file } : null;
+            } catch {
+              return null;
+            }
+          }),
+      );
+      const snapshots = results.filter(
+        (s): s is SnapshotMetadata => s !== null,
+      );
 
       // Sort newest first
       snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
@@ -250,17 +193,22 @@ export class BackupManager {
 
       if (snapshotFiles.length === 0) return 0;
 
-      // Gather file info
-      const fileInfos: { name: string; mtime: Date; path: string }[] = [];
-      for (const file of snapshotFiles) {
-        const filePath = join(this.snapshotDir, file);
-        try {
-          const stats = await stat(filePath);
-          fileInfos.push({ name: file, mtime: stats.mtime, path: filePath });
-        } catch {
-          // Skip inaccessible files
-        }
-      }
+      // Gather file info in parallel
+      const rawInfos = await Promise.all(
+        snapshotFiles.map(async (file) => {
+          const filePath = join(this.snapshotDir, file);
+          try {
+            const stats = await stat(filePath);
+            return { name: file, mtime: stats.mtime, path: filePath };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const fileInfos = rawInfos.filter(
+        (info): info is { name: string; mtime: Date; path: string } =>
+          info !== null,
+      );
 
       // Sort oldest first
       fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
@@ -269,11 +217,11 @@ export class BackupManager {
       const now = Date.now();
       const maxAgeMs = this.config.maxAgeDays * 24 * 60 * 60 * 1000;
 
-      for (const info of fileInfos) {
+      // Preserve oldest-first deletion accounting sequentially
+      await runSequential(fileInfos, async (info) => {
         const age = now - info.mtime.getTime();
         const overAge = age > maxAgeMs;
         const overCount = fileInfos.length - deleted > this.config.maxCount;
-
         if (overAge || overCount) {
           try {
             await unlink(info.path);
@@ -282,7 +230,7 @@ export class BackupManager {
             // Skip undeletable files
           }
         }
-      }
+      });
 
       if (deleted > 0) {
         process.stderr.write(
@@ -320,15 +268,20 @@ export class BackupManager {
       let totalSize = 0;
       let oldestMtime: Date | undefined;
 
-      for (const file of snapshotFiles) {
-        try {
-          const stats = await stat(join(this.snapshotDir, file));
-          totalSize += stats.size;
-          if (!oldestMtime || stats.mtime < oldestMtime) {
-            oldestMtime = stats.mtime;
+      const statsList = await Promise.all(
+        snapshotFiles.map(async (file) => {
+          try {
+            return await stat(join(this.snapshotDir, file));
+          } catch {
+            return null;
           }
-        } catch {
-          // Skip
+        }),
+      );
+      for (const stats of statsList) {
+        if (!stats) continue;
+        totalSize += stats.size;
+        if (!oldestMtime || stats.mtime < oldestMtime) {
+          oldestMtime = stats.mtime;
         }
       }
 
@@ -365,19 +318,20 @@ export class BackupManager {
       }
     }
 
-    const ddl = await this.buildTableDdl(tableName, schemaName, adapter);
-    const { rowCount, totalSizeBytes } = await this.captureVolumeMetadata(
+    const ddl = await buildTableDdl(tableName, schemaName, adapter);
+    const { rowCount, totalSizeBytes } = await captureVolumeMetadata(
       tableName,
       schemaName,
       adapter,
     );
-    const { data, dataSkipped, dataSkippedReason } =
-      await this.captureTableData(
-        tableName,
-        schemaName,
-        totalSizeBytes,
-        adapter,
-      );
+    const { data, dataSkipped, dataSkippedReason } = await captureTableData(
+      tableName,
+      schemaName,
+      totalSizeBytes,
+      this.config.includeData,
+      this.config.maxDataSizeBytes,
+      adapter,
+    );
 
     return this.writeSnapshot(
       toolName,
@@ -393,205 +347,6 @@ export class BackupManager {
         ...(dataSkippedReason !== undefined && { dataSkippedReason }),
       },
     );
-  }
-
-  /**
-   * Build a CREATE TABLE DDL string from the adapter's table description.
-   */
-  private async buildTableDdl(
-    tableName: string,
-    schemaName: string,
-    adapter: SnapshotQueryAdapter,
-  ): Promise<string> {
-    let sequenceDdls = "";
-    try {
-      const seqResult = await adapter.executeQuery(
-        `SELECT s.relname as seq_name
-         FROM pg_class s
-         JOIN pg_depend d ON d.objid = s.oid
-         JOIN pg_class t ON d.refobjid = t.oid
-         JOIN pg_namespace n ON t.relnamespace = n.oid
-         WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
-        [tableName, schemaName],
-      );
-      const ownedSeqs = seqResult.rows?.map((r) => String(r["seq_name"])) ?? [];
-      for (const seq of ownedSeqs) {
-        sequenceDdls += `CREATE SEQUENCE IF NOT EXISTS "${schemaName}"."${seq}";\n`;
-      }
-    } catch (seqErr) {
-      const msg = seqErr instanceof Error ? seqErr.message : String(seqErr);
-      process.stderr.write(
-        `[AUDIT-BACKUP] Sequence query failed for ${tableName}: ${msg}\n`,
-      );
-    }
-
-    const tableInfo = await adapter.describeTable(tableName, schemaName);
-    const columns = tableInfo.columns ?? [];
-
-    // Fallback: If sequenceDdls is empty, extract sequences from DEFAULT nextval('...')
-    if (!sequenceDdls) {
-      for (const col of columns) {
-        if (
-          typeof col.defaultValue === "string" &&
-          col.defaultValue.includes("nextval(")
-        ) {
-          const match = /nextval\('([^']+)'::regclass\)/.exec(col.defaultValue);
-          if (match?.[1]) {
-            const seqName = match[1].replace(/"/g, ""); // Extract sequence name
-            sequenceDdls += `CREATE SEQUENCE IF NOT EXISTS "${schemaName}"."${seqName}";\n`;
-          }
-        }
-      }
-    }
-
-    const ddlLines = columns.map((col) => {
-      let line = `    "${col.name}" ${col.type}`;
-      if (col.defaultValue !== undefined && col.defaultValue !== null) {
-        const defVal =
-          typeof col.defaultValue === "string"
-            ? col.defaultValue
-            : JSON.stringify(col.defaultValue);
-        line += ` DEFAULT ${defVal}`;
-      }
-      if (!col.nullable) line += " NOT NULL";
-      return line;
-    });
-
-    const primaryKey = tableInfo.primaryKey;
-    if (primaryKey && primaryKey.length > 0) {
-      ddlLines.push(
-        `    PRIMARY KEY (${primaryKey.map((k) => `"${k}"`).join(", ")})`,
-      );
-    }
-
-    return `${sequenceDdls}CREATE TABLE "${schemaName}"."${tableName}" (\n${ddlLines.join(",\n")}\n);`;
-  }
-
-  /**
-   * Capture row count and total size bytes from pg_class catalog.
-   * Near-zero cost catalog reads; failures are silently ignored (best-effort).
-   */
-  private async captureVolumeMetadata(
-    tableName: string,
-    schemaName: string,
-    adapter: SnapshotQueryAdapter,
-  ): Promise<{ rowCount?: number; totalSizeBytes?: number }> {
-    try {
-      const sizeResult = await adapter.executeQuery(
-        `SELECT reltuples::bigint AS row_count,
-                relpages * current_setting('block_size')::int AS total_size_bytes
-         FROM pg_class c
-         JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE c.relname = $1 AND n.nspname = $2`,
-        [tableName, schemaName],
-      );
-      const sizeRow = sizeResult.rows?.[0] as
-        | { row_count?: number | string; total_size_bytes?: number }
-        | undefined;
-      if (sizeRow) {
-        // reltuples::bigint is sent as a string by the pg driver — must parse
-        let rowCount =
-          sizeRow.row_count !== undefined
-            ? parseInt(String(sizeRow.row_count), 10)
-            : undefined;
-
-        // -1 indicates statistics are stale (table unanalyzed). Fallback to fast exact count.
-        if (rowCount === -1) {
-          try {
-            const countResult = await adapter.executeQuery(
-              `SELECT COUNT(*) as _c FROM "${schemaName}"."${tableName}"`,
-            );
-            const cVal = countResult.rows?.[0]?.["_c"];
-            rowCount =
-              typeof cVal === "number" || typeof cVal === "string"
-                ? parseInt(String(cVal), 10)
-                : -1;
-            if (isNaN(rowCount)) rowCount = -1;
-          } catch {
-            // Count fallback is best-effort
-          }
-        }
-
-        const totalSizeBytes =
-          typeof sizeRow.total_size_bytes === "number"
-            ? sizeRow.total_size_bytes
-            : undefined;
-        return {
-          ...(rowCount !== undefined && { rowCount }),
-          ...(totalSizeBytes !== undefined && { totalSizeBytes }),
-        };
-      }
-    } catch {
-      // Volume metadata is best-effort — don't fail the snapshot
-    }
-    return {};
-  }
-
-  /**
-   * Capture row data as INSERT statements, subject to size bounds.
-   * Returns empty output (data: undefined, dataSkipped: false) when
-   * `includeData` is disabled in config, or when the table is too large.
-   */
-  private async captureTableData(
-    tableName: string,
-    schemaName: string,
-    totalSizeBytes: number | undefined,
-    adapter: SnapshotQueryAdapter,
-  ): Promise<{
-    data?: string;
-    dataSkipped: boolean;
-    dataSkippedReason?: string;
-  }> {
-    if (!this.config.includeData) {
-      return { dataSkipped: false };
-    }
-
-    const maxDataSize =
-      this.config.maxDataSizeBytes || DEFAULT_MAX_DATA_SIZE_BYTES;
-
-    // Skip if table exceeds the configured size threshold
-    if (totalSizeBytes !== undefined && totalSizeBytes > maxDataSize) {
-      const sizeMB = Math.round(totalSizeBytes / (1024 * 1024));
-      const thresholdMB = Math.round(maxDataSize / (1024 * 1024));
-      return {
-        dataSkipped: true,
-        dataSkippedReason: `Table size ~${String(sizeMB)}MB exceeds ${String(thresholdMB)}MB threshold`,
-      };
-    }
-
-    try {
-      const result = await adapter.executeQuery(
-        `SELECT * FROM "${schemaName}"."${tableName}" LIMIT ${String(MAX_SAMPLE_ROWS)}`,
-      );
-      if (result.rows && result.rows.length > 0) {
-        const firstRow = result.rows[0];
-        if (firstRow) {
-          const cols = Object.keys(firstRow)
-            .map((c) => `"${c}"`)
-            .join(", ");
-          const data = result.rows
-            .map((row) => {
-              const vals = Object.values(row)
-                .map((v) => {
-                  if (v === null) return "NULL";
-                  if (typeof v === "string")
-                    return `'${v.replace(/'/g, "''")}'`;
-                  if (typeof v === "number" || typeof v === "boolean")
-                    return String(v);
-                  return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
-                })
-                .join(", ");
-              return `INSERT INTO "${schemaName}"."${tableName}" (${cols}) VALUES (${vals});`;
-            })
-            .join("\n");
-          return { data, dataSkipped: false };
-        }
-      }
-    } catch {
-      // Data capture is best-effort
-    }
-
-    return { dataSkipped: false };
   }
 
   private async captureSchemaSnapshot(
@@ -720,15 +475,11 @@ export class BackupManager {
   ): Promise<SnapshotContent | null> {
     const filePath = join(this.snapshotDir, filename);
     const raw = await readFile(filePath);
-
-    // Gzip files start with 0x1f 0x8b magic bytes
-    if (raw[0] === 0x1f && raw[1] === 0x8b) {
-      const decompressed = gunzipSync(raw);
-      return JSON.parse(decompressed.toString("utf-8")) as SnapshotContent;
-    }
-
-    // Legacy uncompressed JSON
-    return JSON.parse(raw.toString("utf-8")) as SnapshotContent;
+    const text =
+      raw[0] === 0x1f && raw[1] === 0x8b
+        ? gunzipSync(raw).toString("utf-8")
+        : raw.toString("utf-8");
+    return parseSnapshotContent(JSON.parse(text));
   }
 
   private async ensureDirectory(): Promise<void> {

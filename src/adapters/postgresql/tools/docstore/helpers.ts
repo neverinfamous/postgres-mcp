@@ -6,8 +6,31 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 export const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
+
+// Valid JSON path: $, $.field, $.field.sub, $.field[0], $[0], $[*]
+export const JSON_PATH_RE =
+  /^(\$)((\.([a-zA-Z_][a-zA-Z0-9_]*))((\[\d+\])|(\[\*\]))?)*((\[\d+\])|(\[\*\]))?$/;
+
+const COMPARISON_OPS: Record<string, string> = {
+  $gt: ">",
+  $gte: ">=",
+  $lt: "<",
+  $lte: "<=",
+  $ne: "!=",
+};
+
+const ARRAY_OPS: Record<string, string> = {
+  $in: "IN",
+  $nin: "NOT IN",
+};
+
+interface FilterClause {
+  where: string;
+  params: unknown[];
+}
 
 function buildJsonPathCastFloat(field: string): string {
   const parts = field.split(".");
@@ -28,16 +51,141 @@ function buildJsonPath(field: string): string {
 function hasNestedOperators(obj: Record<string, unknown>): boolean {
   for (const [key, val] of Object.entries(obj)) {
     if (key.startsWith("$")) return true;
-    if (typeof val === "object" && val !== null && !Array.isArray(val)) {
-      if (hasNestedOperators(val as Record<string, unknown>)) return true;
-    }
+    if (isRecord(val) && hasNestedOperators(val)) return true;
   }
   return false;
 }
 
-// Valid JSON path: $, $.field, $.field.sub, $.field[0], $[0], $[*]
-export const JSON_PATH_RE =
-  /^(\$)((\.([a-zA-Z_][a-zA-Z0-9_]*))((\[\d+\])|(\[\*\]))?)*((\[\d+\])|(\[\*\]))?$/;
+function parseOperatorFilter(
+  field: string,
+  opObj: Record<string, unknown>,
+  paramOffset: number,
+): FilterClause | null {
+  const opKeys = Object.keys(opObj);
+  const op = opKeys[0];
+  if (opKeys.length !== 1 || !op?.startsWith("$")) {
+    return null;
+  }
+
+  const opVal = opObj[op];
+  const compOp = COMPARISON_OPS[op];
+  if (compOp !== undefined) {
+    if (typeof opVal === "number") {
+      return {
+        where: `${buildJsonPathCastFloat(field)} ${compOp} $${String(paramOffset + 1)}::float`,
+        params: [String(opVal)],
+      };
+    }
+    return {
+      where: `${buildJsonPath(field)} ${compOp} $${String(paramOffset + 1)}`,
+      params: [String(opVal)],
+    };
+  }
+
+  const arrOp = ARRAY_OPS[op];
+  if (arrOp === undefined || !Array.isArray(opVal) || opVal.length === 0) {
+    return null;
+  }
+
+  const allNumbers = opVal.every((v) => typeof v === "number");
+  const placeholders = opVal
+    .map(
+      (_, i) => `$${String(paramOffset + 1 + i)}${allNumbers ? "::float" : ""}`,
+    )
+    .join(", ");
+  const lhs = allNumbers ? buildJsonPathCastFloat(field) : buildJsonPath(field);
+  return {
+    where: `${lhs} ${arrOp} (${placeholders})`,
+    params: opVal.map(String),
+  };
+}
+
+function parseJsonObjectFilter(
+  filter: string,
+  paramOffset: number,
+): FilterClause | null {
+  const trimmed = filter.trim();
+  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
+    return null;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(filter);
+  } catch {
+    return null;
+  }
+
+  if (!isRecord(parsed)) return null;
+  const keys = Object.keys(parsed);
+  const field = keys[0];
+  if (field === undefined || !IDENTIFIER_RE.test(field)) return null;
+
+  const value = parsed[field];
+  if (isRecord(value)) {
+    const opClause = parseOperatorFilter(field, value, paramOffset);
+    if (opClause !== null) return opClause;
+
+    if (hasNestedOperators(value)) {
+      throw new Error(
+        "Unsupported filter structure: Nested operators are not supported. Use dot-notation (e.g., {'address.city': {'$gt': 'A'}}).",
+      );
+    }
+
+    return {
+      where: `doc @> $${String(paramOffset + 1)}::jsonb`,
+      params: [JSON.stringify(parsed)],
+    };
+  }
+
+  if (keys.length > 1) {
+    return {
+      where: `doc @> $${String(paramOffset + 1)}::jsonb`,
+      params: [JSON.stringify(parsed)],
+    };
+  }
+
+  return {
+    where: `${buildJsonPath(field)} = $${String(paramOffset + 1)}`,
+    params: [String(value)],
+  };
+}
+
+function parsePathExistenceFilter(
+  filter: string,
+  paramOffset: number,
+): FilterClause {
+  if (!filter.startsWith("$")) {
+    throw new Error(
+      `Invalid filter: "${filter}". Use JSON path ($.field), _id value, or field=value format.`,
+    );
+  }
+  if (!JSON_PATH_RE.test(filter)) {
+    throw new Error(
+      `Invalid JSON path: "${filter}". Only alphanumeric field names, array indices, and dot notation are allowed.`,
+    );
+  }
+
+  const pathParts = filter.substring(2).split(".");
+  if (
+    pathParts.length === 1 &&
+    pathParts[0] !== undefined &&
+    pathParts[0] !== ""
+  ) {
+    return {
+      where: `doc ? $${String(paramOffset + 1)}`,
+      params: [pathParts[0]],
+    };
+  }
+
+  const pathArgs = pathParts
+    .map((_p, i) => `$${String(paramOffset + 1 + i)}`)
+    .join(", ");
+  return {
+    where: `jsonb_extract_path_text(doc, ${pathArgs}) IS NOT NULL`,
+    params: pathParts,
+  };
+}
 
 /**
  * Parse filter string into a WHERE clause with parameterized queries.
@@ -47,139 +195,14 @@ export const JSON_PATH_RE =
  * - Field equality: name=Alice → WHERE doc->>'name' = $1
  * - JSON path existence: $.name → WHERE doc ? 'name'
  */
-export function parseDocFilter(
-  filter: string,
-  paramOffset = 0,
-): {
-  where: string;
-  params: unknown[];
-} {
-  // Check if it's a direct _id (32-char hex)
+export function parseDocFilter(filter: string, paramOffset = 0): FilterClause {
   if (/^[a-f0-9]{32}$/i.test(filter)) {
     return { where: `_id = $${String(paramOffset + 1)}`, params: [filter] };
   }
 
-  // Check if it's a stringified JSON object (e.g. {"name":"Alice"})
-  if (filter.trim().startsWith("{") && filter.trim().endsWith("}")) {
-    try {
-      const parsed = JSON.parse(filter) as unknown;
-      if (
-        typeof parsed === "object" &&
-        parsed !== null &&
-        !Array.isArray(parsed)
-      ) {
-        const record = parsed as Record<string, unknown>;
-        const keys = Object.keys(record);
-        const field = keys[0];
-        if (typeof field === "string" && IDENTIFIER_RE.test(field)) {
-          const value = record[field];
+  const jsonClause = parseJsonObjectFilter(filter, paramOffset);
+  if (jsonClause !== null) return jsonClause;
 
-          if (
-            typeof value === "object" &&
-            value !== null &&
-            !Array.isArray(value)
-          ) {
-            const opObj = value as Record<string, unknown>;
-            const opKeys = Object.keys(opObj);
-            if (
-              opKeys.length === 1 &&
-              typeof opKeys[0] === "string" &&
-              opKeys[0].startsWith("$")
-            ) {
-              const op = opKeys[0];
-              const opVal = opObj[op];
-              let sqlOp = "=";
-              let isArrayOp = false;
-              if (op === "$gt") sqlOp = ">";
-              else if (op === "$gte") sqlOp = ">=";
-              else if (op === "$lt") sqlOp = "<";
-              else if (op === "$lte") sqlOp = "<=";
-              else if (op === "$ne") sqlOp = "!=";
-              else if (op === "$in") {
-                sqlOp = "IN";
-                isArrayOp = true;
-              } else if (op === "$nin") {
-                sqlOp = "NOT IN";
-                isArrayOp = true;
-              }
-
-              if (sqlOp !== "=" && !isArrayOp) {
-                if (typeof opVal === "number") {
-                  return {
-                    where: `${buildJsonPathCastFloat(field)} ${sqlOp} $${String(paramOffset + 1)}::float`,
-                    params: [String(opVal)],
-                  };
-                } else {
-                  return {
-                    where: `${buildJsonPath(field)} ${sqlOp} $${String(paramOffset + 1)}`,
-                    params: [String(opVal)],
-                  };
-                }
-              } else if (
-                isArrayOp &&
-                Array.isArray(opVal) &&
-                opVal.length > 0
-              ) {
-                if (opVal.every((v) => typeof v === "number")) {
-                  const placeholders = opVal
-                    .map((_, i) => `$${String(paramOffset + 1 + i)}::float`)
-                    .join(", ");
-                  return {
-                    where: `${buildJsonPathCastFloat(field)} ${sqlOp} (${placeholders})`,
-                    params: opVal.map(String),
-                  };
-                } else {
-                  const placeholders = opVal
-                    .map((_, i) => `$${String(paramOffset + 1 + i)}`)
-                    .join(", ");
-                  return {
-                    where: `${buildJsonPath(field)} ${sqlOp} (${placeholders})`,
-                    params: opVal.map(String),
-                  };
-                }
-              }
-            }
-
-            if (hasNestedOperators(value as Record<string, unknown>)) {
-              throw new Error(
-                "Unsupported filter structure: Nested operators are not supported. Use dot-notation (e.g., {'address.city': {'$gt': 'A'}}).",
-              );
-            }
-
-            // Nested object without a matching operator -> containment check
-            return {
-              where: `doc @> $${String(paramOffset + 1)}::jsonb`,
-              params: [JSON.stringify(record)],
-            };
-          }
-
-          // Support multiple keys if present using containment check,
-          // otherwise use simple equality for the single field
-          if (keys.length > 1) {
-            return {
-              where: `doc @> $${String(paramOffset + 1)}::jsonb`,
-              params: [JSON.stringify(record)],
-            };
-          }
-
-          return {
-            where: `${buildJsonPath(field)} = $${String(paramOffset + 1)}`,
-            params: [String(value)],
-          };
-        }
-      }
-    } catch (e) {
-      if (
-        e instanceof Error &&
-        e.message.startsWith("Unsupported filter structure")
-      ) {
-        throw e;
-      }
-      // Ignore parse error and fall through
-    }
-  }
-
-  // Check for simple field=value pattern
   const eqMatch = /^([a-zA-Z_][a-zA-Z0-9_.]*)=(.+)$/.exec(filter);
   if (eqMatch) {
     const field = eqMatch[1] ?? "";
@@ -195,46 +218,7 @@ export function parseDocFilter(
     };
   }
 
-  // Default: treat as JSON path existence check
-  if (!filter.startsWith("$")) {
-    throw new Error(
-      `Invalid filter: "${filter}". Use JSON path ($.field), _id value, or field=value format.`,
-    );
-  }
-
-  // Validate JSON path against allowlist regex
-  if (!JSON_PATH_RE.test(filter)) {
-    throw new Error(
-      `Invalid JSON path: "${filter}". Only alphanumeric field names, array indices, and dot notation are allowed.`,
-    );
-  }
-
-  // Extract the top-level key from the path for the ? operator
-  // $.name → 'name', $.address.city → use @> containment
-  const pathParts = filter
-    .substring(2) // strip "$."
-    .split(".");
-
-  if (
-    pathParts.length === 1 &&
-    pathParts[0] !== undefined &&
-    pathParts[0] !== ""
-  ) {
-    // Simple top-level key: doc ? 'key'
-    return {
-      where: `doc ? $${String(paramOffset + 1)}`,
-      params: [pathParts[0]],
-    };
-  }
-
-  // Nested path: use jsonb_extract_path_text IS NOT NULL
-  const pathArgs = pathParts
-    .map((_p, i) => `$${String(paramOffset + 1 + i)}`)
-    .join(", ");
-  return {
-    where: `jsonb_extract_path_text(doc, ${pathArgs}) IS NOT NULL`,
-    params: pathParts,
-  };
+  return parsePathExistenceFilter(filter, paramOffset);
 }
 
 /**
@@ -249,7 +233,6 @@ export async function checkCollectionExists(
   | { exists: true }
   | { exists: false; reason: "schema" | "collection"; name: string }
 > {
-  // When schema is explicitly provided, check schema existence first
   if (schema) {
     const schemaCheck = await adapter.executeQuery(
       "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",

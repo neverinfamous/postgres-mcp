@@ -10,6 +10,7 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
+import { asBoolean, asNumber, asString } from "../../../utils/type-guards.js";
 
 interface LockWarning {
   severity: "HIGH" | "MEDIUM" | "INFO";
@@ -33,6 +34,58 @@ interface LockRow {
   query_duration_seconds: number;
 }
 
+function mapLockRow(row: Record<string, unknown>): LockRow {
+  return {
+    locktype: asString(row["locktype"]),
+    mode: asString(row["mode"]),
+    granted: asBoolean(row["granted"]),
+    pid: asNumber(row["pid"]),
+    usename: asString(row["usename"]),
+    application_name: asString(row["application_name"]),
+    client_addr: asString(row["client_addr"]),
+    state: asString(row["state"]),
+    wait_event_type: asString(row["wait_event_type"]),
+    wait_event: asString(row["wait_event"]),
+    relation: asString(row["relation"]),
+    query_preview: asString(row["query_preview"]),
+    query_duration_seconds: asNumber(row["query_duration_seconds"]),
+  };
+}
+
+function buildLockWarnings(
+  totalLocks: number,
+  blockingCount: number,
+): LockWarning[] {
+  const warnings: LockWarning[] = [];
+
+  if (blockingCount > 0) {
+    warnings.push({
+      severity: "HIGH",
+      message: `${blockingCount.toString()} blocked queries detected`,
+      recommendation:
+        "Review blocking queries and consider terminating long-running transactions",
+    });
+  }
+
+  if (totalLocks > 100) {
+    warnings.push({
+      severity: "MEDIUM",
+      message: `High number of locks (${totalLocks.toString()}) - showing top 50`,
+      recommendation:
+        "May indicate lock contention or long-running transactions",
+    });
+  }
+
+  if (warnings.length === 0) {
+    warnings.push({
+      severity: "INFO",
+      message: "No lock contention detected",
+    });
+  }
+
+  return warnings;
+}
+
 export function createLocksResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -43,7 +96,6 @@ export function createLocksResource(
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
     handler: async (_uri: string, _context: RequestContext) => {
-      // Get lock information
       const locksResult = await adapter.executeQuery(`
                 SELECT
                     l.locktype,
@@ -66,9 +118,8 @@ export function createLocksResource(
                 ORDER BY l.granted, a.query_start NULLS LAST
                 LIMIT 50
             `);
-      const locks = (locksResult.rows ?? []) as unknown as LockRow[];
+      const locks = (locksResult.rows ?? []).map(mapLockRow);
 
-      // Get active session count for context
       const sessionResult = await adapter.executeQuery(`
                 SELECT COUNT(*) as count FROM pg_stat_activity 
                 WHERE pid != pg_backend_pid() 
@@ -76,43 +127,10 @@ export function createLocksResource(
             `);
       const activeSessions = Number(sessionResult.rows?.[0]?.["count"] ?? 0);
 
-      // Analyze locks
-      const blockingLocks = locks.filter((lock: LockRow) => !lock.granted);
-      const activeLocks = locks.filter((lock: LockRow) => lock.granted);
+      const blockingLocks = locks.filter((lock) => !lock.granted);
+      const activeLocks = locks.filter((lock) => lock.granted);
+      const warnings = buildLockWarnings(locks.length, blockingLocks.length);
 
-      // Generate warnings
-      const warnings: LockWarning[] = [];
-
-      if (blockingLocks.length > 0) {
-        warnings.push({
-          severity: "HIGH",
-          message:
-            blockingLocks.length.toString() + " blocked queries detected",
-          recommendation:
-            "Review blocking queries and consider terminating long-running transactions",
-        });
-      }
-
-      if (locks.length > 100) {
-        warnings.push({
-          severity: "MEDIUM",
-          message:
-            "High number of locks (" +
-            locks.length.toString() +
-            ") - showing top 50",
-          recommendation:
-            "May indicate lock contention or long-running transactions",
-        });
-      }
-
-      if (warnings.length === 0) {
-        warnings.push({
-          severity: "INFO",
-          message: "No lock contention detected",
-        });
-      }
-
-      // Generate summary message
       const summary =
         locks.length === 0
           ? `No locks detected. ${String(activeSessions)} active sessions. Empty result is normal when queries complete quickly.`

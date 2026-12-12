@@ -164,155 +164,153 @@ export function createVectorExtensionTool(
   };
 }
 
+const AddColumnSchemaBase = z.object({
+  table: z.string().optional().describe("Table name"),
+  tableName: z.string().optional().describe("Alias for table"),
+  column: z.string().optional().describe("Column name"),
+  col: z.string().optional().describe("Alias for column"),
+  dimensions: z
+    .number()
+    .optional()
+    .describe("Vector dimensions (e.g., 1536 for OpenAI)"),
+  schema: z.string().optional().describe("Database schema (default: public)"),
+  ifNotExists: z
+    .boolean()
+    .optional()
+    .describe("Skip if column already exists (default: false)"),
+});
+
+const AddColumnSchema = AddColumnSchemaBase.transform((data) => ({
+  table: data.table ?? data.tableName ?? "",
+  column: data.column ?? data.col ?? "",
+  dimensions: data.dimensions,
+  schema: data.schema,
+  ifNotExists: data.ifNotExists ?? false,
+}));
+
+function validateAddColumnInput(
+  parsed: z.infer<typeof AddColumnSchema>,
+): Record<string, unknown> | null {
+  if (parsed.table === "") {
+    return {
+      success: false,
+      error: "table (or tableName) parameter is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      requiredParams: ["table", "column", "dimensions"],
+    };
+  }
+  if (parsed.column === "") {
+    return {
+      success: false,
+      error: "column (or col) parameter is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      requiredParams: ["table", "column", "dimensions"],
+    };
+  }
+  if (parsed.dimensions === undefined) {
+    return {
+      success: false,
+      error: "dimensions parameter is required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      requiredParams: ["table", "column", "dimensions"],
+    };
+  }
+  return null;
+}
+
+async function handleVectorAddColumn(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = AddColumnSchema.parse(params);
+    const inputErr = validateAddColumnInput(parsed);
+    if (inputErr !== null) return inputErr;
+
+    const schemaName = parsed.schema ?? "public";
+    const tableName = sanitizeTableName(parsed.table, parsed.schema);
+    const columnName = sanitizeIdentifier(parsed.column);
+
+    const tblCheckResult = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, parsed.table],
+    );
+    if ((tblCheckResult.rows?.length ?? 0) === 0) {
+      return {
+        success: false,
+        error: `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+        code: "TABLE_NOT_FOUND",
+        category: "resource",
+        suggestion: "Use pg_list_tables to find available tables",
+      };
+    }
+
+    if (parsed.ifNotExists) {
+      const checkResult = await adapter.executeQuery(
+        `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+        [schemaName, parsed.table, parsed.column],
+      );
+      if (checkResult.rows && checkResult.rows.length > 0) {
+        return {
+          success: true,
+          table: parsed.table,
+          column: parsed.column,
+          dimensions: parsed.dimensions,
+          ifNotExists: true,
+          alreadyExists: true,
+          message: `Column ${parsed.column} already exists on table ${parsed.table}`,
+        };
+      }
+    }
+
+    try {
+      await adapter.executeQuery(
+        `ALTER TABLE ${tableName} ADD COLUMN ${columnName} vector(${String(parsed.dimensions)})`,
+      );
+      return {
+        success: true,
+        table: parsed.table,
+        column: parsed.column,
+        dimensions: parsed.dimensions,
+        ifNotExists: parsed.ifNotExists,
+      };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("already exists")) {
+        return {
+          success: false,
+          error: `Column '${parsed.column}' already exists on table '${parsed.table}'`,
+          code: "COLUMN_ALREADY_EXISTS",
+          category: "validation",
+          suggestion:
+            "Use ifNotExists: true to skip if column already exists",
+        };
+      }
+      throw err;
+    }
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_vector_add_column",
+    });
+  }
+}
+
 export function createVectorAddColumnTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  // Base schema for MCP visibility (Split Schema pattern)
-  const AddColumnSchemaBase = z.object({
-    table: z.string().optional().describe("Table name"),
-    tableName: z.string().optional().describe("Alias for table"),
-    column: z.string().optional().describe("Column name"),
-    col: z.string().optional().describe("Alias for column"),
-    dimensions: z
-      .number()
-      .optional()
-      .describe("Vector dimensions (e.g., 1536 for OpenAI)"),
-    schema: z.string().optional().describe("Database schema (default: public)"),
-    ifNotExists: z
-      .boolean()
-      .optional()
-      .describe("Skip if column already exists (default: false)"),
-  });
-
-  // Transformed schema with alias resolution for handler
-  const AddColumnSchema = AddColumnSchemaBase.transform((data) => ({
-    table: data.table ?? data.tableName ?? "",
-    column: data.column ?? data.col ?? "",
-    dimensions: data.dimensions,
-    schema: data.schema,
-    ifNotExists: data.ifNotExists ?? false,
-  }));
-
   return {
     name: "pg_vector_add_column",
     description:
       "Add a vector column to a table. Requires: table, column, dimensions.",
     group: "vector",
-    // Use base schema for MCP visibility
     inputSchema: AddColumnSchemaBase,
     outputSchema: VectorAddColumnOutputSchema,
     annotations: write("Add Vector Column"),
     icons: getToolIcons("vector", write("Add Vector Column")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = AddColumnSchema.parse(params);
-
-        // Validate required params with clear errors
-        if (parsed.table === "") {
-          return {
-            success: false,
-            error: "table (or tableName) parameter is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: ["table", "column", "dimensions"],
-          };
-        }
-        if (parsed.column === "") {
-          return {
-            success: false,
-            error: "column (or col) parameter is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: ["table", "column", "dimensions"],
-          };
-        }
-        if (parsed.dimensions === undefined) {
-          return {
-            success: false,
-            error: "dimensions parameter is required",
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            requiredParams: ["table", "column", "dimensions"],
-          };
-        }
-
-        const schemaName = parsed.schema ?? "public";
-        const tableName = sanitizeTableName(parsed.table, parsed.schema);
-        const columnName = sanitizeIdentifier(parsed.column);
-
-        // Verify table exists before ALTER TABLE
-        const tblCheckSql = `
-        SELECT 1 FROM information_schema.tables
-        WHERE table_schema = $1 AND table_name = $2
-      `;
-        const tblCheckResult = await adapter.executeQuery(tblCheckSql, [
-          schemaName,
-          parsed.table,
-        ]);
-        if ((tblCheckResult.rows?.length ?? 0) === 0) {
-          return {
-            success: false,
-            error: `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
-            code: "TABLE_NOT_FOUND",
-            category: "resource",
-            suggestion: "Use pg_list_tables to find available tables",
-          };
-        }
-
-        // Check if column exists when ifNotExists is true
-        if (parsed.ifNotExists) {
-          const checkSql = `
-          SELECT 1 FROM information_schema.columns
-          WHERE table_schema = $1 AND table_name = $2 AND column_name = $3
-        `;
-          const checkResult = await adapter.executeQuery(checkSql, [
-            schemaName,
-            parsed.table,
-            parsed.column,
-          ]);
-          if (checkResult.rows && checkResult.rows.length > 0) {
-            return {
-              success: true,
-              table: parsed.table,
-              column: parsed.column,
-              dimensions: parsed.dimensions,
-              ifNotExists: true,
-              alreadyExists: true,
-              message: `Column ${parsed.column} already exists on table ${parsed.table}`,
-            };
-          }
-        }
-
-        const sql = `ALTER TABLE ${tableName} ADD COLUMN ${columnName} vector(${String(parsed.dimensions)})`;
-        try {
-          await adapter.executeQuery(sql);
-          return {
-            success: true,
-            table: parsed.table,
-            column: parsed.column,
-            dimensions: parsed.dimensions,
-            ifNotExists: parsed.ifNotExists,
-          };
-        } catch (err: unknown) {
-          const msg = err instanceof Error ? err.message : String(err);
-          // Duplicate column: PG code 42701
-          if (msg.includes("already exists")) {
-            return {
-              success: false,
-              error: `Column '${parsed.column}' already exists on table '${parsed.table}'`,
-              code: "COLUMN_ALREADY_EXISTS",
-              category: "validation",
-              suggestion:
-                "Use ifNotExists: true to skip if column already exists",
-            };
-          }
-          throw err;
-        }
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_vector_add_column",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleVectorAddColumn(adapter, params),
   };
 }

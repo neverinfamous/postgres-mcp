@@ -7,9 +7,9 @@
  */
 
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
+import { isToolGroup } from "../filtering/tool-filter.js";
 import { TOOL_GROUP_SCOPES, TOOL_SCOPE_OVERRIDES } from "./scopes.js";
 import type { StandardScope } from "./scopes.js";
-import type { ToolGroup } from "../types/index.js";
 
 /**
  * Map from tool name to required minimum scope.
@@ -20,7 +20,8 @@ const toolScopeMap = new Map<string, StandardScope>();
 
 // Build the reverse map at module load
 for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
-  const scope = TOOL_GROUP_SCOPES[group as ToolGroup];
+  if (!isToolGroup(group)) continue;
+  const scope = TOOL_GROUP_SCOPES[group];
   if (scope) {
     for (const toolName of tools) {
       toolScopeMap.set(toolName, scope);

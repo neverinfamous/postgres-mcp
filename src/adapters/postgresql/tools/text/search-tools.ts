@@ -120,6 +120,119 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_text_sentiment
 // =============================================================================
 
+const POSITIVE_SENTIMENT_WORDS: readonly string[] = [
+  "good",
+  "great",
+  "excellent",
+  "amazing",
+  "wonderful",
+  "fantastic",
+  "love",
+  "happy",
+  "positive",
+  "best",
+  "beautiful",
+  "awesome",
+  "perfect",
+  "nice",
+  "helpful",
+  "thank",
+  "thanks",
+  "pleased",
+  "satisfied",
+  "recommend",
+  "enjoy",
+  "impressive",
+  "brilliant",
+];
+
+const NEGATIVE_SENTIMENT_WORDS: readonly string[] = [
+  "bad",
+  "terrible",
+  "awful",
+  "horrible",
+  "worst",
+  "hate",
+  "angry",
+  "disappointed",
+  "poor",
+  "wrong",
+  "problem",
+  "issue",
+  "fail",
+  "failed",
+  "broken",
+  "useless",
+  "waste",
+  "frustrating",
+  "annoyed",
+  "unhappy",
+  "negative",
+  "complaint",
+  "slow",
+];
+
+function handleTextSentiment(params: unknown): Promise<unknown> {
+  try {
+    const parsed = SentimentSchema.parse(params ?? {});
+    if (!parsed.text || parsed.text.trim().length === 0) {
+      throw new ValidationError("Text must not be empty");
+    }
+    const words = parsed.text.toLowerCase().split(/\s+/);
+    const matchedPositive = words
+      .map((w) => w.replace(/[^a-z]/g, ""))
+      .filter((w) => POSITIVE_SENTIMENT_WORDS.includes(w));
+    const matchedNegative = words
+      .map((w) => w.replace(/[^a-z]/g, ""))
+      .filter((w) => NEGATIVE_SENTIMENT_WORDS.includes(w));
+
+    const positiveScore = matchedPositive.length;
+    const negativeScore = matchedNegative.length;
+    const totalScore = positiveScore - negativeScore;
+
+    let sentiment: string;
+    if (totalScore > 2) sentiment = "very_positive";
+    else if (totalScore > 0) sentiment = "positive";
+    else if (totalScore < -2) sentiment = "very_negative";
+    else if (totalScore < 0) sentiment = "negative";
+    else sentiment = "neutral";
+
+    const result: {
+      sentiment: string;
+      score: number;
+      positiveCount: number;
+      negativeCount: number;
+      confidence: string;
+      matchedPositive?: string[];
+      matchedNegative?: string[];
+    } = {
+      sentiment,
+      score: totalScore,
+      positiveCount: positiveScore,
+      negativeCount: negativeScore,
+      confidence:
+        positiveScore + negativeScore > 3
+          ? "high"
+          : positiveScore + negativeScore > 1
+            ? "medium"
+            : "low",
+    };
+
+    if (parsed.returnWords) {
+      result.matchedPositive = matchedPositive;
+      result.matchedNegative = matchedNegative;
+    }
+
+    return Promise.resolve({ success: true, ...result });
+  } catch (error: unknown) {
+    return Promise.resolve(
+      formatHandlerErrorResponse(error, {
+        tool: "pg_text_sentiment",
+      }),
+    );
+  }
+}
+
 /**
  * Basic sentiment analysis using word matching
  */
@@ -135,119 +248,7 @@ export function createTextSentimentTool(
     outputSchema: TextSentimentOutputSchema,
     annotations: readOnly("Text Sentiment"),
     icons: getToolIcons("text", readOnly("Text Sentiment")),
-    handler: (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = SentimentSchema.parse(params ?? {});
-        if (!parsed.text || parsed.text.trim().length === 0) {
-          throw new ValidationError("Text must not be empty");
-        }
-        const text = parsed.text.toLowerCase();
-
-        const positiveWords = [
-          "good",
-          "great",
-          "excellent",
-          "amazing",
-          "wonderful",
-          "fantastic",
-          "love",
-          "happy",
-          "positive",
-          "best",
-          "beautiful",
-          "awesome",
-          "perfect",
-          "nice",
-          "helpful",
-          "thank",
-          "thanks",
-          "pleased",
-          "satisfied",
-          "recommend",
-          "enjoy",
-          "impressive",
-          "brilliant",
-        ];
-
-        const negativeWords = [
-          "bad",
-          "terrible",
-          "awful",
-          "horrible",
-          "worst",
-          "hate",
-          "angry",
-          "disappointed",
-          "poor",
-          "wrong",
-          "problem",
-          "issue",
-          "fail",
-          "failed",
-          "broken",
-          "useless",
-          "waste",
-          "frustrating",
-          "annoyed",
-          "unhappy",
-          "negative",
-          "complaint",
-          "slow",
-        ];
-
-        const words = text.split(/\s+/);
-        const matchedPositive = words
-          .map((w) => w.replace(/[^a-z]/g, ""))
-          .filter((w) => positiveWords.includes(w));
-        const matchedNegative = words
-          .map((w) => w.replace(/[^a-z]/g, ""))
-          .filter((w) => negativeWords.includes(w));
-
-        const positiveScore = matchedPositive.length;
-        const negativeScore = matchedNegative.length;
-        const totalScore = positiveScore - negativeScore;
-
-        let sentiment: string;
-        if (totalScore > 2) sentiment = "very_positive";
-        else if (totalScore > 0) sentiment = "positive";
-        else if (totalScore < -2) sentiment = "very_negative";
-        else if (totalScore < 0) sentiment = "negative";
-        else sentiment = "neutral";
-
-        const result: {
-          sentiment: string;
-          score: number;
-          positiveCount: number;
-          negativeCount: number;
-          confidence: string;
-          matchedPositive?: string[];
-          matchedNegative?: string[];
-        } = {
-          sentiment,
-          score: totalScore,
-          positiveCount: positiveScore,
-          negativeCount: negativeScore,
-          confidence:
-            positiveScore + negativeScore > 3
-              ? "high"
-              : positiveScore + negativeScore > 1
-                ? "medium"
-                : "low",
-        };
-
-        if (parsed.returnWords) {
-          result.matchedPositive = matchedPositive;
-          result.matchedNegative = matchedNegative;
-        }
-
-        return Promise.resolve({ success: true, ...result });
-      } catch (error: unknown) {
-        return Promise.resolve(
-          formatHandlerErrorResponse(error, {
-            tool: "pg_text_sentiment",
-          }),
-        );
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleTextSentiment(params),
   };
 }

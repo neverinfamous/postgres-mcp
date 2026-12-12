@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../utils/type-guards.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
@@ -51,11 +52,10 @@ export const CreateCollectionSchemaBase = z.object({
 
 export const CreateCollectionSchema = z.preprocess(
   (val: unknown) => {
-    if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+    if (isRecord(val)) {
       return {
-        ...obj,
-        name: obj["name"] ?? obj["collection"],
+        ...val,
+        name: val["name"] ?? val["collection"],
       };
     }
     return val;
@@ -87,11 +87,10 @@ export const DropCollectionSchemaBase = z.object({
 
 export const DropCollectionSchema = z.preprocess(
   (val: unknown) => {
-    if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
+    if (isRecord(val)) {
       return {
-        ...obj,
-        name: obj["name"] ?? obj["collection"],
+        ...val,
+        name: val["name"] ?? val["collection"],
       };
     }
     return val;
@@ -257,9 +256,8 @@ export const CreateDocIndexSchemaBase = z.object({
 
 export const CreateDocIndexSchema = z.preprocess(
   (val: unknown) => {
-    if (typeof val === "object" && val !== null) {
-      const obj = val as Record<string, unknown>;
-      const processed: Record<string, unknown> = { ...obj };
+    if (isRecord(val)) {
+      const processed: Record<string, unknown> = { ...val };
       // Map 'field' to 'fields' array if 'fields' is missing
       if (
         processed["fields"] === undefined &&
@@ -285,9 +283,9 @@ export const CreateDocIndexSchema = z.preprocess(
         Array.isArray(processed["fields"]) &&
         processed["fields"].length > 0
       ) {
-        const firstField = processed["fields"][0] as Record<string, unknown>;
+        const firstField: unknown = processed["fields"][0];
         const pathStr =
-          typeof firstField["path"] === "string"
+          isRecord(firstField) && typeof firstField["path"] === "string"
             ? firstField["path"]
             : "unknown";
         processed["name"] =

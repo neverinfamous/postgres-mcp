@@ -12,8 +12,97 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { logger } from "../../utils/logger.js";
+import { asOptionalString } from "../../utils/type-guards.js";
 import { DEFAULTS, readBody } from "./security.js";
 import type { HttpTransportConfig } from "./types.js";
+
+async function handleExistingStreamableSession(
+  req: IncomingMessage,
+  res: ServerResponse,
+  body: unknown,
+  sessionId: string,
+  transports: Map<
+    string,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    StreamableHTTPServerTransport | SSEServerTransport
+  >,
+): Promise<boolean> {
+  if (!transports.has(sessionId)) return false;
+  const existing = transports.get(sessionId);
+  if (existing instanceof StreamableHTTPServerTransport) {
+    await existing.handleRequest(req, res, body);
+    return true;
+  }
+  res.writeHead(400, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: {
+        code: -32000,
+        message:
+          "Bad Request: Session exists but uses a different transport protocol",
+      },
+      id: null,
+    }),
+  );
+  return true;
+}
+
+async function readPostBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBodySize: number,
+): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  try {
+    return { ok: true, body: await readBody(req, res, maxBodySize) };
+  } catch (readError) {
+    if (
+      readError instanceof Error &&
+      readError.message === "Payload too large"
+    ) {
+      return { ok: false };
+    }
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: { code: -32700, message: "Parse error: Invalid JSON" },
+        id: null,
+      }),
+    );
+    return { ok: false };
+  }
+}
+
+async function handleNonPostRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  sessionId: string | undefined,
+  transports: Map<
+    string,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    StreamableHTTPServerTransport | SSEServerTransport
+  >,
+): Promise<void> {
+  if (sessionId && transports.has(sessionId)) {
+    const existing = transports.get(sessionId);
+    if (existing instanceof StreamableHTTPServerTransport) {
+      await existing.handleRequest(req, res);
+      return;
+    }
+  }
+  res.writeHead(400, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: {
+        code: -32000,
+        message: "Bad Request: No valid session ID provided",
+      },
+      id: null,
+    }),
+  );
+}
 
 /**
  * Handle Streamable HTTP requests on `/mcp`.
@@ -32,80 +121,34 @@ export async function handleStreamableRequest(
   >,
   onConnect?: (transport: Transport) => void | Promise<void>,
 ): Promise<void> {
-  const sessionId = req.headers["mcp-session-id"] as string | undefined;
+  const sessionId = asOptionalString(req.headers["mcp-session-id"]);
 
-  // For non-POST requests (GET for SSE stream, DELETE for session termination),
-  // delegate directly to the transport if we have a valid session
   if (req.method !== "POST") {
-    if (sessionId && transports.has(sessionId)) {
-      const existing = transports.get(sessionId);
-      if (existing instanceof StreamableHTTPServerTransport) {
-        await existing.handleRequest(req, res);
-        return;
-      }
-    }
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message: "Bad Request: No valid session ID provided",
-        },
-        id: null,
-      }),
-    );
+    await handleNonPostRequest(req, res, sessionId, transports);
     return;
   }
 
-  // POST requests — pre-parse the body so the SDK receives parsed JSON
-  const maxBodySize = config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
-  let body: unknown;
-  try {
-    body = await readBody(req, res, maxBodySize);
-  } catch (readError) {
-    // readBody rejects with "Payload too large" after sending 413 to client
-    if (
-      readError instanceof Error &&
-      readError.message === "Payload too large"
-    ) {
-      return;
-    }
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error: Invalid JSON" },
-        id: null,
-      }),
-    );
+  const parsed = await readPostBody(
+    req,
+    res,
+    config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE,
+  );
+  if (!parsed.ok) return;
+  const { body } = parsed;
+
+  if (
+    sessionId &&
+    (await handleExistingStreamableSession(
+      req,
+      res,
+      body,
+      sessionId,
+      transports,
+    ))
+  ) {
     return;
   }
 
-  // Existing session — route to the correct transport
-  if (sessionId && transports.has(sessionId)) {
-    const existing = transports.get(sessionId);
-    if (existing instanceof StreamableHTTPServerTransport) {
-      await existing.handleRequest(req, res, body);
-      return;
-    }
-    // Session exists but uses legacy SSE transport
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message:
-            "Bad Request: Session exists but uses a different transport protocol",
-        },
-        id: null,
-      }),
-    );
-    return;
-  }
-
-  // No session ID — must be an initialization request
   if (!sessionId && isInitializeRequest(body)) {
     const newTransport = new StreamableHTTPServerTransport({
       sessionIdGenerator: () => randomUUID(),
@@ -116,24 +159,14 @@ export async function handleStreamableRequest(
         transports.set(newSessionId, newTransport);
       },
     });
-
-    // Clean up on close
     newTransport.onclose = () => {
       const sid = newTransport.sessionId;
       if (sid && transports.has(sid)) {
-        logger.debug("Streamable HTTP transport closed", {
-          sessionId: sid,
-        });
+        logger.debug("Streamable HTTP transport closed", { sessionId: sid });
         transports.delete(sid);
       }
     };
-
-    // Connect MCP server to this transport (must complete before handling request)
-    if (onConnect) {
-      await onConnect(newTransport);
-    }
-
-    // Handle request with pre-parsed body
+    if (onConnect) await onConnect(newTransport);
     await newTransport.handleRequest(req, res, body);
     return;
   }

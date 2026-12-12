@@ -123,11 +123,51 @@ const BIND_PG_SURFACE_SCRIPT = `(function(hostDispatch, shapeJson) {
   return pgSurface;
 })`;
 
-type BootstrapFn = (hostLog: (msg: string) => void) => void;
 type BindPgFn = (
   hostDispatch: (group: string, method: string, args: unknown[]) => unknown,
   shapeJson: string,
 ) => unknown;
+
+function isCallable(
+  val: unknown,
+): val is (...args: unknown[]) => unknown {
+  return typeof val === "function";
+}
+
+function collectBindingsShape(apiBindings: Record<string, unknown>): {
+  groupsShape: Record<string, string[]>;
+  topLevelShape: string[];
+} {
+  const groupsShape: Record<string, string[]> = {};
+  const topLevelShape: string[] = [];
+  for (const [key, val] of Object.entries(apiBindings)) {
+    if (typeof val === "function") topLevelShape.push(key);
+    else if (typeof val === "object" && val !== null) {
+      groupsShape[key] = Object.entries(val)
+        .filter(([, mVal]) => typeof mVal === "function")
+        .map(([mKey]) => mKey);
+    }
+  }
+  return { groupsShape, topLevelShape };
+}
+
+function createHostDispatch(
+  apiBindings: Record<string, unknown>,
+): (group: string, method: string, args: unknown[]) => unknown {
+  const dispatch = (group: string, method: string, args: unknown[]): unknown => {
+    if (group === "_top") {
+      const topFn = apiBindings[method];
+      if (!isCallable(topFn)) throw new Error(`Method pg.${method} is not a function`);
+      return topFn(...args);
+    }
+    const grp = apiBindings[group];
+    const fn: unknown = typeof grp === "object" && grp !== null ? Reflect.get(grp, method) : undefined;
+    if (!isCallable(fn)) throw new Error(`Method pg.${group}.${method} is not a function`);
+    return fn(...args);
+  };
+  Object.setPrototypeOf(dispatch, null);
+  return dispatch;
+}
 
 export class CodeModeSandbox {
   private readonly context: vm.Context;
@@ -165,17 +205,27 @@ export class CodeModeSandbox {
       },
     );
 
-    const bindPgFn = vm.runInContext(BIND_PG_SURFACE_SCRIPT, context) as BindPgFn;
-    const bootstrapFn = vm.runInContext(
+    const rawBindPg: unknown = vm.runInContext(BIND_PG_SURFACE_SCRIPT, context);
+    const rawBootstrap: unknown = vm.runInContext(
       BOOTSTRAP_REALM_SCRIPT,
       context,
-    ) as BootstrapFn;
+    );
+    if (typeof rawBindPg !== "function" || typeof rawBootstrap !== "function") {
+      throw new Error("Failed to initialize sandbox bootstrap functions");
+    }
+    const bindPgFn: BindPgFn = (hostDispatch, shapeJson) => {
+      const bound: unknown = Reflect.apply(rawBindPg, undefined, [
+        hostDispatch,
+        shapeJson,
+      ]);
+      return bound;
+    };
 
     const hostLog = (msg: string): void => {
       sharedLogBuffer.push(msg);
     };
     Object.setPrototypeOf(hostLog, null);
-    bootstrapFn(hostLog);
+    Reflect.apply(rawBootstrap, undefined, [hostLog]);
 
     return new CodeModeSandbox(context, bindPgFn, opts, sharedLogBuffer);
   }
@@ -198,45 +248,8 @@ export class CodeModeSandbox {
     const startRss = process.memoryUsage.rss();
 
     try {
-      const groupsShape: Record<string, string[]> = {};
-      const topLevelShape: string[] = [];
-
-      for (const [key, val] of Object.entries(apiBindings)) {
-        if (typeof val === "function") {
-          topLevelShape.push(key);
-        } else if (typeof val === "object" && val !== null) {
-          const methodNames: string[] = [];
-          for (const [mKey, mVal] of Object.entries(
-            val as Record<string, unknown>,
-          )) {
-            if (typeof mVal === "function") {
-              methodNames.push(mKey);
-            }
-          }
-          groupsShape[key] = methodNames;
-        }
-      }
-
-      const hostDispatch = (
-        group: string,
-        method: string,
-        args: unknown[],
-      ): unknown => {
-        if (group === "_top") {
-          const topFn = apiBindings[method];
-          if (typeof topFn !== "function") {
-            throw new Error(`Method pg.${method} is not a function`);
-          }
-          return (topFn as (...a: unknown[]) => unknown)(...args);
-        }
-        const grp = apiBindings[group] as Record<string, unknown> | undefined;
-        const fn = grp?.[method];
-        if (typeof fn !== "function") {
-          throw new Error(`Method pg.${group}.${method} is not a function`);
-        }
-        return (fn as (...a: unknown[]) => unknown)(...args);
-      };
-      Object.setPrototypeOf(hostDispatch, null);
+      const { groupsShape, topLevelShape } = collectBindingsShape(apiBindings);
+      const hostDispatch = createHostDispatch(apiBindings);
 
       this.context["pg"] = this.bindPgFn(
         hostDispatch,
@@ -246,10 +259,11 @@ export class CodeModeSandbox {
       const wrappedCode = IIFE_PREFIX + transformAutoReturn(code) + IIFE_SUFFIX;
       const script = this.getOrCompileScript(wrappedCode);
 
-      const result = await (script.runInContext(this.context, {
+      const rawPromise: unknown = script.runInContext(this.context, {
         timeout: effectiveTimeout,
         breakOnSigint: true,
-      }) as Promise<unknown>);
+      });
+      const result: unknown = await rawPromise;
 
       const endTime = performance.now();
       const endRss = process.memoryUsage.rss();

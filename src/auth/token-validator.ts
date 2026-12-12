@@ -13,6 +13,7 @@ import type {
 import { JwksFetchError } from "./errors.js";
 import { parseScopes } from "./scopes.js";
 import { logger } from "../utils/logger.js";
+import { asOptionalString } from "../utils/type-guards.js";
 
 /**
  * JWT Token Validator with JWKS support
@@ -61,14 +62,14 @@ export class TokenValidator {
       // Extract claims
       const claims: TokenClaims = {
         sub: payload.sub ?? "",
-        scopes: parseScopes(payload["scope"] as string | undefined),
+        scopes: parseScopes(asOptionalString(payload["scope"])),
         exp: payload.exp ?? 0,
         iat: payload.iat ?? 0,
         iss: payload.iss,
         aud: payload.aud,
         nbf: payload.nbf,
         jti: payload.jti,
-        client_id: payload["client_id"] as string | undefined,
+        client_id: asOptionalString(payload["client_id"]),
       };
 
       logger.debug("Token validated successfully", { sub: claims.sub });

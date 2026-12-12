@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
 
 // =============================================================================
@@ -102,17 +103,16 @@ const CascadeSimulatorInnerSchema = z.object({
 
 export const CascadeSimulatorSchema = z.preprocess((input: unknown) => {
   if (typeof input === "string") return { table: input };
-  if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+  if (isRecord(input)) {
     // Parse schema.table format
     if (
-      typeof obj["table"] === "string" &&
-      obj["table"].includes(".") &&
-      typeof obj["schema"] === "undefined"
+      typeof input["table"] === "string" &&
+      input["table"].includes(".") &&
+      typeof input["schema"] === "undefined"
     ) {
-      const parts = obj["table"].split(".");
+      const parts = input["table"].split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...obj, schema: parts[0], table: parts[1] };
+        return { ...input, schema: parts[0], table: parts[1] };
       }
     }
   }
@@ -221,16 +221,15 @@ const ConstraintAnalysisInnerSchema = z.object({
 
 export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
   if (typeof input === "string") return { table: input };
-  if (typeof input === "object" && input !== null) {
-    const obj = input as Record<string, unknown>;
+  if (isRecord(input)) {
     if (
-      typeof obj["table"] === "string" &&
-      obj["table"].includes(".") &&
-      typeof obj["schema"] === "undefined"
+      typeof input["table"] === "string" &&
+      input["table"].includes(".") &&
+      typeof input["schema"] === "undefined"
     ) {
-      const parts = obj["table"].split(".");
+      const parts = input["table"].split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...obj, schema: parts[0], table: parts[1] };
+        return { ...input, schema: parts[0], table: parts[1] };
       }
     }
   }
@@ -258,14 +257,16 @@ export const MigrationRisksSchemaBase = z.object({
 
 export const MigrationRisksSchema = z.preprocess(
   (input: unknown) => {
-    if (typeof input === "object" && input !== null) {
-      const obj = input as Record<string, unknown>;
+    if (isRecord(input)) {
       // Accept statement/sql aliases
-      if (obj["statement"] !== undefined && obj["statements"] === undefined) {
-        return { ...obj, statements: [obj["statement"]] };
+      if (
+        input["statement"] !== undefined &&
+        input["statements"] === undefined
+      ) {
+        return { ...input, statements: [input["statement"]] };
       }
-      if (obj["sql"] !== undefined && obj["statements"] === undefined) {
-        return { ...obj, statements: [obj["sql"]] };
+      if (input["sql"] !== undefined && input["statements"] === undefined) {
+        return { ...input, statements: [input["sql"]] };
       }
     }
     return input;

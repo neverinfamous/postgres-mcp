@@ -6,33 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupPartmanPrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_partman",
-    description:
-      "Complete guide for setting up automated partition lifecycle management with pg_partman including time-based and serial partitioning.",
-    arguments: [
-      {
-        name: "partitionType",
-        description: "Partition type: time, serial, id",
-        required: false,
-      },
-      {
-        name: "interval",
-        description: "Partition interval: daily, weekly, monthly, yearly",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const partitionType = args["partitionType"] ?? "time";
-      const interval = args["interval"] ?? "daily";
-
-      let content = `# pg_partman Setup Guide - ${partitionType.charAt(0).toUpperCase() + partitionType.slice(1)} Partitioning
-
-## pg_partman Overview
+const PARTMAN_INTRO = `## pg_partman Overview
 
 pg_partman automates partition lifecycle management:
 - Automatic child partition creation
@@ -55,36 +29,7 @@ SELECT * FROM pg_extension WHERE extname = 'pg_partman';
 
 `;
 
-      if (partitionType === "time") {
-        content += `\`\`\`sql
--- Time-based partitioning (${interval})
-CREATE TABLE events (
-    id BIGSERIAL,
-    event_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    event_type VARCHAR(50),
-    payload JSONB,
-    PRIMARY KEY (id, event_time)
-) PARTITION BY RANGE (event_time);
-
--- Create default partition for safety
-CREATE TABLE events_default PARTITION OF events DEFAULT;
-\`\`\`
-
-### 3. Configure pg_partman
-
-\`\`\`sql
-SELECT partman.create_parent(
-    p_parent_table => 'public.events',
-    p_control => 'event_time',
-    p_type => 'native',
-    p_interval => '${interval === "daily" ? "1 day" : interval === "weekly" ? "1 week" : interval === "monthly" ? "1 month" : "1 year"}',
-    p_premake => 4,  -- Create 4 future partitions
-    p_start_partition => (NOW() - INTERVAL '1 month')::text
-);
-\`\`\`
-`;
-      } else if (partitionType === "serial" || partitionType === "id") {
-        content += `\`\`\`sql
+const PARTMAN_SERIAL_SECTION = `\`\`\`sql
 -- ID/Serial-based partitioning
 CREATE TABLE orders (
     id BIGSERIAL,
@@ -110,20 +55,8 @@ SELECT partman.create_parent(
 );
 \`\`\`
 `;
-      }
 
-      content += `
-### 4. Set Retention Policy
-
-\`\`\`sql
-UPDATE partman.part_config
-SET retention = '${interval === "daily" ? "90 days" : interval === "weekly" ? "52 weeks" : interval === "monthly" ? "24 months" : "5 years"}',
-    retention_keep_table = false,  -- Drop old partitions
-    retention_keep_index = false
-WHERE parent_table = 'public.events';
-\`\`\`
-
-Or use the tool: \`pg_partman_set_retention\`
+const PARTMAN_FOOTER = `Or use the tool: \`pg_partman_set_retention\`
 
 ### 5. Schedule Maintenance
 
@@ -213,7 +146,100 @@ DROP TABLE events_old;
 
 **Pro Tip:** pg_partman + pg_cron = fully automated partition lifecycle!`;
 
-      return Promise.resolve(content);
+function buildPartmanTimeSection(interval: string): string {
+  const pgInterval =
+    interval === "daily"
+      ? "1 day"
+      : interval === "weekly"
+        ? "1 week"
+        : interval === "monthly"
+          ? "1 month"
+          : "1 year";
+
+  return `\`\`\`sql
+-- Time-based partitioning (${interval})
+CREATE TABLE events (
+    id BIGSERIAL,
+    event_time TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    event_type VARCHAR(50),
+    payload JSONB,
+    PRIMARY KEY (id, event_time)
+) PARTITION BY RANGE (event_time);
+
+-- Create default partition for safety
+CREATE TABLE events_default PARTITION OF events DEFAULT;
+\`\`\`
+
+### 3. Configure pg_partman
+
+\`\`\`sql
+SELECT partman.create_parent(
+    p_parent_table => 'public.events',
+    p_control => 'event_time',
+    p_type => 'native',
+    p_interval => '${pgInterval}',
+    p_premake => 4,  -- Create 4 future partitions
+    p_start_partition => (NOW() - INTERVAL '1 month')::text
+);
+\`\`\`
+`;
+}
+
+export function createSetupPartmanPrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_partman",
+    description:
+      "Complete guide for setting up automated partition lifecycle management with pg_partman including time-based and serial partitioning.",
+    arguments: [
+      {
+        name: "partitionType",
+        description: "Partition type: time, serial, id",
+        required: false,
+      },
+      {
+        name: "interval",
+        description: "Partition interval: daily, weekly, monthly, yearly",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const partitionType = args["partitionType"] ?? "time";
+      const interval = args["interval"] ?? "daily";
+      const title =
+        partitionType.charAt(0).toUpperCase() + partitionType.slice(1);
+      const retention =
+        interval === "daily"
+          ? "90 days"
+          : interval === "weekly"
+            ? "52 weeks"
+            : interval === "monthly"
+              ? "24 months"
+              : "5 years";
+
+      const typeSection =
+        partitionType === "time"
+          ? buildPartmanTimeSection(interval)
+          : partitionType === "serial" || partitionType === "id"
+            ? PARTMAN_SERIAL_SECTION
+            : "";
+
+      return Promise.resolve(`# pg_partman Setup Guide - ${title} Partitioning
+
+${PARTMAN_INTRO}${typeSection}
+### 4. Set Retention Policy
+
+\`\`\`sql
+UPDATE partman.part_config
+SET retention = '${retention}',
+    retention_keep_table = false,  -- Drop old partitions
+    retention_keep_index = false
+WHERE parent_table = 'public.events';
+\`\`\`
+
+${PARTMAN_FOOTER}`);
     },
   };
 }

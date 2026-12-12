@@ -6,27 +6,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-export function createSetupKcachePrompt(): PromptDefinition {
-  return {
-    name: "pg_setup_kcache",
-    description:
-      "Complete guide for setting up OS-level CPU and I/O performance monitoring with pg_stat_kcache.",
-    arguments: [
-      {
-        name: "focus",
-        description: "Analysis focus: cpu, io, memory, all",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const focus = args["focus"] ?? "all";
-
-      return Promise.resolve(`# pg_stat_kcache Setup Guide - ${focus.toUpperCase()} Analysis
-
-## pg_stat_kcache Overview
+const KCACHE_INTRO = `## pg_stat_kcache Overview
 
 pg_stat_kcache extends pg_stat_statements with OS-level metrics:
 - **CPU time** (user + system)
@@ -78,10 +58,9 @@ SELECT * FROM pg_extension WHERE extname IN ('pg_stat_statements', 'pg_stat_kcac
 | \`writes\` | Bytes written to disk | bytes |
 | \`minflts\` | Minor page faults (soft) | count |
 | \`majflts\` | Major page faults (hard) | count |
+`;
 
-${
-  focus === "cpu" || focus === "all"
-    ? `
+const KCACHE_CPU_SECTION = `
 ### 4. CPU Analysis
 
 **Find CPU-intensive queries:**
@@ -103,13 +82,9 @@ Or use: \`pg_kcache_top_cpu\`
 - High user_time + system_time
 - Low reads/writes relative to CPU
 - Common causes: complex calculations, string operations, JSON processing
-`
-    : ""
-}
+`;
 
-${
-  focus === "io" || focus === "all"
-    ? `
+const KCACHE_IO_SECTION = `
 ### 5. I/O Analysis
 
 **Find I/O-intensive queries:**
@@ -132,13 +107,9 @@ Or use: \`pg_kcache_top_io\`
 - High reads/writes
 - Lower CPU time relative to I/O
 - Common causes: sequential scans, missing indexes, large result sets
-`
-    : ""
-}
+`;
 
-${
-  focus === "memory" || focus === "all"
-    ? `
+const KCACHE_MEMORY_SECTION = `
 ### 6. Memory Analysis
 
 **Find queries with memory pressure:**
@@ -159,10 +130,9 @@ LIMIT 10;
 - High major page faults (disk access for memory)
 - High minor faults relative to data size
 - Common causes: insufficient shared_buffers, work_mem too low
-`
-    : ""
-}
+`;
 
+const KCACHE_FOOTER = `
 ### 7. Resource Classification
 
 Use \`pg_kcache_resource_analysis\` to automatically classify queries:
@@ -233,7 +203,33 @@ GROUP BY 1;
 - ❌ Analyzing stale statistics
 - ❌ Ignoring the difference between user and system CPU
 
-**Pro Tip:** Combine pg_stat_kcache with EXPLAIN (ANALYZE, BUFFERS) for complete query diagnostics!`);
+**Pro Tip:** Combine pg_stat_kcache with EXPLAIN (ANALYZE, BUFFERS) for complete query diagnostics!`;
+
+export function createSetupKcachePrompt(): PromptDefinition {
+  return {
+    name: "pg_setup_kcache",
+    description:
+      "Complete guide for setting up OS-level CPU and I/O performance monitoring with pg_stat_kcache.",
+    arguments: [
+      {
+        name: "focus",
+        description: "Analysis focus: cpu, io, memory, all",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const focus = args["focus"] ?? "all";
+      const cpu = focus === "cpu" || focus === "all" ? KCACHE_CPU_SECTION : "";
+      const io = focus === "io" || focus === "all" ? KCACHE_IO_SECTION : "";
+      const memory =
+        focus === "memory" || focus === "all" ? KCACHE_MEMORY_SECTION : "";
+
+      return Promise.resolve(
+        `# pg_stat_kcache Setup Guide - ${focus.toUpperCase()} Analysis\n\n${KCACHE_INTRO}\n${cpu}\n\n${io}\n\n${memory}\n${KCACHE_FOOTER}`,
+      );
     },
   };
 }

@@ -14,6 +14,14 @@ import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
 import {
+  asBoolean,
+  asNullableNumber,
+  asNumber,
+  asRecordArray,
+  asString,
+  isRecord,
+} from "../../../../utils/type-guards.js";
+import {
   AnalyzeDbHealthSchemaBase,
   AnalyzeDbHealthSchema,
   AnalyzeQueryIndexesSchema,
@@ -21,6 +29,175 @@ import {
   HealthAnalysisOutputSchema,
   QueryIndexAnalysisOutputSchema,
 } from "./schemas/index.js";
+
+interface DbHealthReport {
+  cacheHitRatio?: {
+    ratio: number | null;
+    heap: number | null;
+    index: number | null;
+    status: string;
+  };
+  databaseSize?: string;
+  tableStats?: Record<string, unknown>;
+  unusedIndexes?: number;
+  tablesNeedingVacuum?: number;
+  connections?: Record<string, unknown>;
+  isReplica?: boolean;
+  overallScore?: number;
+  overallStatus?: string;
+  bloat?: {
+    tableBloatBytes: number;
+    indexBloatBytes: number;
+    totalBloatBytes: number;
+    tablesWithBloat: number;
+  };
+}
+
+async function fetchBloatEstimate(
+  adapter: PostgresAdapter,
+): Promise<DbHealthReport["bloat"] | undefined> {
+  const bloatQuery = `
+    SELECT
+        COALESCE(SUM(pg_relation_size(c.oid) * GREATEST(0, 1 - n_live_tup::float / NULLIF(reltuples, 0))), 0)::bigint as table_bloat_bytes,
+        COALESCE(SUM(pg_indexes_size(c.oid) * GREATEST(0, 1 - n_live_tup::float / NULLIF(reltuples, 0))), 0)::bigint as index_bloat_bytes,
+        COUNT(*) FILTER (WHERE n_dead_tup > 1000) as tables_with_bloat
+    FROM pg_stat_user_tables s
+    JOIN pg_class c ON c.relname = s.relname
+    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = s.schemaname
+  `;
+  try {
+    const bloatResult = await adapter.executeQuery(bloatQuery);
+    const row = bloatResult.rows?.[0];
+    if (!isRecord(row)) return undefined;
+    const tableBloat = asNumber(row["table_bloat_bytes"], 0);
+    const indexBloat = asNumber(row["index_bloat_bytes"], 0);
+    return {
+      tableBloatBytes: tableBloat,
+      indexBloatBytes: indexBloat,
+      totalBloatBytes: tableBloat + indexBloat,
+      tablesWithBloat: asNumber(row["tables_with_bloat"], 0),
+    };
+  } catch (error: unknown) {
+    logger.warn("Bloat estimation unavailable", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
+
+async function fetchCacheHitRatio(
+  adapter: PostgresAdapter,
+): Promise<DbHealthReport["cacheHitRatio"] | undefined> {
+  const cacheResult = await adapter.executeQuery(`
+    SELECT
+        sum(heap_blks_hit) / NULLIF(sum(heap_blks_hit) + sum(heap_blks_read), 0) as heap_hit_ratio,
+        sum(idx_blks_hit) / NULLIF(sum(idx_blks_hit) + sum(idx_blks_read), 0) as index_hit_ratio
+    FROM pg_statio_user_tables
+  `);
+  const cacheRow = cacheResult.rows?.[0];
+  if (!isRecord(cacheRow)) return undefined;
+
+  const rawHeap = asNullableNumber(cacheRow["heap_hit_ratio"]);
+  const rawIndex = asNullableNumber(cacheRow["index_hit_ratio"]);
+  const heapRatio = rawHeap !== null ? Number((rawHeap * 100).toFixed(2)) : null;
+  const heapVal = rawHeap ?? 0;
+  return {
+    ratio: heapRatio,
+    heap: heapRatio,
+    index: rawIndex !== null ? Number((rawIndex * 100).toFixed(2)) : null,
+    status: heapVal > 0.95 ? "good" : heapVal > 0.8 ? "fair" : "poor",
+  };
+}
+
+async function handleAnalyzeDbHealth(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<DbHealthReport> {
+  const { includeIndexes, includeVacuum, includeConnections } =
+    AnalyzeDbHealthSchema.parse(params);
+  const health: DbHealthReport = {};
+
+  const cacheHitRatio = await fetchCacheHitRatio(adapter);
+  if (cacheHitRatio !== undefined) health.cacheHitRatio = cacheHitRatio;
+
+  const sizeResult = await adapter.executeQuery(
+    `SELECT pg_size_pretty(pg_database_size(current_database())) as size`,
+  );
+  if (sizeResult.rows && sizeResult.rows.length > 0) {
+    health.databaseSize = asString(sizeResult.rows[0]?.["size"]);
+  }
+
+  const statsResult = await adapter.executeQuery(`
+    SELECT COUNT(*) as table_count, SUM(n_live_tup) as total_rows
+    FROM pg_stat_user_tables
+  `);
+  const statsRow = statsResult.rows?.[0];
+  if (statsRow) health.tableStats = statsRow;
+
+  if (includeIndexes !== false) {
+    const unusedResult = await adapter.executeQuery(`
+      SELECT COUNT(*) as unused_count FROM pg_stat_user_indexes
+      WHERE idx_scan = 0 AND idx_tup_read = 0
+    `);
+    if (unusedResult.rows && unusedResult.rows.length > 0) {
+      health.unusedIndexes = asNumber(unusedResult.rows[0]?.["unused_count"]);
+    }
+  }
+
+  if (includeVacuum !== false) {
+    const vacuumResult = await adapter.executeQuery(`
+      SELECT COUNT(*) as tables_needing_vacuum FROM pg_stat_user_tables
+      WHERE n_dead_tup > n_live_tup * 0.1 AND n_dead_tup > 1000
+    `);
+    if (vacuumResult.rows && vacuumResult.rows.length > 0) {
+      health.tablesNeedingVacuum = asNumber(
+        vacuumResult.rows[0]?.["tables_needing_vacuum"],
+      );
+    }
+  }
+
+  if (includeConnections !== false) {
+    const connResult = await adapter.executeQuery(`
+      SELECT
+          COUNT(*) as total,
+          COUNT(*) FILTER (WHERE state = 'active') as active,
+          COUNT(*) FILTER (WHERE state = 'idle') as idle,
+          COUNT(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction,
+          current_setting('max_connections')::int as max_connections
+      FROM pg_stat_activity WHERE backend_type = 'client backend'
+    `);
+    const connRow = connResult.rows?.[0];
+    if (connRow) {
+      health.connections = connRow;
+    }
+  }
+
+  const bloat = await fetchBloatEstimate(adapter);
+  if (bloat !== undefined) health.bloat = bloat;
+
+  const replResult = await adapter.executeQuery(
+    `SELECT pg_is_in_recovery() as is_replica`,
+  );
+  if (replResult.rows && replResult.rows.length > 0) {
+    health.isReplica = asBoolean(replResult.rows[0]?.["is_replica"]);
+  }
+
+  let score = 100;
+  if (
+    health.cacheHitRatio?.heap !== null &&
+    health.cacheHitRatio?.heap !== undefined &&
+    health.cacheHitRatio.heap < 95
+  ) {
+    score -= 20;
+  }
+  if ((health.unusedIndexes ?? 0) > 10) score -= 10;
+  if ((health.tablesNeedingVacuum ?? 0) > 5) score -= 15;
+
+  health.overallScore = Math.max(0, score);
+  health.overallStatus =
+    score >= 80 ? "healthy" : score >= 60 ? "needs_attention" : "critical";
+  return health;
+}
 
 /**
  * Analyze database health
@@ -39,204 +216,164 @@ export function createAnalyzeDbHealthTool(
     icons: getToolIcons("core", readOnly("Analyze Database Health")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { includeIndexes, includeVacuum, includeConnections } =
-          AnalyzeDbHealthSchema.parse(params);
-
-        interface DbHealthReport {
-          cacheHitRatio?:
-            | {
-                ratio: number | null; // Primary numeric value
-                heap: number | null;
-                index: number | null;
-                status: string;
-              }
-            | undefined;
-          databaseSize?: string | undefined;
-          tableStats?: Record<string, unknown> | undefined;
-          unusedIndexes?: number | undefined;
-          tablesNeedingVacuum?: number | undefined;
-          connections?: Record<string, unknown> | undefined;
-          isReplica?: boolean | undefined;
-          overallScore?: number | undefined;
-          overallStatus?: string | undefined;
-          bloat?:
-            | {
-                tableBloatBytes: number;
-                indexBloatBytes: number;
-                totalBloatBytes: number;
-                tablesWithBloat: number;
-              }
-            | undefined;
-        }
-
-        const health: DbHealthReport = {};
-
-        // Cache hit ratio
-        const cacheQuery = `
-                SELECT
-                    sum(heap_blks_hit) / NULLIF(sum(heap_blks_hit) + sum(heap_blks_read), 0) as heap_hit_ratio,
-                    sum(idx_blks_hit) / NULLIF(sum(idx_blks_hit) + sum(idx_blks_read), 0) as index_hit_ratio
-                FROM pg_statio_user_tables
-            `;
-        const cacheResult = await adapter.executeQuery(cacheQuery);
-        const cacheRow = cacheResult.rows?.[0] as
-          | { heap_hit_ratio: number | null; index_hit_ratio: number | null }
-          | undefined;
-
-        if (cacheRow) {
-          const heapRatio =
-            cacheRow.heap_hit_ratio !== null
-              ? Number((cacheRow.heap_hit_ratio * 100).toFixed(2))
-              : null;
-          health.cacheHitRatio = {
-            ratio: heapRatio, // Primary numeric value for easy access
-            heap: heapRatio,
-            index:
-              cacheRow.index_hit_ratio !== null
-                ? Number((cacheRow.index_hit_ratio * 100).toFixed(2))
-                : null,
-            status:
-              (cacheRow.heap_hit_ratio ?? 0) > 0.95
-                ? "good"
-                : (cacheRow.heap_hit_ratio ?? 0) > 0.8
-                  ? "fair"
-                  : "poor",
-          };
-        }
-
-        // Database size
-        const sizeQuery = `SELECT pg_size_pretty(pg_database_size(current_database())) as size`;
-        const sizeResult = await adapter.executeQuery(sizeQuery);
-        if (sizeResult.rows && sizeResult.rows.length > 0) {
-          health.databaseSize = (sizeResult.rows[0] as { size: string }).size;
-        }
-
-        // Table count and total rows estimate
-        const statsQuery = `
-                SELECT
-                    COUNT(*) as table_count,
-                    SUM(n_live_tup) as total_rows
-                FROM pg_stat_user_tables
-            `;
-        const statsResult = await adapter.executeQuery(statsQuery);
-        if (statsResult.rows && statsResult.rows.length > 0) {
-          health.tableStats = statsResult.rows[0];
-        }
-
-        if (includeIndexes !== false) {
-          const unusedQuery = `
-                    SELECT COUNT(*) as unused_count
-                    FROM pg_stat_user_indexes
-                    WHERE idx_scan = 0 AND idx_tup_read = 0
-                `;
-          const unusedResult = await adapter.executeQuery(unusedQuery);
-          if (unusedResult.rows && unusedResult.rows.length > 0) {
-            health.unusedIndexes = (
-              unusedResult.rows[0] as { unused_count: number }
-            ).unused_count;
-          }
-        }
-
-        if (includeVacuum !== false) {
-          const vacuumQuery = `
-                    SELECT COUNT(*) as tables_needing_vacuum
-                    FROM pg_stat_user_tables
-                    WHERE n_dead_tup > n_live_tup * 0.1
-                    AND n_dead_tup > 1000
-                `;
-          const vacuumResult = await adapter.executeQuery(vacuumQuery);
-          if (vacuumResult.rows && vacuumResult.rows.length > 0) {
-            health.tablesNeedingVacuum = (
-              vacuumResult.rows[0] as { tables_needing_vacuum: number }
-            ).tables_needing_vacuum;
-          }
-        }
-
-        if (includeConnections !== false) {
-          const connQuery = `
-                    SELECT
-                        COUNT(*) as total,
-                        COUNT(*) FILTER (WHERE state = 'active') as active,
-                        COUNT(*) FILTER (WHERE state = 'idle') as idle,
-                        COUNT(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction,
-                        current_setting('max_connections')::int as max_connections
-                    FROM pg_stat_activity
-                    WHERE backend_type = 'client backend'
-                `;
-          const connResult = await adapter.executeQuery(connQuery);
-          if (connResult.rows && connResult.rows.length > 0) {
-            health.connections = connResult.rows[0];
-          }
-        }
-
-        // Bloat analysis (estimate based on dead tuples)
-        const bloatQuery = `
-                SELECT
-                    COALESCE(SUM(pg_relation_size(c.oid) * GREATEST(0, 1 - n_live_tup::float / NULLIF(reltuples, 0))), 0)::bigint as table_bloat_bytes,
-                    COALESCE(SUM(pg_indexes_size(c.oid) * GREATEST(0, 1 - n_live_tup::float / NULLIF(reltuples, 0))), 0)::bigint as index_bloat_bytes,
-                    COUNT(*) FILTER (WHERE n_dead_tup > 1000) as tables_with_bloat
-                FROM pg_stat_user_tables s
-                JOIN pg_class c ON c.relname = s.relname
-                JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = s.schemaname
-            `;
-        try {
-          const bloatResult = await adapter.executeQuery(bloatQuery);
-          if (bloatResult.rows && bloatResult.rows.length > 0) {
-            const row = bloatResult.rows[0] as {
-              table_bloat_bytes: bigint;
-              index_bloat_bytes: bigint;
-              tables_with_bloat: number;
-            };
-            const tableBloat = Number(row.table_bloat_bytes) || 0;
-            const indexBloat = Number(row.index_bloat_bytes) || 0;
-            health.bloat = {
-              tableBloatBytes: tableBloat,
-              indexBloatBytes: indexBloat,
-              totalBloatBytes: tableBloat + indexBloat,
-              tablesWithBloat: row.tables_with_bloat,
-            };
-          }
-        } catch (error: unknown) {
-          logger.warn("Bloat estimation unavailable", {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-
-        // Replication status
-        const replQuery = `SELECT pg_is_in_recovery() as is_replica`;
-        const replResult = await adapter.executeQuery(replQuery);
-        if (replResult.rows && replResult.rows.length > 0) {
-          health.isReplica = (
-            replResult.rows[0] as { is_replica: boolean }
-          ).is_replica;
-        }
-
-        // Overall health score
-        let score = 100;
-        if (
-          health.cacheHitRatio?.heap !== null &&
-          health.cacheHitRatio?.heap !== undefined &&
-          (health.cacheHitRatio?.heap ?? 100) < 95
-        )
-          score -= 20;
-        if ((health.unusedIndexes ?? 0) > 10) score -= 10;
-        if ((health.tablesNeedingVacuum ?? 0) > 5) score -= 15;
-
-        health.overallScore = Math.max(0, score);
-        health.overallStatus =
-          score >= 80
-            ? "healthy"
-            : score >= 60
-              ? "needs_attention"
-              : "critical";
-
-        return health;
+        return await handleAnalyzeDbHealth(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_analyze_db_health",
         });
       }
     },
+  };
+}
+
+function analyzePlanNode(
+  node: Record<string, unknown>,
+  issues: string[],
+  recommendations: string[],
+): void {
+  const nodeType = asString(node["Node Type"]);
+  const actualRows = asNumber(node["Actual Rows"]);
+  const plannedRows = asNumber(node["Plan Rows"]);
+
+  if (nodeType === "Seq Scan") {
+    const tableName = asString(node["Relation Name"]);
+    const filter = asString(node["Filter"]);
+    if (actualRows > 1000 && filter !== "") {
+      issues.push(`Sequential scan on ${tableName} with filter: ${filter}`);
+      recommendations.push(
+        `Consider creating an index on ${tableName} for the filtered columns`,
+      );
+    }
+  }
+
+  if (plannedRows > 0 && actualRows > 0) {
+    const ratio = actualRows / plannedRows;
+    if (ratio > 10 || ratio < 0.1) {
+      issues.push(`Row estimation off by ${ratio.toFixed(1)}x at ${nodeType}`);
+      recommendations.push(
+        "Run ANALYZE on affected tables to update statistics",
+      );
+    }
+  }
+
+  if (nodeType === "Sort" && node["Sort Method"] === "external sort") {
+    issues.push("External sort detected (spilling to disk)");
+    recommendations.push(
+      "Consider increasing work_mem or adding index for ORDER BY columns",
+    );
+  }
+
+  for (const childPlan of asRecordArray(node["Plans"])) {
+    analyzePlanNode(childPlan, issues, recommendations);
+  }
+}
+
+function createSummaryPlan(
+  node: Record<string, unknown>,
+): Record<string, unknown> {
+  const summary: Record<string, unknown> = {
+    "Node Type": node["Node Type"],
+    "Actual Rows": node["Actual Rows"],
+    "Actual Total Time": node["Actual Total Time"],
+  };
+  if (node["Relation Name"] !== undefined)
+    summary["Relation Name"] = node["Relation Name"];
+  if (node["Index Name"] !== undefined)
+    summary["Index Name"] = node["Index Name"];
+  if (node["Filter"] !== undefined) summary["Filter"] = node["Filter"];
+  if (node["Index Cond"] !== undefined)
+    summary["Index Cond"] = node["Index Cond"];
+  if (node["Join Type"] !== undefined) summary["Join Type"] = node["Join Type"];
+
+  const childPlans = asRecordArray(node["Plans"]);
+  if (childPlans.length > 0) {
+    summary["Plans"] = childPlans.map(createSummaryPlan);
+  }
+  return summary;
+}
+
+const WRITE_QUERY_PREFIXES = [
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "TRUNCATE",
+  "DROP",
+  "ALTER",
+  "CREATE",
+];
+
+async function handleAnalyzeQueryIndexes(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  const {
+    sql,
+    params: queryParams,
+    verbosity,
+  } = AnalyzeQueryIndexesSchema.parse(params);
+
+  const validVerbosity: readonly string[] = ["summary", "full"];
+  if (!validVerbosity.includes(verbosity)) {
+    return {
+      success: false,
+      error: `Validation error: Invalid verbosity "${verbosity}". Valid options: ${validVerbosity.join(", ")}`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      suggestion: "Check the input parameters match the expected schema.",
+      recoverable: false,
+    };
+  }
+
+  const sqlUpper = sql.trim().toUpperCase();
+  if (WRITE_QUERY_PREFIXES.some((prefix) => sqlUpper.startsWith(prefix))) {
+    return {
+      sql,
+      error: "Write queries not allowed - EXPLAIN ANALYZE executes the query",
+      hint: "Use pg_explain for write queries (no ANALYZE option) or wrap in a transaction and rollback",
+    };
+  }
+
+  let result;
+  try {
+    result = await adapter.executeQuery(
+      `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`,
+      queryParams,
+    );
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_analyze_query_indexes",
+      sql,
+    });
+  }
+
+  const firstRow = result.rows?.[0];
+  const queryPlan = isRecord(firstRow) ? firstRow["QUERY PLAN"] : undefined;
+  const plan = Array.isArray(queryPlan) && isRecord(queryPlan[0]) ? queryPlan[0] : undefined;
+  const rootPlan = plan !== undefined && isRecord(plan["Plan"]) ? plan["Plan"] : undefined;
+  if (plan === undefined || rootPlan === undefined) {
+    return { sql, error: "No query plan returned" };
+  }
+
+  const recommendations: string[] = [];
+  const issues: string[] = [];
+  analyzePlanNode(rootPlan, issues, recommendations);
+
+  const baseResult = {
+    sql,
+    executionTime: asNumber(plan["Execution Time"]),
+    planningTime: asNumber(plan["Planning Time"]),
+    issues,
+    recommendations,
+  };
+
+  if (verbosity === "full") {
+    return { ...baseResult, plan: rootPlan };
+  }
+  return {
+    ...baseResult,
+    plan: createSummaryPlan(rootPlan),
+    verbosity: "summary",
+    hint: "Use verbosity: 'full' to include complete plan with all metrics",
   };
 }
 
@@ -257,179 +394,7 @@ export function createAnalyzeQueryIndexesTool(
     icons: getToolIcons("core", readOnly("Analyze Query Indexes")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const {
-          sql,
-          params: queryParams,
-          verbosity,
-        } = AnalyzeQueryIndexesSchema.parse(params);
-
-        // Validate verbosity (handler-side since Base schema uses z.string())
-        const VALID_VERBOSITY = ["summary", "full"] as const;
-        if (!(VALID_VERBOSITY as readonly string[]).includes(verbosity)) {
-          return {
-            success: false,
-            error: `Validation error: Invalid verbosity "${verbosity}". Valid options: ${VALID_VERBOSITY.join(", ")}`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            suggestion: "Check the input parameters match the expected schema.",
-            recoverable: false,
-          };
-        }
-
-        // CRITICAL: Block write queries - EXPLAIN ANALYZE executes them!
-        const sqlUpper = sql.trim().toUpperCase();
-        const isWriteQuery =
-          sqlUpper.startsWith("INSERT") ||
-          sqlUpper.startsWith("UPDATE") ||
-          sqlUpper.startsWith("DELETE") ||
-          sqlUpper.startsWith("TRUNCATE") ||
-          sqlUpper.startsWith("DROP") ||
-          sqlUpper.startsWith("ALTER") ||
-          sqlUpper.startsWith("CREATE");
-
-        if (isWriteQuery) {
-          return {
-            sql,
-            error:
-              "Write queries not allowed - EXPLAIN ANALYZE executes the query",
-            hint: "Use pg_explain for write queries (no ANALYZE option) or wrap in a transaction and rollback",
-          };
-        }
-
-        // Get query plan
-        const explainSql = `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`;
-        let result;
-        try {
-          result = await adapter.executeQuery(explainSql, queryParams);
-        } catch (error: unknown) {
-          return formatHandlerErrorResponse(error, {
-            tool: "pg_analyze_query_indexes",
-            sql,
-          });
-        }
-
-        if (!result.rows || result.rows.length === 0) {
-          return { sql, error: "No query plan returned" };
-        }
-
-        const plan = (result.rows[0] as { "QUERY PLAN": unknown[] })[
-          "QUERY PLAN"
-        ][0] as Record<string, unknown>;
-        const rootPlan = plan["Plan"] as Record<string, unknown>;
-
-        const recommendations: string[] = [];
-        const issues: string[] = [];
-
-        // Recursive function to analyze plan nodes
-        function analyzePlanNode(
-          node: Record<string, unknown>,
-          depth = 0,
-        ): void {
-          const nodeType = node["Node Type"] as string;
-          const actualRows = node["Actual Rows"] as number;
-          const plannedRows = node["Plan Rows"] as number;
-
-          // Check for sequential scans
-          if (nodeType === "Seq Scan") {
-            const tableName = node["Relation Name"] as string;
-            const filter = node["Filter"] as string;
-            if (actualRows > 1000 && filter) {
-              issues.push(
-                `Sequential scan on ${tableName} with filter: ${filter}`,
-              );
-              recommendations.push(
-                `Consider creating an index on ${tableName} for the filtered columns`,
-              );
-            }
-          }
-
-          // Check for row estimation issues
-          if (plannedRows > 0 && actualRows > 0) {
-            const ratio = actualRows / plannedRows;
-            if (ratio > 10 || ratio < 0.1) {
-              issues.push(
-                `Row estimation off by ${ratio.toFixed(1)}x at ${nodeType}`,
-              );
-              recommendations.push(
-                "Run ANALYZE on affected tables to update statistics",
-              );
-            }
-          }
-
-          // Check for sorts
-          if (nodeType === "Sort" && node["Sort Method"] === "external sort") {
-            issues.push("External sort detected (spilling to disk)");
-            recommendations.push(
-              "Consider increasing work_mem or adding index for ORDER BY columns",
-            );
-          }
-
-          // Recurse into child plans
-          const plans = node["Plans"] as Record<string, unknown>[] | undefined;
-          if (plans) {
-            for (const childPlan of plans) {
-              analyzePlanNode(childPlan, depth + 1);
-            }
-          }
-        }
-
-        analyzePlanNode(rootPlan);
-
-        // Create summary plan for compact response
-        function createSummaryPlan(
-          node: Record<string, unknown>,
-        ): Record<string, unknown> {
-          const summary: Record<string, unknown> = {
-            "Node Type": node["Node Type"],
-            "Actual Rows": node["Actual Rows"],
-            "Actual Total Time": node["Actual Total Time"],
-          };
-
-          // Include relevant details based on node type
-          if (node["Relation Name"] !== undefined)
-            summary["Relation Name"] = node["Relation Name"];
-          if (node["Index Name"] !== undefined)
-            summary["Index Name"] = node["Index Name"];
-          if (node["Filter"] !== undefined) summary["Filter"] = node["Filter"];
-          if (node["Index Cond"] !== undefined)
-            summary["Index Cond"] = node["Index Cond"];
-          if (node["Join Type"] !== undefined)
-            summary["Join Type"] = node["Join Type"];
-
-          // Recursively summarize child plans
-          const childPlans = node["Plans"] as
-            | Record<string, unknown>[]
-            | undefined;
-          if (childPlans !== undefined && childPlans.length > 0) {
-            summary["Plans"] = childPlans.map(createSummaryPlan);
-          }
-
-          return summary;
-        }
-
-        // Return based on verbosity
-        const baseResult = {
-          sql,
-          executionTime: plan["Execution Time"] as number,
-          planningTime: plan["Planning Time"] as number,
-          issues,
-          recommendations,
-        };
-
-        if (verbosity === "full") {
-          return {
-            ...baseResult,
-            plan: rootPlan,
-          };
-        }
-
-        // Default: summary mode with condensed plan
-        return {
-          ...baseResult,
-          plan: createSummaryPlan(rootPlan),
-          verbosity: "summary",
-          hint: "Use verbosity: 'full' to include complete plan with all metrics",
-        };
+        return await handleAnalyzeQueryIndexes(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_analyze_query_indexes",

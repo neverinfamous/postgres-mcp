@@ -5,6 +5,10 @@
  */
 
 import { z } from "zod";
+import {
+  asOptionalString,
+  isRecord,
+} from "../../../../utils/type-guards.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 export const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -105,8 +109,8 @@ export const WriteQuerySchema = WriteQueryParseSchema.transform((data) => ({
  * - Parse schema.table format (e.g., 'public.users' → schema: 'public', table: 'users')
  */
 export function preprocessTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName/name → table
   if (result["table"] === undefined) {
@@ -267,8 +271,8 @@ export const CreateTableSchemaBase = z.object({
  * Preprocess create table params for schema.table parsing
  */
 function preprocessCreateTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Get table name from table, tableName, or name aliases
   const tableName = result["table"] ?? result["tableName"] ?? result["name"];
@@ -311,6 +315,36 @@ function parseStringReference(
   return undefined;
 }
 
+function resolveColumnDefault(
+  rawDefault: string | number | boolean | null | undefined,
+): string | undefined {
+  if (rawDefault === undefined || rawDefault === null) return undefined;
+  const defaultValue = String(rawDefault);
+  const functionConversions: Record<string, string> = {
+    "now()": "CURRENT_TIMESTAMP",
+    "current_date()": "CURRENT_DATE",
+    "current_time()": "CURRENT_TIME",
+    "current_timestamp()": "CURRENT_TIMESTAMP",
+  };
+  const converted = functionConversions[defaultValue.toLowerCase().trim()];
+  if (converted !== undefined) return converted;
+  if (typeof rawDefault !== "string") return defaultValue;
+  const trimmed = defaultValue.trim();
+  const isAlreadyQuoted = trimmed.startsWith("'") && trimmed.endsWith("'");
+  const isSqlExpression =
+    /^[0-9.\-+eE]+$/.test(trimmed) ||
+    /\(.*\)/.test(trimmed) ||
+    trimmed.includes("::") ||
+    /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i.test(
+      trimmed,
+    ) ||
+    /^nextval\s*\(/i.test(trimmed) ||
+    /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i.test(trimmed);
+  return !isAlreadyQuoted && !isSqlExpression
+    ? `'${trimmed.replace(/'/g, "''")}'`
+    : defaultValue;
+}
+
 // Transformed schema with alias resolution and preprocessing
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
@@ -318,7 +352,6 @@ export const CreateTableSchema = z
     name: data.table ?? data.tableName ?? data.name ?? "",
     schema: data.schema,
     columns: (data.columns ?? []).map((col) => {
-      // Parse string references like 'users(id)' → {table: 'users', column: 'id'}
       type RefType =
         | {
             table: string;
@@ -338,65 +371,32 @@ export const CreateTableSchema = z
           );
         }
         references = parsed;
-      } else if (col.references !== undefined) {
-        // Explicitly cast to preserve the object structure
-        references = col.references as RefType;
-      }
-
-      // Auto-coerce numbers/booleans to strings for defaultValue
-      const rawDefault = col.default ?? col.defaultValue;
-      let defaultValue: string | undefined;
-      if (rawDefault !== undefined && rawDefault !== null) {
-        defaultValue = String(rawDefault);
-
-        // Auto-convert common function shortcuts to valid SQL expressions
-        // e.g., now() → CURRENT_TIMESTAMP (PostgreSQL rejects now() as column reference)
-        const functionConversions: Record<string, string> = {
-          "now()": "CURRENT_TIMESTAMP",
-          "current_date()": "CURRENT_DATE",
-          "current_time()": "CURRENT_TIME",
-          "current_timestamp()": "CURRENT_TIMESTAMP",
+      } else if (
+        col.references !== undefined &&
+        isRecord(col.references) &&
+        typeof col.references["table"] === "string" &&
+        typeof col.references["column"] === "string"
+      ) {
+        const onDelete = asOptionalString(col.references["onDelete"]);
+        const onUpdate = asOptionalString(col.references["onUpdate"]);
+        references = {
+          table: col.references["table"],
+          column: col.references["column"],
+          ...(onDelete !== undefined ? { onDelete } : {}),
+          ...(onUpdate !== undefined ? { onUpdate } : {}),
         };
-        const lowerDefault = defaultValue.toLowerCase().trim();
-        if (functionConversions[lowerDefault]) {
-          defaultValue = functionConversions[lowerDefault];
-        } else if (typeof rawDefault === "string") {
-          // Auto-quote string literals that are not SQL expressions
-          // Detect SQL expressions by checking for:
-          // - Already quoted (starts with ')
-          // - Function calls (contains parentheses)
-          // - SQL keywords (CURRENT_*, NULL, TRUE, FALSE, etc.)
-          // - Type casts (contains ::)
-          // - Numeric values
-          // - Operators or complex expressions
-          const trimmed = defaultValue.trim();
-          const isAlreadyQuoted =
-            trimmed.startsWith("'") && trimmed.endsWith("'");
-          const isSqlExpression =
-            /^[0-9.\-+eE]+$/.test(trimmed) || // Numeric
-            /\(.*\)/.test(trimmed) || // Function call
-            trimmed.includes("::") || // Type cast
-            /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i.test(
-              trimmed,
-            ) || // SQL keywords
-            /^nextval\s*\(/i.test(trimmed) || // nextval function
-            /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i.test(trimmed); // UUID functions
-
-          if (!isAlreadyQuoted && !isSqlExpression) {
-            // Quote the string literal, escaping any internal single quotes
-            defaultValue = `'${trimmed.replace(/'/g, "''")}'`;
-          }
-        }
       }
+
+      const defaultValue = resolveColumnDefault(
+        col.default ?? col.defaultValue,
+      );
 
       return {
         name: col.name,
         type: col.type,
-        // Support notNull: notNull=true → nullable=false
         nullable: col.nullable ?? (col.notNull === true ? false : undefined),
         primaryKey: col.primaryKey,
         unique: col.unique,
-        // Support defaultValue alias with auto-coercion
         default: defaultValue,
         check: col.check,
         references,

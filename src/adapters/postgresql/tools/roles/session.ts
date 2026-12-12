@@ -13,9 +13,16 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
   RequestContext,
+  ErrorResponse,
 } from "../../../../types/index.js";
 import { readOnly, admin } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  asBoolean,
+  asNullableString,
+  asString,
+  asStringArray,
+} from "../../../../utils/type-guards.js";
 import {
   UserRolesSchemaBase,
   UserRolesSchema,
@@ -110,9 +117,9 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
           );
 
           roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-            role: row["role"] as string,
-            adminOption: row["adminOption"] as boolean,
-            setOption: row["setOption"] as boolean,
+            role: asString(row["role"]),
+            adminOption: asBoolean(row["adminOption"]),
+            setOption: asBoolean(row["setOption"]),
           }));
         } catch {
           // Fallback for PG < 16 (no set_option column)
@@ -129,8 +136,8 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
           );
 
           roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-            role: row["role"] as string,
-            adminOption: row["adminOption"] as boolean,
+            role: asString(row["role"]),
+            adminOption: asBoolean(row["adminOption"]),
           }));
         }
 
@@ -170,17 +177,14 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("roles", admin("Set Role")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = RoleSetSchema.parse(params) as {
-          role?: string;
-          reset?: boolean;
-        };
+        const parsed = RoleSetSchema.parse(params);
 
         // Get current role before change
         const currentResult = await adapter.executeQuery(
           `SELECT current_user AS current_role`,
         );
         const currentRow = currentResult.rows?.[0];
-        const previousRole = (currentRow?.["current_role"] ?? "") as string;
+        const previousRole = asString(currentRow?.["current_role"]);
 
         if (parsed.reset || !parsed.role) {
           // RESET ROLE — restore original session role
@@ -190,7 +194,7 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
             `SELECT current_user AS current_role`,
           );
           const afterRow = afterResult.rows?.[0];
-          const newRole = (afterRow?.["current_role"] ?? "") as string;
+          const newRole = asString(afterRow?.["current_role"]);
 
           return {
             success: true,
@@ -226,7 +230,7 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
           `SELECT current_user AS current_role`,
         );
         const afterRow2 = afterResult2.rows?.[0];
-        const newRole = (afterRow2?.["current_role"] ?? "") as string;
+        const newRole = asString(afterRow2?.["current_role"]);
 
         return {
           success: true,
@@ -248,6 +252,88 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_role_rls_enable
 // =============================================================================
 
+async function handleRoleRlsEnable(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = RoleRlsEnableSchema.parse(params);
+    const schema = parsed.schema ?? "public";
+    const enable = parsed.enable ?? true;
+    const force = parsed.force ?? false;
+
+    if (!validateIdentifier(parsed.table)) {
+      return formatHandlerErrorResponse(
+        new ValidationError(`Invalid table name: '${parsed.table}'`),
+        { tool: "pg_role_rls_enable" },
+      );
+    }
+    if (!validateIdentifier(schema)) {
+      return formatHandlerErrorResponse(
+        new ValidationError(`Invalid schema name: '${schema}'`),
+        { tool: "pg_role_rls_enable" },
+      );
+    }
+
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables
+          WHERE table_schema = $1 AND table_name = $2`,
+      [schema, parsed.table],
+    );
+    if ((tableCheck.rows?.length ?? 0) === 0) {
+      return formatHandlerErrorResponse(
+        new QueryError(`Table '${schema}.${parsed.table}' does not exist`),
+        { tool: "pg_role_rls_enable" },
+      );
+    }
+
+    const qualifiedName = `"${schema}"."${parsed.table}"`;
+
+    if (enable) {
+      await adapter.executeQuery(
+        `ALTER TABLE ${qualifiedName} ENABLE ROW LEVEL SECURITY`,
+      );
+      if (force) {
+        await adapter.executeQuery(
+          `ALTER TABLE ${qualifiedName} FORCE ROW LEVEL SECURITY`,
+        );
+      }
+    } else {
+      await adapter.executeQuery(
+        `ALTER TABLE ${qualifiedName} DISABLE ROW LEVEL SECURITY`,
+      );
+      await adapter.executeQuery(
+        `ALTER TABLE ${qualifiedName} NO FORCE ROW LEVEL SECURITY`,
+      );
+    }
+
+    const stateResult = await adapter.executeQuery(
+      `SELECT
+            relrowsecurity AS rls_enabled,
+            relforcerowsecurity AS rls_forced
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND c.relname = $2`,
+      [schema, parsed.table],
+    );
+
+    const stateRow = stateResult.rows?.[0];
+
+    return {
+      success: true,
+      table: parsed.table,
+      schema,
+      enabled: asBoolean(stateRow?.["rls_enabled"], enable),
+      forced: asBoolean(stateRow?.["rls_forced"], force),
+    };
+  } catch (err) {
+    if (err instanceof ZodError) {
+      return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });
+    }
+    return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });
+  }
+}
+
 /**
  * Enable or disable row-level security on a table
  */
@@ -263,97 +349,8 @@ export function createRoleRlsEnableTool(
     outputSchema: RoleRlsEnableOutputSchema,
     annotations: admin("RLS Enable/Disable"),
     icons: getToolIcons("roles", admin("RLS Enable/Disable")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = RoleRlsEnableSchema.parse(params) as {
-          table: string;
-          schema?: string;
-          enable?: boolean;
-          force?: boolean;
-        };
-
-        const schema = parsed.schema ?? "public";
-        const enable = parsed.enable ?? true;
-        const force = parsed.force ?? false;
-
-        if (!validateIdentifier(parsed.table)) {
-          return formatHandlerErrorResponse(
-            new ValidationError(`Invalid table name: '${parsed.table}'`),
-            { tool: "pg_role_rls_enable" },
-          );
-        }
-        if (!validateIdentifier(schema)) {
-          return formatHandlerErrorResponse(
-            new ValidationError(`Invalid schema name: '${schema}'`),
-            { tool: "pg_role_rls_enable" },
-          );
-        }
-
-        // P154: Check table exists
-        const tableCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables
-          WHERE table_schema = $1 AND table_name = $2`,
-          [schema, parsed.table],
-        );
-        if ((tableCheck.rows?.length ?? 0) === 0) {
-          return formatHandlerErrorResponse(
-            new QueryError(`Table '${schema}.${parsed.table}' does not exist`),
-            { tool: "pg_role_rls_enable" },
-          );
-        }
-
-        const qualifiedName = `"${schema}"."${parsed.table}"`;
-
-        if (enable) {
-          await adapter.executeQuery(
-            `ALTER TABLE ${qualifiedName} ENABLE ROW LEVEL SECURITY`,
-          );
-          if (force) {
-            await adapter.executeQuery(
-              `ALTER TABLE ${qualifiedName} FORCE ROW LEVEL SECURITY`,
-            );
-          }
-        } else {
-          await adapter.executeQuery(
-            `ALTER TABLE ${qualifiedName} DISABLE ROW LEVEL SECURITY`,
-          );
-          // Also remove FORCE if disabling
-          await adapter.executeQuery(
-            `ALTER TABLE ${qualifiedName} NO FORCE ROW LEVEL SECURITY`,
-          );
-        }
-
-        // Verify current state
-        const stateResult = await adapter.executeQuery(
-          `SELECT
-            relrowsecurity AS rls_enabled,
-            relforcerowsecurity AS rls_forced
-          FROM pg_class c
-          JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = $1 AND c.relname = $2`,
-          [schema, parsed.table],
-        );
-
-        const stateRow = stateResult.rows?.[0];
-
-        return {
-          success: true,
-          table: parsed.table,
-          schema,
-          enabled: (stateRow?.["rls_enabled"] as boolean) ?? enable,
-          forced: (stateRow?.["rls_forced"] as boolean) ?? force,
-        };
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_role_rls_enable",
-          });
-        }
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_role_rls_enable",
-        });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleRoleRlsEnable(adapter, params),
   };
 }
 
@@ -361,48 +358,29 @@ export function createRoleRlsEnableTool(
 // pg_role_rls_policies
 // =============================================================================
 
-/**
- * List RLS policies on a table
- */
-export function createRoleRlsPoliciesTool(
+async function handleRoleRlsPolicies(
   adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_role_rls_policies",
-    description:
-      "List row-level security (RLS) policies for a table or all tables in a schema. Shows policy name, command, roles, USING/WITH CHECK expressions, and permissive/restrictive type.",
-    group: "roles",
-    inputSchema: RoleRlsPoliciesSchemaBase.partial(),
-    outputSchema: RoleRlsPoliciesOutputSchema,
-    annotations: readOnly("RLS Policies"),
-    icons: getToolIcons("roles", readOnly("RLS Policies")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = RoleRlsPoliciesSchema.parse(params) as {
-          table?: string;
-          schema?: string;
-        };
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = RoleRlsPoliciesSchema.parse(params);
+    const schema = parsed.schema ?? "public";
 
-        const schema = parsed.schema ?? "public";
-
-        if (parsed.table) {
-          // P154: Check table exists
-          const tableCheck = await adapter.executeQuery(
-            `SELECT 1 FROM information_schema.tables
+    if (parsed.table) {
+      const tableCheck = await adapter.executeQuery(
+        `SELECT 1 FROM information_schema.tables
             WHERE table_schema = $1 AND table_name = $2`,
-            [schema, parsed.table],
-          );
-          if ((tableCheck.rows?.length ?? 0) === 0) {
-            return formatHandlerErrorResponse(
-              new QueryError(
-                `Table '${schema}.${parsed.table}' does not exist`,
-              ),
-              { tool: "pg_role_rls_policies" },
-            );
-          }
-        }
+        [schema, parsed.table],
+      );
+      if ((tableCheck.rows?.length ?? 0) === 0) {
+        return formatHandlerErrorResponse(
+          new QueryError(`Table '${schema}.${parsed.table}' does not exist`),
+          { tool: "pg_role_rls_policies" },
+        );
+      }
+    }
 
-        let query = `
+    let query = `
           SELECT
             pol.polname AS "policyName",
             cls.relname AS "tableName",
@@ -431,45 +409,54 @@ export function createRoleRlsPoliciesTool(
           WHERE nsp.nspname = $1
         `;
 
-        const queryParams: string[] = [schema];
+    const queryParams: string[] = [schema];
+    if (parsed.table) {
+      queryParams.push(parsed.table);
+      query += ` AND cls.relname = $${String(queryParams.length)}`;
+    }
+    query += ` ORDER BY nsp.nspname, cls.relname, pol.polname`;
 
-        if (parsed.table) {
-          queryParams.push(parsed.table);
-          query += ` AND cls.relname = $${String(queryParams.length)}`;
-        }
+    const result = await adapter.executeQuery(query, queryParams);
+    const policies = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+      policyName: asString(row["policyName"]),
+      tableName: asString(row["tableName"]),
+      schemaName: asString(row["schemaName"]),
+      command: asString(row["command"]),
+      permissive: asString(row["permissive"]),
+      roles: asStringArray(row["roles"]),
+      usingExpr: asNullableString(row["usingExpr"]),
+      withCheckExpr: asNullableString(row["withCheckExpr"]),
+    }));
 
-        query += ` ORDER BY nsp.nspname, cls.relname, pol.polname`;
+    return {
+      success: true,
+      policies,
+      count: policies.length,
+    };
+  } catch (err) {
+    if (err instanceof ZodError) {
+      return formatHandlerErrorResponse(err, { tool: "pg_role_rls_policies" });
+    }
+    return formatHandlerErrorResponse(err, { tool: "pg_role_rls_policies" });
+  }
+}
 
-        const result = await adapter.executeQuery(query, queryParams);
-
-        const policies = (result.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            policyName: row["policyName"] as string,
-            tableName: row["tableName"] as string,
-            schemaName: row["schemaName"] as string,
-            command: row["command"] as string,
-            permissive: row["permissive"] as string,
-            roles: row["roles"] as string[],
-            usingExpr: row["usingExpr"] as string | null,
-            withCheckExpr: row["withCheckExpr"] as string | null,
-          }),
-        );
-
-        return {
-          success: true,
-          policies,
-          count: policies.length,
-        };
-      } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_role_rls_policies",
-          });
-        }
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_role_rls_policies",
-        });
-      }
-    },
+/**
+ * List RLS policies on a table
+ */
+export function createRoleRlsPoliciesTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_role_rls_policies",
+    description:
+      "List row-level security (RLS) policies for a table or all tables in a schema. Shows policy name, command, roles, USING/WITH CHECK expressions, and permissive/restrictive type.",
+    group: "roles",
+    inputSchema: RoleRlsPoliciesSchemaBase.partial(),
+    outputSchema: RoleRlsPoliciesOutputSchema,
+    annotations: readOnly("RLS Policies"),
+    icons: getToolIcons("roles", readOnly("RLS Policies")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleRoleRlsPolicies(adapter, params),
   };
 }

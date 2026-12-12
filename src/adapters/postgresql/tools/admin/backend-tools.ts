@@ -42,11 +42,7 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, context: RequestContext) => {
       let parsedTarget: string | undefined;
       try {
-        const parsed = ReindexSchema.parse(params) as {
-          target: string;
-          name?: string;
-          concurrently?: boolean;
-        };
+        const parsed = ReindexSchema.parse(params);
 
         const progress = buildProgressContext(context);
         await sendProgress(progress, 1, 3, "Starting REINDEX...");

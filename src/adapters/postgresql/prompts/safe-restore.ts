@@ -9,34 +9,7 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-/**
- * Create the pg_safe_restore_workflow prompt.
- */
-export function createSafeRestoreWorkflowPrompt(): PromptDefinition {
-  return {
-    name: "pg_safe_restore_workflow",
-    description:
-      "Step-by-step playbook for safely restoring a pre-mutation backup snapshot using side-by-side comparison.",
-    arguments: [
-      {
-        name: "snapshot",
-        description:
-          "Snapshot filename or target table name (optional — helps customize guidance)",
-        required: false,
-      },
-    ],
-    handler: (
-      args: Record<string, string>,
-      _context: RequestContext,
-    ): Promise<string> => {
-      const snapshot = args["snapshot"] ?? "";
-      const snapshotRef = snapshot
-        ? `\n**Target Snapshot:** \`${snapshot}\`\n`
-        : "";
-
-      return Promise.resolve(`# Safe Restore Workflow
-${snapshotRef}
-Follow these 6 steps in order to safely restore a pre-mutation backup snapshot.
+const SAFE_RESTORE_BODY = `Follow these 6 steps in order to safely restore a pre-mutation backup snapshot.
 This workflow uses **non-destructive restore** (\`restoreAs\`) to avoid overwriting live data.
 
 ---
@@ -119,7 +92,36 @@ COMMIT;
 ---
 
 > **Key Principle:** Never restore directly over live data unless the table was dropped.
-> Always use \`restoreAs\` first, compare, then merge or swap.`);
+> Always use \`restoreAs\` first, compare, then merge or swap.`;
+
+/**
+ * Create the pg_safe_restore_workflow prompt.
+ */
+export function createSafeRestoreWorkflowPrompt(): PromptDefinition {
+  return {
+    name: "pg_safe_restore_workflow",
+    description:
+      "Step-by-step playbook for safely restoring a pre-mutation backup snapshot using side-by-side comparison.",
+    arguments: [
+      {
+        name: "snapshot",
+        description:
+          "Snapshot filename or target table name (optional — helps customize guidance)",
+        required: false,
+      },
+    ],
+    handler: (
+      args: Record<string, string>,
+      _context: RequestContext,
+    ): Promise<string> => {
+      const snapshot = args["snapshot"] ?? "";
+      const snapshotRef = snapshot
+        ? `\n**Target Snapshot:** \`${snapshot}\`\n`
+        : "";
+
+      return Promise.resolve(
+        `# Safe Restore Workflow\n${snapshotRef}\n${SAFE_RESTORE_BODY}`,
+      );
     },
   };
 }

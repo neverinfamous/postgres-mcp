@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 import { defaultToEmpty } from "./queries.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
@@ -19,7 +20,9 @@ import { ErrorResponseFields } from "../error-response-fields.js";
  * - Handle shorthand forms (ru → READ UNCOMMITTED, etc.)
  */
 function preprocessBeginParams(input: unknown): unknown {
-  const normalized = defaultToEmpty(input) as Record<string, unknown>;
+  const raw = defaultToEmpty(input);
+  if (!isRecord(raw)) return raw;
+  const normalized: Record<string, unknown> = { ...raw };
   if (
     normalized["isolation_level"] !== undefined &&
     normalized["isolationLevel"] === undefined
@@ -73,9 +76,16 @@ const BeginTransactionValidationSchema = z.object({
 });
 
 export const BeginTransactionSchema = z.preprocess((val) => {
-  const obj = preprocessBeginParams(val) as Record<string, unknown>;
-  if (obj["readOnly"] !== undefined && obj["read_only"] === undefined) {
-    obj["read_only"] = obj["readOnly"];
+  const obj = preprocessBeginParams(val);
+  if (isRecord(obj)) {
+    const normalized: Record<string, unknown> = { ...obj };
+    if (
+      normalized["readOnly"] !== undefined &&
+      normalized["read_only"] === undefined
+    ) {
+      normalized["read_only"] = normalized["readOnly"];
+    }
+    return normalized;
   }
   return obj;
 }, BeginTransactionValidationSchema);
@@ -210,12 +220,16 @@ const TransactionExecuteValidationSchema = z.object({
 // Schema with undefined handling for pg_transaction_execute
 export const TransactionExecuteSchema = z
   .preprocess((val: unknown) => {
-    const obj = preprocessBeginParams(defaultToEmpty(val)) as Record<
-      string,
-      unknown
-    >;
-    if (obj["readOnly"] !== undefined && obj["read_only"] === undefined) {
-      obj["read_only"] = obj["readOnly"];
+    const obj = preprocessBeginParams(defaultToEmpty(val));
+    if (isRecord(obj)) {
+      const normalized: Record<string, unknown> = { ...obj };
+      if (
+        normalized["readOnly"] !== undefined &&
+        normalized["read_only"] === undefined
+      ) {
+        normalized["read_only"] = normalized["readOnly"];
+      }
+      return normalized;
     }
     return obj;
   }, TransactionExecuteValidationSchema)

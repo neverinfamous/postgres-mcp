@@ -7,6 +7,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../../utils/type-guards.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -16,8 +17,8 @@ const defaultToEmpty = (val: unknown): unknown => val ?? {};
  */
 function preprocessListObjectsParams(input: unknown): unknown {
   if (input === undefined || input === null) return {};
-  if (typeof input !== "object") return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Handle 'type' as alias for 'types' (support singular form)
   if (result["types"] === undefined && result["type"] !== undefined) {
@@ -110,7 +111,7 @@ const ObjectDetailsInnerSchema = z.object({
 
 // Preprocess function for ObjectDetails
 function preprocessObjectDetailsParams(val: unknown): unknown {
-  const obj = (val ?? {}) as Record<string, unknown>;
+  const obj: Record<string, unknown> = isRecord(val) ? { ...val } : {};
   // Support 'table', 'object', and 'objectName' as aliases for 'name'
   if (obj["name"] === undefined) {
     if (obj["table"] !== undefined) obj["name"] = obj["table"];

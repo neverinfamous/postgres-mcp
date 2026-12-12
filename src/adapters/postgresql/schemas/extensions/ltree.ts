@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { asNumber, isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 
 // =============================================================================
@@ -18,9 +19,8 @@ import { normalizeOptionalParams } from "./shared.js";
  * - Parse schema.table format
  */
 function preprocessLtreeTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const obj = input as Record<string, unknown>;
-  const result = { ...obj };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName/name -> table
   if (result["table"] === undefined) {
@@ -173,8 +173,8 @@ export const LtreeIndexSchemaBase = z.object({
 export const LtreeQuerySchema = z.preprocess(
   (input) => {
     const obj = preprocessLtreeTableParams(input);
-    if (typeof obj !== "object" || obj === null) return obj;
-    const result = obj as Record<string, unknown>;
+    if (!isRecord(obj)) return obj;
+    const result: Record<string, unknown> = { ...obj };
     if ("pattern" in result && !("path" in result)) {
       result["path"] = result["pattern"];
     }
@@ -211,28 +211,29 @@ export const LtreeQuerySchema = z.preprocess(
  */
 export const LtreeSubpathSchema = z.preprocess(
   (input) => {
-    if (typeof input !== "object" || input === null) return input;
-    const obj = input as Record<string, unknown>;
-    const result = { ...obj };
+    if (!isRecord(input)) return input;
+    const result: Record<string, unknown> = { ...input };
     // Alias: len -> length (PostgreSQL function uses len)
-    if ("len" in obj && !("length" in obj)) {
-      result["length"] = obj["len"];
+    if ("len" in input && !("length" in input)) {
+      result["length"] = input["len"];
     }
     // Alias: start/from -> offset
-    if ("start" in obj && !("offset" in obj)) {
-      result["offset"] = obj["start"];
-    } else if ("from" in obj && !("offset" in obj)) {
-      result["offset"] = obj["from"];
+    if ("start" in input && !("offset" in input)) {
+      result["offset"] = input["start"];
+    } else if ("from" in input && !("offset" in input)) {
+      result["offset"] = input["from"];
     }
     // Default offset to 0 if not provided
     if (result["offset"] === undefined) {
       result["offset"] = 0;
     }
     // Alias: end -> length (calculate length from start/end if both provided)
-    if ("end" in obj && !("length" in obj) && !("len" in obj)) {
-      const start = (result["offset"] ?? 0) as number;
-      const end = obj["end"] as number;
-      result["length"] = end - start;
+    if ("end" in input && !("length" in input) && !("len" in input)) {
+      const start = asNumber(result["offset"], 0);
+      const end = asNumber(input["end"], Number.NaN);
+      if (Number.isFinite(end)) {
+        result["length"] = end - start;
+      }
     }
     return result;
   },
@@ -280,8 +281,8 @@ export const LtreeLcaSchema = z.object({
 export const LtreeMatchSchema = z.preprocess(
   (input) => {
     const obj = preprocessLtreeTableParams(input);
-    if (typeof obj !== "object" || obj === null) return obj;
-    const result = obj as Record<string, unknown>;
+    if (!isRecord(obj)) return obj;
+    const result: Record<string, unknown> = { ...obj };
     // Alias: query/lquery -> pattern
     if (result["pattern"] === undefined) {
       if (result["query"] !== undefined) result["pattern"] = result["query"];

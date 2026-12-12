@@ -1,0 +1,209 @@
+/**
+ * PostgreSQL Partitioning Tools - Create Partitioned Table
+ *
+ * Extracted from management.ts to keep files under the 500-line ceiling.
+ */
+
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import type {
+  ToolDefinition,
+  RequestContext,
+} from "../../../../types/index.js";
+import { write } from "../../../../utils/annotations.js";
+import { getToolIcons } from "../../../../utils/icons.js";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import {
+  CreatePartitionedTableSchema,
+  CreatePartitionedTableSchemaBase,
+  CreatePartitionedTableOutputSchema,
+} from "../../schemas/index.js";
+import { checkTablePartitionStatus, parseSchemaTable } from "./management.js";
+
+type PartitionedTableInput = ReturnType<
+  typeof CreatePartitionedTableSchema.parse
+>;
+type ColumnDef = PartitionedTableInput["columns"][number];
+
+function validatePartitionPrimaryKey(
+  partitionKeyColumns: readonly string[],
+  columns: readonly ColumnDef[],
+  primaryKey: readonly string[] | undefined,
+): string | null {
+  if (primaryKey && primaryKey.length > 0) {
+    const missingColumns = partitionKeyColumns.filter(
+      (col) => !primaryKey.includes(col),
+    );
+    if (missingColumns.length > 0) {
+      return (
+        `Primary key must include all partition key columns. ` +
+        `Missing: [${missingColumns.join(", ")}]. ` +
+        `Got primaryKey: [${primaryKey.join(", ")}], partitionKey columns: [${partitionKeyColumns.join(", ")}]. ` +
+        `PostgreSQL requires all partition key columns to be part of primary key constraints on partitioned tables.`
+      );
+    }
+    return null;
+  }
+
+  const columnsWithPK = columns.filter((col) => col.primaryKey === true);
+  if (columnsWithPK.length > 0) {
+    const pkColumnNames = columnsWithPK.map((col) => col.name);
+    const missingCols = partitionKeyColumns.filter(
+      (col) => !pkColumnNames.includes(col),
+    );
+    if (missingCols.length > 0) {
+      return (
+        `Primary key must include all partition key columns. ` +
+        `Missing: [${missingCols.join(", ")}]. ` +
+        `Columns with primaryKey: true: [${pkColumnNames.join(", ")}], partitionKey columns: [${partitionKeyColumns.join(", ")}]. ` +
+        `PostgreSQL requires all partition key columns to be part of primary key constraints on partitioned tables.`
+      );
+    }
+  }
+
+  return null;
+}
+
+function buildColumnDefinition(
+  col: ColumnDef,
+  useTableLevelPK: boolean,
+): string {
+  let def = `${sanitizeIdentifier(col.name)} ${col.type}`;
+
+  if (col.notNull === true || col.nullable === false) {
+    def += " NOT NULL";
+  }
+
+  if (col.default !== undefined) {
+    if (col.default === null) {
+      def += " DEFAULT NULL";
+    } else if (typeof col.default === "string") {
+      let defaultVal = col.default;
+      if (
+        (defaultVal.startsWith("'") && defaultVal.endsWith("'")) ||
+        (defaultVal.startsWith('"') && defaultVal.endsWith('"'))
+      ) {
+        defaultVal = defaultVal.slice(1, -1);
+      }
+      const escapedVal = defaultVal.replace(/'/g, "''");
+      def += ` DEFAULT '${escapedVal}'`;
+    } else {
+      def += ` DEFAULT ${String(col.default)}`;
+    }
+  }
+
+  if (col.unique === true) {
+    def += " UNIQUE";
+  }
+
+  if (col.primaryKey === true && !useTableLevelPK) {
+    def += " PRIMARY KEY";
+  }
+
+  return def;
+}
+
+function buildCreatePartitionedTableSql(
+  parsed: PartitionedTableInput,
+  useTableLevelPK: boolean,
+): string {
+  const { name, schema, columns, partitionBy, partitionKey, primaryKey, ifNotExists } =
+    parsed;
+  const columnDefs = columns
+    .map((col) => buildColumnDefinition(col, useTableLevelPK))
+    .join(",\n  ");
+  const tableConstraints =
+    primaryKey !== undefined && primaryKey.length > 0
+      ? `,\n  PRIMARY KEY (${primaryKey.map((col) => sanitizeIdentifier(col)).join(", ")})`
+      : "";
+  const resolvedName = name ?? "";
+  const resolvedPartitionBy = partitionBy ?? "";
+  const resolvedPartitionKey = partitionKey ?? "";
+  const tableName = sanitizeTableName(resolvedName, schema);
+  return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy.toUpperCase()} (${resolvedPartitionKey})`;
+}
+
+async function handleCreatePartitionedTable(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  let parsed: PartitionedTableInput;
+  try {
+    parsed = CreatePartitionedTableSchema.parse(params);
+  } catch (zodError: unknown) {
+    return formatHandlerErrorResponse(zodError, {
+      tool: "pg_create_partitioned_table",
+    });
+  }
+
+  const { name, schema, columns, partitionBy, partitionKey, primaryKey, ifNotExists } =
+    parsed;
+  const resolvedName = name ?? "";
+  const partitionKeyColumns = (partitionKey ?? "")
+    .replace(/^\(|\)$/g, "")
+    .split(",")
+    .map((col) => col.trim())
+    .filter((col) => col.length > 0);
+
+  const pkError = validatePartitionPrimaryKey(
+    partitionKeyColumns,
+    columns,
+    primaryKey,
+  );
+  if (pkError !== null) {
+    return { success: false, error: pkError };
+  }
+
+  const useTableLevelPK = Boolean(primaryKey && primaryKey.length > 0);
+  const sql = buildCreatePartitionedTableSql(parsed, useTableLevelPK);
+
+  let alreadyExisted = false;
+  if (ifNotExists) {
+    const parsedName = parseSchemaTable(resolvedName, schema);
+    const existStatus = await checkTablePartitionStatus(
+      adapter,
+      parsedName.table,
+      parsedName.schema,
+    );
+    alreadyExisted = existStatus !== "not_found";
+  }
+
+  try {
+    await adapter.executeQuery(sql);
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_create_partitioned_table",
+      table: resolvedName,
+      ...(schema !== undefined && { schema }),
+    });
+  }
+
+  return {
+    success: true,
+    table: `${schema ?? "public"}.${name ?? ""}`,
+    partitionBy,
+    partitionKey,
+    ...(useTableLevelPK && { primaryKey }),
+    ...(ifNotExists && { alreadyExists: alreadyExisted }),
+  };
+}
+
+export function createPartitionedTableTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_create_partitioned_table",
+    description:
+      "Create a partitioned table. Columns: notNull, primaryKey, unique, default. Note: primaryKey/unique must include the partition key column.",
+    group: "partitioning",
+    inputSchema: CreatePartitionedTableSchemaBase,
+    outputSchema: CreatePartitionedTableOutputSchema,
+    annotations: write("Create Partitioned Table"),
+    icons: getToolIcons("partitioning", write("Create Partitioned Table")),
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleCreatePartitionedTable(adapter, params),
+  };
+}

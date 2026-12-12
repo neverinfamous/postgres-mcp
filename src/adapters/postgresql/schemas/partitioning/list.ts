@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 
 import { ErrorResponseFields } from "../error-response-fields.js";
 
@@ -15,43 +16,35 @@ import { ErrorResponseFields } from "../error-response-fields.js";
  * - Parse schema.table format
  */
 function preprocessListInfoParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  interface ListInfoInput {
-    table?: string | undefined;
-    parent?: string | undefined;
-    parentTable?: string | undefined;
-    name?: string | undefined;
-    schema?: string | undefined;
-    limit?: number | undefined;
-  }
-
-  const raw = input as Record<string, unknown>;
-  const result: ListInfoInput = { ...raw };
+  const result: Record<string, unknown> = { ...input };
 
   // Resolve table from aliases
   const resolvedTable =
-    (raw["table"] as string) ??
-    (raw["parent"] as string) ??
-    (raw["parentTable"] as string) ??
-    (raw["name"] as string);
+    asOptionalString(input["table"]) ??
+    asOptionalString(input["parent"]) ??
+    asOptionalString(input["parentTable"]) ??
+    asOptionalString(input["name"]);
   if (resolvedTable !== undefined) {
-    result.table = resolvedTable;
+    result["table"] = resolvedTable;
   }
 
   // Parse schema.table format
-  if (typeof result.table === "string" && result.table.includes(".")) {
-    const parts = result.table.split(".");
-    result.schema ??= parts[0];
-    result.table = parts[1] ?? result.table;
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+    const parts = result["table"].split(".");
+    if (result["schema"] === undefined) {
+      result["schema"] = parts[0];
+    }
+    result["table"] = parts[1] ?? result["table"];
   }
 
   // Safe numeric coercion for limit (Optional Numeric Param Relaxation Pattern)
-  if (raw["limit"] !== undefined) {
-    const n = Number(raw["limit"]);
-    result.limit = Number.isFinite(n) ? n : undefined;
+  if (input["limit"] !== undefined) {
+    const n = Number(input["limit"]);
+    result["limit"] = Number.isFinite(n) ? n : undefined;
   }
 
   return result;

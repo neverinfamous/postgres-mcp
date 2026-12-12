@@ -11,6 +11,11 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { generateVacuumSuggestions } from "../../../utils/resource-suggestions.js";
+import {
+  asNullableString,
+  asNumber,
+  asString,
+} from "../../../utils/type-guards.js";
 
 interface VacuumWarning {
   severity: "CRITICAL" | "HIGH" | "MEDIUM" | "INFO";
@@ -42,6 +47,89 @@ interface WraparoundInfo {
   percent_toward_wraparound: number;
 }
 
+const WRAPAROUND_EXPLANATION = {
+  limit:
+    "PostgreSQL uses 32-bit transaction IDs with a 2 billion XID horizon. Approaching this limit requires aggressive vacuuming.",
+  critical75:
+    ">75%: CRITICAL - Database will shut down to prevent corruption if wraparound occurs. Run VACUUM FREEZE immediately.",
+  warning50:
+    ">50%: HIGH - Schedule VACUUM FREEZE during maintenance window. Still safe but needs attention.",
+  healthy: "<50%: Normal operation. Autovacuum should handle routine cleanup.",
+};
+
+function mapVacuumRow(row: Record<string, unknown>): VacuumRow {
+  return {
+    schemaname: asString(row["schemaname"]),
+    relname: asString(row["relname"]),
+    last_vacuum: asNullableString(row["last_vacuum"]),
+    last_autovacuum: asNullableString(row["last_autovacuum"]),
+    last_analyze: asNullableString(row["last_analyze"]),
+    last_autoanalyze: asNullableString(row["last_autoanalyze"]),
+    vacuum_count: asNumber(row["vacuum_count"]),
+    autovacuum_count: asNumber(row["autovacuum_count"]),
+    analyze_count: asNumber(row["analyze_count"]),
+    autoanalyze_count: asNumber(row["autoanalyze_count"]),
+    n_dead_tup: asNumber(row["n_dead_tup"]),
+    n_live_tup: asNumber(row["n_live_tup"]),
+    dead_tuple_percent: asNumber(row["dead_tuple_percent"]),
+  };
+}
+
+function mapWraparoundRow(row: Record<string, unknown>): WraparoundInfo {
+  return {
+    datname: asString(row["datname"]),
+    xid_age: asNumber(row["xid_age"]),
+    xids_until_wraparound: asNumber(row["xids_until_wraparound"]),
+    percent_toward_wraparound: asNumber(row["percent_toward_wraparound"]),
+  };
+}
+
+function buildVacuumWarnings(
+  vacuumStats: readonly VacuumRow[],
+  pctWraparound: number,
+): VacuumWarning[] {
+  const warnings: VacuumWarning[] = [];
+
+  if (pctWraparound > 75) {
+    warnings.push({
+      severity: "CRITICAL",
+      message: `Transaction ID wraparound at ${pctWraparound.toString()}%`,
+      recommendation:
+        "Run VACUUM FREEZE immediately to prevent database shutdown",
+    });
+  } else if (pctWraparound > 50) {
+    warnings.push({
+      severity: "HIGH",
+      message: `Transaction ID wraparound at ${pctWraparound.toString()}%`,
+      recommendation: "Schedule VACUUM FREEZE during maintenance window",
+    });
+  }
+
+  for (const table of vacuumStats.slice(0, 5)) {
+    if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
+    const deadPct = isFinite(table.dead_tuple_percent)
+      ? table.dead_tuple_percent
+      : 0;
+    if (deadPct > 20) {
+      warnings.push({
+        severity: "MEDIUM",
+        table: `${table.schemaname}.${table.relname}`,
+        message: `${deadPct.toString()}% dead tuples`,
+        recommendation: `Run VACUUM ANALYZE ${table.schemaname}.${table.relname};`,
+      });
+    }
+  }
+
+  if (warnings.length === 0) {
+    warnings.push({
+      severity: "INFO",
+      message: "Vacuum status looks healthy",
+    });
+  }
+
+  return warnings;
+}
+
 export function createVacuumResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -53,21 +141,12 @@ export function createVacuumResource(
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
     handler: async (_uri: string, _context: RequestContext) => {
-      // Get vacuum statistics
       const vacuumResult = await adapter.executeQuery(`
                 SELECT
-                    schemaname,
-                    relname,
-                    last_vacuum,
-                    last_autovacuum,
-                    last_analyze,
-                    last_autoanalyze,
-                    vacuum_count,
-                    autovacuum_count,
-                    analyze_count,
-                    autoanalyze_count,
-                    n_dead_tup,
-                    n_live_tup,
+                    schemaname, relname, last_vacuum, last_autovacuum,
+                    last_analyze, last_autoanalyze, vacuum_count,
+                    autovacuum_count, analyze_count, autoanalyze_count,
+                    n_dead_tup, n_live_tup,
                     CASE
                         WHEN n_live_tup > 0
                         THEN round(100.0 * n_dead_tup / n_live_tup, 2)
@@ -78,9 +157,8 @@ export function createVacuumResource(
                 ORDER BY n_dead_tup DESC
                 LIMIT 20
             `);
-      const vacuumStats = (vacuumResult.rows ?? []) as unknown as VacuumRow[];
+      const vacuumStats = (vacuumResult.rows ?? []).map(mapVacuumRow);
 
-      // Get transaction ID wraparound info
       const wraparoundResult = await adapter.executeQuery(`
                 SELECT
                     datname,
@@ -90,8 +168,10 @@ export function createVacuumResource(
                 FROM pg_database
                 WHERE datname = current_database()
             `);
-      const wraparoundRow = (wraparoundResult.rows?.[0] ??
-        null) as WraparoundInfo | null;
+      const rawWraparound = wraparoundResult.rows?.[0];
+      const wraparoundRow = rawWraparound
+        ? mapWraparoundRow(rawWraparound)
+        : null;
       const wraparoundInfo = wraparoundRow ?? {
         datname: "",
         xid_age: 0,
@@ -99,80 +179,17 @@ export function createVacuumResource(
         percent_toward_wraparound: 0,
       };
 
-      // Generate warnings
-      const warnings: VacuumWarning[] = [];
-      const pctWraparound = wraparoundInfo.percent_toward_wraparound;
-
-      if (pctWraparound > 75) {
-        warnings.push({
-          severity: "CRITICAL",
-          message:
-            "Transaction ID wraparound at " + pctWraparound.toString() + "%",
-          recommendation:
-            "Run VACUUM FREEZE immediately to prevent database shutdown",
-        });
-      } else if (pctWraparound > 50) {
-        warnings.push({
-          severity: "HIGH",
-          message:
-            "Transaction ID wraparound at " + pctWraparound.toString() + "%",
-          recommendation: "Schedule VACUUM FREEZE during maintenance window",
-        });
-      }
-
-      for (const table of vacuumStats.slice(0, 5)) {
-        // Handle edge case: empty tables (both live and dead = 0)
-        const isEmptyTable = table.n_live_tup === 0 && table.n_dead_tup === 0;
-
-        // Ensure we have a valid number, not NaN
-        const deadPct = isFinite(table.dead_tuple_percent)
-          ? table.dead_tuple_percent
-          : 0;
-
-        if (isEmptyTable) {
-          // Skip empty tables in warnings - they don't need vacuum
-          continue;
-        }
-
-        if (deadPct > 20) {
-          warnings.push({
-            severity: "MEDIUM",
-            table: table.schemaname + "." + table.relname,
-            message: deadPct.toString() + "% dead tuples",
-            recommendation:
-              "Run VACUUM ANALYZE " +
-              table.schemaname +
-              "." +
-              table.relname +
-              ";",
-          });
-        }
-      }
-
-      if (warnings.length === 0) {
-        warnings.push({
-          severity: "INFO",
-          message: "Vacuum status looks healthy",
-        });
-      }
-
-      // §7: Generate actionable suggestions based on vacuum data
+      const warnings = buildVacuumWarnings(
+        vacuumStats,
+        wraparoundInfo.percent_toward_wraparound,
+      );
       const suggestions = generateVacuumSuggestions(vacuumStats, wraparoundRow);
 
       return {
         vacuumStatistics: vacuumStats,
         transactionIdWraparound: {
           ...wraparoundInfo,
-          thresholdExplanation: {
-            limit:
-              "PostgreSQL uses 32-bit transaction IDs with a 2 billion XID horizon. Approaching this limit requires aggressive vacuuming.",
-            critical75:
-              ">75%: CRITICAL - Database will shut down to prevent corruption if wraparound occurs. Run VACUUM FREEZE immediately.",
-            warning50:
-              ">50%: HIGH - Schedule VACUUM FREEZE during maintenance window. Still safe but needs attention.",
-            healthy:
-              "<50%: Normal operation. Autovacuum should handle routine cleanup.",
-          },
+          thresholdExplanation: WRAPAROUND_EXPLANATION,
         },
         warnings,
         suggestions,

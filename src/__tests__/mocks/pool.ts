@@ -78,19 +78,13 @@ export function createMockConnectionPool(): {
  * Configure mock pool query responses
  */
 export function configureMockPoolQuery(
-  pool: ReturnType<typeof createMockPool>,
+  pool: { query: ReturnType<typeof vi.fn<(sql: string) => Promise<{ rows: Record<string, unknown>[]; rowCount: number }>>> },
   pattern: string,
   result: { rows: Record<string, unknown>[]; rowCount: number },
 ): void {
-  const originalImpl = pool.query.getMockImplementation() as
-    | ((
-        sql: string,
-      ) => Promise<{ rows: Record<string, unknown>[]; rowCount: number }>)
-    | undefined;
+  const originalImpl = pool.query.getMockImplementation();
 
-  const impl = (
-    sql: string,
-  ): Promise<{ rows: Record<string, unknown>[]; rowCount: number }> => {
+  pool.query.mockImplementation((sql: string) => {
     if (sql.includes(pattern)) {
       return Promise.resolve(result);
     }
@@ -98,6 +92,5 @@ export function configureMockPoolQuery(
       return originalImpl(sql);
     }
     return Promise.resolve({ rows: [], rowCount: 0 });
-  };
-  pool.query.mockImplementation(impl as (...args: unknown[]) => unknown);
+  });
 }

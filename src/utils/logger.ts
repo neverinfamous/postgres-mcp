@@ -10,6 +10,7 @@
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ModuleLogger } from "./module-logger.js";
+import { isRecord } from "./type-guards.js";
 
 /**
  * RFC 5424 syslog severity levels
@@ -238,13 +239,9 @@ export class Logger {
 
       if (isSensitive && value !== undefined && value !== null) {
         sanitized[key] = "[REDACTED]";
-      } else if (
-        typeof value === "object" &&
-        value !== null &&
-        !Array.isArray(value)
-      ) {
+      } else if (isRecord(value)) {
         // Recursively sanitize nested objects
-        sanitized[key] = this.sanitizeContext(value as LogContext);
+        sanitized[key] = this.sanitizeContext(value);
       } else {
         sanitized[key] = value;
       }

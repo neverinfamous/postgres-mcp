@@ -10,6 +10,47 @@ import type {
 } from "./types.js";
 import { AuthServerDiscoveryError } from "./errors.js";
 import { logger } from "../utils/logger.js";
+import { asString, isRecord } from "../utils/type-guards.js";
+
+function parseAuthServerMetadata(raw: unknown): AuthorizationServerMetadata {
+  if (!isRecord(raw)) {
+    throw new Error("Invalid metadata: expected JSON object");
+  }
+  const issuer = asString(raw["issuer"]);
+  const tokenEndpoint = asString(raw["token_endpoint"]);
+  if (!issuer || !tokenEndpoint) {
+    throw new Error("Invalid metadata: missing required fields");
+  }
+  const metadata: AuthorizationServerMetadata = {
+    issuer,
+    token_endpoint: tokenEndpoint,
+  };
+  const optionalStringFields = [
+    "authorization_endpoint",
+    "jwks_uri",
+    "registration_endpoint",
+  ] as const;
+  for (const key of optionalStringFields) {
+    if (typeof raw[key] === "string") {
+      metadata[key] = raw[key];
+    }
+  }
+  const optionalArrayFields = [
+    "scopes_supported",
+    "response_types_supported",
+    "grant_types_supported",
+    "token_endpoint_auth_methods_supported",
+    "code_challenge_methods_supported",
+  ] as const;
+  for (const key of optionalArrayFields) {
+    if (Array.isArray(raw[key])) {
+      metadata[key] = raw[key].filter(
+        (item): item is string => typeof item === "string",
+      );
+    }
+  }
+  return metadata;
+}
 
 /**
  * Authorization Server Discovery (RFC 8414)
@@ -65,12 +106,7 @@ export class AuthorizationServerDiscovery {
         );
       }
 
-      const metadata = (await response.json()) as AuthorizationServerMetadata;
-
-      // Validate required fields
-      if (!metadata.issuer || !metadata.token_endpoint) {
-        throw new Error("Invalid metadata: missing required fields");
-      }
+      const metadata = parseAuthServerMetadata(await response.json());
 
       // Cache the metadata
       this.metadataCache = metadata;

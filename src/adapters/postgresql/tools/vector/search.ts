@@ -27,6 +27,250 @@ import {
   VectorCreateIndexOutputSchema,
 } from "../../schemas/index.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { asOptionalString } from "../../../../utils/type-guards.js";
+
+function resolveDistanceExpression(
+  columnName: string,
+  vectorStr: string,
+  metric: string | null | undefined,
+): string | null {
+  switch (metric) {
+    case "cosine":
+      return `${columnName} <=> '${vectorStr}'`;
+    case "inner_product":
+      return `${columnName} <#>'${vectorStr}'`;
+    case "l2":
+    case undefined:
+    case null:
+      return `${columnName} <-> '${vectorStr}'`;
+    default:
+      return null;
+  }
+}
+
+function truncateVectorRowValues(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  return rows.map((row) => {
+    const newRow = { ...row };
+    for (const [k, v] of Object.entries(newRow)) {
+      if (typeof v === "string" && v.startsWith("[") && v.endsWith("]")) {
+        const vec = parseVector(v);
+        if (vec) newRow[k] = truncateVector(vec);
+      }
+    }
+    return newRow;
+  });
+}
+
+function mapDimensionMismatchError(
+  error: unknown,
+  column: string,
+  providedDim: number,
+): Record<string, unknown> | null {
+  if (!(error instanceof Error)) return null;
+  const dimMatch = /different vector dimensions (\d+) and (\d+)/.exec(
+    error.message,
+  );
+  if (!dimMatch) return null;
+  const dim1 = parseInt(dimMatch[1] ?? "0", 10);
+  const dim2 = parseInt(dimMatch[2] ?? "0", 10);
+  const expectedDim = dim1 === providedDim ? dim2 : dim1;
+  return {
+    success: false,
+    error: `Vector dimension mismatch: column '${column}' expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
+    code: "DIMENSION_MISMATCH",
+    category: "query",
+    expectedDimensions: expectedDim,
+    providedDimensions: providedDim,
+    suggestion:
+      "Ensure your query vector has the same dimensions as the column.",
+  };
+}
+
+function buildSearchResponse(
+  rawRows: Record<string, unknown>[],
+  limitVal: number,
+  limitWasLowered: boolean,
+  metric: string | null | undefined,
+  select: string[] | undefined,
+  column: string,
+): Record<string, unknown> {
+  const hasMore = rawRows.length > limitVal;
+  const trimmedRows = hasMore ? rawRows.slice(0, limitVal) : rawRows;
+  const nullCount = trimmedRows.filter((r) => r["distance"] === null).length;
+  const finalRows = truncateVectorRowValues(trimmedRows);
+
+  const response: Record<string, unknown> = {
+    success: true,
+    rows: finalRows,
+    count: finalRows.length,
+    metric: metric ?? "l2",
+  };
+  const hints: string[] = [];
+  if (hasMore) {
+    response["truncated"] = true;
+    hints.push(
+      limitWasLowered
+        ? `Results truncated to max limit of ${String(limitVal)} rows.`
+        : `Results truncated to requested limit of ${String(limitVal)} rows.`,
+    );
+  }
+  if (select === undefined || select.length === 0) {
+    hints.push(
+      'Results only contain distance. Use select param (e.g., select: ["id", "name"]) to include identifying columns.',
+    );
+  }
+  if (hints.length > 0) response["hint"] = hints.join(" ");
+  if (nullCount > 0) {
+    response["note"] =
+      `${String(nullCount)} result(s) have NULL distance (rows with NULL vectors). Filter with WHERE ${column} IS NOT NULL.`;
+  }
+  return response;
+}
+
+async function verifyVectorSearchTarget(
+  adapter: PostgresAdapter,
+  table: string,
+  column: string,
+  vector: unknown,
+  schema: string | undefined,
+): Promise<
+  | { ok: true; tableName: string; columnName: string; vector: number[] }
+  | { ok: false; error: Record<string, unknown> }
+> {
+  if (table === "") {
+    throw new ValidationError("table (or tableName) parameter is required");
+  }
+  if (column === "") {
+    throw new ValidationError(
+      "column (or col) parameter is required for the vector column name",
+    );
+  }
+  if (!Array.isArray(vector)) {
+    throw new ValidationError(
+      "vector parameter is required and must be an array of numbers",
+    );
+  }
+  const schemaName = schema ?? "public";
+  const existenceCheck = await checkTableAndColumn(
+    adapter,
+    table,
+    column,
+    schemaName,
+  );
+  if (existenceCheck) {
+    return { ok: false, error: { success: false, ...existenceCheck } };
+  }
+  const typeResult = await adapter.executeQuery(
+    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+    [schemaName, table, column],
+  );
+  const udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
+  if (udtName !== "vector") {
+    return {
+      ok: false,
+      error: {
+        success: false,
+        error: `Column '${column}' is not a vector column (type: ${udtName ?? "unknown"})`,
+        code: "INVALID_COLUMN_TYPE",
+        category: "validation",
+        suggestion:
+          "Use a column with vector type, or use pg_vector_add_column to create one",
+      },
+    };
+  }
+  if (!Array.isArray(vector) || !vector.every((v): v is number => typeof v === "number")) {
+    throw new ValidationError("vector parameter must be an array of numbers");
+  }
+  return {
+    ok: true,
+    tableName: sanitizeTableName(table, schema),
+    columnName: sanitizeIdentifier(column),
+    vector,
+  };
+}
+
+async function handleVectorSearch(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const {
+      table,
+      column,
+      vector,
+      metric,
+      limit,
+      select,
+      where,
+      schema,
+      excludeNull,
+    } = VectorSearchSchema.parse(params);
+    const target = await verifyVectorSearchTarget(
+      adapter,
+      table,
+      column,
+      vector,
+      schema,
+    );
+    if (!target.ok) return target.error;
+
+    const requestedLimit = limit ?? 10;
+    if (requestedLimit === 0) {
+      throw new ValidationError(
+        "limit: 0 is not permitted. Please specify a reasonable limit (max 100) or omit for the default limit.",
+      );
+    }
+    const limitWasLowered = requestedLimit > 100;
+    const limitVal = limitWasLowered ? 100 : requestedLimit;
+    const distanceExpr = resolveDistanceExpression(
+      target.columnName,
+      `[${target.vector.join(",")}]`,
+      metric,
+    );
+    if (distanceExpr === null) {
+      return {
+        success: false,
+        error: `Validation error: Invalid metric '${String(metric)}'`,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        suggestion: "Metric must be one of: 'l2', 'cosine', 'inner_product'",
+      };
+    }
+
+    const selectCols =
+      select !== undefined && select.length > 0
+        ? select.map((c) => sanitizeIdentifier(c)).join(", ") + ", "
+        : "";
+    const whereClause = where ? ` AND ${sanitizeWhereClause(where)}` : "";
+    const nullFilter =
+      excludeNull === true ? ` AND ${target.columnName} IS NOT NULL` : "";
+    const sql = `SELECT ${selectCols}${distanceExpr} as distance FROM ${target.tableName} WHERE TRUE${nullFilter}${whereClause} ORDER BY ${distanceExpr} LIMIT ${String(limitVal + 1)} `;
+
+    try {
+      const result = await adapter.executeQuery(sql);
+      return buildSearchResponse(
+        result.rows ?? [],
+        limitVal,
+        limitWasLowered,
+        metric,
+        select,
+        column,
+      );
+    } catch (error: unknown) {
+      const mapped = mapDimensionMismatchError(
+        error,
+        column,
+        target.vector.length,
+      );
+      if (mapped !== null) return mapped;
+      throw error;
+    }
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_vector_search" });
+  }
+}
 
 export function createVectorSearchTool(
   adapter: PostgresAdapter,
@@ -36,231 +280,175 @@ export function createVectorSearchTool(
     description:
       'Search for similar vectors. Requires: table, column, vector. Use select param to include identifying columns (e.g., select: ["id", "name"]).',
     group: "vector",
-    // Use base schema for MCP visibility (Split Schema pattern)
     inputSchema: VectorSearchSchemaBase,
     outputSchema: VectorSearchOutputSchema,
     annotations: readOnly("Vector Search"),
     icons: getToolIcons("vector", readOnly("Vector Search")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        // Use transformed schema for alias resolution
-        const { table, column, vector, metric, limit, select, where, schema } =
-          VectorSearchSchema.parse(params);
-
-        // Validate required params with clear errors
-        if (table === "") {
-          throw new ValidationError(
-            "table (or tableName) parameter is required",
-          );
-        }
-        if (column === "") {
-          throw new ValidationError(
-            "column (or col) parameter is required for the vector column name",
-          );
-        }
-        if (!vector || !Array.isArray(vector)) {
-          throw new ValidationError(
-            "vector parameter is required and must be an array of numbers",
-          );
-        }
-
-        const tableName = sanitizeTableName(table, schema);
-        const columnName = sanitizeIdentifier(column);
-        const schemaName = schema ?? "public";
-
-        // Two-step existence check: table first, then column
-        const existenceCheck = await checkTableAndColumn(
-          adapter,
-          table,
-          column,
-          schemaName,
-        );
-        if (existenceCheck) {
-          return { success: false, ...existenceCheck };
-        }
-
-        // Validate column is actually a vector type
-        const typeCheckSql = `
-        SELECT udt_name FROM information_schema.columns
-        WHERE table_schema = $1 AND table_name = $2 AND column_name = $3
-      `;
-        const typeResult = await adapter.executeQuery(typeCheckSql, [
-          schemaName,
-          table,
-          column,
-        ]);
-        const udtName = typeResult.rows?.[0]?.["udt_name"] as
-          | string
-          | undefined;
-        if (udtName !== "vector") {
-          return {
-            success: false,
-            error: `Column '${column}' is not a vector column (type: ${udtName ?? "unknown"})`,
-            code: "INVALID_COLUMN_TYPE",
-            category: "validation",
-            suggestion:
-              "Use a column with vector type, or use pg_vector_add_column to create one",
-          };
-        }
-        const vectorStr = `[${vector.join(",")}]`;
-        const requestedLimit = limit ?? 10;
-        if (requestedLimit === 0) {
-          throw new ValidationError(
-            "limit: 0 is not permitted. Please specify a reasonable limit (max 100) or omit for the default limit.",
-          );
-        }
-
-        let limitVal = requestedLimit;
-        let limitWasLowered = false;
-        if (limitVal > 100) {
-          limitVal = 100;
-          limitWasLowered = true;
-        }
-
-        const selectCols =
-          select !== undefined && select.length > 0
-            ? select.map((c) => sanitizeIdentifier(c)).join(", ") + ", "
-            : "";
-        const whereClause = where ? ` AND ${sanitizeWhereClause(where)}` : "";
-        const { excludeNull } = VectorSearchSchema.parse(params);
-        const nullFilter =
-          excludeNull === true ? ` AND ${columnName} IS NOT NULL` : "";
-
-        let distanceExpr: string;
-        switch (metric) {
-          case "cosine":
-            distanceExpr = `${columnName} <=> '${vectorStr}'`;
-            break;
-          case "inner_product":
-            distanceExpr = `${columnName} <#>'${vectorStr}'`;
-            break;
-          case "l2":
-          case undefined:
-          case null:
-            distanceExpr = `${columnName} <-> '${vectorStr}'`;
-            break;
-          default:
-            return {
-              success: false,
-              error: `Validation error: Invalid metric '${metric}'`,
-              code: "VALIDATION_ERROR",
-              category: "validation",
-              suggestion:
-                "Metric must be one of: 'l2', 'cosine', 'inner_product'",
-            };
-        }
-
-        // Query limitVal + 1 to detect if there are more rows than requested
-        const sql = `SELECT ${selectCols}${distanceExpr} as distance
-                        FROM ${tableName}
-                        WHERE TRUE${nullFilter}${whereClause}
-                        ORDER BY ${distanceExpr}
-                        LIMIT ${String(limitVal + 1)} `;
-
-        try {
-          const result = await adapter.executeQuery(sql);
-
-          let hasMore = false;
-          if (result.rows && result.rows.length > limitVal) {
-            hasMore = true;
-            result.rows.pop(); // Remove the extra row
-          }
-
-          const isTruncated = hasMore;
-
-          // Check for NULL distance values (from NULL vectors)
-          const nullCount = (result.rows ?? []).filter(
-            (r: Record<string, unknown>) => r["distance"] === null,
-          ).length;
-
-          // Truncate vector columns to prevent giant MCP payloads
-          const finalRows = (result.rows ?? []).map((row) => {
-            const newRow = { ...row };
-            for (const [k, v] of Object.entries(newRow)) {
-              if (
-                typeof v === "string" &&
-                v.startsWith("[") &&
-                v.endsWith("]")
-              ) {
-                const vec = parseVector(v);
-                if (vec) {
-                  newRow[k] = truncateVector(vec);
-                }
-              }
-            }
-            return newRow;
-          });
-
-          const response: Record<string, unknown> = {
-            success: true,
-            rows: finalRows,
-            count: finalRows.length,
-            metric: metric ?? "l2",
-          };
-
-          const hints: string[] = [];
-
-          if (isTruncated) {
-            response["truncated"] = true;
-            if (limitWasLowered) {
-              hints.push(
-                `Results truncated to max limit of ${String(limitVal)} rows.`,
-              );
-            } else {
-              hints.push(
-                `Results truncated to requested limit of ${String(limitVal)} rows.`,
-              );
-            }
-          }
-
-          // Add hint when no select columns specified
-          if (select === undefined || select.length === 0) {
-            hints.push(
-              'Results only contain distance. Use select param (e.g., select: ["id", "name"]) to include identifying columns.',
-            );
-          }
-
-          if (hints.length > 0) {
-            response["hint"] = hints.join(" ");
-          }
-
-          // Note about NULL vectors
-          if (nullCount > 0) {
-            response["note"] =
-              `${String(nullCount)} result(s) have NULL distance (rows with NULL vectors). Filter with WHERE ${column} IS NOT NULL.`;
-          }
-
-          return response;
-        } catch (error: unknown) {
-          // Parse dimension mismatch errors for user-friendly message
-          if (error instanceof Error) {
-            const dimMatch = /different vector dimensions (\d+) and (\d+)/.exec(
-              error.message,
-            );
-            if (dimMatch) {
-              const dim1 = parseInt(dimMatch[1] ?? "0", 10);
-              const dim2 = parseInt(dimMatch[2] ?? "0", 10);
-              const providedDim = vector.length;
-              const expectedDim = dim1 === providedDim ? dim2 : dim1;
-              return {
-                success: false,
-                error: `Vector dimension mismatch: column '${column}' expects ${String(expectedDim)} dimensions, but you provided ${String(providedDim)} dimensions.`,
-                code: "DIMENSION_MISMATCH",
-                category: "query",
-                expectedDimensions: expectedDim,
-                providedDimensions: providedDim,
-                suggestion:
-                  "Ensure your query vector has the same dimensions as the column.",
-              };
-            }
-          }
-          throw error;
-        }
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, { tool: "pg_vector_search" });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleVectorSearch(adapter, params),
   };
+}
+
+function mapCreateIndexError(
+  error: unknown,
+  ifNotExists: boolean | undefined,
+  indexNameRaw: string,
+  type: string,
+  table: string,
+  column: string,
+): Record<string, unknown> | null {
+  if (!(error instanceof Error)) return null;
+  if (ifNotExists === true) {
+    const msg = error.message.toLowerCase();
+    if (msg.includes("already exists") || msg.includes("duplicate")) {
+      return {
+        success: true,
+        index: indexNameRaw,
+        type,
+        table,
+        column,
+        ifNotExists: true,
+        alreadyExists: true,
+        message: `Index ${indexNameRaw} already exists`,
+      };
+    }
+  }
+  const opClassMatch = /does not accept data type (\w+)/.exec(error.message);
+  if (opClassMatch) {
+    return {
+      success: false,
+      error: `Column '${column}' is not a vector column (type: ${opClassMatch[1] ?? "unknown"}). Vector indexes can only be created on vector columns.`,
+      code: "INVALID_COLUMN_TYPE",
+      category: "validation",
+      suggestion:
+        "Use a column with vector type, or use pg_vector_add_column to create one",
+    };
+  }
+  return null;
+}
+
+const INDEX_OPS_MAP: Readonly<Record<string, string>> = {
+  l2: "vector_l2_ops",
+  cosine: "vector_cosine_ops",
+  inner_product: "vector_ip_ops",
+};
+
+function validateCreateIndexParams(
+  table: string,
+  column: string,
+  type: string | undefined,
+  metric: string | undefined,
+): Record<string, unknown> | null {
+  if (table === "") {
+    throw new ValidationError("table (or tableName) parameter is required");
+  }
+  if (column === "") {
+    throw new ValidationError(
+      "column (or col) parameter is required for the vector column name",
+    );
+  }
+  if (type === undefined) {
+    throw new ValidationError("type (or method alias) is required");
+  }
+  if (type !== "ivfflat" && type !== "hnsw") {
+    return {
+      success: false,
+      error: `Validation error: Invalid index type '${type}'`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      suggestion: "Index type must be one of: 'ivfflat', 'hnsw'",
+    };
+  }
+  if (
+    metric !== undefined &&
+    metric !== "l2" &&
+    metric !== "cosine" &&
+    metric !== "inner_product"
+  ) {
+    return {
+      success: false,
+      error: `Validation error: Invalid distance metric '${metric}'`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      suggestion: "Metric must be one of: 'l2', 'cosine', 'inner_product'",
+    };
+  }
+  return null;
+}
+
+function buildVectorIndexConfig(
+  table: string,
+  column: string,
+  indexType: "ivfflat" | "hnsw",
+  metric: string,
+  customIndexName: string | undefined,
+  lists: number | undefined,
+  m: number | undefined,
+  efConstruction: number | undefined,
+): {
+  indexNameRaw: string;
+  indexName: string;
+  opsClass: string;
+  withClause: string;
+  appliedParams: Record<string, number>;
+} {
+  const metricSuffix = metric !== "l2" ? `_${metric}` : "";
+  const indexNameRaw =
+    customIndexName ?? `idx_${table}_${column}_${indexType}${metricSuffix}`;
+  const isIvfflat = indexType === "ivfflat";
+  const appliedParams = isIvfflat
+    ? { lists: lists ?? 100 }
+    : { m: m ?? 16, efConstruction: efConstruction ?? 64 };
+  const withClause = isIvfflat
+    ? `WITH(lists = ${String(lists ?? 100)})`
+    : `WITH(m = ${String(m ?? 16)}, ef_construction = ${String(efConstruction ?? 64)})`;
+  return {
+    indexNameRaw,
+    indexName: sanitizeIdentifier(indexNameRaw),
+    opsClass: INDEX_OPS_MAP[metric] ?? "vector_l2_ops",
+    withClause,
+    appliedParams,
+  };
+}
+
+async function handleVectorCreateIndex(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const { table, column, type, metric, ifNotExists, lists, m, efConstruction, schema, indexName: customIndexName } =
+      VectorCreateIndexSchema.parse(params);
+    const paramErr = validateCreateIndexParams(table, column, type, metric);
+    if (paramErr !== null) return paramErr;
+    const indexType = type === "hnsw" ? "hnsw" : "ivfflat";
+    const existenceError = await checkTableAndColumn(adapter, table, column, schema ?? "public");
+    if (existenceError !== null) return { success: false, ...existenceError };
+    const cfg = buildVectorIndexConfig(table, column, indexType, metric, customIndexName, lists, m, efConstruction);
+    if (ifNotExists === true) {
+      const checkResult = await adapter.executeQuery(`SELECT 1 FROM pg_indexes WHERE indexname = $1`, [cfg.indexNameRaw]);
+      if (checkResult.rows && checkResult.rows.length > 0) {
+        return {
+          success: true, index: cfg.indexNameRaw, type: indexType, metric, table, column,
+          ifNotExists: true, alreadyExists: true, message: `Index ${cfg.indexNameRaw} already exists`,
+        };
+      }
+    }
+    try {
+      await adapter.executeQuery(
+        `CREATE INDEX ${cfg.indexName} ON ${sanitizeTableName(table, schema)} USING ${indexType} (${sanitizeIdentifier(column)} ${cfg.opsClass}) ${cfg.withClause} `,
+      );
+      return {
+        success: true, index: cfg.indexNameRaw, type: indexType, metric, table, column,
+        appliedParams: cfg.appliedParams, ifNotExists: ifNotExists ?? false,
+      };
+    } catch (error: unknown) {
+      const mapped = mapCreateIndexError(error, ifNotExists, cfg.indexNameRaw, indexType, table, column);
+      if (mapped !== null) return mapped;
+      throw error;
+    }
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, { tool: "pg_vector_create_index" });
+  }
 }
 
 export function createVectorCreateIndexTool(
@@ -271,191 +459,11 @@ export function createVectorCreateIndexTool(
     description:
       "Create vector index. Requires: table, column, type (ivfflat or hnsw).",
     group: "vector",
-    // Use base schema for MCP visibility (Split Schema pattern)
     inputSchema: VectorCreateIndexSchemaBase,
     outputSchema: VectorCreateIndexOutputSchema,
     annotations: write("Create Vector Index"),
     icons: getToolIcons("vector", write("Create Vector Index")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        // Use transformed schema for alias resolution
-        const {
-          table,
-          column,
-          type,
-          metric,
-          ifNotExists,
-          lists,
-          m,
-          efConstruction,
-          schema,
-          indexName: customIndexName,
-        } = VectorCreateIndexSchema.parse(params);
-
-        // Validate required params with clear errors
-        if (table === "") {
-          throw new ValidationError(
-            "table (or tableName) parameter is required",
-          );
-        }
-        if (column === "") {
-          throw new ValidationError(
-            "column (or col) parameter is required for the vector column name",
-          );
-        }
-        // Refine guarantees type is defined, but TypeScript can't narrow through .refine()
-        if (type === undefined) {
-          throw new ValidationError("type (or method alias) is required");
-        }
-
-        if (type !== "ivfflat" && type !== "hnsw") {
-          return {
-            success: false,
-            error: `Validation error: Invalid index type '${type}'`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            suggestion: "Index type must be one of: 'ivfflat', 'hnsw'",
-          };
-        }
-
-        if (
-          metric !== undefined &&
-          metric !== "l2" &&
-          metric !== "cosine" &&
-          metric !== "inner_product"
-        ) {
-          return {
-            success: false,
-            error: `Validation error: Invalid distance metric '${metric}'`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            suggestion:
-              "Metric must be one of: 'l2', 'cosine', 'inner_product'",
-          };
-        }
-
-        // P154: Verify table and column exist before attempting index creation
-        const existenceError = await checkTableAndColumn(
-          adapter,
-          table,
-          column,
-          schema ?? "public",
-        );
-        if (existenceError !== null) {
-          return { success: false, ...existenceError };
-        }
-
-        const tableName = sanitizeTableName(table, schema);
-        const columnName = sanitizeIdentifier(column);
-
-        // Include metric in index name to allow multiple indexes with different metrics
-        const metricSuffix = metric !== "l2" ? `_${metric}` : "";
-        const autoIndexName = `idx_${table}_${column}_${type}${metricSuffix}`;
-        const indexNameRaw = customIndexName ?? autoIndexName;
-        const indexName = sanitizeIdentifier(indexNameRaw);
-
-        // Map metric to PostgreSQL operator class
-        const opsMap: Record<string, string> = {
-          l2: "vector_l2_ops",
-          cosine: "vector_cosine_ops",
-          inner_product: "vector_ip_ops",
-        };
-        const opsClass = opsMap[metric] ?? "vector_l2_ops";
-
-        // If ifNotExists is true, check if index already exists BEFORE creating
-        if (ifNotExists === true) {
-          const checkSql = `
-                    SELECT 1 FROM pg_indexes
-                    WHERE indexname = $1
-                `;
-          const checkResult = await adapter.executeQuery(checkSql, [
-            indexNameRaw,
-          ]);
-          if (checkResult.rows && checkResult.rows.length > 0) {
-            return {
-              success: true,
-              index: indexNameRaw,
-              type,
-              metric,
-              table,
-              column,
-              ifNotExists: true,
-              alreadyExists: true,
-              message: `Index ${indexNameRaw} already exists`,
-            };
-          }
-        }
-
-        let withClause: string;
-        let appliedParams: Record<string, number>;
-        if (type === "ivfflat") {
-          const numLists = lists ?? 100;
-          withClause = `WITH(lists = ${String(numLists)})`;
-          appliedParams = { lists: numLists };
-        } else {
-          // hnsw
-          const mVal = m ?? 16;
-          const efVal = efConstruction ?? 64;
-          withClause = `WITH(m = ${String(mVal)}, ef_construction = ${String(efVal)})`;
-          appliedParams = { m: mVal, efConstruction: efVal };
-        }
-
-        const sql = `CREATE INDEX ${indexName} ON ${tableName} USING ${type} (${columnName} ${opsClass}) ${withClause} `;
-
-        try {
-          await adapter.executeQuery(sql);
-          return {
-            success: true,
-            index: indexNameRaw,
-            type,
-            metric,
-            table,
-            column,
-            appliedParams,
-            ifNotExists: ifNotExists ?? false,
-          };
-        } catch (error: unknown) {
-          if (error instanceof Error) {
-            // If ifNotExists is true and the error is "already exists", return success with alreadyExists flag
-            // (This handles race conditions where index is created between check and create)
-            if (ifNotExists === true) {
-              const msg = error.message.toLowerCase();
-              if (msg.includes("already exists") || msg.includes("duplicate")) {
-                return {
-                  success: true,
-                  index: indexNameRaw,
-                  type,
-                  table,
-                  column,
-                  ifNotExists: true,
-                  alreadyExists: true,
-                  message: `Index ${indexNameRaw} already exists`,
-                };
-              }
-            }
-            // Handle non-vector column errors (operator class does not accept data type)
-            const opClassMatch = /does not accept data type (\w+)/.exec(
-              error.message,
-            );
-            if (opClassMatch) {
-              return {
-                success: false,
-                error: `Column '${column}' is not a vector column (type: ${opClassMatch[1] ?? "unknown"}). Vector indexes can only be created on vector columns.`,
-                code: "INVALID_COLUMN_TYPE",
-                category: "validation",
-                suggestion:
-                  "Use a column with vector type, or use pg_vector_add_column to create one",
-              };
-            }
-          }
-          // Re-throw other errors
-          throw error;
-        }
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_vector_create_index",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleVectorCreateIndex(adapter, params),
   };
 }

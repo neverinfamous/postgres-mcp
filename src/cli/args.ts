@@ -62,316 +62,284 @@ export interface ParsedArgs {
 
 import { VERSION } from "../utils/version.js";
 
+function buildOAuthFromEnv(acc: ArgAccumulator): OAuthConfig | undefined {
+  const enabled = acc.oauthEnabled || process.env["OAUTH_ENABLED"] === "true";
+  if (!enabled) return undefined;
+  const issuer = acc.oauthIssuer ?? process.env["OAUTH_ISSUER"];
+  const audience = acc.oauthAudience ?? process.env["OAUTH_AUDIENCE"];
+  const jwksUri = acc.oauthJwksUri ?? process.env["OAUTH_JWKS_URI"];
+  const clockTolerance =
+    acc.oauthClockTolerance ??
+    (process.env["OAUTH_CLOCK_TOLERANCE"]
+      ? parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10)
+      : undefined);
+
+  const oauth: OAuthConfig = { enabled: true };
+  if (issuer) {
+    oauth.authorizationServerUrl = issuer;
+    oauth.issuer = issuer;
+  }
+  if (audience) oauth.audience = audience;
+  if (jwksUri) oauth.jwksUri = jwksUri;
+  if (clockTolerance !== undefined) oauth.clockTolerance = clockTolerance;
+  return oauth;
+}
+
+function buildDatabaseFromAcc(acc: ArgAccumulator): DatabaseConfig | undefined {
+  if (acc.pgConnectionString) {
+    return parseConnectionString(acc.pgConnectionString, acc.poolMax);
+  }
+  const host =
+    acc.pgHost ?? process.env["PGHOST"] ?? process.env["POSTGRES_HOST"];
+  const port =
+    acc.pgPort ??
+    parseInt(
+      process.env["PGPORT"] ?? process.env["POSTGRES_PORT"] ?? "5432",
+      10,
+    );
+  const user =
+    acc.pgUser ?? process.env["PGUSER"] ?? process.env["POSTGRES_USER"];
+  const password =
+    acc.pgPassword ??
+    process.env["PGPASSWORD"] ??
+    process.env["POSTGRES_PASSWORD"];
+  const database =
+    acc.pgDatabase ??
+    process.env["PGDATABASE"] ??
+    process.env["POSTGRES_DATABASE"];
+
+  if (!host && !user && !database) return undefined;
+  const dbConfig: DatabaseConfig = {
+    type: "postgresql",
+    host: host ?? "localhost",
+    port,
+    username: user ?? "postgres",
+    database: database ?? "postgres",
+  };
+  if (password) dbConfig.password = password;
+  if (acc.poolMax !== undefined && acc.poolMax > 0) {
+    dbConfig.pool = { max: acc.poolMax };
+  }
+  if (acc.pgSsl) dbConfig.options = { ssl: true };
+  return dbConfig;
+}
+
+interface ArgAccumulator {
+  oauthEnabled: boolean;
+  oauthIssuer?: string | undefined;
+  oauthAudience?: string | undefined;
+  oauthJwksUri?: string | undefined;
+  oauthClockTolerance?: number | undefined;
+  pgConnectionString?: string | undefined;
+  pgHost?: string | undefined;
+  pgPort?: number | undefined;
+  pgUser?: string | undefined;
+  pgPassword?: string | undefined;
+  pgDatabase?: string | undefined;
+  pgSsl: boolean;
+  poolMax?: number | undefined;
+}
+
+type CliLogLevel = NonNullable<ParsedArgs["logLevel"]>;
+const VALID_TRANSPORTS = new Set<string>(["stdio", "http", "sse"]);
+const VALID_LOG_LEVELS = new Set<string>([
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "critical",
+  "alert",
+  "emergency",
+]);
+
+function isTransportType(v: string): v is TransportType {
+  return VALID_TRANSPORTS.has(v);
+}
+
+function isLogLevel(v: string): v is CliLogLevel {
+  return VALID_LOG_LEVELS.has(v);
+}
+
+function hasValue(nextArg: string | undefined): nextArg is string {
+  return nextArg !== undefined && !nextArg.startsWith("-");
+}
+
+const STRING_RESULT_FLAGS: ReadonlyMap<
+  string,
+  "serverHost" | "auditLogPath"
+> = new Map([
+  ["--server-host", "serverHost"],
+  ["--audit-log", "auditLogPath"],
+]);
+
+const INT_RESULT_FLAGS: ReadonlyMap<string, "port" | "auditLogMaxSize"> =
+  new Map([
+    ["--port", "port"],
+    ["-p", "port"],
+    ["--audit-log-max-size", "auditLogMaxSize"],
+  ]);
+
+const STRING_ACC_FLAGS: ReadonlyMap<
+  string,
+  | "pgConnectionString"
+  | "pgHost"
+  | "pgUser"
+  | "pgPassword"
+  | "pgDatabase"
+  | "oauthIssuer"
+  | "oauthAudience"
+  | "oauthJwksUri"
+> = new Map([
+  ["--postgres", "pgConnectionString"],
+  ["--host", "pgHost"],
+  ["--user", "pgUser"],
+  ["--password", "pgPassword"],
+  ["--database", "pgDatabase"],
+  ["--oauth-issuer", "oauthIssuer"],
+  ["--oauth-audience", "oauthAudience"],
+  ["--oauth-jwks-uri", "oauthJwksUri"],
+]);
+
+const INT_ACC_FLAGS: ReadonlyMap<
+  string,
+  "pgPort" | "poolMax" | "oauthClockTolerance"
+> = new Map([
+  ["--pg-port", "pgPort"],
+  ["--pool-max", "poolMax"],
+  ["--oauth-clock-tolerance", "oauthClockTolerance"],
+]);
+
+function applyMappedFlag(
+  arg: string,
+  nextArg: string | undefined,
+  result: ParsedArgs,
+  acc: ArgAccumulator,
+): number | null {
+  const srKey = STRING_RESULT_FLAGS.get(arg);
+  if (srKey) {
+    if (!hasValue(nextArg)) return 0;
+    result[srKey] = nextArg;
+    return 1;
+  }
+  const irKey = INT_RESULT_FLAGS.get(arg);
+  if (irKey) {
+    if (!hasValue(nextArg)) return 0;
+    result[irKey] = parseInt(nextArg, 10);
+    return 1;
+  }
+  const saKey = STRING_ACC_FLAGS.get(arg);
+  if (saKey) {
+    if (!hasValue(nextArg)) return 0;
+    acc[saKey] = nextArg;
+    return 1;
+  }
+  const iaKey = INT_ACC_FLAGS.get(arg);
+  if (iaKey) {
+    if (!hasValue(nextArg)) return 0;
+    acc[iaKey] = parseInt(nextArg, 10);
+    return 1;
+  }
+  return null;
+}
+
+function processArg(
+  arg: string,
+  nextArg: string | undefined,
+  result: ParsedArgs,
+  acc: ArgAccumulator,
+): { consumed: number; exit: boolean } {
+  const mapped = applyMappedFlag(arg, nextArg, result, acc);
+  if (mapped !== null) return { consumed: mapped, exit: false };
+
+  switch (arg) {
+    case "--transport":
+    case "-t":
+      if (hasValue(nextArg)) {
+        if (isTransportType(nextArg)) result.transport = nextArg;
+        return { consumed: 1, exit: false };
+      }
+      return { consumed: 0, exit: false };
+    case "--tool-filter":
+    case "-f":
+      if (nextArg !== undefined) {
+        result.toolFilter = nextArg;
+        return { consumed: 1, exit: false };
+      }
+      return { consumed: 0, exit: false };
+    case "--log-level":
+      if (hasValue(nextArg)) {
+        if (isLogLevel(nextArg)) result.logLevel = nextArg;
+        return { consumed: 1, exit: false };
+      }
+      return { consumed: 0, exit: false };
+    case "--ssl":
+      acc.pgSsl = true;
+      return { consumed: 0, exit: false };
+    case "--oauth-enabled":
+    case "-o":
+      acc.oauthEnabled = true;
+      return { consumed: 0, exit: false };
+    case "--audit-redact":
+      result.auditRedact = true;
+      return { consumed: 0, exit: false };
+    case "--audit-reads":
+      result.auditReads = true;
+      return { consumed: 0, exit: false };
+    case "--version":
+    case "-v":
+      console.error(`postgres-mcp version ${VERSION}`);
+      result.shouldExit = true;
+      return { consumed: 0, exit: true };
+    case "--help":
+    case "-h":
+      printHelp();
+      result.shouldExit = true;
+      return { consumed: 0, exit: true };
+    default:
+      if (arg.startsWith("-")) {
+        console.error(`Unknown option: ${arg}`);
+        printHelp();
+        process.exit(1);
+      }
+      return { consumed: 0, exit: false };
+  }
+}
+
 /**
  * Parse command line arguments
  */
 export function parseArgs(argv: string[] = process.argv.slice(2)): ParsedArgs {
-  const result: ParsedArgs = {
-    transport: "stdio",
-    shouldExit: false,
-  };
-
-  // OAuth config accumulator
-  let oauthEnabled = false;
-  let oauthIssuer: string | undefined;
-  let oauthAudience: string | undefined;
-  let oauthJwksUri: string | undefined;
-  let oauthClockTolerance: number | undefined;
-
-  // Database config accumulator
-  let pgConnectionString: string | undefined;
-  let pgHost: string | undefined;
-  let pgPort: number | undefined;
-  let pgUser: string | undefined;
-  let pgPassword: string | undefined;
-  let pgDatabase: string | undefined;
-  let pgSsl = false;
-  let poolMax: number | undefined;
+  const result: ParsedArgs = { transport: "stdio", shouldExit: false };
+  const acc: ArgAccumulator = { oauthEnabled: false, pgSsl: false };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === undefined) continue;
-    const nextArg = argv[i + 1];
-
-    switch (arg) {
-      // Transport options
-      case "--transport":
-      case "-t":
-        if (nextArg && !nextArg.startsWith("-")) {
-          result.transport = nextArg as TransportType;
-          i++;
-        }
-        break;
-
-      case "--port":
-      case "-p":
-        if (nextArg && !nextArg.startsWith("-")) {
-          result.port = parseInt(nextArg, 10);
-          i++;
-        }
-        break;
-
-      case "--server-host":
-        if (nextArg && !nextArg.startsWith("-")) {
-          result.serverHost = nextArg;
-          i++;
-        }
-        break;
-
-      // PostgreSQL connection options
-      case "--postgres":
-        if (nextArg && !nextArg.startsWith("-")) {
-          pgConnectionString = nextArg;
-          i++;
-        }
-        break;
-
-      case "--host":
-        if (nextArg && !nextArg.startsWith("-")) {
-          pgHost = nextArg;
-          i++;
-        }
-        break;
-
-      case "--pg-port":
-        if (nextArg && !nextArg.startsWith("-")) {
-          pgPort = parseInt(nextArg, 10);
-          i++;
-        }
-        break;
-
-      case "--user":
-        if (nextArg && !nextArg.startsWith("-")) {
-          pgUser = nextArg;
-          i++;
-        }
-        break;
-
-      case "--password":
-        if (nextArg && !nextArg.startsWith("-")) {
-          pgPassword = nextArg;
-          i++;
-        }
-        break;
-
-      case "--database":
-        if (nextArg && !nextArg.startsWith("-")) {
-          pgDatabase = nextArg;
-          i++;
-        }
-        break;
-
-      case "--ssl":
-        pgSsl = true;
-        break;
-
-      case "--pool-max":
-        if (nextArg && !nextArg.startsWith("-")) {
-          poolMax = parseInt(nextArg, 10);
-          i++;
-        }
-        break;
-
-      // Tool filter
-      case "--tool-filter":
-      case "-f":
-        // Note: tool filter values can start with '-' (e.g., "-base,-extensions,+starter")
-        if (nextArg !== undefined) {
-          result.toolFilter = nextArg;
-          i++;
-        }
-        break;
-
-      // Log level
-      case "--log-level":
-        if (nextArg && !nextArg.startsWith("-")) {
-          result.logLevel = nextArg as
-            | "debug"
-            | "info"
-            | "notice"
-            | "warning"
-            | "error"
-            | "critical"
-            | "alert"
-            | "emergency";
-          i++;
-        }
-        break;
-
-      // OAuth options
-      case "--oauth-enabled":
-      case "-o":
-        oauthEnabled = true;
-        break;
-
-      case "--oauth-issuer":
-        if (nextArg && !nextArg.startsWith("-")) {
-          oauthIssuer = nextArg;
-          i++;
-        }
-        break;
-
-      case "--oauth-audience":
-        if (nextArg && !nextArg.startsWith("-")) {
-          oauthAudience = nextArg;
-          i++;
-        }
-        break;
-
-      case "--oauth-jwks-uri":
-        if (nextArg && !nextArg.startsWith("-")) {
-          oauthJwksUri = nextArg;
-          i++;
-        }
-        break;
-
-      case "--oauth-clock-tolerance":
-        if (nextArg && !nextArg.startsWith("-")) {
-          oauthClockTolerance = parseInt(nextArg, 10);
-          i++;
-        }
-        break;
-
-      // Help and version
-      case "--version":
-      case "-v":
-        console.error(`postgres-mcp version ${VERSION}`);
-        result.shouldExit = true;
-        return result;
-
-      case "--help":
-      case "-h":
-        printHelp();
-        result.shouldExit = true;
-        return result;
-
-      default:
-        // Audit options (placed before default fallthrough)
-        if (arg === "--audit-log") {
-          if (nextArg && !nextArg.startsWith("-")) {
-            result.auditLogPath = nextArg;
-            i++;
-          }
-          break;
-        }
-        if (arg === "--audit-redact") {
-          result.auditRedact = true;
-          break;
-        }
-        if (arg === "--audit-reads") {
-          result.auditReads = true;
-          break;
-        }
-        if (arg === "--audit-log-max-size") {
-          if (nextArg && !nextArg.startsWith("-")) {
-            result.auditLogMaxSize = parseInt(nextArg, 10);
-            i++;
-          }
-          break;
-        }
-        if (arg?.startsWith("-")) {
-          console.error(`Unknown option: ${arg}`);
-          printHelp();
-          process.exit(1);
-        }
-    }
+    const step = processArg(arg, argv[i + 1], result, acc);
+    if (step.exit) return result;
+    i += step.consumed;
   }
 
-  // Build database config from connection string or individual params
-  if (pgConnectionString) {
-    result.database = parseConnectionString(pgConnectionString, poolMax);
-  } else {
-    // Check individual params or environment variables
-    const host =
-      pgHost ?? process.env["PGHOST"] ?? process.env["POSTGRES_HOST"];
-    const port =
-      pgPort ??
-      parseInt(
-        process.env["PGPORT"] ?? process.env["POSTGRES_PORT"] ?? "5432",
-        10,
-      );
-    const user =
-      pgUser ?? process.env["PGUSER"] ?? process.env["POSTGRES_USER"];
-    const password =
-      pgPassword ??
-      process.env["PGPASSWORD"] ??
-      process.env["POSTGRES_PASSWORD"];
-    const database =
-      pgDatabase ??
-      process.env["PGDATABASE"] ??
-      process.env["POSTGRES_DATABASE"];
+  const dbConfig = buildDatabaseFromAcc(acc);
+  if (dbConfig) result.database = dbConfig;
 
-    if (host || user || database) {
-      const dbConfig: DatabaseConfig = {
-        type: "postgresql",
-        host: host ?? "localhost",
-        port,
-        username: user ?? "postgres",
-        database: database ?? "postgres",
-      };
-      if (password) dbConfig.password = password;
-      if (poolMax !== undefined && poolMax > 0)
-        dbConfig.pool = { max: poolMax };
-      if (pgSsl) dbConfig.options = { ssl: true };
-      result.database = dbConfig;
-    }
-  }
-
-  // Check for tool filter in environment
   const envToolFilter =
     process.env["POSTGRES_TOOL_FILTER"] ?? process.env["MCP_TOOL_FILTER"];
-  if (envToolFilter) {
-    result.toolFilter ??= envToolFilter;
+  if (envToolFilter) result.toolFilter ??= envToolFilter;
+
+  const envLogLevel = process.env["LOG_LEVEL"];
+  if (!result.logLevel && envLogLevel && isLogLevel(envLogLevel)) {
+    result.logLevel = envLogLevel;
   }
 
-  // Check for log level in environment
-  if (!result.logLevel && process.env["LOG_LEVEL"]) {
-    result.logLevel = process.env["LOG_LEVEL"] as
-      | "debug"
-      | "info"
-      | "notice"
-      | "warning"
-      | "error"
-      | "critical"
-      | "alert"
-      | "emergency";
-  }
-
-  // Check for server host in environment
   if (!result.serverHost) {
     const envHost = process.env["MCP_HOST"] ?? process.env["HOST"];
-    if (envHost) {
-      result.serverHost = envHost;
-    }
+    if (envHost) result.serverHost = envHost;
   }
 
-  // Check OAuth environment variables
-  if (!oauthEnabled && process.env["OAUTH_ENABLED"] === "true") {
-    oauthEnabled = true;
-  }
-  oauthIssuer ??= process.env["OAUTH_ISSUER"];
-  oauthAudience ??= process.env["OAUTH_AUDIENCE"];
-  oauthJwksUri ??= process.env["OAUTH_JWKS_URI"];
-  if (
-    oauthClockTolerance === undefined &&
-    process.env["OAUTH_CLOCK_TOLERANCE"]
-  ) {
-    oauthClockTolerance = parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10);
-  }
-
-  // Build OAuth config if enabled
-  if (oauthEnabled) {
-    const oauth: OAuthConfig = {
-      enabled: true,
-    };
-    if (oauthIssuer) oauth.authorizationServerUrl = oauthIssuer;
-    if (oauthIssuer) oauth.issuer = oauthIssuer;
-    if (oauthAudience) oauth.audience = oauthAudience;
-    if (oauthJwksUri) oauth.jwksUri = oauthJwksUri;
-    if (oauthClockTolerance !== undefined)
-      oauth.clockTolerance = oauthClockTolerance;
-    result.oauth = oauth;
-  }
+  const oauth = buildOAuthFromEnv(acc);
+  if (oauth) result.oauth = oauth;
 
   return result;
 }

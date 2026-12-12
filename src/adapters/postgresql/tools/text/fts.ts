@@ -15,6 +15,8 @@ import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
+import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   sanitizeIdentifier,
   sanitizeIdentifiers,
@@ -37,9 +39,112 @@ import {
   FtsIndexOutputSchema,
 } from "../../schemas/index.js";
 
+function resolveFtsLimit(safeLimit: number | undefined): number {
+  if (safeLimit === undefined) return 100;
+  if (safeLimit < 0) {
+    throw new ValidationError("limit must be non-negative", {
+      code: "VALIDATION_ERROR",
+    });
+  }
+  if (safeLimit === 0) {
+    throw new ValidationError(
+      "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
+      { code: "VALIDATION_ERROR" },
+    );
+  }
+  if (safeLimit > 100) {
+    throw new ValidationError(
+      "limit must not exceed 100 to prevent large payloads",
+      { code: "VALIDATION_ERROR" },
+    );
+  }
+  return safeLimit;
+}
+
+function getOptionalTxId(params: unknown): string | undefined {
+  return isRecord(params)
+    ? asOptionalString(params["transactionId"])
+    : undefined;
+}
+
+function resolveFtsColumns(
+  columns: string[] | undefined,
+  column: string | undefined,
+  errorMessage: string,
+): string[] {
+  if (columns !== undefined && columns.length > 0) return columns;
+  if (column !== undefined) return [column];
+  throw new ValidationError(errorMessage);
+}
+
 // =============================================================================
 // pg_text_search
 // =============================================================================
+
+async function handleTextSearch(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = TextSearchSchema.parse(params);
+    const cfg = sanitizeFtsConfig(parsed.config ?? "english");
+    const cols = resolveFtsColumns(
+      parsed.columns,
+      parsed.column,
+      "Either 'columns' (array) or 'column' (string) is required",
+    );
+    const resolvedTable = parsed.table ?? parsed.tableName;
+    if (!resolvedTable) {
+      throw new ValidationError("Either 'table' or 'tableName' is required");
+    }
+    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const insertSchemaName = parsed.schema ?? "public";
+    const txId = getOptionalTxId(params);
+
+    const missingResults = await runSequential(cols, async (col) =>
+      checkTableAndColumn(adapter, resolvedTable, col, insertSchemaName, txId),
+    );
+    const missing = missingResults.find((item) => item !== null);
+    if (missing !== undefined && missing !== null) {
+      return { success: false, ...missing };
+    }
+
+    const sanitizedCols = sanitizeIdentifiers(cols);
+    const selectCols =
+      parsed.select !== undefined && parsed.select.length > 0
+        ? sanitizeIdentifiers(parsed.select).join(", ")
+        : "*";
+    const tsvector = sanitizedCols
+      .map((c) => `coalesce(${c}, '')`)
+      .join(" || ' ' || ");
+    const limitVal = resolveFtsLimit(parsed.limit);
+    const limitClause = buildLimitClause(limitVal);
+
+    const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1)) as rank
+                        FROM ${tableName}
+                        WHERE to_tsvector('${cfg}', ${tsvector}) @@ plainto_tsquery('${cfg}', $1)
+                        ORDER BY rank DESC${limitClause}`;
+
+    const result = await adapter.executeQuery(sql, [parsed.query]);
+    const count = result.rows?.length ?? 0;
+    const truncated = count === limitVal;
+    return {
+      success: true,
+      rows: result.rows,
+      count,
+      ...(truncated
+        ? {
+            truncated: true,
+            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+          }
+        : {}),
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_text_search",
+    });
+  }
+}
 
 export function createTextSearchTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -50,112 +155,71 @@ export function createTextSearchTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Full-Text Search"),
     icons: getToolIcons("text", readOnly("Full-Text Search")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = TextSearchSchema.parse(params);
-        const cfg = sanitizeFtsConfig(parsed.config ?? "english");
-
-        // Handle both column (string) and columns (array) parameters
-        // The preprocessor converts column → columns, but we handle both for safety
-        let cols: string[];
-        if (parsed.columns !== undefined && parsed.columns.length > 0) {
-          cols = parsed.columns;
-        } else if (parsed.column !== undefined) {
-          cols = [parsed.column];
-        } else {
-          throw new ValidationError(
-            "Either 'columns' (array) or 'column' (string) is required",
-          );
-        }
-
-        // Build qualified table name with schema support
-        // The preprocessor guarantees table is set (converts tableName → table)
-        const resolvedTable = parsed.table ?? parsed.tableName;
-        if (!resolvedTable) {
-          throw new ValidationError(
-            "Either 'table' or 'tableName' is required",
-          );
-        }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-        const insertSchemaName = parsed.schema ?? "public";
-
-        // P154: Pre-validate table and columns exist
-        for (const col of cols) {
-          const missing = await checkTableAndColumn(
-            adapter,
-            resolvedTable,
-            col,
-            insertSchemaName,
-            (params as Record<string, unknown>)?.["transactionId"] as
-              | string
-              | undefined,
-          );
-          if (missing) {
-            return { success: false, ...missing };
-          }
-        }
-
-        const sanitizedCols = sanitizeIdentifiers(cols);
-        const selectCols =
-          parsed.select !== undefined && parsed.select.length > 0
-            ? sanitizeIdentifiers(parsed.select).join(", ")
-            : "*";
-        const tsvector = sanitizedCols
-          .map((c) => `coalesce(${c}, '')`)
-          .join(" || ' ' || ");
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
-
-        const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1)) as rank
-                        FROM ${tableName}
-                        WHERE to_tsvector('${cfg}', ${tsvector}) @@ plainto_tsquery('${cfg}', $1)
-                        ORDER BY rank DESC${limitClause}`;
-
-        const result = await adapter.executeQuery(sql, [parsed.query]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
-        return {
-          success: true,
-          rows: result.rows,
-          count,
-          ...(truncated
-            ? {
-                truncated: true,
-                hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-              }
-            : {}),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_text_search",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleTextSearch(adapter, params),
   };
 }
 
 // =============================================================================
 // pg_text_rank
 // =============================================================================
+
+async function handleTextRank(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = TextRankSchema.parse(params);
+    const cfg = sanitizeFtsConfig(parsed.config ?? "english");
+    const rawNorm = Number(parsed.normalization);
+    const norm =
+      parsed.normalization === undefined ? 0 : isNaN(rawNorm) ? 0 : rawNorm;
+    const cols = resolveFtsColumns(
+      parsed.columns,
+      parsed.column,
+      "Either column or columns parameter is required",
+    );
+    const resolvedTable = parsed.table ?? parsed.tableName;
+    if (!resolvedTable) {
+      throw new ValidationError("Either 'table' or 'tableName' is required");
+    }
+    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const sanitizedCols = sanitizeIdentifiers(cols);
+    const selectCols =
+      parsed.select !== undefined && parsed.select.length > 0
+        ? sanitizeIdentifiers(parsed.select).join(", ")
+        : "*";
+    const tsvector = sanitizedCols
+      .map((c) => `coalesce(${c}, '')`)
+      .join(" || ' ' || ");
+    const limitVal = resolveFtsLimit(parsed.limit);
+    const limitClause = buildLimitClause(limitVal);
+
+    const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1), ${String(norm)}) as rank
+                        FROM ${tableName}
+                        WHERE to_tsvector('${cfg}', ${tsvector}) @@ plainto_tsquery('${cfg}', $1)
+                        ORDER BY rank DESC${limitClause}`;
+
+    const result = await adapter.executeQuery(sql, [parsed.query]);
+    const count = result.rows?.length ?? 0;
+    const truncated = count === limitVal;
+    return {
+      success: true,
+      rows: result.rows,
+      count,
+      ...(truncated
+        ? {
+            truncated: true,
+            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+          }
+        : {}),
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_text_rank",
+    });
+  }
+}
 
 export function createTextRankTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -167,95 +231,85 @@ export function createTextRankTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Text Rank"),
     icons: getToolIcons("text", readOnly("Text Rank")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = TextRankSchema.parse(params);
-        const cfg = sanitizeFtsConfig(parsed.config ?? "english");
-        const rawNorm = Number(parsed.normalization);
-        const norm =
-          parsed.normalization === undefined ? 0 : isNaN(rawNorm) ? 0 : rawNorm;
-
-        // Handle both column (string) and columns (array) parameters
-        let cols: string[];
-        if (parsed.columns !== undefined && parsed.columns.length > 0) {
-          cols = parsed.columns;
-        } else if (parsed.column !== undefined) {
-          cols = [parsed.column];
-        } else {
-          throw new ValidationError(
-            "Either column or columns parameter is required",
-          );
-        }
-
-        // The preprocessor guarantees table is set (converts tableName → table)
-        const resolvedTable = parsed.table ?? parsed.tableName;
-        if (!resolvedTable) {
-          throw new ValidationError(
-            "Either 'table' or 'tableName' is required",
-          );
-        }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-        const sanitizedCols = sanitizeIdentifiers(cols);
-        const selectCols =
-          parsed.select !== undefined && parsed.select.length > 0
-            ? sanitizeIdentifiers(parsed.select).join(", ")
-            : "*";
-        const tsvector = sanitizedCols
-          .map((c) => `coalesce(${c}, '')`)
-          .join(" || ' ' || ");
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
-
-        const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1), ${String(norm)}) as rank
-                        FROM ${tableName}
-                        WHERE to_tsvector('${cfg}', ${tsvector}) @@ plainto_tsquery('${cfg}', $1)
-                        ORDER BY rank DESC${limitClause}`;
-
-        const result = await adapter.executeQuery(sql, [parsed.query]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
-        return {
-          success: true,
-          rows: result.rows,
-          count,
-          ...(truncated
-            ? {
-                truncated: true,
-                hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-              }
-            : {}),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_text_rank",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleTextRank(adapter, params),
   };
 }
 
 // =============================================================================
 // pg_text_headline
 // =============================================================================
+
+function buildHeadlineOptions(parsed: {
+  options?: string | undefined;
+  startSel?: string | undefined;
+  stopSel?: string | undefined;
+  maxWords?: string | number | undefined;
+  minWords?: string | number | undefined;
+}): string {
+  if (parsed.options) return parsed.options;
+  const rawMaxWords = Number(parsed.maxWords);
+  const maxWords =
+    parsed.maxWords === undefined ? 35 : isNaN(rawMaxWords) ? 35 : rawMaxWords;
+  const rawMinWords = Number(parsed.minWords);
+  const minWords =
+    parsed.minWords === undefined ? 15 : isNaN(rawMinWords) ? 15 : rawMinWords;
+  return [
+    `StartSel=${parsed.startSel ?? "<b>"}`,
+    `StopSel=${parsed.stopSel ?? "</b>"}`,
+    `MaxWords=${String(maxWords)}`,
+    `MinWords=${String(minWords)}`,
+  ].join(", ");
+}
+
+async function handleTextHeadline(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<unknown> {
+  try {
+    const parsed = HeadlineSchema.parse(params);
+    const cfg = sanitizeFtsConfig(parsed.config ?? "english");
+    const opts = buildHeadlineOptions(parsed);
+    const resolvedTable = parsed.table ?? parsed.tableName;
+    if (!resolvedTable) {
+      throw new ValidationError("Either 'table' or 'tableName' is required");
+    }
+    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    if (!parsed.column || !parsed.query) {
+      throw new ValidationError("column and query are required");
+    }
+    const columnName = sanitizeIdentifier(parsed.column);
+    const selectCols =
+      parsed.select !== undefined && parsed.select.length > 0
+        ? sanitizeIdentifiers(parsed.select).join(", ") + ", "
+        : "";
+    const limitVal = resolveFtsLimit(parsed.limit);
+    const limitClause = buildLimitClause(limitVal);
+
+    const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), '${opts}') as headline
+                        FROM ${tableName}
+                        WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)${limitClause}`;
+
+    const result = await adapter.executeQuery(sql, [parsed.query]);
+    const count = result.rows?.length ?? 0;
+    const truncated = count === limitVal;
+    return {
+      success: true,
+      rows: result.rows,
+      count,
+      ...(truncated
+        ? {
+            truncated: true,
+            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+          }
+        : {}),
+    };
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_text_headline",
+    });
+  }
+}
 
 export function createTextHeadlineTool(
   adapter: PostgresAdapter,
@@ -269,102 +323,8 @@ export function createTextHeadlineTool(
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Text Headline"),
     icons: getToolIcons("text", readOnly("Text Headline")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = HeadlineSchema.parse(params);
-        const cfg = sanitizeFtsConfig(parsed.config ?? "english");
-
-        // Build options string from individual params or use provided options
-        let opts: string;
-        if (parsed.options) {
-          opts = parsed.options;
-        } else {
-          const optParts: string[] = [];
-          optParts.push(`StartSel=${parsed.startSel ?? "<b>"}`);
-          optParts.push(`StopSel=${parsed.stopSel ?? "</b>"}`);
-          // Coerce maxWords/minWords with NaN fallback
-          const rawMaxWords = Number(parsed.maxWords);
-          const maxWords =
-            parsed.maxWords === undefined
-              ? 35
-              : isNaN(rawMaxWords)
-                ? 35
-                : rawMaxWords;
-          const rawMinWords = Number(parsed.minWords);
-          const minWords =
-            parsed.minWords === undefined
-              ? 15
-              : isNaN(rawMinWords)
-                ? 15
-                : rawMinWords;
-          optParts.push(`MaxWords=${String(maxWords)}`);
-          optParts.push(`MinWords=${String(minWords)}`);
-          opts = optParts.join(", ");
-        }
-
-        // The preprocessor guarantees table is set (converts tableName → table)
-        const resolvedTable = parsed.table ?? parsed.tableName;
-        if (!resolvedTable) {
-          throw new ValidationError(
-            "Either 'table' or 'tableName' is required",
-          );
-        }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-        if (!parsed.column || !parsed.query) {
-          throw new ValidationError("column and query are required");
-        }
-        const columnName = sanitizeIdentifier(parsed.column);
-        // Use provided select columns, or default to * (user should specify PK for stable identification)
-        const selectCols =
-          parsed.select !== undefined && parsed.select.length > 0
-            ? sanitizeIdentifiers(parsed.select).join(", ") + ", "
-            : "";
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
-        const limitClause = buildLimitClause(limitVal);
-
-        const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), '${opts}') as headline
-                        FROM ${tableName}
-                        WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)${limitClause}`;
-
-        const result = await adapter.executeQuery(sql, [parsed.query]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
-        return {
-          success: true,
-          rows: result.rows,
-          count,
-          ...(truncated
-            ? {
-                truncated: true,
-                hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-              }
-            : {}),
-        };
-      } catch (error: unknown) {
-        return formatHandlerErrorResponse(error, {
-          tool: "pg_text_headline",
-        });
-      }
-    },
+    handler: async (params: unknown, _context: RequestContext) =>
+      handleTextHeadline(adapter, params),
   };
 }
 
@@ -413,9 +373,7 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
           resolvedTable,
           parsed.column,
           schemaName,
-          (params as Record<string, unknown>)?.["transactionId"] as
-            | string
-            | undefined,
+          getOptionalTxId(params),
         );
         if (missing) {
           return { success: false, ...missing };

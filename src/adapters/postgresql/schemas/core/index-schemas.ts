@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { preprocessTableParams } from "./queries.js";
 
 // =============================================================================
@@ -51,8 +52,8 @@ export const GetIndexesSchema = z
  * - Handle single column string → array
  */
 function preprocessCreateIndexParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const result = { ...(input as Record<string, unknown>) };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName → table
   if (result["table"] === undefined && result["tableName"] !== undefined) {

@@ -13,6 +13,7 @@ import { ValidationError } from "../../../types/index.js";
 import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "./core/error-helpers.js";
+import { asString } from "../../../utils/type-guards.js";
 import {
   PgcryptoCreateExtensionSchemaBase,
   PgcryptoCreateExtensionSchema,
@@ -117,7 +118,7 @@ function createPgcryptoHashTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           algorithm,
           encoding: enc,
-          hash: result.rows?.[0]?.["hash"] as string,
+          hash: asString(result.rows?.[0]?.["hash"]),
           inputLength: data.length,
         };
       } catch (error: unknown) {
@@ -153,7 +154,7 @@ function createPgcryptoHmacTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           algorithm,
           encoding: enc,
-          hmac: result.rows?.[0]?.["hmac"] as string,
+          hmac: asString(result.rows?.[0]?.["hmac"]),
         };
       } catch (error: unknown) {
         return handlePgcryptoError(error, "pg_pgcrypto_hmac");
@@ -184,7 +185,7 @@ function createPgcryptoEncryptTool(adapter: PostgresAdapter): ToolDefinition {
         const result = await adapter.executeQuery(sql, queryParams);
         return {
           success: true,
-          encryptedData: result.rows?.[0]?.["encrypted"] as string,
+          encryptedData: asString(result.rows?.[0]?.["encrypted"]),
           encoding: "base64",
         };
       } catch (error: unknown) {
@@ -221,7 +222,7 @@ function createPgcryptoDecryptTool(adapter: PostgresAdapter): ToolDefinition {
 
         return {
           success: true,
-          decrypted: decrypted as string,
+          decrypted: asString(decrypted),
           verified: true,
         };
       } catch (error: unknown) {
@@ -251,7 +252,7 @@ function createPgcryptoGenRandomUuidTool(
           `SELECT gen_random_uuid()::text as uuid FROM generate_series(1, $1)`,
           [generateCount],
         );
-        const uuids = (result.rows ?? []).map((r) => r["uuid"] as string);
+        const uuids = (result.rows ?? []).map((r) => asString(r["uuid"]));
         // Add convenience 'uuid' property for single UUID requests
         const response: Record<string, unknown> = {
           success: true,
@@ -294,7 +295,7 @@ function createPgcryptoGenRandomBytesTool(
 
         return {
           success: true,
-          randomBytes: result.rows?.[0]?.["random_bytes"] as string,
+          randomBytes: asString(result.rows?.[0]?.["random_bytes"]),
           length,
           encoding: enc,
         };
@@ -326,7 +327,7 @@ function createPgcryptoGenSaltTool(adapter: PostgresAdapter): ToolDefinition {
             : await adapter.executeQuery(`SELECT gen_salt($1) as salt`, [type]);
         return {
           success: true,
-          salt: result.rows?.[0]?.["salt"] as string,
+          salt: asString(result.rows?.[0]?.["salt"]),
           type,
         };
       } catch (error: unknown) {
@@ -356,7 +357,7 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
           `SELECT crypt($1, $2) as hash`,
           [password, salt],
         );
-        const hash = result.rows?.[0]?.["hash"] as string;
+        const hash = asString(result.rows?.[0]?.["hash"]);
         const algorithm =
           salt.startsWith("$2a$") || salt.startsWith("$2b$")
             ? "bcrypt"

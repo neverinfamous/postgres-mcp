@@ -173,14 +173,16 @@ export class HttpTransport {
       this.rateLimitCleanupInterval = null;
     }
 
-    // Close all active transports
-    for (const [sessionId, transport] of this.transports) {
-      try {
-        await transport.close();
-      } catch {
-        logger.warn("Error closing transport during shutdown", { sessionId });
-      }
-    }
+    // Close all active transports in parallel
+    await Promise.allSettled(
+      [...this.transports.entries()].map(async ([sessionId, transport]) => {
+        try {
+          await transport.close();
+        } catch {
+          logger.warn("Error closing transport during shutdown", { sessionId });
+        }
+      }),
+    );
     this.transports.clear();
 
     return new Promise((resolve) => {
@@ -214,46 +216,50 @@ export class HttpTransport {
     return false;
   }
 
-  /**
-   * Handle incoming HTTP request
-   */
-  private async handleRequest(
+  /** Validate bearer token auth when configured. Returns true if request was rejected. */
+  private checkBearerAuth(
     req: IncomingMessage,
     res: ServerResponse,
-  ): Promise<void> {
-    // Set security headers for all responses
-    setSecurityHeaders(res, this.config);
-
-    // Set CORS headers
-    setCorsHeaders(req, res, this.config);
-
-    // Handle preflight
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
-      return;
+    pathname: string,
+  ): boolean {
+    if (!this.config.authToken || this.config.resourceServer) return false;
+    if (this.isPublicPath(pathname)) return false;
+    const authHeader = req.headers.authorization;
+    if (!authHeader?.startsWith("Bearer ")) {
+      res.writeHead(401, {
+        "Content-Type": "application/json",
+        "WWW-Authenticate": 'Bearer realm="postgres-mcp"',
+      });
+      res.end(
+        JSON.stringify({
+          error: "unauthorized",
+          error_description: "Bearer token required",
+        }),
+      );
+      return true;
     }
-
-    // DNS rebinding protection — only for localhost-bound servers
-    const host = this.config.host ?? "127.0.0.1";
-    if (host === "127.0.0.1" || host === "::1" || host === "localhost") {
-      if (!validateHostHeader(req, res)) {
-        return;
-      }
+    if (authHeader.slice(7) !== this.config.authToken) {
+      res.writeHead(401, {
+        "Content-Type": "application/json",
+        "WWW-Authenticate":
+          'Bearer realm="postgres-mcp", error="invalid_token"',
+      });
+      res.end(
+        JSON.stringify({
+          error: "unauthorized",
+          error_description: "Invalid bearer token",
+        }),
+      );
+      return true;
     }
+    return false;
+  }
 
-    const url = new URL(
-      req.url ?? "/",
-      `http://${req.headers.host ?? "127.0.0.1"}`,
-    );
-
-    // Health check — bypass rate limiting (always available for monitoring)
-    if (url.pathname === "/health") {
-      handleHealthCheck(res, !!this.config.resourceServer);
-      return;
-    }
-
-    // Check rate limit (after health check bypass)
+  /** Reject requests that exceed rate limit or Content-Length ceiling. */
+  private checkRequestLimits(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): boolean {
     const rateLimitResult = checkRateLimit(req, this.config, this.rateLimitMap);
     if (!rateLimitResult.allowed) {
       const headers: Record<string, string> = {
@@ -269,11 +275,8 @@ export class HttpTransport {
           error_description: "Too many requests. Please try again later.",
         }),
       );
-      return;
+      return true;
     }
-
-    // Check body size — fast rejection via Content-Length header.
-    // Streaming byte tracking for spoofed/missing headers is handled inside readBody().
     const maxBodySize = this.config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
     const contentLength = parseInt(req.headers["content-length"] ?? "0", 10);
     if (contentLength > maxBodySize) {
@@ -284,84 +287,86 @@ export class HttpTransport {
           error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
         }),
       );
+      return true;
+    }
+    return false;
+  }
+
+  /** Validate OAuth bearer token when configured. Returns context or null if rejected/not configured. */
+  private async resolveOAuthContext(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+  ): Promise<{ rejected: boolean; authCtx?: AuthenticatedContext | undefined }> {
+    if (
+      !this.config.resourceServer ||
+      !this.config.tokenValidator ||
+      this.isPublicPath(pathname)
+    ) {
+      return { rejected: false };
+    }
+    try {
+      const authCtx = await validateAuth(req.headers.authorization, {
+        tokenValidator: this.config.tokenValidator,
+        required: true,
+      });
+      return { rejected: false, authCtx };
+    } catch (error: unknown) {
+      const { status, body } = formatOAuthError(error);
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "WWW-Authenticate": "Bearer",
+      });
+      res.end(JSON.stringify(body));
+      return { rejected: true };
+    }
+  }
+
+  /**
+   * Handle incoming HTTP request
+   */
+  private async handleRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    setSecurityHeaders(res, this.config);
+    setCorsHeaders(req, res, this.config);
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
       return;
     }
 
-    // Handle well-known endpoints
+    const host = this.config.host ?? "127.0.0.1";
+    if (
+      (host === "127.0.0.1" || host === "::1" || host === "localhost") &&
+      !validateHostHeader(req, res)
+    ) {
+      return;
+    }
+
+    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+    if (url.pathname === "/health") {
+      handleHealthCheck(res, !!this.config.resourceServer);
+      return;
+    }
+    if (this.checkRequestLimits(req, res)) return;
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       handleProtectedResourceMetadata(res, this.config.resourceServer);
       return;
     }
-
-    // Root info endpoint
     if (url.pathname === "/" && req.method === "GET") {
       handleRootInfo(res);
       return;
     }
+    if (this.checkBearerAuth(req, res, url.pathname)) return;
 
-    // =========================================================================
-    // Authentication: Simple Bearer Token (lighter-weight alternative to OAuth)
-    // =========================================================================
-    if (this.config.authToken && !this.config.resourceServer) {
-      if (!this.isPublicPath(url.pathname)) {
-        const authHeader = req.headers.authorization;
-        if (!authHeader?.startsWith("Bearer ")) {
-          res.writeHead(401, {
-            "Content-Type": "application/json",
-            "WWW-Authenticate": 'Bearer realm="postgres-mcp"',
-          });
-          res.end(
-            JSON.stringify({
-              error: "unauthorized",
-              error_description: "Bearer token required",
-            }),
-          );
-          return;
-        }
-        const token = authHeader.slice(7);
-        if (token !== this.config.authToken) {
-          res.writeHead(401, {
-            "Content-Type": "application/json",
-            "WWW-Authenticate":
-              'Bearer realm="postgres-mcp", error="invalid_token"',
-          });
-          res.end(
-            JSON.stringify({
-              error: "unauthorized",
-              error_description: "Invalid bearer token",
-            }),
-          );
-          return;
-        }
-      }
-    }
+    const authResult = await this.resolveOAuthContext(req, res, url.pathname);
+    if (authResult.rejected) return;
+    const authCtx = authResult.authCtx;
 
-    // Authenticate if OAuth is configured and path is not public
-    let authCtx: AuthenticatedContext | undefined;
-    if (this.config.resourceServer && this.config.tokenValidator) {
-      if (!this.isPublicPath(url.pathname)) {
-        try {
-          authCtx = await validateAuth(req.headers.authorization, {
-            tokenValidator: this.config.tokenValidator,
-            required: true,
-          });
-        } catch (error: unknown) {
-          const { status, body } = formatOAuthError(error);
-          res.writeHead(status, {
-            "Content-Type": "application/json",
-            "WWW-Authenticate": "Bearer",
-          });
-          res.end(JSON.stringify(body));
-          return;
-        }
-      }
-    }
-
-    // Dispatch MCP requests — wrap in auth context if OAuth is active
     const dispatch = async (): Promise<void> => {
-      // =====================================================================
-      // Streamable HTTP Transport (Protocol 2025-11-25) — canonical endpoint
-      // =====================================================================
       if (url.pathname === "/mcp") {
         if (this.config.stateless) {
           await handleStatelessRequest(req, res, this.config, this.onConnect);

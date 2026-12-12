@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
 
@@ -57,9 +58,8 @@ export const CitextCompareSchema = z
  * - Parse schema.table format
  */
 export function preprocessCitextTableParams(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) return input;
-  const obj = input as Record<string, unknown>;
-  const result = { ...obj };
+  if (!isRecord(input)) return input;
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: tableName -> table
   if (result["table"] === undefined && result["tableName"] !== undefined) {

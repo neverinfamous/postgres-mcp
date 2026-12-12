@@ -1,0 +1,268 @@
+/**
+ * postgres-mcp — Audit Backup Capture Helpers
+ *
+ * DDL, volume metadata, and sample-data capture helpers used by BackupManager.
+ */
+
+import type { SnapshotQueryAdapter } from "./backup-manager.js";
+import type { SnapshotContent, SnapshotMetadata } from "./types.js";
+import {
+  asNullableNumber,
+  asNumber,
+  asOptionalString,
+  asString,
+  isRecord,
+} from "../utils/type-guards.js";
+
+/** Tools that trigger pre-mutation snapshots, mapped to target/schema argument keys. */
+export const SNAPSHOT_TOOL_ARGS: Record<
+  string,
+  { targetKey: string; schemaKey?: string }
+> = {
+  pg_drop_table: { targetKey: "table", schemaKey: "schema" },
+  pg_drop_index: { targetKey: "index", schemaKey: "schema" },
+  pg_truncate: { targetKey: "table", schemaKey: "schema" },
+  pg_vacuum: { targetKey: "table", schemaKey: "schema" },
+  pg_reindex: { targetKey: "table", schemaKey: "schema" },
+  pg_cluster: { targetKey: "table", schemaKey: "schema" },
+  pg_copy_import: { targetKey: "table", schemaKey: "schema" },
+  pg_drop_schema: { targetKey: "schema" },
+  pg_drop_view: { targetKey: "view", schemaKey: "schema" },
+  pg_drop_sequence: { targetKey: "sequence", schemaKey: "schema" },
+  pg_detach_partition: { targetKey: "partition", schemaKey: "schema" },
+  pg_migration_apply: { targetKey: "sql" },
+  pg_migration_rollback: { targetKey: "id" },
+};
+
+/** Parse and validate a deserialized JSON snapshot object without unsafe assertions. */
+export function parseSnapshotContent(raw: unknown): SnapshotContent | null {
+  if (!isRecord(raw) || !isRecord(raw["metadata"])) return null;
+  const meta = raw["metadata"];
+  const metadata: SnapshotMetadata = {
+    timestamp: asString(meta["timestamp"]),
+    tool: asString(meta["tool"]),
+    target: asString(meta["target"]),
+    schema: asString(meta["schema"]),
+    type: meta["type"] === "ddl+data" ? "ddl+data" : "ddl",
+    requestId: asString(meta["requestId"]),
+    sizeBytes: asNumber(meta["sizeBytes"]),
+  };
+  if (typeof meta["filename"] === "string") metadata.filename = meta["filename"];
+  if (typeof meta["rowCount"] === "number") metadata.rowCount = meta["rowCount"];
+  if (typeof meta["totalSizeBytes"] === "number") {
+    metadata.totalSizeBytes = meta["totalSizeBytes"];
+  }
+  if (typeof meta["dataSkipped"] === "boolean") {
+    metadata.dataSkipped = meta["dataSkipped"];
+  }
+  if (typeof meta["dataSkippedReason"] === "string") {
+    metadata.dataSkippedReason = meta["dataSkippedReason"];
+  }
+  return {
+    metadata,
+    ddl: asString(raw["ddl"]),
+    data: asOptionalString(raw["data"]),
+  };
+}
+
+/** How many data rows to include in snapshot samples */
+export const MAX_SAMPLE_ROWS = 100;
+
+/** Default max data size for snapshot data capture (50 MB) */
+export const DEFAULT_MAX_DATA_SIZE_BYTES = 50 * 1024 * 1024;
+
+function extractSequenceFallbackDdls(
+  columns: {
+    name: string;
+    type: string;
+    nullable: boolean;
+    defaultValue?: unknown;
+  }[],
+  schemaName: string,
+): string {
+  let ddls = "";
+  for (const col of columns) {
+    if (
+      typeof col.defaultValue === "string" &&
+      col.defaultValue.includes("nextval(")
+    ) {
+      const match = /nextval\('([^']+)'::regclass\)/.exec(col.defaultValue);
+      if (match?.[1]) {
+        const seqName = match[1].replace(/"/g, "");
+        ddls += `CREATE SEQUENCE IF NOT EXISTS "${schemaName}"."${seqName}";\n`;
+      }
+    }
+  }
+  return ddls;
+}
+
+/**
+ * Build a CREATE TABLE DDL string from the adapter's table description.
+ */
+export async function buildTableDdl(
+  tableName: string,
+  schemaName: string,
+  adapter: SnapshotQueryAdapter,
+): Promise<string> {
+  let sequenceDdls = "";
+  try {
+    const seqResult = await adapter.executeQuery(
+      `SELECT s.relname as seq_name
+       FROM pg_class s
+       JOIN pg_depend d ON d.objid = s.oid
+       JOIN pg_class t ON d.refobjid = t.oid
+       JOIN pg_namespace n ON t.relnamespace = n.oid
+       WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
+      [tableName, schemaName],
+    );
+    const ownedSeqs = seqResult.rows?.map((r) => String(r["seq_name"])) ?? [];
+    for (const seq of ownedSeqs) {
+      sequenceDdls += `CREATE SEQUENCE IF NOT EXISTS "${schemaName}"."${seq}";\n`;
+    }
+  } catch (seqErr) {
+    const msg = seqErr instanceof Error ? seqErr.message : String(seqErr);
+    process.stderr.write(
+      `[AUDIT-BACKUP] Sequence query failed for ${tableName}: ${msg}\n`,
+    );
+  }
+
+  const tableInfo = await adapter.describeTable(tableName, schemaName);
+  const columns = tableInfo.columns ?? [];
+
+  if (!sequenceDdls) {
+    sequenceDdls = extractSequenceFallbackDdls(columns, schemaName);
+  }
+
+  const ddlLines = columns.map((col) => {
+    let line = `    "${col.name}" ${col.type}`;
+    if (col.defaultValue !== undefined && col.defaultValue !== null) {
+      const defVal =
+        typeof col.defaultValue === "string"
+          ? col.defaultValue
+          : JSON.stringify(col.defaultValue);
+      line += ` DEFAULT ${defVal}`;
+    }
+    if (!col.nullable) line += " NOT NULL";
+    return line;
+  });
+
+  const primaryKey = tableInfo.primaryKey;
+  if (primaryKey && primaryKey.length > 0) {
+    ddlLines.push(
+      `    PRIMARY KEY (${primaryKey.map((k) => `"${k}"`).join(", ")})`,
+    );
+  }
+
+  return `${sequenceDdls}CREATE TABLE "${schemaName}"."${tableName}" (\n${ddlLines.join(",\n")}\n);`;
+}
+
+/**
+ * Capture row count and total size bytes from pg_class catalog.
+ */
+export async function captureVolumeMetadata(
+  tableName: string,
+  schemaName: string,
+  adapter: SnapshotQueryAdapter,
+): Promise<{ rowCount?: number; totalSizeBytes?: number }> {
+  try {
+    const sizeResult = await adapter.executeQuery(
+      `SELECT reltuples::bigint AS row_count,
+              relpages * current_setting('block_size')::int AS total_size_bytes
+       FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE c.relname = $1 AND n.nspname = $2`,
+      [tableName, schemaName],
+    );
+    const sizeRow: unknown = sizeResult.rows?.[0];
+    if (!isRecord(sizeRow)) return {};
+
+    let rowCount =
+      sizeRow["row_count"] !== undefined
+        ? (asNullableNumber(sizeRow["row_count"]) ?? undefined)
+        : undefined;
+
+    if (rowCount === -1) {
+      try {
+        const countResult = await adapter.executeQuery(
+          `SELECT COUNT(*) as _c FROM "${schemaName}"."${tableName}"`,
+        );
+        const cVal = countResult.rows?.[0]?.["_c"];
+        rowCount = asNullableNumber(cVal) ?? -1;
+      } catch {
+        // Count fallback is best-effort
+      }
+    }
+
+    const totalSizeBytes =
+      typeof sizeRow["total_size_bytes"] === "number"
+        ? sizeRow["total_size_bytes"]
+        : undefined;
+
+    return {
+      ...(rowCount !== undefined && { rowCount }),
+      ...(totalSizeBytes !== undefined && { totalSizeBytes }),
+    };
+  } catch {
+    return {};
+  }
+}
+
+function formatSqlValue(v: unknown): string {
+  if (v === null) return "NULL";
+  if (typeof v === "string") return `'${v.replace(/'/g, "''")}'`;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
+}
+
+/**
+ * Capture row data as INSERT statements, subject to size bounds.
+ */
+export async function captureTableData(
+  tableName: string,
+  schemaName: string,
+  totalSizeBytes: number | undefined,
+  includeData: boolean,
+  maxDataSizeBytes: number,
+  adapter: SnapshotQueryAdapter,
+): Promise<{
+  data?: string;
+  dataSkipped: boolean;
+  dataSkippedReason?: string;
+}> {
+  if (!includeData) {
+    return { dataSkipped: false };
+  }
+
+  const maxDataSize = maxDataSizeBytes || DEFAULT_MAX_DATA_SIZE_BYTES;
+  if (totalSizeBytes !== undefined && totalSizeBytes > maxDataSize) {
+    const sizeMB = Math.round(totalSizeBytes / (1024 * 1024));
+    const thresholdMB = Math.round(maxDataSize / (1024 * 1024));
+    return {
+      dataSkipped: true,
+      dataSkippedReason: `Table size ~${String(sizeMB)}MB exceeds ${String(thresholdMB)}MB threshold`,
+    };
+  }
+
+  try {
+    const result = await adapter.executeQuery(
+      `SELECT * FROM "${schemaName}"."${tableName}" LIMIT ${String(MAX_SAMPLE_ROWS)}`,
+    );
+    const firstRow = result.rows?.[0];
+    if (result.rows && firstRow) {
+      const cols = Object.keys(firstRow)
+        .map((c) => `"${c}"`)
+        .join(", ");
+      const data = result.rows
+        .map((row) => {
+          const vals = Object.values(row).map(formatSqlValue).join(", ");
+          return `INSERT INTO "${schemaName}"."${tableName}" (${cols}) VALUES (${vals});`;
+        })
+        .join("\n");
+      return { data, dataSkipped: false };
+    }
+  } catch {
+    // Data capture is best-effort
+  }
+
+  return { dataSkipped: false };
+}

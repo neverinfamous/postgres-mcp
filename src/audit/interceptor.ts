@@ -21,6 +21,7 @@ import type { BackupManager, SnapshotQueryAdapter } from "./backup-manager.js";
 import type { AuditCategory } from "./types.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { getRequiredScope } from "../auth/scope-map.js";
+import { isRecord } from "../utils/type-guards.js";
 
 /**
  * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
@@ -60,6 +61,82 @@ function scopeToCategory(scope: string): AuditCategory {
   return "write";
 }
 
+function computeTokenEstimate(result: unknown): number | undefined {
+  if (typeof result === "object" && result !== null) {
+    try {
+      const json = JSON.stringify({ ...result, _meta: { tokenEstimate: 0 } });
+      return Math.ceil(Buffer.byteLength(json, "utf8") / 4);
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof result === "string") {
+    return Math.ceil(Buffer.byteLength(result, "utf8") / 4);
+  }
+  return undefined;
+}
+
+function computeErrorTokenEstimate(error: string): number {
+  const enriched = JSON.stringify({
+    success: false,
+    error,
+    code: "INTERNAL_ERROR",
+    category: "internal",
+    recoverable: false,
+    _meta: { tokenEstimate: 0 },
+  });
+  return Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
+}
+
+interface LogInvocationParams {
+  auditLogger: AuditLogger;
+  isReadScope: boolean;
+  requestId: string;
+  toolName: string;
+  scope: string;
+  durationMs: number;
+  success: boolean;
+  error: string | undefined;
+  args: unknown;
+  backupRef: string | undefined;
+  tokenEstimate: number | undefined;
+}
+
+function writeAuditEntry(p: LogInvocationParams): void {
+  const authCtx = getAuthContext();
+  if (p.isReadScope) {
+    p.auditLogger.log({
+      timestamp: new Date().toISOString(),
+      requestId: p.requestId,
+      tool: p.toolName,
+      category: "read",
+      scope: p.scope,
+      durationMs: p.durationMs,
+      success: p.success,
+      error: p.error,
+      tokenEstimate: p.tokenEstimate,
+    });
+    return;
+  }
+  const safeArgs =
+    !p.auditLogger.config.redact && isRecord(p.args) ? p.args : undefined;
+  p.auditLogger.log({
+    timestamp: new Date().toISOString(),
+    requestId: p.requestId,
+    tool: p.toolName,
+    category: scopeToCategory(p.scope),
+    scope: p.scope,
+    user: authCtx?.claims?.sub ?? null,
+    scopes: authCtx?.scopes ?? [],
+    durationMs: p.durationMs,
+    success: p.success,
+    error: p.error,
+    args: safeArgs,
+    backup: p.backupRef,
+    tokenEstimate: p.tokenEstimate,
+  });
+}
+
 /**
  * Create an audit interceptor bound to the given logger.
  *
@@ -83,21 +160,16 @@ export function createAuditInterceptor(
       options?: { logAs?: string },
     ): Promise<T> {
       const scope = getRequiredScope(toolName);
-
-      // Read-scoped tools are only audited when --audit-reads is enabled
       if (!ALWAYS_AUDITED_SCOPES.has(scope) && !auditReads) {
         return fn();
       }
 
-      const isReadScope = scope === "read";
-      const authCtx = getAuthContext();
       const start = performance.now();
       let success = true;
       let error: string | undefined;
       let backupRef: string | undefined;
       let tokenEstimate: number | undefined;
 
-      // Pre-mutation snapshot (before tool executes)
       if (
         backupManager &&
         queryAdapter &&
@@ -106,7 +178,7 @@ export function createAuditInterceptor(
         try {
           backupRef = await backupManager.createSnapshot(
             toolName,
-            (args ?? {}) as Record<string, unknown>,
+            isRecord(args) ? args : {},
             requestId,
             queryAdapter,
             options?.logAs,
@@ -118,78 +190,27 @@ export function createAuditInterceptor(
 
       try {
         const result = await fn();
-
-        // Compute token estimate from result (~4 bytes per token)
-        if (typeof result === "object" && result !== null) {
-          try {
-            // Match mcp-registry.ts exact payload token calculation (minified + _meta)
-            const json = JSON.stringify({
-              ...result,
-              _meta: { tokenEstimate: 0 },
-            });
-            tokenEstimate = Math.ceil(Buffer.byteLength(json, "utf8") / 4);
-          } catch {
-            // Serialization failure must not block tool execution
-          }
-        } else if (typeof result === "string") {
-          tokenEstimate = Math.ceil(Buffer.byteLength(result, "utf8") / 4);
-        }
-
+        tokenEstimate = computeTokenEstimate(result);
         return result;
       } catch (err) {
         success = false;
         error = err instanceof Error ? err.message : String(err);
-
-        // Match mcp-registry.ts raw exception fallback token calculation
-        const errorResult = {
-          success: false,
-          error: error,
-          code: "INTERNAL_ERROR",
-          category: "internal",
-          recoverable: false,
-        };
-        const enriched = JSON.stringify({
-          ...errorResult,
-          _meta: { tokenEstimate: 0 },
-        });
-        tokenEstimate = Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
-
-        throw err; // Re-throw — don't swallow
+        tokenEstimate = computeErrorTokenEstimate(error);
+        throw err;
       } finally {
-        const durationMs = Math.round(performance.now() - start);
-
-        if (isReadScope) {
-          // Compact read entries — omit args, user, scopes for ~100 byte entries
-          auditLogger.log({
-            timestamp: new Date().toISOString(),
-            requestId,
-            tool: options?.logAs ?? toolName,
-            category: "read",
-            scope,
-            durationMs,
-            success,
-            error,
-            tokenEstimate,
-          } as Parameters<typeof auditLogger.log>[0]);
-        } else {
-          auditLogger.log({
-            timestamp: new Date().toISOString(),
-            requestId,
-            tool: options?.logAs ?? toolName,
-            category: scopeToCategory(scope),
-            scope,
-            user: authCtx?.claims?.sub ?? null,
-            scopes: authCtx?.scopes ?? [],
-            durationMs,
-            success,
-            error,
-            args: auditLogger.config.redact
-              ? undefined
-              : (args as Record<string, unknown>),
-            backup: backupRef,
-            tokenEstimate,
-          });
-        }
+        writeAuditEntry({
+          auditLogger,
+          isReadScope: scope === "read",
+          requestId,
+          toolName: options?.logAs ?? toolName,
+          scope,
+          durationMs: Math.round(performance.now() - start),
+          success,
+          error,
+          args,
+          backupRef,
+          tokenEstimate,
+        });
       }
     },
   };

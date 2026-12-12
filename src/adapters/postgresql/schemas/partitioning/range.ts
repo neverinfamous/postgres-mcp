@@ -6,6 +6,7 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
 import {
@@ -21,11 +22,11 @@ import {
  * - Alias: key → partitionKey
  */
 function preprocessCreatePartitionedTable(input: unknown): unknown {
-  if (typeof input !== "object" || input === null) {
+  if (!isRecord(input)) {
     return input;
   }
 
-  const result = { ...(input as Record<string, unknown>) };
+  const result: Record<string, unknown> = { ...input };
 
   // Alias: table → name
   if (result["table"] !== undefined && result["name"] === undefined) {

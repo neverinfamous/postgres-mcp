@@ -11,6 +11,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import {
   ReadQuerySchemaBase,
@@ -37,9 +38,7 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
     annotations: readOnly("Read Query"),
     icons: getToolIcons("core", readOnly("Read Query")),
     handler: async (params: unknown, _context: RequestContext) => {
-      const sql = (params as Record<string, unknown> | null)?.["sql"] as
-        | string
-        | undefined;
+      const sql = isRecord(params) ? asOptionalString(params["sql"]) : undefined;
       try {
         const {
           sql: parsedSql,
@@ -99,9 +98,7 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
     annotations: write("Write Query"),
     icons: getToolIcons("core", write("Write Query")),
     handler: async (params: unknown, _context: RequestContext) => {
-      const sql = (params as Record<string, unknown> | null)?.["sql"] as
-        | string
-        | undefined;
+      const sql = isRecord(params) ? asOptionalString(params["sql"]) : undefined;
       try {
         const {
           sql: parsedSql,
