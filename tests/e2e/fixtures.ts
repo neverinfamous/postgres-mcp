@@ -1,6 +1,33 @@
 import { test as baseTest, expect } from "@playwright/test";
-import { execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { startServer, stopServer } from "./helpers.js";
+
+function runDocker(args: string[]): void {
+  if (process.platform === "win32") {
+    execFileSync("wsl", ["--exec", "docker", ...args], { stdio: "ignore" });
+    return;
+  }
+  execFileSync("docker", args, { stdio: "ignore" });
+}
+
+function runPsql(
+  password: string,
+  database: string,
+  psqlArgs: string[],
+): void {
+  runDocker([
+    "exec",
+    "-e",
+    `PGPASSWORD=${password}`,
+    "postgres-server",
+    "psql",
+    "-U",
+    "postgres",
+    "-d",
+    database,
+    ...psqlArgs,
+  ]);
+}
 
 type WorkerFixtures = {
   workerServer: { port: number; dbName: string };
@@ -13,8 +40,7 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       const dbName = `postgres_mcp_test_w${workerIndex}`;
       const port = 3000 + workerIndex;
 
-      // Sanitize the password before interpolating into shell commands.
-      // Only allow safe characters to prevent shell injection via env variable.
+      // Sanitize the password before passing to docker/psql.
       const rawPassword = process.env["POSTGRES_PASSWORD"] ?? "postgres";
       if (!/^[\w.-]+$/.test(rawPassword)) {
         throw new Error(
@@ -31,36 +57,31 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
 
         // Terminate active connections to allow drop
         try {
-          execSync(
-            `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -t -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';"`,
-            { stdio: "ignore" },
-          );
-        } catch {}
+          runPsql(password, "postgres", [
+            "-t",
+            "-c",
+            `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';`,
+          ]);
+        } catch {
+          // Database may not exist yet
+        }
 
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ${dbName};"`,
-          { stdio: "ignore" },
-        );
+        runPsql(password, "postgres", [
+          "-c",
+          `DROP DATABASE IF EXISTS ${dbName};`,
+        ]);
 
-        // Create fresh clone template from postgres database
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "CREATE DATABASE ${dbName};"`,
-          { stdio: "ignore" },
-        );
+        // Create fresh database
+        runPsql(password, "postgres", ["-c", `CREATE DATABASE ${dbName};`]);
 
         // Seed it from the container's /tmp/ artifacts
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d ${dbName} -f /tmp/test-database.sql`,
-          { stdio: "ignore" },
-        );
-        execSync(
-          `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d ${dbName} -f /tmp/test-resources.sql`,
-          { stdio: "ignore" },
-        );
-      } catch (err: any) {
+        runPsql(password, dbName, ["-f", "/tmp/test-database.sql"]);
+        runPsql(password, dbName, ["-f", "/tmp/test-resources.sql"]);
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
         console.error(
           `[Worker ${workerIndex}] Failed to provision database ${dbName}:`,
-          err.message,
+          message,
         );
         throw err;
       }
@@ -89,15 +110,18 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
         stopServer(port);
 
         try {
-          execSync(
-            `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -t -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';"`,
-            { stdio: "ignore" },
-          );
-          execSync(
-            `docker exec -e PGPASSWORD=${password} postgres-server psql -U postgres -d postgres -c "DROP DATABASE IF EXISTS ${dbName};"`,
-            { stdio: "ignore" },
-          );
-        } catch {}
+          runPsql(password, "postgres", [
+            "-t",
+            "-c",
+            `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';`,
+          ]);
+          runPsql(password, "postgres", [
+            "-c",
+            `DROP DATABASE IF EXISTS ${dbName};`,
+          ]);
+        } catch {
+          // Container may already be shutting down
+        }
       }
     },
     { scope: "worker", auto: true }, // Auto true ensures it starts eagerly when worker spawns

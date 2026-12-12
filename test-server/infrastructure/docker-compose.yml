@@ -1,0 +1,49 @@
+name: postgres-mcp-infra
+
+services:
+  postgres-server:
+    build:
+      context: .
+      dockerfile: Dockerfile.postgres-hypopg
+    image: postgres-hypopg:18.7
+    container_name: postgres-server
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: postgres
+      TZ: America/New_York
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_cron,pg_stat_statements,pg_stat_kcache
+      -c cron.database_name=postgres
+      -c wal_level=logical
+    volumes:
+      - postgres-data-v2:/var/lib/postgresql
+    stop_grace_period: 30s
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: postgres-server
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.logs: '[{"source":"postgresql","service":"postgres-server"}]'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-data-v2:
+
+networks:
+  default:
+    name: unified-database-ecosystem-net
+    external: true

@@ -28,7 +28,7 @@
 | Host      | `localhost`       |
 | Port      | `5432`            |
 | Database  | `postgres`        |
-| Container | `postgres-server` (managed in `adamic/docs/unified-database-ecosystem`; logs in Dozzle `http://localhost:8080`, DB UI in Adminer `http://localhost:8081`) |
+| Container | `postgres-server` (managed in `test-server/infrastructure`; logs in Dozzle `http://localhost:8080`, DB UI in Adminer `http://localhost:8081`) |
 | Password  | `postgres`        |
 | User      | `postgres`        |
 

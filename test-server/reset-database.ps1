@@ -326,15 +326,8 @@ if ($LASTEXITCODE -eq 0) {
 # ============================================================================
 Write-Step "9" "Re-seeding the database..."
 
-# Copy SQL file to container
-$copyResult = docker cp $SqlFile postgres-server:/tmp/test-database.sql 2>&1
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Failed to copy SQL file to container: $copyResult"
-    exit 1
-}
-
-# Execute the SQL file
-$seedResult = docker exec -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres -f /tmp/test-database.sql 2>&1
+# Stream SQL file via stdin (avoids Windows drive path issues with WSL2 docker cp)
+$seedResult = Get-Content -Raw -Path $SqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
 if ($LASTEXITCODE -eq 0) {
     Write-Success "Database re-seeded from test-database.sql"
     if ($Verbose) {
@@ -353,13 +346,7 @@ Write-Step "10" "Seeding resource test data..."
 
 $ResourceSqlFile = Join-Path $ScriptDir "test-resources.sql"
 if (Test-Path $ResourceSqlFile) {
-    $copyResult = docker cp $ResourceSqlFile postgres-server:/tmp/test-resources.sql 2>&1
-    if ($LASTEXITCODE -ne 0) {
-        Write-Error "Failed to copy test-resources.sql to container: $copyResult"
-        exit 1
-    }
-
-    $resourceResult = docker exec -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres -f /tmp/test-resources.sql 2>&1
+    $resourceResult = Get-Content -Raw -Path $ResourceSqlFile | docker exec -i -e PGPASSWORD=$DB_PASSWORD postgres-server psql -U postgres -d postgres 2>&1
     if ($LASTEXITCODE -eq 0) {
         Write-Success "Resource test data seeded from test-resources.sql"
         if ($Verbose) {

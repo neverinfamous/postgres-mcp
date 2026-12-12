@@ -1,0 +1,70 @@
+# syntax=docker/dockerfile:1
+# PostgreSQL 18.7 with extensions for postgres-mcp
+FROM postgres:18.7
+
+# Install build dependencies and extensions
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        build-essential \
+        git \
+        postgresql-server-dev-${PG_MAJOR} \
+        # For PostGIS
+        libgeos-dev \
+        libproj-dev \
+        libgdal-dev \
+        postgresql-${PG_MAJOR}-postgis-3 \
+        # For pgvector
+        postgresql-${PG_MAJOR}-pgvector \
+        # For pg_cron (job scheduling)
+        postgresql-${PG_MAJOR}-cron \
+        # For pg_partman (partition management)
+        postgresql-${PG_MAJOR}-partman \
+    # Build hypopg from source (not in apt for PG18)
+    && git clone --depth 1 https://github.com/HypoPG/hypopg.git /tmp/hypopg \
+    && cd /tmp/hypopg \
+    && make \
+    && make install \
+    && rm -rf /tmp/hypopg \
+    && cd / \
+    # Build pg_stat_kcache from source (not in apt for PG18)
+    && git clone --depth 1 https://github.com/powa-team/pg_stat_kcache.git /tmp/pg_stat_kcache \
+    && cd /tmp/pg_stat_kcache \
+    && make \
+    && make install \
+    && rm -rf /tmp/pg_stat_kcache \
+    && cd / \
+    # Cleanup build deps but keep runtime deps
+    && apt-get remove -y build-essential git postgresql-server-dev-${PG_MAJOR} \
+    && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/*
+
+# Configure shared_preload_libraries for pg_cron, pg_stat_statements, and pg_stat_kcache
+RUN echo "shared_preload_libraries = 'pg_cron,pg_stat_statements,pg_stat_kcache'" >> /usr/share/postgresql/postgresql.conf.sample \
+    && echo "cron.database_name = 'postgres'" >> /usr/share/postgresql/postgresql.conf.sample
+
+# Create initialization script to enable extensions
+# Note: pg_trgm, fuzzystrmatch, citext, ltree, pgcrypto are contrib modules (included in base PostgreSQL)
+RUN echo "-- Enable core extensions" > /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_stat_statements;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_stat_kcache;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS hypopg;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_trgm;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable text/tree/crypto contrib extensions" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS citext;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS ltree;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pgcrypto;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable vector extension (pgvector)" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS vector;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable PostGIS extensions" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS postgis;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS postgis_topology;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "-- Enable scheduling/partition extensions" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_cron;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
+    && echo "CREATE EXTENSION IF NOT EXISTS pg_partman;" >> /docker-entrypoint-initdb.d/01-extensions.sql
