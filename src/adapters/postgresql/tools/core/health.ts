@@ -13,6 +13,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
+import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
 import {
   asBoolean,
   asNullableNumber,
@@ -292,16 +293,6 @@ function createSummaryPlan(
   return summary;
 }
 
-const WRITE_QUERY_PREFIXES = [
-  "INSERT",
-  "UPDATE",
-  "DELETE",
-  "TRUNCATE",
-  "DROP",
-  "ALTER",
-  "CREATE",
-];
-
 async function handleAnalyzeQueryIndexes(
   adapter: PostgresAdapter,
   params: unknown,
@@ -324,21 +315,31 @@ async function handleAnalyzeQueryIndexes(
     };
   }
 
-  const sqlUpper = sql.trim().toUpperCase();
-  if (WRITE_QUERY_PREFIXES.some((prefix) => sqlUpper.startsWith(prefix))) {
-    return {
+  try {
+    classifySqlForRead(sql);
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.startsWith("Read-only mode:")) {
+      return {
+        success: false,
+        sql,
+        error: "Write queries not allowed - EXPLAIN ANALYZE executes the query",
+        hint: "Use pg_explain for write queries (no ANALYZE option) or wrap in a transaction and rollback",
+      };
+    }
+    return formatHandlerErrorResponse(err, {
+      tool: "pg_analyze_query_indexes",
       sql,
-      error: "Write queries not allowed - EXPLAIN ANALYZE executes the query",
-      hint: "Use pg_explain for write queries (no ANALYZE option) or wrap in a transaction and rollback",
-    };
+    });
   }
 
   let result;
   try {
-    result = await adapter.executeQuery(
-      `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`,
-      queryParams,
-    );
+    const explainSql = `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${sql}`;
+    result =
+      typeof adapter.executeReadOnlyPoolQuery === "function"
+        ? await adapter.executeReadOnlyPoolQuery(explainSql, queryParams)
+        : await adapter.executeQuery(explainSql, queryParams);
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_analyze_query_indexes",

@@ -12,6 +12,14 @@ import type {
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
+import { hasScope, SCOPES } from "../../../../auth/scopes.js";
+import {
+  classifySqlForRead,
+  classifySqlForWrite,
+} from "../../../../utils/pg-sql-classifier.js";
+import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
+import { ValidationError } from "../../../../types/errors.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import {
   ReadQuerySchemaBase,
@@ -45,6 +53,9 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
           params: queryParams,
           transactionId,
         } = ReadQuerySchema.parse(params);
+
+        // Lexically enforce read-only statement grammar even when joining a transaction
+        classifySqlForRead(parsedSql);
 
         let result;
         if (transactionId !== undefined) {
@@ -106,9 +117,9 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
           transactionId,
         } = WriteQuerySchema.parse(params);
 
-        // Block SELECT statements - use pg_read_query instead
-        const trimmedUpper = parsedSql.trim().toUpperCase();
-        if (trimmedUpper.startsWith("SELECT")) {
+        // Block SELECT statements lexically (including comment-prefixed SELECT)
+        const tokens = tokenizePgSql(parsedSql);
+        if (tokens[0]?.kind === "word" && tokens[0].upper === "SELECT") {
           return {
             success: false,
             error:
@@ -116,9 +127,25 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
+        const authCtx = getAuthContext();
+        const restrictToDml = Boolean(
+          authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN),
+        );
+        classifySqlForWrite(parsedSql, { restrictToDml });
+
         let result;
         if (transactionId !== undefined) {
-          const client = adapter.getTransactionConnection(transactionId);
+          const txRecord =
+            typeof adapter.getTransactionRecord === "function"
+              ? adapter.getTransactionRecord(transactionId)
+              : undefined;
+          if (txRecord?.readOnly === true) {
+            throw new ValidationError(
+              "Cannot execute write query inside a read-only transaction",
+            );
+          }
+          const client =
+            txRecord?.client ?? adapter.getTransactionConnection(transactionId);
           if (!client) {
             return {
               success: false,

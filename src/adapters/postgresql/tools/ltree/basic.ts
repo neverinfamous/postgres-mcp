@@ -21,6 +21,10 @@ import {
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import {
   LtreeCreateExtensionSchemaBase,
   LtreeCreateExtensionSchema,
   LtreeQuerySchema,
@@ -65,6 +69,7 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { schema } = LtreeCreateExtensionSchema.parse(params);
         const schemaName = schema ?? "public";
+        const quotedSchema = sanitizeIdentifier(schemaName);
 
         const schemaCheck = await adapter.executeQuery(
           `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
@@ -77,7 +82,7 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         await adapter.executeQuery(
-          `CREATE EXTENSION IF NOT EXISTS ltree SCHEMA "${schemaName}"`,
+          `CREATE EXTENSION IF NOT EXISTS ltree SCHEMA ${quotedSchema}`,
         );
         return {
           success: true,
@@ -146,7 +151,10 @@ async function handleLtreeQuery(
   const { table, column, path, mode, schema, limit } =
     LtreeQuerySchema.parse(params);
 
-  if (limit !== undefined && limit < 1) {
+  if (
+    limit !== undefined &&
+    (!Number.isInteger(limit) || limit < 1)
+  ) {
     throw new ValidationError(
       `Limit must be at least 1, received: ${String(limit)}`,
       { limit },
@@ -162,7 +170,8 @@ async function handleLtreeQuery(
 
   const schemaName = schema ?? "public";
   const queryMode = mode ?? "descendants";
-  const qualifiedTable = `"${schemaName}"."${table}"`;
+  const qualifiedTable = sanitizeTableName(table, schemaName);
+  const quotedCol = sanitizeIdentifier(column);
   const limitClause = limit !== undefined ? `LIMIT ${String(limit)}` : "";
 
   await assertLtreeColumn(adapter, schemaName, table, column, qualifiedTable);
@@ -173,12 +182,12 @@ async function handleLtreeQuery(
 
   let totalCount: number | undefined;
   if (limit !== undefined) {
-    const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE "${column}" ${operator} $1::${castType}`;
+    const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType}`;
     const countResult = await adapter.executeQuery(countSql, [path]);
     totalCount = asNumber(countResult.rows?.[0]?.["total"]);
   }
 
-  const sql = `SELECT *, nlevel("${column}") as depth FROM ${qualifiedTable} WHERE "${column}" ${operator} $1::${castType} ORDER BY "${column}" ${limitClause}`;
+  const sql = `SELECT *, nlevel(${quotedCol}) as depth FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
   const result = await adapter.executeQuery(sql, [path]);
   const resultCount = result.rows?.length ?? 0;
   const response: Record<string, unknown> = {
@@ -318,11 +327,8 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
-        const arrayLiteral = paths
-          .map((p) => `'${p.replace(/'/g, "''")}'::ltree`)
-          .join(", ");
-        const sql = `SELECT lca(ARRAY[${arrayLiteral}]) as lca`;
-        const result = await adapter.executeQuery(sql);
+        const sql = `SELECT lca($1::ltree[]) as lca`;
+        const result = await adapter.executeQuery(sql, [paths]);
         const lca = asNullableString(result.rows?.[0]?.["lca"]);
         return {
           success: true,

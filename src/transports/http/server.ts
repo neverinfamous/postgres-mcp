@@ -21,6 +21,8 @@ import {
   formatOAuthError,
   type AuthenticatedContext,
 } from "../../auth/middleware.js";
+import { isOAuthError } from "../../auth/errors.js";
+import { isLoopbackHost } from "../../auth/ip-cidr.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
 import type { HttpTransportConfig } from "./types.js";
@@ -33,9 +35,11 @@ import {
   type RateLimitEntry,
   DEFAULTS,
   checkRateLimit,
+  parseStrictPositiveInt,
   setSecurityHeaders,
   setCorsHeaders,
   validateHostHeader,
+  verifyBearerTokenConstantTime,
 } from "./security.js";
 import {
   handleProtectedResourceMetadata,
@@ -78,9 +82,10 @@ export class HttpTransport {
         config.rateLimitWindowMs ?? DEFAULTS.RATE_LIMIT_WINDOW_MS,
       rateLimitMaxRequests:
         config.rateLimitMaxRequests ??
-        (process.env["MCP_RATE_LIMIT_MAX"]
-          ? parseInt(process.env["MCP_RATE_LIMIT_MAX"], 10)
-          : DEFAULTS.RATE_LIMIT_MAX_REQUESTS),
+        parseStrictPositiveInt(
+          process.env["MCP_RATE_LIMIT_MAX"],
+          DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
+        ),
       maxBodySize: config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE,
       enableHSTS:
         config.enableHSTS ?? process.env["MCP_ENABLE_HSTS"] === "true",
@@ -90,12 +95,18 @@ export class HttpTransport {
       headersTimeoutMs:
         config.headersTimeoutMs ??
         (process.env["MCP_HEADERS_TIMEOUT"]
-          ? parseInt(process.env["MCP_HEADERS_TIMEOUT"], 10)
+          ? parseStrictPositiveInt(
+              process.env["MCP_HEADERS_TIMEOUT"],
+              HTTP_HEADERS_TIMEOUT_MS,
+            )
           : undefined),
       requestTimeoutMs:
         config.requestTimeoutMs ??
         (process.env["MCP_REQUEST_TIMEOUT"]
-          ? parseInt(process.env["MCP_REQUEST_TIMEOUT"], 10)
+          ? parseStrictPositiveInt(
+              process.env["MCP_REQUEST_TIMEOUT"],
+              HTTP_REQUEST_TIMEOUT_MS,
+            )
           : undefined),
     };
     if (onConnect) {
@@ -103,10 +114,35 @@ export class HttpTransport {
     }
   }
 
+  private assertHttpBindIsSafe(): void {
+    const bindHost = this.config.host ?? "127.0.0.1";
+    if (isLoopbackHost(bindHost)) {
+      return;
+    }
+    const hasOAuth = Boolean(
+      this.config.resourceServer && this.config.tokenValidator,
+    );
+    const hasBearerToken =
+      typeof this.config.authToken === "string" &&
+      this.config.authToken.length > 0;
+    const allowUnauth =
+      this.config.allowUnauthenticatedNetwork === true ||
+      process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] === "true";
+
+    if (!hasOAuth && !hasBearerToken && !allowUnauth) {
+      throw new Error(
+        `Refusing to bind unauthenticated HTTP server to non-loopback host '${bindHost}'. ` +
+          "Configure OAuth (--oauth-enabled), set a bearer token (--auth-token / MCP_AUTH_TOKEN), " +
+          "bind to 127.0.0.1, or explicitly pass --allow-unauthenticated-network.",
+      );
+    }
+  }
+
   /**
    * Start the HTTP server
    */
   async start(): Promise<void> {
+    this.assertHttpBindIsSafe();
     return new Promise((resolve, reject) => {
       this.server = createServer((req, res) => {
         this.handleRequest(req, res).catch((error: unknown) => {
@@ -225,7 +261,12 @@ export class HttpTransport {
       );
       return true;
     }
-    if (authHeader.slice(7) !== this.config.authToken) {
+    if (
+      !verifyBearerTokenConstantTime(
+        authHeader.slice(7),
+        this.config.authToken,
+      )
+    ) {
       res.writeHead(401, {
         "Content-Type": "application/json",
         "WWW-Authenticate":
@@ -265,16 +306,24 @@ export class HttpTransport {
       return true;
     }
     const maxBodySize = this.config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
-    const contentLength = parseInt(req.headers["content-length"] ?? "0", 10);
-    if (contentLength > maxBodySize) {
-      res.writeHead(413, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          error: "payload_too_large",
-          error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-        }),
-      );
-      return true;
+    const rawContentLength = req.headers["content-length"];
+    if (rawContentLength !== undefined && rawContentLength !== "") {
+      if (!/^\d+$/.test(rawContentLength.trim())) {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "invalid_content_length" }));
+        return true;
+      }
+      const contentLength = Number(rawContentLength.trim());
+      if (!Number.isSafeInteger(contentLength) || contentLength > maxBodySize) {
+        res.writeHead(413, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            error: "payload_too_large",
+            error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
+          }),
+        );
+        return true;
+      }
     }
     return false;
   }
@@ -300,9 +349,10 @@ export class HttpTransport {
       return { rejected: false, authCtx };
     } catch (error: unknown) {
       const { status, body } = formatOAuthError(error);
+      const wwwAuth = isOAuthError(error) ? error.wwwAuthenticate : "Bearer";
       res.writeHead(status, {
         "Content-Type": "application/json",
-        "WWW-Authenticate": "Bearer",
+        "WWW-Authenticate": wwwAuth,
       });
       res.end(JSON.stringify(body));
       return { rejected: true };
@@ -325,20 +375,20 @@ export class HttpTransport {
       return;
     }
 
-    const host = this.config.host ?? "127.0.0.1";
-    if (
-      (host === "127.0.0.1" || host === "::1" || host === "localhost") &&
-      !validateHostHeader(req, res)
-    ) {
+    if (!validateHostHeader(req, res, this.config)) {
       return;
     }
 
-    const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+    if (this.checkRequestLimits(req, res)) return;
+
+    const url = new URL(
+      req.url ?? "/",
+      `http://${req.headers.host ?? "127.0.0.1"}`,
+    );
     if (url.pathname === "/health") {
       handleHealthCheck(res, !!this.config.resourceServer);
       return;
     }
-    if (this.checkRequestLimits(req, res)) return;
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       handleProtectedResourceMetadata(res, this.config.resourceServer);
       return;

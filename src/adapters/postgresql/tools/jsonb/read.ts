@@ -23,6 +23,7 @@ import {
   sanitizeTableName,
   sanitizeIdentifier,
 } from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   JsonbExtractSchemaBase,
   JsonbContainsSchemaBase,
@@ -87,6 +88,19 @@ export async function resolveJsonbTable(
   return [sanitizeTableName(table, schemaName), null];
 }
 
+/**
+ * Validate a JSONB `select` item (either a plain column identifier or a bounded,
+ * subquery-free SQL expression such as `data->>'name'`).
+ */
+export function sanitizeJsonbSelectExpr(expr: string): string {
+  const trimmed = expr.trim();
+  if (trimmed === "*") return "*";
+  if (/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(trimmed)) {
+    return sanitizeIdentifier(trimmed);
+  }
+  return assertSafeSqlFragment(trimmed, "select expression");
+}
+
 function buildExtractResponse(
   rawRows: Record<string, unknown>[],
   hasSelect: boolean,
@@ -148,12 +162,15 @@ async function handleJsonbExtract(
     if (hasSelect && parsed.select) {
       const additionalCols = parsed.select
         .map((c) => {
-          const needsQuote =
-            !c.includes("->") &&
-            !c.includes("(") &&
-            !c.includes("::") &&
-            /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(c);
-          return needsQuote ? `"${c}"` : c;
+          const { expr, alias } = parseSelectAlias(c);
+          const exprStr = sanitizeJsonbSelectExpr(expr);
+          const sanitizedExpr = expr
+            .replace(/[^\w]/g, "_")
+            .replace(/_+/g, "_")
+            .replace(/^_|_$/g, "");
+          return alias !== expr && alias !== sanitizedExpr
+            ? `${exprStr} AS ${sanitizeIdentifier(alias)}`
+            : exprStr;
         })
         .join(", ");
       selectExpr = `${additionalCols}, ${selectExpr}`;
@@ -189,18 +206,13 @@ function buildContainsSelectCols(select: string[] | undefined): string {
   return select
     .map((item) => {
       const { expr, alias } = parseSelectAlias(item);
-      const needsQuote =
-        !expr.includes("->") &&
-        !expr.includes("(") &&
-        !expr.includes("::") &&
-        /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(expr);
-      const exprStr = needsQuote ? `"${expr}"` : expr;
+      const exprStr = sanitizeJsonbSelectExpr(expr);
       const sanitizedExpr = expr
         .replace(/[^\w]/g, "_")
         .replace(/_+/g, "_")
         .replace(/^_|_$/g, "");
       return alias !== expr && alias !== sanitizedExpr
-        ? `${exprStr} AS "${alias}"`
+        ? `${exprStr} AS ${sanitizeIdentifier(alias)}`
         : exprStr;
     })
     .join(", ");
@@ -227,7 +239,7 @@ async function handleJsonbContains(
     const value = parseJsonbValue(parsed.value);
     const effectiveLimit = coerceLimit(parsed.limit, DEFAULT_QUERY_LIMIT) ?? 0;
     const selectCols = buildContainsSelectCols(parsed.select);
-    const containsClause = `"${column}" @> $1::jsonb`;
+    const containsClause = `${sanitizeIdentifier(column)} @> $1::jsonb`;
     const whereClause = parsed.where
       ? ` AND ${sanitizeWhereClause(parsed.where)}`
       : "";
@@ -361,7 +373,7 @@ async function handleJsonbPathQuery(
       const whereClause = parsed.where
         ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
         : "";
-      const baseSql = `SELECT jsonb_path_query("${column}", $1::jsonpath, $2::jsonb) as result FROM ${qualifiedTable}${whereClause}`;
+      const baseSql = `SELECT jsonb_path_query(${sanitizeIdentifier(column)}, $1::jsonpath, $2::jsonb) as result FROM ${qualifiedTable}${whereClause}`;
       queryOutcome = await runPathQueryWithCount(
         adapter,
         baseSql,

@@ -15,6 +15,7 @@ import { write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import { toJsonString, resolveJsonbTable } from "./read.js";
 import {
   JsonbSetSchemaBase,
@@ -46,14 +47,23 @@ function buildWriteResponse(
   return response;
 }
 
-function buildNestedSetExpr(column: string, path: string[]): string {
-  let expr = `COALESCE("${column}", '{}'::jsonb)`;
+function buildNestedSetExpr(
+  quotedCol: string,
+  path: string[],
+): { expr: string; pathSlices: string[][] } {
+  let expr = `COALESCE(${quotedCol}, '{}'::jsonb)`;
+  const pathSlices: string[][] = [];
   for (let i = 0; i < path.length - 1; i++) {
-    const pathStr = "{" + path.slice(0, i + 1).join(",") + "}";
-    expr = `jsonb_set(${expr}, '${pathStr}'::text[], COALESCE((${expr}) #> '${pathStr}'::text[], '{}'::jsonb), true)`;
+    pathSlices.push(path.slice(0, i + 1));
+    const paramRef = `$${String(pathSlices.length + 1)}::text[]`;
+    expr = `jsonb_set(${expr}, ${paramRef}, COALESCE((${expr}) #> ${paramRef}, '{}'::jsonb), true)`;
   }
-  const fullPathStr = "{" + path.join(",") + "}";
-  return `jsonb_set(${expr}, '${fullPathStr}'::text[], $1::jsonb, true)`;
+  pathSlices.push(path);
+  const fullParamRef = `$${String(pathSlices.length + 1)}::text[]`;
+  return {
+    expr: `jsonb_set(${expr}, ${fullParamRef}, $1::jsonb, true)`,
+    pathSlices,
+  };
 }
 
 async function handleJsonbSet(
@@ -89,13 +99,14 @@ async function handleJsonbSet(
       );
     }
 
+    const quotedCol = sanitizeIdentifier(column);
     const createFlag = parsed.createMissing !== false;
     const whereClause = sanitizeWhereClause(parsed.where);
     const serialized = toJsonString(parsed.value);
 
     if (path.length === 0) {
       const result = await adapter.executeQuery(
-        `UPDATE ${qualifiedTable} SET "${column}" = $1::jsonb WHERE ${whereClause}`,
+        `UPDATE ${qualifiedTable} SET ${quotedCol} = $1::jsonb WHERE ${whereClause}`,
         [serialized],
       );
       return buildWriteResponse(
@@ -104,10 +115,10 @@ async function handleJsonbSet(
       );
     }
     if (createFlag && path.length > 1) {
-      const expr = buildNestedSetExpr(column, path);
+      const { expr, pathSlices } = buildNestedSetExpr(quotedCol, path);
       const result = await adapter.executeQuery(
-        `UPDATE ${qualifiedTable} SET "${column}" = ${expr} WHERE ${whereClause}`,
-        [serialized],
+        `UPDATE ${qualifiedTable} SET ${quotedCol} = ${expr} WHERE ${whereClause}`,
+        [serialized, ...pathSlices],
       );
       return buildWriteResponse(
         result.rowsAffected,
@@ -116,7 +127,7 @@ async function handleJsonbSet(
     }
 
     const result = await adapter.executeQuery(
-      `UPDATE ${qualifiedTable} SET "${column}" = jsonb_set(COALESCE("${column}", '{}'::jsonb), $1, $2::jsonb, $3) WHERE ${whereClause}`,
+      `UPDATE ${qualifiedTable} SET ${quotedCol} = jsonb_set(COALESCE(${quotedCol}, '{}'::jsonb), $1, $2::jsonb, $3) WHERE ${whereClause}`,
       [path, serialized, createFlag],
     );
     const hint = createFlag
@@ -169,10 +180,11 @@ async function handleJsonbInsert(
       );
     }
 
+    const quotedCol = sanitizeIdentifier(column);
     const path = normalizePathForInsert(parsed.path);
     const whereClause = sanitizeWhereClause(parsed.where);
     const checkResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as null_count FROM ${qualifiedTable} WHERE ${whereClause} AND "${column}" IS NULL`,
+      `SELECT COUNT(*) as null_count FROM ${qualifiedTable} WHERE ${whereClause} AND ${quotedCol} IS NULL`,
     );
     if (Number(checkResult.rows?.[0]?.["null_count"] ?? 0) > 0) {
       throw new ValidationError(
@@ -181,7 +193,7 @@ async function handleJsonbInsert(
     }
 
     const result = await adapter.executeQuery(
-      `UPDATE ${qualifiedTable} SET "${column}" = jsonb_insert("${column}", $1, $2::jsonb, $3) WHERE ${whereClause}`,
+      `UPDATE ${qualifiedTable} SET ${quotedCol} = jsonb_insert(${quotedCol}, $1, $2::jsonb, $3) WHERE ${whereClause}`,
       [path, toJsonString(parsed.value), parsed.insertAfter ?? false],
     );
     return buildWriteResponse(result.rowsAffected);
@@ -289,12 +301,13 @@ async function handleJsonbDelete(
       );
     }
 
+    const quotedCol = sanitizeIdentifier(column);
     const { pathForPostgres, useArrayOperator } = resolveDeletePath(
       parsed.path,
     );
     const pathExpr = useArrayOperator ? `#- $1` : `- $1`;
     const result = await adapter.executeQuery(
-      `UPDATE ${qualifiedTable} SET "${column}" = "${column}" ${pathExpr} WHERE ${sanitizeWhereClause(parsed.where)}`,
+      `UPDATE ${qualifiedTable} SET ${quotedCol} = ${quotedCol} ${pathExpr} WHERE ${sanitizeWhereClause(parsed.where)}`,
       [pathForPostgres],
     );
     return buildWriteResponse(

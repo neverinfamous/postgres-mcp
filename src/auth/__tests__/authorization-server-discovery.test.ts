@@ -11,9 +11,21 @@ import {
 } from "../authorization-server-discovery.js";
 import { AuthServerDiscoveryError } from "../errors.js";
 
-// Mock global fetch
-const mockFetch = vi.fn();
-global.fetch = mockFetch;
+// Mock outbound-fetch via hoisted mockFetch
+const { mockFetch } = vi.hoisted(() => ({
+  mockFetch: vi.fn(),
+}));
+
+vi.mock("../outbound-fetch.js", () => ({
+  isLoopbackHost: (h: string) =>
+    h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]",
+  pinnedFetch: (...args: unknown[]) => mockFetch(...args),
+  readBoundedJson: (resp: { json: () => Promise<unknown> }) => resp.json(),
+  validateOutboundUrl: (rawUrl: string) => {
+    new URL(rawUrl);
+    return Promise.resolve();
+  },
+}));
 
 describe("AuthorizationServerDiscovery", () => {
   const defaultConfig = {

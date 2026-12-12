@@ -60,4 +60,7 @@ export interface ToolFilterConfig {
 
   /** Set of enabled tool names after applying rules */
   enabledTools: Set<string>;
+
+  /** When true (e.g. `readonly` preset), forces Code Mode `pg_execute_code` to run strictly readonly */
+  forceReadonlyCodeMode?: boolean;
 }

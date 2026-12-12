@@ -92,7 +92,7 @@ describe("Tool Scope Map", () => {
     }
   });
 
-  it("should default to read for unknown tools", () => {
-    expect(getRequiredScope("pg_nonexistent_tool")).toBe("read");
+  it("should fail closed to admin for unknown tools", () => {
+    expect(getRequiredScope("pg_nonexistent_tool")).toBe("admin");
   });
 });

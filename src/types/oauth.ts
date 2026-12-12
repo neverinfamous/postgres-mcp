@@ -34,6 +34,9 @@ export interface OAuthConfig {
 
   /** Paths that bypass authentication */
   publicPaths?: string[];
+
+  /** Explicit public RFC 9728 resource identifier URI (recommended behind TLS reverse proxies) */
+  resourceUri?: string;
 }
 
 /**

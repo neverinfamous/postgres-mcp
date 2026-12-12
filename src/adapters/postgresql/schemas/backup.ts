@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { coerceNumber } from "../../../utils/query-helpers.js";
+import { sanitizeTableName } from "../../../utils/identifiers.js";
 
 /**
  * Base schema for MCP visibility (shows all parameters in JSON Schema).
@@ -62,6 +63,13 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input) => {
       "Both query and table parameters provided. Using query parameter (table ignored).";
   }
 
+  if (
+    input.limit !== undefined &&
+    (!Number.isInteger(input.limit) || input.limit < 0)
+  ) {
+    throw new Error("Validation error: limit must be a non-negative integer");
+  }
+
   // Resolve effective limit:
   // - undefined = use DEFAULT_EXPORT_LIMIT (500)
   // - 0 = no limit (export all rows)
@@ -91,8 +99,8 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input) => {
       }
     }
 
-    // Build query with LIMIT
-    query = `SELECT * FROM "${schemaName}"."${tableName}"`;
+    // Build query with LIMIT using strict identifier validation
+    query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)}`;
     if (effectiveLimit !== undefined) {
       query += ` LIMIT ${String(effectiveLimit)}`;
       // Track if we're using the default limit (actual truncation determined in handler)

@@ -15,7 +15,10 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import {
@@ -209,9 +212,13 @@ async function resolveClusterFunction(
   effectiveNumClusters: number;
   warning: string | undefined;
 }> {
+  const quotedCol = sanitizeIdentifier(column);
   if (method === "kmeans") {
     let effectiveNumClusters = numClusters ?? 5;
-    if (effectiveNumClusters <= 0) {
+    if (
+      !Number.isInteger(effectiveNumClusters) ||
+      effectiveNumClusters <= 0
+    ) {
       throw new ValidationError(
         `numClusters must be greater than 0 (received: ${String(effectiveNumClusters)}).`,
       );
@@ -231,25 +238,25 @@ async function resolveClusterFunction(
       effectiveNumClusters = rowCount;
     }
     return {
-      clusterFunction: `ST_ClusterKMeans("${column}", ${String(effectiveNumClusters)}) OVER ()`,
+      clusterFunction: `ST_ClusterKMeans(${quotedCol}, ${String(effectiveNumClusters)}) OVER ()`,
       effectiveNumClusters,
       warning,
     };
   }
   const effectiveEps = eps ?? 100;
   const effectiveMinPoints = minPoints ?? 3;
-  if (effectiveEps <= 0) {
+  if (!Number.isFinite(effectiveEps) || effectiveEps <= 0) {
     throw new ValidationError(
       `eps must be a positive number (received: ${String(effectiveEps)}). Use a value in meters, e.g., eps: 100 for 100m clustering radius.`,
     );
   }
-  if (effectiveMinPoints <= 0) {
+  if (!Number.isInteger(effectiveMinPoints) || effectiveMinPoints <= 0) {
     throw new ValidationError(
       `minPoints must be a positive integer (received: ${String(effectiveMinPoints)}). Minimum is 1.`,
     );
   }
   return {
-    clusterFunction: `ST_ClusterDBSCAN("${column}", ${String(effectiveEps)}, ${String(effectiveMinPoints)}) OVER ()`,
+    clusterFunction: `ST_ClusterDBSCAN(${quotedCol}, ${String(effectiveEps)}, ${String(effectiveMinPoints)}) OVER ()`,
     effectiveNumClusters: 0,
     warning: undefined,
   };
@@ -337,15 +344,19 @@ async function handleGeoCluster(
     const schemaName = parsed.schema ?? "public";
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName !== "public" ? schemaName : undefined);
     const whereClause = parsed.where !== undefined ? `WHERE ${sanitizeWhereClause(parsed.where)}` : "";
+    const quotedCol = sanitizeIdentifier(parsed.column);
     const effectiveLimit = parsed.limit ?? 50;
+    if (!Number.isInteger(effectiveLimit) || effectiveLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
     const limitClause = effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit)}` : "";
     const { clusterFunction, effectiveNumClusters, warning } = await resolveClusterFunction(
       adapter, method, qualifiedTable, parsed.table, parsed.column,
       whereClause, parsed.numClusters, parsed.eps, parsed.minPoints,
     );
     const sql = `WITH clustered AS (SELECT *, ${clusterFunction} as cluster_id FROM ${qualifiedTable} ${whereClause})
-      SELECT cluster_id, COUNT(*) as point_count, ST_AsGeoJSON(ST_Centroid(ST_Collect("${parsed.column}"))) as centroid,
-             ST_AsGeoJSON(ST_ConvexHull(ST_Collect("${parsed.column}"))) as hull
+      SELECT cluster_id, COUNT(*) as point_count, ST_AsGeoJSON(ST_Centroid(ST_Collect(${quotedCol}))) as centroid,
+             ST_AsGeoJSON(ST_ConvexHull(ST_Collect(${quotedCol}))) as hull
       FROM clustered WHERE cluster_id IS NOT NULL GROUP BY cluster_id ORDER BY point_count DESC ${limitClause}`;
     const [clustersResult, summaryResult] = await Promise.all([
       adapter.executeQuery(sql),

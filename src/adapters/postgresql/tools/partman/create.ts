@@ -25,7 +25,14 @@ import {
   PartmanCreateExtensionOutputSchema,
   PartmanCreateParentOutputSchema,
 } from "../../schemas/index.js";
-import { getPartmanSchema, checkTableExists } from "./helpers.js";
+import {
+  getPartmanSchema,
+  checkTableExists,
+  formatPartmanSchemaIdent,
+  sanitizePartmanStringArg,
+  sanitizePartmanTableName,
+} from "./helpers.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 
 /**
  * Enable the pg_partman extension
@@ -45,8 +52,9 @@ export function createPartmanExtensionTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = PartmanCreateExtensionSchema.parse(params);
+        const safeSchema = formatPartmanSchemaIdent(schema);
         await adapter.executeQuery(
-          `CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA ${schema}`,
+          `CREATE EXTENSION IF NOT EXISTS pg_partman WITH SCHEMA ${safeSchema}`,
         );
         return { success: true, message: "pg_partman extension enabled" };
       } catch (error: unknown) {
@@ -66,29 +74,41 @@ function buildCreateParentArgs(
   validatedInterval: string,
   parsed: CreateParentInput,
 ): string[] {
+  const safeParent = sanitizePartmanTableName(validatedParentTable);
+  validateIdentifier(validatedControlColumn);
+  const safeInterval = sanitizePartmanStringArg(validatedInterval, "interval");
   const args: string[] = [
-    `p_parent_table := '${validatedParentTable}'`,
+    `p_parent_table := '${safeParent}'`,
     `p_control := '${validatedControlColumn}'`,
-    `p_interval := '${validatedInterval}'`,
+    `p_interval := '${safeInterval}'`,
   ];
   if (parsed.premake !== undefined && !isNaN(parsed.premake)) {
+    if (!Number.isInteger(parsed.premake) || parsed.premake < 0) {
+      throw new ValidationError("premake must be a non-negative integer");
+    }
     args.push(`p_premake := ${String(parsed.premake)}`);
   }
   if (parsed.startPartition !== undefined) {
     if (parsed.startPartition.toLowerCase() === "now") {
       args.push(`p_start_partition := NOW()::text`);
     } else {
-      args.push(`p_start_partition := '${parsed.startPartition}'`);
+      const safeStart = sanitizePartmanStringArg(
+        parsed.startPartition,
+        "startPartition",
+      );
+      args.push(`p_start_partition := '${safeStart}'`);
     }
   }
   if (parsed.templateTable !== undefined) {
-    args.push(`p_template_table := '${parsed.templateTable}'`);
+    const safeTemplate = sanitizePartmanTableName(parsed.templateTable);
+    args.push(`p_template_table := '${safeTemplate}'`);
   }
   if (parsed.epochType !== undefined) {
-    args.push(`p_epoch := '${parsed.epochType}'`);
+    const safeEpoch = sanitizePartmanStringArg(parsed.epochType, "epochType");
+    args.push(`p_epoch := '${safeEpoch}'`);
   }
   if (parsed.defaultPartition !== undefined) {
-    args.push(`p_default_table := ${String(parsed.defaultPartition)}`);
+    args.push(`p_default_table := ${parsed.defaultPartition ? "true" : "false"}`);
   }
   return args;
 }
@@ -199,7 +219,7 @@ async function handlePartmanCreateParent(
   let maintenanceRan = false;
   try {
     await adapter.executeQuery(
-      `SELECT ${partmanSchema}.run_maintenance(p_parent_table := '${parentTable}')`,
+      `SELECT ${partmanSchema}.run_maintenance(p_parent_table := '${sanitizePartmanTableName(parentTable)}')`,
     );
     maintenanceRan = true;
   } catch {

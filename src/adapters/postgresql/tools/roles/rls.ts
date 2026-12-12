@@ -1,0 +1,244 @@
+/**
+ * PostgreSQL Role Management - Row-Level Security (RLS) Tools
+ *
+ * Extracted from session.ts to keep modules under the 500-line ceiling.
+ */
+
+import { ZodError } from "zod";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { QueryError, ValidationError } from "../../../../types/errors.js";
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import type {
+  ToolDefinition,
+  RequestContext,
+  ErrorResponse,
+} from "../../../../types/index.js";
+import { readOnly, admin } from "../../../../utils/annotations.js";
+import { getToolIcons } from "../../../../utils/icons.js";
+import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import {
+  asBoolean,
+  asNullableString,
+  asString,
+  asStringArray,
+} from "../../../../utils/type-guards.js";
+import {
+  RoleRlsEnableSchemaBase,
+  RoleRlsEnableSchema,
+  RoleRlsPoliciesSchemaBase,
+  RoleRlsPoliciesSchema,
+  RoleRlsEnableOutputSchema,
+  RoleRlsPoliciesOutputSchema,
+} from "../../schemas/index.js";
+
+function isValidRoleOrTableIdent(name: string): boolean {
+  return (
+    /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name) &&
+    Buffer.byteLength(name, "utf8") <= 63
+  );
+}
+
+async function handleRoleRlsEnable(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = RoleRlsEnableSchema.parse(params);
+    const schema = parsed.schema ?? "public";
+    const enable = parsed.enable ?? true;
+    const force = parsed.force ?? false;
+
+    if (!isValidRoleOrTableIdent(parsed.table)) {
+      return formatHandlerErrorResponse(
+        new ValidationError(`Invalid table name: '${parsed.table}'`),
+        { tool: "pg_role_rls_enable" },
+      );
+    }
+    if (!isValidRoleOrTableIdent(schema)) {
+      return formatHandlerErrorResponse(
+        new ValidationError(`Invalid schema name: '${schema}'`),
+        { tool: "pg_role_rls_enable" },
+      );
+    }
+
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables
+          WHERE table_schema = $1 AND table_name = $2`,
+      [schema, parsed.table],
+    );
+    if ((tableCheck.rows?.length ?? 0) === 0) {
+      return formatHandlerErrorResponse(
+        new QueryError(`Table '${schema}.${parsed.table}' does not exist`),
+        { tool: "pg_role_rls_enable" },
+      );
+    }
+
+    const qualifiedName = sanitizeTableName(parsed.table, schema);
+
+    if (enable) {
+      await adapter.executeQuery(
+        `ALTER TABLE ${qualifiedName} ENABLE ROW LEVEL SECURITY`,
+      );
+      if (force) {
+        await adapter.executeQuery(
+          `ALTER TABLE ${qualifiedName} FORCE ROW LEVEL SECURITY`,
+        );
+      }
+    } else {
+      await adapter.executeQuery(
+        `ALTER TABLE ${qualifiedName} DISABLE ROW LEVEL SECURITY`,
+      );
+      await adapter.executeQuery(
+        `ALTER TABLE ${qualifiedName} NO FORCE ROW LEVEL SECURITY`,
+      );
+    }
+
+    const stateResult = await adapter.executeQuery(
+      `SELECT
+            relrowsecurity AS rls_enabled,
+            relforcerowsecurity AS rls_forced
+          FROM pg_class c
+          JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND c.relname = $2`,
+      [schema, parsed.table],
+    );
+
+    const stateRow = stateResult.rows?.[0];
+
+    return {
+      success: true,
+      table: parsed.table,
+      schema,
+      enabled: asBoolean(stateRow?.["rls_enabled"], enable),
+      forced: asBoolean(stateRow?.["rls_forced"], force),
+    };
+  } catch (err) {
+    if (err instanceof ZodError) {
+      return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });
+    }
+    return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });
+  }
+}
+
+/**
+ * Enable or disable row-level security on a table
+ */
+export function createRoleRlsEnableTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_role_rls_enable",
+    description:
+      "Enable or disable row-level security (RLS) on a table. Optionally use FORCE to apply RLS even to the table owner.",
+    group: "roles",
+    inputSchema: RoleRlsEnableSchemaBase.partial(),
+    outputSchema: RoleRlsEnableOutputSchema,
+    annotations: admin("RLS Enable/Disable"),
+    icons: getToolIcons("roles", admin("RLS Enable/Disable")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleRoleRlsEnable(adapter, params),
+  };
+}
+
+async function handleRoleRlsPolicies(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = RoleRlsPoliciesSchema.parse(params);
+    const schema = parsed.schema ?? "public";
+
+    if (parsed.table) {
+      const tableCheck = await adapter.executeQuery(
+        `SELECT 1 FROM information_schema.tables
+            WHERE table_schema = $1 AND table_name = $2`,
+        [schema, parsed.table],
+      );
+      if ((tableCheck.rows?.length ?? 0) === 0) {
+        return formatHandlerErrorResponse(
+          new QueryError(`Table '${schema}.${parsed.table}' does not exist`),
+          { tool: "pg_role_rls_policies" },
+        );
+      }
+    }
+
+    let query = `
+          SELECT
+            pol.polname AS "policyName",
+            cls.relname AS "tableName",
+            nsp.nspname AS "schemaName",
+            CASE pol.polcmd
+              WHEN 'r' THEN 'SELECT'
+              WHEN 'a' THEN 'INSERT'
+              WHEN 'w' THEN 'UPDATE'
+              WHEN 'd' THEN 'DELETE'
+              WHEN '*' THEN 'ALL'
+              ELSE pol.polcmd::text
+            END AS command,
+            CASE pol.polpermissive
+              WHEN true THEN 'PERMISSIVE'
+              ELSE 'RESTRICTIVE'
+            END AS permissive,
+            ARRAY(
+              SELECT rolname FROM pg_roles
+              WHERE oid = ANY(pol.polroles)
+            ) AS roles,
+            pg_get_expr(pol.polqual, pol.polrelid) AS "usingExpr",
+            pg_get_expr(pol.polwithcheck, pol.polrelid) AS "withCheckExpr"
+          FROM pg_policy pol
+          JOIN pg_class cls ON cls.oid = pol.polrelid
+          JOIN pg_namespace nsp ON nsp.oid = cls.relnamespace
+          WHERE nsp.nspname = $1
+        `;
+
+    const queryParams: string[] = [schema];
+    if (parsed.table) {
+      queryParams.push(parsed.table);
+      query += ` AND cls.relname = $${String(queryParams.length)}`;
+    }
+    query += ` ORDER BY nsp.nspname, cls.relname, pol.polname`;
+
+    const result = await adapter.executeQuery(query, queryParams);
+    const policies = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+      policyName: asString(row["policyName"]),
+      tableName: asString(row["tableName"]),
+      schemaName: asString(row["schemaName"]),
+      command: asString(row["command"]),
+      permissive: asString(row["permissive"]),
+      roles: asStringArray(row["roles"]),
+      usingExpr: asNullableString(row["usingExpr"]),
+      withCheckExpr: asNullableString(row["withCheckExpr"]),
+    }));
+
+    return {
+      success: true,
+      policies,
+      count: policies.length,
+    };
+  } catch (err) {
+    if (err instanceof ZodError) {
+      return formatHandlerErrorResponse(err, { tool: "pg_role_rls_policies" });
+    }
+    return formatHandlerErrorResponse(err, { tool: "pg_role_rls_policies" });
+  }
+}
+
+/**
+ * List RLS policies on a table
+ */
+export function createRoleRlsPoliciesTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  return {
+    name: "pg_role_rls_policies",
+    description:
+      "List row-level security (RLS) policies for a table or all tables in a schema. Shows policy name, command, roles, USING/WITH CHECK expressions, and permissive/restrictive type.",
+    group: "roles",
+    inputSchema: RoleRlsPoliciesSchemaBase.partial(),
+    outputSchema: RoleRlsPoliciesOutputSchema,
+    annotations: readOnly("RLS Policies"),
+    icons: getToolIcons("roles", readOnly("RLS Policies")),
+    handler: (params: unknown, _context: RequestContext) =>
+      handleRoleRlsPolicies(adapter, params),
+  };
+}

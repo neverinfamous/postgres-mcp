@@ -34,7 +34,13 @@ import { createSetupDocstorePrompt } from "./docstore.js";
 export function getPostgresPrompts(
   adapter: PostgresAdapter,
 ): PromptDefinition[] {
-  const allToolDefinitions = adapter.getToolDefinitions();
+  const enabled =
+    typeof adapter.getEnabledToolNames === "function"
+      ? adapter.getEnabledToolNames()
+      : null;
+  const rawTools = adapter.getToolDefinitions();
+  const allToolDefinitions =
+    enabled !== null ? rawTools.filter((t) => enabled.has(t.name)) : rawTools;
   return [
     // Original prompts
     createQueryBuilderPrompt(),

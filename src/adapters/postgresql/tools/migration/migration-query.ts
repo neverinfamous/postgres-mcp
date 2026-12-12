@@ -220,6 +220,75 @@ export function createMigrationRollbackTool(
 // pg_migration_history
 // =============================================================================
 
+async function handleMigrationHistory(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const parsed = MigrationHistorySchema.parse(params);
+  const targetSchema = parsed.schema ?? "public";
+  const sanitizedSchema = sanitizeIdentifier(targetSchema);
+  const qualifiedTable =
+    targetSchema === "public"
+      ? TRACKING_TABLE
+      : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+
+  const limit = parsed.limit ?? 50;
+  const offset = parsed.offset ?? 0;
+
+  const tableCheck = await adapter.executeQuery(
+    `SELECT EXISTS (
+      SELECT 1 FROM pg_tables
+      WHERE schemaname = $1 AND tablename = $2
+    ) AS "table_exists"`,
+    [targetSchema, TRACKING_TABLE],
+  );
+  const tableExists = (tableCheck.rows ?? [])[0]?.["table_exists"] === true;
+  if (!tableExists) {
+    return { success: true, records: [], total: 0, limit, offset };
+  }
+
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+  let paramIdx = 1;
+
+  if (parsed.status != null) {
+    conditions.push(`status = $${String(paramIdx)}`);
+    paramIdx++;
+    values.push(parsed.status);
+  }
+  if (parsed.sourceSystem != null) {
+    conditions.push(`source_system = $${String(paramIdx)}`);
+    paramIdx++;
+    values.push(parsed.sourceSystem);
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const countResult = await adapter.executeQuery(
+    `SELECT COUNT(*)::int AS count FROM ${qualifiedTable} ${whereClause}`,
+    values.length > 0 ? values : undefined,
+  );
+  const countRow = (countResult.rows ?? [])[0];
+  const total = asNullableNumber(countRow?.["count"]) ?? 0;
+
+  const limitIdx = String(paramIdx);
+  paramIdx++;
+  const offsetIdx = String(paramIdx);
+  const dataResult = await adapter.executeQuery(
+    `SELECT id, version, description, applied_at, applied_by,
+          migration_hash, source_system, rollback_sql IS NOT NULL AS has_rollback, status, error_information
+   FROM ${qualifiedTable}
+   ${whereClause}
+   ORDER BY applied_at DESC
+   LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+    [...values, limit, offset],
+  );
+
+  const records = (dataResult.rows ?? []).map(formatRecord);
+  return { success: true, records, total, limit, offset };
+}
+
 export function createMigrationHistoryTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -236,70 +305,7 @@ export function createMigrationHistoryTool(
     icons: getToolIcons("migration", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const parsed = MigrationHistorySchema.parse(params);
-        const targetSchema = parsed.schema ?? "public";
-        const sanitizedSchema = sanitizeIdentifier(targetSchema);
-        const qualifiedTable =
-          targetSchema === "public"
-            ? TRACKING_TABLE
-            : `${sanitizedSchema}."${TRACKING_TABLE}"`;
-
-        await ensureTrackingTable(adapter, targetSchema);
-
-        // Coerce limit/offset: wrong-type values silently default
-        const limit = parsed.limit ?? 50;
-        const offset = parsed.offset ?? 0;
-
-        // Build dynamic WHERE clause
-        const conditions: string[] = [];
-        const values: unknown[] = [];
-        let paramIdx = 1;
-
-        if (parsed.status != null) {
-          conditions.push(`status = $${String(paramIdx)}`);
-          paramIdx++;
-          values.push(parsed.status);
-        }
-        if (parsed.sourceSystem != null) {
-          conditions.push(`source_system = $${String(paramIdx)}`);
-          paramIdx++;
-          values.push(parsed.sourceSystem);
-        }
-
-        const whereClause =
-          conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
-
-        // Get total count
-        const countResult = await adapter.executeQuery(
-          `SELECT COUNT(*)::int AS count FROM ${qualifiedTable} ${whereClause}`,
-          values.length > 0 ? values : undefined,
-        );
-        const countRow = (countResult.rows ?? [])[0];
-        const total = asNullableNumber(countRow?.["count"]) ?? 0;
-
-        // Get page of results (exclude migration_sql for payload efficiency)
-        const limitIdx = String(paramIdx);
-        paramIdx++;
-        const offsetIdx = String(paramIdx);
-        const dataResult = await adapter.executeQuery(
-          `SELECT id, version, description, applied_at, applied_by,
-                migration_hash, source_system, rollback_sql IS NOT NULL AS has_rollback, status, error_information
-         FROM ${qualifiedTable}
-         ${whereClause}
-         ORDER BY applied_at DESC
-         LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-          [...values, limit, offset],
-        );
-
-        const records = (dataResult.rows ?? []).map(formatRecord);
-
-        return {
-          success: true,
-          records,
-          total,
-          limit,
-          offset,
-        };
+        return await handleMigrationHistory(adapter, params);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_migration_history",

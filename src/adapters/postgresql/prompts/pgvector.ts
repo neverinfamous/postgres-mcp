@@ -162,9 +162,20 @@ export function createSetupPgvectorPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const contentType = args["contentType"] ?? "documents";
-      const dimensions = args["dimensions"] ?? "1536";
-      const distanceMetric = args["distanceMetric"] ?? "cosine";
+      const rawContentType = args["contentType"] ?? "documents";
+      const contentType = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(rawContentType)
+        ? rawContentType
+        : "documents";
+      const rawDimensions = args["dimensions"] ?? "1536";
+      const dimensions = /^\d{1,5}$/.test(rawDimensions)
+        ? rawDimensions
+        : "1536";
+      const rawMetric = args["distanceMetric"] ?? "cosine";
+      const distanceMetric = ["cosine", "l2", "inner_product"].includes(
+        rawMetric,
+      )
+        ? rawMetric
+        : "cosine";
       return Promise.resolve(
         buildPgvectorPromptText(contentType, dimensions, distanceMetric),
       );

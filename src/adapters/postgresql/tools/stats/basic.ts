@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
   // Base schemas for MCP visibility
@@ -129,6 +130,7 @@ async function handleStatsCorrelation(
     await validateNumericColumn(adapter, table, col2, schemaName);
 
     if (groupBy !== undefined) {
+      validateIdentifier(groupBy);
       return await fetchGroupedCorrelation(
         adapter, schemaName, schemaPrefix, table, col1, col2, groupBy, whereClause, queryParams,
       );
@@ -289,6 +291,7 @@ async function handleStatsRegression(
     await validateNumericColumn(adapter, table, yCol, schemaName);
 
     if (groupBy !== undefined) {
+      validateIdentifier(groupBy);
       return await fetchGroupedRegression(
         adapter, schemaName, schemaPrefix, table, xCol, yCol, groupBy, whereClause, queryParams,
       );

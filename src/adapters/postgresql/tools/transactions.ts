@@ -12,6 +12,12 @@ import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
 import { getErrnoCode } from "../../../utils/type-guards.js";
 import { runSequential } from "../../../utils/async-helpers.js";
+import { getAuthContext } from "../../../auth/auth-context.js";
+import { hasScope, SCOPES } from "../../../auth/scopes.js";
+import {
+  classifySqlForRead,
+  classifySqlForWrite,
+} from "../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "./core/error-helpers.js";
 import { ValidationError } from "../../../types/errors.js";
 import {
@@ -299,11 +305,16 @@ async function executeTransactionStatements(
   adapter: PostgresAdapter,
   txId: string,
   isJoiningExisting: boolean,
+  isReadOnlyTx: boolean,
   statements: readonly { sql: string; params?: unknown[] | undefined }[],
   limit: number,
   results: unknown[],
 ): Promise<void> {
-  const client = adapter.getTransactionConnection(txId);
+  const txRecord =
+    typeof adapter.getTransactionRecord === "function"
+      ? adapter.getTransactionRecord(txId)
+      : undefined;
+  const client = txRecord?.client ?? adapter.getTransactionConnection(txId);
   if (!client) {
     throw new ValidationError(
       isJoiningExisting
@@ -312,7 +323,18 @@ async function executeTransactionStatements(
     );
   }
 
+  const effectiveReadOnly = isReadOnlyTx || txRecord?.readOnly === true;
+  const authCtx = getAuthContext();
+  const restrictToDml = Boolean(
+    authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN),
+  );
+
   await runSequential(statements, async (stmt) => {
+    if (effectiveReadOnly) {
+      classifySqlForRead(stmt.sql);
+    } else {
+      classifySqlForWrite(stmt.sql, { restrictToDml });
+    }
     const result = await adapter.executeOnConnection(
       client,
       stmt.sql,
@@ -322,17 +344,14 @@ async function executeTransactionStatements(
       sql: stmt.sql,
       rowsAffected:
         typeof result.rowsAffected === "string"
-          ? parseInt(result.rowsAffected, 10)
+          ? Number.parseInt(result.rowsAffected, 10)
           : (result.rowsAffected ?? 0),
       rowCount: result.rows?.length ?? 0,
-      // Include returned rows when using RETURNING clause
       ...(result.rows &&
         result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),
     });
   });
 
-  // Only auto-commit if we created a new transaction
-  // If joining an existing transaction, let the caller control commit/rollback
   if (!isJoiningExisting) {
     await adapter.commitTransaction(txId);
   }
@@ -368,6 +387,7 @@ async function handleTransactionExecute(
       adapter,
       txId,
       isJoiningExisting,
+      read_only === true,
       statements,
       limit,
       results,

@@ -34,6 +34,7 @@ import { getDocStoreTools } from "./tools/docstore/index.js";
 import { getCodeModeTools } from "./tools/codemode/index.js";
 import { getPostgresResources } from "./resources/index.js";
 import { getPostgresPrompts } from "./prompts/index.js";
+import { registerToolScopeMetadata } from "../../auth/scope-map.js";
 
 export function getSupportedPostgresToolGroups(): ToolGroup[] {
   return [
@@ -69,7 +70,7 @@ export function buildPostgresToolDefinitions(
   adapter: PostgresAdapter,
   backupManager: BackupManager | null,
 ): ToolDefinition[] {
-  return [
+  const tools: ToolDefinition[] = [
     ...getCoreTools(adapter),
     ...getTransactionTools(adapter),
     ...getJsonbTools(adapter),
@@ -96,6 +97,8 @@ export function buildPostgresToolDefinitions(
     ...getDocStoreTools(adapter),
     ...getCodeModeTools(adapter),
   ];
+  registerToolScopeMetadata(tools);
+  return tools;
 }
 
 export function buildPostgresResourceDefinitions(

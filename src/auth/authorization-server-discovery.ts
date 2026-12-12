@@ -1,55 +1,74 @@
 /**
  * postgres-mcp - Authorization Server Discovery
  *
- * RFC 8414 Authorization Server Metadata discovery.
+ * RFC 8414 Authorization Server Metadata discovery with DNS-pinned SSRF protection,
+ * 64 KB response cap, redirect blocking, and RFC 8414 §3.3 issuer validation.
  */
 
+import { z } from "zod";
 import type {
   AuthServerDiscoveryConfig,
   AuthorizationServerMetadata,
 } from "./types.js";
 import { AuthServerDiscoveryError } from "./errors.js";
 import { logger } from "../utils/logger.js";
-import { asString, isRecord } from "../utils/type-guards.js";
+import {
+  isLoopbackHost,
+  pinnedFetch,
+  readBoundedJson,
+  validateOutboundUrl,
+} from "./outbound-fetch.js";
 
-function parseAuthServerMetadata(raw: unknown): AuthorizationServerMetadata {
-  if (!isRecord(raw)) {
-    throw new Error("Invalid metadata: expected JSON object");
-  }
-  const issuer = asString(raw["issuer"]);
-  const tokenEndpoint = asString(raw["token_endpoint"]);
-  if (!issuer || !tokenEndpoint) {
-    throw new Error("Invalid metadata: missing required fields");
-  }
-  const metadata: AuthorizationServerMetadata = {
-    issuer,
-    token_endpoint: tokenEndpoint,
+const MetadataSchema = z
+  .object({
+    issuer: z.string(),
+    authorization_endpoint: z.string().optional(),
+    token_endpoint: z.string(),
+    jwks_uri: z.string().optional(),
+    registration_endpoint: z.string().optional(),
+    scopes_supported: z.array(z.string()).optional(),
+    response_types_supported: z.array(z.string()).optional(),
+    grant_types_supported: z.array(z.string()).optional(),
+    token_endpoint_auth_methods_supported: z.array(z.string()).optional(),
+    code_challenge_methods_supported: z.array(z.string()).optional(),
+  })
+  .loose();
+
+function normalizeMetadataRecord(
+  parsed: z.infer<typeof MetadataSchema>,
+): AuthorizationServerMetadata {
+  return {
+    issuer: parsed.issuer,
+    token_endpoint: parsed.token_endpoint,
+    ...(parsed.authorization_endpoint !== undefined
+      ? { authorization_endpoint: parsed.authorization_endpoint }
+      : {}),
+    ...(parsed.jwks_uri !== undefined ? { jwks_uri: parsed.jwks_uri } : {}),
+    ...(parsed.registration_endpoint !== undefined
+      ? { registration_endpoint: parsed.registration_endpoint }
+      : {}),
+    ...(parsed.scopes_supported !== undefined
+      ? { scopes_supported: parsed.scopes_supported }
+      : {}),
+    ...(parsed.response_types_supported !== undefined
+      ? { response_types_supported: parsed.response_types_supported }
+      : {}),
+    ...(parsed.grant_types_supported !== undefined
+      ? { grant_types_supported: parsed.grant_types_supported }
+      : {}),
+    ...(parsed.token_endpoint_auth_methods_supported !== undefined
+      ? {
+          token_endpoint_auth_methods_supported:
+            parsed.token_endpoint_auth_methods_supported,
+        }
+      : {}),
+    ...(parsed.code_challenge_methods_supported !== undefined
+      ? {
+          code_challenge_methods_supported:
+            parsed.code_challenge_methods_supported,
+        }
+      : {}),
   };
-  const optionalStringFields = [
-    "authorization_endpoint",
-    "jwks_uri",
-    "registration_endpoint",
-  ] as const;
-  for (const key of optionalStringFields) {
-    if (typeof raw[key] === "string") {
-      metadata[key] = raw[key];
-    }
-  }
-  const optionalArrayFields = [
-    "scopes_supported",
-    "response_types_supported",
-    "grant_types_supported",
-    "token_endpoint_auth_methods_supported",
-    "code_challenge_methods_supported",
-  ] as const;
-  for (const key of optionalArrayFields) {
-    if (Array.isArray(raw[key])) {
-      metadata[key] = raw[key].filter(
-        (item): item is string => typeof item === "string",
-      );
-    }
-  }
-  return metadata;
 }
 
 /**
@@ -59,6 +78,7 @@ export class AuthorizationServerDiscovery {
   private readonly config: AuthServerDiscoveryConfig;
   private metadataCache: AuthorizationServerMetadata | null = null;
   private cacheTime = 0;
+  private pendingDiscovery: Promise<AuthorizationServerMetadata> | null = null;
 
   constructor(config: AuthServerDiscoveryConfig) {
     this.config = {
@@ -75,13 +95,26 @@ export class AuthorizationServerDiscovery {
     const now = Date.now();
     const cacheTtlMs = (this.config.cacheTtl ?? 3600) * 1000;
 
-    // Check cache
     if (this.metadataCache && now - this.cacheTime < cacheTtlMs) {
       return this.metadataCache;
     }
 
+    if (this.pendingDiscovery !== null) {
+      return this.pendingDiscovery;
+    }
+
+    this.pendingDiscovery = this.fetchAndValidateMetadata(now).finally(() => {
+      this.pendingDiscovery = null;
+    });
+    return this.pendingDiscovery;
+  }
+
+  private async fetchAndValidateMetadata(
+    startedAt: number,
+  ): Promise<AuthorizationServerMetadata> {
     try {
-      // RFC 8414: well-known endpoint - append to base URL path
+      const parsedIssuer = new URL(this.config.authServerUrl);
+      const allowLoopback = isLoopbackHost(parsedIssuer.hostname);
       const baseUrl = this.config.authServerUrl.endsWith("/")
         ? this.config.authServerUrl.slice(0, -1)
         : this.config.authServerUrl;
@@ -92,25 +125,59 @@ export class AuthorizationServerDiscovery {
         controller.abort();
       }, this.config.timeout);
 
-      const response = await fetch(wellKnownUrl, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
+      let response: Response;
+      try {
+        response = await pinnedFetch(
+          wellKnownUrl,
+          {
+            method: "GET",
+            headers: { Accept: "application/json" },
+            signal: controller.signal,
+          },
+          { allowLoopback },
+        );
+      } finally {
+        clearTimeout(timeoutId);
+      }
 
       if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(
           `HTTP ${response.status.toString()}: ${response.statusText}`,
         );
       }
 
-      const metadata = parseAuthServerMetadata(await response.json());
+      const rawData = await readBoundedJson(response);
+      const metadata = normalizeMetadataRecord(MetadataSchema.parse(rawData));
 
-      // Cache the metadata
+      const endpointsToValidate = [metadata.token_endpoint];
+      if (metadata.jwks_uri) endpointsToValidate.push(metadata.jwks_uri);
+      if (metadata.authorization_endpoint) {
+        endpointsToValidate.push(metadata.authorization_endpoint);
+      }
+      if (metadata.registration_endpoint) {
+        endpointsToValidate.push(metadata.registration_endpoint);
+      }
+      await Promise.all(
+        endpointsToValidate.map((url) =>
+          validateOutboundUrl(url, { allowLoopback }),
+        ),
+      );
+
+      // RFC 8414 §3.3: metadata.issuer MUST match the expected issuer identifier
+      const normalizedExpectedIssuer = this.config.authServerUrl.replace(
+        /\/+$/,
+        "",
+      );
+      const normalizedActualIssuer = metadata.issuer.replace(/\/+$/, "");
+      if (normalizedActualIssuer !== normalizedExpectedIssuer) {
+        throw new Error(
+          `Issuer mismatch: expected ${normalizedExpectedIssuer}, got ${normalizedActualIssuer}`,
+        );
+      }
+
       this.metadataCache = metadata;
-      this.cacheTime = now;
+      this.cacheTime = startedAt;
 
       logger.debug("Auth server metadata discovered", {
         issuer: metadata.issuer,

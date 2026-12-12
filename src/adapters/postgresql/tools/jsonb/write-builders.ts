@@ -20,6 +20,7 @@ import {
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import { toJsonString, resolveJsonbTable } from "./read.js";
 import {
   JsonbStripNullsSchemaBase,
@@ -225,9 +226,10 @@ export function createJsonbStripNullsTool(
           );
         }
 
+        const quotedCol = sanitizeIdentifier(column);
         if (asOptionalBoolean(parsed["preview"]) === true) {
           // Preview mode - show before/after without modifying
-          const previewSql = `SELECT "${column}" as before, jsonb_strip_nulls("${column}") as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
+          const previewSql = `SELECT ${quotedCol} as before, jsonb_strip_nulls(${quotedCol}) as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
           const result = await adapter.executeQuery(previewSql);
           return {
             success: true,
@@ -238,7 +240,7 @@ export function createJsonbStripNullsTool(
           };
         }
 
-        const sql = `UPDATE ${qualifiedTable} SET "${column}" = jsonb_strip_nulls("${column}") WHERE ${sanitizeWhereClause(whereClause)}`;
+        const sql = `UPDATE ${qualifiedTable} SET ${quotedCol} = jsonb_strip_nulls(${quotedCol}) WHERE ${sanitizeWhereClause(whereClause)}`;
         const result = await adapter.executeQuery(sql);
         return { success: true, rowsAffected: result.rowsAffected };
       } catch (error: unknown) {

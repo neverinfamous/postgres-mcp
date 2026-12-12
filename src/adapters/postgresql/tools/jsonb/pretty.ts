@@ -22,6 +22,8 @@ import {
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import { coerceLimit } from "../../../../utils/query-helpers.js";
 import { resolveJsonbTable } from "./read.js";
 import {
   JsonbPrettySchemaBase,
@@ -69,9 +71,11 @@ async function handleJsonbPretty(
     const where =
       asOptionalString(parsed["where"]) ?? asOptionalString(parsed["filter"]);
     const whereClause = where ? ` WHERE ${sanitizeWhereClause(where)}` : "";
-    const limit = asNullableNumber(parsed["limit"]) ?? 10;
+    const rawLimit = asNullableNumber(parsed["limit"]);
+    const limit = coerceLimit(rawLimit ?? undefined, 10);
+    const limitClause = limit !== null ? ` LIMIT ${String(limit)}` : "";
 
-    const sql = `SELECT jsonb_pretty("${column}") AS formatted FROM ${qualifiedTable}${whereClause} LIMIT ${String(limit)}`;
+    const sql = `SELECT jsonb_pretty(${sanitizeIdentifier(column)}) AS formatted FROM ${qualifiedTable}${whereClause}${limitClause}`;
     const result = await adapter.executeQuery(sql);
     const rows = (result.rows ?? []).map((row) => ({
       formatted: asString(row["formatted"], "null"),

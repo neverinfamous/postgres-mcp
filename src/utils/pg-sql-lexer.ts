@@ -1,0 +1,394 @@
+/**
+ * postgres-mcp - PostgreSQL 17-19 Spec-Compliant SQL Lexer & Statement Classifier
+ *
+ * [BOUNDARY]: Single-pass O(N) PostgreSQL lexical scanner used across:
+ *   1. `validateQuery()` / `classifySqlForRead()` / `classifySqlForWrite()`
+ *   2. `validateWhereClause()` / `sanitizeWhereClause()`
+ *   3. `isReadOnlyPostgresStatement()` (Code Mode AsyncLocalStorage barrier)
+ *   4. `extractSqlRelations()` (execution-time `schema:*` & `table:*:*` OAuth scopes)
+ *   5. `detectsSessionDirtyingSql()` (ConnectionPool `DISCARD ALL` hygiene)
+ */
+
+import { ValidationError } from "../types/index.js";
+
+export const MAX_SQL_BYTES = 100 * 1024;
+export const MAX_WHERE_BYTES = 10 * 1024;
+
+export type PgTokenKind =
+  | "word"
+  | "ident"
+  | "string"
+  | "param"
+  | "semi"
+  | "lparen"
+  | "rparen"
+  | "dot"
+  | "comma"
+  | "op";
+
+export interface PgToken {
+  readonly kind: PgTokenKind;
+  readonly raw: string;
+  readonly upper: string;
+  readonly lower: string;
+}
+
+export interface LexOptions {
+  readonly maxBytes?: number;
+  readonly forbidComments?: boolean;
+}
+
+function isIdentStart(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95 ||
+    code >= 0x80
+  );
+}
+
+function isIdentPart(code: number): boolean {
+  return (
+    isIdentStart(code) || (code >= 48 && code <= 57) || code === 36 // '$'
+  );
+}
+
+function isDollarTagPart(code: number): boolean {
+  return isIdentStart(code) || (code >= 48 && code <= 57);
+}
+
+function decodeUnicodeEscapes(raw: string, escChar: string): string {
+  let out = "";
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i] ?? "";
+    if (ch !== escChar) {
+      out += ch;
+      i++;
+      continue;
+    }
+    const next = raw[i + 1] ?? "";
+    if (next === escChar) {
+      out += escChar;
+      i += 2;
+      continue;
+    }
+    if (next === "+" && /^[0-9a-fA-F]{6}/.test(raw.slice(i + 2, i + 8))) {
+      const cp = Number.parseInt(raw.slice(i + 2, i + 8), 16);
+      out += cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      i += 8;
+      continue;
+    }
+    if (/^[0-9a-fA-F]{4}/.test(raw.slice(i + 1, i + 5))) {
+      const cp = Number.parseInt(raw.slice(i + 1, i + 5), 16);
+      out += String.fromCodePoint(cp);
+      i += 5;
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function scanQuotedSequence(
+  sql: string,
+  startQuoteIdx: number,
+  quote: "'" | '"',
+  allowBackslashEscape: boolean,
+): { content: string; nextIndex: number } {
+  let content = "";
+  let i = startQuoteIdx + 1;
+  while (i < sql.length) {
+    const ch = sql[i] ?? "";
+    if (allowBackslashEscape && ch === "\\") {
+      const escaped = sql[i + 1];
+      if (escaped === undefined) {
+        throw new ValidationError("Unterminated escape string literal in SQL");
+      }
+      content += escaped;
+      i += 2;
+      continue;
+    }
+    if (ch === quote) {
+      if (sql[i + 1] === quote) {
+        content += quote;
+        i += 2;
+        continue;
+      }
+      return { content, nextIndex: i + 1 };
+    }
+    content += ch;
+    i++;
+  }
+  throw new ValidationError(
+    quote === '"'
+      ? "Unterminated quoted identifier in SQL"
+      : "Unterminated string literal in SQL",
+  );
+}
+
+function readOptionalUescape(
+  sql: string,
+  afterQuoteIdx: number,
+): { escChar: string; nextIndex: number } {
+  let i = afterQuoteIdx;
+  while (i < sql.length && /\s/.test(sql[i] ?? "")) i++;
+  if (sql.slice(i, i + 7).toUpperCase() !== "UESCAPE") {
+    return { escChar: "\\", nextIndex: afterQuoteIdx };
+  }
+  const afterKw = sql[i + 7] ?? "";
+  if (afterKw !== "" && !/\s|'/.test(afterKw)) {
+    return { escChar: "\\", nextIndex: afterQuoteIdx };
+  }
+  i += 7;
+  while (i < sql.length && /\s/.test(sql[i] ?? "")) i++;
+  if (sql[i] !== "'") {
+    throw new ValidationError("Invalid UESCAPE clause in SQL");
+  }
+  const escLit = scanQuotedSequence(sql, i, "'", false);
+  if (escLit.content.length !== 1) {
+    throw new ValidationError("UESCAPE must be a single character");
+  }
+  return { escChar: escLit.content, nextIndex: escLit.nextIndex };
+}
+
+function tryScanDollarToken(
+  sql: string,
+  start: number,
+): { token: PgToken; nextIndex: number } | null {
+  const second = sql.charCodeAt(start + 1);
+  if (second >= 48 && second <= 57) {
+    let end = start + 2;
+    while (end < sql.length) {
+      const c = sql.charCodeAt(end);
+      if (c < 48 || c > 57) break;
+      end++;
+    }
+    const raw = sql.slice(start, end);
+    return {
+      token: { kind: "param", raw, upper: raw, lower: raw },
+      nextIndex: end,
+    };
+  }
+  let tagEnd = start + 1;
+  if (tagEnd < sql.length && sql[tagEnd] !== "$") {
+    if (!isIdentStart(sql.charCodeAt(tagEnd))) return null;
+    tagEnd++;
+    while (tagEnd < sql.length && sql[tagEnd] !== "$") {
+      if (!isDollarTagPart(sql.charCodeAt(tagEnd))) return null;
+      tagEnd++;
+    }
+  }
+  if (sql[tagEnd] !== "$") return null;
+  const tag = sql.slice(start, tagEnd + 1);
+  const closeIdx = sql.indexOf(tag, tagEnd + 1);
+  if (closeIdx === -1) {
+    throw new ValidationError(`Unterminated dollar-quoted string (${tag})`);
+  }
+  const content = sql.slice(tagEnd + 1, closeIdx);
+  return {
+    token: {
+      kind: "string",
+      raw: content,
+      upper: content.toUpperCase(),
+      lower: content.toLowerCase(),
+    },
+    nextIndex: closeIdx + tag.length,
+  };
+}
+
+const PREFIXED_QUOTE_CHARS = new Set(["E", "e", "B", "b", "X", "x", "N", "n"]);
+
+function tryScanLiteralOrIdent(
+  sql: string,
+  i: number,
+): { token: PgToken; nextIndex: number } | null {
+  const ch = sql[i] ?? "";
+  const next = sql[i + 1] ?? "";
+  if ((ch === "U" || ch === "u") && next === "&") {
+    const q = sql[i + 2];
+    if (q === "'" || q === '"') {
+      const scanned = scanQuotedSequence(sql, i + 2, q, false);
+      const uesc = readOptionalUescape(sql, scanned.nextIndex);
+      const decoded = decodeUnicodeEscapes(
+        scanned.content,
+        uesc.escChar,
+      ).normalize("NFC");
+      if (q === '"' && (decoded.length === 0 || decoded.includes("\x00"))) {
+        throw new ValidationError("Invalid Unicode quoted identifier");
+      }
+      return {
+        token: {
+          kind: q === '"' ? "ident" : "string",
+          raw: decoded,
+          upper: decoded.toUpperCase(),
+          lower: decoded.toLowerCase(),
+        },
+        nextIndex: uesc.nextIndex,
+      };
+    }
+  }
+  if (PREFIXED_QUOTE_CHARS.has(ch) && next === "'") {
+    const scanned = scanQuotedSequence(
+      sql,
+      i + 1,
+      "'",
+      ch === "E" || ch === "e",
+    );
+    return {
+      token: {
+        kind: "string",
+        raw: scanned.content,
+        upper: scanned.content.toUpperCase(),
+        lower: scanned.content.toLowerCase(),
+      },
+      nextIndex: scanned.nextIndex,
+    };
+  }
+  if (ch === "'" || ch === '"') {
+    const scanned = scanQuotedSequence(sql, i, ch, false);
+    const norm = scanned.content.normalize("NFC");
+    if (ch === '"' && norm.length === 0) {
+      throw new ValidationError("Empty quoted identifier is not allowed");
+    }
+    return {
+      token: {
+        kind: ch === '"' ? "ident" : "string",
+        raw: norm,
+        upper: norm.toUpperCase(),
+        lower: norm.toLowerCase(),
+      },
+      nextIndex: scanned.nextIndex,
+    };
+  }
+  if (ch === "$") {
+    return tryScanDollarToken(sql, i);
+  }
+  return null;
+}
+
+function skipCommentOrThrow(
+  sql: string,
+  i: number,
+  forbidComments: boolean,
+  hasPrecedingTokens: boolean,
+): number {
+  const next = sql[i + 1] ?? "";
+  if (sql[i] === "-" && next === "-") {
+    if (forbidComments) {
+      throw new ValidationError("contains SQL line comment");
+    }
+    const commentBody = sql.slice(i + 2);
+    const nlIdx = commentBody.indexOf("\n");
+    const lineRest = nlIdx === -1 ? commentBody : commentBody.slice(0, nlIdx);
+    if (hasPrecedingTokens && lineRest.trim() === "") {
+      throw new ValidationError(
+        "Query contains potentially dangerous patterns: trailing line comment",
+      );
+    }
+    return nlIdx === -1 ? sql.length : i + 2 + nlIdx + 1;
+  }
+  if (forbidComments) {
+    throw new ValidationError("contains SQL block comment");
+  }
+  let pos = i + 2;
+  let depth = 1;
+  while (pos < sql.length && depth > 0) {
+    if (sql[pos] === "/" && sql[pos + 1] === "*") {
+      depth++;
+      pos += 2;
+    } else if (sql[pos] === "*" && sql[pos + 1] === "/") {
+      depth--;
+      pos += 2;
+    } else {
+      pos++;
+    }
+  }
+  if (depth > 0) {
+    throw new ValidationError("Unterminated block comment in SQL");
+  }
+  return pos;
+}
+
+/**
+ * Tokenize a PostgreSQL SQL string in a single linear pass.
+ */
+export function tokenizePgSql(
+  sql: string,
+  options?: LexOptions,
+): PgToken[] {
+  if (typeof sql !== "string" || sql.trim().length === 0) {
+    throw new ValidationError("Query must be a non-empty string");
+  }
+  if (sql.includes("\x00")) {
+    throw new ValidationError("Null bytes are not allowed in SQL");
+  }
+  const maxBytes = options?.maxBytes ?? MAX_SQL_BYTES;
+  if (Buffer.byteLength(sql, "utf8") > maxBytes) {
+    throw new ValidationError(
+      `SQL exceeds maximum allowed length of ${String(maxBytes)} bytes`,
+    );
+  }
+  const forbidComments = options?.forbidComments === true;
+  const tokens: PgToken[] = [];
+  let parenDepth = 0;
+  let i = 0;
+
+  while (i < sql.length) {
+    const ch = sql[i] ?? "";
+    const code = sql.charCodeAt(i);
+    if (code <= 32 || /\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    const next = sql[i + 1] ?? "";
+    if ((ch === "-" && next === "-") || (ch === "/" && next === "*")) {
+      i = skipCommentOrThrow(sql, i, forbidComments, tokens.length > 0);
+      continue;
+    }
+    const lit = tryScanLiteralOrIdent(sql, i);
+    if (lit !== null) {
+      tokens.push(lit.token);
+      i = lit.nextIndex;
+      continue;
+    }
+    if (isIdentStart(code)) {
+      let end = i + 1;
+      while (end < sql.length && isIdentPart(sql.charCodeAt(end))) end++;
+      const raw = sql.slice(i, end).normalize("NFC");
+      tokens.push({
+        kind: "word",
+        raw,
+        upper: raw.toUpperCase(),
+        lower: raw.toLowerCase(),
+      });
+      i = end;
+      continue;
+    }
+    if (ch === "(") {
+      parenDepth++;
+      tokens.push({ kind: "lparen", raw: "(", upper: "(", lower: "(" });
+    } else if (ch === ")") {
+      parenDepth--;
+      if (parenDepth < 0) {
+        throw new ValidationError("Unbalanced parentheses in SQL");
+      }
+      tokens.push({ kind: "rparen", raw: ")", upper: ")", lower: ")" });
+    } else if (ch === ";") {
+      tokens.push({ kind: "semi", raw: ";", upper: ";", lower: ";" });
+    } else if (ch === ".") {
+      tokens.push({ kind: "dot", raw: ".", upper: ".", lower: "." });
+    } else if (ch === ",") {
+      tokens.push({ kind: "comma", raw: ",", upper: ",", lower: "," });
+    } else {
+      tokens.push({ kind: "op", raw: ch, upper: ch, lower: ch });
+    }
+    i++;
+  }
+
+  if (parenDepth !== 0) {
+    throw new ValidationError("Unbalanced parentheses in SQL");
+  }
+  return tokens;
+}

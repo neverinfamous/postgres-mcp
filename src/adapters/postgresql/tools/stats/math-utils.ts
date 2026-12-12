@@ -7,6 +7,7 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { asString } from "../../../../utils/type-guards.js";
 
 // =============================================================================
@@ -191,6 +192,9 @@ export async function validateNumericColumn(
   column: string,
   schema: string,
 ): Promise<void> {
+  validateIdentifier(schema);
+  validateIdentifier(table);
+  validateIdentifier(column);
   const numericTypes = [
     "integer",
     "bigint",
@@ -249,6 +253,8 @@ export async function validateTableExists(
   table: string,
   schema: string,
 ): Promise<void> {
+  validateIdentifier(schema);
+  validateIdentifier(table);
   const tableCheckQuery = `
     SELECT 1 FROM information_schema.tables
     WHERE table_schema = $1 AND table_name = $2

@@ -13,7 +13,12 @@ import { logger } from "./utils/logger.js";
 import type { TransportType } from "./types/index.js";
 import type { InstructionLevel } from "./constants/server-instructions.js";
 import { VERSION } from "./utils/version.js";
-import { buildDatabaseConfig, buildOAuthConfig } from "./cli/config.js";
+import { redactInlineSecrets } from "./utils/log-sanitizer.js";
+import {
+  buildDatabaseConfig,
+  buildOAuthConfig,
+  parseStrictCliInt,
+} from "./cli/config.js";
 import { startStdioServer, startHttpServer } from "./cli/server.js";
 import {
   DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES,
@@ -52,8 +57,12 @@ interface CliOptions {
   oauthIssuer?: string;
   oauthAudience?: string;
   oauthJwksUri?: string;
+  oauthResourceUri?: string;
   oauthClockTolerance?: number;
   trustProxy?: boolean;
+  allowedHosts?: string;
+  allowUnauthenticatedNetwork?: boolean;
+  allowCopyProgram?: boolean;
   auditLog?: string;
   auditRedact?: boolean;
   auditReads?: boolean;
@@ -165,17 +174,24 @@ function buildAuditConfigFromOptions(options: CliOptions):
   };
 }
 
+const parseCommanderInt = (value: string): number =>
+  parseStrictCliInt(value, "CLI numeric option");
+
 async function runStartAction(options: CliOptions): Promise<void> {
   const rawLogLevel = options.logLevel ?? process.env["LOG_LEVEL"];
   if (isLogLevel(rawLogLevel)) {
     logger.setLevel(rawLogLevel);
   }
 
-  const dbConfig = buildDatabaseConfig(options);
-  const oauthConfig = await buildOAuthConfig(options);
+  if (options.allowCopyProgram === true) {
+    process.env["ALLOW_COPY_PROGRAM"] = "true";
+  }
+
   const adapter = new PostgresAdapter();
 
   try {
+    const dbConfig = buildDatabaseConfig(options);
+    const oauthConfig = await buildOAuthConfig(options);
     await adapter.connect(dbConfig);
 
     const toolFilter =
@@ -236,8 +252,9 @@ async function runStartAction(options: CliOptions): Promise<void> {
       );
     }
   } catch (error: unknown) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
     logger.error("Failed to start server", {
-      error: error instanceof Error ? error.message : String(error),
+      error: redactInlineSecrets(rawMsg),
     });
     await adapter.disconnect();
     process.exit(1);
@@ -260,7 +277,11 @@ program
     "PostgreSQL connection string (postgres://user:pass@host:port/database)",
   )
   .option("--host <host>", "PostgreSQL host (default: localhost)")
-  .option("--pg-port <port>", "PostgreSQL port (default: 5432)", parseInt)
+  .option(
+    "--pg-port <port>",
+    "PostgreSQL port (default: 5432)",
+    parseCommanderInt,
+  )
   .option("--user <user>", "PostgreSQL username")
   .option(
     "--password <password>",
@@ -271,25 +292,37 @@ program
   .option(
     "--pool-max <size>",
     "Maximum pool connections (default: 10)",
-    parseInt,
+    parseCommanderInt,
   )
   // Server options
   .option(
     "--transport, -t <type>",
-    "Transport type: stdio, http, sse (default: stdio)",
+    "Transport type: stdio, http (default: stdio)",
   )
   .option(
     "--port, -p <port>",
-    "HTTP port for http/sse transports (default: 3000)",
-    parseInt,
+    "HTTP port for http transport (default: 3000)",
+    parseCommanderInt,
   )
   .option(
     "--server-host <host>",
-    "Server bind host for http/sse transports (default: localhost)",
+    "Server bind host for http transport (default: 127.0.0.1)",
+  )
+  .option(
+    "--allowed-hosts <hosts>",
+    "Comma-separated allowed Host header hostnames for HTTP transport (env: MCP_ALLOWED_HOSTS)",
+  )
+  .option(
+    "--allow-unauthenticated-network",
+    "Explicitly permit binding HTTP transport to a non-loopback address without OAuth or --auth-token",
+  )
+  .option(
+    "--allow-copy-program",
+    "Explicitly permit PostgreSQL COPY ... TO/FROM PROGRAM statements (disabled by default)",
   )
   .option(
     "--tool-filter <filter>",
-    'Tool filter string (e.g., "-vector,-postgis")',
+    'Tool filter string (e.g., "readonly", "starter", "-vector,-postgis")',
   )
   .option(
     "--log-level <level>",
@@ -308,9 +341,13 @@ program
     "JWKS URI (auto-discovered from issuer if not set)",
   )
   .option(
+    "--oauth-resource-uri <url>",
+    "Public RFC 9728 resource identifier URI (env: OAUTH_RESOURCE_URI)",
+  )
+  .option(
     "--oauth-clock-tolerance <seconds>",
     "Clock tolerance in seconds (default: 60)",
-    parseInt,
+    parseCommanderInt,
   )
   .option(
     "--trust-proxy",
@@ -348,17 +385,17 @@ program
   .option(
     "--audit-backup-max-age <days>",
     "Maximum snapshot age in days (default: 30, env: AUDIT_BACKUP_MAX_AGE)",
-    parseInt,
+    parseCommanderInt,
   )
   .option(
     "--audit-backup-max-count <count>",
     "Maximum number of snapshots to retain (default: 1000, env: AUDIT_BACKUP_MAX_COUNT)",
-    parseInt,
+    parseCommanderInt,
   )
   .option(
     "--audit-backup-max-data-size <bytes>",
     "Maximum table size in bytes for data capture in snapshots (default: 52428800 / 50MB, env: AUDIT_BACKUP_MAX_DATA_SIZE)",
-    parseInt,
+    parseCommanderInt,
   )
   .option(
     "--audit-reads",
@@ -367,7 +404,7 @@ program
   .option(
     "--audit-log-max-size <bytes>",
     "Maximum audit log file size in bytes before rotation (default: 10485760 / 10MB, env: AUDIT_LOG_MAX_SIZE)",
-    parseInt,
+    parseCommanderInt,
   )
   .action(runStartAction);
 

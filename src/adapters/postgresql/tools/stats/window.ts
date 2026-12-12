@@ -14,6 +14,11 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import {
+  sanitizeIdentifier,
+  sanitizeIdentifiers,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
   StatsRowNumberSchemaBase,
@@ -40,10 +45,12 @@ import {
 // Helpers
 // =============================================================================
 
+const ALLOWED_RANK_METHODS = new Set(["rank", "dense_rank", "percent_rank"]);
+const ALLOWED_LAG_DIRECTIONS = new Set(["lag", "lead"]);
+
 /** Build SQL identifier: "schema"."table" */
 function qualifiedTable(table: string, schema?: string): string {
-  const schemaPrefix = schema ? `"${schema}".` : "";
-  return `${schemaPrefix}"${table}"`;
+  return sanitizeTableName(table, schema);
 }
 
 /** Build SELECT column list */
@@ -54,15 +61,15 @@ function selectList(
 ): string {
   const cols =
     selectColumns && selectColumns.length > 0
-      ? selectColumns.map((c) => `"${c}"`).join(", ")
+      ? sanitizeIdentifiers(selectColumns).join(", ")
       : "*";
-  return `${cols}, ${windowExpr} AS "${windowAlias}"`;
+  return `${cols}, ${windowExpr} AS ${sanitizeIdentifier(windowAlias)}`;
 }
 
 /** Build PARTITION BY clause */
 function partitionClause(partitionBy?: string): string {
   if (!partitionBy) return "";
-  return `PARTITION BY "${partitionBy}"`;
+  return `PARTITION BY ${sanitizeIdentifier(partitionBy)}`;
 }
 
 /** Build WHERE clause */
@@ -105,13 +112,14 @@ export function createStatsRowNumberTool(
 
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
-        const windowExpr = `(ROW_NUMBER() OVER(${partition} ORDER BY "${parsed.orderBy}"))::integer`;
+        const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
+        const windowExpr = `(ROW_NUMBER() OVER(${partition} ORDER BY ${safeOrderBy}))::integer`;
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, "row_number")}
           FROM ${qualifiedTable(parsed.table, parsed.schema ?? "public")}
           ${whereClause(parsed.where)}
-          ORDER BY "${parsed.orderBy}"
+          ORDER BY ${safeOrderBy}
           LIMIT ${String(limit)}
         `;
 
@@ -151,17 +159,21 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = StatsRankSchema.parse(params);
 
         const rankType = parsed.method ?? "rank";
+        if (!ALLOWED_RANK_METHODS.has(rankType)) {
+          throw new ValidationError(`Invalid rank method: '${rankType}'`);
+        }
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
+        const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
         const fnName = rankType.toUpperCase();
         const cast = rankType === "percent_rank" ? "::real" : "::integer";
-        const windowExpr = `(${fnName}() OVER(${partition} ORDER BY "${parsed.orderBy}"))${cast}`;
+        const windowExpr = `(${fnName}() OVER(${partition} ORDER BY ${safeOrderBy}))${cast}`;
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, rankType)}
           FROM ${qualifiedTable(parsed.table, parsed.schema ?? "public")}
           ${whereClause(parsed.where)}
-          ORDER BY "${parsed.orderBy}"
+          ORDER BY ${safeOrderBy}
           LIMIT ${String(limit)}
         `;
 
@@ -201,26 +213,39 @@ export function createStatsLagLeadTool(
       try {
         const parsed = StatsLagLeadSchema.parse(params);
 
-        const offset = typeof parsed.offset === "number" ? parsed.offset : 1;
+        if (!ALLOWED_LAG_DIRECTIONS.has(parsed.direction)) {
+          throw new ValidationError(`Invalid direction: '${parsed.direction}'`);
+        }
+        const offset =
+          typeof parsed.offset === "number" && Number.isSafeInteger(parsed.offset) && parsed.offset > 0
+            ? parsed.offset
+            : 1;
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
+        const safeCol = sanitizeIdentifier(parsed.column);
+        const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
         const fnName = parsed.direction.toUpperCase();
-        const defaultArg =
-          parsed.defaultValue !== undefined
-            ? `, '${parsed.defaultValue.replace(/'/g, "''")}'`
-            : "";
-        const windowExpr = `${fnName}("${parsed.column}", ${String(offset)}${defaultArg}) OVER(${partition} ORDER BY "${parsed.orderBy}")`;
+        const bindParams: unknown[] = [];
+        let defaultArg = "";
+        if (parsed.defaultValue !== undefined) {
+          bindParams.push(parsed.defaultValue);
+          defaultArg = `, $1`;
+        }
+        const windowExpr = `${fnName}(${safeCol}, ${String(offset)}${defaultArg}) OVER(${partition} ORDER BY ${safeOrderBy})`;
         const alias = `${parsed.direction}_value`;
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, alias)}
           FROM ${qualifiedTable(parsed.table, parsed.schema ?? "public")}
           ${whereClause(parsed.where)}
-          ORDER BY "${parsed.orderBy}"
+          ORDER BY ${safeOrderBy}
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await adapter.executeQuery(
+          sql,
+          ...(bindParams.length > 0 ? [bindParams] : []),
+        );
         const rows = result.rows ?? [];
 
         return {
@@ -261,13 +286,15 @@ export function createStatsRunningTotalTool(
 
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
-        const windowExpr = `SUM("${parsed.column}") OVER(${partition} ORDER BY "${parsed.orderBy}" ROWS UNBOUNDED PRECEDING)`;
+        const safeCol = sanitizeIdentifier(parsed.column);
+        const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
+        const windowExpr = `SUM(${safeCol}) OVER(${partition} ORDER BY ${safeOrderBy} ROWS UNBOUNDED PRECEDING)`;
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, "running_total")}
           FROM ${qualifiedTable(parsed.table, parsed.schema ?? "public")}
           ${whereClause(parsed.where)}
-          ORDER BY "${parsed.orderBy}"
+          ORDER BY ${safeOrderBy}
           LIMIT ${String(limit)}
         `;
 
@@ -310,19 +337,23 @@ export function createStatsMovingAvgTool(
         const parsed = StatsMovingAvgSchema.parse(params);
 
         const windowSize =
-          typeof parsed.windowSize === "number" && !Number.isNaN(parsed.windowSize)
+          typeof parsed.windowSize === "number" &&
+          Number.isSafeInteger(parsed.windowSize) &&
+          parsed.windowSize > 0
             ? parsed.windowSize
             : 3;
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
+        const safeCol = sanitizeIdentifier(parsed.column);
+        const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
         const preceding = windowSize - 1;
-        const windowExpr = `AVG("${parsed.column}") OVER(${partition} ORDER BY "${parsed.orderBy}" ROWS BETWEEN ${String(preceding)} PRECEDING AND CURRENT ROW)`;
+        const windowExpr = `AVG(${safeCol}) OVER(${partition} ORDER BY ${safeOrderBy} ROWS BETWEEN ${String(preceding)} PRECEDING AND CURRENT ROW)`;
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, "moving_avg")}
           FROM ${qualifiedTable(parsed.table, parsed.schema ?? "public")}
           ${whereClause(parsed.where)}
-          ORDER BY "${parsed.orderBy}"
+          ORDER BY ${safeOrderBy}
           LIMIT ${String(limit)}
         `;
 
@@ -364,18 +395,21 @@ export function createStatsNtileTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = StatsNtileSchema.parse(params);
 
         const buckets =
-          typeof parsed.buckets === "number" && !Number.isNaN(parsed.buckets)
+          typeof parsed.buckets === "number" &&
+          Number.isSafeInteger(parsed.buckets) &&
+          parsed.buckets > 0
             ? parsed.buckets
             : 4;
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
-        const windowExpr = `(NTILE(${String(buckets)}) OVER(${partition} ORDER BY "${parsed.orderBy}"))::integer`;
+        const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
+        const windowExpr = `(NTILE(${String(buckets)}) OVER(${partition} ORDER BY ${safeOrderBy}))::integer`;
 
         const sql = `
           SELECT ${selectList(parsed.selectColumns, windowExpr, "ntile")}
           FROM ${qualifiedTable(parsed.table, parsed.schema ?? "public")}
           ${whereClause(parsed.where)}
-          ORDER BY "${parsed.orderBy}"
+          ORDER BY ${safeOrderBy}
           LIMIT ${String(limit)}
         `;
 

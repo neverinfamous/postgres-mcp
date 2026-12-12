@@ -31,6 +31,7 @@ const { mockPoolInstance, mockSecurityInstance, mockCreatePgApi } = vi.hoisted(
       sanitizeResult: vi.fn((result: unknown) => result),
       createExecutionRecord: vi.fn().mockReturnValue({}),
       auditLog: vi.fn(),
+      dispose: vi.fn(),
     },
     mockCreatePgApi: vi.fn().mockReturnValue({
       createSandboxBindings: vi
@@ -46,6 +47,10 @@ vi.mock("../../../../codemode/sandbox.js", () => ({
   SandboxPool: vi.fn().mockImplementation(function () {
     return mockPoolInstance;
   }),
+}));
+
+vi.mock("../../../../codemode/sandbox-factory.js", () => ({
+  createSandboxPool: vi.fn(() => mockPoolInstance),
 }));
 
 vi.mock("../../../../codemode/security.js", () => ({
@@ -90,6 +95,8 @@ function createMockAdapter(): Partial<PostgresAdapter> {
       .mockResolvedValue({ rows: [], rowsAffected: 0, executionTimeMs: 1 }),
     getToolDefinitions: vi.fn().mockReturnValue([]),
     getAuditInterceptor: vi.fn().mockReturnValue(null),
+    getEnabledToolNames: vi.fn().mockReturnValue(null),
+    getConnectedDatabaseName: vi.fn().mockReturnValue("postgres"),
     // Transaction cleanup for code mode error recovery
     getActiveTransactionIds: vi.fn().mockReturnValue([]),
     cleanupTransaction: vi.fn().mockResolvedValue(false),

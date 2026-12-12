@@ -1,0 +1,420 @@
+/**
+ * postgres-mcp - V8 Isolate Execution Engine (`isolated-vm`)
+ *
+ * [BOUNDARY]: Executes LLM-generated code in a fresh, single-use V8 C++ isolate
+ * with lexical closure RPC bindings, sanitized bounded console logging, strict mode,
+ * `AsyncLocalStorage` context propagation, and unconditional isolate disposal in `finally`.
+ */
+
+import * as crypto from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
+import type ivm from "isolated-vm";
+import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
+import {
+  redactInlineSecrets,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
+import { isRecord } from "../utils/type-guards.js";
+import {
+  SANDBOX_ATTACH_AND_BIND_CLOSURE,
+  SANDBOX_SETUP_AND_BIND_CLOSURE,
+} from "./sandbox-ivm-bootstrap.js";
+import {
+  buildIsolateWrappedCode,
+  getBootstrapSnapshot,
+  parseIsolateResultWithBytes,
+  readIsolateMetricsSafely,
+  releaseIsolateResources,
+  reviveBuffers,
+  rpcResultReplacer,
+  runIsolateScriptWithTimeout,
+  type WarmIsolateEnv,
+} from "./sandbox-ivm-runner.js";
+
+const MAX_RPC_CALLS = 200;
+const MAX_RPC_ARGS_BYTES = 2 * 1024 * 1024;
+const MAX_CONCURRENT_RPCS = 16;
+const MAX_LOG_ENTRIES = 1000;
+const MAX_LOG_LINE_LENGTH = 4096;
+
+type AnyBindingFn = (...args: unknown[]) => unknown;
+
+function isCallable(val: unknown): val is AnyBindingFn {
+  return typeof val === "function";
+}
+
+interface CollectedManifest {
+  groupDispatch: Map<string, Map<string, AnyBindingFn>>;
+  manifestJson: string;
+}
+
+function tryStringifySyncHelp(fn: AnyBindingFn): string | undefined {
+  try {
+    const helpRes = fn();
+    if (!(helpRes instanceof Promise)) {
+      return JSON.stringify(helpRes);
+    }
+  } catch {
+    // Leave help as RPC method if throwing
+  }
+  return undefined;
+}
+
+function collectGroupMethods(
+  groupName: string,
+  groupValue: Record<string, unknown>,
+  groupHelp: Record<string, string>,
+): { methods: Map<string, AnyBindingFn>; names: string[] } {
+  const methods = new Map<string, AnyBindingFn>();
+  const names: string[] = [];
+  for (const [methodName, methodFn] of Object.entries(groupValue)) {
+    if (!isCallable(methodFn)) continue;
+    methods.set(methodName, methodFn);
+    names.push(methodName);
+    if (methodName === "help") {
+      const helpJson = tryStringifySyncHelp(methodFn);
+      if (helpJson !== undefined) groupHelp[groupName] = helpJson;
+    }
+  }
+  return { methods, names };
+}
+
+function collectDispatchManifest(
+  apiBindings: Record<string, unknown>,
+): CollectedManifest {
+  const groupDispatch = new Map<string, Map<string, AnyBindingFn>>();
+  const manifestGroups: Record<string, string[]> = {};
+  const groupHelp: Record<string, string> = {};
+  const manifestTopLevel: string[] = [];
+  let topHelp: string | undefined;
+
+  for (const groupName in apiBindings) {
+    if (!Object.hasOwn(apiBindings, groupName)) continue;
+    const groupValue = apiBindings[groupName];
+    if (isRecord(groupValue)) {
+      const { methods, names } = collectGroupMethods(
+        groupName,
+        groupValue,
+        groupHelp,
+      );
+      groupDispatch.set(groupName, methods);
+      manifestGroups[groupName] = names;
+    } else if (isCallable(groupValue)) {
+      manifestTopLevel.push(groupName);
+      if (groupName === "help") {
+        topHelp = tryStringifySyncHelp(groupValue);
+      }
+    }
+  }
+
+  return {
+    groupDispatch,
+    manifestJson: JSON.stringify({
+      groups: manifestGroups,
+      groupHelp,
+      topLevel: manifestTopLevel,
+      ...(topHelp !== undefined ? { topHelp } : {}),
+    }),
+  };
+}
+
+function serializeRpcResponse(res: unknown): string {
+  if (res instanceof Error) {
+    return JSON.stringify(res, rpcResultReplacer) ?? "";
+  }
+  try {
+    return JSON.stringify(res) ?? "";
+  } catch {
+    return JSON.stringify(res, rpcResultReplacer) ?? "";
+  }
+}
+
+function formatHostError(message: string): string {
+  return JSON.stringify({ __isHostError: true, message });
+}
+
+function parseRevivedRpcArgs(argsJson: string): unknown[] {
+  const rawArgs: unknown = argsJson === "[]" ? [] : JSON.parse(argsJson);
+  const parsedArgs: unknown[] = Array.isArray(rawArgs) ? rawArgs : [];
+  const revived = argsJson.includes('"Buffer"')
+    ? reviveBuffers(parsedArgs)
+    : parsedArgs;
+  return Array.isArray(revived) ? revived : [];
+}
+
+function createDispatchReference(
+  ivmLib: typeof ivm,
+  apiBindings: Record<string, unknown>,
+  groupDispatch: Map<string, Map<string, AnyBindingFn>>,
+  abortSignal: AbortSignal,
+): ivm.Reference<unknown> {
+  const runInCallerContext = AsyncLocalStorage.snapshot();
+  let rpcCount = 0;
+  let inFlightRpcs = 0;
+
+  return new ivmLib.Reference(
+    async (
+      groupName: string,
+      methodName: string,
+      argsJson: string,
+    ): Promise<string> => {
+      if (abortSignal.aborted) return formatHostError("Execution aborted");
+      if (inFlightRpcs >= MAX_CONCURRENT_RPCS) {
+        return formatHostError(
+          `RateLimitError: Maximum concurrent RPC calls (${String(MAX_CONCURRENT_RPCS)}) exceeded.`,
+        );
+      }
+      inFlightRpcs++;
+      try {
+        if (
+          argsJson.length > MAX_RPC_ARGS_BYTES ||
+          (argsJson.length * 3 > MAX_RPC_ARGS_BYTES &&
+            Buffer.byteLength(argsJson, "utf8") > MAX_RPC_ARGS_BYTES)
+        ) {
+          return formatHostError(
+            `RPC arguments exceed maximum allowed size (${String(MAX_RPC_ARGS_BYTES)} bytes).`,
+          );
+        }
+        if (++rpcCount > MAX_RPC_CALLS) {
+          return formatHostError(
+            `QuotaExceededError: Maximum number of host tool calls (${String(MAX_RPC_CALLS)}) exceeded (attempted call ${String(rpcCount)}).`,
+          );
+        }
+        const rawFn =
+          groupName === ""
+            ? Object.hasOwn(apiBindings, methodName)
+              ? apiBindings[methodName]
+              : undefined
+            : groupDispatch.get(groupName)?.get(methodName);
+        if (!isCallable(rawFn)) {
+          const label =
+            groupName !== "" ? `pg.${groupName}.${methodName}` : `pg.${methodName}`;
+          return formatHostError(`Unknown API method: ${label}`);
+        }
+        const revivedArgs = parseRevivedRpcArgs(argsJson);
+        if (abortSignal.aborted) return formatHostError("Execution aborted");
+        const res = await runInCallerContext(() =>
+          Promise.resolve(rawFn(...revivedArgs)),
+        );
+        if (abortSignal.aborted) return formatHostError("Execution aborted");
+        return serializeRpcResponse(res);
+      } catch (e: unknown) {
+        return formatHostError(
+          redactInlineSecrets(e instanceof Error ? e.message : String(e)),
+        );
+      } finally {
+        inFlightRpcs--;
+      }
+    },
+  );
+}
+
+const ALLOWED_SANDBOX_LOG_LEVELS = new Set([
+  "LOG",
+  "INFO",
+  "WARN",
+  "ERROR",
+  "DEBUG",
+]);
+const MAX_SANDBOX_LOG_ARGS = 32;
+
+function createSanitizedLogReference(
+  ivmLib: typeof ivm,
+  logs: string[],
+  abortSignal: AbortSignal,
+): ivm.Reference<unknown> {
+  return new ivmLib.Reference((level: unknown, ...args: unknown[]) => {
+    if (abortSignal.aborted) return;
+    if (logs.length >= MAX_LOG_ENTRIES) {
+      if (logs.length === MAX_LOG_ENTRIES) {
+        logs.push("[WARN] Log output limit exceeded; remaining logs truncated");
+      }
+      return;
+    }
+    const rawLevel =
+      typeof level === "string" ? level.trim().toUpperCase() : "LOG";
+    const safeLevel = ALLOWED_SANDBOX_LOG_LEVELS.has(rawLevel)
+      ? rawLevel
+      : "LOG";
+    const boundedArgs = args.slice(0, MAX_SANDBOX_LOG_ARGS);
+    const parts: string[] = [];
+    let totalLen = 0;
+    for (const arg of boundedArgs) {
+      let piece: string;
+      if (typeof arg === "string") {
+        piece = arg;
+      } else if (typeof arg === "object" && arg !== null) {
+        try {
+          piece = JSON.stringify(arg);
+        } catch {
+          piece = "[unserializable]";
+        }
+      } else {
+        piece = String(arg);
+      }
+      parts.push(piece);
+      totalLen += piece.length + 1;
+      if (totalLen > MAX_LOG_LINE_LENGTH + 32) break;
+    }
+    const rawMsg = parts.join(" ");
+    const cappedMsg =
+      rawMsg.length > MAX_LOG_LINE_LENGTH
+        ? `${rawMsg.slice(0, MAX_LOG_LINE_LENGTH)}...[TRUNCATED]`
+        : rawMsg;
+    const formatted =
+      safeLevel === "LOG" ? cappedMsg : `[${safeLevel}] ${cappedMsg}`;
+    const sanitized = sanitizeLogText(formatted);
+    logs.push(
+      sanitized.length > MAX_LOG_LINE_LENGTH + 32
+        ? `${sanitized.slice(0, MAX_LOG_LINE_LENGTH)}...[TRUNCATED]`
+        : sanitized,
+    );
+  });
+}
+
+export interface IsolateExecutionOptions {
+  ivmLib: typeof ivm;
+  code: string;
+  apiBindings: Record<string, unknown>;
+  effectiveTimeout: number;
+  memoryLimitMb: number;
+  maxResultSize?: number;
+  cpuLimitMs?: number;
+  warmEnvPromise?: Promise<WarmIsolateEnv | null> | null;
+}
+
+async function acquireIsolateEnv(
+  ivmLib: typeof ivm,
+  memoryLimitMb: number,
+  warmEnvPromise?: Promise<WarmIsolateEnv | null> | null,
+): Promise<{ isolate: ivm.Isolate; context: ivm.Context; hasSnapshot: boolean }> {
+  const prewarmed = warmEnvPromise ? await warmEnvPromise : null;
+  if (prewarmed !== null && !prewarmed.isolate.isDisposed) {
+    return {
+      isolate: prewarmed.isolate,
+      context: prewarmed.context,
+      hasSnapshot: prewarmed.hasSnapshot,
+    };
+  }
+  const snapshot = getBootstrapSnapshot(ivmLib);
+  const isolate = new ivmLib.Isolate({
+    memoryLimit: memoryLimitMb,
+    ...(snapshot !== null ? { snapshot } : {}),
+  });
+  const context = await isolate.createContext();
+  return { isolate, context, hasSnapshot: snapshot !== null };
+}
+
+function formatIsolateExecutionResult(
+  success: boolean,
+  result: unknown,
+  resultBytes: number | undefined,
+  errorMsg: string | undefined,
+  logs: string[],
+  startTime: number,
+  metricsSnapshot: { cpuTimeMs: number; memoryUsedMb: number },
+): SandboxResult & { logs: string[]; resultBytes?: number } {
+  return {
+    success,
+    ...(success
+      ? { result, ...(resultBytes !== undefined ? { resultBytes } : {}) }
+      : { error: errorMsg }),
+    logs,
+    metrics: {
+      wallTimeMs: Math.round(performance.now() - startTime),
+      cpuTimeMs: metricsSnapshot.cpuTimeMs,
+      memoryUsedMb: metricsSnapshot.memoryUsedMb,
+    },
+  };
+}
+
+async function bindIsolateContextGlobals(
+  ivmLib: typeof ivm,
+  context: ivm.Context,
+  hasSnapshot: boolean,
+  apiBindings: Record<string, unknown>,
+  logs: string[],
+  signal: AbortSignal,
+  refCleanup: ivm.Reference<unknown>[],
+): Promise<ivm.Reference<unknown>> {
+  const logRef = createSanitizedLogReference(ivmLib, logs, signal);
+  const { groupDispatch, manifestJson } = collectDispatchManifest(apiBindings);
+  const dispatchRef = createDispatchReference(
+    ivmLib,
+    apiBindings,
+    groupDispatch,
+    signal,
+  );
+  refCleanup.push(dispatchRef);
+  await context.evalClosure(
+    hasSnapshot
+      ? SANDBOX_ATTACH_AND_BIND_CLOSURE
+      : SANDBOX_SETUP_AND_BIND_CLOSURE,
+    [logRef, dispatchRef, manifestJson],
+  );
+  return logRef;
+}
+
+function resolveCpuTimeout(
+  effectiveTimeout: number,
+  cpuLimitMs: number | undefined,
+): { hasCpuLimit: boolean; cpuTimeoutMs: number } {
+  const hasCpuLimit =
+    cpuLimitMs !== undefined && Number.isFinite(cpuLimitMs) && cpuLimitMs > 0;
+  const cpuTimeoutMs =
+    hasCpuLimit && cpuLimitMs !== undefined
+      ? Math.min(effectiveTimeout, cpuLimitMs)
+      : effectiveTimeout;
+  return { hasCpuLimit, cpuTimeoutMs };
+}
+
+export async function executePgIsolate(
+  opts: IsolateExecutionOptions,
+): Promise<SandboxResult & { logs: string[]; resultBytes?: number }> {
+  const maxResultSize = opts.maxResultSize ?? DEFAULT_SECURITY_CONFIG.maxResultSize;
+  const refCleanup: ivm.Reference<unknown>[] = [];
+  const logs: string[] = [];
+  const abortController = new AbortController();
+  const startTime = performance.now();
+  const { hasCpuLimit, cpuTimeoutMs } = resolveCpuTimeout(opts.effectiveTimeout, opts.cpuLimitMs);
+  const wrappedSource = buildIsolateWrappedCode(opts.code, maxResultSize);
+  let isolate: ivm.Isolate | undefined;
+  let context: ivm.Context | undefined;
+  let logRef: ivm.Reference<unknown> | undefined;
+  let script: ivm.Script | undefined;
+  let metricsSnapshot = { cpuTimeMs: 0, memoryUsedMb: 0 };
+
+  try {
+    const acquired = await acquireIsolateEnv(opts.ivmLib, opts.memoryLimitMb, opts.warmEnvPromise);
+    isolate = acquired.isolate;
+    context = acquired.context;
+    logRef = await bindIsolateContextGlobals(
+      opts.ivmLib, context, acquired.hasSnapshot, opts.apiBindings, logs, abortController.signal, refCleanup,
+    );
+    script = await isolate.compileScript(wrappedSource, {
+      filename: `pg-codemode-${crypto.randomUUID()}.js`,
+    });
+    const isolateRes = await runIsolateScriptWithTimeout(script, context, opts.effectiveTimeout, cpuTimeoutMs);
+    abortController.abort();
+    metricsSnapshot = await readIsolateMetricsSafely(isolate);
+    if (hasCpuLimit && opts.cpuLimitMs !== undefined && metricsSnapshot.cpuTimeMs > opts.cpuLimitMs) {
+      throw new Error(
+        `Execution timeout: CPU time limit exceeded (${String(metricsSnapshot.cpuTimeMs)}ms > ${String(opts.cpuLimitMs)}ms)`,
+      );
+    }
+    const parsed = parseIsolateResultWithBytes(isolateRes, maxResultSize);
+    return formatIsolateExecutionResult(true, parsed.value, parsed.resultBytes, undefined, logs, startTime, metricsSnapshot);
+  } catch (error: unknown) {
+    abortController.abort();
+    const errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
+    if (isolate !== undefined && !isolate.isDisposed) {
+      metricsSnapshot = await readIsolateMetricsSafely(isolate);
+    }
+    return formatIsolateExecutionResult(false, undefined, undefined, errorMsg, logs, startTime, metricsSnapshot);
+  } finally {
+    abortController.abort();
+    if (isolate !== undefined) {
+      releaseIsolateResources(refCleanup, logRef, script, context, isolate);
+    }
+  }
+}

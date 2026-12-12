@@ -13,6 +13,8 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
+import { ValidationError } from "../../../../types/index.js";
+import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   PartmanAnalyzeHealthOutputSchema,
@@ -64,7 +66,7 @@ async function checkDefaultPartitionData(
     );
     try {
       const countResult = await adapter.executeQuery(
-        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${defSchema}.${defTable} LIMIT 1) t`,
+        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${quoteCatalogIdentifier(defSchema)}.${quoteCatalogIdentifier(defTable)} LIMIT 1) t`,
       );
       hasDataInDefault = Number(countResult.rows?.[0]?.["count"] ?? 0) > 0;
     } catch {
@@ -181,9 +183,10 @@ async function fetchHealthConfigs(
   const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
 
   const effectiveRawLimit = rawLimit ?? DEFAULT_PARTMAN_LIMIT;
-  const limit = isNaN(effectiveRawLimit)
-    ? DEFAULT_PARTMAN_LIMIT
-    : effectiveRawLimit;
+  if (!Number.isInteger(effectiveRawLimit) || effectiveRawLimit < 0) {
+    throw new ValidationError("limit must be a non-negative integer");
+  }
+  const limit = effectiveRawLimit;
   const applyLimit = limit > 0;
 
   const queryParams: unknown[] = [];

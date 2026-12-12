@@ -14,6 +14,11 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError, QueryError } from "../../../../types/index.js";
+import {
+  quoteCatalogIdentifier,
+  sanitizeTableName,
+  validateIdentifier,
+} from "../../../../utils/identifiers.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import {
   asNullableNumber,
@@ -101,7 +106,7 @@ async function fetchLiveTableDdl(
     );
 
     const currLines = columns.map((col) => {
-      let line = `    "${col.name}" ${col.type}`;
+      let line = `    ${quoteCatalogIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
         const defVal =
           typeof col.defaultValue === "string"
@@ -122,7 +127,7 @@ async function fetchLiveTableDdl(
       }
     }
 
-    const baseDdl = `CREATE TABLE "${schema}"."${target}" (\n${currLines.join(",\n")}\n);`;
+    const baseDdl = `CREATE TABLE ${sanitizeTableName(target, schema)} (\n${currLines.join(",\n")}\n);`;
     return {
       objectExists: true,
       currentDdl: prependSequenceIfNeeded(baseDdl, snapshotDdl, schema, target),
@@ -184,7 +189,7 @@ async function resolveCurrentRowCount(
   if (rawStr === "-1" || rawRowCount === -1) {
     try {
       const countRes = await adapter.executeQuery(
-        `SELECT count(*)::int as exact_count FROM "${schema}"."${target}"`,
+        `SELECT count(*)::int as exact_count FROM ${sanitizeTableName(target, schema)}`,
       );
       const exact = asNullableNumber(countRes.rows?.[0]?.["exact_count"]);
       return exact ?? undefined;
@@ -288,6 +293,8 @@ async function handleAuditDiffBackup(
   }
 
   const { target, schema } = snapshot.metadata;
+  validateIdentifier(schema);
+  validateIdentifier(target);
   const { objectExists, currentDdl } = await fetchLiveTableDdl(
     adapter,
     target,

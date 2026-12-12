@@ -18,6 +18,7 @@ import { toolNameToMethodName } from "../../../../codemode/api/group-api.js";
 import { METHOD_ALIASES } from "../../../../codemode/api/maps.js";
 import { TOP_LEVEL_ALIASES } from "../../../../codemode/api/aliases.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
+import { getAuthContext } from "../../../../auth/auth-context.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
@@ -76,49 +77,59 @@ function preprocessPgExecuteCodeParams(input: unknown): unknown {
 }
 
 // Schema for pg_execute_code input
-export const ExecuteCodeSchemaBase = z.object({
-  code: z
-    .string()
-    .optional()
-    .describe(
-      "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
-    ),
-  timeout: z
-    .number()
-    .optional()
-    .describe("Execution timeout in milliseconds (max 30000, default 30000)"),
-  readonly: z
-    .boolean()
-    .optional()
-    .describe(
-      "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
-    ),
-  readOnly: z
-    .boolean()
-    .optional()
-    .describe("Compatibility alias for readonly"),
-  read_only: z
-    .boolean()
-    .optional()
-    .describe("Compatibility alias for readonly"),
-});
+export const ExecuteCodeSchemaBase = z
+  .object({
+    code: z
+      .string()
+      .optional()
+      .describe(
+        "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
+      ),
+    timeout: z
+      .number()
+      .int()
+      .min(1)
+      .max(30000)
+      .optional()
+      .describe("Execution timeout in milliseconds (1-30000, default 30000)"),
+    readonly: z
+      .boolean()
+      .optional()
+      .describe(
+        "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
+      ),
+    readOnly: z
+      .boolean()
+      .optional()
+      .describe("Compatibility alias for readonly"),
+    read_only: z
+      .boolean()
+      .optional()
+      .describe("Compatibility alias for readonly"),
+  })
+  .strict();
 
-const ExecuteCodeParseSchema = z.object({
-  code: z
-    .string()
-    .optional()
-    .describe(
-      "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
-    ),
-  timeout: z
-    .number()
-    .optional()
-    .describe("Execution timeout in milliseconds (max 30000, default 30000)"),
-  readonly: z
-    .boolean()
-    .optional()
-    .describe("If true, restricts to read-only operations"),
-});
+const ExecuteCodeParseSchema = z
+  .object({
+    code: z
+      .string()
+      .optional()
+      .describe(
+        "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
+      ),
+    timeout: z
+      .number()
+      .int()
+      .min(1)
+      .max(30000)
+      .optional()
+      .describe("Execution timeout in milliseconds (1-30000, default 30000)"),
+    readonly: z
+      .boolean()
+      .optional()
+      .describe("If true, restricts to read-only operations"),
+  })
+  .strict();
 
 export const ExecuteCodeSchema = z
   .preprocess(preprocessPgExecuteCodeParams, ExecuteCodeParseSchema)
@@ -164,16 +175,26 @@ export const ExecuteCodeOutputSchema = z
 let sandboxPool: ISandboxPool | null = null;
 let securityManager: CodeModeSecurityManager | null = null;
 
+function resolveRateLimitClientId(): string {
+  const authCtx = getAuthContext();
+  const sub = authCtx?.claims?.sub;
+  if (typeof sub === "string" && sub.length > 0) {
+    return `sub:${sub}`;
+  }
+  const clientId = authCtx?.claims?.client_id;
+  if (typeof clientId === "string" && clientId.length > 0) {
+    return `client:${clientId}`;
+  }
+  return "local";
+}
+
 function ensureInitialized(): {
   pool: ISandboxPool;
   security: CodeModeSecurityManager;
 } {
-  sandboxPool ??= createSandboxPool(
-    process.env["CODEMODE_WORKER"] === "true" ? "worker" : "vm",
-  );
-  const init: unknown = Reflect.get(sandboxPool, "initialize");
-  if (typeof init === "function") {
-    Reflect.apply(init, sandboxPool, []);
+  if (sandboxPool === null) {
+    sandboxPool = createSandboxPool("isolate");
+    sandboxPool.initialize?.();
   }
   securityManager ??= new CodeModeSecurityManager();
   return { pool: sandboxPool, security: securityManager };
@@ -194,6 +215,15 @@ async function handleExecuteCode(
   const { code, readonly, timeout } = ExecuteCodeSchema.parse(params);
   const { pool, security } = ensureInitialized();
 
+  const clientId = resolveRateLimitClientId();
+  if (!security.checkRateLimit(clientId)) {
+    return {
+      success: false,
+      error: "Rate limit exceeded. Please wait before executing more code.",
+      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+    };
+  }
+
   const validation = security.validateCode(code);
   if (!validation.valid) {
     return {
@@ -203,19 +233,13 @@ async function handleExecuteCode(
     };
   }
 
-  const clientId = "default";
-  if (!security.checkRateLimit(clientId)) {
-    return {
-      success: false,
-      error: "Rate limit exceeded. Please wait before executing more code.",
-      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-    };
-  }
-
   const pgApi = createPgApi(adapter);
   const bindings = pgApi.createSandboxBindings();
 
-  const isReadonlyExec = readonly === true;
+  const isReadonlyExec =
+    readonly === true ||
+    (typeof adapter.isCodeModeForcedReadonly === "function" &&
+      adapter.isCodeModeForcedReadonly());
   if (isReadonlyExec) {
     enforceReadonly(bindings, adapter);
   }
@@ -259,12 +283,10 @@ async function handleExecuteCode(
   security.auditLog(
     security.createExecutionRecord(code, result, isReadonlyExec, clientId),
   );
+  const { stack: _stack, ...publicResult } = result;
   return {
-    ...result,
-    metrics:
-      result.metrics != null
-        ? { ...result.metrics, tokenEstimate }
-        : undefined,
+    ...publicResult,
+    metrics: { ...result.metrics, tokenEstimate },
     hint: "Tip: Use pg.help() to list all groups, or pg.core.help() for group-specific methods.",
   };
 }
@@ -353,7 +375,12 @@ export function enforceReadonly(
   bindings: Record<string, unknown>,
   adapter: PostgresAdapter,
 ): void {
-  const writableMethods = new Set<string>(["performance.analyzeTable"]);
+  const writableMethods = new Set<string>([
+    "performance.analyzeTable",
+    "performance.explainAnalyze",
+    "performance.explainBuffers",
+    "performance.queryPlanCompare",
+  ]);
   for (const tool of adapter.getToolDefinitions()) {
     if (tool.group === "codemode" || !isPostgresWriteTool(tool)) {
       continue;
@@ -432,11 +459,11 @@ export function enforceReadonly(
 
 export function cleanupCodeMode(): void {
   if (sandboxPool) {
-    const dispose: unknown = Reflect.get(sandboxPool, "dispose");
-    if (typeof dispose === "function") {
-      Reflect.apply(dispose, sandboxPool, []);
-    }
+    sandboxPool.dispose?.();
     sandboxPool = null;
   }
-  securityManager = null;
+  if (securityManager) {
+    securityManager.dispose();
+    securityManager = null;
+  }
 }

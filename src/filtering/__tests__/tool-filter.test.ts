@@ -164,12 +164,12 @@ describe("parseToolFilter", () => {
   });
 
   it("should process rules left-to-right", () => {
-    // First enable core, then disable pg_read_query
-    // core(20) - 1 + codemode(1) = 20 (codemode auto-injected in whitelist mode)
+    // First enable core (20), then disable pg_read_query -> 19 (no silent codemode auto-injection)
     const config = parseToolFilter("+core,-pg_read_query");
     expect(config.enabledTools.has("pg_read_query")).toBe(false);
     expect(config.enabledTools.has("pg_write_query")).toBe(true);
-    expect(config.enabledTools.size).toBe(20); // core(20) - 1 + codemode(1)
+    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
+    expect(config.enabledTools.size).toBe(groupSum("core") - 1);
   });
 
   it("should handle whitespace in filter string", () => {
@@ -178,23 +178,23 @@ describe("parseToolFilter", () => {
     expect(config.enabledTools.has("pg_write_query")).toBe(false);
   });
 
-  // Codemode auto-injection tests
-  it("should auto-inject codemode when using a raw group filter", () => {
+  // Strict whitelist & codemode tests (v4.0: no silent pg_execute_code auto-injection)
+  it("should not silently auto-inject codemode when using a raw group filter", () => {
     const config = parseToolFilter("core");
+    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
+    expect(config.enabledTools.size).toBe(groupSum("core"));
+  });
+
+  it("should include codemode when explicitly requested alongside a group", () => {
+    const config = parseToolFilter("core,codemode");
     expect(config.enabledTools.has("pg_execute_code")).toBe(true);
-    expect(config.enabledTools.size).toBe(21); // core(20) + codemode(1)
+    expect(config.enabledTools.size).toBe(groupSum("core") + 1);
   });
 
-  it("should not inject codemode when explicitly excluded with -codemode", () => {
-    const config = parseToolFilter("core,-codemode");
-    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
-    expect(config.enabledTools.size).toBe(20); // core(20) only
-  });
-
-  it("should not inject codemode when pg_execute_code explicitly excluded", () => {
-    const config = parseToolFilter("core,-pg_execute_code");
-    expect(config.enabledTools.has("pg_execute_code")).toBe(false);
-    expect(config.enabledTools.size).toBe(20); // core(20) only
+  it("should fail closed on unknown filter tokens", () => {
+    expect(() => parseToolFilter("-codemod_typo")).toThrow(
+      /Unknown tool, group, or preset/i,
+    );
   });
 
   it("should not inject codemode when all tools are excluded", () => {

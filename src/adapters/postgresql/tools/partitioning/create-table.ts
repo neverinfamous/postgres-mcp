@@ -12,10 +12,12 @@ import type {
 import { write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { ValidationError } from "../../../../types/index.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   CreatePartitionedTableSchema,
   CreatePartitionedTableSchemaBase,
@@ -71,7 +73,7 @@ function buildColumnDefinition(
   col: ColumnDef,
   useTableLevelPK: boolean,
 ): string {
-  let def = `${sanitizeIdentifier(col.name)} ${col.type}`;
+  let def = `${sanitizeIdentifier(col.name)} ${assertSafeSqlFragment(col.type, "column type")}`;
 
   if (col.notNull === true || col.nullable === false) {
     def += " NOT NULL";
@@ -90,6 +92,11 @@ function buildColumnDefinition(
       }
       const escapedVal = defaultVal.replace(/'/g, "''");
       def += ` DEFAULT '${escapedVal}'`;
+    } else if (typeof col.default === "number") {
+      if (!Number.isFinite(col.default)) {
+        throw new ValidationError("column default number must be finite");
+      }
+      def += ` DEFAULT ${String(col.default)}`;
     } else {
       def += ` DEFAULT ${String(col.default)}`;
     }
@@ -106,6 +113,8 @@ function buildColumnDefinition(
   return def;
 }
 
+const VALID_PARTITION_STRATEGIES = new Set(["RANGE", "LIST", "HASH"]);
+
 function buildCreatePartitionedTableSql(
   parsed: PartitionedTableInput,
   useTableLevelPK: boolean,
@@ -120,10 +129,18 @@ function buildCreatePartitionedTableSql(
       ? `,\n  PRIMARY KEY (${primaryKey.map((col) => sanitizeIdentifier(col)).join(", ")})`
       : "";
   const resolvedName = name ?? "";
-  const resolvedPartitionBy = partitionBy ?? "";
-  const resolvedPartitionKey = partitionKey ?? "";
+  const resolvedPartitionBy = (partitionBy ?? "").trim().toUpperCase();
+  if (!VALID_PARTITION_STRATEGIES.has(resolvedPartitionBy)) {
+    throw new ValidationError(
+      `Invalid partitionBy "${partitionBy ?? ""}". Allowed: RANGE, LIST, HASH`,
+    );
+  }
+  const resolvedPartitionKey = assertSafeSqlFragment(
+    partitionKey ?? "",
+    "partitionKey",
+  );
   const tableName = sanitizeTableName(resolvedName, schema);
-  return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy.toUpperCase()} (${resolvedPartitionKey})`;
+  return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy} (${resolvedPartitionKey})`;
 }
 
 async function handleCreatePartitionedTable(
@@ -157,22 +174,30 @@ async function handleCreatePartitionedTable(
     return { success: false, error: pkError };
   }
 
-  const useTableLevelPK = Boolean(primaryKey && primaryKey.length > 0);
-  const sql = buildCreatePartitionedTableSql(parsed, useTableLevelPK);
-
-  let alreadyExisted = false;
-  if (ifNotExists) {
-    const parsedName = parseSchemaTable(resolvedName, schema);
-    const existStatus = await checkTablePartitionStatus(
-      adapter,
-      parsedName.table,
-      parsedName.schema,
-    );
-    alreadyExisted = existStatus !== "not_found";
-  }
-
   try {
+    const useTableLevelPK = Boolean(primaryKey && primaryKey.length > 0);
+    const sql = buildCreatePartitionedTableSql(parsed, useTableLevelPK);
+
+    let alreadyExisted = false;
+    if (ifNotExists) {
+      const parsedName = parseSchemaTable(resolvedName, schema);
+      const existStatus = await checkTablePartitionStatus(
+        adapter,
+        parsedName.table,
+        parsedName.schema,
+      );
+      alreadyExisted = existStatus !== "not_found";
+    }
+
     await adapter.executeQuery(sql);
+    return {
+      success: true,
+      table: `${schema ?? "public"}.${name ?? ""}`,
+      partitionBy,
+      partitionKey,
+      ...(useTableLevelPK && { primaryKey }),
+      ...(ifNotExists && { alreadyExists: alreadyExisted }),
+    };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_create_partitioned_table",
@@ -180,15 +205,6 @@ async function handleCreatePartitionedTable(
       ...(schema !== undefined && { schema }),
     });
   }
-
-  return {
-    success: true,
-    table: `${schema ?? "public"}.${name ?? ""}`,
-    partitionBy,
-    partitionKey,
-    ...(useTableLevelPK && { primaryKey }),
-    ...(ifNotExists && { alreadyExists: alreadyExisted }),
-  };
 }
 
 export function createPartitionedTableTool(

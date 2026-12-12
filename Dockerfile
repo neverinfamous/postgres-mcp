@@ -4,8 +4,9 @@ FROM node:24-alpine AS builder
 
 WORKDIR /app
 
-# Upgrade packages for security
+# Upgrade packages for security & install build toolchain for native isolated-vm addon
 RUN apk upgrade --no-cache && \
+    apk add --no-cache python3 make g++ && \
     apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0'
 
 # Copy package files first for better layer caching
@@ -53,9 +54,9 @@ RUN addgroup -g 1001 -S appgroup && \
     adduser -u 1001 -S appuser -G appgroup && \
     chown -R appuser:appgroup /app
 
-# Set environment variables
+# Set environment variables (default loopback bind; override with -e HOST=0.0.0.0 + --oauth-enabled or --auth-token)
 ENV NODE_ENV=production
-ENV HOST=0.0.0.0
+ENV HOST=127.0.0.1
 
 # Switch to non-root user
 USER appuser
@@ -78,7 +79,7 @@ ENTRYPOINT ["node", "dist/cli.js"]
 
 # Labels for Docker Hub
 LABEL maintainer="Adamic.tech"
-LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 248 tools, 23 resources, 20 prompts"
-LABEL version="3.1.0"
+LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 278 tools, 45 resources, 21 prompts"
+LABEL version="4.0.0"
 LABEL org.opencontainers.image.source="https://github.com/neverinfamous/postgres-mcp"
 LABEL io.modelcontextprotocol.server.name="io.github.neverinfamous/postgres-mcp"

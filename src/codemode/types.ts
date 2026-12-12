@@ -115,30 +115,7 @@ export const DEFAULT_SECURITY_CONFIG: SecurityConfig = {
   rateLimitWindowMs: 60000, // 1 minute
   maxResultSize: 100 * 1024, // 100KB (approx 25k tokens)
   resultPreviewLength: 1000,
-  blockedPatterns: [
-    /\brequire\s*\(/, // No require()
-    /\bimport\s*\(/, // No dynamic import()
-    /\bprocess\./, // No process access
-    /\bglobal\./, // No global access
-    /\bglobalThis\./, // No globalThis access
-    /\beval\s*\(/, // No eval()
-    /\bFunction\s*\(/, // No Function constructor
-    /\b__proto__\b/, // No prototype pollution
-    /\.\s*constructor\b/, // No dot-notation constructor access (even with comments/whitespace)
-    /\bconstructor\s*\.\s*constructor/, // No constructor chaining
-    /\[['"]constructor['"]\]/i, // No bracket-notation constructor access
-    /\[.*(?:constructor|proto).*\]/i, // No dynamic constructor/proto bracket access
-    /\bchild_process/, // No child processes
-    /\bfs\./, // No filesystem
-    /\bnet\./, // No networking
-    /\bhttp\./, // No HTTP
-    /\bhttps\./, // No HTTPS
-    /\bnew\s+Proxy\s*\(/, // No Proxy construction
-    /\bReflect\s*\./, // No Reflect API
-    /\bSymbol\b/, // No Symbol access
-    /\bObject\s*\.\s*(?:getPrototypeOf|setPrototypeOf|defineProperty|defineProperties)\b/,
-    /\b__(?:define|lookup)(?:Getter|Setter)__\b/,
-  ],
+  blockedPatterns: [],
 };
 
 /**

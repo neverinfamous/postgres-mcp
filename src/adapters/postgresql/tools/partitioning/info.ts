@@ -12,7 +12,9 @@ import type {
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { ValidationError } from "../../../../types/index.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   DetachPartitionSchema,
   DetachPartitionSchemaBase,
@@ -94,35 +96,37 @@ async function handleAttachPartition(
     ? parsedPartition.schema
     : (schema ?? parsedParent.schema);
 
-  const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
-  const partitionName = sanitizeTableName(
-    parsedPartition.table,
-    resolvedPartitionSchema,
-  );
-
-  const isDefaultPartition =
-    resolvedForValues === "__DEFAULT__" ||
-    resolvedForValues.toUpperCase().trim() === "DEFAULT";
-  const sql = isDefaultPartition
-    ? `ALTER TABLE ${parentName} ATTACH PARTITION ${partitionName} DEFAULT`
-    : `ALTER TABLE ${parentName} ATTACH PARTITION ${partitionName} FOR VALUES ${resolvedForValues}`;
-  const boundsDescription = isDefaultPartition ? "DEFAULT" : resolvedForValues;
-
   try {
+    const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
+    const partitionName = sanitizeTableName(
+      parsedPartition.table,
+      resolvedPartitionSchema,
+    );
+
+    const isDefaultPartition =
+      resolvedForValues === "__DEFAULT__" ||
+      resolvedForValues.toUpperCase().trim() === "DEFAULT";
+    const safeForValues = isDefaultPartition
+      ? "DEFAULT"
+      : assertSafeSqlFragment(resolvedForValues, "forValues");
+    const sql = isDefaultPartition
+      ? `ALTER TABLE ${parentName} ATTACH PARTITION ${partitionName} DEFAULT`
+      : `ALTER TABLE ${parentName} ATTACH PARTITION ${partitionName} FOR VALUES ${safeForValues}`;
+    const boundsDescription = isDefaultPartition ? "DEFAULT" : safeForValues;
+
     await adapter.executeQuery(sql);
+    return {
+      success: true,
+      parent: parsedParent.table,
+      partition: parsedPartition.table,
+      bounds: boundsDescription,
+    };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_attach_partition",
       table: parsedPartition.table,
     });
   }
-
-  return {
-    success: true,
-    parent: parsedParent.table,
-    partition: parsedPartition.table,
-    bounds: boundsDescription,
-  };
 }
 
 export function createAttachPartitionTool(
@@ -296,7 +300,7 @@ async function fetchPartitionInfoDetails(
                     GREATEST(0, (SELECT reltuples::bigint FROM pg_class WHERE oid = c.oid)) as approx_rows
                     FROM pg_class c
                     JOIN pg_inherits i ON c.oid = i.inhrelid
-                    WHERE i.inhparent = ($1 || '.' || $2)::regclass
+                    WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass
                     ORDER BY c.relname`;
   if (limit > 0) {
     partitionsSql += ` LIMIT ${String(limit + 1)}`;
@@ -311,7 +315,7 @@ async function fetchPartitionInfoDetails(
   const rowsToReturn = truncated ? allRows.slice(0, limit) : allRows;
 
   const totalSizeSql = `SELECT COALESCE(SUM(pg_table_size(inhrelid)), 0) as total_bytes
-                        FROM pg_inherits WHERE inhparent = ($1 || '.' || $2)::regclass`;
+                        FROM pg_inherits WHERE inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass`;
   const sizeResult = await adapter.executeQuery(totalSizeSql, [
     schemaName,
     resolvedTable,
@@ -384,11 +388,18 @@ async function handlePartitionInfo(
     };
   }
 
+  const effectiveLimit = parsed.limit ?? 50;
+  if (!Number.isInteger(effectiveLimit) || effectiveLimit < 0) {
+    return formatHandlerErrorResponse(
+      new ValidationError("limit must be a non-negative integer"),
+      { tool: "pg_partition_info" },
+    );
+  }
   return fetchPartitionInfoDetails(
     adapter,
     schemaName,
     resolvedTable,
-    parsed.limit ?? 50,
+    effectiveLimit,
   );
 }
 

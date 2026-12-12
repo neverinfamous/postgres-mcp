@@ -14,7 +14,10 @@ import type {
 import { z } from "zod";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
@@ -196,6 +199,27 @@ export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_list_sequences
 // =============================================================================
 
+async function countTotalSequences(
+  adapter: PostgresAdapter,
+  schema: string | undefined,
+  fallbackCount: number,
+): Promise<unknown> {
+  const countParams: unknown[] = [];
+  const countSchemaClause = schema
+    ? (countParams.push(schema), `AND n.nspname = $${String(countParams.length)}`)
+    : "";
+  const countSql = `SELECT COUNT(*)::int as total FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'S'
+    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+    ${countSchemaClause}`;
+  const countResult =
+    countParams.length > 0
+      ? await adapter.executeQuery(countSql, countParams)
+      : await adapter.executeQuery(countSql);
+  return countResult.rows?.[0]?.["total"] ?? fallbackCount;
+}
+
 async function handleListSequences(
   adapter: PostgresAdapter,
   params: unknown,
@@ -221,8 +245,11 @@ async function handleListSequences(
         `AND n.nspname = $${String(queryParams.length)}`)
       : "";
 
-    const rawLimit = Number(parsed.limit);
-    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const rawLimit = parsed.limit ?? 50;
+    if (!Number.isInteger(rawLimit) || rawLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
+    const limitVal = rawLimit;
     const limitClause = limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : "";
 
     const sql = `SELECT n.nspname as schema, c.relname as name,
@@ -258,22 +285,11 @@ async function handleListSequences(
     };
 
     if (hasMore) {
-      const countParams: unknown[] = [];
-      const countSchemaClause = parsed.schema
-        ? (countParams.push(parsed.schema),
-          `AND n.nspname = $${String(countParams.length)}`)
-        : "";
-      const countSql = `SELECT COUNT(*)::int as total FROM pg_class c
-                            JOIN pg_namespace n ON n.oid = c.relnamespace
-                            WHERE c.relkind = 'S'
-                            AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-                            ${countSchemaClause}`;
-      const countResult =
-        countParams.length > 0
-          ? await adapter.executeQuery(countSql, countParams)
-          : await adapter.executeQuery(countSql);
-      response["totalCount"] =
-        countResult.rows?.[0]?.["total"] ?? sequences.length;
+      response["totalCount"] = await countTotalSequences(
+        adapter,
+        parsed.schema,
+        sequences.length,
+      );
       response["note"] =
         `Results limited to ${String(limitVal)}. Use 'limit: 0' for all sequences.`;
     }
@@ -304,24 +320,59 @@ export function createListSequencesTool(
 // pg_create_sequence
 // =============================================================================
 
+function appendSequenceOptions(
+  parts: string[],
+  opts: {
+    start?: number | undefined;
+    increment?: number | undefined;
+    minValue?: number | undefined;
+    maxValue?: number | undefined;
+    cache?: number | undefined;
+    cycle?: boolean | undefined;
+    ownedBy?: string | undefined;
+  },
+): void {
+  for (const [label, num] of [
+    ["start", opts.start],
+    ["increment", opts.increment],
+    ["minValue", opts.minValue],
+    ["maxValue", opts.maxValue],
+    ["cache", opts.cache],
+  ] as const) {
+    if (num !== undefined && !Number.isSafeInteger(num)) {
+      throw new ValidationError(`${label} must be a safe integer`);
+    }
+  }
+  if (opts.start !== undefined) parts.push(`START WITH ${String(opts.start)}`);
+  if (opts.increment !== undefined)
+    parts.push(`INCREMENT BY ${String(opts.increment)}`);
+  if (opts.minValue !== undefined)
+    parts.push(`MINVALUE ${String(opts.minValue)}`);
+  if (opts.maxValue !== undefined)
+    parts.push(`MAXVALUE ${String(opts.maxValue)}`);
+  if (opts.cache !== undefined) parts.push(`CACHE ${String(opts.cache)}`);
+  if (opts.cycle) parts.push("CYCLE");
+  if (opts.ownedBy !== undefined) {
+    const ownedByParts = opts.ownedBy.split(".");
+    if (ownedByParts.length < 2 || ownedByParts.length > 3) {
+      throw new ValidationError(
+        `Invalid ownedBy format: '${opts.ownedBy}'. Expected 'table.column' or 'schema.table.column'.`,
+      );
+    }
+    const sanitizedOwnedBy = ownedByParts
+      .map((p) => sanitizeIdentifier(p))
+      .join(".");
+    parts.push(`OWNED BY ${sanitizedOwnedBy}`);
+  }
+}
+
 async function handleCreateSequence(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
-    const {
-      name,
-      schema,
-      start,
-      increment,
-      minValue,
-      maxValue,
-      cache,
-      cycle,
-      ownedBy,
-      ifNotExists,
-    } = CreateSequenceSchema.parse(params);
-
+    const parsed = CreateSequenceSchema.parse(params);
+    const { name, schema, ifNotExists } = parsed;
     const schemaName = schema ?? "public";
 
     let alreadyExists: boolean | undefined;
@@ -338,26 +389,7 @@ async function handleCreateSequence(
     const parts = [
       `CREATE SEQUENCE ${ifNotExistsClause}${schemaPrefix}${sanitizeIdentifier(name)}`,
     ];
-
-    if (start !== undefined) parts.push(`START WITH ${String(start)}`);
-    if (increment !== undefined)
-      parts.push(`INCREMENT BY ${String(increment)}`);
-    if (minValue !== undefined) parts.push(`MINVALUE ${String(minValue)}`);
-    if (maxValue !== undefined) parts.push(`MAXVALUE ${String(maxValue)}`);
-    if (cache !== undefined) parts.push(`CACHE ${String(cache)}`);
-    if (cycle) parts.push("CYCLE");
-    if (ownedBy !== undefined) {
-      const ownedByParts = ownedBy.split(".");
-      if (ownedByParts.length < 2 || ownedByParts.length > 3) {
-        throw new ValidationError(
-          `Invalid ownedBy format: '${ownedBy}'. Expected 'table.column' or 'schema.table.column'.`,
-        );
-      }
-      const sanitizedOwnedBy = ownedByParts
-        .map((p) => sanitizeIdentifier(p))
-        .join(".");
-      parts.push(`OWNED BY ${sanitizedOwnedBy}`);
-    }
+    appendSequenceOptions(parts, parsed);
 
     const sql = parts.join(" ");
     try {
@@ -439,10 +471,11 @@ export function createDropSequenceTool(
         );
         const existed = (existsResult.rows?.length ?? 0) > 0;
 
+        const qualifiedSequence = sanitizeTableName(name, schemaName);
         const ifExistsClause = ifExists === true ? "IF EXISTS " : "";
         const cascadeClause = cascade === true ? " CASCADE" : "";
 
-        const sql = `DROP SEQUENCE ${ifExistsClause}"${schemaName}"."${name}"${cascadeClause}`;
+        const sql = `DROP SEQUENCE ${ifExistsClause}${qualifiedSequence}${cascadeClause}`;
         try {
           await adapter.executeQuery(sql);
         } catch (error: unknown) {

@@ -26,11 +26,9 @@ export {
   DEFAULT_SECURITY_CONFIG,
 } from "./types.js";
 
-// Sandbox (VM-based)
+// Sandbox (V8 Isolate via isolated-vm)
 export { CodeModeSandbox, SandboxPool } from "./sandbox.js";
-
-// Sandbox (Worker-thread-based)
-export { WorkerSandbox, WorkerSandboxPool } from "./worker-sandbox.js";
+export { validateAstOrError } from "./ast-validator.js";
 
 // Sandbox Factory
 export {

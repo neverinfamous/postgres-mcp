@@ -9,7 +9,15 @@
  * propagate to tool callers.
  */
 
-import { appendFile, mkdir, open, rename, stat } from "node:fs/promises";
+import {
+  appendFile,
+  chmod,
+  lstat,
+  mkdir,
+  open,
+  rename,
+  stat,
+} from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   asBoolean,
@@ -41,6 +49,7 @@ function parseAuditEntry(raw: unknown): AuditEntry | null {
     timestamp: asString(raw["timestamp"]),
     requestId: asString(raw["requestId"]),
     tool: raw["tool"],
+    caller: asOptionalString(raw["caller"]),
     category: isAuditCategory(rawCategory) ? rawCategory : "write",
     scope: asString(raw["scope"]),
     user: asNullableString(raw["user"]),
@@ -60,6 +69,9 @@ import type { AuditConfig, AuditEntry } from "./types.js";
 
 /** Maximum entries to buffer before forcing a flush */
 const BUFFER_HIGH_WATER = 50;
+
+/** Hard cap on in-memory buffered entries during prolonged write failures */
+const MAX_BUFFER_ENTRIES = 1_000;
 
 /** Auto-flush interval in milliseconds */
 const FLUSH_INTERVAL_MS = 100;
@@ -144,19 +156,24 @@ export class AuditLogger {
           process.stderr.write(lines.join("\n") + "\n");
         } else {
           await this.ensureDirectory();
-          // One appendFile call with all buffered lines — each terminated by \n
-          await appendFile(
-            this.config.logPath,
-            lines.join("\n") + "\n",
-            "utf-8",
-          );
+          await this.assertNotSymlink(this.config.logPath);
+          // One appendFile call with restrictive 0o600 permissions
+          await appendFile(this.config.logPath, lines.join("\n") + "\n", {
+            encoding: "utf-8",
+            mode: 0o600,
+          });
+          await chmod(this.config.logPath, 0o600).catch(() => undefined);
         }
       } catch (err) {
         // Never throw — audit must not break tool execution
         const message = err instanceof Error ? err.message : String(err);
         process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
-        // Re-queue the failed lines so they aren't lost
-        this.buffer.unshift(...lines);
+        // Re-queue failed lines up to MAX_BUFFER_ENTRIES to prevent OOM
+        const combined = [...lines, ...this.buffer];
+        this.buffer =
+          combined.length > MAX_BUFFER_ENTRIES
+            ? combined.slice(combined.length - MAX_BUFFER_ENTRIES)
+            : combined;
       }
     };
 
@@ -198,6 +215,7 @@ export class AuditLogger {
     await this.flush();
 
     try {
+      await this.assertNotSymlink(this.config.logPath);
       // Open directly — avoids TOCTOU race between stat() and open()
       let fh: Awaited<ReturnType<typeof open>>;
       try {
@@ -244,13 +262,23 @@ export class AuditLogger {
     }
   }
 
+  private async assertNotSymlink(targetPath: string): Promise<void> {
+    const info = await lstat(targetPath).catch(() => null);
+    if (info?.isSymbolicLink()) {
+      throw new Error(`Refusing to access symlinked audit path: ${targetPath}`);
+    }
+  }
+
   /**
-   * Ensure the parent directory of the log file exists.
+   * Ensure the parent directory of the log file exists with restrictive 0o700 permissions.
    */
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
+    const dirPath = dirname(this.config.logPath);
+    await this.assertNotSymlink(dirPath);
     try {
-      await mkdir(dirname(this.config.logPath), { recursive: true });
+      await mkdir(dirPath, { recursive: true, mode: 0o700 });
+      await chmod(dirPath, 0o700).catch(() => undefined);
       this.dirEnsured = true;
     } catch {
       // Directory may already exist — that's fine

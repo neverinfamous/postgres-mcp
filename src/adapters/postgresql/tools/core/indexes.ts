@@ -9,11 +9,17 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { ValidationError } from "../../../../types/index.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   GetIndexesSchemaBase,
   GetIndexesSchema,
@@ -115,6 +121,17 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
+const VALID_INDEX_METHODS = new Set([
+  "btree",
+  "hash",
+  "gin",
+  "gist",
+  "spgist",
+  "brin",
+  "hnsw",
+  "ivfflat",
+]);
+
 function buildCreateIndexSql(options: {
   name: string;
   table: string;
@@ -125,21 +142,35 @@ function buildCreateIndexSql(options: {
   where: string | undefined;
   concurrently: boolean | undefined;
 }): string {
-  const schemaPrefix = options.schema ? `"${options.schema}".` : "";
+  const indexName = sanitizeIdentifier(options.name);
+  const targetTable = sanitizeTableName(options.table, options.schema);
   const uniqueClause = options.unique ? "UNIQUE " : "";
   const concurrentlyClause = options.concurrently ? "CONCURRENTLY " : "";
-  const usingClause = options.type ? `USING ${options.type} ` : "";
+  let usingClause = "";
+  if (options.type !== undefined) {
+    const normalizedMethod = options.type.trim().toLowerCase();
+    if (!VALID_INDEX_METHODS.has(normalizedMethod)) {
+      throw new ValidationError(
+        `Invalid index type "${options.type}". Allowed: ${[...VALID_INDEX_METHODS].join(", ")}`,
+      );
+    }
+    usingClause = `USING ${normalizedMethod} `;
+  }
   const whereClause = options.where
     ? ` WHERE ${sanitizeWhereClause(options.where)}`
     : "";
-  const isExpression = (col: string): boolean =>
-    col.includes("(") || col.includes(" ") || col.includes("::");
+  const isSimpleIdentifier = (col: string): boolean =>
+    /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(col);
   const columnList = options.columns
-    .map((c) => (isExpression(c) ? c : `"${c}"`))
+    .map((c) =>
+      isSimpleIdentifier(c)
+        ? sanitizeIdentifier(c)
+        : assertSafeSqlFragment(c, "index column expression"),
+    )
     .join(", ");
   return (
-    `CREATE ${uniqueClause}INDEX ${concurrentlyClause}"${options.name}" ` +
-    `ON ${schemaPrefix}"${options.table}" ${usingClause}(${columnList})${whereClause}`
+    `CREATE ${uniqueClause}INDEX ${concurrentlyClause}${indexName} ` +
+    `ON ${targetTable} ${usingClause}(${columnList})${whereClause}`
   );
 }
 
@@ -284,14 +315,15 @@ export function createDropIndexTool(adapter: PostgresAdapter): ToolDefinition {
     group: "core",
     inputSchema: DropIndexSchemaBase,
     outputSchema: IndexOperationOutputSchema,
-    annotations: write("Drop Index"),
-    icons: getToolIcons("core", write("Drop Index")),
+    annotations: destructive("Drop Index"),
+    icons: getToolIcons("core", destructive("Drop Index")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { name, schema, ifExists, cascade, concurrently } =
           DropIndexSchema.parse(params);
 
         const schemaName = schema ?? "public";
+        const qualifiedIndex = sanitizeTableName(name, schemaName);
         const ifExistsClause = ifExists === true ? "IF EXISTS " : "";
         const cascadeClause = cascade === true ? " CASCADE" : "";
         const concurrentlyClause = concurrently === true ? "CONCURRENTLY " : "";
@@ -303,7 +335,7 @@ export function createDropIndexTool(adapter: PostgresAdapter): ToolDefinition {
         );
         const existed = (existsCheck.rows?.length ?? 0) > 0;
 
-        const sql = `DROP INDEX ${concurrentlyClause}${ifExistsClause}"${schemaName}"."${name}"${cascadeClause}`;
+        const sql = `DROP INDEX ${concurrentlyClause}${ifExistsClause}${qualifiedIndex}${cascadeClause}`;
 
         await adapter.executeQuery(sql);
         return {

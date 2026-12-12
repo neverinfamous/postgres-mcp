@@ -1,0 +1,159 @@
+/**
+ * postgres-mcp - Secret Redaction, Log Sanitization & Prompt-Injection Nonce Fencing
+ *
+ * [INTENT]: Single source of truth for inline DSN/secret redaction, C0/C1/Unicode/BiDi
+ * control-character stripping, recursive sensitive-key scrubbing (including arrays),
+ * and per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing.
+ */
+
+import { randomBytes } from "node:crypto";
+import { isRecord } from "./type-guards.js";
+
+const SAFE_TOKEN_KEYS_RE =
+  /^(?:token_?estimate|tokens|tokenizer|primary_?key|partition_?key|subpartition_?key|foreign_?key|foreign_?keys|target_?key|schema_?key|conflict_?key|group_?key)$/i;
+
+const SENSITIVE_KEY_RE =
+  /password|passwd|pwd|secret|token|authorization|^key$|[_-]key$|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|authorization_?server_?url|bearer_?format|oauth_?config|^oauth$|scopes_?supported|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]key|signingkey|master[_-]key|masterkey|secret[_-]?key|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i;
+
+const CRED_URI_RE =
+  /(\b(?:postgresql|postgres|mysql|mysqlx|redis|rediss|mongodb|amqp|https?|ftp):\/\/[^:\s/@"']{0,64}:)([^\s/"'@]{1,256})(@[^\s/"'@]{1,256}|\.\.\.$|$)/gi;
+
+const CRED_PORT_RE = /^\d{1,5}$/;
+
+const AUTH_HEADER_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
+
+const KV_SECRET_RE =
+  /\b(password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token)\s*([=:])\s*(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s,;)"']+)/gi;
+
+/**
+ * Check whether an object property key holds sensitive credentials or auth config.
+ */
+export function isSensitiveKey(key: string): boolean {
+  if (SAFE_TOKEN_KEYS_RE.test(key)) {
+    return false;
+  }
+  return SENSITIVE_KEY_RE.test(key);
+}
+
+/**
+ * Strip C0 (`0x00-0x1F` except optionally preserved `\t\n\r`), `0x7F`, C1 (`0x80-0x9F`),
+ * Unicode line/paragraph separators (`\u2028`, `\u2029`), and BiDi override code points
+ * in a single linear O(N) pass without control-character regexes.
+ */
+export function stripUnsafeControlChars(
+  input: string,
+  preserveWhitespace = false,
+): string {
+  let out = "";
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i);
+    if (code <= 0x1f) {
+      if (
+        preserveWhitespace &&
+        (code === 0x09 || code === 0x0a || code === 0x0d)
+      ) {
+        out += input.charAt(i);
+      } else {
+        out += " ";
+      }
+      continue;
+    }
+    if (
+      code === 0x7f ||
+      (code >= 0x80 && code <= 0x9f) ||
+      code === 0x2028 ||
+      code === 0x2029 ||
+      (code >= 0x202a && code <= 0x202e) ||
+      (code >= 0x2066 && code <= 0x2069)
+    ) {
+      out += " ";
+      continue;
+    }
+    out += input.charAt(i);
+  }
+  return out;
+}
+
+/**
+ * Redact inline connection URIs (`postgres://user:pass@host`), Bearer/Basic headers,
+ * and `password=...` key-value pairs in free-form text or error strings.
+ */
+export function redactInlineSecrets(text: string): string {
+  if (text === "") return text;
+  const step1 = text.replace(
+    CRED_URI_RE,
+    (full: string, prefix: string, cred: string, suffix: string) => {
+      if (suffix.startsWith("@")) {
+        return `${prefix}[REDACTED]${suffix}`;
+      }
+      return CRED_PORT_RE.test(cred) ? full : `${prefix}[REDACTED]${suffix}`;
+    },
+  );
+  const step2 = step1.replace(AUTH_HEADER_RE, "$1 [REDACTED]");
+  return step2.replace(KV_SECRET_RE, "$1$2[REDACTED]");
+}
+
+/**
+ * Redact inline secrets and strip single-line log-forging control characters.
+ */
+export function sanitizeLogText(text: string): string {
+  return stripUnsafeControlChars(redactInlineSecrets(text), false);
+}
+
+/**
+ * Recursively redact sensitive keys and inline secrets across nested objects and arrays.
+ */
+export function redactSensitiveValue(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet(),
+): unknown {
+  if (depth > 16) return "[MAX_DEPTH]";
+  if (typeof value === "string") {
+    return stripUnsafeControlChars(redactInlineSecrets(value), true);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (seen.has(value)) {
+    return "[Circular]";
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSensitiveValue(item, depth + 1, seen));
+  }
+  if (!isRecord(value)) {
+    return value;
+  }
+  const out: Record<string, unknown> = {};
+  for (const [key, val] of Object.entries(value)) {
+    if (key === "__proto__") continue;
+    if (isSensitiveKey(key) && val !== undefined && val !== null) {
+      out[key] = "[REDACTED]";
+    } else {
+      out[key] = redactSensitiveValue(val, depth + 1, seen);
+    }
+  }
+  return out;
+}
+
+/**
+ * Wrap untrusted external/database/audit text in a per-response 128-bit random nonce
+ * tag (`<untrusted_remote_content_<32-hex>>`) after stripping unsafe control characters
+ * and neutralizing any inner `<untrusted_remote_content` closing-tag spoofing attempts.
+ */
+export function fenceUntrustedContent(
+  rawText: string,
+  maxChars?: number,
+): string {
+  const truncated =
+    maxChars !== undefined && maxChars > 0 && rawText.length > maxChars
+      ? `${rawText.slice(0, maxChars)}...[TRUNCATED]`
+      : rawText;
+  const cleaned = stripUnsafeControlChars(truncated, true).replace(
+    /<\s*(\/?)\s*untrusted_remote_content/gi,
+    "&lt;$1untrusted_remote_content",
+  );
+  const nonce = randomBytes(16).toString("hex");
+  return `<untrusted_remote_content_${nonce}>\n${cleaned}\n</untrusted_remote_content_${nonce}>`;
+}

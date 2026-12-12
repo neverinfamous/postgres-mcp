@@ -13,6 +13,7 @@ import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asNumber, asString } from "../../../../utils/type-guards.js";
+import { sanitizeTableName } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import {
   ListObjectsSchemaBase,
@@ -46,22 +47,36 @@ function mapObjectRows(rows: Record<string, unknown>[] | undefined): ListedObjec
 function buildSchemaFilter(
   schema: string | undefined,
   exclude: string[] | undefined,
-): string {
-  let filter = schema
-    ? `AND n.nspname = '${schema}'`
-    : `AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')`;
-  if (exclude && exclude.length > 0) {
-    filter += ` AND n.nspname NOT IN (${exclude.map((s) => `'${s}'`).join(", ")})`;
+): { clause: string; params: unknown[] } {
+  const params: unknown[] = [];
+  let clause: string;
+  if (schema !== undefined) {
+    params.push(schema);
+    clause = `AND n.nspname = $${String(params.length)}`;
+  } else {
+    clause = `AND n.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')`;
   }
-  return filter;
+  if (exclude && exclude.length > 0) {
+    params.push(exclude);
+    clause += ` AND NOT (n.nspname = ANY($${String(params.length)}::text[]))`;
+  }
+  return { clause, params };
 }
 
 async function fetchObjectsByType(
   adapter: PostgresAdapter,
   selectedTypes: string[],
-  schemaFilter: string,
+  schemaFilter: { clause: string; params: unknown[] },
 ): Promise<ListedObject[]> {
   const objects: ListedObject[] = [];
+  const { clause, params: filterParams } = schemaFilter;
+  const execFiltered = async (sql: string): Promise<ListedObject[]> => {
+    const res =
+      filterParams.length > 0
+        ? await adapter.executeQuery(sql, filterParams)
+        : await adapter.executeQuery(sql);
+    return mapObjectRows(res.rows);
+  };
   const classKinds = selectedTypes
     .map((t) => {
       if (t === "table") return `'r'`;
@@ -83,9 +98,9 @@ async function fetchObjectsByType(
           END as type,
           n.nspname as schema, c.relname as name, pg_get_userbyid(c.relowner) as owner
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relkind IN (${classKinds.join(", ")}) ${schemaFilter}
+      WHERE c.relkind IN (${classKinds.join(", ")}) ${clause}
       ORDER BY n.nspname, c.relname`;
-    objects.push(...mapObjectRows((await adapter.executeQuery(sql)).rows));
+    objects.push(...(await execFiltered(sql)));
   }
 
   if (selectedTypes.includes("function") || selectedTypes.includes("procedure")) {
@@ -96,25 +111,25 @@ async function fetchObjectsByType(
       SELECT CASE p.prokind WHEN 'p' THEN 'procedure' ELSE 'function' END as type,
              n.nspname as schema, p.proname as name, pg_get_userbyid(p.proowner) as owner
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-      WHERE p.prokind IN (${kindFilter.join(", ")}) ${schemaFilter}
+      WHERE p.prokind IN (${kindFilter.join(", ")}) ${clause}
       ORDER BY n.nspname, p.proname`;
-    objects.push(...mapObjectRows((await adapter.executeQuery(sql)).rows));
+    objects.push(...(await execFiltered(sql)));
   }
 
   if (selectedTypes.includes("index")) {
     const sql = `
       SELECT 'index' as type, n.nspname as schema, c.relname as name, pg_get_userbyid(c.relowner) as owner
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relkind = 'i' ${schemaFilter} ORDER BY n.nspname, c.relname`;
-    objects.push(...mapObjectRows((await adapter.executeQuery(sql)).rows));
+      WHERE c.relkind = 'i' ${clause} ORDER BY n.nspname, c.relname`;
+    objects.push(...(await execFiltered(sql)));
   }
 
   if (selectedTypes.includes("trigger")) {
     const sql = `
       SELECT DISTINCT 'trigger' as type, n.nspname as schema, t.tgname as name, pg_get_userbyid(c.relowner) as owner
       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE NOT t.tgisinternal ${schemaFilter} ORDER BY n.nspname, t.tgname`;
-    objects.push(...mapObjectRows((await adapter.executeQuery(sql)).rows));
+      WHERE NOT t.tgisinternal ${clause} ORDER BY n.nspname, t.tgname`;
+    objects.push(...(await execFiltered(sql)));
   }
 
   return objects;
@@ -219,8 +234,9 @@ async function fetchSequenceDetails(
   );
   if (metaResult.rows && metaResult.rows.length > 0) out = { ...out, ...metaResult.rows[0] };
   try {
+    const qualifiedSeq = sanitizeTableName(name, schemaName);
     const valueResult = await adapter.executeQuery(
-      `SELECT last_value, is_called FROM "${schemaName}"."${name}"`,
+      `SELECT last_value, is_called FROM ${qualifiedSeq}`,
     );
     const seqRow = valueResult.rows?.[0];
     if (seqRow) {

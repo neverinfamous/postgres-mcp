@@ -13,6 +13,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { validateNumericColumn } from "./math-utils.js";
@@ -49,6 +50,7 @@ interface HistogramBucket {
 async function computeDistributionMoments(
   ctx: DistributionQueryContext,
   groupFilter?: string,
+  extraParams?: readonly unknown[],
 ): Promise<DistributionMoments | null> {
   const filterClause = groupFilter
     ? ctx.whereClause
@@ -87,11 +89,10 @@ async function computeDistributionMoments(
     SELECT * FROM moments
   `;
 
+  const boundParams = [...(ctx.queryParams ?? []), ...(extraParams ?? [])];
   const result = await ctx.adapter.executeQuery(
     statsQuery,
-    ...(ctx.queryParams !== undefined && ctx.queryParams.length > 0
-      ? [ctx.queryParams]
-      : []),
+    ...(boundParams.length > 0 ? [boundParams] : []),
   );
   const row = result.rows?.[0];
   if (row?.["min_val"] == null || row["max_val"] == null) {
@@ -111,6 +112,7 @@ async function generateDistributionHistogram(
   minVal: number,
   maxVal: number,
   groupFilter?: string,
+  extraParams?: readonly unknown[],
 ): Promise<HistogramBucket[]> {
   const filterClause = groupFilter
     ? ctx.whereClause
@@ -130,11 +132,10 @@ async function generateDistributionHistogram(
     ORDER BY bucket
   `;
 
+  const boundParams = [...(ctx.queryParams ?? []), ...(extraParams ?? [])];
   const result = await ctx.adapter.executeQuery(
     histogramQuery,
-    ...(ctx.queryParams !== undefined && ctx.queryParams.length > 0
-      ? [ctx.queryParams]
-      : []),
+    ...(boundParams.length > 0 ? [boundParams] : []),
   );
   return (result.rows ?? []).map((row) => ({
     bucket: Number(row["bucket"]),
@@ -178,12 +179,13 @@ async function handleGroupedDistribution(
   const totalGroupCount = allGroupKeys.length;
   const groupKeys = allGroupKeys.slice(0, effectiveGroupLimit);
 
+  const groupParamIdx = (ctx.queryParams?.length ?? 0) + 1;
+  const groupFilter = `"${groupBy}" IS NOT DISTINCT FROM $${String(groupParamIdx)}`;
+
   const maybeGroups = await runSequential(groupKeys, async (groupKey) => {
-    const groupFilter =
-      typeof groupKey === "string"
-        ? `"${groupBy}" = '${groupKey.replace(/'/g, "''")}'`
-        : `"${groupBy}" = ${String(groupKey)}`;
-    const moments = await computeDistributionMoments(ctx, groupFilter);
+    const moments = await computeDistributionMoments(ctx, groupFilter, [
+      groupKey,
+    ]);
     if (moments === null) return null;
     const { minVal, maxVal, skewness, kurtosis } = moments;
     const bucketWidth =
@@ -193,6 +195,7 @@ async function handleGroupedDistribution(
       minVal,
       maxVal,
       groupFilter,
+      [groupKey],
     );
     return {
       groupKey,
@@ -257,6 +260,7 @@ async function handleStatsDistribution(
     };
 
     if (groupBy !== undefined) {
+      validateIdentifier(groupBy);
       return await handleGroupedDistribution(
         ctx,
         schemaName,

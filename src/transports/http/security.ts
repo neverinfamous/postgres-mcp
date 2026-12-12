@@ -6,77 +6,127 @@
  * protection, and body parsing.
  */
 
+import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isPrivateOrReservedIp, stripIpv6Brackets } from "../../auth/ip-cidr.js";
 import type { HttpTransportConfig } from "./types.js";
 
-// =============================================================================
-// DNS Rebinding Protection
-// =============================================================================
+const DEFAULT_ALLOWED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
+const MAX_RATE_LIMIT_IPS = 10_000;
+const MAX_JSON_NESTING_DEPTH = 32;
+const MAX_JSONRPC_BATCH_SIZE = 16;
+
+export function parseStrictPositiveInt(
+  raw: string | undefined,
+  fallback: number,
+): number {
+  if (raw === undefined || raw === "") return fallback;
+  const trimmed = raw.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) return fallback;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+export function verifyBearerTokenConstantTime(
+  providedToken: string,
+  expectedToken: string,
+): boolean {
+  const providedDigest = createHash("sha256")
+    .update(providedToken, "utf8")
+    .digest();
+  const expectedDigest = createHash("sha256")
+    .update(expectedToken, "utf8")
+    .digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
+}
+
+function parseStrictHostHeader(hostHeader: string): string | null {
+  const trimmed = hostHeader.trim();
+  if (trimmed === "" || trimmed.length > 255) return null;
+  for (let i = 0; i < trimmed.length; i++) {
+    const c = trimmed.charCodeAt(i);
+    if (c <= 0x20 || c >= 0x7f) return null;
+  }
+  if (/[@/\\?#]/.test(trimmed)) return null;
+
+  if (trimmed.startsWith("[")) {
+    const closeIdx = trimmed.indexOf("]");
+    if (closeIdx <= 1) return null;
+    const ipv6Host = trimmed.slice(1, closeIdx).toLowerCase();
+    const rest = trimmed.slice(closeIdx + 1);
+    if (rest !== "" && !/^:\d{1,5}$/.test(rest)) return null;
+    return ipv6Host;
+  }
+
+  const colonIdx = trimmed.indexOf(":");
+  if (colonIdx !== -1) {
+    if (trimmed.includes(":", colonIdx + 1)) return null;
+    const portStr = trimmed.slice(colonIdx + 1);
+    if (!/^\d{1,5}$/.test(portStr)) return null;
+    const portNum = Number(portStr);
+    if (portNum < 1 || portNum > 65535) return null;
+    const hostPart = trimmed.slice(0, colonIdx).toLowerCase();
+    return hostPart !== "" ? hostPart : null;
+  }
+
+  return trimmed.toLowerCase();
+}
+
+function writeForbiddenHost(res: ServerResponse, message: string): false {
+  res.writeHead(403, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: { code: -32000, message },
+      id: null,
+    }),
+  );
+  return false;
+}
 
 /**
- * Default allowed hostnames for DNS rebinding protection.
- * Matches the MCP SDK's `localhostHostValidation()` — allows only localhost
- * addresses to prevent DNS rebinding attacks on local servers.
- */
-const ALLOWED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
-
-/**
- * Validate the Host header to prevent DNS rebinding attacks.
- *
- * DNS rebinding attacks bypass same-origin policy by manipulating DNS to
- * point attacker-controlled domains to localhost, allowing malicious
- * websites to access local MCP servers.
- *
- * Equivalent to the MCP SDK's `localhostHostValidation()` middleware,
- * adapted for raw Node.js HTTP (non-Express).
- *
- * @returns true if the request should proceed, false if it was rejected
+ * Validate the Host header to prevent DNS rebinding and userinfo (`evil@127.0.0.1`) attacks.
  */
 export function validateHostHeader(
   req: IncomingMessage,
   res: ServerResponse,
+  config?: Pick<HttpTransportConfig, "host" | "allowedHosts">,
 ): boolean {
   const hostHeader = req.headers.host;
   if (!hostHeader) {
-    res.writeHead(403, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: "Missing Host header" },
-        id: null,
-      }),
-    );
-    return false;
+    return writeForbiddenHost(res, "Missing Host header");
   }
 
-  let hostname: string;
-  try {
-    hostname = new URL(`http://${hostHeader}`).hostname;
-  } catch {
-    res.writeHead(403, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: `Invalid Host header: ${hostHeader}` },
-        id: null,
-      }),
-    );
-    return false;
+  const hostname = parseStrictHostHeader(hostHeader);
+  if (hostname === null) {
+    return writeForbiddenHost(res, "Invalid Host header");
   }
 
-  if (!ALLOWED_HOSTNAMES.has(hostname)) {
-    res.writeHead(403, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: `Invalid Host: ${hostname}` },
-        id: null,
-      }),
-    );
-    return false;
+  if (DEFAULT_ALLOWED_HOSTNAMES.has(hostname)) {
+    return true;
   }
 
-  return true;
+  const bindHost = config?.host
+    ? stripIpv6Brackets(config.host).toLowerCase()
+    : undefined;
+  if (
+    bindHost !== undefined &&
+    bindHost !== "0.0.0.0" &&
+    bindHost !== "::" &&
+    hostname === bindHost
+  ) {
+    return true;
+  }
+
+  if (config?.allowedHosts) {
+    for (const allowed of config.allowedHosts) {
+      if (stripIpv6Brackets(allowed).trim().toLowerCase() === hostname) {
+        return true;
+      }
+    }
+  }
+
+  return writeForbiddenHost(res, `Invalid Host: ${hostname}`);
 }
 
 /**
@@ -97,23 +147,42 @@ export const DEFAULTS = {
 
 /**
  * Extract the client IP address from the request.
- * When trustProxy is enabled, uses the leftmost IP from X-Forwarded-For.
- * Falls back to req.socket.remoteAddress.
+ * When `trustProxy` is enabled, walks `X-Forwarded-For` right-to-left to select
+ * the rightmost non-private/non-loopback IP (falling back to rightmost valid IP),
+ * preventing attacker-prepended `X-Forwarded-For` spoofing.
  */
-export function getClientIp(req: IncomingMessage, trustProxy: boolean): string {
+export function getClientIp(
+  req: IncomingMessage,
+  trustProxyOrConfig: boolean | Pick<HttpTransportConfig, "trustProxy">,
+): string {
+  const trustProxy =
+    typeof trustProxyOrConfig === "boolean"
+      ? trustProxyOrConfig
+      : (trustProxyOrConfig.trustProxy ?? false);
   if (trustProxy) {
     const forwarded = req.headers["x-forwarded-for"];
     if (typeof forwarded === "string") {
-      const firstIp = forwarded.split(",")[0]?.trim();
-      if (firstIp) return firstIp;
+      const candidates = forwarded
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+      for (let i = candidates.length - 1; i >= 0; i--) {
+        const candidate = candidates[i];
+        if (candidate !== undefined && !isPrivateOrReservedIp(candidate)) {
+          return candidate;
+        }
+      }
+      const rightmost = candidates[candidates.length - 1];
+      if (rightmost !== undefined) {
+        return rightmost;
+      }
     }
   }
   return req.socket.remoteAddress ?? "unknown";
 }
 
 /**
- * Check rate limit for a request.
- * @returns Object with `allowed` flag and optional `retryAfterSeconds`.
+ * Check rate limit for a request (capped at 10,000 tracked IPs).
  */
 export function checkRateLimit(
   req: IncomingMessage,
@@ -129,14 +198,23 @@ export function checkRateLimit(
   const windowMs = config.rateLimitWindowMs ?? DEFAULTS.RATE_LIMIT_WINDOW_MS;
   const maxRequests =
     config.rateLimitMaxRequests ??
-    (process.env["MCP_RATE_LIMIT_MAX"]
-      ? parseInt(process.env["MCP_RATE_LIMIT_MAX"], 10)
-      : DEFAULTS.RATE_LIMIT_MAX_REQUESTS);
+    parseStrictPositiveInt(
+      process.env["MCP_RATE_LIMIT_MAX"],
+      DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
+    );
 
   const entry = rateLimitMap.get(clientIp);
 
   if (!entry || now > entry.resetTime) {
-    // Start new window
+    if (!rateLimitMap.has(clientIp) && rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
+      for (const [ip, existing] of rateLimitMap) {
+        if (now > existing.resetTime) rateLimitMap.delete(ip);
+      }
+      if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
+        const oldestIp = rateLimitMap.keys().next().value;
+        if (oldestIp !== undefined) rateLimitMap.delete(oldestIp);
+      }
+    }
     rateLimitMap.set(clientIp, { count: 1, resetTime: now + windowMs });
     return { allowed: true };
   }
@@ -278,10 +356,33 @@ export function setCorsHeaders(
 // Body Parsing
 // =============================================================================
 
+function assertJsonShapeBounds(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_NESTING_DEPTH) {
+    throw new Error("JSON nesting depth exceeds maximum allowed limit");
+  }
+  if (depth === 0 && Array.isArray(value) && value.length > MAX_JSONRPC_BATCH_SIZE) {
+    throw new Error(
+      `JSON-RPC batch size exceeds maximum allowed (${String(MAX_JSONRPC_BATCH_SIZE)})`,
+    );
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertJsonShapeBounds(item, depth + 1);
+    }
+    return;
+  }
+  for (const val of Object.values(value)) {
+    assertJsonShapeBounds(val, depth + 1);
+  }
+}
+
 /**
  * Read and parse JSON body from an incoming request.
  * Returns undefined for GET/DELETE/OPTIONS (no body expected).
- * Enforces maxBodySize limit while streaming to prevent memory exhaustion.
+ * Enforces maxBodySize, JSON nesting depth (`<= 32`), and batch array size (`<= 16`).
  */
 export async function readBody(
   req: IncomingMessage,
@@ -328,10 +429,22 @@ export async function readBody(
         resolve(undefined);
         return;
       }
+      let parsed: unknown;
       try {
-        resolve(JSON.parse(raw));
+        parsed = JSON.parse(raw);
       } catch {
         reject(new Error("Invalid JSON in request body"));
+        return;
+      }
+      try {
+        assertJsonShapeBounds(parsed);
+        resolve(parsed);
+      } catch (err: unknown) {
+        reject(
+          err instanceof Error
+            ? err
+            : new Error("Invalid JSON in request body"),
+        );
       }
     });
     req.on("error", reject);

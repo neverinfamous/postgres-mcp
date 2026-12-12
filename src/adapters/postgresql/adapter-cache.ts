@@ -1,28 +1,20 @@
 /**
  * postgres-mcp — Adapter Metadata Cache
  *
- * TTL-based in-memory cache for schema metadata (table descriptions,
- * index lists). Extracted from `postgres-adapter.ts` to keep that file
- * under the 500-line target.
- *
- * Exported helpers are used exclusively by `PostgresAdapter`.
+ * Bounded TTL-based in-memory cache for schema metadata (table descriptions,
+ * index lists) with comment-aware lexical DDL cache invalidation.
  */
 
-/**
- * Default cache TTL in milliseconds (configurable via METADATA_CACHE_TTL_MS env var).
- */
-const parsedCacheTtlMs = parseInt(
-  process.env["METADATA_CACHE_TTL_MS"] ?? "30000",
-  10,
-);
+import { tokenizePgSql, type PgToken } from "../../utils/pg-sql-lexer.js";
+
+const MAX_METADATA_CACHE_ENTRIES = 500;
+const rawTtl = process.env["METADATA_CACHE_TTL_MS"] ?? "30000";
+const parsedCacheTtlMs = /^\d+$/.test(rawTtl) ? Number(rawTtl) : 30000;
 export const DEFAULT_CACHE_TTL_MS =
-  Number.isFinite(parsedCacheTtlMs) && parsedCacheTtlMs > 0
+  Number.isSafeInteger(parsedCacheTtlMs) && parsedCacheTtlMs > 0
     ? parsedCacheTtlMs
     : 30000;
 
-/**
- * Metadata cache entry with TTL support.
- */
 export interface CacheEntry<T> {
   data: T;
   timestamp: number;
@@ -30,10 +22,6 @@ export interface CacheEntry<T> {
 
 export type MetadataCache = Map<string, CacheEntry<unknown>>;
 
-/**
- * Retrieve a cached value if it has not yet expired.
- * Returns `undefined` on a cache miss or TTL expiry.
- */
 export function getCached(
   cache: MetadataCache,
   key: string,
@@ -48,21 +36,20 @@ export function getCached(
   return entry.data;
 }
 
-/**
- * Store a value in the metadata cache with the current timestamp.
- */
 export function setCache(
   cache: MetadataCache,
   key: string,
   data: unknown,
 ): void {
+  if (!cache.has(key) && cache.size >= MAX_METADATA_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
   cache.set(key, { data, timestamp: Date.now() });
 }
 
-/**
- * Invalidate cached metadata for a specific table.
- * Called after DDL operations that change table structure.
- */
 export function invalidateTableCache(
   cache: MetadataCache,
   tableName: string,
@@ -73,10 +60,6 @@ export function invalidateTableCache(
   cache.delete("all_indexes");
 }
 
-/**
- * Invalidate all schema-related metadata caches.
- * Used when the specific affected table cannot be determined.
- */
 export function invalidateSchemaCache(cache: MetadataCache): void {
   for (const key of cache.keys()) {
     if (
@@ -89,58 +72,83 @@ export function invalidateSchemaCache(cache: MetadataCache): void {
   }
 }
 
+const DDL_VERBS = new Set(["ALTER", "CREATE", "DROP", "TRUNCATE"]);
+
+export function isDdlStatement(sql: string): boolean {
+  try {
+    const tokens = tokenizePgSql(sql);
+    const first = tokens[0];
+    return first?.kind === "word" && DDL_VERBS.has(first.upper);
+  } catch {
+    return false;
+  }
+}
+
+function readTargetRelation(
+  tokens: readonly PgToken[],
+  startIdx: number,
+): { schema: string; table: string } | null {
+  let idx = startIdx;
+  while (
+    tokens[idx]?.kind === "word" &&
+    (tokens[idx]?.upper === "IF" ||
+      tokens[idx]?.upper === "NOT" ||
+      tokens[idx]?.upper === "EXISTS" ||
+      tokens[idx]?.upper === "ONLY")
+  ) {
+    idx++;
+  }
+  const first = tokens[idx];
+  if (first?.kind !== "word" && first?.kind !== "ident") return null;
+  if (
+    tokens[idx + 1]?.kind === "dot" &&
+    (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
+  ) {
+    const second = tokens[idx + 2];
+    if (second !== undefined) {
+      return { schema: first.raw, table: second.raw };
+    }
+  }
+  return { schema: "public", table: first.raw };
+}
+
 /**
- * Detect DDL statements and invalidate the appropriate cache entries.
- * Extracts the table name from common DDL patterns; falls back to
- * full schema cache invalidation for ambiguous statements.
+ * Detect DDL statements lexically (ignoring leading/inline comments) and invalidate cache entries.
  */
 export function invalidateCacheForDdl(cache: MetadataCache, sql: string): void {
-  const normalized = sql.replace(/\s+/g, " ").trim().toUpperCase();
-
-  // Match: ALTER TABLE, CREATE TABLE, DROP TABLE
-  const tableMatch =
-    /^(?:ALTER|CREATE|DROP)\s+TABLE\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?(?:"([^"]+)"\.)?("([^"]+)"|([a-z_][a-z0-9_]*))/i.exec(
-      sql.replace(/\s+/g, " ").trim(),
-    );
-  if (tableMatch) {
-    const schema = tableMatch[1] ?? "public";
-    const table = tableMatch[3] ?? tableMatch[4] ?? "";
-    if (table) {
-      invalidateTableCache(cache, table, schema);
-      return;
-    }
-  }
-
-  // Match: TRUNCATE [TABLE]
-  const truncateMatch =
-    /^TRUNCATE\s+(?:TABLE\s+)?(?:"([^"]+)"\.)?("([^"]+)"|([a-z_][a-z0-9_]*))/i.exec(
-      sql.replace(/\s+/g, " ").trim(),
-    );
-  if (truncateMatch) {
-    const schema = truncateMatch[1] ?? "public";
-    const table = truncateMatch[3] ?? truncateMatch[4] ?? "";
-    if (table) {
-      invalidateTableCache(cache, table, schema);
-      return;
-    }
-  }
-
-  // Match: CREATE/DROP INDEX — invalidate all (index targets are harder to parse)
-  if (
-    normalized.startsWith("CREATE INDEX") ||
-    normalized.startsWith("CREATE UNIQUE INDEX") ||
-    normalized.startsWith("DROP INDEX")
-  ) {
+  let tokens: PgToken[];
+  try {
+    tokens = tokenizePgSql(sql);
+  } catch {
     invalidateSchemaCache(cache);
     return;
   }
-
-  // Any other DDL-like statement: broad invalidation as safety net
-  if (
-    normalized.startsWith("ALTER ") ||
-    normalized.startsWith("CREATE ") ||
-    normalized.startsWith("DROP ")
-  ) {
-    invalidateSchemaCache(cache);
+  const first = tokens[0];
+  if (first?.kind !== "word" || !DDL_VERBS.has(first.upper)) {
+    return;
   }
+  const second = tokens[1];
+  if (
+    (first.upper === "ALTER" ||
+      first.upper === "CREATE" ||
+      first.upper === "DROP") &&
+    second?.kind === "word" &&
+    second.upper === "TABLE"
+  ) {
+    const target = readTargetRelation(tokens, 2);
+    if (target !== null) {
+      invalidateTableCache(cache, target.table, target.schema);
+      return;
+    }
+  }
+  if (first.upper === "TRUNCATE") {
+    const startIdx =
+      second?.kind === "word" && second.upper === "TABLE" ? 2 : 1;
+    const target = readTargetRelation(tokens, startIdx);
+    if (target !== null) {
+      invalidateTableCache(cache, target.table, target.schema);
+      return;
+    }
+  }
+  invalidateSchemaCache(cache);
 }

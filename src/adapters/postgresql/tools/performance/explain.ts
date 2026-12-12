@@ -16,10 +16,24 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
+  classifySqlForRead,
+  classifySqlForWrite,
+} from "../../../../utils/pg-sql-classifier.js";
+import {
   ExplainSchema,
   ExplainSchemaBase,
   ExplainOutputSchema,
 } from "../../schemas/index.js";
+
+async function runReadOnlyExplain(
+  adapter: PostgresAdapter,
+  explainSql: string,
+  queryParams: unknown[],
+): Promise<Awaited<ReturnType<PostgresAdapter["executeQuery"]>>> {
+  return typeof adapter.executeReadOnlyPoolQuery === "function"
+    ? adapter.executeReadOnlyPoolQuery(explainSql, queryParams)
+    : adapter.executeQuery(explainSql, queryParams);
+}
 
 export function createExplainTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -42,9 +56,12 @@ export function createExplainTool(adapter: PostgresAdapter): ToolDefinition {
             "Missing required parameter: sql (or query alias)",
           );
         }
+        // Reject multi-statement stacked queries (`; DROP ...`) and `COPY ... PROGRAM`
+        classifySqlForWrite(sql);
         const fmt = format ?? "text";
         const explainSql = `EXPLAIN (FORMAT ${fmt.toUpperCase()}) ${sql}`;
-        const result = await adapter.executeQuery(
+        const result = await runReadOnlyExplain(
+          adapter,
           explainSql,
           queryParams ?? [],
         );
@@ -89,9 +106,12 @@ export function createExplainAnalyzeTool(
             "Missing required parameter: sql (or query alias)",
           );
         }
+        // EXPLAIN ANALYZE executes the query — strictly enforce single-statement read-only SQL
+        classifySqlForRead(sql);
         const fmt = format ?? "text";
         const explainSql = `EXPLAIN (ANALYZE, FORMAT ${fmt.toUpperCase()}) ${sql}`;
-        const result = await adapter.executeQuery(
+        const result = await runReadOnlyExplain(
+          adapter,
           explainSql,
           queryParams ?? [],
         );
@@ -138,9 +158,12 @@ export function createExplainBuffersTool(
             "Missing required parameter: sql (or query alias)",
           );
         }
+        // EXPLAIN (ANALYZE, BUFFERS) executes the query — strictly enforce single-statement read-only SQL
+        classifySqlForRead(sql);
         const fmt = format ?? "text";
         const explainSql = `EXPLAIN (ANALYZE, BUFFERS, FORMAT ${fmt.toUpperCase()}) ${sql}`;
-        const result = await adapter.executeQuery(
+        const result = await runReadOnlyExplain(
+          adapter,
           explainSql,
           queryParams ?? [],
         );

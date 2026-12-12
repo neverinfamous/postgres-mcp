@@ -75,8 +75,18 @@ const MATRIX_CASES: readonly MatrixCase[] = [
     },
   },
   {
-    label: "core only (codemode auto-injected)",
+    label: "core only (no silent codemode auto-injection)",
     filter: "core",
+    expect: {
+      CORE: true,
+      CODE_MODE: false,
+      HELP_GROUPS: false,
+      ACTIVE_TOOLS: false,
+    },
+  },
+  {
+    label: "core + explicit codemode",
+    filter: "core,codemode",
     expect: {
       CORE: true,
       CODE_MODE: true,

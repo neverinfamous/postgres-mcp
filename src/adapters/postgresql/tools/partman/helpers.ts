@@ -10,6 +10,11 @@ import {
   ExtensionNotAvailableError,
 } from "../../../../types/index.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
+import {
+  needsQuoting,
+  sanitizeIdentifier,
+  validateIdentifier,
+} from "../../../../utils/identifiers.js";
 
 /**
  * Default row limit for partman list/analysis tools.
@@ -25,14 +30,54 @@ export const DEFAULT_PARTMAN_LIMIT = 50;
  * This helper rejects names containing single quotes or semicolons to mitigate
  * injection risk in that narrow context.
  */
+/**
+ * Validate a pg_partman table name (`table` or `schema.table`) strictly against
+ * PostgreSQL identifier rules before SQL interpolation.
+ */
 export function sanitizePartmanTableName(tableName: string): string {
-  if (tableName.includes("'") || tableName.includes(";")) {
+  const parts = tableName.split(".");
+  if (parts.length < 1 || parts.length > 2) {
     throw new ValidationError(
       "Table name contains invalid characters for pg_partman operations",
       { tableName },
     );
   }
+  for (const part of parts) {
+    try {
+      validateIdentifier(part);
+    } catch {
+      throw new ValidationError(
+        "Table name contains invalid characters for pg_partman operations",
+        { tableName },
+      );
+    }
+  }
   return tableName;
+}
+
+/**
+ * Format a schema identifier safely for SQL interpolation (quoting reserved/mixed-case
+ * identifiers while keeping simple lowercase schema names unquoted).
+ */
+export function formatPartmanSchemaIdent(schema: string): string {
+  validateIdentifier(schema);
+  return needsQuoting(schema) ? sanitizeIdentifier(schema) : schema;
+}
+
+/**
+ * Safely format a single-quoted string literal for pg_partman named arguments
+ * (rejecting control characters, single quotes, and semicolons).
+ */
+export function sanitizePartmanStringArg(value: string, label: string): string {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 0x1f || c === 0x7f || c === 0x27 || c === 0x3b) {
+      throw new ValidationError(
+        `Invalid ${label} for pg_partman operation: contains disallowed characters`,
+      );
+    }
+  }
+  return value;
 }
 /**
  * Detect the schema where pg_partman is installed.
@@ -55,7 +100,7 @@ export async function getPartmanSchema(
     });
   }
 
-  return schema;
+  return formatPartmanSchemaIdent(schema);
 }
 
 /**
@@ -75,13 +120,14 @@ export async function ensurePartmanSchemaAlias(
   partmanSchema: string,
 ): Promise<void> {
   try {
+    const safeSchema = formatPartmanSchemaIdent(partmanSchema.replace(/^"|"$/g, ""));
     await adapter.executeQuery("CREATE SCHEMA IF NOT EXISTS partman");
     await adapter.executeQuery(`
       CREATE OR REPLACE FUNCTION partman.check_control_type(
         p_parent_schema text, p_parent_tablename text, p_control text
       ) RETURNS TABLE(general_type text, exact_type text)
       LANGUAGE sql STABLE AS $$
-        SELECT * FROM ${partmanSchema}.check_control_type(p_parent_schema, p_parent_tablename, p_control)
+        SELECT * FROM ${safeSchema}.check_control_type(p_parent_schema, p_parent_tablename, p_control)
       $$
     `);
   } catch {

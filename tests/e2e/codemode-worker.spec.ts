@@ -11,15 +11,14 @@ const WORKER_PORT = 3125;
 
 test.describe.configure({ mode: "serial" });
 
-test.describe("Code Mode Worker-Thread Execution", () => {
+test.describe("Code Mode Isolated-VM Execution", () => {
   let client: Client;
 
   test.beforeAll(async () => {
-    process.env.CODEMODE_WORKER = "true";
     await startServer(
       WORKER_PORT,
       ["--tool-filter", "codemode,core"],
-      "worker-mode",
+      "isolate-mode",
     );
     client = await createClient(`http://127.0.0.1:${WORKER_PORT}`);
   });
@@ -29,11 +28,10 @@ test.describe("Code Mode Worker-Thread Execution", () => {
       if (client) await client.close();
     } finally {
       stopServer(WORKER_PORT);
-      delete process.env.CODEMODE_WORKER;
     }
   });
 
-  test("should successfully execute simple expressions in worker sandbox", async () => {
+  test("should successfully execute simple expressions in isolated-vm sandbox", async () => {
     const response = await callToolAndParse(client, "pg_execute_code", {
       code: "10 + 20",
     });
@@ -45,7 +43,7 @@ test.describe("Code Mode Worker-Thread Execution", () => {
     expect((response.metrics as any).wallTimeMs).toBeGreaterThanOrEqual(0);
   });
 
-  test("should execute pg.* API tools in worker sandbox", async () => {
+  test("should execute pg.* API tools in isolated-vm sandbox", async () => {
     const code = `
       const p = await pg.core.readQuery({ sql: "SELECT 42 as num" });
       return p.rows[0].num;
@@ -59,8 +57,8 @@ test.describe("Code Mode Worker-Thread Execution", () => {
     expect(response.result).toBe(42);
   });
 
-  test("should enforce timeouts via ResourceLimits in worker sandbox", async () => {
-    // A tight infinite loop that will trigger the hard timeout in worker_threads
+  test("should enforce timeouts in isolated-vm sandbox", async () => {
+    // A tight infinite loop that triggers the hard timeout in isolated-vm
     const code = `
       let x = 0;
       while (true) { x++; }
@@ -73,6 +71,6 @@ test.describe("Code Mode Worker-Thread Execution", () => {
     });
 
     expect(response.success).toBe(false);
-    expect(response.error).toMatch(/timed out|Worker exited with code/i);
+    expect(response.error).toMatch(/Execution timeout|timed out/i);
   });
 });

@@ -21,6 +21,10 @@ import {
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import {
   CitextCreateExtensionSchemaBase,
   CitextCreateExtensionSchema,
   CitextConvertColumnSchema,
@@ -53,6 +57,7 @@ citext is ideal for emails, usernames, and other identifiers where case shouldn'
 
         let query = "CREATE EXTENSION IF NOT EXISTS citext";
         if (schema !== undefined && schema.length > 0) {
+          const quotedSchema = sanitizeIdentifier(schema);
           const schemaCheck = await adapter.executeQuery(
             `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
             [schema],
@@ -62,7 +67,7 @@ citext is ideal for emails, usernames, and other identifiers where case shouldn'
               code: "SCHEMA_NOT_FOUND",
             });
           }
-          query += ` SCHEMA "${schema}"`;
+          query += ` SCHEMA ${quotedSchema}`;
         }
 
         await adapter.executeQuery(query);
@@ -185,27 +190,39 @@ async function assertCitextAndColumn(
   return { dataType, currentType: dataType === "USER-DEFINED" ? udtName : dataType };
 }
 
+const ALLOWED_CITEXT_TARGET_TYPE_RE =
+  /^(?:citext|text|varchar|character varying|varchar\(\d{1,5}\)|character varying\(\d{1,5}\))$/i;
+
 async function handleCitextConvertColumn(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
   const parsed = CitextConvertColumnSchema.parse(params ?? {});
   const { table, column, schema: schemaOpt, toType } = parsed;
+  const trimmedToType = toType.trim();
+  if (!ALLOWED_CITEXT_TARGET_TYPE_RE.test(trimmedToType)) {
+    throw new ValidationError(
+      `Invalid target type "${toType}". Allowed types: citext, text, varchar, character varying`,
+      { code: "INVALID_TARGET_TYPE" },
+    );
+  }
+  const normalizedToType = trimmedToType.toLowerCase();
   const schemaName = schemaOpt ?? "public";
-  const qualifiedTable = `"${schemaName}"."${table}"`;
+  const qualifiedTable = sanitizeTableName(table, schemaName);
+  const quotedCol = sanitizeIdentifier(column);
 
   const { dataType, currentType } = await assertCitextAndColumn(
     adapter, schemaName, table, column, qualifiedTable,
   );
-  if (currentType === toType) {
+  if (currentType.toLowerCase() === normalizedToType) {
     return {
       success: true,
-      message: `Column ${column} is already ${toType}`,
+      message: `Column ${column} is already ${normalizedToType}`,
       wasAlreadyCitext: currentType === "citext",
     };
   }
 
-  validateColumnTypeConversion(column, dataType, currentType, toType);
+  validateColumnTypeConversion(column, dataType, currentType, normalizedToType);
   const dependentViews = await fetchDependentViews(adapter, schemaName, table, column);
   if (dependentViews.length > 0) {
     throw new ValidationError(
@@ -217,11 +234,11 @@ async function handleCitextConvertColumn(
 
   try {
     await adapter.executeQuery(
-      `ALTER TABLE ${qualifiedTable} ALTER COLUMN "${column}" TYPE ${toType} USING "${column}"::${toType}`,
+      `ALTER TABLE ${qualifiedTable} ALTER COLUMN ${quotedCol} TYPE ${normalizedToType} USING ${quotedCol}::${normalizedToType}`,
     );
     return {
       success: true,
-      message: `Column ${column} converted from ${currentType} to ${toType}`,
+      message: `Column ${column} converted from ${currentType} to ${normalizedToType}`,
       table: qualifiedTable,
       previousType: currentType,
     };

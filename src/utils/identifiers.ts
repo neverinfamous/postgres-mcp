@@ -142,15 +142,14 @@ export function validateIdentifier(name: string): void {
     );
   }
 
-  if (name.length > MAX_IDENTIFIER_LENGTH) {
+  if (Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH) {
     throw new InvalidIdentifierError(
       name,
-      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} characters`,
+      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
     );
   }
 
   if (!IDENTIFIER_PATTERN.test(name)) {
-    // Check if user is trying to use schema.table format
     if (name.includes(".")) {
       throw new InvalidIdentifierError(
         name,
@@ -196,12 +195,10 @@ export function sanitizeIdentifier(name: string): string {
  * @returns True if the identifier needs quoting
  */
 export function needsQuoting(name: string): boolean {
-  // Reserved keywords need quoting
+  validateIdentifier(name);
   if (RESERVED_KEYWORDS.has(name.toLowerCase())) {
     return true;
   }
-
-  // Identifiers with mixed case, starting with underscore, or containing $ need quoting for safety
   if (
     name !== name.toLowerCase() ||
     name.startsWith("_") ||
@@ -209,7 +206,6 @@ export function needsQuoting(name: string): boolean {
   ) {
     return true;
   }
-
   return false;
 }
 
@@ -306,71 +302,37 @@ export function generateIndexName(
 ): string {
   const columnPart = Array.isArray(columns) ? columns.join("_") : columns;
   const name = `${prefix}_${table}_${columnPart}`;
-
-  // Truncate if needed
-  const truncated =
-    name.length > MAX_IDENTIFIER_LENGTH
-      ? name.substring(0, MAX_IDENTIFIER_LENGTH)
-      : name;
-
-  // Validate the generated name
+  let truncated = name;
+  while (Buffer.byteLength(truncated, "utf8") > MAX_IDENTIFIER_LENGTH) {
+    truncated = truncated.slice(0, -1);
+  }
   validateIdentifier(truncated);
-
   return sanitizeIdentifier(truncated);
 }
 
 /**
- * Quote an identifier for safe use in SQL without strict validation.
- *
- * Unlike sanitizeIdentifier(), this function:
- * - Allows reserved keywords (they become valid when quoted)
- * - Allows any valid PostgreSQL identifier characters
- * - Only validates basic safety (length, no dangerous characters)
- *
- * Use this for user-provided names like savepoints where reserved keywords
- * are perfectly valid PostgreSQL identifiers when properly quoted.
- *
- * @param name - The identifier to quote
- * @returns The double-quoted identifier safe for SQL interpolation
- * @throws InvalidIdentifierError if the identifier is genuinely invalid
- *
- * @example
- * quoteIdentifier('outer') // Returns: "outer" (reserved keyword, but valid)
- * quoteIdentifier('my_savepoint') // Returns: "my_savepoint"
- * quoteIdentifier('sp1') // Returns: "sp1"
+ * Quote an identifier validated against `IDENTIFIER_PATTERN` and `MAX_IDENTIFIER_LENGTH`.
  */
 export function quoteIdentifier(name: string): string {
-  if (!name || typeof name !== "string") {
+  return sanitizeIdentifier(name);
+}
+
+/**
+ * Safely double-quote a PostgreSQL catalog-sourced identifier (escaping `"` as `""`),
+ * rejecting empty strings, null bytes, and >63-byte identifiers.
+ */
+export function quoteCatalogIdentifier(name: string): string {
+  if (!name || name.includes("\x00")) {
     throw new InvalidIdentifierError(
       name,
-      "Identifier must be a non-empty string",
+      "Catalog identifier must be a non-empty string without null bytes",
     );
   }
-
-  if (name.length > MAX_IDENTIFIER_LENGTH) {
+  if (Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH) {
     throw new InvalidIdentifierError(
       name,
-      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} characters`,
+      `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
     );
   }
-
-  // Basic pattern validation - allows letters, digits, underscores, dollar signs
-  // This is less strict than validateIdentifier() - allows reserved keywords
-  if (!IDENTIFIER_PATTERN.test(name)) {
-    // Check if user is trying to use schema.table format
-    if (name.includes(".")) {
-      throw new InvalidIdentifierError(
-        name,
-        'Schema-qualified names (schema.table) are not supported in this parameter. Use the separate "schema" parameter instead.',
-      );
-    }
-    throw new InvalidIdentifierError(
-      name,
-      "Identifier contains invalid characters. Must start with a letter or underscore and contain only letters, digits, underscores, or dollar signs",
-    );
-  }
-
-  // IDENTIFIER_PATTERN guarantees no double-quote characters can pass,
-  // so the previous .replace(/"/g, '""') was always a no-op allocation.
-  return `"${name}"`;
+  return `"${name.replace(/"/g, '""')}"`;
 }

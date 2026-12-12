@@ -255,12 +255,25 @@ async function handleKcacheResourceAnalysis(
       })
       .parse(params ?? {});
 
-    if (parsed.limit !== undefined && parsed.limit < 1) {
-      throw new ValidationError("limit must be greater than or equal to 1");
+    if (
+      parsed.limit !== undefined &&
+      (!Number.isInteger(parsed.limit) || parsed.limit < 1)
+    ) {
+      throw new ValidationError("limit must be an integer greater than or equal to 1");
     }
 
     const thresholdVal = parsed.threshold ?? 0.5;
+    if (!Number.isFinite(thresholdVal) || thresholdVal <= 0) {
+      throw new ValidationError("threshold must be a positive finite number");
+    }
     const effectiveLimit = Math.min(parsed.limit ?? 5, 100);
+    if (
+      parsed.queryPreviewLength !== undefined &&
+      (!Number.isInteger(parsed.queryPreviewLength) ||
+        parsed.queryPreviewLength < 0)
+    ) {
+      throw new ValidationError("queryPreviewLength must be a non-negative integer");
+    }
     const previewLen =
       parsed.queryPreviewLength === 0 ? 10000 : Math.min(parsed.queryPreviewLength ?? 100, 500);
     const cols = await getKcacheColumnNames(adapter);

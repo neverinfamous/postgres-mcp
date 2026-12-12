@@ -122,10 +122,35 @@ export function createMockHealthStatus(connected = true): HealthStatus {
   };
 }
 
-/**
- * Create a mock PostgresAdapter
- */
-export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
+const DEFAULT_MOCK_CAPABILITIES = {
+  json: true,
+  fullTextSearch: true,
+  vector: true,
+  geospatial: true,
+  transactions: true,
+  preparedStatements: true,
+  connectionPooling: true,
+  partitioning: true,
+  ltree: true,
+  cron: true,
+};
+
+const DEFAULT_MOCK_GROUPS = [
+  "core",
+  "transactions",
+  "jsonb",
+  "text",
+  "fulltext",
+  "performance",
+  "admin",
+  "monitoring",
+  "backup",
+  "vector",
+  "postgis",
+  "partitioning",
+];
+
+interface MockAdapterOverrides {
   executeQuery: ReturnType<
     typeof vi.fn<(sql: string, params?: unknown[]) => Promise<QueryResult>>
   >;
@@ -141,7 +166,13 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
   invalidateTableCache: ReturnType<typeof vi.fn>;
   getHealth: ReturnType<typeof vi.fn>;
   getTransactionConnection: ReturnType<typeof vi.fn>;
-} {
+}
+
+/**
+ * Create a mock PostgresAdapter
+ */
+export function createMockPostgresAdapter(): Partial<PostgresAdapter> &
+  MockAdapterOverrides {
   const mockQueryResult = createMockQueryResult([{ id: 1, name: "test" }]);
   const executeQueryMock = vi
     .fn<(sql: string, params?: unknown[]) => Promise<QueryResult>>()
@@ -156,6 +187,11 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
     getHealth: vi.fn().mockResolvedValue(createMockHealthStatus()),
     executeQuery: executeQueryMock,
     executeReadQuery: vi.fn().mockResolvedValue(mockQueryResult),
+    executeReadOnlyPoolQuery: vi
+      .fn()
+      .mockImplementation((sql: string, params?: unknown[]) =>
+        executeQueryMock(sql, params),
+      ),
     executeWriteQuery: vi.fn().mockResolvedValue(mockQueryResult),
     beginTransaction: vi.fn().mockResolvedValue("txn-123"),
     commitTransaction: vi.fn().mockResolvedValue(undefined),
@@ -186,21 +222,16 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> & {
     getAllIndexes: vi
       .fn()
       .mockResolvedValue([createMockIndexInfo("users", "users_pkey")]),
-    getCapabilities: vi.fn().mockReturnValue({
-      json: true, fullTextSearch: true, vector: true, geospatial: true,
-      transactions: true, preparedStatements: true, connectionPooling: true,
-      partitioning: true, ltree: true, cron: true,
-    }),
-    getSupportedToolGroups: vi
-      .fn()
-      .mockReturnValue([
-        "core", "transactions", "jsonb", "text", "fulltext", "performance",
-        "admin", "monitoring", "backup", "vector", "postgis", "partitioning",
-      ]),
+    getCapabilities: vi.fn().mockReturnValue(DEFAULT_MOCK_CAPABILITIES),
+    getSupportedToolGroups: vi.fn().mockReturnValue(DEFAULT_MOCK_GROUPS),
     getToolDefinitions: vi.fn().mockReturnValue([]),
     getResourceDefinitions: vi.fn().mockReturnValue([]),
     getPromptDefinitions: vi.fn(),
     getPool: vi.fn().mockReturnValue(null),
+    getEnabledToolNames: vi.fn().mockReturnValue(null),
+    setToolFilterPolicy: vi.fn(),
+    isCodeModeForcedReadonly: vi.fn().mockReturnValue(false),
+    getConnectedDatabaseName: vi.fn().mockReturnValue("postgres"),
   };
 }
 

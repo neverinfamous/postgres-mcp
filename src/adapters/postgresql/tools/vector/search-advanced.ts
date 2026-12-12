@@ -12,7 +12,12 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { ValidationError } from "../../../../types/index.js";
+import {
+  quoteCatalogIdentifier,
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import { asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { checkTableAndColumn } from "./data.js";
 import {
@@ -150,11 +155,12 @@ async function resolveHybridTextExpression(
     asOptionalString(textColType?.["udt_name"]) === "tsvector" ||
     asOptionalString(textColType?.["data_type"]) === "tsvector";
 
+  const quotedTextCol = sanitizeIdentifier(textColumn);
   return {
     ok: true,
     textExpr: isTsvector
-      ? `"${textColumn}"`
-      : `to_tsvector('english', "${textColumn}")`,
+      ? quotedTextCol
+      : `to_tsvector('english', ${quotedTextCol})`,
   };
 }
 
@@ -233,14 +239,16 @@ async function resolveHybridSelectCols(
   select: string[] | undefined,
 ): Promise<string> {
   if (select !== undefined && select.length > 0) {
-    return select.map((c) => `t."${c}"`).join(", ");
+    return select.map((c) => `t.${sanitizeIdentifier(c)}`).join(", ");
   }
   const colsResult = await adapter.executeQuery(
     `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND udt_name != 'vector' ORDER BY ordinal_position`,
     [schemaName, resolvedTable],
   );
   const cols = (colsResult.rows ?? []).map((r) => asString(r["column_name"]));
-  return cols.length > 0 ? cols.map((c) => `t."${c}"`).join(", ") : "t.*";
+  return cols.length > 0
+    ? cols.map((c) => `t.${quoteCatalogIdentifier(c)}`).join(", ")
+    : "t.*";
 }
 
 function buildHybridSearchSql(
@@ -253,12 +261,13 @@ function buildHybridSearchSql(
   textWeight: number,
   limitVal: number,
 ): string {
+  const quotedVecCol = sanitizeIdentifier(vectorColumn);
   return `
     WITH vector_scores AS (
-      SELECT ctid, 1 - ("${vectorColumn}" <=> '${vectorStr}'::vector) as vector_score
+      SELECT ctid, 1 - (${quotedVecCol} <=> '${vectorStr}'::vector) as vector_score
       FROM ${tableName}
-      WHERE "${vectorColumn}" IS NOT NULL
-      ORDER BY "${vectorColumn}" <=> '${vectorStr}'::vector
+      WHERE ${quotedVecCol} IS NOT NULL
+      ORDER BY ${quotedVecCol} <=> '${vectorStr}'::vector
       LIMIT ${String(limitVal * 3)}
     ),
     text_scores AS (
@@ -279,6 +288,26 @@ function buildHybridSearchSql(
     ORDER BY combined_score DESC
     LIMIT ${String(limitVal)}
   `;
+}
+
+function parseHybridNumericOptions(
+  vector: number[],
+  rawWeight: number | undefined,
+  rawLimit: number | undefined,
+): { vectorWeight: number; textWeight: number; limitVal: number } {
+  if (!vector.every((n) => typeof n === "number" && Number.isFinite(n))) {
+    throw new ValidationError("vector must contain only finite numbers");
+  }
+  const vectorWeight = rawWeight ?? 0.5;
+  if (!Number.isFinite(vectorWeight) || vectorWeight < 0 || vectorWeight > 1) {
+    throw new ValidationError("vectorWeight must be between 0 and 1");
+  }
+  const limitVal = rawLimit ?? 10;
+  if (!Number.isInteger(limitVal) || limitVal < 1) {
+    throw new ValidationError("limit must be a positive integer");
+  }
+  const textWeight = Math.round((1 - vectorWeight) * 1000) / 1000;
+  return { vectorWeight, textWeight, limitVal };
 }
 
 async function handleHybridSearch(
@@ -316,8 +345,11 @@ async function handleHybridSearch(
     );
     if (!typeCheck.ok) return typeCheck.error;
 
-    const vectorWeight = parsed.vectorWeight ?? 0.5;
-    const textWeight = Math.round((1 - vectorWeight) * 1000) / 1000;
+    const { vectorWeight, textWeight, limitVal } = parseHybridNumericOptions(
+      vector,
+      parsed.vectorWeight,
+      parsed.limit,
+    );
     const selectCols = await resolveHybridSelectCols(
       adapter,
       schemaName,
@@ -332,7 +364,7 @@ async function handleHybridSearch(
       selectCols,
       vectorWeight,
       textWeight,
-      parsed.limit ?? 10,
+      limitVal,
     );
 
     try {

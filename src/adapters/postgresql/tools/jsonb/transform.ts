@@ -122,7 +122,10 @@ function deepMergeObjects(
 
   const result: Record<string, unknown> = { ...base };
   for (const key of Object.keys(overlay)) {
-    const baseVal = result[key];
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
+    }
+    const baseVal = Object.hasOwn(result, key) ? result[key] : undefined;
     const overlayVal = overlay[key];
     if (
       typeof baseVal === "object" &&

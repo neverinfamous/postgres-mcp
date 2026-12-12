@@ -17,6 +17,13 @@ import {
   isRecord,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
+import { ValidationError } from "../../../../types/index.js";
+import {
+  sanitizeIdentifier,
+  sanitizeIdentifiers,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   ListTablesSchemaBase,
   ListTablesSchema,
@@ -166,6 +173,61 @@ export function createDescribeTableTool(
   };
 }
 
+const VALID_FK_ACTIONS = new Set([
+  "CASCADE",
+  "RESTRICT",
+  "SET NULL",
+  "SET DEFAULT",
+  "NO ACTION",
+]);
+
+function normalizeFkAction(action: string, label: string): string {
+  const upper = action.trim().replace(/\s+/g, " ").toUpperCase();
+  if (!VALID_FK_ACTIONS.has(upper)) {
+    throw new ValidationError(
+      `Invalid ${label} action "${action}". Allowed: CASCADE, RESTRICT, SET NULL, SET DEFAULT, NO ACTION`,
+    );
+  }
+  return upper;
+}
+
+function sanitizeReferenceTable(refTable: string): string {
+  if (refTable.includes(".")) {
+    const parts = refTable.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new ValidationError(`Invalid referenced table "${refTable}"`);
+    }
+    return sanitizeTableName(parts[1], parts[0]);
+  }
+  return sanitizeIdentifier(refTable);
+}
+
+function formatTableConstraintClause(constraint: {
+  type: string;
+  name?: string | undefined;
+  expression?: string | undefined;
+  columns?: string[] | undefined;
+}): string | null {
+  const constraintName = constraint.name
+    ? `CONSTRAINT ${sanitizeIdentifier(constraint.name)} `
+    : "";
+  if (constraint.type === "check" && constraint.expression) {
+    const safeExpr = assertSafeSqlFragment(
+      constraint.expression,
+      "constraint expression",
+    );
+    return `${constraintName}CHECK (${safeExpr})`;
+  }
+  if (
+    constraint.type === "unique" &&
+    constraint.columns &&
+    constraint.columns.length > 0
+  ) {
+    return `${constraintName}UNIQUE (${sanitizeIdentifiers(constraint.columns).join(", ")})`;
+  }
+  return null;
+}
+
 function buildCreateTableColumnDefs(
   columns: {
     name: string;
@@ -199,46 +261,45 @@ function buildCreateTableColumnDefs(
   const isCompositePK = pkColumns.length > 1 || explicitPK !== null;
 
   const columnDefs = columns.map((col) => {
-    const parts = [`"${col.name}"`, col.type];
+    const parts = [
+      sanitizeIdentifier(col.name),
+      assertSafeSqlFragment(col.type, "column type"),
+    ];
     if (col.primaryKey && !isCompositePK && explicitPK === null) {
       parts.push("PRIMARY KEY");
     }
     if (col.unique && !col.primaryKey) parts.push("UNIQUE");
     if (col.nullable === false) parts.push("NOT NULL");
-    if (col.default !== undefined) parts.push(`DEFAULT ${col.default}`);
-    if (col.check !== undefined) parts.push(`CHECK (${col.check})`);
+    if (col.default !== undefined) {
+      parts.push(`DEFAULT ${assertSafeSqlFragment(col.default, "column default")}`);
+    }
+    if (col.check !== undefined) {
+      parts.push(`CHECK (${assertSafeSqlFragment(col.check, "column check")})`);
+    }
     if (col.references) {
-      let ref = `REFERENCES "${col.references.table}"("${col.references.column}")`;
-      if (col.references.onDelete) ref += ` ON DELETE ${col.references.onDelete}`;
-      if (col.references.onUpdate) ref += ` ON UPDATE ${col.references.onUpdate}`;
+      let ref = `REFERENCES ${sanitizeReferenceTable(col.references.table)}(${sanitizeIdentifier(col.references.column)})`;
+      if (col.references.onDelete) {
+        ref += ` ON DELETE ${normalizeFkAction(col.references.onDelete, "onDelete")}`;
+      }
+      if (col.references.onUpdate) {
+        ref += ` ON UPDATE ${normalizeFkAction(col.references.onUpdate, "onUpdate")}`;
+      }
       parts.push(ref);
     }
     return parts.join(" ");
   });
 
   if (explicitPK && explicitPK.length > 0) {
-    columnDefs.push(`PRIMARY KEY (${explicitPK.map((c) => `"${c}"`).join(", ")})`);
+    columnDefs.push(`PRIMARY KEY (${sanitizeIdentifiers(explicitPK).join(", ")})`);
   } else if (isCompositePK && pkColumns.length > 0) {
     columnDefs.push(
-      `PRIMARY KEY (${pkColumns.map((col) => `"${col.name}"`).join(", ")})`,
+      `PRIMARY KEY (${pkColumns.map((col) => sanitizeIdentifier(col.name)).join(", ")})`,
     );
   }
 
   for (const constraint of constraints ?? []) {
-    const constraintName = constraint.name
-      ? `CONSTRAINT "${constraint.name}" `
-      : "";
-    if (constraint.type === "check" && constraint.expression) {
-      columnDefs.push(`${constraintName}CHECK (${constraint.expression})`);
-    } else if (
-      constraint.type === "unique" &&
-      constraint.columns &&
-      constraint.columns.length > 0
-    ) {
-      columnDefs.push(
-        `${constraintName}UNIQUE (${constraint.columns.map((c) => `"${c}"`).join(", ")})`,
-      );
-    }
+    const clause = formatTableConstraintClause(constraint);
+    if (clause !== null) columnDefs.push(clause);
   }
 
   return {
@@ -255,7 +316,7 @@ async function handleCreateTable(
   const { name, schema, columns, primaryKey, constraints, ifNotExists } =
     CreateTableSchema.parse(params);
   const schemaName = schema ?? "public";
-  const schemaPrefix = schema ? `"${schema}".` : "";
+  const targetTable = sanitizeTableName(name, schema);
   const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
 
   if (ifNotExists === true) {
@@ -279,7 +340,7 @@ async function handleCreateTable(
     primaryKey,
     constraints,
   );
-  const sql = `CREATE TABLE ${ifNotExistsClause}${schemaPrefix}"${name}" (\n  ${columnDefs.join(",\n  ")}\n)`;
+  const sql = `CREATE TABLE ${ifNotExistsClause}${targetTable} (\n  ${columnDefs.join(",\n  ")}\n)`;
   await adapter.executeQuery(sql);
   adapter.invalidateTableCache(name, schemaName);
 
@@ -344,7 +405,7 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
           DropTableSchema.parse(params);
 
         const schemaName = schema ?? "public";
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const targetTable = sanitizeTableName(table, schema);
         const ifExistsClause = ifExists ? "IF EXISTS " : "";
         const cascadeClause = cascade ? " CASCADE" : "";
 
@@ -355,7 +416,7 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
         );
         const existed = (existsCheck.rows?.length ?? 0) > 0;
 
-        const sql = `DROP TABLE ${ifExistsClause}${schemaPrefix}"${table}"${cascadeClause}`;
+        const sql = `DROP TABLE ${ifExistsClause}${targetTable}${cascadeClause}`;
 
         await adapter.executeQuery(sql);
 

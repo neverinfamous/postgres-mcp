@@ -148,6 +148,55 @@ export default tseslint.config(
       "no-console": ["error", { allow: ["error", "warn"] }],
     },
   },
+  // Shift-left Code Mode isolation boundary: forbid legacy node:vm & worker_threads in src/codemode
+  {
+    files: ["src/codemode/**/*.ts"],
+    ignores: ["**/*.test.ts", "**/*.spec.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "vm",
+              message:
+                "node:vm is not a security boundary (GHSA-wfqx-f3v9-7x63). Use isolated-vm via src/codemode/sandbox-ivm.ts.",
+            },
+            {
+              name: "node:vm",
+              message:
+                "node:vm is not a security boundary (GHSA-wfqx-f3v9-7x63). Use isolated-vm via src/codemode/sandbox-ivm.ts.",
+            },
+            {
+              name: "worker_threads",
+              message:
+                "worker_threads share host fs/net/env capabilities. Use isolated-vm via src/codemode/sandbox-ivm.ts.",
+            },
+            {
+              name: "node:worker_threads",
+              message:
+                "worker_threads share host fs/net/env capabilities. Use isolated-vm via src/codemode/sandbox-ivm.ts.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  // Shift-left CLI numeric parsing boundary: forbid bare parseInt in CLI parsers
+  {
+    files: ["src/cli.ts", "src/cli/**/*.ts"],
+    ignores: ["**/*.test.ts", "**/*.spec.ts"],
+    rules: {
+      "no-restricted-globals": [
+        "error",
+        {
+          name: "parseInt",
+          message:
+            "Avoid bare parseInt() in CLI parsing (silently truncates trailing garbage like '3000abc'); use strict decimal validation + Number().",
+        },
+      ],
+    },
+  },
   // Test file configuration - catches unused imports/vars but relaxes
   // type-safety rules that conflict with test patterns (mocks, any casts)
   {

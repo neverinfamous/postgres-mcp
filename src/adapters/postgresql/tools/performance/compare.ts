@@ -15,6 +15,10 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import {
+  classifySqlForRead,
+  classifySqlForWrite,
+} from "../../../../utils/pg-sql-classifier.js";
+import {
   QueryPlanCompareOutputSchema,
   QueryPlanCompareSchemaBase,
   QueryPlanCompareSchema,
@@ -77,13 +81,47 @@ function getPlanTotalCost(
   return isRecord(inner) ? inner["Total Cost"] : undefined;
 }
 
+function toPlanMetrics(
+  plan: Record<string, unknown> | undefined,
+  totalCost: unknown,
+): Record<string, unknown> {
+  return {
+    planningTime: plan?.["Planning Time"],
+    executionTime: plan?.["Execution Time"],
+    totalCost,
+    sharedBuffersHit: plan?.["Shared Hit Blocks"],
+    sharedBuffersRead: plan?.["Shared Read Blocks"],
+  };
+}
+
+function buildCostRecommendation(costDifference: number | null): string {
+  if (costDifference === null) return "";
+  if (costDifference > 0) return "Query 2 has lower estimated cost";
+  if (costDifference < 0) return "Query 1 has lower estimated cost";
+  return "Both queries have similar estimated cost";
+}
+
+function validateComparedQueries(
+  query1: string,
+  query2: string,
+  analyze: boolean,
+): string {
+  if (analyze) {
+    classifySqlForRead(query1);
+    classifySqlForRead(query2);
+    return "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)";
+  }
+  classifySqlForWrite(query1);
+  classifySqlForWrite(query2);
+  return "EXPLAIN (FORMAT JSON)";
+}
+
 async function handleQueryPlanCompare(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = QueryPlanCompareSchema.parse(params);
-
     if (
       typeof parsed.query1 !== "string" ||
       !parsed.query1 ||
@@ -99,17 +137,25 @@ async function handleQueryPlanCompare(
       };
     }
 
-    const explainType =
-      parsed.analyze === true
-        ? "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)"
-        : "EXPLAIN (FORMAT JSON)";
+    const explainType = validateComparedQueries(
+      parsed.query1,
+      parsed.query2,
+      parsed.analyze === true,
+    );
+    const execReadOnly = (
+      sql: string,
+      p: unknown[],
+    ): ReturnType<PostgresAdapter["executeQuery"]> =>
+      typeof adapter.executeReadOnlyPoolQuery === "function"
+        ? adapter.executeReadOnlyPoolQuery(sql, p)
+        : adapter.executeQuery(sql, p);
 
     const [result1, result2] = await Promise.all([
-      adapter.executeQuery(
+      execReadOnly(
         `${explainType} ${parsed.query1}`,
         Array.isArray(parsed.params1) ? parsed.params1 : [],
       ),
-      adapter.executeQuery(
+      execReadOnly(
         `${explainType} ${parsed.query2}`,
         Array.isArray(parsed.params2) ? parsed.params2 : [],
       ),
@@ -123,28 +169,20 @@ async function handleQueryPlanCompare(
       plan1 !== undefined && plan2 !== undefined
         ? Number(cost1) - Number(cost2)
         : null;
-
-    const recommendation =
-      costDifference === null
-        ? ""
-        : costDifference > 0
-          ? "Query 2 has lower estimated cost"
-          : costDifference < 0
-            ? "Query 1 has lower estimated cost"
-            : "Both queries have similar estimated cost";
-    const toMetrics = (plan: Record<string, unknown> | undefined, totalCost: unknown): Record<string, unknown> => ({
-      planningTime: plan?.["Planning Time"],
-      executionTime: plan?.["Execution Time"],
-      totalCost,
-      sharedBuffersHit: plan?.["Shared Hit Blocks"],
-      sharedBuffersRead: plan?.["Shared Read Blocks"],
-    });
+    const recommendation = buildCostRecommendation(costDifference);
     return {
       success: true as const,
-      query1: toMetrics(plan1, cost1),
-      query2: toMetrics(plan2, cost2),
+      query1: toPlanMetrics(plan1, cost1),
+      query2: toPlanMetrics(plan2, cost2),
       analysis: { costDifference, recommendation },
-      ...(parsed.compact === true ? {} : { fullPlans: { plan1: stripZeroValuePlanFields(plan1), plan2: stripZeroValuePlanFields(plan2) } }),
+      ...(parsed.compact === true
+        ? {}
+        : {
+            fullPlans: {
+              plan1: stripZeroValuePlanFields(plan1),
+              plan2: stripZeroValuePlanFields(plan2),
+            },
+          }),
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {

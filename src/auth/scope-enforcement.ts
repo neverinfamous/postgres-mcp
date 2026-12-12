@@ -1,0 +1,280 @@
+/**
+ * postgres-mcp - Execution-Time Granular Scope Enforcement
+ *
+ * [BOUNDARY]: Enforces both standard (`read` < `write` < `admin` < `full`) and
+ * resource-granular (`db:{name}`, `schema:{name}`, `table:{schema}:{table}`) OAuth 2.1
+ * scopes across direct MCP tool invocations, Code Mode `pg.*` calls, resources, and prompts.
+ */
+
+import type { ToolDefinition } from "../types/index.js";
+import { InsufficientScopeError, TokenMissingError } from "./errors.js";
+import type { AuthenticatedContext } from "./transport-agnostic.js";
+import {
+  hasDatabaseScope,
+  hasSchemaScope,
+  hasScope,
+  hasTableScope,
+  SCOPE_PATTERNS,
+  SCOPES,
+} from "./scopes.js";
+import { getRequiredScope, resolveToolRequiredScope } from "./scope-map.js";
+import { extractSqlRelations } from "../utils/pg-sql-classifier.js";
+import { isRecord } from "../utils/type-guards.js";
+
+interface ScopedTarget {
+  readonly schema: string;
+  readonly table?: string;
+}
+
+const TABLE_ARG_KEYS = [
+  "table",
+  "tableName",
+  "parent",
+  "partition",
+  "collection",
+] as const;
+
+const SCHEMA_TOOLS_USING_NAME = new Set([
+  "pg_create_schema",
+  "pg_drop_schema",
+]);
+
+const RELATION_TOOLS_USING_NAME = new Set([
+  "pg_create_table",
+  "pg_drop_table",
+  "pg_truncate",
+  "pg_describe_table",
+  "pg_create_view",
+  "pg_drop_view",
+  "pg_create_sequence",
+  "pg_drop_sequence",
+  "pg_doc_create_collection",
+  "pg_doc_drop_collection",
+]);
+
+const SQL_ARG_KEYS = ["sql", "query", "query1", "query2", "sql1", "sql2"] as const;
+
+function splitQualifiedRelation(
+  rawTable: string,
+  defaultSchema: string,
+): ScopedTarget {
+  const clean = rawTable.replace(/"/g, "").trim();
+  const dotIdx = clean.indexOf(".");
+  if (dotIdx > 0 && dotIdx < clean.length - 1) {
+    return {
+      schema: clean.slice(0, dotIdx),
+      table: clean.slice(dotIdx + 1),
+    };
+  }
+  return { schema: defaultSchema, table: clean };
+}
+
+function extractTargetsFromArgs(
+  toolName: string,
+  args: unknown,
+): ScopedTarget[] {
+  if (!isRecord(args)) {
+    return [];
+  }
+  const explicitSchema =
+    typeof args["schema"] === "string" && args["schema"].trim() !== ""
+      ? args["schema"].replace(/"/g, "").trim()
+      : typeof args["schemaName"] === "string" &&
+          args["schemaName"].trim() !== ""
+        ? args["schemaName"].replace(/"/g, "").trim()
+        : undefined;
+  const defaultSchema = explicitSchema ?? "public";
+  const targets: ScopedTarget[] = [];
+
+  if (
+    SCHEMA_TOOLS_USING_NAME.has(toolName) &&
+    typeof args["name"] === "string" &&
+    args["name"].trim() !== ""
+  ) {
+    targets.push({ schema: args["name"].replace(/"/g, "").trim() });
+  } else if (
+    RELATION_TOOLS_USING_NAME.has(toolName) &&
+    typeof args["name"] === "string" &&
+    args["name"].trim() !== ""
+  ) {
+    targets.push(splitQualifiedRelation(args["name"], defaultSchema));
+  }
+
+  for (const key of TABLE_ARG_KEYS) {
+    const val = args[key];
+    if (typeof val === "string" && val.trim() !== "") {
+      targets.push(splitQualifiedRelation(val, defaultSchema));
+    }
+  }
+
+  for (const sqlKey of SQL_ARG_KEYS) {
+    const sqlVal = args[sqlKey];
+    if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
+      for (const rel of extractSqlRelations(sqlVal)) {
+        targets.push({
+          schema: rel.schema ?? defaultSchema,
+          table: rel.table,
+        });
+      }
+    }
+  }
+
+  if (Array.isArray(args["statements"])) {
+    for (const stmt of args["statements"]) {
+      const stmtSql = isRecord(stmt)
+        ? (stmt["sql"] ?? stmt["query"])
+        : undefined;
+      if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
+        for (const rel of extractSqlRelations(stmtSql)) {
+          targets.push({
+            schema: rel.schema ?? defaultSchema,
+            table: rel.table,
+          });
+        }
+      }
+    }
+  }
+
+  if (targets.length === 0 && explicitSchema !== undefined) {
+    targets.push({ schema: explicitSchema });
+  }
+
+  return targets;
+}
+
+function hasGranularPatterns(
+  scopes: readonly string[],
+): { hasDb: boolean; hasSchema: boolean; hasTable: boolean } {
+  let hasDb = false;
+  let hasSchema = false;
+  let hasTable = false;
+  for (const s of scopes) {
+    if (SCOPE_PATTERNS.DATABASE.test(s)) hasDb = true;
+    else if (SCOPE_PATTERNS.SCHEMA.test(s)) hasSchema = true;
+    else if (SCOPE_PATTERNS.TABLE.test(s)) hasTable = true;
+  }
+  return { hasDb, hasSchema, hasTable };
+}
+
+/**
+ * Authorize an authenticated tool call against base (`read`/`write`/`admin`/`full`)
+ * and granular (`db:{name}`, `schema:{name}`, `table:{schema}:{table}`) scopes.
+ */
+export function authorizeToolCall(
+  context: AuthenticatedContext,
+  toolOrName:
+    | string
+    | Pick<ToolDefinition, "name" | "annotations" | "requiredScopes">,
+  args: unknown,
+  connectedDatabase?: string,
+): void {
+  if (!context.authenticated) {
+    throw new TokenMissingError();
+  }
+
+  const toolName =
+    typeof toolOrName === "string" ? toolOrName : toolOrName.name;
+  const requiredBase =
+    typeof toolOrName === "string"
+      ? getRequiredScope(toolOrName)
+      : resolveToolRequiredScope(toolOrName);
+
+  if (!hasScope(context.scopes, requiredBase)) {
+    throw new InsufficientScopeError([requiredBase]);
+  }
+
+  // Admin or full scope grants unrestricted access across databases/schemas/tables
+  if (
+    hasScope(context.scopes, SCOPES.ADMIN) ||
+    hasScope(context.scopes, SCOPES.FULL)
+  ) {
+    return;
+  }
+
+  const granular = hasGranularPatterns(context.scopes);
+  if (
+    granular.hasDb &&
+    connectedDatabase !== undefined &&
+    connectedDatabase !== "" &&
+    !hasDatabaseScope(context.scopes, connectedDatabase)
+  ) {
+    throw new InsufficientScopeError([`db:${connectedDatabase}`]);
+  }
+
+  if (!granular.hasSchema && !granular.hasTable) {
+    return;
+  }
+
+  const targets = extractTargetsFromArgs(toolName, args);
+  if (targets.length === 0) {
+    throw new InsufficientScopeError([
+      granular.hasTable ? "table:{schema}:{table}" : "schema:{name}",
+    ]);
+  }
+
+  for (const target of targets) {
+    if (target.table !== undefined) {
+      if (!hasTableScope(context.scopes, target.schema, target.table)) {
+        throw new InsufficientScopeError([
+          `table:${target.schema}:${target.table}`,
+        ]);
+      }
+    } else if (granular.hasTable && !hasSchemaScope(context.scopes, target.schema)) {
+      throw new InsufficientScopeError([`schema:${target.schema}`]);
+    } else if (!hasSchemaScope(context.scopes, target.schema)) {
+      throw new InsufficientScopeError([`schema:${target.schema}`]);
+    }
+  }
+}
+
+/**
+ * Authorize an MCP resource read (`postgres://audit` -> `admin`, all others -> `read`).
+ */
+export function authorizeResourceRead(
+  context: AuthenticatedContext,
+  uri: string,
+  connectedDatabase?: string,
+): void {
+  if (!context.authenticated) {
+    throw new TokenMissingError();
+  }
+  const required = uri.startsWith("postgres://audit")
+    ? SCOPES.ADMIN
+    : SCOPES.READ;
+  if (!hasScope(context.scopes, required)) {
+    throw new InsufficientScopeError([required]);
+  }
+  if (
+    hasScope(context.scopes, SCOPES.ADMIN) ||
+    hasScope(context.scopes, SCOPES.FULL)
+  ) {
+    return;
+  }
+  const granular = hasGranularPatterns(context.scopes);
+  if (
+    granular.hasDb &&
+    connectedDatabase !== undefined &&
+    connectedDatabase !== "" &&
+    !hasDatabaseScope(context.scopes, connectedDatabase)
+  ) {
+    throw new InsufficientScopeError([`db:${connectedDatabase}`]);
+  }
+  if (
+    (granular.hasSchema || granular.hasTable) &&
+    !uri.startsWith("postgres://help")
+  ) {
+    throw new InsufficientScopeError([SCOPES.ADMIN]);
+  }
+}
+
+/**
+ * Authorize an MCP prompt read (`read` scope minimum).
+ */
+export function authorizePromptRead(context: AuthenticatedContext): void {
+  if (!context.authenticated) {
+    throw new TokenMissingError();
+  }
+  if (!hasScope(context.scopes, SCOPES.READ)) {
+    throw new InsufficientScopeError([SCOPES.READ]);
+  }
+}

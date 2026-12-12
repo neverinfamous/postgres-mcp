@@ -16,6 +16,9 @@ import { asString, asNullableString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import { coerceLimit } from "../../../../utils/query-helpers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   JsonbAggSchemaBase,
   JsonbKeysSchemaBase,
@@ -28,18 +31,32 @@ import {
   JsonbKeysOutputSchema,
   JsonbTypeofOutputSchema,
 } from "../../schemas/index.js";
-import { resolveJsonbTable, parseSelectAlias } from "./read.js";
+import {
+  resolveJsonbTable,
+  parseSelectAlias,
+  sanitizeJsonbSelectExpr,
+} from "./read.js";
+
+function hasAsciiControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 0x1f || c === 0x7f) return true;
+  }
+  return false;
+}
+
+function sanitizeJsonbAliasKey(alias: string): string {
+  if (!alias || hasAsciiControlChar(alias) || alias.length > 128) {
+    throw new ValidationError("Invalid select alias in pg_jsonb_agg");
+  }
+  return `'${alias.replace(/'/g, "''")}'`;
+}
 
 function buildAggSelectExpr(select: string[] | undefined): string {
   if (select === undefined || select.length === 0) return "to_jsonb(t.*)";
   const selectParts = select.map((item) => {
     const { expr, alias } = parseSelectAlias(item);
-    const needsQuote =
-      !expr.includes("->") &&
-      !expr.includes("(") &&
-      !expr.includes("::") &&
-      /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(expr);
-    return `'${alias}', ${needsQuote ? `"${expr}"` : expr}`;
+    return `${sanitizeJsonbAliasKey(alias)}, ${sanitizeJsonbSelectExpr(expr)}`;
   });
   return `jsonb_build_object(${selectParts.join(", ")})`;
 }
@@ -63,18 +80,18 @@ async function handleJsonbAgg(
     const whereClause = parsed.where
       ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
       : "";
-    const orderByClause = parsed.orderBy ? ` ORDER BY ${parsed.orderBy}` : "";
-    const rawLimit = Number(parsed.limit);
-    const limit =
-      parsed.limit === undefined || Number.isNaN(rawLimit)
-        ? undefined
-        : rawLimit;
-    const limitClause = limit !== undefined ? ` LIMIT ${String(limit)}` : "";
+    const orderByClause = parsed.orderBy
+      ? ` ORDER BY ${assertSafeSqlFragment(parsed.orderBy, "orderBy")}`
+      : "";
+    const limit = coerceLimit(parsed.limit, undefined);
+    const limitClause =
+      limit !== null && limit !== undefined ? ` LIMIT ${String(limit)}` : "";
 
     if (parsed.groupBy) {
-      const groupExpr = parsed.groupBy.includes("->")
-        ? parsed.groupBy
-        : `"${parsed.groupBy}"`;
+      const trimmedGroup = parsed.groupBy.trim();
+      const groupExpr = /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(trimmedGroup)
+        ? sanitizeIdentifier(trimmedGroup)
+        : assertSafeSqlFragment(trimmedGroup, "groupBy");
       const sql = `SELECT ${groupExpr} as group_key, jsonb_agg(${selectExpr}${orderByClause}) as items FROM ${qualifiedTable} t${whereClause} GROUP BY ${groupExpr}${limitClause}`;
       const result = await adapter.executeQuery(sql);
       const rows = result.rows ?? [];
@@ -154,7 +171,7 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
           const whereClause = parsed.where
             ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
             : "";
-          const sql = `SELECT DISTINCT jsonb_object_keys("${column}") as key FROM ${qualifiedTable}${whereClause}`;
+          const sql = `SELECT DISTINCT jsonb_object_keys(${sanitizeIdentifier(column)}) as key FROM ${qualifiedTable}${whereClause}`;
           const result = await adapter.executeQuery(sql);
           keys = (result.rows ?? []).map((r) => asString(r["key"]));
         }
@@ -244,8 +261,9 @@ export function createJsonbTypeofTool(
             ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
             : "";
           const pathExpr = pathArray !== undefined ? ` #> $1` : "";
+          const quotedCol = sanitizeIdentifier(column);
           // Include column IS NULL check to disambiguate NULL column vs null path result
-          const sql = `SELECT jsonb_typeof("${column}"${pathExpr}) as type, ("${column}" IS NULL) as column_null FROM ${qualifiedTable}${whereClause}`;
+          const sql = `SELECT jsonb_typeof(${quotedCol}${pathExpr}) as type, (${quotedCol} IS NULL) as column_null FROM ${qualifiedTable}${whereClause}`;
           const queryParams = pathArray ? [pathArray] : [];
           const result = await adapter.executeQuery(sql, queryParams);
           types = (result.rows ?? []).map((r) => asNullableString(r["type"]));

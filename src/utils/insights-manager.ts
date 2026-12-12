@@ -5,20 +5,41 @@
  * Used by the pg_append_insight tool and postgres://insights resource.
  */
 
+import {
+  redactInlineSecrets,
+  stripUnsafeControlChars,
+} from "./log-sanitizer.js";
+
+const MAX_INSIGHTS = 500;
+const MAX_INSIGHT_CHARS = 4_000;
+
 /**
  * Manages business insights collected during analysis sessions.
- * Insights are stored in memory and synthesized into a formatted memo.
+ * Insights are stored in memory (bounded to MAX_INSIGHTS entries) and synthesized into a formatted memo.
  */
 class InsightsManager {
   private insights: string[] = [];
 
   /**
-   * Append a new business insight
+   * Append a new business insight (sanitized and bounded).
    */
   append(insight: string): void {
-    if (insight.trim()) {
-      this.insights.push(insight.trim());
+    const trimmed = insight.trim();
+    if (!trimmed) {
+      return;
     }
+    const capped =
+      trimmed.length > MAX_INSIGHT_CHARS
+        ? trimmed.slice(0, MAX_INSIGHT_CHARS)
+        : trimmed;
+    const sanitized = stripUnsafeControlChars(
+      redactInlineSecrets(capped),
+      true,
+    );
+    if (this.insights.length >= MAX_INSIGHTS) {
+      this.insights.shift();
+    }
+    this.insights.push(sanitized);
   }
 
   /**

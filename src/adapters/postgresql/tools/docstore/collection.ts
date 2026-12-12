@@ -20,7 +20,7 @@ import {
   asOptionalString,
 } from "../../../../utils/type-guards.js";
 import {
-  IDENTIFIER_RE,
+  isValidSqlIdentifier,
   checkCollectionExists,
   escapeTableRef,
 } from "./helpers.js";
@@ -146,13 +146,13 @@ export function createCreateCollectionTool(
       try {
         const { name, schema, ifNotExists } =
           CreateCollectionSchema.parse(params);
-        if (!IDENTIFIER_RE.test(name)) {
+        if (!isValidSqlIdentifier(name)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_create_collection" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        if (schema && !isValidSqlIdentifier(schema)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_create_collection",
           });
@@ -231,13 +231,13 @@ export function createDropCollectionTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { name, schema, ifExists } = DropCollectionSchema.parse(params);
-        if (!IDENTIFIER_RE.test(name)) {
+        if (!isValidSqlIdentifier(name)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_drop_collection" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        if (schema && !isValidSqlIdentifier(schema)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_drop_collection",
           });
@@ -360,8 +360,13 @@ async function handleCollectionInfo(
 ): Promise<Record<string, unknown>> {
   try {
     const { collection, schema } = CollectionInfoSchema.parse(params);
-    if (!IDENTIFIER_RE.test(collection)) {
+    if (!isValidSqlIdentifier(collection)) {
       return formatHandlerErrorResponse(new Error("Invalid collection name"), {
+        tool: "pg_doc_collection_info",
+      });
+    }
+    if (schema && !isValidSqlIdentifier(schema)) {
+      return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_collection_info",
       });
     }

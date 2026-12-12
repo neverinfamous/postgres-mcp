@@ -1907,8 +1907,8 @@ describe("pg_partman_set_retention", () => {
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("retention = '6 months'"),
-      ["public.events"],
+      expect.stringContaining("retention = $2"),
+      ["public.events", "6 months"],
     );
     expect(result.success).toBe(true);
     expect(result.retention).toBe("6 months");
@@ -1934,7 +1934,9 @@ describe("pg_partman_set_retention", () => {
     };
 
     const callArg = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
-    expect(callArg).toContain("retention_keep_table = true");
+    const callParams = mockAdapter.executeQuery.mock.calls[1]?.[1] as unknown[];
+    expect(callArg).toContain("retention_keep_table = $3");
+    expect(callParams).toEqual(["public.events", "1 year", true]);
     expect(result.retentionKeepTable).toBe(true);
     expect(result.message).toContain("detached");
   });

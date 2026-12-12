@@ -111,8 +111,14 @@ export function createIndexTuningPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const schema = args["schema"] ?? "public";
-      const focus = args["focus"] ?? "all";
+      const rawSchema = args["schema"] ?? "public";
+      const schema = /^[a-zA-Z_][a-zA-Z0-9_$]{0,62}$/.test(rawSchema)
+        ? rawSchema
+        : "public";
+      const rawFocus = args["focus"] ?? "all";
+      const focus = ["all", "unused", "missing", "duplicate"].includes(rawFocus)
+        ? rawFocus
+        : "all";
       const title = focus.charAt(0).toUpperCase() + focus.slice(1);
       const focusSections = buildIndexTuningFocusSections(schema, focus);
 

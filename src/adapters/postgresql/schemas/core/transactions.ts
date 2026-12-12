@@ -75,17 +75,32 @@ const BeginTransactionValidationSchema = z.object({
     .describe("Set to true for read-only transaction"),
 });
 
+function resolveFailSafeReadOnly(
+  normalized: Record<string, unknown>,
+): Record<string, unknown> {
+  const roSnake = normalized["read_only"];
+  const roCamel = normalized["readOnly"];
+  delete normalized["readOnly"];
+  if (roSnake !== undefined && typeof roSnake !== "boolean") {
+    normalized["read_only"] = roSnake;
+    return normalized;
+  }
+  if (roCamel !== undefined && typeof roCamel !== "boolean") {
+    normalized["read_only"] = roCamel;
+    return normalized;
+  }
+  if (roSnake === true || roCamel === true) {
+    normalized["read_only"] = true;
+  } else if (roSnake === false || roCamel === false) {
+    normalized["read_only"] = false;
+  }
+  return normalized;
+}
+
 export const BeginTransactionSchema = z.preprocess((val) => {
   const obj = preprocessBeginParams(val);
   if (isRecord(obj)) {
-    const normalized: Record<string, unknown> = { ...obj };
-    if (
-      normalized["readOnly"] !== undefined &&
-      normalized["read_only"] === undefined
-    ) {
-      normalized["read_only"] = normalized["readOnly"];
-    }
-    return normalized;
+    return resolveFailSafeReadOnly({ ...obj });
   }
   return obj;
 }, BeginTransactionValidationSchema);
@@ -213,8 +228,11 @@ const TransactionExecuteValidationSchema = z.object({
     .describe("Set to true for read-only transaction"),
   limit: z
     .number()
+    .int()
+    .min(1)
+    .max(10000)
     .optional()
-    .describe("Maximum number of rows to return per statement (default: 1000)"),
+    .describe("Maximum number of rows to return per statement (1-10000, default: 1000)"),
 });
 
 // Schema with undefined handling for pg_transaction_execute
@@ -222,14 +240,7 @@ export const TransactionExecuteSchema = z
   .preprocess((val: unknown) => {
     const obj = preprocessBeginParams(defaultToEmpty(val));
     if (isRecord(obj)) {
-      const normalized: Record<string, unknown> = { ...obj };
-      if (
-        normalized["readOnly"] !== undefined &&
-        normalized["read_only"] === undefined
-      ) {
-        normalized["read_only"] = normalized["readOnly"];
-      }
-      return normalized;
+      return resolveFailSafeReadOnly({ ...obj });
     }
     return obj;
   }, TransactionExecuteValidationSchema)

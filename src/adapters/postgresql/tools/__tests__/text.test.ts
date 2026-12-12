@@ -656,7 +656,7 @@ describe("pg_text_headline", () => {
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
       expect.stringContaining("ts_headline"),
-      ["PostgreSQL"],
+      ["PostgreSQL", "StartSel=<b>, StopSel=</b>, MaxWords=35, MinWords=15"],
     );
     expect(result.rows[0].headline).toContain("<b>PostgreSQL</b>");
     expect(result.count).toBe(1);
@@ -714,10 +714,10 @@ describe("pg_text_normalize", () => {
     mockContext = createMockRequestContext();
   });
 
-  it("should normalize text using unaccent", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] }) // CREATE EXTENSION call
-      .mockResolvedValueOnce({ rows: [{ normalized: "cafe" }] }); // unaccent query
+  it("should normalize text using unaccent without executing implicit DDL", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ normalized: "cafe" }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_text_normalize")!;
     const result = (await tool.handler(
@@ -729,12 +729,8 @@ describe("pg_text_normalize", () => {
       normalized: string;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      1,
-      "CREATE EXTENSION IF NOT EXISTS unaccent",
-    );
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
       "SELECT unaccent($1) as normalized",
       ["café"],
     );
@@ -1463,7 +1459,9 @@ describe("text.ts branch coverage", () => {
       mockContext,
     );
     const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
-    expect(sql).toContain("MaxWords=10, MinWords=3");
+    const sqlParams = mockAdapter.executeQuery.mock.calls[0][1] as unknown[];
+    expect(sql).toContain("$2");
+    expect(sqlParams).toContain("MaxWords=10, MinWords=3");
   });
 
   it("pg_text_headline with custom selectors", async () => {
@@ -1482,8 +1480,10 @@ describe("text.ts branch coverage", () => {
       mockContext,
     );
     const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
-    expect(sql).toContain("StartSel=<em>");
-    expect(sql).toContain("MaxWords=20");
+    const sqlParams = mockAdapter.executeQuery.mock.calls[0][1] as unknown[];
+    expect(sql).toContain("$2");
+    expect(sqlParams[1]).toContain("StartSel=<em>");
+    expect(sqlParams[1]).toContain("MaxWords=20");
   });
 
   it("pg_text_headline limit:0 and truncation", async () => {

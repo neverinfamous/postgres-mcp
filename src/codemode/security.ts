@@ -1,10 +1,13 @@
 /**
  * postgres-mcp - Code Mode Security
  *
- * Input validation, rate limiting, and audit logging for code execution.
+ * AST-backed input validation, bounded per-client rate limiting, result byte
+ * capping, and secret-redacted audit logging for Code Mode execution.
  */
 
 import { logger } from "../utils/logger.js";
+import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { validateAstOrError } from "./ast-validator.js";
 import {
   DEFAULT_SECURITY_CONFIG,
   type SecurityConfig,
@@ -13,149 +16,7 @@ import {
   type SandboxResult,
 } from "./types.js";
 
-function scanQuotedString(
-  source: string,
-  start: number,
-  quote: string,
-): { text: string; nextIndex: number } {
-  const len = source.length;
-  let text = quote;
-  let i = start + 1;
-  while (i < len) {
-    const c = source[i] ?? "";
-    text += c;
-    i++;
-    if (c === "\\" && i < len) {
-      text += source[i] ?? "";
-      i++;
-      continue;
-    }
-    if (c === quote) break;
-  }
-  return { text, nextIndex: i };
-}
-
-function scanTemplateSegment(
-  source: string,
-  start: number,
-  templateExprBraceDepth: number[],
-): { text: string; nextIndex: number } {
-  const len = source.length;
-  let text = "";
-  let i = start;
-  while (i < len) {
-    const ch = source[i] ?? "";
-    if (ch === "\\") {
-      text += ch;
-      i++;
-      if (i < len) {
-        text += source[i] ?? "";
-        i++;
-      }
-      continue;
-    }
-    if (ch === "`") {
-      return { text: text + ch, nextIndex: i + 1 };
-    }
-    if (ch === "$" && source[i + 1] === "{") {
-      templateExprBraceDepth.push(1);
-      return { text: text + "${", nextIndex: i + 2 };
-    }
-    text += ch;
-    i++;
-  }
-  return { text, nextIndex: i };
-}
-
-function stepTemplateBrace(
-  ch: string,
-  templateExprBraceDepth: number[],
-): "none" | "consumed" | "closed" {
-  const topIdx = templateExprBraceDepth.length - 1;
-  const depth = templateExprBraceDepth[topIdx] ?? 1;
-  if (ch === "{") {
-    templateExprBraceDepth[topIdx] = depth + 1;
-    return "consumed";
-  }
-  if (ch === "}") {
-    if (depth === 1) {
-      templateExprBraceDepth.pop();
-      return "closed";
-    }
-    templateExprBraceDepth[topIdx] = depth - 1;
-    return "consumed";
-  }
-  return "none";
-}
-
-/**
- * Strip JavaScript block and line comments via a single-pass lexical scanner
- * that preserves single-quoted, double-quoted, and template string literals
- * (including `${...}` template expressions) so `"https://..."` never erases
- * trailing code on the same line while `([])./*x* /constructor` is caught.
- */
-function stripJsCommentsPreserveStrings(source: string): string {
-  let out = "";
-  const len = source.length;
-  let i = 0;
-  const templateExprBraceDepth: number[] = [];
-
-  while (i < len) {
-    const ch = source[i] ?? "";
-    const next = source[i + 1] ?? "";
-
-    if (templateExprBraceDepth.length > 0) {
-      const brace = stepTemplateBrace(ch, templateExprBraceDepth);
-      if (brace === "consumed") {
-        out += ch;
-        i++;
-        continue;
-      }
-      if (brace === "closed") {
-        const seg = scanTemplateSegment(source, i + 1, templateExprBraceDepth);
-        out += ch + seg.text;
-        i = seg.nextIndex;
-        continue;
-      }
-    }
-
-    if (ch === "'" || ch === '"') {
-      const str = scanQuotedString(source, i, ch);
-      out += str.text;
-      i = str.nextIndex;
-      continue;
-    }
-
-    if (ch === "`") {
-      const seg = scanTemplateSegment(source, i + 1, templateExprBraceDepth);
-      out += ch + seg.text;
-      i = seg.nextIndex;
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
-        if (source[i] === "\n") out += "\n";
-        i++;
-      }
-      i += 2;
-      out += " ";
-      continue;
-    }
-
-    if (ch === "/" && next === "/") {
-      i += 2;
-      while (i < len && source[i] !== "\n") i++;
-      continue;
-    }
-
-    out += ch;
-    i++;
-  }
-
-  return out;
-}
+const MAX_RATE_LIMIT_ENTRIES = 10_000;
 
 /**
  * Security manager for Code Mode executions
@@ -167,12 +28,10 @@ export class CodeModeSecurityManager {
     { count: number; resetTime: number }
   >();
 
-  private readonly cleanupTimer: ReturnType<typeof setInterval>;
+  private cleanupTimer: ReturnType<typeof setInterval> | null;
 
   constructor(config?: Partial<SecurityConfig>) {
     this.config = { ...DEFAULT_SECURITY_CONFIG, ...config };
-    // Periodically purge expired rate-limit entries to prevent unbounded map growth
-    // in long-running deployments with many unique client IDs.
     this.cleanupTimer = setInterval(() => {
       this.cleanupRateLimits();
     }, 60_000);
@@ -180,34 +39,32 @@ export class CodeModeSecurityManager {
   }
 
   /**
-   * Validate code before execution
+   * Validate code before execution using strict `acorn` AST parsing and byte caps.
    */
   validateCode(code: string): ValidationResult {
     const errors: string[] = [];
 
-    // Check code length
-    if (!code || typeof code !== "string") {
+    if (typeof code !== "string" || code.trim().length === 0) {
       errors.push("Code must be a non-empty string");
       return { valid: false, errors };
     }
 
-    if (code.length > this.config.maxCodeLength) {
+    const byteLen = Buffer.byteLength(code, "utf8");
+    if (byteLen > this.config.maxCodeLength) {
       errors.push(
         `Code exceeds maximum length of ${String(this.config.maxCodeLength)} bytes`,
       );
       return { valid: false, errors };
     }
 
-    if (/\\u[0-9a-fA-F]{4}|\\u\{[0-9a-fA-F]+\}|\\x[0-9a-fA-F]{2}/.test(code)) {
-      errors.push("Unicode/hex escape sequences are not allowed in sandbox code");
+    const astError = validateAstOrError(code);
+    if (astError !== null) {
+      errors.push(astError.error ?? "Code validation failed");
       return { valid: false, errors };
     }
 
-    const strippedCode = stripJsCommentsPreserveStrings(code.normalize("NFKC"));
-
-    // Check for blocked patterns
     for (const pattern of this.config.blockedPatterns) {
-      if (pattern.test(strippedCode)) {
+      if (pattern.test(code)) {
         errors.push(`Blocked pattern detected: ${pattern.source}`);
       }
     }
@@ -229,7 +86,18 @@ export class CodeModeSecurityManager {
     const existing = this.rateLimitMap.get(clientId);
 
     if (!existing || now >= existing.resetTime) {
-      // Start new window
+      if (
+        !this.rateLimitMap.has(clientId) &&
+        this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES
+      ) {
+        this.cleanupRateLimits();
+        if (this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
+          const oldestKey = this.rateLimitMap.keys().next().value;
+          if (oldestKey !== undefined) {
+            this.rateLimitMap.delete(oldestKey);
+          }
+        }
+      }
       this.rateLimitMap.set(clientId, {
         count: 1,
         resetTime: now + windowMs,
@@ -257,15 +125,30 @@ export class CodeModeSecurityManager {
   }
 
   /**
-   * Sanitize and truncate result if too large
+   * Sanitize and truncate result if too large (covers primitive strings, arrays, and objects)
    */
   sanitizeResult(result: unknown): unknown {
+    if (typeof result === "string") {
+      const byteSize = Buffer.byteLength(result, "utf8");
+      if (byteSize > this.config.maxResultSize) {
+        return {
+          truncated: true,
+          originalSize: byteSize,
+          maxSize: this.config.maxResultSize,
+          preview:
+            redactInlineSecrets(
+              result.slice(0, this.config.resultPreviewLength),
+            ) + "...",
+        };
+      }
+      return result;
+    }
+
     if (result === null || typeof result !== "object") {
       return result;
     }
 
     try {
-      // Fast path heuristic for large arrays: slice before stringify to save CPU
       if (Array.isArray(result) && result.length > 500) {
         const sample = result.slice(0, 500);
         const serialized = JSON.stringify(sample);
@@ -274,19 +157,23 @@ export class CodeModeSecurityManager {
           originalSize: result.length,
           maxSize: 500,
           preview:
-            serialized.substring(0, this.config.resultPreviewLength) +
-            `... (and ${String(result.length - 500)} more rows)`,
+            redactInlineSecrets(
+              serialized.substring(0, this.config.resultPreviewLength),
+            ) + `... (and ${String(result.length - 500)} more rows)`,
         };
       }
 
       const serialized = JSON.stringify(result);
-      if (serialized.length > this.config.maxResultSize) {
+      const byteSize = Buffer.byteLength(serialized, "utf8");
+      if (byteSize > this.config.maxResultSize) {
         return {
           truncated: true,
-          originalSize: serialized.length,
+          originalSize: byteSize,
           maxSize: this.config.maxResultSize,
           preview:
-            serialized.substring(0, this.config.resultPreviewLength) + "...",
+            redactInlineSecrets(
+              serialized.substring(0, this.config.resultPreviewLength),
+            ) + "...",
         };
       }
       return result;
@@ -299,10 +186,10 @@ export class CodeModeSecurityManager {
   }
 
   /**
-   * Log execution for audit purposes
+   * Log execution metadata without leaking raw user code or internal host stacks
    */
   auditLog(execution: ExecutionRecord): void {
-    const { id, clientId, codePreview, result, readonly } = execution;
+    const { id, clientId, result, readonly } = execution;
 
     const logContext = {
       module: "CODEMODE" as const,
@@ -316,25 +203,24 @@ export class CodeModeSecurityManager {
     };
 
     if (result.success) {
-      logger.info(
-        `Code execution completed: ${codePreview.substring(0, 50)}...`,
-        logContext,
-      );
+      logger.info("Code execution completed", logContext);
     } else {
-      const errorContext = {
-        ...logContext,
-        ...(result.error !== undefined ? { error: result.error } : {}),
-        ...(result.stack !== undefined ? { stack: result.stack } : {}),
-      };
+      const safeErr =
+        result.error !== undefined
+          ? redactInlineSecrets(result.error)
+          : undefined;
       logger.warning(
-        `Code execution failed: ${result.error ?? "unknown error"}`,
-        errorContext,
+        `Code execution failed: ${safeErr ?? "unknown error"}`,
+        {
+          ...logContext,
+          ...(safeErr !== undefined ? { error: safeErr } : {}),
+        },
       );
     }
   }
 
   /**
-   * Create execution record for audit
+   * Create execution record for audit with secret redaction on codePreview
    */
   createExecutionRecord(
     code: string,
@@ -342,11 +228,13 @@ export class CodeModeSecurityManager {
     readonly: boolean,
     clientId?: string,
   ): ExecutionRecord {
+    const rawPreview =
+      code.length > 200 ? code.substring(0, 200) + "..." : code;
     return {
       id: crypto.randomUUID(),
       clientId,
       timestamp: new Date(),
-      codePreview: code.length > 200 ? code.substring(0, 200) + "..." : code,
+      codePreview: redactInlineSecrets(rawPreview),
       result,
       readonly,
     };
@@ -362,5 +250,16 @@ export class CodeModeSecurityManager {
         this.rateLimitMap.delete(clientId);
       }
     }
+  }
+
+  /**
+   * Dispose background rate-limit cleanup timer
+   */
+  dispose(): void {
+    if (this.cleanupTimer !== null) {
+      clearInterval(this.cleanupTimer);
+      this.cleanupTimer = null;
+    }
+    this.rateLimitMap.clear();
   }
 }

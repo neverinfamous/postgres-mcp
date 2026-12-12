@@ -50,11 +50,11 @@ export const BASE_SCOPES = ["read", "write", "admin", "full"] as const;
  */
 export const SCOPE_PATTERNS = {
   /** Database-specific access pattern: db:{name} */
-  DATABASE: /^db:([a-zA-Z0-9_-]+)$/,
+  DATABASE: /^db:([a-zA-Z0-9_$-]+)$/,
   /** Schema-specific access pattern: schema:{name} */
-  SCHEMA: /^schema:([a-zA-Z0-9_-]+)$/,
+  SCHEMA: /^schema:([a-zA-Z0-9_$-]+)$/,
   /** Table-specific access pattern: table:{schema}:{table} */
-  TABLE: /^table:([a-zA-Z0-9_-]+):([a-zA-Z0-9_-]+)$/,
+  TABLE: /^table:([a-zA-Z0-9_$-]+):([a-zA-Z0-9_$-]+)$/,
 } as const;
 
 // =============================================================================
@@ -135,7 +135,60 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_drop_index: SCOPES.ADMIN,
   pg_truncate: SCOPES.ADMIN,
 
-  // Backup group — read-only audit tools (group default is admin)
+  // Transactions group — read-only status inspection
+  pg_transaction_status: SCOPES.READ,
+
+  // Schema group — write & destructive DDL operations
+  pg_create_schema: SCOPES.WRITE,
+  pg_drop_schema: SCOPES.ADMIN,
+  pg_create_view: SCOPES.WRITE,
+  pg_drop_view: SCOPES.ADMIN,
+  pg_create_sequence: SCOPES.WRITE,
+  pg_drop_sequence: SCOPES.ADMIN,
+
+  // JSONB group — mutating operations
+  pg_jsonb_set: SCOPES.WRITE,
+  pg_jsonb_insert: SCOPES.WRITE,
+  pg_jsonb_delete: SCOPES.WRITE,
+  pg_jsonb_strip_nulls: SCOPES.WRITE,
+  pg_jsonb_normalize: SCOPES.WRITE,
+
+  // Text group — index creation
+  pg_create_fts_index: SCOPES.WRITE,
+
+  // Monitoring group — threshold configuration
+  pg_alert_threshold_set: SCOPES.WRITE,
+
+  // Vector group — extension & write operations
+  pg_vector_create_extension: SCOPES.ADMIN,
+  pg_vector_add_column: SCOPES.WRITE,
+  pg_vector_insert: SCOPES.WRITE,
+  pg_vector_batch_insert: SCOPES.WRITE,
+  pg_vector_create_index: SCOPES.WRITE,
+
+  // PostGIS group — extension & write operations
+  pg_postgis_create_extension: SCOPES.ADMIN,
+  pg_geometry_column: SCOPES.WRITE,
+  pg_spatial_index: SCOPES.WRITE,
+
+  // Citext / Ltree / Pgcrypto / Kcache extension & mutating tools
+  pg_citext_create_extension: SCOPES.ADMIN,
+  pg_citext_convert_column: SCOPES.WRITE,
+  pg_ltree_create_extension: SCOPES.ADMIN,
+  pg_ltree_convert_column: SCOPES.WRITE,
+  pg_ltree_create_index: SCOPES.WRITE,
+  pg_pgcrypto_create_extension: SCOPES.ADMIN,
+  pg_kcache_create_extension: SCOPES.ADMIN,
+  pg_kcache_reset: SCOPES.ADMIN,
+
+  // Migration group — arbitrary SQL apply/rollback require admin; read queries require read
+  pg_migration_apply: SCOPES.ADMIN,
+  pg_migration_rollback: SCOPES.ADMIN,
+  pg_migration_history: SCOPES.READ,
+  pg_migration_status: SCOPES.READ,
+
+  // Backup group — read-only export/audit tools (group default is admin)
+  pg_copy_export: SCOPES.READ,
   pg_audit_list_backups: SCOPES.READ,
   pg_audit_diff_backup: SCOPES.READ,
 

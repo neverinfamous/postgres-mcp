@@ -1,15 +1,17 @@
 /**
  * postgres-mcp - CLI Configuration Builders
  *
- * Functions to build database and OAuth configuration
- * from CLI options and environment variables.
+ * Fail-closed database and OAuth 2.1 configuration builders with
+ * strict integer parsing and secret-redacted error reporting.
  */
 
 import type { DatabaseConfig, OAuthConfig } from "../types/index.js";
+import { ValidationError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
+import { redactInlineSecrets } from "../utils/log-sanitizer.js";
 import { AuthorizationServerDiscovery } from "../auth/index.js";
 
-interface CliOptions {
+export interface CliConfigOptions {
   postgres?: string;
   host?: string;
   pgPort?: number;
@@ -22,29 +24,66 @@ interface CliOptions {
   oauthIssuer?: string;
   oauthAudience?: string;
   oauthJwksUri?: string;
+  oauthResourceUri?: string;
   oauthClockTolerance?: number;
 }
 
+export function parseStrictCliInt(
+  raw: string,
+  label = "integer option",
+): number {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new ValidationError(
+      `Invalid ${label}: '${redactInlineSecrets(raw)}' (expected positive integer)`,
+    );
+  }
+  const num = Number(trimmed);
+  if (!Number.isSafeInteger(num)) {
+    throw new ValidationError(`Out-of-range ${label}`);
+  }
+  return num;
+}
+
+function parsePortOrDefault(raw: string | undefined, fallback: number): number {
+  if (!raw || raw.trim() === "") return fallback;
+  const port = parseStrictCliInt(raw, "port");
+  if (port < 1 || port > 65535) {
+    throw new ValidationError(`Port out of valid range (1-65535): ${String(port)}`);
+  }
+  return port;
+}
+
 /**
- * Build database configuration from CLI options and environment
+ * Build database configuration from CLI options and environment.
+ * Redacts raw connection strings on URL parse errors so credentials never leak to stderr.
  */
-export function buildDatabaseConfig(options: CliOptions): DatabaseConfig {
+export function buildDatabaseConfig(options: CliConfigOptions): DatabaseConfig {
   const config: DatabaseConfig = {
     type: "postgresql",
   };
 
-  // Parse connection string or individual options
   if (options.postgres) {
-    const url = new URL(options.postgres);
-    config.host = url.hostname;
-    config.port = parseInt(url.port, 10) || 5432;
-    config.username = url.username;
-    config.password = url.password;
-    config.database = url.pathname.slice(1); // Remove leading /
+    let url: URL;
+    try {
+      url = new URL(options.postgres);
+    } catch {
+      throw new ValidationError(
+        `Invalid PostgreSQL connection URL: ${redactInlineSecrets(options.postgres)}`,
+      );
+    }
+    config.host = url.hostname || "localhost";
+    config.port = parsePortOrDefault(url.port, 5432);
+    config.username = decodeURIComponent(url.username);
+    config.password = decodeURIComponent(url.password);
+    config.database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
 
+    const sslMode = url.searchParams.get("sslmode");
     if (
       url.searchParams.get("ssl") === "true" ||
-      url.searchParams.get("sslmode") === "require"
+      sslMode === "require" ||
+      sslMode === "verify-ca" ||
+      sslMode === "verify-full"
     ) {
       config.options = { ssl: true };
     }
@@ -56,9 +95,9 @@ export function buildDatabaseConfig(options: CliOptions): DatabaseConfig {
       "localhost";
     config.port =
       options.pgPort ??
-      parseInt(
-        process.env["PGPORT"] ?? process.env["POSTGRES_PORT"] ?? "5432",
-        10,
+      parsePortOrDefault(
+        process.env["PGPORT"] ?? process.env["POSTGRES_PORT"],
+        5432,
       );
     config.username =
       options.user ??
@@ -81,7 +120,6 @@ export function buildDatabaseConfig(options: CliOptions): DatabaseConfig {
     }
   }
 
-  // Pool configuration
   if (options.poolMax !== undefined && options.poolMax > 0) {
     config.pool = { max: options.poolMax };
   }
@@ -90,12 +128,14 @@ export function buildDatabaseConfig(options: CliOptions): DatabaseConfig {
 }
 
 /**
- * Build OAuth configuration from CLI options and environment
+ * Build OAuth 2.1 configuration from CLI options and environment.
+ *
+ * [INVARIANT]: Fails closed whenever `oauthEnabled` is true and `issuer`,
+ * `audience`, or `jwksUri` (explicit or RFC 8414 discovered) is missing or unreachable.
  */
 export async function buildOAuthConfig(
-  options: CliOptions,
+  options: CliConfigOptions,
 ): Promise<OAuthConfig | undefined> {
-  // Check if OAuth is enabled
   const oauthEnabled =
     options.oauthEnabled ?? process.env["OAUTH_ENABLED"] === "true";
 
@@ -106,35 +146,47 @@ export async function buildOAuthConfig(
   const issuer = options.oauthIssuer ?? process.env["OAUTH_ISSUER"];
   const audience = options.oauthAudience ?? process.env["OAUTH_AUDIENCE"];
   let jwksUri = options.oauthJwksUri ?? process.env["OAUTH_JWKS_URI"];
+  const resourceUri =
+    options.oauthResourceUri ?? process.env["OAUTH_RESOURCE_URI"];
+  const rawTolerance = process.env["OAUTH_CLOCK_TOLERANCE"];
   const clockTolerance =
     options.oauthClockTolerance ??
-    (process.env["OAUTH_CLOCK_TOLERANCE"]
-      ? parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10)
-      : 60);
+    (rawTolerance ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE") : 60);
 
-  // Auto-discover JWKS URI if not provided
-  if (!jwksUri && issuer) {
-    try {
-      const discovery = new AuthorizationServerDiscovery({
-        authServerUrl: issuer,
-      });
-      jwksUri = await discovery.getJwksUri();
-      logger.debug("JWKS URI discovered from issuer", { jwksUri });
-    } catch (error: unknown) {
-      logger.warn("Failed to discover JWKS URI, OAuth may not work correctly", {
-        error: String(error),
-      });
-    }
+  if (!issuer || issuer.trim() === "") {
+    throw new ValidationError(
+      "OAuth 2.1 is enabled (--oauth-enabled / OAUTH_ENABLED=true) but --oauth-issuer / OAUTH_ISSUER is missing.",
+    );
+  }
+  if (!audience || audience.trim() === "") {
+    throw new ValidationError(
+      "OAuth 2.1 is enabled (--oauth-enabled / OAUTH_ENABLED=true) but --oauth-audience / OAUTH_AUDIENCE is missing.",
+    );
   }
 
-  // Build OAuth config (we already checked oauthEnabled at function start)
-  const oauthConfig: OAuthConfig = {
+  if (!jwksUri || jwksUri.trim() === "") {
+    const discovery = new AuthorizationServerDiscovery({
+      authServerUrl: issuer,
+    });
+    jwksUri = await discovery.getJwksUri();
+    logger.debug("JWKS URI discovered from issuer", { jwksUri });
+  }
+
+  if (!jwksUri || jwksUri.trim() === "") {
+    throw new ValidationError(
+      "OAuth 2.1 is enabled but JWKS URI could not be resolved. Provide --oauth-jwks-uri / OAUTH_JWKS_URI.",
+    );
+  }
+
+  return {
     enabled: true,
+    authorizationServerUrl: issuer,
+    issuer,
+    audience,
+    jwksUri,
     clockTolerance,
+    ...(resourceUri !== undefined && resourceUri.trim() !== ""
+      ? { resourceUri: resourceUri.trim() }
+      : {}),
   };
-  if (issuer) oauthConfig.authorizationServerUrl = issuer;
-  if (issuer) oauthConfig.issuer = issuer;
-  if (audience) oauthConfig.audience = audience;
-  if (jwksUri) oauthConfig.jwksUri = jwksUri;
-  return oauthConfig;
 }

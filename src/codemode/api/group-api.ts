@@ -9,6 +9,9 @@
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import type { ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/index.js";
+import { getAuthContext } from "../../auth/auth-context.js";
+import { authorizeToolCall } from "../../auth/scope-enforcement.js";
+import { assertWriteAllowedInContext } from "../readonly-context.js";
 import { METHOD_ALIASES } from "./maps.js";
 import { normalizeParams } from "./normalize.js";
 import {
@@ -74,9 +77,54 @@ function parseTableAndSchema(arg0: unknown): {
   return { tableName, schemaName };
 }
 
+function registerLongRunningQueriesWrapper(
+  api: Record<string, (...args: unknown[]) => Promise<unknown>>,
+  statActivityFn: (...args: unknown[]) => Promise<unknown>,
+): void {
+  api["longRunningQueries"] = async (...args: unknown[]) => {
+    let minSeconds: number | undefined;
+    const arg0 = args[0];
+    if (typeof arg0 === "number") {
+      minSeconds = arg0;
+    } else if (isRecord(arg0)) {
+      const secVal =
+        arg0["seconds"] ??
+        arg0["threshold"] ??
+        arg0["minSeconds"] ??
+        arg0["minDuration"];
+      if (typeof secVal === "number") minSeconds = secVal;
+    }
+
+    const rawResult = await statActivityFn({ includeIdle: false });
+    const connections = isRecord(rawResult)
+      ? asRecordArray(rawResult["connections"])
+      : [];
+    const threshold = minSeconds ?? 5;
+    const longRunning = connections.filter((conn) => {
+      const duration = conn["duration"];
+      if (typeof duration !== "string") return false;
+      const parts = duration.split(":");
+      if (parts.length < 3) return false;
+      const totalSeconds =
+        Number.parseInt(parts[0] ?? "0", 10) * 3600 +
+        Number.parseInt(parts[1] ?? "0", 10) * 60 +
+        Number.parseFloat(parts[2] ?? "0");
+      return totalSeconds >= threshold;
+    });
+    return {
+      longRunningQueries: longRunning,
+      count: longRunning.length,
+      threshold: `${String(threshold)} seconds`,
+    };
+  };
+  api["runningQueries"] = api["longRunningQueries"];
+}
+
 function registerPerformanceWrappers(
   adapter: PostgresAdapter,
   api: Record<string, (...args: unknown[]) => Promise<unknown>>,
+  auditInterceptor?: AuditInterceptor | null,
+  allowedTools?: ReadonlySet<string> | null,
 ): void {
   const locksFn = api["locks"];
   if (locksFn !== undefined) {
@@ -85,47 +133,28 @@ function registerPerformanceWrappers(
 
   const statActivityFn = api["statActivity"];
   if (statActivityFn !== undefined) {
-    api["longRunningQueries"] = async (...args: unknown[]) => {
-      let minSeconds: number | undefined;
-      const arg0 = args[0];
-      if (typeof arg0 === "number") {
-        minSeconds = arg0;
-      } else if (isRecord(arg0)) {
-        const secVal =
-          arg0["seconds"] ??
-          arg0["threshold"] ??
-          arg0["minSeconds"] ??
-          arg0["minDuration"];
-        if (typeof secVal === "number") minSeconds = secVal;
-      }
+    registerLongRunningQueriesWrapper(api, statActivityFn);
+  }
 
-      const rawResult = await statActivityFn({ includeIdle: false });
-      const connections = isRecord(rawResult)
-        ? asRecordArray(rawResult["connections"])
-        : [];
-      const threshold = minSeconds ?? 5;
-      const longRunning = connections.filter((conn) => {
-        const duration = conn["duration"];
-        if (typeof duration !== "string") return false;
-        const parts = duration.split(":");
-        if (parts.length < 3) return false;
-        const totalSeconds =
-          parseInt(parts[0] ?? "0", 10) * 3600 +
-          parseInt(parts[1] ?? "0", 10) * 60 +
-          parseFloat(parts[2] ?? "0");
-        return totalSeconds >= threshold;
-      });
-      return {
-        longRunningQueries: longRunning,
-        count: longRunning.length,
-        threshold: `${String(threshold)} seconds`,
-      };
-    };
-    api["runningQueries"] = api["longRunningQueries"];
+  if (allowedTools != null && !allowedTools.has("pg_analyze")) {
+    return;
   }
 
   api["analyzeTable"] = async (...args: unknown[]): Promise<unknown> => {
+    assertWriteAllowedInContext("analyzeTable");
     const { tableName, schemaName } = parseTableAndSchema(args[0]);
+    const authCtx = getAuthContext();
+    if (authCtx?.authenticated) {
+      authorizeToolCall(
+        authCtx,
+        "pg_analyze",
+        { table: tableName, schema: schemaName },
+        typeof adapter.getConnectedDatabaseName === "function"
+          ? adapter.getConnectedDatabaseName()
+          : "postgres",
+      );
+    }
+
     if (tableName === "") {
       return {
         error: "Table name required",
@@ -134,7 +163,12 @@ function registerPerformanceWrappers(
       };
     }
     const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
-    if (!PG_IDENT_RE.test(schemaName) || !PG_IDENT_RE.test(tableName)) {
+    if (
+      !PG_IDENT_RE.test(schemaName) ||
+      !PG_IDENT_RE.test(tableName) ||
+      Buffer.byteLength(schemaName, "utf8") > 63 ||
+      Buffer.byteLength(tableName, "utf8") > 63
+    ) {
       return {
         success: false,
         error: `Invalid schema or table identifier: ${schemaName}.${tableName}`,
@@ -142,44 +176,56 @@ function registerPerformanceWrappers(
       };
     }
     const qualifiedName = `"${schemaName}"."${tableName}"`;
-    await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
-    return {
-      success: true,
-      message: `ANALYZE completed on ${qualifiedName}`,
-      hint: "Table statistics updated for query planner optimization.",
+    const runAnalyze = async (): Promise<Record<string, unknown>> => {
+      await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
+      return {
+        success: true,
+        message: `ANALYZE completed on ${qualifiedName}`,
+        hint: "Table statistics updated for query planner optimization.",
+      };
     };
+
+    if (auditInterceptor) {
+      const context = adapter.createContext();
+      return auditInterceptor.around(
+        "pg_analyze",
+        { table: tableName, schema: schemaName },
+        context.requestId,
+        runAnalyze,
+        { logAs: "pg_execute_code" },
+      );
+    }
+    return runAnalyze();
   };
 }
 
-/**
- * Dynamic API generator for tool groups.
- * Creates methods for each tool in the group.
- *
- * §1: When an auditInterceptor is provided, all handler calls are wrapped
- * with audit logging + pre-mutation snapshots. This closes the Code Mode
- * blindspot where sandbox tool calls previously bypassed the audit trail.
- * Each auditInterceptor.around() adds ~2ms latency per inner tool call.
- */
 export function createGroupApi(
   adapter: PostgresAdapter,
   groupName: string,
   tools: ToolDefinition[],
   auditInterceptor?: AuditInterceptor | null,
+  allowedTools?: ReadonlySet<string> | null,
 ): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
 
   for (const tool of tools) {
-    // Convert tool name to method name
-    // e.g., pg_read_query -> readQuery, pg_jsonb_extract -> extract
     const methodName = toolNameToMethodName(tool.name, groupName);
 
     api[methodName] = async (...args: unknown[]) => {
-      // Normalize positional arguments to object parameters
-      // Use empty object when no args provided to match direct tool call behavior
       const normalizedParams = normalizeParams(methodName, args) ?? {};
+      const authCtx = getAuthContext();
+      if (authCtx?.authenticated) {
+        authorizeToolCall(
+          authCtx,
+          tool,
+          normalizedParams,
+          typeof adapter.getConnectedDatabaseName === "function"
+            ? adapter.getConnectedDatabaseName()
+            : "postgres",
+        );
+      }
       const context = adapter.createContext();
 
-      // §1: Wrap with audit interceptor when available
       if (auditInterceptor) {
         return auditInterceptor.around(
           tool.name,
@@ -193,7 +239,6 @@ export function createGroupApi(
     };
   }
 
-  // Add method aliases for this group
   const aliases = METHOD_ALIASES[groupName];
   if (aliases !== undefined) {
     for (const [aliasName, canonicalName] of Object.entries(aliases)) {
@@ -203,9 +248,10 @@ export function createGroupApi(
     }
   }
 
-  // Add special wrapper functions for text & performance groups
   if (groupName === "text") registerTextWrappers(api);
-  if (groupName === "performance") registerPerformanceWrappers(adapter, api);
+  if (groupName === "performance") {
+    registerPerformanceWrappers(adapter, api, auditInterceptor, allowedTools);
+  }
 
   return api;
 }

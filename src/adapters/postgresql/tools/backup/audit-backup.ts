@@ -20,6 +20,8 @@ import {
   formatPostgresError,
 } from "../core/error-helpers.js";
 import { ValidationError, QueryError } from "../../../../types/index.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
+import { splitSqlStatements } from "../../../../utils/pg-sql-fragments.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import type { SnapshotMetadata } from "../../../../audit/types.js";
 import {
@@ -148,9 +150,12 @@ function prepareRestoreSql(
   originalTarget: string,
   restoreAs: string | undefined,
 ): { ddl: string; dataStatements: string | undefined } {
+  validateIdentifier(originalSchema);
+  validateIdentifier(originalTarget);
   const originalQualified = `"${originalSchema}"."${originalTarget}"`;
 
   if (restoreAs !== undefined) {
+    validateIdentifier(restoreAs);
     const restoreQualified = `"${originalSchema}"."${restoreAs}"`;
     let ddl = snapshotDdl.replaceAll(originalQualified, restoreQualified);
     const safeOriginalTarget = originalTarget.replace(
@@ -193,24 +198,29 @@ async function executeRestoreTransaction(
   restoreAs: string | undefined,
 ): Promise<Record<string, unknown>> {
   const originalSchema = metadata.schema;
-  await adapter.executeQuery("BEGIN");
+  const txId = await adapter.beginTransaction();
+  const client = adapter.getTransactionConnection(txId);
+  if (!client) {
+    await adapter.rollbackTransaction(txId).catch(() => undefined);
+    throw new ValidationError(
+      "Restore failed: unable to acquire dedicated transaction connection",
+    );
+  }
   try {
     const progress = buildProgressContext(context);
     await sendProgress(progress, 1, 3, "Restoring schema...");
-    await adapter.executeQuery(ddl);
+    await adapter.executeOnConnection(client, ddl);
 
-    const statements = dataStatements
-      ? dataStatements.split("\n").filter((s) => s.trim() !== "")
-      : [];
+    const statements = dataStatements ? splitSqlStatements(dataStatements) : [];
     if (statements.length > 0) {
       await sendProgress(progress, 2, 3, "Restoring data...");
       await runSequential(statements, async (stmt) => {
-        await adapter.executeQuery(stmt);
+        await adapter.executeOnConnection(client, stmt);
       });
     }
 
     await sendProgress(progress, 3, 3, "Committing transaction...");
-    await adapter.executeQuery("COMMIT");
+    await adapter.commitTransaction(txId);
 
     adapter.invalidateTableCache(restoreAs ?? metadata.target, originalSchema);
 
@@ -229,7 +239,7 @@ async function executeRestoreTransaction(
     };
   } catch (restoreErr: unknown) {
     try {
-      await adapter.executeQuery("ROLLBACK");
+      await adapter.rollbackTransaction(txId);
     } catch {
       // Rollback failure is secondary
     }
@@ -297,7 +307,7 @@ async function handleAuditRestoreBackup(
       metadata: snapshot.metadata,
       ddl,
       ...(dataStatements !== undefined && {
-        dataStatements: dataStatements.split("\n").length,
+        dataStatements: splitSqlStatements(dataStatements).length,
       }),
       ...(parsed.restoreAs !== undefined && { restoreAs: parsed.restoreAs }),
     };

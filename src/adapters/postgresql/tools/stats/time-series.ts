@@ -13,6 +13,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -65,6 +66,19 @@ function mapTimeSeriesBucket(row: Record<string, unknown>): TimeSeriesBucket {
   };
 }
 
+const ALLOWED_TIME_INTERVALS = new Set([
+  "second",
+  "minute",
+  "hour",
+  "day",
+  "week",
+  "month",
+  "quarter",
+  "year",
+]);
+
+const ALLOWED_TIME_AGGS = new Set(["avg", "sum", "min", "max", "count"]);
+
 async function validateTimeSeriesColumns(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -72,6 +86,10 @@ async function validateTimeSeriesColumns(
   timeColumn: string,
   valueColumn: string,
 ): Promise<void> {
+  validateIdentifier(schemaName);
+  validateIdentifier(table);
+  validateIdentifier(timeColumn);
+  validateIdentifier(valueColumn);
   const tableCheckResult = await adapter.executeQuery(
     `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
     [schemaName, table],
@@ -165,17 +183,20 @@ async function handleGroupedTimeSeries(
     throw new ValidationError("Parameter 'groupLimit' must be greater than 0.");
   }
   const effectiveGroupLimit = Math.min(groupLimit ?? 20, 1000);
+  const queryArg =
+    ctx.queryParams !== undefined && ctx.queryParams.length > 0
+      ? [ctx.queryParams]
+      : [];
   const groupCountResult = await ctx.adapter.executeQuery(
     `SELECT COUNT(DISTINCT "${groupBy}") + CASE WHEN COUNT(*) > COUNT("${groupBy}") THEN 1 ELSE 0 END as total_groups FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}`,
+    ...queryArg,
   );
   const totalGroupCount = Number(
     groupCountResult.rows?.[0]?.["total_groups"] ?? 0,
   );
   const result = await ctx.adapter.executeQuery(
     `SELECT "${groupBy}" as group_key, DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket, ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value, COUNT(*) as count FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause} GROUP BY "${groupBy}", DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") ORDER BY "${groupBy}", time_bucket DESC`,
-    ...(ctx.queryParams !== undefined && ctx.queryParams.length > 0
-      ? [ctx.queryParams]
-      : []),
+    ...queryArg,
   );
   const groups = buildTimeSeriesGroups(
     result.rows ?? [],
@@ -268,6 +289,17 @@ async function handleStatsTimeSeries(
       resolvedTimeCol,
       resolvedValueCol,
     );
+    const normalizedInterval = interval.trim().toLowerCase();
+    if (!ALLOWED_TIME_INTERVALS.has(normalizedInterval)) {
+      throw new ValidationError(`Invalid time interval: '${interval}'`);
+    }
+    const normalizedAgg = (aggregation ?? "avg").trim().toLowerCase();
+    if (!ALLOWED_TIME_AGGS.has(normalizedAgg)) {
+      throw new ValidationError(`Invalid aggregation function: '${String(aggregation)}'`);
+    }
+    if (groupBy !== undefined) {
+      validateIdentifier(groupBy);
+    }
     const ctx: TimeSeriesQueryCtx = {
       adapter,
       schemaName,
@@ -275,8 +307,8 @@ async function handleStatsTimeSeries(
       table,
       valueColumn: resolvedValueCol,
       timeColumn: resolvedTimeCol,
-      interval,
-      agg: aggregation ?? "avg",
+      interval: normalizedInterval,
+      agg: normalizedAgg,
       whereClause: where ? `WHERE ${sanitizeWhereClause(where)}` : "",
       queryParams,
       effectiveLimit,

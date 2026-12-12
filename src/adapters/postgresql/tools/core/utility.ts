@@ -9,10 +9,14 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import {
   CountOutputSchema,
   ExistsOutputSchema,
@@ -64,10 +68,10 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
         if (validationError) {
           return validationError;
         }
-        const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+        const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
         const countExpr =
-          parsed.column !== undefined ? `"${parsed.column}"` : "*";
+          parsed.column !== undefined ? sanitizeIdentifier(parsed.column) : "*";
         // Treat empty where string as no where clause
         const whereClause =
           parsed.where !== undefined && parsed.where.trim() !== ""
@@ -120,7 +124,7 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
         if (validationError) {
           return validationError;
         }
-        const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+        const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
         // Build SQL with optional WHERE clause
         const whereValue = parsed.where ?? "";
@@ -161,8 +165,8 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
     group: "core",
     inputSchema: TruncateSchemaBase, // Base schema for MCP visibility
     outputSchema: TruncateOutputSchema,
-    annotations: write("Truncate"),
-    icons: getToolIcons("core", write("Truncate")),
+    annotations: destructive("Truncate"),
+    icons: getToolIcons("core", destructive("Truncate")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = TruncateSchema.parse(params);
@@ -175,7 +179,7 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
         if (validationError) {
           return validationError;
         }
-        const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+        const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
         let sql = `TRUNCATE TABLE ${qualifiedTable}`;
 

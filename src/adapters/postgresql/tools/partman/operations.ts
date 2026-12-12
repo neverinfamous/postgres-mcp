@@ -15,6 +15,10 @@ import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  quoteCatalogIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import {
   PartmanCheckDefaultSchema,
   PartmanCheckDefaultSchemaBase,
   PartmanPartitionDataSchema,
@@ -26,6 +30,7 @@ import {
   getPartmanSchema,
   callPartmanProcedure,
   checkTableExists,
+  sanitizePartmanTableName,
 } from "./helpers.js";
 
 async function buildNoDefaultResponse(
@@ -129,11 +134,14 @@ async function handleCheckDefault(
     return buildNoDefaultResponse(adapter, parentTable);
   }
 
-  const defaultPartitionName = `${String(defaultInfo["schema"])}.${String(defaultInfo["default_partition"])}`;
+  const defSchema = String(defaultInfo["schema"]);
+  const defPart = String(defaultInfo["default_partition"]);
+  const defaultPartitionName = `${defSchema}.${defPart}`;
+  const quotedDefaultPartition = `${quoteCatalogIdentifier(defSchema)}.${quoteCatalogIdentifier(defPart)}`;
   let rowCount: number;
   try {
     const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) FROM (SELECT 1 FROM ${defaultPartitionName} LIMIT 1) t`,
+      `SELECT COUNT(*) FROM (SELECT 1 FROM ${quotedDefaultPartition} LIMIT 1) t`,
     );
     rowCount = Number(countResult.rows?.[0]?.["count"] ?? 0);
   } catch {
@@ -194,6 +202,58 @@ async function countDefaultRows(
   }
 }
 
+function buildPartitionDataProcArgs(
+  safeParent: string,
+  batchSize: number | undefined,
+  lockWaitSeconds: number | undefined,
+): string[] {
+  const args: string[] = [`p_parent_table := '${safeParent}'`];
+  if (batchSize !== undefined && !isNaN(batchSize)) {
+    if (!Number.isInteger(batchSize) || batchSize < 1) {
+      throw new ValidationError("batchSize must be a positive integer");
+    }
+    args.push(`p_loop_count := ${String(batchSize)}`);
+  }
+  if (lockWaitSeconds !== undefined && !isNaN(lockWaitSeconds)) {
+    if (!Number.isFinite(lockWaitSeconds) || lockWaitSeconds < 0) {
+      throw new ValidationError("lockWaitSeconds must be a non-negative number");
+    }
+    args.push(`p_lock_wait := ${String(lockWaitSeconds)}`);
+  }
+  return args;
+}
+
+function resolveDefaultPartitionName(safeParent: string): string {
+  const [partSchema, partTableName] = safeParent.includes(".")
+    ? [
+        safeParent.split(".")[0] ?? "public",
+        safeParent.split(".")[1] ?? safeParent,
+      ]
+    : ["public", safeParent];
+  return sanitizeTableName(`${partTableName}_default`, partSchema);
+}
+
+async function assertPartmanConfigExists(
+  adapter: PostgresAdapter,
+  partmanSchema: string,
+  parentTable: string,
+): Promise<void> {
+  let configResult;
+  try {
+    configResult = await adapter.executeQuery(
+      `SELECT control, epoch FROM ${partmanSchema}.part_config WHERE parent_table = $1`,
+      [parentTable],
+    );
+  } catch {
+    throw new ExtensionNotAvailableError("pg_partman");
+  }
+  if (!configResult.rows?.[0]) {
+    throw new ValidationError(
+      `No pg_partman configuration found for ${parentTable}`,
+    );
+  }
+}
+
 async function handlePartitionData(
   adapter: PostgresAdapter,
   params: unknown,
@@ -203,9 +263,7 @@ async function handlePartitionData(
   if (!parentTable) {
     throw new ValidationError(
       'Validation error: parentTable parameter is required. Specify the parent table (e.g., "public.events") to move data from its default partition.',
-      {
-        hint: "Use pg_partman_show_config to list all partition sets first.",
-      },
+      { hint: "Use pg_partman_show_config to list all partition sets first." },
     );
   }
 
@@ -218,38 +276,15 @@ async function handlePartitionData(
     );
   }
 
-  const args: string[] = [`p_parent_table := '${parentTable}'`];
-  if (batchSize !== undefined && !isNaN(batchSize)) {
-    args.push(`p_loop_count := ${String(batchSize)}`);
-  }
-  if (lockWaitSeconds !== undefined && !isNaN(lockWaitSeconds)) {
-    args.push(`p_lock_wait := ${String(lockWaitSeconds)}`);
-  }
-
+  const safeParent = sanitizePartmanTableName(parentTable);
+  const args = buildPartitionDataProcArgs(
+    safeParent,
+    batchSize,
+    lockWaitSeconds,
+  );
   const partmanSchema = await getPartmanSchema(adapter);
-  let configResult;
-  try {
-    configResult = await adapter.executeQuery(
-      `SELECT control, epoch FROM ${partmanSchema}.part_config WHERE parent_table = $1`,
-      [parentTable],
-    );
-  } catch {
-    throw new ExtensionNotAvailableError("pg_partman");
-  }
-
-  if (!configResult.rows?.[0]) {
-    throw new ValidationError(
-      `No pg_partman configuration found for ${parentTable}`,
-    );
-  }
-
-  const [partSchema, partTableName] = parentTable.includes(".")
-    ? [
-        parentTable.split(".")[0] ?? "public",
-        parentTable.split(".")[1] ?? parentTable,
-      ]
-    : ["public", parentTable];
-  const defaultPartitionName = `${partSchema}.${partTableName}_default`;
+  await assertPartmanConfigExists(adapter, partmanSchema, parentTable);
+  const defaultPartitionName = resolveDefaultPartitionName(safeParent);
 
   const rowsBeforeMove = await countDefaultRows(adapter, defaultPartitionName);
   const sql = `CALL ${partmanSchema}.partition_data_proc(${args.join(", ")})`;

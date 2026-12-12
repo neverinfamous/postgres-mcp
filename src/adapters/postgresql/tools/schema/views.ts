@@ -14,7 +14,11 @@ import type {
 import { getErrnoCode } from "../../../../utils/type-guards.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
@@ -123,8 +127,11 @@ async function handleListViews(
     }
     const rawTruncate = Number(parsed.truncateDefinition);
     const truncateLimit = Number.isFinite(rawTruncate) ? rawTruncate : 100;
-    const rawLimit = Number(parsed.limit);
-    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const rawLimit = parsed.limit ?? 50;
+    if (!Number.isInteger(rawLimit) || rawLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
+    const limitVal = rawLimit;
     const limitClause = limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : "";
     const sql = `SELECT n.nspname as schema, c.relname as name,
       CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
@@ -198,12 +205,21 @@ async function handleCreateView(
     const matClause = materialized ? "MATERIALIZED " : "";
     const viewName = sanitizeIdentifier(name);
 
+    classifySqlForRead(query);
+    const cleanedQuery = query.trim().replace(/;+\s*$/, "");
+
     let checkClause = "";
     if (checkOption && checkOption !== "none" && !materialized) {
-      checkClause = ` WITH ${checkOption.toUpperCase()} CHECK OPTION`;
+      const normalizedCheck = checkOption.trim().toUpperCase();
+      if (normalizedCheck !== "CASCADED" && normalizedCheck !== "LOCAL") {
+        throw new ValidationError(
+          `Invalid checkOption "${checkOption}". Allowed: none, local, cascaded`,
+        );
+      }
+      checkClause = ` WITH ${normalizedCheck} CHECK OPTION`;
     }
 
-    const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${query}${checkClause}`;
+    const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
     try {
       await adapter.executeQuery(sql);
     } catch (error: unknown) {
@@ -219,7 +235,7 @@ async function handleCreateView(
           await adapter.executeQuery(
             `DROP VIEW IF EXISTS ${schemaPrefix}${viewName}`,
           );
-          const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${query}${checkClause}`;
+          const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
           await adapter.executeQuery(retrySql);
         } catch (retryError: unknown) {
           return formatHandlerErrorResponse(retryError, {
@@ -302,11 +318,12 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
         );
         const existed = (existsResult.rows?.length ?? 0) > 0;
 
+        const qualifiedView = sanitizeTableName(name, schemaName);
         const matClause = materialized === true ? "MATERIALIZED " : "";
         const ifExistsClause = ifExists === true ? "IF EXISTS " : "";
         const cascadeClause = cascade === true ? " CASCADE" : "";
 
-        const sql = `DROP ${matClause}VIEW ${ifExistsClause}"${schemaName}"."${name}"${cascadeClause}`;
+        const sql = `DROP ${matClause}VIEW ${ifExistsClause}${qualifiedView}${cascadeClause}`;
         try {
           await adapter.executeQuery(sql);
         } catch (error: unknown) {

@@ -13,6 +13,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { sanitizeIdentifiers } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { validateTableExists } from "./math-utils.js";
 import {
@@ -161,10 +162,19 @@ async function handleStatsSampling(
     const schemaPrefix = schema ? `"${schema}".` : "";
     const columns =
       select && select.length > 0
-        ? select.map((c) => `"${c}"`).join(", ")
+        ? sanitizeIdentifiers(select).join(", ")
         : "*";
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
     const samplingMethod = method ?? "random";
+    if (
+      samplingMethod !== "random" &&
+      samplingMethod !== "bernoulli" &&
+      samplingMethod !== "system"
+    ) {
+      throw new ValidationError(
+        `Invalid sampling method: '${String(samplingMethod)}'`,
+      );
+    }
     const resolvedSampleSize =
       typeof sampleSize === "number" ? sampleSize : undefined;
     const { sql, note } = buildSamplingQuery(

@@ -12,8 +12,55 @@ import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { logger } from "../../utils/logger.js";
 import { asOptionalString } from "../../utils/type-guards.js";
+import { getAuthContext } from "../../auth/auth-context.js";
 import { DEFAULTS, readBody } from "./security.js";
 import type { HttpTransportConfig } from "./types.js";
+
+const MAX_STREAMABLE_SESSIONS = 1000;
+const sessionOwners = new WeakMap<
+  StreamableHTTPServerTransport,
+  string | null
+>();
+
+function currentSessionPrincipal(): string | null {
+  const authCtx = getAuthContext();
+  if (!authCtx?.authenticated) {
+    return null;
+  }
+  const sub = authCtx.claims?.sub;
+  if (typeof sub === "string" && sub.length > 0) {
+    return `sub:${sub}`;
+  }
+  const clientId = authCtx.claims?.client_id;
+  if (typeof clientId === "string" && clientId.length > 0) {
+    return `client:${clientId}`;
+  }
+  return "authenticated:unknown";
+}
+
+function isSessionOwnerAuthorized(
+  transport: StreamableHTTPServerTransport,
+): boolean {
+  const owner = sessionOwners.get(transport);
+  if (owner === undefined) {
+    return true;
+  }
+  return owner === currentSessionPrincipal();
+}
+
+function writeForbiddenSession(res: ServerResponse): void {
+  res.writeHead(403, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: {
+        code: -32001,
+        message: "Forbidden: Session belongs to a different principal",
+      },
+      id: null,
+    }),
+  );
+}
 
 async function handleExistingStreamableSession(
   req: IncomingMessage,
@@ -24,6 +71,10 @@ async function handleExistingStreamableSession(
 ): Promise<boolean> {
   const existing = transports.get(sessionId);
   if (!existing) return false;
+  if (!isSessionOwnerAuthorized(existing)) {
+    writeForbiddenSession(res);
+    return true;
+  }
   await existing.handleRequest(req, res, body);
   return true;
 }
@@ -63,6 +114,10 @@ async function handleNonPostRequest(
   if (sessionId) {
     const existing = transports.get(sessionId);
     if (existing) {
+      if (!isSessionOwnerAuthorized(existing)) {
+        writeForbiddenSession(res);
+        return;
+      }
       await existing.handleRequest(req, res);
       return;
     }
@@ -78,6 +133,50 @@ async function handleNonPostRequest(
       id: null,
     }),
   );
+}
+
+async function initializeStreamableSession(
+  req: IncomingMessage,
+  res: ServerResponse,
+  body: unknown,
+  transports: Map<string, StreamableHTTPServerTransport>,
+  onConnect?: (transport: Transport) => void | Promise<void>,
+): Promise<void> {
+  if (transports.size >= MAX_STREAMABLE_SESSIONS) {
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: {
+          code: -32000,
+          message: "Service Unavailable: Maximum active MCP sessions reached",
+        },
+        id: null,
+      }),
+    );
+    return;
+  }
+  const creatorPrincipal = currentSessionPrincipal();
+  const newTransport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: () => randomUUID(),
+    onsessioninitialized: (newSessionId: string) => {
+      logger.debug("Streamable HTTP session initialized", {
+        sessionId: newSessionId,
+      });
+      sessionOwners.set(newTransport, creatorPrincipal);
+      transports.set(newSessionId, newTransport);
+    },
+  });
+  sessionOwners.set(newTransport, creatorPrincipal);
+  newTransport.onclose = () => {
+    const sid = newTransport.sessionId;
+    if (sid && transports.has(sid)) {
+      logger.debug("Streamable HTTP transport closed", { sessionId: sid });
+      transports.delete(sid);
+    }
+  };
+  if (onConnect) await onConnect(newTransport);
+  await newTransport.handleRequest(req, res, body);
 }
 
 /**
@@ -122,24 +221,7 @@ export async function handleStreamableRequest(
   }
 
   if (!sessionId && isInitializeRequest(body)) {
-    const newTransport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: () => randomUUID(),
-      onsessioninitialized: (newSessionId: string) => {
-        logger.debug("Streamable HTTP session initialized", {
-          sessionId: newSessionId,
-        });
-        transports.set(newSessionId, newTransport);
-      },
-    });
-    newTransport.onclose = () => {
-      const sid = newTransport.sessionId;
-      if (sid && transports.has(sid)) {
-        logger.debug("Streamable HTTP transport closed", { sessionId: sid });
-        transports.delete(sid);
-      }
-    };
-    if (onConnect) await onConnect(newTransport);
-    await newTransport.handleRequest(req, res, body);
+    await initializeStreamableSession(req, res, body, transports, onConnect);
     return;
   }
 

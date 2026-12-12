@@ -12,6 +12,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { ValidationError } from "../../../../types/index.js";
 import {
   UnusedIndexesOutputSchema,
   DuplicateIndexesOutputSchema,
@@ -59,6 +60,31 @@ async function queryUnusedIndexesSummary(
   };
 }
 
+function buildUnusedIndexesFilters(parsed: {
+  schema?: string | undefined;
+  minSize?: string | undefined;
+}): { whereClause: string; minSizeFilter: string; queryParams: string[] } {
+  let whereClause =
+    "schemaname NOT IN ('pg_catalog', 'information_schema') AND idx_scan = 0";
+  const queryParams: string[] = [];
+  if (parsed.schema !== undefined) {
+    queryParams.push(parsed.schema);
+    whereClause += ` AND schemaname = $${String(queryParams.length)}`;
+  }
+  let minSizeFilter = "";
+  if (parsed.minSize !== undefined) {
+    const trimmedMinSize = parsed.minSize.trim();
+    if (!/^\d+(?:\.\d+)?\s*(?:bytes|B|kB|MB|GB|TB|PB)?$/i.test(trimmedMinSize)) {
+      throw new ValidationError(
+        `Invalid minSize "${parsed.minSize}". Expected format like '1MB', '64 kB', or '1048576'.`,
+      );
+    }
+    queryParams.push(trimmedMinSize);
+    minSizeFilter = `AND pg_relation_size(indexrelid) >= pg_size_bytes($${String(queryParams.length)})`;
+  }
+  return { whereClause, minSizeFilter, queryParams };
+}
+
 async function handleUnusedIndexes(
   adapter: PostgresAdapter,
   params: unknown,
@@ -66,23 +92,20 @@ async function handleUnusedIndexes(
   try {
     const parsed = UnusedIndexesSchema.parse(params);
     const rawLimit = parsed.limit;
+    if (
+      rawLimit !== undefined &&
+      (!Number.isInteger(rawLimit) || rawLimit < 0)
+    ) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
     const limit = rawLimit === undefined ? 20 : rawLimit === 0 ? null : rawLimit;
 
     if (parsed.schema !== undefined) {
       await validatePerformanceTableExists(adapter, undefined, parsed.schema);
     }
 
-    let whereClause =
-      "schemaname NOT IN ('pg_catalog', 'information_schema') AND idx_scan = 0";
-    const queryParams: string[] = [];
-    if (parsed.schema !== undefined) {
-      queryParams.push(parsed.schema);
-      whereClause += ` AND schemaname = $${String(queryParams.length)}`;
-    }
-    const minSizeFilter =
-      parsed.minSize !== undefined
-        ? `AND pg_relation_size(indexrelid) >= pg_size_bytes('${parsed.minSize}')`
-        : "";
+    const { whereClause, minSizeFilter, queryParams } =
+      buildUnusedIndexesFilters(parsed);
 
     if (parsed.summary === true) {
       return await queryUnusedIndexesSummary(
@@ -174,6 +197,12 @@ async function handleDuplicateIndexes(
   try {
     const parsed = DuplicateIndexesSchema.parse(params);
     const rawLimit = parsed.limit;
+    if (
+      rawLimit !== undefined &&
+      (!Number.isInteger(rawLimit) || rawLimit < 0)
+    ) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
     const limit = rawLimit === undefined ? 50 : rawLimit === 0 ? null : rawLimit;
 
     if (parsed.schema !== undefined) {

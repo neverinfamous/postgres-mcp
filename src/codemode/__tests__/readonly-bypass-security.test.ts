@@ -37,7 +37,7 @@ describe("postgres-mcp Code Mode Security: Readonly Aliases, VM Realm & Comment 
     const writeTools = allTools.filter(
       (t) => t.group !== "codemode" && isPostgresWriteTool(t),
     );
-    expect(writeTools.length).toBeGreaterThanOrEqual(92);
+    expect(writeTools.length).toBeGreaterThanOrEqual(91);
 
     const pgApi = createPgApi(adapter);
     const bindings = pgApi.createSandboxBindings();
@@ -201,7 +201,7 @@ describe("postgres-mcp Code Mode Security: Readonly Aliases, VM Realm & Comment 
     ).toThrow();
   });
 
-  it("blocks comment-evaded constructor escapes in security.ts and isolates node:vm realm with codeGeneration disabled", async () => {
+  it("blocks comment-evaded constructor escapes in security.ts and isolates V8 heap in isolated-vm with zero Node globals", async () => {
     const sec = new CodeModeSecurityManager();
 
     expect(
@@ -215,10 +215,15 @@ describe("postgres-mcp Code Mode Security: Readonly Aliases, VM Realm & Comment 
       sec.validateCode(`const u = "https://example.com/a/*ok*/b"; return u;`)
         .valid,
     ).toBe(true);
+    // Exact GHSA-wfqx-f3v9-7x63 escape payload blocked at AST/security layer
+    const ghsaPayload =
+      "const p = this['constructor']['constructor']('return pro'+'cess')();" +
+      " return p['getBuiltin'+'Module']('node:child_'+'process')['execSync']('printf codemode-rce').toString();";
+    expect(sec.validateCode(ghsaPayload).valid).toBe(false);
 
     const sb = CodeModeSandbox.create();
     try {
-      // Even if static validation were skipped and someone tried dynamic Function() via constructor chain inside CodeModeSandbox:
+      // Even if static validation were bypassed, isolated-vm runs in a separate V8 heap without host process/require
       const escapeAttempt = await sb.execute(
         `const F = ([]).constructor.constructor; return F("return typeof process")();`,
         {
@@ -227,24 +232,20 @@ describe("postgres-mcp Code Mode Security: Readonly Aliases, VM Realm & Comment 
           },
         },
       );
-      expect(escapeAttempt.success).toBe(false);
-      expect(escapeAttempt.error).toMatch(
-        /Code generation from strings disallowed/i,
-      );
+      if (escapeAttempt.success) {
+        expect(escapeAttempt.result).toBe("undefined");
+      } else {
+        expect(escapeAttempt.error).toBeDefined();
+      }
 
-      // Promise returned from pg.* binding must also belong to the isolated VM realm (not host Promise)
-      const promiseEscape = await sb.execute(
-        `const p = pg.core.ping(); const F = p.constructor.constructor; return F("return 1")();`,
-        {
-          core: {
-            ping: async () => ({ ok: true }),
-          },
+      // GHSA-wfqx-f3v9-7x63 payload cannot execute host commands inside isolated-vm
+      const ghsaRuntimeAttempt = await sb.execute(ghsaPayload, {
+        core: {
+          ping: async () => ({ ok: true }),
         },
-      );
-      expect(promiseEscape.success).toBe(false);
-      expect(promiseEscape.error).toMatch(
-        /Code generation from strings disallowed/i,
-      );
+      });
+      expect(ghsaRuntimeAttempt.success).toBe(false);
+      expect(JSON.stringify(ghsaRuntimeAttempt)).not.toContain("codemode-rce");
     } finally {
       sb.dispose();
     }

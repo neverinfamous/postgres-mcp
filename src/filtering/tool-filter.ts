@@ -16,6 +16,12 @@ import type {
   ToolFilterConfig,
   ToolDefinition,
 } from "../types/index.js";
+import { ValidationError } from "../types/index.js";
+import {
+  SCOPES,
+  TOOL_GROUP_SCOPES,
+  TOOL_SCOPE_OVERRIDES,
+} from "../auth/scopes.js";
 
 /**
  * Cached list of all tool names
@@ -93,13 +99,71 @@ export function isToolGroup(name: string): name is ToolGroup {
   return Object.hasOwn(TOOL_GROUPS, name);
 }
 
-/** Apply a single parsed filter token (+group, -group, +tool, -tool, all). */
+const STARTER_GROUPS: readonly ToolGroup[] = [
+  "core",
+  "transactions",
+  "jsonb",
+  "performance",
+  "schema",
+];
+
+function getReadonlyPresetTools(): string[] {
+  const readonlyTools: string[] = [];
+  for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
+    if (!isToolGroup(group)) continue;
+    const groupScope = TOOL_GROUP_SCOPES[group];
+    for (const toolName of tools) {
+      const effectiveScope = TOOL_SCOPE_OVERRIDES[toolName] ?? groupScope;
+      if (effectiveScope === SCOPES.READ) {
+        readonlyTools.push(toolName);
+      }
+    }
+  }
+  return readonlyTools;
+}
+
+function resolveFilterTargets(
+  target: string,
+  allTools: readonly string[],
+  allToolSet: ReadonlySet<string>,
+): { targets: readonly string[]; isGroup: boolean; isReadonlyPreset: boolean } {
+  if (target === "all") {
+    return { targets: allTools, isGroup: true, isReadonlyPreset: false };
+  }
+  if (target === "starter") {
+    const starterTools = STARTER_GROUPS.flatMap((g) => TOOL_GROUPS[g]);
+    return { targets: starterTools, isGroup: true, isReadonlyPreset: false };
+  }
+  if (target === "readonly") {
+    return {
+      targets: getReadonlyPresetTools(),
+      isGroup: true,
+      isReadonlyPreset: true,
+    };
+  }
+  if (isToolGroup(target)) {
+    return {
+      targets: TOOL_GROUPS[target],
+      isGroup: true,
+      isReadonlyPreset: false,
+    };
+  }
+  if (allToolSet.has(target)) {
+    return { targets: [target], isGroup: false, isReadonlyPreset: false };
+  }
+  throw new ValidationError(
+    `Unknown tool, group, or preset in tool filter: '${target}'`,
+  );
+}
+
+/** Apply a single parsed filter token (+group, -group, +tool, -tool, starter, readonly, all). */
 function applyFilterPart(
   part: string,
   allTools: readonly string[],
+  allToolSet: ReadonlySet<string>,
   enabledTools: Set<string>,
   rules: ToolFilterConfig["rules"],
-): void {
+): boolean {
   let isInclude = true;
   let isExclude = false;
   let target = part;
@@ -119,38 +183,39 @@ function applyFilterPart(
     } else {
       for (const tool of allTools) enabledTools.add(tool);
     }
-    return;
+    return false;
   }
 
-  const isGroup = isToolGroup(target);
+  const resolved = resolveFilterTargets(target, allTools, allToolSet);
   rules.push({
     type: isInclude ? "include" : "exclude",
     target,
-    isGroup,
+    isGroup: resolved.isGroup,
   });
 
-  const targets: readonly string[] = isToolGroup(target)
-    ? TOOL_GROUPS[target]
-    : [target];
-  for (const tool of targets) {
+  for (const tool of resolved.targets) {
     if (isExclude) {
       enabledTools.delete(tool);
     } else {
       enabledTools.add(tool);
     }
   }
+  return isInclude && resolved.isReadonlyPreset;
 }
 
 /**
- * Parse a tool filter string into structured rules
+ * Parse a tool filter string into structured rules.
  *
- * @param filterString - The filter string (e.g., "starter" or "-vector,-postgis,+pg_vector_search")
- * @returns Parsed filter configuration
+ * Fail-closed guarantees:
+ * - Unknown tool, group, or preset names throw `ValidationError`.
+ * - Whitelist filters NEVER auto-inject `pg_execute_code` unless `codemode` or `+pg_execute_code` is explicitly requested.
+ * - `readonly` preset enables only read-only tools and sets `forceReadonlyCodeMode: true`.
  */
 export function parseToolFilter(
   filterString: string | undefined,
 ): ToolFilterConfig {
   const allTools = getAllToolNames();
+  const allToolSet = new Set<string>(allTools);
   const enabledTools = new Set<string>(allTools);
 
   if (!filterString || filterString.trim() === "") {
@@ -173,23 +238,28 @@ export function parseToolFilter(
     enabledTools.clear();
   }
 
+  let forceReadonlyCodeMode = false;
   for (const part of parts) {
-    if (part) applyFilterPart(part, allTools, enabledTools, rules);
-  }
-
-  // Auto-inject codemode tools (pg_execute_code) in whitelist mode only.
-  if (!startsWithExclude && enabledTools.size > 0) {
-    const codemodeExplicitlyExcluded = parts.some(
-      (p) => p === "-codemode" || p === "-pg_execute_code",
-    );
-    if (!codemodeExplicitlyExcluded) {
-      for (const tool of TOOL_GROUPS.codemode) {
-        enabledTools.add(tool);
+    if (part) {
+      const enabledReadonly = applyFilterPart(
+        part,
+        allTools,
+        allToolSet,
+        enabledTools,
+        rules,
+      );
+      if (enabledReadonly) {
+        forceReadonlyCodeMode = true;
       }
     }
   }
 
-  return { raw: filterString, rules, enabledTools };
+  return {
+    raw: filterString,
+    rules,
+    enabledTools,
+    ...(forceReadonlyCodeMode ? { forceReadonlyCodeMode: true } : {}),
+  };
 }
 
 /**

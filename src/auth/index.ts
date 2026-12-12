@@ -86,3 +86,24 @@ export {
   validateAuth as validateAuthTransportAgnostic,
   formatOAuthError as formatOAuthErrorTransportAgnostic,
 } from "./transport-agnostic.js";
+
+// Execution-time scope enforcement & SSRF helpers
+export {
+  authorizeToolCall,
+  authorizeResourceRead,
+  authorizePromptRead,
+} from "./scope-enforcement.js";
+export {
+  computeAnnotationScopeFloor,
+  maxStandardScope,
+  registerToolScopeMetadata,
+  resolveToolRequiredScope,
+} from "./scope-map.js";
+export {
+  isLoopbackHost,
+  isPrivateOrReservedIp,
+  pinnedFetch,
+  createGuardedFetch,
+  validateOutboundUrl,
+  validateOutboundUrlSyntax,
+} from "./outbound-fetch.js";

@@ -22,6 +22,10 @@ import type { AuditCategory } from "./types.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { getRequiredScope } from "../auth/scope-map.js";
 import { isRecord } from "../utils/type-guards.js";
+import {
+  redactSensitiveValue,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 
 /**
  * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
@@ -93,6 +97,7 @@ interface LogInvocationParams {
   isReadScope: boolean;
   requestId: string;
   toolName: string;
+  caller: string | undefined;
   scope: string;
   durationMs: number;
   success: boolean;
@@ -102,35 +107,48 @@ interface LogInvocationParams {
   tokenEstimate: number | undefined;
 }
 
+function sanitizeAuditArgs(
+  rawArgs: unknown,
+  redactAll: boolean,
+): Record<string, unknown> | undefined {
+  if (redactAll || !isRecord(rawArgs)) {
+    return undefined;
+  }
+  const scrubbed = redactSensitiveValue(rawArgs);
+  return isRecord(scrubbed) ? scrubbed : undefined;
+}
+
 function writeAuditEntry(p: LogInvocationParams): void {
   const authCtx = getAuthContext();
+  const safeError = p.error !== undefined ? sanitizeLogText(p.error) : undefined;
   if (p.isReadScope) {
     p.auditLogger.log({
       timestamp: new Date().toISOString(),
       requestId: p.requestId,
       tool: p.toolName,
+      ...(p.caller !== undefined ? { caller: p.caller } : {}),
       category: "read",
       scope: p.scope,
       durationMs: p.durationMs,
       success: p.success,
-      error: p.error,
+      error: safeError,
       tokenEstimate: p.tokenEstimate,
     });
     return;
   }
-  const safeArgs =
-    !p.auditLogger.config.redact && isRecord(p.args) ? p.args : undefined;
+  const safeArgs = sanitizeAuditArgs(p.args, p.auditLogger.config.redact);
   p.auditLogger.log({
     timestamp: new Date().toISOString(),
     requestId: p.requestId,
     tool: p.toolName,
+    ...(p.caller !== undefined ? { caller: p.caller } : {}),
     category: scopeToCategory(p.scope),
     scope: p.scope,
     user: authCtx?.claims?.sub ?? null,
     scopes: authCtx?.scopes ?? [],
     durationMs: p.durationMs,
     success: p.success,
-    error: p.error,
+    error: safeError,
     args: safeArgs,
     backup: p.backupRef,
     tokenEstimate: p.tokenEstimate,
@@ -190,6 +208,12 @@ export function createAuditInterceptor(
 
       try {
         const result = await fn();
+        if (isRecord(result) && result["success"] === false) {
+          success = false;
+          if (typeof result["error"] === "string") {
+            error = result["error"];
+          }
+        }
         tokenEstimate = computeTokenEstimate(result);
         return result;
       } catch (err) {
@@ -198,11 +222,16 @@ export function createAuditInterceptor(
         tokenEstimate = computeErrorTokenEstimate(error);
         throw err;
       } finally {
+        const caller =
+          options?.logAs !== undefined && options.logAs !== toolName
+            ? options.logAs
+            : undefined;
         writeAuditEntry({
           auditLogger,
           isReadScope: scope === "read",
           requestId,
-          toolName: options?.logAs ?? toolName,
+          toolName,
+          caller,
           scope,
           durationMs: Math.round(performance.now() - start),
           success,

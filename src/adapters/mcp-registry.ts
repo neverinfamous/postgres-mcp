@@ -10,8 +10,12 @@ import type {
   ToolIcon,
 } from "../types/index.js";
 import { getAuthContext } from "../auth/auth-context.js";
-import { getRequiredScope } from "../auth/scope-map.js";
-import { requireScope } from "../auth/middleware.js";
+import { registerToolScopeMetadata } from "../auth/scope-map.js";
+import {
+  authorizePromptRead,
+  authorizeResourceRead,
+  authorizeToolCall,
+} from "../auth/scope-enforcement.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
 export function registerAdapterTools(
@@ -20,6 +24,7 @@ export function registerAdapterTools(
   enabledTools: Set<string>,
 ): void {
   const tools = adapter.getToolDefinitions();
+  registerToolScopeMetadata(tools);
   let registered = 0;
 
   for (const tool of tools) {
@@ -74,19 +79,30 @@ function buildToolOptions(tool: ToolDefinition): {
   return toolOptions;
 }
 
+function serializeWithTokenEstimate(
+  payload: Record<string, unknown>,
+  pretty = false,
+): string {
+  const placeholderJson = pretty
+    ? JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } }, null, 2)
+    : JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } });
+  const tokenEstimate = Math.ceil(
+    Buffer.byteLength(placeholderJson, "utf8") / 4,
+  );
+  return pretty
+    ? JSON.stringify({ ...payload, _meta: { tokenEstimate } }, null, 2)
+    : JSON.stringify({ ...payload, _meta: { tokenEstimate } });
+}
+
 function formatStructuredToolResult(result: unknown): {
   content: { type: "text"; text: string }[];
   structuredContent?: Record<string, unknown>;
 } {
   const record = isRecord(result) ? result : {};
-  const enriched = JSON.stringify({ ...record, _meta: { tokenEstimate: 0 } });
-  const tokenEstimate = Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
-  const finalText = enriched.replace(
-    '"tokenEstimate":0',
-    `"tokenEstimate":${String(tokenEstimate)}`,
-  );
   return {
-    content: [{ type: "text" as const, text: finalText }],
+    content: [
+      { type: "text" as const, text: serializeWithTokenEstimate(record) },
+    ],
     structuredContent: record,
   };
 }
@@ -113,17 +129,10 @@ function formatToolErrorResult(
     category: "internal",
     recoverable: false,
   };
-  const enriched = JSON.stringify({
-    ...errorResult,
-    _meta: { tokenEstimate: 0 },
-  });
-  const tokenEstimate = Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
-  const finalText = enriched.replace(
-    '"tokenEstimate":0',
-    `"tokenEstimate":${String(tokenEstimate)}`,
-  );
   return {
-    content: [{ type: "text" as const, text: finalText }],
+    content: [
+      { type: "text" as const, text: serializeWithTokenEstimate(errorResult) },
+    ],
     structuredContent: errorResult,
     isError: true,
   };
@@ -132,18 +141,15 @@ function formatToolErrorResult(
 function formatPlainToolResult(result: unknown): {
   content: { type: "text"; text: string }[];
 } {
-  if (typeof result === "object" && result !== null) {
-    const withMeta = JSON.stringify(
-      { ...result, _meta: { tokenEstimate: 0 } },
-      null,
-      2,
-    );
-    const tokenEstimate = Math.ceil(Buffer.byteLength(withMeta, "utf8") / 4);
-    const finalText = withMeta.replace(
-      '"tokenEstimate": 0',
-      `"tokenEstimate": ${String(tokenEstimate)}`,
-    );
-    return { content: [{ type: "text" as const, text: finalText }] };
+  if (isRecord(result)) {
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: serializeWithTokenEstimate(result, true),
+        },
+      ],
+    };
   }
   return {
     content: [
@@ -171,7 +177,12 @@ export function registerSingleTool(
       try {
         const authCtx = getAuthContext();
         if (authCtx?.authenticated) {
-          requireScope(authCtx, getRequiredScope(tool.name));
+          authorizeToolCall(
+            authCtx,
+            tool,
+            args,
+            adapter.getConnectedDatabaseName(),
+          );
         }
 
         const context = adapter.createContext(
@@ -227,6 +238,14 @@ export function registerSingleResource(
       ...(resource.annotations && { annotations: resource.annotations }),
     },
     async (uri: URL) => {
+      const authCtx = getAuthContext();
+      if (authCtx?.authenticated) {
+        authorizeResourceRead(
+          authCtx,
+          uri.toString(),
+          adapter.getConnectedDatabaseName(),
+        );
+      }
       const context = adapter.createContext();
       const result = await resource.handler(uri.toString(), context);
       return {
@@ -322,6 +341,10 @@ export function registerSinglePrompt(
       prompt.name,
       { description: prompt.description, argsSchema },
       async (providedArgs) => {
+        const authCtx = getAuthContext();
+        if (authCtx?.authenticated) {
+          authorizePromptRead(authCtx);
+        }
         const context = adapter.createContext();
         const result = await prompt.handler(
           normalizePromptArgs(providedArgs),
@@ -337,6 +360,10 @@ export function registerSinglePrompt(
     prompt.name,
     { description: prompt.description },
     async () => {
+      const authCtx = getAuthContext();
+      if (authCtx?.authenticated) {
+        authorizePromptRead(authCtx);
+      }
       const context = adapter.createContext();
       const result = await prompt.handler({}, context);
       return formatPromptResult(result);

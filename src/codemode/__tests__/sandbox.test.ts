@@ -93,8 +93,8 @@ describe("CodeModeSandbox", () => {
 
     it("should block access to Proxy constructor", async () => {
       const result = await sandbox.execute("return typeof Proxy;", {});
-      expect(result.success).toBe(true);
-      expect(result.result).toBe("undefined");
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Proxy");
     });
 
     it("should return error after disposed", async () => {

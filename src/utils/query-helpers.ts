@@ -89,11 +89,13 @@ export function coerceLimit(
   raw: unknown,
   defaultLimit: number = DEFAULT_QUERY_LIMIT,
 ): number | null {
-  if (raw === undefined) return defaultLimit;
+  if (raw === undefined || raw === null) return defaultLimit;
   const num = Number(raw);
-  if (isNaN(num)) return defaultLimit;
-  if (num === 0) return null;
-  return num > 0 ? num : defaultLimit;
+  if (!Number.isFinite(num)) return defaultLimit;
+  const truncated = Math.trunc(num);
+  if (truncated === 0) return null;
+  if (truncated < 0 || !Number.isSafeInteger(truncated)) return defaultLimit;
+  return truncated;
 }
 
 /**

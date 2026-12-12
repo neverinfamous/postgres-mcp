@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -47,6 +48,9 @@ async function assertDescriptiveNumericColumn(
   column: string,
 ): Promise<void> {
   const schemaName = schema ?? "public";
+  validateIdentifier(schemaName);
+  validateIdentifier(table);
+  validateIdentifier(column);
   const typeResult = await adapter.executeQuery(
     `
       SELECT data_type
@@ -174,6 +178,7 @@ async function handleStatsDescriptive(
     await assertDescriptiveNumericColumn(adapter, schema, table, column);
 
     if (groupBy !== undefined) {
+      validateIdentifier(groupBy);
       return await fetchGroupedDescriptive(
         adapter,
         schemaName,
@@ -325,6 +330,7 @@ async function handleStatsPercentiles(
       .join(",\n                    ");
 
     if (groupBy !== undefined) {
+      validateIdentifier(groupBy);
       return await fetchGroupedPercentiles(
         adapter,
         schemaName,

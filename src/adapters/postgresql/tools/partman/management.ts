@@ -31,6 +31,7 @@ import {
   getPartmanSchema,
   DEFAULT_PARTMAN_LIMIT,
   checkTableExists,
+  sanitizePartmanTableName,
 } from "./helpers.js";
 
 function isNoChildTablesError(msg: string): boolean {
@@ -74,9 +75,10 @@ async function runSingleMaintenance(
     );
   }
 
-  const args: string[] = [`p_parent_table := '${parentTable}'`];
+  const safeParent = sanitizePartmanTableName(parentTable);
+  const args: string[] = [`p_parent_table := '${safeParent}'`];
   if (analyze !== undefined) {
-    args.push(`p_analyze := ${String(analyze)}`);
+    args.push(`p_analyze := ${analyze ? "true" : "false"}`);
   }
 
   try {
@@ -130,9 +132,10 @@ async function runAllMaintenance(
     }
 
     try {
-      const args: string[] = [`p_parent_table := '${table}'`];
+      const safeTable = sanitizePartmanTableName(table);
+      const args: string[] = [`p_parent_table := '${safeTable}'`];
       if (analyze !== undefined) {
-        args.push(`p_analyze := ${String(analyze)}`);
+        args.push(`p_analyze := ${analyze ? "true" : "false"}`);
       }
       await adapter.executeQuery(
         `SELECT ${partmanSchema}.run_maintenance(${args.join(", ")})`,
@@ -220,7 +223,10 @@ async function handleShowPartitions(
   const parsed = PartmanShowPartitionsSchema.parse(params);
   const { parentTable, includeDefault, order } = parsed;
   const rawLimit = parsed.limit ?? DEFAULT_PARTMAN_LIMIT;
-  const limit = isNaN(rawLimit) ? DEFAULT_PARTMAN_LIMIT : rawLimit;
+  if (!Number.isInteger(rawLimit) || rawLimit < 0) {
+    throw new ValidationError("limit must be a non-negative integer");
+  }
+  const limit = rawLimit;
 
   if (!parentTable) {
     throw new ValidationError(
@@ -231,8 +237,9 @@ async function handleShowPartitions(
     );
   }
 
+  const safeParent = sanitizePartmanTableName(parentTable);
   const orderDir = order === "desc" ? "DESC" : "ASC";
-  const includeDefaultVal = includeDefault ?? false;
+  const includeDefaultVal = includeDefault === true;
   const partmanSchema = await getPartmanSchema(adapter);
 
   if (!(await checkTableExists(adapter, parentTable))) {
@@ -256,7 +263,7 @@ async function handleShowPartitions(
 
   const countSql = `
     SELECT COUNT(*) as total FROM ${partmanSchema}.show_partitions(
-      p_parent_table := '${parentTable}',
+      p_parent_table := '${safeParent}',
       p_include_default := ${String(includeDefaultVal)},
       p_order := '${orderDir}'
     )
@@ -267,7 +274,7 @@ async function handleShowPartitions(
   const applyLimit = limit > 0;
   let sql = `
     SELECT * FROM ${partmanSchema}.show_partitions(
-      p_parent_table := '${parentTable}',
+      p_parent_table := '${safeParent}',
       p_include_default := ${String(includeDefaultVal)},
       p_order := '${orderDir}'
     )
@@ -366,7 +373,8 @@ async function handleShowConfig(
     );
   }
 
-  const columns = await detectPartConfigColumns(adapter, partmanSchema);
+  const rawSchemaName = partmanSchema.replace(/^"|"$/g, "");
+  const columns = await detectPartConfigColumns(adapter, rawSchemaName);
   let countSql = `SELECT COUNT(*) as total FROM ${partmanSchema}.part_config`;
   const countParams: unknown[] = [];
   if (parsed.parentTable !== undefined) {
@@ -377,7 +385,10 @@ async function handleShowConfig(
   const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
 
   const rawLimit = parsed.limit ?? DEFAULT_PARTMAN_LIMIT;
-  const limit = isNaN(rawLimit) ? DEFAULT_PARTMAN_LIMIT : rawLimit;
+  if (!Number.isInteger(rawLimit) || rawLimit < 0) {
+    throw new ValidationError("limit must be a non-negative integer");
+  }
+  const limit = rawLimit;
   const applyLimit = limit > 0;
 
   let sql = `SELECT ${columns.join(", ")} FROM ${partmanSchema}.part_config`;

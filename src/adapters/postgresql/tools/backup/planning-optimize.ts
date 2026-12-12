@@ -12,6 +12,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
 import {
   RestoreValidateOutputSchema,
   BackupScheduleOptimizeOutputSchema,
@@ -23,6 +24,9 @@ function buildPgDumpValidationResult(
   backupFile: string,
   defaultUsed: boolean,
 ): Record<string, unknown> {
+  const quotedFile = sanitizeShellDoubleQuotedArg(backupFile, "backupFile", {
+    rejectLeadingDash: true,
+  });
   return {
     success: true,
     ...(defaultUsed && {
@@ -32,14 +36,14 @@ function buildPgDumpValidationResult(
       {
         step: 1,
         name: "Check backup file integrity",
-        command: `pg_restore --list "${backupFile}"`,
+        command: `pg_restore --list ${quotedFile}`,
       },
       {
         step: 2,
         name: "Test restore to temporary database",
         commands: [
           "createdb test_restore",
-          `pg_restore --dbname=test_restore "${backupFile}"`,
+          `pg_restore --dbname=test_restore ${quotedFile}`,
           "-- Run validation queries",
           "dropdb test_restore",
         ],
@@ -61,23 +65,26 @@ function buildPgDumpValidationResult(
 function buildBaseBackupValidationResult(
   backupFile: string,
 ): Record<string, unknown> {
+  const quotedFile = sanitizeShellDoubleQuotedArg(backupFile, "backupFile", {
+    rejectLeadingDash: true,
+  });
   return {
     success: true,
     validationSteps: [
       {
         step: 1,
         name: "Verify backup with pg_verifybackup (PostgreSQL 13+)",
-        command: `pg_verifybackup "${backupFile}"`,
+        command: `pg_verifybackup ${quotedFile}`,
       },
       {
         step: 2,
         name: "Verify base backup files",
-        command: `ls -la "${backupFile}"/`,
+        command: `ls -la ${quotedFile}/`,
       },
       {
         step: 3,
         name: "Check backup_label file",
-        command: `cat "${backupFile}"/backup_label`,
+        command: `cat ${quotedFile}/backup_label`,
       },
       {
         step: 4,

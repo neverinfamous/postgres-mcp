@@ -16,7 +16,7 @@ test.describe.configure({ mode: "serial" });
 const FILTER_PORT_BASE = 3110;
 
 test.describe("Tool Filter Runtime Behavior", () => {
-  test("--tool-filter core exposes only core + codemode tools", async () => {
+  test("--tool-filter core exposes only core tools without silent codemode injection", async () => {
     const port = FILTER_PORT_BASE;
     await startServer(port, ["--tool-filter", "core"], "filter-core");
 
@@ -26,11 +26,11 @@ test.describe("Tool Filter Runtime Behavior", () => {
         const list = await client.listTools();
         const names = list.tools.map((t) => t.name);
 
-        // Core group has 21 tools + codemode has 1 = 22
+        // Core group has 20 tools; codemode is NOT silently auto-injected in v4.0+
         expect(list.tools.length).toBeLessThanOrEqual(25);
         expect(names).toContain("pg_read_query");
         expect(names).toContain("pg_list_tables");
-        expect(names).toContain("pg_execute_code");
+        expect(names).not.toContain("pg_execute_code");
 
         // Should NOT contain tools from other groups
         expect(names).not.toContain("pg_jsonb_extract");
@@ -40,7 +40,7 @@ test.describe("Tool Filter Runtime Behavior", () => {
 
         const instructions = client.getInstructions() ?? "";
         expect(instructions).toContain("## Quick Access");
-        expect(instructions).toContain("API: `pg_group_action`");
+        expect(instructions).not.toContain("API: `pg_group_action`");
         expect(instructions).not.toContain("postgres://help/{group}");
         expect(instructions).not.toContain("## Active Tools");
       } finally {
@@ -51,12 +51,12 @@ test.describe("Tool Filter Runtime Behavior", () => {
     }
   });
 
-  test("--tool-filter core,-codemode excludes pg_execute_code", async () => {
+  test("--tool-filter core,codemode exposes core + pg_execute_code", async () => {
     const port = FILTER_PORT_BASE + 2;
     await startServer(
       port,
-      ["--tool-filter", "core,-codemode"],
-      "filter-no-codemode",
+      ["--tool-filter", "core,codemode"],
+      "filter-with-codemode",
     );
 
     try {
@@ -66,11 +66,11 @@ test.describe("Tool Filter Runtime Behavior", () => {
         const names = list.tools.map((t) => t.name);
 
         expect(names).toContain("pg_read_query");
-        expect(names).not.toContain("pg_execute_code");
+        expect(names).toContain("pg_execute_code");
 
         const instructions = client.getInstructions() ?? "";
         expect(instructions).toContain("## Quick Access");
-        expect(instructions).not.toContain("API: `pg_group_action`");
+        expect(instructions).toContain("API: `pg_group_action`");
       } finally {
         await client.close();
       }
@@ -95,8 +95,8 @@ test.describe("Tool Filter Runtime Behavior", () => {
 
         expect(names).toContain("pg_read_query");
         expect(names).toContain("pg_list_tables");
-        // codemode is always included alongside explicit tools
-        expect(list.tools.length).toBeLessThanOrEqual(3);
+        expect(names).not.toContain("pg_execute_code");
+        expect(list.tools.length).toBe(2);
       } finally {
         await client.close();
       }

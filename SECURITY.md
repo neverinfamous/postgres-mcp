@@ -1,278 +1,92 @@
 # 🔒 Security Policy
 
-The postgres-mcp PostgreSQL MCP server implements comprehensive security measures to protect your databases across stdio, HTTP, and SSE transports.
+The `postgres-mcp` PostgreSQL MCP server (v4.0+) implements defense-in-depth security controls across stdio and Streamable HTTP/SSE transports, database query execution, Code Mode V8 isolation, OAuth 2.1 authorization, and forensic audit trails.
 
-## 🛡️ **Database Security**
+## 🛡️ Database & SQL Security
 
-### **SQL Injection Prevention**
+### 4-Layer Read-Only Boundary (`pg_read_query`, `pg_copy_export`, `pg_explain*`, Read-Only Code Mode)
 
-**Identifier Sanitization** (`src/utils/identifiers.ts`)
+Read-only tools and OAuth `read`-scoped requests enforce four independent boundaries:
 
-- ✅ **Comprehensive coverage** — all table, column, schema, and index names validated and quoted across every tool group (admin, backup, core, jsonb, monitoring, partitioning, performance, postgis, schema, stats, text, vector)
-- ✅ **PostgreSQL identifier rules enforced** — start with letter/underscore, contain only alphanumerics, underscores, or $ signs
-- ✅ **63-character limit** enforced (PostgreSQL maximum)
-- ✅ **Invalid identifiers** throw `InvalidIdentifierError`
+1. **PostgreSQL 17–19 Lexical Tokenizer (`src/utils/pg-sql-lexer.ts`)** — single-pass $O(N)$ scanner that parses `--` line comments, nested `/* /* */ */` block comments, standard `'...'` strings, `E'...'` C-escaped strings, `U&'...'` / `U&"..."` Unicode literals (including `UESCAPE`), `B'...'`/`X'...'` bit/hex strings, UTF-8 `$tag$...$tag$` dollar-quoted strings, and `"..."` double-quoted identifiers (normalizing `"pg_read_file"(...)` and `U&"\0070g_read_file"(...)`). Enforces `100 KB` SQL and `10 KB` `WHERE` payload caps, balanced parentheses, and trailing `--` injection rejection.
+2. **AST/Token Statement Classifier (`src/utils/pg-sql-classifier.ts`)** — restricts read-only paths strictly to single-statement `SELECT`, `WITH` (rejecting writable CTEs containing `INSERT`/`UPDATE`/`DELETE`/`MERGE`), `VALUES`, `TABLE`, `SHOW`, and `EXPLAIN` (without `ANALYZE`), while blocking `SELECT ... INTO`, locking `FOR UPDATE`/`SHARE` clauses, `COPY`, `DO`, `CALL`, DDL/DML, server file/network I/O functions (`pg_read_file`, `pg_ls_dir`, `lo_import`, `lo_export`, `dblink*`, `query_to_xml*`), and state-mutating/DoS functions (`setval`, `nextval`, `set_config`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_sleep*`, `pg_advisory_lock*`).
+3. **Database-Native Read-Only Transaction (`src/pool/connection-pool.ts`)** — `executeReadOnly()` checks out a dedicated `PoolClient`, executes `BEGIN TRANSACTION READ ONLY`, runs the query, and unconditionally issues `ROLLBACK` in `finally`, guaranteeing PostgreSQL rejects any data or schema write at the engine level.
+4. **Least-Privilege Role Diagnostics & `COPY ... PROGRAM` Block** — `COPY ... TO/FROM PROGRAM` is blocked unconditionally across **all** tools and OAuth scopes by default (requiring explicit `--allow-copy-program` / `ALLOW_COPY_PROGRAM=true` operator opt-in). At startup, `postgres-mcp` inspects the connected role and emits a security warning if connected as `rolsuper`, `pg_execute_server_program`, or `pg_read_server_files`.
 
-Key functions:
+### Connection Pool & Transaction Hygiene
 
-- `sanitizeIdentifier(name)` — Validates and double-quotes an identifier
-- `sanitizeTableName(table, schema?)` — Handles schema-qualified table references
-- `sanitizeColumnRef(column, table?)` — Handles column references with optional table qualifier
-- `sanitizeIdentifiers(names[])` — Batch sanitization for column lists
+- **Session State Scrubbing**: Pooled connections that encounter an error or execute session-modifying SQL (`SET`, `RESET`, `PREPARE`, `LISTEN`, `DECLARE`, `set_config`, `pg_advisory_lock`) run `ROLLBACK` + `DISCARD ALL` before returning to the pool (or are destroyed via `client.release(true)` if cleanup fails).
+- **Isolated `pg_role_set`**: Role verification executes via `SET LOCAL ROLE` inside a rolled-back transaction on a dedicated connection so shared pool clients are never role-poisoned.
+- **Principal-Bound Transactions & Idle Reaper**: Active `transactionId` handles are bound to the originating OAuth/session principal, capped at `70%` of `pool.max`, and automatically rolled back after `5 minutes` of inactivity.
 
-**Parameterized Queries**
+### Identifier, Fragment & Shell Argument Sanitization
 
-- ✅ **All user-provided values** use parameterized queries via `pg` library
-- ✅ **Identifier sanitization** complements parameterized values — defense in depth
+- **Identifiers (`src/utils/identifiers.ts`)**: All user-supplied schema, table, column, sequence, view, and index names across all 25 tool groups are validated against `/^[a-zA-Z_][a-zA-Z0-9_$]*$/` and PostgreSQL's **63-byte UTF-8** `NAMEDATALEN - 1` limit (`Buffer.byteLength(name, "utf8") <= 63`). Catalog-sourced identifiers use `quoteCatalogIdentifier()`.
+- **Bounded SQL Fragments (`src/utils/pg-sql-fragments.ts`)**: DDL column types/defaults/checks, index expressions, `PARTITION BY` keys, and `FOR VALUES` bounds pass `assertSafeSqlFragment()` (enforcing balanced parentheses, zero semicolons, zero comments, zero `SELECT` subqueries, and zero server-I/O or mutating functions).
+- **CLI Command Builders**: Backup/restore command generators (`pg_dump_schema`, `pg_restore_command`, `pg_backup_physical`, `pg_restore_validate`) validate arguments fail-closed via `sanitizeShellDoubleQuotedArg()`, rejecting control characters, shell expansion metacharacters, and leading `-` option-injection flags.
 
-### **Structured Error Handling**
+---
 
-Every tool returns structured error responses — never raw exceptions or internal details:
+## 🧪 Code Mode V8 Isolate Security (`pg_execute_code`)
 
-```json
-{
-  "success": false,
-  "error": "Descriptive message with context",
-  "code": "MODULE_ERROR_CODE",
-  "category": "VALIDATION_ERROR",
-  "suggestion": "Actionable remediation hint",
-  "recoverable": true
-}
-```
+Code Mode executes JavaScript exclusively inside **hardware-isolated, single-use V8 isolates** via **`isolated-vm`** (`node:vm` and `node:worker_threads` are prohibited in `src/codemode/` via ESLint AST gates):
 
-Error codes are module-prefixed (e.g., `PG_CONNECTION_FAILED`, `SCHEMA_NOT_FOUND`). Internal stack traces are logged server-side but never exposed to clients.
+- **True V8 Heap & Realm Separation**: Each execution creates a fresh `ivm.Isolate({ memoryLimit: 128 })` and `ivm.Context` with zero Node.js globals (`process`, `require`, `Buffer`, `fs`, `child_process`, `fetch`, `WebAssembly` do not exist in the isolate). Host objects never cross into the isolate; only JSON-serialized RPC arguments and results cross via `ivm.Reference`.
+- **Unconditional Teardown**: Wall-clock timeout triggers `isolate.dispose()` immediately, terminating infinite `while(true){}` CPU loops and freeing native V8 memory in `finally`.
+- **Acorn Strict-Mode AST Gate (`src/codemode/ast-validator.ts`)**: Parses user scripts with `acorn` (`ecmaVersion: "latest"`) before isolate compilation to perform span-accurate auto-return rewriting and reject `with`, dynamic `import()`, `import.meta`, forbidden identifiers/member chains (including static string-literal folding), and dynamic computed destructuring (`const { [k]: fn } = ...`).
+- **RPC Quotas & Tool-Filter / Scope Parity**:
+  - `PgApi` only exposes tools enabled by the active `--tool-filter` (preventing sandbox calls from bypassing operator tool filters).
+  - Every inner `pg.<group>.<method>()` call re-runs `authorizeToolCall()` against the caller's `AsyncLocalStorage` OAuth context (Captured via `AsyncLocalStorage.snapshot()`).
+  - Enforces a `200`-call RPC quota, `16` max concurrent RPC calls, `2 MB` serialized RPC argument cap, `1,000` log line cap, and `100 KB` default serialized result cap (`CODE_MODE_MAX_RESULT_SIZE`).
 
-## 🔐 **Input Validation**
+---
 
-- ✅ **Zod schemas** — all tool inputs validated at tool boundaries before database operations
-- ✅ **Parameterized queries** used throughout — never string interpolation
-- ✅ **Identifier sanitization** — table, column, schema, and index names validated against injection
+## 🔑 Authentication (OAuth 2.1) & Scope Authorization
 
-## 🧪 **Code Mode Sandbox Security**
+- **Fail-Closed Startup**: Invalid or unreachable OAuth configuration aborts HTTP server startup (`--oauth-issuer` + `--oauth-audience` + `--oauth-jwks-uri` or RFC 8414 discovery).
+- **DNS-Pinned SSRF Protection (`src/auth/outbound-fetch.ts`)**: OAuth discovery and JWKS fetches enforce `https:` (allowing `http:` only on explicit loopback for local testing), DNS-pin resolved IPs into a custom dispatcher, block loopback/RFC1918/link-local/CGNAT/cloud-metadata/IPv4-mapped IPv6 ranges (`src/auth/ip-cidr.ts`), disable HTTP redirects, cap responses at `64 KB`, and verify RFC 8414 `metadata.issuer` parity.
+- **JWT Verification (`src/auth/token-validator.ts`)**: Pins asymmetric JWS algorithms (`RS256`, `RS384`, `RS512`, `PS256`, `PS384`, `PS512`, `ES256`, `ES384`, `ES512`, `EdDSA`), requires `exp`, validates `typ` (`JWT` / `at+jwt` / `application/at+jwt`), and requires a non-empty principal (`sub` or `client_id`).
+- **Annotation-Bounded Monotonic Scope Floor (`src/auth/scope-map.ts`)**: Every tool's required OAuth tier is bounded below by its MCP annotations (`destructiveHint === true` → `admin`; `readOnlyHint !== true` → at least `write`) and explicit `ToolDefinition.requiredScopes`.
+- **Granular Resource Scopes (`src/auth/scope-enforcement.ts`)**: Enforces `read`, `write`, `admin`, `full`, `db:{name}`, `schema:{name}`, and `table:{schema}:{table}` at execution time across direct MCP `tools/call`, inner Code Mode `pg.*` calls, `resources/read` (`postgres://audit` requires `admin`), and `prompts/get` (extracting target relations from raw SQL via `extractSqlRelations()`).
 
-Code Mode executes user-provided JavaScript in a Node.js `vm` context or a true V8 isolate via `worker_threads` (recommended). The standard `vm` module provides **script isolation, not security isolation** — it is not designed to resist a determined attacker with direct access. However, isolating workloads into worker threads with strict resource limits, combined with the following defense-in-depth mitigations, significantly reduces risk within the intended **trusted AI agent** threat model:
+---
 
-### **Sandbox Restrictions**
+## 🌐 HTTP Transport & Docker Hardening
 
-- ✅ **V8 code generation disabled** — `codeGeneration: { strings: false, wasm: false }` prevents `eval()` and `Function()` construction from strings at the V8 engine level
-- ✅ **Isolated VM realm & frozen prototypes** — built-in prototypes (`Object`, `Function`, `Array`, `Error`, `Map`, `Set`, `Promise`, `Date`, `ArrayBuffer`, `DataView`, typed arrays, `JSON`, `Math`) originate from the isolated context realm and are frozen at bootstrap; host `console` and `pg.*` RPC bridges use null-prototype (`Object.setPrototypeOf(..., null)`) lexical closures and wrap async results in VM-realm Promises so user code cannot traverse `.constructor` chains to the host realm
-- ✅ **Blocked globals** — `require`, `process`, `global`, `globalThis`, `module`, `exports`, `setTimeout`, `setInterval`, `setImmediate`, `Proxy` set to `undefined`
-- ✅ **Lexer-safe comment stripping & static validation** — quote/template-aware JS comment stripping, Unicode/hex escape rejection, and 22 static regex rules reject `require()`, `import()`, `eval()`, `Function()`, `__proto__`, `.constructor`, `['constructor']`, `Object.getPrototypeOf`/`setPrototypeOf`/`defineProperty`, `__defineGetter__`/`__defineSetter__`, `Reflect.*`, `Symbol`, `new Proxy()`, and filesystem/network/`child_process` references
-- ✅ **Fail-closed `readonly` enforcement & adapter barrier** — when `readonly: true` (or `readOnly: true` / `read_only: true` with fail-safe OR semantics), `enforceReadonly()` blocks every `readOnlyHint !== true` canonical method, all `METHOD_ALIASES` entries, all `TOP_LEVEL_ALIASES` entries, synthetic `pg.performance.analyzeTable`, and any surviving write function references, backed by an independent execution-scoped `AsyncLocalStorage` write barrier on `PostgresAdapter`
-- ✅ **RPC allowlist** — host-side validation rejects any RPC call whose `group.method` wasn't in the serialized bindings, preventing a compromised worker from invoking arbitrary host methods
-- ✅ **Streaming egress boundary** — result serialization aborted mid-flight when exceeding configurable limit via `CODE_MODE_MAX_RESULT_SIZE` (default 100KB, max 50MB), preventing OOM from materializing oversized payloads
-- ✅ **Execution timeout** — 30s hard limit (configurable)
-- ✅ **Input limits** — 50KB code input
-- ✅ **Rate limiting** — 60 executions per minute per client
-- ✅ **Audit logging** — every execution logged with UUID, client ID, metrics, and code preview (truncated to 200 chars)
-- ✅ **Admin scope** — Code Mode requires `admin` scope when OAuth is enabled
+- **Safe Network Binding**: Binding `--transport http` to a non-loopback address (`0.0.0.0`, `::`, LAN IP) without `--oauth-enabled` or `--auth-token` fails closed at startup unless `--allow-unauthenticated-network` (`MCP_ALLOW_UNAUTHENTICATED_NETWORK=true`) is explicitly set.
+- **Constant-Time Bearer Auth**: Simple `--auth-token` checks compare SHA-256 digests via `crypto.timingSafeEqual`.
+- **Strict Host, Body & Session Isolation**:
+  - `validateHostHeader()` runs on every HTTP request and rejects path/userinfo/query characters (`@`, `/`, `\`, `?`, `#`).
+  - `readBody()` enforces `maxBodySize` (default `1 MB`), JSON nesting depth `<= 32`, and JSON-RPC batch size `<= 16`.
+  - Stateful `Mcp-Session-Id` sessions bind to the authenticated principal (returning `403` on cross-principal reuse), isolate per-session `PostgresMcpServer` instances (`bindGlobalLogger: false`), and cap active sessions at `1,000` with idle eviction.
+  - Rate limiting extracts the rightmost non-private `X-Forwarded-For` hop when `trustProxy: true` and caps tracked IP buckets at `10,000`.
+- **Docker Container (`Dockerfile`)**: Multi-stage `node:24-alpine` + `pnpm --frozen-lockfile` build running as non-root `appuser` (`UID 1001`) with `ENV HOST=127.0.0.1` by default.
 
-> **⚠️ Threat Model:** Code Mode is designed for use by **trusted AI agents**, not for executing arbitrary untrusted code from end users. The `vm` module does not provide a true security boundary — however, the combination of isolated VM-realm built-ins, frozen prototypes, null-prototype closure bridges, V8 code generation restrictions, and lexer-stripped static blocked patterns significantly reduces the attack surface within the intended threat model.
->
-> **For untrusted input deployments:** Use process-level sandboxing such as running the container with `--cap-drop=ALL`, or replace `vm` with `isolated-vm` for V8 isolate-level separation.
+---
 
-## 🌐 **HTTP Transport Security**
+## 🔐 Audit Trail, Redaction & Prompt-Injection Defenses
 
-When running in HTTP mode (`--transport http`), the following security measures apply:
+- **Restrictive Audit & Snapshot Permissions**: Audit log directories and `snapshots/` are created with `0o700` permissions; JSONL audit logs and `.snapshot.json.gz` files use `0o600` permissions, reject symlinks via `lstat()`, and decompress snapshots asynchronously with a bounded `maxOutputLength` (`~52 MB`) to block zip bombs.
+- **Recursive Secret Redaction (`src/utils/log-sanitizer.ts`)**: Logs, MCP logging notifications, and non-redacted audit entries scrub sensitive keys across nested objects and arrays, redact inline DSNs (`postgres://user:pass@host`), Bearer/Basic tokens, and `password=...` pairs, and strip C0, `0x7F`, C1 (`0x80–0x9F`), Unicode line separators (`U+2028`/`U+2029`), and BiDi override characters.
+- **Per-Response Nonce Fencing**: Untrusted peer query strings surfaced in `postgres://activity` are sanitized and wrapped in per-response 128-bit random `<untrusted_remote_content_<32-hex>>` delimiters.
 
-### **Security Headers & Protections**
+---
 
-- ✅ **DNS Rebinding Protection** — `validateHostHeader()` strictly validates `Host` headers
-- ✅ **X-Content-Type-Options: nosniff** — prevents MIME sniffing
-- ✅ **X-Frame-Options: DENY** — prevents clickjacking
-- ✅ **Content-Security-Policy: default-src 'none'; frame-ancestors 'none'** — prevents XSS and framing
-- ✅ **Cache-Control: no-store, no-cache, must-revalidate** — prevents caching of sensitive data
-- ✅ **Referrer-Policy: no-referrer** — prevents referrer leakage
-- ✅ **Permissions-Policy: camera=(), microphone=(), geolocation=()** — restricts browser APIs
-
-### **HSTS Support**
-
-- ✅ **Strict-Transport-Security** header for HTTPS deployments
-- ✅ Enable via `enableHSTS: true` configuration
-
-### **CORS Configuration**
-
-- ✅ **Origin whitelist** with `Vary: Origin` header for caching
-- ✅ **Optional credentials support** (`corsAllowCredentials`)
-- ✅ **MCP-specific headers** allowed (`X-Session-ID`, `mcp-session-id`)
-
-### **Rate Limiting & Timeouts**
-
-- ✅ **Built-in Rate Limiting** — 100 requests/minute per IP
-- ✅ **Health Endpoint Bypass** — `/health` bypasses limits to ensure reliable load balancer checks
-- ✅ **Returns 429 Too Many Requests** with proper `Retry-After` headers when limits are exceeded
-- ✅ **Slowloris DoS Protection** — configurable read timeouts via `MCP_REQUEST_TIMEOUT` and `MCP_HEADERS_TIMEOUT`
-
-> **Reverse Proxy Note:** Rate limiting uses `req.socket.remoteAddress`. Behind a reverse proxy (e.g., nginx, Cloudflare Tunnel), all requests may share the same source IP. Ensure your proxy forwards distinct client IPs, or apply rate limiting at the proxy layer instead.
-
-### **Request Size Limits**
-
-- ✅ **Configurable body limit** via `maxBodySize` (default: 1 MB) — prevents memory exhaustion DoS
-
-## 🔑 **Authentication (OAuth 2.1)**
-
-Full OAuth 2.1 for production multi-tenant deployments:
-
-- ✅ **RFC 9728** Protected Resource Metadata (`/.well-known/oauth-protected-resource`)
-- ✅ **RFC 8414** Authorization Server Discovery with caching
-- ✅ **JWT validation** with JWKS support (TTL: 1 hour, configurable)
-- ✅ **PostgreSQL-specific scopes**: `read`, `write`, `admin`, `full`, `db:{name}`, `schema:{name}`, `table:{schema}:{table}`
-- ✅ **Per-tool scope enforcement** via `AsyncLocalStorage` context threading
-
-> **⚠️ HTTP without OAuth:** When OAuth is not configured, all scope checks are bypassed. If you expose the HTTP transport without enabling OAuth, any client has full unrestricted access. Always enable OAuth for production HTTP deployments.
-
-## 🐳 **Docker Security**
-
-### **Non-Root User**
-
-- ✅ **Dedicated user**: `appuser` (UID 1001) with minimal privileges
-- ✅ **Restricted group**: `appgroup` (GID 1001)
-- ✅ **Restricted data directory**: `700` permissions
-
-### **Container Hardening**
-
-- ✅ **Minimal base image**: `node:24-alpine`
-- ✅ **Multi-stage build**: Build dependencies not in production image
-- ✅ **Production pruning**: `npm prune --omit=dev` after build
-- ✅ **Health check**: Built-in `HEALTHCHECK` instruction (transport-aware for HTTP/SSE/stdio)
-- ✅ **Process isolation** from host system
-
-### **Dependency Patching**
-
-The Dockerfile patches npm-bundled transitive dependencies for Docker Scout compliance:
-
-- ✅ `diff@8.0.3` — GHSA-73rr-hh4g-fpgx
-- ✅ `@isaacs/brace-expansion@5.0.1` — CVE-2026-25547
-- ✅ `tar@7.5.11` — CVE-2026-23950, CVE-2026-24842
-- ✅ `minimatch@10.2.4` — CVE-2026-27904, CVE-2026-27903
-
-### **Volume Mounting Security**
-
-```bash
-# Secure volume mounting
-docker run -v ./data:/app/data:rw,noexec,nosuid,nodev neverinfamous/postgres-mcp:latest
-```
-
-### **Resource Limits**
-
-```bash
-# Apply resource limits
-docker run --memory=1g --cpus=1 neverinfamous/postgres-mcp:latest
-```
-
-## 🔐 **Logging Security**
-
-### **Audit Subsystem**
-
-- ✅ **Full JSONL Audit Trails** — comprehensive logging array capturing mutations, Code Mode executions, and system events
-- ✅ **Session Token Estimates** — robust burn-rate tracking appended to log entries
-- ✅ **Pre-Mutation Snapshots** — interceptor captures table states before destructive administration operations
-
-### **Credential Redaction**
-
-- ✅ **Sensitive fields automatically redacted** in logs: `password`, `secret`, `token`, `apikey`, `issuer`, `audience`, `jwksUri`, `credentials`, etc.
-- ✅ **Recursive sanitization** for nested objects
-
-### **Log Injection Prevention**
-
-- ✅ **Control character sanitization** (ASCII 0x00-0x1F except tab/newline, 0x7F, C1 characters)
-- ✅ **Prevents log forging** and escape sequence attacks
-
-## 🔄 **CI/CD Security**
-
-- ✅ **CodeQL analysis** — automated static analysis on push/PR
-- ✅ **npm audit** — dependency vulnerability checking (audit-level: moderate)
-- ✅ **Dependabot** — automated dependency update PRs (weekly for npm and GitHub Actions)
-- ✅ **Secrets scanning** — dedicated workflow for leaked credential detection
-- ✅ **E2E transport parity** — Playwright suite validates HTTP/SSE security behavior
-
-## 🚨 **Security Best Practices**
-
-### **For Users**
-
-1. **Never commit database credentials** to version control — use environment variables
-2. **Use OAuth 2.1 authentication** for HTTP transport in production — never expose HTTP transport without OAuth
-3. **Restrict database user permissions** to minimum required
-4. **Enable SSL** for database connections in production (`--ssl` or `ssl=true` in connection string)
-5. **Enable HSTS** when running over HTTPS (`--enableHSTS`)
-6. **Configure CORS origins explicitly** — avoid wildcards
-7. **Use resource limits** — apply Docker `--memory` and `--cpus` limits
-8. **Apply rate limiting at the proxy layer** when deploying behind a reverse proxy
-9. **For cloud-managed databases** with IAM authentication (e.g., AWS RDS), set `POSTGRES_POOL_MIN=2` to reduce connection establishment latency
-10. **Consider SHA-pinning** critical GitHub Actions in CI workflows for supply-chain defense-in-depth
-
-### **For Developers**
-
-1. **Parameterized queries only** — never interpolate user input into SQL strings
-2. **Zod validation** — all tool inputs validated via schemas at tool boundaries
-3. **No secrets in code** — use environment variables (`.env` files are gitignored)
-4. **Typed error classes** — descriptive messages with context; don't expose internals
-5. **Regular updates** — keep Node.js and npm dependencies updated
-6. **Security scanning** — regularly scan Docker images for vulnerabilities
-
-## 📋 **Security Checklist**
-
-- [x] Parameterized SQL queries throughout
-- [x] Identifier sanitization (table, column, schema, index names)
-- [x] Input validation via Zod schemas
-- [x] Code Mode sandbox isolation (vm isolated realm or worker_threads V8 isolate)
-- [x] Code Mode V8 codeGeneration restrictions (strings: false, wasm: false)
-- [x] Code Mode frozen prototypes & null-prototype closure bridges (blocks dynamic constructor chain escapes)
-- [x] Code Mode Proxy constructor nullified
-- [x] Code Mode lexer-safe comment stripping, Unicode escape rejection & 22 blocked patterns
-- [x] Code Mode fail-closed readonly enforcement (canonical + group/top-level aliases + reference sweep + `AsyncLocalStorage` adapter barrier)
-- [x] Code Mode RPC allowlist (host-side validation of worker method calls)
-- [x] Code Mode streaming egress boundary (CODE_MODE_MAX_RESULT_SIZE)
-- [x] Code Mode execution timeout (30s hard limit)
-- [x] Code Mode rate limiting (60 executions/min)
-- [x] Code Mode audit logging
-- [x] HTTP body size limit (configurable, default 1 MB)
-- [x] Configurable CORS with origin whitelist
-- [x] Rate limiting (100 req/min per IP)
-- [x] Slowloris DoS timeouts (`MCP_REQUEST_TIMEOUT`, `MCP_HEADERS_TIMEOUT`)
-- [x] DNS rebinding protection via Host header validation
-- [x] Security headers (CSP, X-Content-Type-Options, X-Frame-Options, Cache-Control, Referrer-Policy, Permissions-Policy)
-- [x] HSTS (opt-in)
-- [x] OAuth 2.1 with JWT/JWKS validation (RFC 9728, RFC 8414)
-- [x] PostgreSQL-specific scope enforcement (`read`, `write`, `admin`, `full`, `db:*`, `schema:*`, `table:*:*:*`)
-- [x] Per-tool scope enforcement via `AsyncLocalStorage`
-- [x] Credential redaction in logs
-- [x] Log injection prevention
-- [x] Non-root Docker user
-- [x] Multi-stage Docker build with production pruning
-- [x] Transitive dependency CVE patching in Dockerfile
-- [x] CI/CD security pipeline (CodeQL, npm audit, secrets scanning)
-- [x] Structured error responses (no internal details leaked)
-- [x] Comprehensive security documentation
-
-## 🚨 **Reporting Security Issues**
+## 🚨 Reporting Security Issues
 
 | Version | Supported |
 | ------- | --------- |
-| 3.x.x   | ✅        |
-| 2.x.x   | ✅        |
-| < 2.0   | ❌        |
+| 4.x.x   | ✅        |
+| < 4.0   | ❌        |
 
 If you discover a security vulnerability:
 
-1. **Do not** open a public GitHub issue
-2. **Email** security concerns to: **admin@adamic.tech**
-3. **Include** detailed reproduction steps and potential impact
-4. **Allow** reasonable time for a fix before public disclosure
+1. **Do not** open a public GitHub issue.
+2. Submit a private report via [GitHub Security Advisories](https://github.com/neverinfamous/postgres-mcp/security/advisories/new) or email **admin@adamic.tech**.
+3. Include reproduction steps and affected configuration details.
 
 ### Response Timeline
 
 - **Initial Response**: Within 48 hours
 - **Status Update**: Within 7 days
-- **Fix Timeline**: Depends on severity
-
-We appreciate responsible disclosure and will acknowledge your contribution in our release notes (unless you prefer to remain anonymous).
-
-## 🔄 **Security Updates**
-
-- **Container updates**: Rebuild Docker images when base images are updated
-- **Dependency updates**: Keep npm packages updated via `npm audit` and Dependabot
-- **Database maintenance**: Run `ANALYZE` and `VACUUM` regularly for optimal performance
-- **Security patches**: Apply host system security updates
-
-The postgres-mcp PostgreSQL MCP server is designed with **security-first principles** to protect your databases while maintaining excellent performance and full PostgreSQL capability.
+- **Fix & Coordinated Disclosure**: Prioritized by severity; reporters are credited in GitHub Security Advisories and release notes unless anonymity is requested.

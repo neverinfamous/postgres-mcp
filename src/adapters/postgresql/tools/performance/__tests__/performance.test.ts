@@ -2265,8 +2265,8 @@ describe("pg_unused_indexes comprehensive", () => {
     await tool.handler({ minSize: "1 MB" }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("pg_size_bytes('1 MB')"),
-      expect.any(Array),
+      expect.stringContaining("pg_size_bytes($1)"),
+      ["1 MB"],
     );
   });
 

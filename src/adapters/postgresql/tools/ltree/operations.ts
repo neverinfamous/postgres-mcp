@@ -20,6 +20,11 @@ import {
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  sanitizeIdentifier,
+  sanitizeIndexName,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
+import {
   LtreeMatchSchema,
   LtreeMatchSchemaBase,
   LtreeConvertColumnSchema,
@@ -108,7 +113,10 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, column, pattern, schema, limit } =
           LtreeMatchSchema.parse(params);
 
-        if (limit !== undefined && limit < 1) {
+        if (
+          limit !== undefined &&
+          (!Number.isInteger(limit) || limit < 1)
+        ) {
           throw new ValidationError(
             `Limit must be at least 1, received: ${String(limit)}`,
             { limit },
@@ -116,7 +124,8 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const schemaName = schema ?? "public";
-        const qualifiedTable = `"${schemaName}"."${table}"`;
+        const qualifiedTable = sanitizeTableName(table, schemaName);
+        const quotedCol = sanitizeIdentifier(column);
         const limitClause = limit !== undefined ? `LIMIT ${String(limit)}` : "";
 
         await assertColumnIsLtree(
@@ -129,12 +138,12 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
 
         let totalCount: number | undefined;
         if (limit !== undefined) {
-          const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE "${column}" ~ $1::lquery`;
+          const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE ${quotedCol} ~ $1::lquery`;
           const countResult = await adapter.executeQuery(countSql, [pattern]);
           totalCount = asNumber(countResult.rows?.[0]?.["total"]);
         }
 
-        const sql = `SELECT *, nlevel("${column}") as depth FROM ${qualifiedTable} WHERE "${column}" ~ $1::lquery ORDER BY "${column}" ${limitClause}`;
+        const sql = `SELECT *, nlevel(${quotedCol}) as depth FROM ${qualifiedTable} WHERE ${quotedCol} ~ $1::lquery ORDER BY ${quotedCol} ${limitClause}`;
         const result = await adapter.executeQuery(sql, [pattern]);
         const resultCount = result.rows?.length ?? 0;
         const response: Record<string, unknown> = {
@@ -208,7 +217,8 @@ async function handleLtreeConvertColumn(
 ): Promise<Record<string, unknown>> {
   const { table, column, schema } = LtreeConvertColumnSchema.parse(params);
   const schemaName = schema ?? "public";
-  const qualifiedTable = `"${schemaName}"."${table}"`;
+  const qualifiedTable = sanitizeTableName(table, schemaName);
+  const quotedCol = sanitizeIdentifier(column);
 
   const extCheck = await adapter.executeQuery(`
     SELECT EXISTS(
@@ -259,7 +269,7 @@ async function handleLtreeConvertColumn(
   await assertNoDependentViews(adapter, schemaName, table, column);
 
   await adapter.executeQuery(
-    `ALTER TABLE ${qualifiedTable} ALTER COLUMN "${column}" TYPE ltree USING "${column}"::ltree`,
+    `ALTER TABLE ${qualifiedTable} ALTER COLUMN ${quotedCol} TYPE ltree USING ${quotedCol}::ltree`,
   );
   return {
     success: true,
@@ -299,8 +309,10 @@ async function handleLtreeCreateIndex(
 ): Promise<Record<string, unknown>> {
   const { table, column, indexName, schema } = LtreeIndexSchema.parse(params);
   const schemaName = schema ?? "public";
-  const qualifiedTable = `"${schemaName}"."${table}"`;
+  const qualifiedTable = sanitizeTableName(table, schemaName);
+  const quotedCol = sanitizeIdentifier(column);
   const idxName = indexName ?? `idx_${table}_${column}_ltree`;
+  const quotedIdxName = sanitizeIndexName(idxName);
 
   await assertColumnIsLtree(adapter, schemaName, table, column, qualifiedTable);
 
@@ -341,7 +353,7 @@ async function handleLtreeCreateIndex(
   }
 
   await adapter.executeQuery(
-    `CREATE INDEX "${idxName}" ON ${qualifiedTable} USING GIST ("${column}")`,
+    `CREATE INDEX ${quotedIdxName} ON ${qualifiedTable} USING GIST (${quotedCol})`,
   );
   return {
     success: true,

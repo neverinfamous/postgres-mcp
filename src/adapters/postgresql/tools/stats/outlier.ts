@@ -45,18 +45,31 @@ export function createStatsOutliersTool(
         const { table, column, schema, where } = parsed;
         const method = parsed.method ?? "iqr";
         const maxOutliers =
-          typeof parsed.maxOutliers === "number" && !Number.isNaN(parsed.maxOutliers)
-            ? parsed.maxOutliers
+          typeof parsed.maxOutliers === "number" &&
+          Number.isFinite(parsed.maxOutliers)
+            ? Math.trunc(parsed.maxOutliers)
             : 50;
-        if (maxOutliers > 1000) {
+        if (maxOutliers <= 0 || maxOutliers > 1000) {
           throw new ValidationError(
-            "Parameter 'maxOutliers' cannot exceed 1000.",
+            "Parameter 'maxOutliers' must be between 1 and 1000.",
           );
         }
         const limit =
-          typeof parsed.limit === "number" && !Number.isNaN(parsed.limit)
-            ? parsed.limit
+          typeof parsed.limit === "number" &&
+          Number.isFinite(parsed.limit) &&
+          parsed.limit > 0
+            ? Math.trunc(parsed.limit)
             : 10000;
+        if (
+          parsed.threshold !== undefined &&
+          (typeof parsed.threshold !== "number" ||
+            !Number.isFinite(parsed.threshold) ||
+            parsed.threshold <= 0)
+        ) {
+          throw new ValidationError(
+            "Parameter 'threshold' must be a positive finite number.",
+          );
+        }
 
         const schemaName = schema ?? "public";
         const schemaPrefix = schema ? `"${schema}".` : "";

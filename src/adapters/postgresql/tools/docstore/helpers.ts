@@ -7,8 +7,17 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { sanitizeTableName } from "../../../../utils/identifiers.js";
 
+/** Dotted JSON document field path identifier (e.g., `address.city`). */
 export const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
+
+/** Strict PostgreSQL object identifier (no dots; <= 63 UTF-8 bytes). */
+export const SQL_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
+
+export function isValidSqlIdentifier(name: string): boolean {
+  return SQL_IDENTIFIER_RE.test(name) && Buffer.byteLength(name, "utf8") <= 63;
+}
 
 // Valid JSON path: $, $.field, $.field.sub, $.field[0], $[0], $[*]
 export const JSON_PATH_RE =
@@ -255,8 +264,8 @@ export async function checkCollectionExists(
 }
 
 /**
- * Build a double-quoted PostgreSQL table reference.
+ * Build a validated, double-quoted PostgreSQL table reference.
  */
 export function escapeTableRef(name: string, schema?: string): string {
-  return schema ? `"${schema}"."${name}"` : `"${name}"`;
+  return sanitizeTableName(name, schema);
 }

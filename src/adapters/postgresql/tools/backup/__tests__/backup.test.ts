@@ -58,6 +58,7 @@ describe("pg_dump_table", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -600,6 +601,7 @@ describe("pg_copy_export — text format edge cases", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -686,6 +688,7 @@ describe("pg_copy_import — format extensions and options", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -761,6 +764,7 @@ describe("pg_dump_schema", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -814,6 +818,7 @@ describe("pg_copy_export", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1139,6 +1144,7 @@ describe("pg_dump_table timestamp serialization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1247,6 +1253,7 @@ describe("pg_copy_import", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1324,6 +1331,7 @@ describe("pg_create_backup_plan", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1392,6 +1400,7 @@ describe("pg_restore_command", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1439,6 +1448,7 @@ describe("pg_backup_physical", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1467,6 +1477,7 @@ describe("pg_restore_validate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1494,6 +1505,7 @@ describe("pg_backup_schedule_optimize", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1651,6 +1663,7 @@ describe("pg_backup_physical extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1720,6 +1733,7 @@ describe("pg_restore_validate extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1770,6 +1784,7 @@ describe("pg_restore_command extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1848,6 +1863,7 @@ describe("pg_create_backup_plan extended", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1901,6 +1917,7 @@ describe("pg_dump_table - structured error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1932,6 +1949,7 @@ describe("pg_copy_export - structured error handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -1967,6 +1985,7 @@ describe("pg_create_backup_plan", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2087,6 +2106,7 @@ describe("pg_restore_command", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2182,6 +2202,7 @@ describe("pg_backup_physical", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2271,6 +2292,7 @@ describe("pg_restore_validate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });
@@ -2324,6 +2346,7 @@ describe("pg_backup_schedule_optimize", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeReadQuery = mockAdapter.executeQuery;
     tools = getBackupTools(mockAdapter as unknown as PostgresAdapter);
     mockContext = createMockRequestContext();
   });

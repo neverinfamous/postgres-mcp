@@ -3398,7 +3398,7 @@ describe("pg_analyze_query_indexes - structured error handling", () => {
   });
 
   it("should return structured error for syntax errors (42601)", async () => {
-    const pgError = new Error('syntax error at or near "SELEC"') as Error & {
+    const pgError = new Error('syntax error at or near "FORM"') as Error & {
       code: string;
     };
     pgError.code = "42601";
@@ -3408,7 +3408,7 @@ describe("pg_analyze_query_indexes - structured error handling", () => {
 
     const tool = tools.find((t) => t.name === "pg_analyze_query_indexes")!;
     const result = (await tool.handler(
-      { sql: "SELEC * FROM users" },
+      { sql: "SELECT * FORM users" },
       mockContext,
     )) as { success: boolean; error: string };
 

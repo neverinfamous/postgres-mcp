@@ -25,6 +25,7 @@ import {
   getPartmanSchema,
   callPartmanProcedure,
   checkTableExists,
+  sanitizePartmanTableName,
 } from "./helpers.js";
 
 const VALID_INTERVAL_PATTERN =
@@ -51,13 +52,10 @@ async function assertRetentionRowUpdated(
   );
 }
 
-async function handleSetRetention(
-  adapter: PostgresAdapter,
-  params: unknown,
-): Promise<Record<string, unknown>> {
-  const { parentTable, retention, retentionKeepTable } =
-    PartmanRetentionSchema.parse(params);
-
+function validateRetentionRequired(
+  parentTable: string | undefined,
+  retention: string | null | undefined,
+): string {
   if (!parentTable) {
     throw new ValidationError(
       "Validation error: Missing required parameter: parentTable.",
@@ -76,9 +74,19 @@ async function handleSetRetention(
       },
     );
   }
+  return parentTable;
+}
+
+async function handleSetRetention(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const { parentTable: rawParent, retention, retentionKeepTable } =
+    PartmanRetentionSchema.parse(params);
+  const parentTable = validateRetentionRequired(rawParent, retention);
 
   const partmanSchema = await getPartmanSchema(adapter);
-  if (retention === null || retention === "") {
+  if (retention === null || retention === "" || retention === undefined) {
     const result = await adapter.executeQuery(
       `UPDATE ${partmanSchema}.part_config SET retention = NULL WHERE parent_table = $1`,
       [parentTable],
@@ -104,14 +112,16 @@ async function handleSetRetention(
     });
   }
 
-  const updates: string[] = [`retention = '${retention}'`];
+  const updateParams: unknown[] = [parentTable, retention];
+  const updates: string[] = [`retention = $2`];
   if (retentionKeepTable !== undefined) {
-    updates.push(`retention_keep_table = ${String(retentionKeepTable)}`);
+    updateParams.push(retentionKeepTable);
+    updates.push(`retention_keep_table = $3`);
   }
 
   const result = await adapter.executeQuery(
     `UPDATE ${partmanSchema}.part_config SET ${updates.join(", ")} WHERE parent_table = $1`,
-    [parentTable],
+    updateParams,
   );
   await assertRetentionRowUpdated(adapter, result.rowsAffected, parentTable);
 
@@ -182,8 +192,12 @@ async function handleUndoPartition(
     });
   }
 
-  const validatedParentTable = parentTable.includes(".") ? parentTable : `public.${parentTable}`;
-  const validatedTargetTable = targetTable.includes(".") ? targetTable : `public.${targetTable}`;
+  const validatedParentTable = sanitizePartmanTableName(
+    parentTable.includes(".") ? parentTable : `public.${parentTable}`,
+  );
+  const validatedTargetTable = sanitizePartmanTableName(
+    targetTable.includes(".") ? targetTable : `public.${targetTable}`,
+  );
   const partmanSchema = await getPartmanSchema(adapter);
   if (!(await checkTableExists(adapter, validatedParentTable))) {
     throw new ValidationError(`Table '${validatedParentTable}' does not exist.`, {
@@ -200,8 +214,15 @@ async function handleUndoPartition(
     `p_parent_table := '${validatedParentTable}'`,
     `p_target_table := '${validatedTargetTable}'`,
   ];
-  if (batchSize !== undefined && !isNaN(batchSize)) args.push(`p_loop_count := ${String(batchSize)}`);
-  if (keepTable !== undefined) args.push(`p_keep_table := ${String(keepTable)}`);
+  if (batchSize !== undefined && !isNaN(batchSize)) {
+    if (!Number.isInteger(batchSize) || batchSize < 1) {
+      throw new ValidationError("batchSize must be a positive integer");
+    }
+    args.push(`p_loop_count := ${String(batchSize)}`);
+  }
+  if (keepTable !== undefined) {
+    args.push(`p_keep_table := ${keepTable ? "true" : "false"}`);
+  }
   const sql = `CALL ${partmanSchema}.undo_partition_proc(${args.join(", ")})`;
   try {
     await callPartmanProcedure(adapter, partmanSchema, sql);

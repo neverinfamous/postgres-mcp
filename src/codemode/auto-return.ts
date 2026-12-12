@@ -1,67 +1,65 @@
 /**
- * postgres-mcp — Code Mode Auto-Return Transform
+ * postgres-mcp — Code Mode Auto-Return Transform (AST-Based)
  *
- * Transforms user code so the last expression statement is implicitly
- * returned from the async IIFE wrapper.  Mimics Node REPL / Chrome
- * DevTools semantics where bare expressions surface their value.
- *
- * The transform is intentionally heuristic (string-based, not AST)
- * because the code runs in a sandboxed vm.Script that already
- * handles syntax errors.  Edge-case misfires are safe — they either
- * produce a benign return of the last expression or leave the code
- * unchanged (returning undefined, the previous behavior).
+ * [INTENT]: Transforms user code so the final top-level `ExpressionStatement` is
+ * implicitly returned from the async IIFE wrapper using `acorn` AST span positions,
+ * eliminating trailing-comment `;` and string-literal parenthesis mis-splits.
  */
 
-// Statements that must NOT be prefixed with `return`
-const NON_RETURNABLE =
-  /^\s*(return|throw|const |let |var |if\b|else\b|for\b|while\b|do\b|switch\b|try\b|catch\b|finally\b|class |function |\/\/|\/\*|\{|\})/;
+import * as acorn from "acorn";
+import { isRecord } from "../utils/type-guards.js";
+
+const WRAPPER_PREFIX = '"use strict";\nasync function __pg_auto() {\n';
+const WRAPPER_SUFFIX = "\n}";
+
+function findLastExpressionOffset(code: string): number | null {
+  let ast: unknown;
+  try {
+    ast = acorn.parse(WRAPPER_PREFIX + code + WRAPPER_SUFFIX, {
+      ecmaVersion: "latest",
+      sourceType: "script",
+    });
+  } catch {
+    return null;
+  }
+  if (!isRecord(ast) || !Array.isArray(ast["body"])) {
+    return null;
+  }
+  const fnDecl: unknown = ast["body"][1];
+  if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") {
+    return null;
+  }
+  const block: unknown = fnDecl["body"];
+  if (!isRecord(block) || !Array.isArray(block["body"])) {
+    return null;
+  }
+  const stmts: unknown[] = block["body"];
+  if (stmts.length === 0) {
+    return null;
+  }
+  const lastStmt: unknown = stmts[stmts.length - 1];
+  if (!isRecord(lastStmt) || lastStmt["type"] !== "ExpressionStatement") {
+    return null;
+  }
+  const start = lastStmt["start"];
+  if (typeof start !== "number") {
+    return null;
+  }
+  const localOffset = start - WRAPPER_PREFIX.length;
+  return localOffset >= 0 && localOffset < code.length ? localOffset : null;
+}
 
 /**
- * Transform user code so the last expression statement gets an
- * implicit `return`, enabling the IIFE wrapper to propagate the value.
- *
- * Examples:
- *   `pg.help()`                       → `return pg.help()`
- *   `const r = await foo(); r`        → `const r = await foo(); return r`
- *   `return 42`                       → `return 42`          (no change)
- *   `for (const x of xs) { ... }`    → unchanged             (control flow)
+ * Prepend `return ` to the final top-level `ExpressionStatement` in `code`.
+ * Leaves `code` untouched when the last statement is non-expression control flow
+ * or when syntax errors are present (so `validateAstOrError` surfaces the syntax error).
  */
 export function transformAutoReturn(code: string): string {
   const trimmed = code.trimEnd();
-  if (!trimmed) return code;
-
-  // Find the boundary of the last statement.
-  // Walk backwards from the end to find the last semicolon or newline
-  // that is NOT inside braces/brackets/parens.
-  let depth = 0;
-  let splitIndex = -1;
-
-  for (let i = trimmed.length - 1; i >= 0; i--) {
-    const ch = trimmed.charAt(i);
-    // Track nesting (walking backwards, so closers increase depth)
-    if (ch === "}" || ch === "]" || ch === ")") depth++;
-    else if (ch === "{" || ch === "[" || ch === "(") depth--;
-
-    if (depth === 0 && (ch === ";" || ch === "\n")) {
-      splitIndex = i;
-      break;
-    }
+  if (trimmed === "") return code;
+  const offset = findLastExpressionOffset(code);
+  if (offset === null) {
+    return code;
   }
-
-  // Extract the last statement
-  const lastStmt = (
-    splitIndex >= 0 ? trimmed.slice(splitIndex + 1) : trimmed
-  ).trim();
-
-  if (!lastStmt) return code;
-  if (NON_RETURNABLE.test(lastStmt)) return code;
-
-  // Insert `return` before the last statement
-  if (splitIndex >= 0) {
-    const before = trimmed.slice(0, splitIndex + 1);
-    return `${before}\nreturn ${lastStmt}`;
-  }
-
-  // Single statement — just prepend return
-  return `return ${trimmed}`;
+  return `${code.slice(0, offset)}return ${code.slice(offset)}`;
 }

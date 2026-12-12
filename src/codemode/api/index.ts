@@ -56,11 +56,35 @@ export class PgApi {
 
   private readonly toolsByGroup: Map<string, ToolDefinition[]>;
 
-  constructor(adapter: PostgresAdapter) {
-    this.toolsByGroup = this.groupTools(adapter.getToolDefinitions());
+  constructor(
+    adapter: PostgresAdapter,
+    allowedTools?: ReadonlySet<string> | null,
+  ) {
+    const effectiveAllowed =
+      allowedTools !== undefined
+        ? allowedTools
+        : typeof adapter.getEnabledToolNames === "function"
+          ? adapter.getEnabledToolNames()
+          : null;
+    const allTools = adapter
+      .getToolDefinitions()
+      .filter(
+        (t) =>
+          t.group !== "codemode" &&
+          (effectiveAllowed === null || effectiveAllowed.has(t.name)),
+      );
+    this.toolsByGroup = this.groupTools(allTools);
     const audit: AuditInterceptor | null = adapter.getAuditInterceptor();
-    const mk = (group: string): Record<string, (...args: unknown[]) => Promise<unknown>> =>
-      createGroupApi(adapter, group, this.toolsByGroup.get(group) ?? [], audit);
+    const mk = (
+      group: string,
+    ): Record<string, (...args: unknown[]) => Promise<unknown>> =>
+      createGroupApi(
+        adapter,
+        group,
+        this.toolsByGroup.get(group) ?? [],
+        audit,
+        effectiveAllowed,
+      );
 
     this.core = mk("core");
     this.transactions = mk("transactions");
@@ -234,6 +258,9 @@ export class PgApi {
 /**
  * Create a PgApi instance for an adapter
  */
-export function createPgApi(adapter: PostgresAdapter): PgApi {
-  return new PgApi(adapter);
+export function createPgApi(
+  adapter: PostgresAdapter,
+  allowedTools?: ReadonlySet<string> | null,
+): PgApi {
+  return new PgApi(adapter, allowedTools);
 }

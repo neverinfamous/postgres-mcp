@@ -26,6 +26,8 @@ import {
   BackupManager,
 } from "../audit/index.js";
 import type { AuditConfig, SnapshotQueryAdapter } from "../audit/index.js";
+import { getAuthContext } from "../auth/auth-context.js";
+import { authorizeResourceRead } from "../auth/scope-enforcement.js";
 
 export interface ServerConfig {
   name: string;
@@ -34,16 +36,24 @@ export interface ServerConfig {
   toolFilter?: string | undefined;
   instructionLevel?: InstructionLevel | undefined;
   auditConfig?: AuditConfig | undefined;
+  /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
+  bindGlobalLogger?: boolean | undefined;
+  /** Shared audit logger for per-session HTTP McpServer instances */
+  sharedAuditLogger?: AuditLogger | null | undefined;
+  /** Shared backup manager for per-session HTTP McpServer instances */
+  sharedBackupManager?: BackupManager | null | undefined;
 }
 
-function createSnapshotAdapter(adapter: DatabaseAdapter): SnapshotQueryAdapter {
+export function createSnapshotAdapter(
+  adapter: DatabaseAdapter,
+): SnapshotQueryAdapter {
   return {
     executeQuery: async (sql: string, params?: unknown[]) => {
       const res = await adapter.executeQuery(sql, params);
       return res.rows ? { rows: res.rows } : {};
     },
-    describeTable: async (tableName: string) => {
-      const info = await adapter.describeTable(tableName);
+    describeTable: async (tableName: string, schemaName?: string) => {
+      const info = await adapter.describeTable(tableName, schemaName);
       return {
         ...(info.columns
           ? {
@@ -86,12 +96,16 @@ export class PostgresMcpServer {
   private transport: StdioServerTransport | null = null;
   private auditLogger: AuditLogger | null = null;
   private backupManager: BackupManager | null = null;
+  private ownsAuditLifecycle = false;
 
   constructor(config: ServerConfig) {
     this.adapter = config.adapter;
     this.filterConfig = parseToolFilter(config.toolFilter);
+    this.adapter.setToolFilterPolicy(
+      this.filterConfig.enabledTools,
+      this.filterConfig.forceReadonlyCodeMode === true,
+    );
 
-    // Generate dynamic instructions based on enabled tool groups and level
     const enabledGroups = getEnabledGroups(this.filterConfig.enabledTools);
     const level = config.instructionLevel ?? "standard";
     const instructions = generateInstructions(
@@ -100,7 +114,6 @@ export class PostgresMcpServer {
       this.filterConfig.enabledTools.size,
     );
 
-    // Create MCP server with contextual instructions
     this.mcpServer = new McpServer(
       {
         name: config.name,
@@ -114,23 +127,26 @@ export class PostgresMcpServer {
       },
     );
 
-    // Connect the logger to the underlying MCP server for protocol logging
-    logger.setMcpServer(this.mcpServer);
-    logger.setLoggerName(config.name);
+    if (config.bindGlobalLogger !== false) {
+      logger.setMcpServer(this.mcpServer);
+      logger.setLoggerName(config.name);
+      logger.info("MCP Server initialized", {
+        name: config.name,
+        version: config.version,
+        toolFilter: config.toolFilter ?? "none",
+        instructionLevel: level,
+        capabilities: ["logging"],
+      });
+    }
 
-    logger.info("MCP Server initialized", {
-      name: config.name,
-      version: config.version,
-      toolFilter: config.toolFilter ?? "none",
-      instructionLevel: level,
-      capabilities: ["logging"],
-    });
-
-    // Set up audit logging if configured
-    if (config.auditConfig?.enabled) {
+    if (config.sharedAuditLogger !== undefined) {
+      this.auditLogger = config.sharedAuditLogger;
+      this.backupManager = config.sharedBackupManager ?? null;
+      this.ownsAuditLifecycle = false;
+    } else if (config.auditConfig?.enabled) {
+      this.ownsAuditLifecycle = true;
       this.auditLogger = new AuditLogger(config.auditConfig);
 
-      // Set up backup manager if configured
       if (
         config.auditConfig.backup?.enabled &&
         config.auditConfig.logPath !== "stderr"
@@ -139,7 +155,6 @@ export class PostgresMcpServer {
           config.auditConfig.backup,
           config.auditConfig.logPath,
         );
-        // Pass backup manager to adapter so audit backup tools can access it
         if (hasSetBackupManager(this.adapter)) {
           this.adapter.setBackupManager(this.backupManager);
         }
@@ -212,23 +227,32 @@ export class PostgresMcpServer {
             "Critical gotchas, response structures, and Code Mode API reference",
           mimeType: "text/markdown",
         },
-        () => ({
-          contents: [
-            {
-              uri: "postgres://help",
-              mimeType: "text/markdown",
-              text: gotchasContent,
-            },
-          ],
-        }),
+        () => {
+          const authCtx = getAuthContext();
+          if (authCtx?.authenticated) {
+            authorizeResourceRead(
+              authCtx,
+              "postgres://help",
+              this.adapter.getConnectedDatabaseName(),
+            );
+          }
+          return {
+            contents: [
+              {
+                uri: "postgres://help",
+                mimeType: "text/markdown",
+                text: gotchasContent,
+              },
+            ],
+          };
+        },
       );
     }
 
-    // Register group-specific help resources based on tool filter
     const registeredHelp = ["postgres://help"];
     for (const [key, content] of helpContent) {
-      if (key === "gotchas") continue; // Already registered above
-      if (!isToolGroup(key) || !enabledGroups.has(key)) continue; // Skip disabled groups
+      if (key === "gotchas") continue;
+      if (!isToolGroup(key) || !enabledGroups.has(key)) continue;
 
       this.mcpServer.registerResource(
         `postgres_help_${key}`,
@@ -237,15 +261,25 @@ export class PostgresMcpServer {
           description: `Tool reference for the ${key} tool group`,
           mimeType: "text/markdown",
         },
-        () => ({
-          contents: [
-            {
-              uri: `postgres://help/${key}`,
-              mimeType: "text/markdown",
-              text: content,
-            },
-          ],
-        }),
+        () => {
+          const authCtx = getAuthContext();
+          if (authCtx?.authenticated) {
+            authorizeResourceRead(
+              authCtx,
+              `postgres://help/${key}`,
+              this.adapter.getConnectedDatabaseName(),
+            );
+          }
+          return {
+            contents: [
+              {
+                uri: `postgres://help/${key}`,
+                mimeType: "text/markdown",
+                text: content,
+              },
+            ],
+          };
+        },
       );
       registeredHelp.push(`postgres://help/${key}`);
     }
@@ -275,11 +309,13 @@ export class PostgresMcpServer {
     logger.info("Stopping MCP Server...");
 
     try {
-      if (this.backupManager) {
-        await this.backupManager.flush();
-      }
-      if (this.auditLogger) {
-        await this.auditLogger.close();
+      if (this.ownsAuditLifecycle) {
+        if (this.backupManager) {
+          await this.backupManager.flush();
+        }
+        if (this.auditLogger) {
+          await this.auditLogger.close();
+        }
       }
       await this.mcpServer.close();
       logger.info("MCP Server stopped");
@@ -311,10 +347,39 @@ export class PostgresMcpServer {
     return this.filterConfig;
   }
 
+  private buildAuditResourceSummary(
+    entries: Awaited<ReturnType<AuditLogger["recent"]>>,
+  ): Record<string, unknown> {
+    const totalTokenEstimate = entries.reduce(
+      (sum, e) => sum + (e.tokenEstimate ?? 0),
+      0,
+    );
+    const callCount = entries.length;
+    const toolTokenMap = new Map<string, { calls: number; tokens: number }>();
+    for (const e of entries) {
+      const existing = toolTokenMap.get(e.tool) ?? { calls: 0, tokens: 0 };
+      existing.calls++;
+      existing.tokens += e.tokenEstimate ?? 0;
+      toolTokenMap.set(e.tool, existing);
+    }
+    const topToolsByTokens = [...toolTokenMap.entries()]
+      .sort((a, b) => b[1].tokens - a[1].tokens)
+      .slice(0, 5)
+      .map(([tool, stats]) => ({
+        tool,
+        calls: stats.calls,
+        tokens: stats.tokens,
+      }));
+    return {
+      totalTokenEstimate,
+      callCount,
+      topToolsByTokens,
+      note: `Last ${String(callCount)} tool calls consumed ~${totalTokenEstimate.toLocaleString()} tokens`,
+    };
+  }
+
   /**
    * Register the postgres://audit resource for agent-readable audit trail.
-   * Returns recent audit entries with a session summary including token
-   * consumption when audit is enabled, or a disabled message.
    */
   private registerAuditResource(): void {
     const auditLogger = this.auditLogger;
@@ -329,6 +394,14 @@ export class PostgresMcpServer {
         mimeType: "application/json",
       },
       async () => {
+        const authCtx = getAuthContext();
+        if (authCtx?.authenticated) {
+          authorizeResourceRead(
+            authCtx,
+            "postgres://audit",
+            this.adapter.getConnectedDatabaseName(),
+          );
+        }
         if (!auditLogger) {
           return {
             contents: [
@@ -348,45 +421,13 @@ export class PostgresMcpServer {
         const entries = await auditLogger.recent();
         const backups = backupMgr ? await backupMgr.getStats() : undefined;
 
-        // Compute session summary from available entries
-        const totalTokenEstimate = entries.reduce(
-          (sum, e) => sum + (e.tokenEstimate ?? 0),
-          0,
-        );
-        const callCount = entries.length;
-
-        // Top 5 tools by aggregate token consumption
-        const toolTokenMap = new Map<
-          string,
-          { calls: number; tokens: number }
-        >();
-        for (const e of entries) {
-          const existing = toolTokenMap.get(e.tool) ?? { calls: 0, tokens: 0 };
-          existing.calls++;
-          existing.tokens += e.tokenEstimate ?? 0;
-          toolTokenMap.set(e.tool, existing);
-        }
-        const topToolsByTokens = [...toolTokenMap.entries()]
-          .sort((a, b) => b[1].tokens - a[1].tokens)
-          .slice(0, 5)
-          .map(([tool, stats]) => ({
-            tool,
-            calls: stats.calls,
-            tokens: stats.tokens,
-          }));
-
         return {
           contents: [
             {
               uri: "postgres://audit",
               mimeType: "application/json",
               text: JSON.stringify({
-                summary: {
-                  totalTokenEstimate,
-                  callCount,
-                  topToolsByTokens,
-                  note: `Last ${String(callCount)} tool calls consumed ~${totalTokenEstimate.toLocaleString()} tokens`,
-                },
+                summary: this.buildAuditResourceSummary(entries),
                 entries,
                 total: entries.length,
                 ...(backups && { backups }),

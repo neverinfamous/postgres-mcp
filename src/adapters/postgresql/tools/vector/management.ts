@@ -102,7 +102,7 @@ async function handleVectorIndexOptimize(
     if (existenceCheck) return { success: false, ...existenceCheck };
 
     const statsResult = await adapter.executeQuery(
-      `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_total_relation_size('${tableName}'::regclass)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+      `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_total_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
       [parsed.table, schemaName],
     );
     const statsRow = statsResult.rows?.[0] ?? {};
@@ -268,10 +268,16 @@ async function handleTableDimensionReduce(
   );
   if (existenceError !== null) return { success: false, ...existenceError };
 
-  const idCol = idColumn ?? "id";
-  const limitVal = Math.min(limit ?? 5, 100);
+  const quotedIdCol = sanitizeIdentifier(idColumn ?? "id");
+  const quotedCol = sanitizeIdentifier(column);
+  const quotedTable = sanitizeTableName(table);
+  const rawLimit = limit ?? 5;
+  if (!Number.isInteger(rawLimit) || rawLimit < 1) {
+    throw new ValidationError("limit must be a positive integer");
+  }
+  const limitVal = Math.min(rawLimit, 100);
   const result = await adapter.executeQuery(
-    `SELECT "${idCol}" as id, "${column}"::text as vector_text FROM "${table}" WHERE "${column}" IS NOT NULL LIMIT ${String(limitVal)}`,
+    `SELECT ${quotedIdCol} as id, ${quotedCol}::text as vector_text FROM ${quotedTable} WHERE ${quotedCol} IS NOT NULL LIMIT ${String(limitVal)}`,
   );
   const rows = result.rows ?? [];
   if (rows.length === 0) {

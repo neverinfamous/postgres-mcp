@@ -1,8 +1,8 @@
 /**
  * postgres-mcp - Connection Pool Manager
  *
- * Wraps pg connection pooling with health monitoring,
- * statistics tracking, and graceful shutdown support.
+ * Wraps pg connection pooling with health monitoring, engine-enforced
+ * read-only transaction execution, dirty-client scrubbing, and graceful shutdown.
  */
 
 import pg from "pg";
@@ -12,17 +12,11 @@ import { PoolError, ConnectionError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { asOptionalString, isRecord } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
+import { detectsSessionDirtyingSql } from "../utils/pg-sql-classifier.js";
 
-/**
- * Default statement timeout in milliseconds.
- * Prevents runaway agent queries from holding connections indefinitely.
- * Set to 0 to disable (not recommended for production).
- */
+/** Default statement timeout in milliseconds (0 disables). */
 const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
 
-/**
- * Connection pool configuration with defaults
- */
 export interface ConnectionPoolConfig {
   host: string;
   port: number;
@@ -54,6 +48,28 @@ export class ConnectionPool {
 
   constructor(config: ConnectionPoolConfig) {
     this.config = config;
+  }
+
+  private attachPoolEventHandlers(pool: pg.Pool): void {
+    pool.on("connect", () => {
+      this.stats.total++;
+      logger.debug("New connection established");
+    });
+    pool.on("acquire", () => {
+      this.stats.active++;
+      this.stats.idle = Math.max(0, this.stats.idle - 1);
+    });
+    pool.on("release", () => {
+      this.stats.active = Math.max(0, this.stats.active - 1);
+      this.stats.idle++;
+    });
+    pool.on("remove", () => {
+      this.stats.total = Math.max(0, this.stats.total - 1);
+      this.stats.idle = Math.max(0, this.stats.idle - 1);
+    });
+    pool.on("error", (err) => {
+      logger.error("Pool error", { error: err.message });
+    });
   }
 
   /**
@@ -93,8 +109,6 @@ export class ConnectionPool {
         poolConfig.ssl = this.config.ssl;
       }
 
-      // Apply statement timeout: defaults to 30s to prevent runaway queries.
-      // Explicit 0 disables it; explicit positive value overrides the default.
       const timeout =
         this.config.statementTimeout ?? DEFAULT_STATEMENT_TIMEOUT_MS;
       if (timeout > 0) {
@@ -102,36 +116,17 @@ export class ConnectionPool {
       }
 
       this.pool = new pg.Pool(poolConfig);
+      this.attachPoolEventHandlers(this.pool);
 
-      // Set up event handlers
-      this.pool.on("connect", () => {
-        this.stats.total++;
-        logger.debug("New connection established");
-      });
-
-      this.pool.on("acquire", () => {
-        this.stats.active++;
-        this.stats.idle = Math.max(0, this.stats.idle - 1);
-      });
-
-      this.pool.on("release", () => {
-        this.stats.active = Math.max(0, this.stats.active - 1);
-        this.stats.idle++;
-      });
-
-      this.pool.on("remove", () => {
-        this.stats.total = Math.max(0, this.stats.total - 1);
-        this.stats.idle = Math.max(0, this.stats.idle - 1);
-      });
-
-      this.pool.on("error", (err) => {
-        logger.error("Pool error", { error: err.message });
-      });
-
-      // Test connection
+      // Test connection & inspect role privilege posture
       const client = await this.pool.connect();
-      const result = await client.query("SELECT version()");
-      client.release();
+      let result: PgQueryResult;
+      try {
+        result = await client.query("SELECT version()");
+        await this.warnIfOverPrivilegedRole(client);
+      } finally {
+        client.release();
+      }
 
       const firstRow: unknown = result.rows[0];
       logger.info("PostgreSQL connection pool initialized", {
@@ -184,11 +179,11 @@ export class ConnectionPool {
   }
 
   /**
-   * Release a connection back to the pool
+   * Release a connection back to the pool (or destroy if `destroy === true`)
    */
-  releaseConnection(client: PoolClient): void {
+  releaseConnection(client: PoolClient, destroy = false): void {
     try {
-      client.release();
+      client.release(destroy);
     } catch (error: unknown) {
       logger.warn("Error releasing connection", {
         error: error instanceof Error ? error.message : "Unknown error",
@@ -196,11 +191,20 @@ export class ConnectionPool {
     }
   }
 
+  getMaxConnections(): number {
+    return this.config.pool?.max ?? 10;
+  }
+
+  getDatabaseName(): string {
+    return this.config.database;
+  }
+
   /**
-   * Execute a query using a pooled connection.
-   * Routes through getConnection() to ensure initializationSql is applied.
+   * Execute a query inside an engine-enforced `BEGIN TRANSACTION READ ONLY ... ROLLBACK`
+   * envelope on a dedicated `PoolClient`. Guarantees PostgreSQL rejects any data/schema/sequence
+   * mutation (`25006 read_only_sql_transaction`) even if an unknown function has write side effects.
    */
-  async query<T extends Record<string, unknown>[]>(
+  async executeReadOnly<T extends Record<string, unknown>[]>(
     sql: string,
     params?: unknown[],
   ): Promise<PgQueryResult<T[number]>> {
@@ -212,6 +216,55 @@ export class ConnectionPool {
     this.stats.totalQueries++;
 
     const client = await this.getConnection();
+    let destroyClient = false;
+    try {
+      await client.query("BEGIN TRANSACTION READ ONLY");
+      const result = await client.query<T[number]>(sql, params);
+
+      logger.debug("Read-only query executed", {
+        sql: sql.substring(0, 100),
+        rowCount: result.rowCount,
+        durationMs: Date.now() - startTime,
+      });
+
+      return result;
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : "Unknown error";
+      logger.error("Read-only query failed", {
+        sql: sql.substring(0, 100),
+        error: message,
+      });
+      throw error;
+    } finally {
+      try {
+        await client.query("ROLLBACK");
+      } catch {
+        destroyClient = true;
+      }
+      this.releaseConnection(client, destroyClient);
+    }
+  }
+
+  /**
+   * Execute a query using a pooled connection.
+   * Routes through getConnection() to ensure initializationSql is applied,
+   * and scrubs aborted transactions or session-dirtying GUC/role/lock state before release.
+   */
+  async query<T extends Record<string, unknown>[]>(
+    sql: string,
+    params?: unknown[],
+  ): Promise<PgQueryResult<T[number]>> {
+    if (this.pool === null) {
+      throw new PoolError("Connection pool not initialized");
+    }
+
+    const startTime = Date.now();
+    this.stats.totalQueries++;
+    const mayDirtySession = detectsSessionDirtyingSql(sql);
+
+    const client = await this.getConnection();
+    let hadError = false;
+    let destroyClient = false;
     try {
       const result = await client.query<T[number]>(sql, params);
 
@@ -223,6 +276,7 @@ export class ConnectionPool {
 
       return result;
     } catch (error: unknown) {
+      hadError = true;
       const message = error instanceof Error ? error.message : "Unknown error";
       logger.error("Query failed", {
         sql: sql.substring(0, 100),
@@ -230,7 +284,10 @@ export class ConnectionPool {
       });
       throw error;
     } finally {
-      this.releaseConnection(client);
+      if (hadError || mayDirtySession) {
+        destroyClient = await this.scrubDirtyClient(client, mayDirtySession);
+      }
+      this.releaseConnection(client, destroyClient);
     }
   }
 
@@ -324,6 +381,51 @@ export class ConnectionPool {
    */
   isClosing(): boolean {
     return this.shuttingDown;
+  }
+
+  private async scrubDirtyClient(
+    client: PoolClient,
+    discardSessionState: boolean,
+  ): Promise<boolean> {
+    try {
+      await client.query("ROLLBACK");
+      if (discardSessionState) {
+        await client.query("DISCARD ALL");
+        this.initializedConnections.delete(client);
+      }
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  private async warnIfOverPrivilegedRole(client: PoolClient): Promise<void> {
+    try {
+      const privRes = await client.query(
+        `SELECT
+           r.rolsuper AS is_superuser,
+           pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER') AS can_exec_program,
+           pg_has_role(current_user, 'pg_read_server_files', 'MEMBER') AS can_read_files
+         FROM pg_roles r
+         WHERE r.rolname = current_user`,
+      );
+      const row: unknown = privRes.rows[0];
+      if (!isRecord(row)) return;
+      const flags: string[] = [];
+      if (row["is_superuser"] === true) flags.push("SUPERUSER");
+      if (row["can_exec_program"] === true) {
+        flags.push("pg_execute_server_program");
+      }
+      if (row["can_read_files"] === true) flags.push("pg_read_server_files");
+      if (flags.length > 0) {
+        logger.warning(
+          `Connected PostgreSQL role holds elevated server-host privileges (${flags.join(", ")}). Use a least-privilege non-superuser role in production.`,
+          { module: "POOL" },
+        );
+      }
+    } catch {
+      // Non-fatal on restricted catalogs or mocked clients
+    }
   }
 
   /**

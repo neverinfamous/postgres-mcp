@@ -13,6 +13,7 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { toNum } from "../../../../utils/query-helpers.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { validatePerformanceTableExists } from "./helpers.js";
+import { sanitizeTableName } from "../../../../utils/identifiers.js";
 
 import {
   PerformanceBaselineOutputSchema,
@@ -287,11 +288,12 @@ async function handlePartitionStrategySuggest(
     }
 
     await validatePerformanceTableExists(adapter, tableName, schemaName);
+    const qualifiedTable = sanitizeTableName(tableName, schemaName);
 
     const [tableInfo, columnInfo, tableSize] = await Promise.all([
       adapter.executeQuery(`SELECT relname, n_live_tup, n_dead_tup, seq_scan, idx_scan FROM pg_stat_user_tables WHERE relname = $1 AND schemaname = $2`, [tableName, schemaName]),
       adapter.executeQuery(`SELECT a.attname as column_name, t.typname as data_type, s.n_distinct, s.null_frac FROM pg_attribute a JOIN pg_class c ON a.attrelid = c.oid JOIN pg_namespace n ON c.relnamespace = n.oid JOIN pg_type t ON a.atttypid = t.oid LEFT JOIN pg_stats s ON s.tablename = c.relname AND s.attname = a.attname AND s.schemaname = n.nspname WHERE c.relname = $1 AND n.nspname = $2 AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`, [tableName, schemaName]),
-      adapter.executeQuery(`SELECT pg_size_pretty(pg_table_size($1::regclass)) as table_size, pg_table_size($1::regclass) as size_bytes`, [`"${schemaName}"."${tableName}"`]),
+      adapter.executeQuery(`SELECT pg_size_pretty(pg_table_size($1::regclass)) as table_size, pg_table_size($1::regclass) as size_bytes`, [qualifiedTable]),
     ]);
 
     const table = tableInfo.rows?.[0];

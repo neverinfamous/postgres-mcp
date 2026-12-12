@@ -1,21 +1,13 @@
 /**
  * postgres-mcp — Backup Manager
  *
- * Pre-mutation snapshot capture for the audit trail.
- * Creates DDL snapshots (+ optional data) of database objects
- * before write/admin tools modify them. Snapshots are stored
- * as gzip-compressed JSON files in a `snapshots/` directory
- * alongside the audit log.
- *
- * §3: Captures row_count + total_size_bytes from pg_class at snapshot time
- *     for semantic diffing (volume drift detection).
- * §4: Gzip compression, size-bounded data capture, and async fire-and-forget writes.
- *
- * Non-throwing by design: snapshot failures log to stderr
- * but never block tool execution.
+ * Pre-mutation gzip-compressed DDL (+ optional data) snapshot capture for the audit trail.
+ * Non-throwing by design: snapshot failures log to stderr without blocking tool execution.
  */
 
 import {
+  chmod,
+  lstat,
   writeFile,
   readFile,
   readdir,
@@ -24,43 +16,36 @@ import {
   unlink,
   rename,
 } from "node:fs/promises";
-
 import { join, dirname, basename } from "node:path";
-import { gunzipSync, gzip as gzipCb } from "node:zlib";
+import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
 import { promisify } from "node:util";
 import { runSequential } from "../utils/async-helpers.js";
 import {
+  DEFAULT_MAX_DATA_SIZE_BYTES,
   SNAPSHOT_TOOL_ARGS,
   buildTableDdl,
   captureVolumeMetadata,
   captureTableData,
   parseSnapshotContent,
 } from "./backup-capture.js";
-
-const gzipAsync = promisify(gzipCb);
 import type {
   BackupConfig,
   SnapshotMetadata,
   SnapshotContent,
 } from "./types.js";
 
-/** File extension for compressed snapshot files */
+const gzipAsync = promisify(gzipCb);
+const gunzipAsync = promisify<Buffer, ZlibOptions, Buffer>(gunzipCb);
+const MAX_SNAPSHOT_DECOMPRESS_BYTES =
+  DEFAULT_MAX_DATA_SIZE_BYTES + 2 * 1024 * 1024;
 const SNAPSHOT_EXT = ".snapshot.json.gz";
-
-/** Legacy uncompressed extension for backward compatibility */
 const SNAPSHOT_EXT_LEGACY = ".snapshot.json";
 
-/**
- * Interface for database queries needed by the backup manager.
- * Avoids circular imports from the full adapter.
- */
 export interface SnapshotQueryAdapter {
   executeQuery(
     sql: string,
     params?: unknown[],
-  ): Promise<{
-    rows?: Record<string, unknown>[];
-  }>;
+  ): Promise<{ rows?: Record<string, unknown>[] }>;
   describeTable(
     table: string,
     schema?: string,
@@ -435,28 +420,26 @@ export class BackupManager {
       data,
     };
 
-    // Serialize once, compute byte length, then patch sizeBytes inline
-    const json = JSON.stringify(content, null, 2);
-    const sizeBytes = Buffer.byteLength(json, "utf-8");
-    const finalJson = json.replace(
-      '"sizeBytes": 0',
-      `"sizeBytes": ${String(sizeBytes)}`,
-    );
+    // Compute exact serialized byte size on metadata without string-replace hazards
+    const initialJson = JSON.stringify(content, null, 2);
+    content.metadata.sizeBytes = Buffer.byteLength(initialJson, "utf-8");
+    const finalJson = JSON.stringify(content, null, 2);
 
-    // §4: Async gzip compress + fire-and-forget write
     const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
     const filePath = join(this.snapshotDir, filename);
 
-    // §4: Async atomic write (tmp → rename) + fire-and-forget
+    // Async atomic write (tmp -> rename) with restrictive 0o600 permissions
     const tmpPath = `${filePath}.tmp`;
-    const writePromise = writeFile(tmpPath, compressed)
-      .then(() => rename(tmpPath, filePath))
+    const writePromise = writeFile(tmpPath, compressed, { mode: 0o600 })
+      .then(async () => {
+        await chmod(tmpPath, 0o600).catch(() => undefined);
+        await rename(tmpPath, filePath);
+      })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
         process.stderr.write(
           `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
         );
-        // Best-effort cleanup of the temp file on failure
         void unlink(tmpPath).catch(() => null);
       });
     this.pendingWrites.add(writePromise);
@@ -468,27 +451,42 @@ export class BackupManager {
   }
 
   /**
-   * Read and decompress a snapshot file (supports both gzip and legacy JSON).
+   * Read and decompress a snapshot file (async bounded gunzip + symlink rejection).
    */
   private async readSnapshotFile(
     filename: string,
   ): Promise<SnapshotContent | null> {
     const filePath = join(this.snapshotDir, filename);
+    const fileStat = await lstat(filePath);
+    if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+      return null;
+    }
+    if (fileStat.size > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
+      return null;
+    }
     const raw = await readFile(filePath);
-    const text =
+    const decompressed =
       raw[0] === 0x1f && raw[1] === 0x8b
-        ? gunzipSync(raw).toString("utf-8")
-        : raw.toString("utf-8");
-    return parseSnapshotContent(JSON.parse(text));
+        ? await gunzipAsync(raw, {
+            maxOutputLength: MAX_SNAPSHOT_DECOMPRESS_BYTES,
+          })
+        : raw;
+    return parseSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
   }
 
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
+    const existing = await lstat(this.snapshotDir).catch(() => null);
+    if (existing?.isSymbolicLink()) {
+      throw new Error(
+        `Refusing to use symlinked snapshot directory: ${this.snapshotDir}`,
+      );
+    }
     try {
-      await mkdir(this.snapshotDir, { recursive: true });
+      await mkdir(this.snapshotDir, { recursive: true, mode: 0o700 });
+      await chmod(this.snapshotDir, 0o700).catch(() => undefined);
       this.dirEnsured = true;
     } catch {
-      // Intentional: directory already exists or permission error — proceed regardless
       this.dirEnsured = true;
     }
   }

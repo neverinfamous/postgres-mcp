@@ -71,7 +71,7 @@ function buildOAuthFromEnv(acc: ArgAccumulator): OAuthConfig | undefined {
   const clockTolerance =
     acc.oauthClockTolerance ??
     (process.env["OAUTH_CLOCK_TOLERANCE"]
-      ? parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10)
+      ? Number.parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10)
       : undefined);
 
   const oauth: OAuthConfig = { enabled: true };
@@ -93,7 +93,7 @@ function buildDatabaseFromAcc(acc: ArgAccumulator): DatabaseConfig | undefined {
     acc.pgHost ?? process.env["PGHOST"] ?? process.env["POSTGRES_HOST"];
   const port =
     acc.pgPort ??
-    parseInt(
+    Number.parseInt(
       process.env["PGPORT"] ?? process.env["POSTGRES_PORT"] ?? "5432",
       10,
     );
@@ -225,7 +225,7 @@ function applyMappedFlag(
   const irKey = INT_RESULT_FLAGS.get(arg);
   if (irKey) {
     if (!hasValue(nextArg)) return 0;
-    result[irKey] = parseInt(nextArg, 10);
+    result[irKey] = Number.parseInt(nextArg, 10);
     return 1;
   }
   const saKey = STRING_ACC_FLAGS.get(arg);
@@ -237,7 +237,7 @@ function applyMappedFlag(
   const iaKey = INT_ACC_FLAGS.get(arg);
   if (iaKey) {
     if (!hasValue(nextArg)) return 0;
-    acc[iaKey] = parseInt(nextArg, 10);
+    acc[iaKey] = Number.parseInt(nextArg, 10);
     return 1;
   }
   return null;
@@ -356,7 +356,7 @@ function parseConnectionString(
   const config: DatabaseConfig = {
     type: "postgresql",
     host: url.hostname || "localhost",
-    port: parseInt(url.port, 10) || 5432,
+    port: Number.parseInt(url.port, 10) || 5432,
     username: url.username || "postgres",
     database: url.pathname.slice(1) || "postgres",
   };

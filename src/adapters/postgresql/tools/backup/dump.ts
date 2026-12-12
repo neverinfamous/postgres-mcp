@@ -22,7 +22,9 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
+  validateIdentifier,
 } from "../../../../utils/identifiers.js";
+import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
 import {
   sendProgress,
   buildProgressContext,
@@ -213,7 +215,7 @@ function formatDefaultValue(defaultValue: unknown): string {
 }
 
 function formatInsertValue(value: unknown): string {
-  if (value === null) return "NULL";
+  if (value === null || value === undefined) return "NULL";
   if (value instanceof Date) {
     const pgTimestamp = value.toISOString().replace("T", " ").replace("Z", "");
     return `'${pgTimestamp}'`;
@@ -224,14 +226,17 @@ function formatInsertValue(value: unknown): string {
         .replace("T", " ")
         .replace("Z", "")
         .replace(/\.\d+$/, "");
-      return `'${pgTimestamp.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+      return `'${pgTimestamp.replace(/'/g, "''")}'`;
     }
-    return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
+    return `'${value.replace(/'/g, "''")}'`;
   }
-  if (typeof value === "number" || typeof value === "boolean") {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? String(value) : "NULL";
+  }
+  if (typeof value === "boolean") {
     return String(value);
   }
-  return `'${JSON.stringify(value).replace(/\\/g, "\\\\").replace(/'/g, "''")}'::jsonb`;
+  return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
 }
 
 function buildInsertStatements(
@@ -262,6 +267,12 @@ async function appendTableData(
   tableName: string,
   limit: number | undefined,
 ): Promise<string | undefined> {
+  if (
+    limit !== undefined &&
+    (!Number.isInteger(limit) || limit < 0)
+  ) {
+    throw new Error("Validation error: limit must be a non-negative integer");
+  }
   const effectiveLimit = limit === 0 ? null : (limit ?? 500);
   const limitClause =
     effectiveLimit !== null ? ` LIMIT ${String(effectiveLimit)}` : "";
@@ -282,7 +293,6 @@ async function appendTableData(
     inserts = buildInsertStatements(dataResult.rows, tableName, schemaName);
   }
   await sendProgress(progress, 3, 3, "Dump complete");
-  await new Promise((resolve) => setTimeout(resolve, 100));
   return inserts;
 }
 
@@ -408,6 +418,7 @@ export function createDumpSchemaTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, schema, filename } = DumpSchemaSchema.parse(params);
 
         if (schema) {
+          validateIdentifier(schema);
           const schemaResult = await adapter.executeQuery(
             "SELECT 1 FROM pg_namespace WHERE nspname = $1",
             [schema],
@@ -420,6 +431,8 @@ export function createDumpSchemaTool(adapter: PostgresAdapter): ToolDefinition {
         if (table) {
           const { schemaName: schemaNamePart, tableName: tableNamePart } =
             parseDumpTarget(table, schema);
+          validateIdentifier(schemaNamePart);
+          validateIdentifier(tableNamePart);
           const tableExists = await adapter.executeQuery(
             "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2",
             [tableNamePart, schemaNamePart],
@@ -430,14 +443,23 @@ export function createDumpSchemaTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         let command = "pg_dump --format=custom --verbose";
-        if (schema) command += ` --schema="${schema}"`;
-        if (table) command += ` --table="${table}"`;
+        if (schema) {
+          command += ` --schema=${sanitizeShellDoubleQuotedArg(schema, "schema")}`;
+        }
+        if (table) {
+          command += ` --table=${sanitizeShellDoubleQuotedArg(table, "table")}`;
+        }
 
         const outputFilename = filename ?? "backup.dump";
+        const quotedFilename = sanitizeShellDoubleQuotedArg(
+          outputFilename,
+          "filename",
+          { rejectLeadingDash: true },
+        );
         const sqlExtWarning = outputFilename.endsWith(".sql")
           ? "Warning: Using .sql extension with --format=custom produces binary output. Use .dump extension or --format=plain for SQL text output."
           : undefined;
-        command += ` --file="${outputFilename}" $POSTGRES_CONNECTION_STRING`;
+        command += ` --file=${quotedFilename} $POSTGRES_CONNECTION_STRING`;
 
         return {
           success: true,

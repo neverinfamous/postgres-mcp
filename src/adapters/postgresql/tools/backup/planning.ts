@@ -12,6 +12,8 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
+import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
 import {
   CreateBackupPlanOutputSchema,
   RestoreCommandOutputSchema,
@@ -139,17 +141,33 @@ function handleRestoreCommand(params: unknown): Record<string, unknown> {
   const warnings: string[] = [];
 
   if (parsed.database !== undefined) {
-    command += ` --dbname="${parsed.database}"`;
+    validateIdentifier(parsed.database);
+    command += ` --dbname=${sanitizeShellDoubleQuotedArg(parsed.database, "database")}`;
   } else {
     warnings.push(
       "No database specified - add --dbname=DBNAME to run this command",
     );
   }
-  if (parsed.schema !== undefined) command += ` --schema="${parsed.schema}"`;
-  if (parsed.table !== undefined) command += ` --table="${parsed.table}"`;
+  if (parsed.schema !== undefined) {
+    validateIdentifier(parsed.schema);
+    command += ` --schema=${sanitizeShellDoubleQuotedArg(parsed.schema, "schema")}`;
+  }
+  if (parsed.table !== undefined) {
+    if (parsed.table.includes(".")) {
+      const parts = parsed.table.split(".");
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        throw new Error("Validation error: invalid schema.table format");
+      }
+      validateIdentifier(parts[0]);
+      validateIdentifier(parts[1]);
+    } else {
+      validateIdentifier(parsed.table);
+    }
+    command += ` --table=${sanitizeShellDoubleQuotedArg(parsed.table, "table")}`;
+  }
   if (parsed.dataOnly === true) command += " --data-only";
   if (parsed.schemaOnly === true) command += " --schema-only";
-  command += ` "${backupFile}"`;
+  command += ` ${sanitizeShellDoubleQuotedArg(backupFile, "backupFile", { rejectLeadingDash: true })}`;
 
   return {
     success: true,
@@ -210,7 +228,7 @@ function handlePhysicalBackup(params: unknown): Record<string, unknown> {
   }
 
   let command = "pg_basebackup";
-  command += ` -D "${parsed.targetDir}"`;
+  command += ` -D ${sanitizeShellDoubleQuotedArg(parsed.targetDir, "targetDir", { rejectLeadingDash: true })}`;
   command += parsed.format === "plain" ? " -Fp" : " -Ft";
   command += " -Xs -P";
 

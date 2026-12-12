@@ -11,7 +11,7 @@ import type {
   RequestContext,
   QueryResult,
 } from "../../../../types/index.js";
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   buildProgressContext,
@@ -153,7 +153,7 @@ async function handleCopyExport(
   }
 
   await sendProgress(progress, 2, 3, "Executing query...");
-  const result = await adapter.executeQuery(query);
+  const result = await adapter.executeReadQuery(query);
 
   if (format === "csv" || format === undefined) {
     return buildDelimitedExport(result, {
@@ -256,7 +256,19 @@ async function handleCopyImport(
 
   const options: string[] = [`FORMAT ${rawParams.format ?? "csv"}`];
   if (rawParams.header) options.push("HEADER");
-  if (rawParams.delimiter) options.push(`DELIMITER '${rawParams.delimiter}'`);
+  if (rawParams.delimiter !== undefined) {
+    if (
+      rawParams.delimiter.length !== 1 ||
+      rawParams.delimiter.charCodeAt(0) < 0x09 ||
+      rawParams.delimiter === "\r" ||
+      rawParams.delimiter === "\n"
+    ) {
+      throw new Error(
+        "Validation error: delimiter must be a single non-newline character",
+      );
+    }
+    options.push(`DELIMITER '${rawParams.delimiter.replace(/'/g, "''")}'`);
+  }
 
   const ext =
     rawParams.format === "text"
@@ -264,11 +276,20 @@ async function handleCopyImport(
       : rawParams.format === "binary"
         ? "bin"
         : "csv";
-  const filePath = rawParams.filePath ?? `/path/to/file.${ext}`;
+  const rawFilePath = rawParams.filePath ?? `/path/to/file.${ext}`;
+  for (let i = 0; i < rawFilePath.length; i++) {
+    const code = rawFilePath.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      throw new Error(
+        "Validation error: filePath must not contain control characters",
+      );
+    }
+  }
+  const escapedFilePath = rawFilePath.replace(/'/g, "''");
 
   return {
     success: true,
-    command: `COPY ${tableName}${columnClause} FROM '${filePath}' WITH (${options.join(", ")})`,
+    command: `COPY ${tableName}${columnClause} FROM '${escapedFilePath}' WITH (${options.join(", ")})`,
     stdinCommand: `COPY ${tableName}${columnClause} FROM STDIN WITH (${options.join(", ")})`,
     notes: "Use \\copy in psql for client-side files",
   };
@@ -281,8 +302,8 @@ export function createCopyImportTool(adapter: PostgresAdapter): ToolDefinition {
     group: "backup",
     inputSchema: CopyImportSchema,
     outputSchema: CopyImportOutputSchema,
-    annotations: write("Copy Import"),
-    icons: getToolIcons("backup", write("Copy Import")),
+    annotations: readOnly("Copy Import"),
+    icons: getToolIcons("backup", readOnly("Copy Import")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         return await handleCopyImport(adapter, params);

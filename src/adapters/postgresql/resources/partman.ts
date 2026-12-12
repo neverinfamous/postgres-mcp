@@ -8,6 +8,7 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import { runSequential } from "../../../utils/async-helpers.js";
 
 interface PartitionConfig {
@@ -62,10 +63,11 @@ async function fetchPartitionConfigs(
   adapter: PostgresAdapter,
   partmanSchema: string,
 ): Promise<PartitionConfig[]> {
+  const quotedSchema = quoteCatalogIdentifier(partmanSchema);
   const configResult = await adapter.executeQuery(
     `SELECT parent_table, control, partition_interval::text,
             retention::text, premake, datetime_string
-     FROM "${partmanSchema}".part_config
+     FROM ${quotedSchema}.part_config
      ORDER BY parent_table`,
   );
   return (configResult.rows ?? []).map((row) => ({

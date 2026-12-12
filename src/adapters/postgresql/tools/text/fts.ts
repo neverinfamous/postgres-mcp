@@ -171,9 +171,14 @@ async function handleTextRank(
   try {
     const parsed = TextRankSchema.parse(params);
     const cfg = sanitizeFtsConfig(parsed.config ?? "english");
-    const rawNorm = Number(parsed.normalization);
-    const norm =
-      parsed.normalization === undefined ? 0 : isNaN(rawNorm) ? 0 : rawNorm;
+    const rawNorm =
+      parsed.normalization === undefined ? 0 : Number(parsed.normalization);
+    if (!Number.isInteger(rawNorm) || rawNorm < 0 || rawNorm > 63) {
+      throw new ValidationError(
+        "normalization must be an integer bitmask between 0 and 63",
+      );
+    }
+    const norm = rawNorm;
     const cols = resolveFtsColumns(
       parsed.columns,
       parsed.column,
@@ -286,11 +291,11 @@ async function handleTextHeadline(
     const limitVal = resolveFtsLimit(parsed.limit);
     const limitClause = buildLimitClause(limitVal);
 
-    const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), '${opts}') as headline
+    const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), $2) as headline
                         FROM ${tableName}
                         WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)${limitClause}`;
 
-    const result = await adapter.executeQuery(sql, [parsed.query]);
+    const result = await adapter.executeQuery(sql, [parsed.query, opts]);
     const count = result.rows?.length ?? 0;
     const truncated = count === limitVal;
     return {

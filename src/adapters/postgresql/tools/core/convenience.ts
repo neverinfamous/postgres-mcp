@@ -20,6 +20,11 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { ErrorCategory } from "../../../../types/error-types.js";
+import {
+  sanitizeIdentifier,
+  sanitizeIdentifiers,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import { WriteQueryOutputSchema } from "./schemas/index.js";
 import {
   validateTableExists,
@@ -60,6 +65,25 @@ async function runWithOptionalTx(
     : adapter.executeQuery(sql, values);
 }
 
+function buildUpsertConstraintError(
+  conflictColumns: string[],
+  qualifiedTable: string,
+  conflictCols: string,
+): Record<string, unknown> {
+  return {
+    success: false,
+    error:
+      `conflictColumns [${conflictColumns.join(", ")}] must reference columns with a UNIQUE constraint or PRIMARY KEY. ` +
+      `Create a unique constraint first: ALTER TABLE ${qualifiedTable} ADD CONSTRAINT unique_name UNIQUE (${conflictCols})`,
+    code: "CONSTRAINT_ERROR",
+    category: ErrorCategory.VALIDATION,
+    suggestion:
+      "Add a UNIQUE constraint to the conflict columns before upserting.",
+    recoverable: false,
+    details: undefined,
+  };
+}
+
 async function handleUpsert(
   adapter: PostgresAdapter,
   params: unknown,
@@ -77,28 +101,33 @@ async function handleUpsert(
     return validationError;
   }
 
-  const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+  const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
   const columns = Object.keys(parsed.data);
   const values = Object.values(parsed.data).map((value) =>
     value !== null && typeof value === "object" ? JSON.stringify(value) : value,
   );
 
-  const columnList = columns.map((c) => `"${c}"`).join(", ");
+  const columnList = sanitizeIdentifiers(columns).join(", ");
   const placeholders = columns.map((_, i) => `$${String(i + 1)}`).join(", ");
-  const conflictCols = parsed.conflictColumns.map((c) => `"${c}"`).join(", ");
+  const conflictCols = sanitizeIdentifiers(parsed.conflictColumns).join(", ");
   const updateCols =
     parsed.updateColumns ??
     columns.filter((c) => !parsed.conflictColumns.includes(c));
   const conflictAction =
     updateCols.length === 0
       ? "DO NOTHING"
-      : `DO UPDATE SET ${updateCols.map((c) => `"${c}" = EXCLUDED."${c}"`).join(", ")}`;
+      : `DO UPDATE SET ${updateCols
+          .map((c) => {
+            const quoted = sanitizeIdentifier(c);
+            return `${quoted} = EXCLUDED.${quoted}`;
+          })
+          .join(", ")}`;
 
   const returningCols = parsed.returning ?? [];
   const hasReturning = returningCols.length > 0;
   const xmaxClause = "xmax::text::int as _xmax";
   const returningClause = hasReturning
-    ? ` RETURNING ${returningCols.map((c) => `"${c}"`).join(", ")}, ${xmaxClause}`
+    ? ` RETURNING ${returningCols.map((c) => (c === "*" ? "*" : sanitizeIdentifier(c))).join(", ")}, ${xmaxClause}`
     : ` RETURNING ${xmaxClause}`;
 
   const sql = `INSERT INTO ${qualifiedTable} (${columnList}) VALUES (${placeholders}) ON CONFLICT (${conflictCols}) ${conflictAction}${returningClause}`;
@@ -125,18 +154,11 @@ async function handleUpsert(
       error instanceof Error &&
       error.message.toLowerCase().includes("no unique or exclusion constraint")
     ) {
-      return {
-        success: false,
-        error:
-          `conflictColumns [${parsed.conflictColumns.join(", ")}] must reference columns with a UNIQUE constraint or PRIMARY KEY. ` +
-          `Create a unique constraint first: ALTER TABLE ${qualifiedTable} ADD CONSTRAINT unique_name UNIQUE (${conflictCols})`,
-        code: "CONSTRAINT_ERROR",
-        category: ErrorCategory.VALIDATION,
-        suggestion:
-          "Add a UNIQUE constraint to the conflict columns before upserting.",
-        recoverable: false,
-        details: undefined,
-      };
+      return buildUpsertConstraintError(
+        parsed.conflictColumns,
+        qualifiedTable,
+        conflictCols,
+      );
     }
     return formatHandlerErrorResponse(error, {
       tool: "pg_upsert",
@@ -246,7 +268,7 @@ async function handleBatchInsert(
   const validationError = await validateTableExists(adapter, parsed.table, schemaName, txId);
   if (validationError) return validationError;
 
-  const qualifiedTable = `"${schemaName}"."${parsed.table}"`;
+  const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
   const allColumns = new Set<string>();
   for (const row of parsed.rows) {
     for (const col of Object.keys(row)) allColumns.add(col);
@@ -254,7 +276,7 @@ async function handleBatchInsert(
   const columns = Array.from(allColumns);
   const returningClause =
     parsed.returning !== undefined && parsed.returning.length > 0
-      ? ` RETURNING ${parsed.returning.map((c) => `"${c}"`).join(", ")}`
+      ? ` RETURNING ${parsed.returning.map((c) => (c === "*" ? "*" : sanitizeIdentifier(c))).join(", ")}`
       : "";
 
   if (columns.length === 0) {
@@ -262,7 +284,7 @@ async function handleBatchInsert(
   }
 
   const { values, placeholders } = buildBatchInsertParams(parsed.rows, columns);
-  const sql = `INSERT INTO ${qualifiedTable} (${columns.map((c) => `"${c}"`).join(", ")}) VALUES ${placeholders}${returningClause}`;
+  const sql = `INSERT INTO ${qualifiedTable} (${sanitizeIdentifiers(columns).join(", ")}) VALUES ${placeholders}${returningClause}`;
   try {
     const result = await runWithOptionalTx(adapter, sql, values, txId);
     return {

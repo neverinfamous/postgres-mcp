@@ -59,8 +59,6 @@ export const METHOD_ALIASES: Record<string, Record<string, string>> = {
     vectorDimensionReduce: "dimensionReduce",
     vectorEmbed: "embed",
     vectorNormalize: "normalize",
-    vectorQuantize: "quantize",
-    vectorList: "list",
   },
   postgis: {
     indexOptimize: "geoIndexOptimize",

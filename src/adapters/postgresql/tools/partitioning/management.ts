@@ -13,7 +13,9 @@ import type {
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { ValidationError } from "../../../../types/index.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   CreatePartitionSchema,
   CreatePartitionSchemaBase,
@@ -100,33 +102,28 @@ async function handleListPartitions(
     resolvedTable,
     schemaName,
   );
-  if (tableStatus === "not_found") {
+  if (tableStatus !== "partitioned") {
     return {
       success: false,
-      error: `Table "${schemaName}.${resolvedTable}" does not exist`,
-    };
-  }
-  if (tableStatus === "not_partitioned") {
-    return {
-      success: false,
-      error: `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
+      error:
+        tableStatus === "not_found"
+          ? `Table "${schemaName}.${resolvedTable}" does not exist`
+          : `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
     };
   }
 
   const limit = parsed.limit ?? 50;
-  let sql = `SELECT
-                    c.relname as partition_name,
-                    pg_get_expr(c.relpartbound, c.oid) as bounds,
-                    pg_table_size(c.oid) as size_bytes,
-                    (SELECT relname FROM pg_class WHERE oid = i.inhparent) as parent_table
-                    FROM pg_class c
-                    JOIN pg_inherits i ON c.oid = i.inhrelid
-                    JOIN pg_namespace n ON c.relnamespace = n.oid
-                    WHERE i.inhparent = ($1 || '.' || $2)::regclass
-                    ORDER BY c.relname`;
-  if (limit > 0) {
-    sql += ` LIMIT ${String(limit + 1)}`;
+  if (!Number.isInteger(limit) || limit < 0) {
+    return formatHandlerErrorResponse(
+      new ValidationError("limit must be a non-negative integer"),
+      { tool: "pg_list_partitions" },
+    );
   }
+  const limitClause = limit > 0 ? ` LIMIT ${String(limit + 1)}` : "";
+  const sql = `SELECT c.relname as partition_name, pg_get_expr(c.relpartbound, c.oid) as bounds,
+    pg_table_size(c.oid) as size_bytes, (SELECT relname FROM pg_class WHERE oid = i.inhparent) as parent_table
+    FROM pg_class c JOIN pg_inherits i ON c.oid = i.inhrelid JOIN pg_namespace n ON c.relnamespace = n.oid
+    WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass ORDER BY c.relname${limitClause}`;
 
   const result = await adapter.executeQuery(sql, [schemaName, resolvedTable]);
   const allRows = result.rows ?? [];
@@ -135,11 +132,7 @@ async function handleListPartitions(
 
   const partitions = rowsToReturn.map((row) => {
     const sizeBytes = Number(row["size_bytes"] ?? 0);
-    return {
-      ...row,
-      size_bytes: sizeBytes,
-      size: formatBytes(sizeBytes),
-    };
+    return { ...row, size_bytes: sizeBytes, size: formatBytes(sizeBytes) };
   });
 
   const response: Record<string, unknown> = {
@@ -150,11 +143,10 @@ async function handleListPartitions(
   };
 
   if (truncated) {
-    const countSql = `SELECT COUNT(*) as total FROM pg_inherits WHERE inhparent = ($1 || '.' || $2)::regclass`;
-    const countResult = await adapter.executeQuery(countSql, [
-      schemaName,
-      resolvedTable,
-    ]);
+    const countResult = await adapter.executeQuery(
+      `SELECT COUNT(*) as total FROM pg_inherits WHERE inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass`,
+      [schemaName, resolvedTable],
+    );
     response["totalCount"] = Number(
       countResult.rows?.[0]?.["total"] ?? partitions.length,
     );
@@ -180,6 +172,8 @@ export function createListPartitionsTool(
   };
 }
 
+const VALID_SUBPARTITION_STRATEGIES = new Set(["RANGE", "LIST", "HASH"]);
+
 function buildCreatePartitionSql(
   parentName: string,
   partitionName: string,
@@ -198,12 +192,20 @@ function buildCreatePartitionSql(
     sql += " DEFAULT";
     boundsDescription = "DEFAULT";
   } else {
-    sql += ` FOR VALUES ${forValues}`;
-    boundsDescription = forValues;
+    const safeForValues = assertSafeSqlFragment(forValues, "forValues");
+    sql += ` FOR VALUES ${safeForValues}`;
+    boundsDescription = safeForValues;
   }
 
   if (subpartitionBy !== undefined && subpartitionKey !== undefined) {
-    sql += ` PARTITION BY ${subpartitionBy.toUpperCase()} (${subpartitionKey})`;
+    const normalizedStrategy = subpartitionBy.trim().toUpperCase();
+    if (!VALID_SUBPARTITION_STRATEGIES.has(normalizedStrategy)) {
+      throw new ValidationError(
+        `Invalid subpartitionBy "${subpartitionBy}". Allowed: RANGE, LIST, HASH`,
+      );
+    }
+    const safeSubKey = assertSafeSqlFragment(subpartitionKey, "subpartitionKey");
+    sql += ` PARTITION BY ${normalizedStrategy} (${safeSubKey})`;
   }
 
   return { sql, boundsDescription };
@@ -239,33 +241,33 @@ async function handleCreatePartition(
       error: `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table first.`,
     };
   }
-  const resolvedSchema = parsedParent.schema;
-  const partitionName = sanitizeTableName(resolvedName, resolvedSchema);
-  const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
-  const { sql, boundsDescription } = buildCreatePartitionSql(
-    parentName, partitionName, forValues ?? "", subpartitionBy, subpartitionKey, ifNotExists,
-  );
-  let partAlreadyExisted = false;
-  if (ifNotExists === true) {
-    partAlreadyExisted = (await checkTablePartitionStatus(adapter, resolvedName, resolvedSchema)) !== "not_found";
-  }
   try {
+    const resolvedSchema = parsedParent.schema;
+    const partitionName = sanitizeTableName(resolvedName, resolvedSchema);
+    const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
+    const { sql, boundsDescription } = buildCreatePartitionSql(
+      parentName, partitionName, forValues ?? "", subpartitionBy, subpartitionKey, ifNotExists,
+    );
+    let partAlreadyExisted = false;
+    if (ifNotExists === true) {
+      partAlreadyExisted = (await checkTablePartitionStatus(adapter, resolvedName, resolvedSchema)) !== "not_found";
+    }
     await adapter.executeQuery(sql);
+    const result: Record<string, unknown> = {
+      success: true,
+      partition: `${resolvedSchema}.${resolvedName}`,
+      parent: parsedParent.table,
+      bounds: boundsDescription,
+      ...(ifNotExists === true && { alreadyExists: partAlreadyExisted }),
+    };
+    if (subpartitionBy !== undefined) {
+      result["subpartitionBy"] = subpartitionBy;
+      result["subpartitionKey"] = subpartitionKey;
+    }
+    return result;
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_create_partition", table: resolvedName });
   }
-  const result: Record<string, unknown> = {
-    success: true,
-    partition: `${resolvedSchema}.${resolvedName}`,
-    parent: parsedParent.table,
-    bounds: boundsDescription,
-    ...(ifNotExists === true && { alreadyExists: partAlreadyExisted }),
-  };
-  if (subpartitionBy !== undefined) {
-    result["subpartitionBy"] = subpartitionBy;
-    result["subpartitionKey"] = subpartitionKey;
-  }
-  return result;
 }
 
 export function createPartitionTool(adapter: PostgresAdapter): ToolDefinition {

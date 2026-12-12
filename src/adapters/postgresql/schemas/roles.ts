@@ -267,6 +267,12 @@ export const RoleSetSchemaBase = z.object({
     .boolean()
     .optional()
     .describe("Reset to the original session role (default: false)"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe(
+      "Optional transaction ID from pg_transaction_begin to scope SET LOCAL ROLE within that transaction",
+    ),
 });
 
 export const RoleSetSchema = z.preprocess(defaultToEmpty, RoleSetSchemaBase);

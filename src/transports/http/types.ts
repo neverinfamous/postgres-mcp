@@ -109,4 +109,14 @@ export interface HttpTransportConfig {
    * Override HTTP request timeout (ms)
    */
   requestTimeoutMs?: number | undefined;
+
+  /**
+   * Additional allowed Host header hostnames (for reverse proxies / custom domains)
+   */
+  allowedHosts?: string[] | undefined;
+
+  /**
+   * Explicit opt-in required to bind an unauthenticated HTTP server to a non-loopback address
+   */
+  allowUnauthenticatedNetwork?: boolean | undefined;
 }

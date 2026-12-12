@@ -11,6 +11,10 @@ import type {
 } from "../../../types/index.js";
 import { HIGH_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 
 interface BlockingRelationship {
   blockerPid: number;
@@ -87,9 +91,9 @@ async function fetchBlockingSummary(
 
     const blockingRelationships = blockingResult.rows.map((row) => ({
       blockerPid: Number(row["blocker_pid"]),
-      blockerQuery: toStr(row["blocker_query"]),
+      blockerQuery: sanitizeLogText(toStr(row["blocker_query"])),
       blockedPid: Number(row["blocked_pid"]),
-      blockedQuery: toStr(row["blocked_query"]),
+      blockedQuery: sanitizeLogText(toStr(row["blocked_query"])),
       blockedDuration: toStr(row["blocked_duration"]),
     }));
 
@@ -122,7 +126,18 @@ export function createActivityResource(
       const { blockingRelationships, blockingCount, blockedCount } =
         await fetchBlockingSummary(adapter);
 
-      const rows = result.rows ?? [];
+      const rawRows = result.rows ?? [];
+      const rows: Record<string, unknown>[] = rawRows.map(
+        (r: Record<string, unknown>): Record<string, unknown> => ({
+          ...r,
+          ...(typeof r["query_preview"] === "string"
+            ? { query_preview: sanitizeLogText(r["query_preview"]) }
+            : {}),
+        }),
+      );
+      const untrustedQueries = rows
+        .map((r) => r["query_preview"])
+        .filter((q): q is string => typeof q === "string" && q !== "");
       const activeCount = rows.filter(
         (r: Record<string, unknown>) => r["state"] === "active",
       ).length;
@@ -132,7 +147,7 @@ export function createActivityResource(
       const total = rows.length;
 
       return {
-        connections: result.rows,
+        connections: result.rows == null ? result.rows : rows,
         total,
         byState: counts.rows,
         activeQueries: activeCount,
@@ -140,6 +155,14 @@ export function createActivityResource(
         blockingRelationships,
         blockingCount,
         blockedCount,
+        ...(untrustedQueries.length > 0
+          ? {
+              untrustedQueryDigest: fenceUntrustedContent(
+                untrustedQueries.join("\n"),
+                4096,
+              ),
+            }
+          : {}),
         summary:
           blockedCount > 0
             ? `${String(total)} connections (${String(activeCount)} active). ${String(blockedCount)} queries blocked by ${String(blockingCount)} blocker(s).`

@@ -854,7 +854,7 @@ describe("HttpTransport", () => {
       expect(res.writeHead).toHaveBeenCalledWith(
         401,
         expect.objectContaining({
-          "WWW-Authenticate": "Bearer",
+          "WWW-Authenticate": expect.stringContaining("Bearer"),
         }),
       );
     });

@@ -47,6 +47,12 @@ export abstract class DatabaseAdapter {
   /** Optional audit interceptor for write/admin tools */
   private auditInterceptor: AuditInterceptor | null = null;
 
+  /** Active enabled tool names when registered under a tool filter */
+  private enabledToolNames: ReadonlySet<string> | null = null;
+
+  /** Whether active tool filter forces Code Mode to run strictly readonly */
+  private forceReadonlyCodeMode = false;
+
   /**
    * Set the audit interceptor for write/admin tool logging.
    * Called by PostgresMcpServer when audit is enabled.
@@ -61,6 +67,29 @@ export abstract class DatabaseAdapter {
    */
   getAuditInterceptor(): AuditInterceptor | null {
     return this.auditInterceptor;
+  }
+
+  /**
+   * Record active tool filter policy so Code Mode `PgApi` honors tool filters.
+   */
+  setToolFilterPolicy(
+    enabledTools: ReadonlySet<string>,
+    forceReadonly = false,
+  ): void {
+    this.enabledToolNames = enabledTools;
+    this.forceReadonlyCodeMode = forceReadonly;
+  }
+
+  getEnabledToolNames(): ReadonlySet<string> | null {
+    return this.enabledToolNames;
+  }
+
+  isCodeModeForcedReadonly(): boolean {
+    return this.forceReadonlyCodeMode;
+  }
+
+  getConnectedDatabaseName(): string | undefined {
+    return undefined;
   }
 
   // =========================================================================
@@ -138,8 +167,12 @@ export abstract class DatabaseAdapter {
   /**
    * Describe a specific table's structure
    * @param tableName - Name of the table
+   * @param schemaName - Optional schema name
    */
-  abstract describeTable(tableName: string): Promise<TableInfo>;
+  abstract describeTable(
+    tableName: string,
+    schemaName?: string,
+  ): Promise<TableInfo>;
 
   /**
    * List available schemas/databases
@@ -185,6 +218,7 @@ export abstract class DatabaseAdapter {
    * @param enabledTools - Set of enabled tool names (from filtering)
    */
   registerTools(server: McpServer, enabledTools: Set<string>): void {
+    this.enabledToolNames ??= enabledTools;
     registerAdapterTools(this, server, enabledTools);
   }
 

@@ -14,6 +14,11 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import {
+  quoteCatalogIdentifier,
+  sanitizeIdentifiers,
+  validateIdentifier,
+} from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -30,10 +35,6 @@ import {
   StatsFrequencyOutputSchema,
   StatsSummaryOutputSchema,
 } from "../../schemas/stats/advanced.js";
-
-// =============================================================================
-// Constants
-// =============================================================================
 
 /** Column types that typically contain long content (auto-excluded from top_n) */
 const LONG_CONTENT_TYPES = new Set([
@@ -58,10 +59,6 @@ const NUMERIC_TYPES = new Set([
   "money",
 ]);
 
-// =============================================================================
-// TOP N
-// =============================================================================
-
 async function resolveTopNColumnList(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -69,7 +66,7 @@ async function resolveTopNColumnList(
   selectColumns: string[] | undefined,
 ): Promise<{ columnList: string; hint?: string }> {
   if (selectColumns && selectColumns.length > 0) {
-    return { columnList: selectColumns.map((c) => `"${c}"`).join(", ") };
+    return { columnList: sanitizeIdentifiers(selectColumns).join(", ") };
   }
   const colQuery = `
     SELECT column_name, data_type
@@ -92,7 +89,9 @@ async function resolveTopNColumnList(
   }
 
   const columnList =
-    included.length > 0 ? included.map((c) => `"${c}"`).join(", ") : "*";
+    included.length > 0
+      ? included.map((c) => quoteCatalogIdentifier(c)).join(", ")
+      : "*";
   if (excluded.length > 0) {
     return {
       columnList,
@@ -116,7 +115,13 @@ async function handleStatsTopN(
     }
     const finalN = Math.min(n, 100);
     const direction = parsed.direction ?? "desc";
+    if (direction !== "asc" && direction !== "desc") {
+      throw new ValidationError(`Invalid sort direction: '${String(direction)}'`);
+    }
     const schemaName = schema ?? "public";
+    validateIdentifier(schemaName);
+    validateIdentifier(table);
+    validateIdentifier(column);
     const schemaPrefix = schema ? `"${schema}".` : "";
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
@@ -170,10 +175,6 @@ export function createStatsTopNTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// DISTINCT VALUES
-// =============================================================================
-
 export function createStatsDistinctTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -191,6 +192,9 @@ export function createStatsDistinctTool(
         const parsed = StatsDistinctSchema.parse(params);
 
         const { table, column, schema, where } = parsed;
+        validateIdentifier(schema ?? "public");
+        validateIdentifier(table);
+        validateIdentifier(column);
         const limitRaw =
           parsed.limit !== undefined ? Number(parsed.limit) : 100;
         const limit = Number.isNaN(limitRaw) ? 100 : limitRaw;
@@ -238,10 +242,6 @@ export function createStatsDistinctTool(
   };
 }
 
-// =============================================================================
-// FREQUENCY DISTRIBUTION
-// =============================================================================
-
 export function createStatsFrequencyTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -259,6 +259,9 @@ export function createStatsFrequencyTool(
         const parsed = StatsFrequencySchema.parse(params);
 
         const { table, column, schema, where } = parsed;
+        validateIdentifier(schema ?? "public");
+        validateIdentifier(table);
+        validateIdentifier(column);
         const limitRaw = parsed.limit !== undefined ? Number(parsed.limit) : 20;
         const limit = Number.isNaN(limitRaw) ? 20 : limitRaw;
         if (limit <= 0) {
@@ -312,10 +315,6 @@ export function createStatsFrequencyTool(
     },
   };
 }
-
-// =============================================================================
-// SUMMARY STATISTICS
-// =============================================================================
 
 async function resolveSummaryColumns(
   adapter: PostgresAdapter,
@@ -382,6 +381,11 @@ async function handleStatsSummary(
     const parsed = StatsSummarySchema.parse(params);
     const { table, schema, where } = parsed;
     const schemaName = schema ?? "public";
+    validateIdentifier(schemaName);
+    validateIdentifier(table);
+    if (parsed.columns) {
+      for (const c of parsed.columns) validateIdentifier(c);
+    }
     const schemaPrefix = schema ? `"${schema}".` : "";
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
@@ -410,13 +414,16 @@ async function handleStatsSummary(
       };
     }
 
-    const selectParts = targetColumns.flatMap((col) => [
-      `COUNT("${col}") AS "${col}_count"`,
-      `AVG("${col}")::float8 AS "${col}_avg"`,
-      `MIN("${col}")::float8 AS "${col}_min"`,
-      `MAX("${col}")::float8 AS "${col}_max"`,
-      `STDDEV_SAMP("${col}")::float8 AS "${col}_stddev"`,
-    ]);
+    const selectParts = targetColumns.flatMap((col) => {
+      const qCol = quoteCatalogIdentifier(col);
+      return [
+        `COUNT(${qCol}) AS ${quoteCatalogIdentifier(`${col}_count`)}`,
+        `AVG(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_avg`)}`,
+        `MIN(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_min`)}`,
+        `MAX(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_max`)}`,
+        `STDDEV_SAMP(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_stddev`)}`,
+      ];
+    });
 
     const sql = `
       SELECT ${selectParts.join(",\n            ")}

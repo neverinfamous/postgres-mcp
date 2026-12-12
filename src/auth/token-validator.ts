@@ -1,7 +1,8 @@
 /**
  * postgres-mcp - Token Validator
  *
- * JWT token validation with JWKS support.
+ * JWT token validation with DNS-pinned JWKS SSRF guard, algorithm pinning,
+ * `typ` header allowlist, required `exp` and `sub`/`client_id` claims.
  */
 
 import * as jose from "jose";
@@ -14,6 +15,12 @@ import { JwksFetchError } from "./errors.js";
 import { parseScopes } from "./scopes.js";
 import { logger } from "../utils/logger.js";
 import { asOptionalString } from "../utils/type-guards.js";
+import {
+  ALLOWED_JWT_TYPS,
+  createGuardedFetch,
+  isLoopbackHost,
+  validateOutboundUrlSyntax,
+} from "./outbound-fetch.js";
 
 /**
  * JWT Token Validator with JWKS support
@@ -44,24 +51,50 @@ export class TokenValidator {
    */
   async validate(token: string): Promise<TokenValidationResult> {
     try {
-      // Get or refresh JWKS
       const jwks = this.getJWKS();
 
-      // Build verification options
       const verifyOptions: jose.JWTVerifyOptions = {
         issuer: this.config.issuer,
         audience: this.config.audience,
+        requiredClaims: ["exp"],
+        ...(this.config.algorithms !== undefined
+          ? { algorithms: this.config.algorithms }
+          : {}),
+        ...(this.config.clockTolerance !== undefined
+          ? { clockTolerance: this.config.clockTolerance }
+          : {}),
       };
-      if (this.config.clockTolerance !== undefined) {
-        verifyOptions.clockTolerance = this.config.clockTolerance;
+
+      const { payload, protectedHeader } = await jose.jwtVerify(
+        token,
+        jwks,
+        verifyOptions,
+      );
+
+      const headerTyp = protectedHeader.typ;
+      if (
+        typeof headerTyp === "string" &&
+        !ALLOWED_JWT_TYPS.has(headerTyp.toLowerCase())
+      ) {
+        return {
+          valid: false,
+          error: `Unsupported JWT typ header: ${headerTyp}`,
+          errorCode: "INVALID_CLAIMS",
+        };
       }
 
-      // Verify the token
-      const { payload } = await jose.jwtVerify(token, jwks, verifyOptions);
+      const rawSub = typeof payload.sub === "string" ? payload.sub.trim() : "";
+      const rawClientId = asOptionalString(payload["client_id"])?.trim() ?? "";
+      if (rawSub === "" && rawClientId === "") {
+        return {
+          valid: false,
+          error: "Token missing required sub or client_id claim",
+          errorCode: "INVALID_CLAIMS",
+        };
+      }
 
-      // Extract claims
       const claims: TokenClaims = {
-        sub: payload.sub ?? "",
+        sub: rawSub,
         scopes: parseScopes(asOptionalString(payload["scope"])),
         exp: payload.exp ?? 0,
         iat: payload.iat ?? 0,
@@ -69,7 +102,7 @@ export class TokenValidator {
         aud: payload.aud,
         nbf: payload.nbf,
         jti: payload.jti,
-        client_id: asOptionalString(payload["client_id"]),
+        ...(rawClientId !== "" ? { client_id: rawClientId } : {}),
       };
 
       logger.debug("Token validated successfully", { sub: claims.sub });
@@ -87,14 +120,29 @@ export class TokenValidator {
     const now = Date.now();
     const cacheTtlMs = (this.config.jwksCacheTtl ?? 3600) * 1000;
 
-    // Check if cache is still valid
     if (this.jwksCache && now - this.jwksCacheTime < cacheTtlMs) {
       return this.jwksCache;
     }
 
     try {
-      // Create new JWKS remote key set
-      this.jwksCache = jose.createRemoteJWKSet(new URL(this.config.jwksUri));
+      const parsedJwksUrl = new URL(this.config.jwksUri);
+      const allowLoopback = isLoopbackHost(parsedJwksUrl.hostname);
+      validateOutboundUrlSyntax(this.config.jwksUri, allowLoopback);
+
+      const jwksOpts: jose.RemoteJWKSetOptions = {
+        cacheMaxAge: cacheTtlMs,
+        timeoutDuration: 5000,
+      };
+      let customFetchSym: typeof jose.customFetch | undefined;
+      try {
+        customFetchSym = jose.customFetch;
+      } catch {
+        customFetchSym = undefined;
+      }
+      if (typeof customFetchSym === "symbol") {
+        jwksOpts[customFetchSym] = createGuardedFetch({ allowLoopback });
+      }
+      this.jwksCache = jose.createRemoteJWKSet(parsedJwksUrl, jwksOpts);
       this.jwksCacheTime = now;
 
       logger.debug("JWKS cache refreshed", { uri: this.config.jwksUri });

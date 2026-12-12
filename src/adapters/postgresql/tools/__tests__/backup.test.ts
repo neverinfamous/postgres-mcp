@@ -176,14 +176,16 @@ describe("pg_audit_restore_backup", () => {
     )) as any;
 
     expect(result.success).toBe(true);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith("BEGIN");
+    expect(mockAdapter.beginTransaction).toHaveBeenCalledTimes(1);
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
       expect.stringContaining('CREATE TABLE "public"."users_backup"'),
+      undefined,
     );
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO "public"."users_backup"'),
+      undefined,
     );
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith("COMMIT");
+    expect(mockAdapter.commitTransaction).toHaveBeenCalledTimes(1);
   });
 });
 

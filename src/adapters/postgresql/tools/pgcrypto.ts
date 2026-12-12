@@ -13,6 +13,7 @@ import { ValidationError } from "../../../types/index.js";
 import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "./core/error-helpers.js";
+import { sanitizeIdentifier } from "../../../utils/identifiers.js";
 import { asString } from "../../../utils/type-guards.js";
 import {
   PgcryptoCreateExtensionSchemaBase,
@@ -72,6 +73,7 @@ function createPgcryptoExtensionTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { schema } = PgcryptoCreateExtensionSchema.parse(params);
         if (schema) {
+          const quotedSchema = sanitizeIdentifier(schema);
           const checkResult = await adapter.executeQuery(
             `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
             [schema],
@@ -79,11 +81,14 @@ function createPgcryptoExtensionTool(adapter: PostgresAdapter): ToolDefinition {
           if (checkResult.rows?.length === 0) {
             throw new ValidationError(`Schema "${schema}" does not exist`);
           }
+          await adapter.executeQuery(
+            `CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA ${quotedSchema}`,
+          );
+        } else {
+          await adapter.executeQuery(
+            `CREATE EXTENSION IF NOT EXISTS pgcrypto`,
+          );
         }
-        const schemaClause = schema ? ` SCHEMA ${schema}` : "";
-        await adapter.executeQuery(
-          `CREATE EXTENSION IF NOT EXISTS pgcrypto${schemaClause}`,
-        );
         return { success: true, message: "pgcrypto extension enabled" };
       } catch (error: unknown) {
         return handlePgcryptoError(error, "pg_pgcrypto_create_extension");

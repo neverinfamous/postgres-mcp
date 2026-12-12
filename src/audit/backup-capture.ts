@@ -13,6 +13,11 @@ import {
   asString,
   isRecord,
 } from "../utils/type-guards.js";
+import {
+  quoteCatalogIdentifier,
+  sanitizeTableName,
+  validateIdentifier,
+} from "../utils/identifiers.js";
 
 /** Tools that trigger pre-mutation snapshots, mapped to target/schema argument keys. */
 export const SNAPSHOT_TOOL_ARGS: Record<
@@ -25,7 +30,6 @@ export const SNAPSHOT_TOOL_ARGS: Record<
   pg_vacuum: { targetKey: "table", schemaKey: "schema" },
   pg_reindex: { targetKey: "table", schemaKey: "schema" },
   pg_cluster: { targetKey: "table", schemaKey: "schema" },
-  pg_copy_import: { targetKey: "table", schemaKey: "schema" },
   pg_drop_schema: { targetKey: "schema" },
   pg_drop_view: { targetKey: "view", schemaKey: "schema" },
   pg_drop_sequence: { targetKey: "sequence", schemaKey: "schema" },
@@ -80,6 +84,7 @@ function extractSequenceFallbackDdls(
   }[],
   schemaName: string,
 ): string {
+  const quotedSchema = quoteCatalogIdentifier(schemaName);
   let ddls = "";
   for (const col of columns) {
     if (
@@ -88,8 +93,10 @@ function extractSequenceFallbackDdls(
     ) {
       const match = /nextval\('([^']+)'::regclass\)/.exec(col.defaultValue);
       if (match?.[1]) {
-        const seqName = match[1].replace(/"/g, "");
-        ddls += `CREATE SEQUENCE IF NOT EXISTS "${schemaName}"."${seqName}";\n`;
+        const rawRef = match[1].replace(/"/g, "");
+        const dotIdx = rawRef.lastIndexOf(".");
+        const seqName = dotIdx >= 0 ? rawRef.slice(dotIdx + 1) : rawRef;
+        ddls += `CREATE SEQUENCE IF NOT EXISTS ${quotedSchema}.${quoteCatalogIdentifier(seqName)};\n`;
       }
     }
   }
@@ -104,6 +111,11 @@ export async function buildTableDdl(
   schemaName: string,
   adapter: SnapshotQueryAdapter,
 ): Promise<string> {
+  validateIdentifier(schemaName);
+  validateIdentifier(tableName);
+  const qualifiedTable = sanitizeTableName(tableName, schemaName);
+  const quotedSchema = quoteCatalogIdentifier(schemaName);
+
   let sequenceDdls = "";
   try {
     const seqResult = await adapter.executeQuery(
@@ -117,7 +129,7 @@ export async function buildTableDdl(
     );
     const ownedSeqs = seqResult.rows?.map((r) => String(r["seq_name"])) ?? [];
     for (const seq of ownedSeqs) {
-      sequenceDdls += `CREATE SEQUENCE IF NOT EXISTS "${schemaName}"."${seq}";\n`;
+      sequenceDdls += `CREATE SEQUENCE IF NOT EXISTS ${quotedSchema}.${quoteCatalogIdentifier(seq)};\n`;
     }
   } catch (seqErr) {
     const msg = seqErr instanceof Error ? seqErr.message : String(seqErr);
@@ -134,7 +146,7 @@ export async function buildTableDdl(
   }
 
   const ddlLines = columns.map((col) => {
-    let line = `    "${col.name}" ${col.type}`;
+    let line = `    ${quoteCatalogIdentifier(col.name)} ${col.type}`;
     if (col.defaultValue !== undefined && col.defaultValue !== null) {
       const defVal =
         typeof col.defaultValue === "string"
@@ -149,11 +161,11 @@ export async function buildTableDdl(
   const primaryKey = tableInfo.primaryKey;
   if (primaryKey && primaryKey.length > 0) {
     ddlLines.push(
-      `    PRIMARY KEY (${primaryKey.map((k) => `"${k}"`).join(", ")})`,
+      `    PRIMARY KEY (${primaryKey.map((k) => quoteCatalogIdentifier(k)).join(", ")})`,
     );
   }
 
-  return `${sequenceDdls}CREATE TABLE "${schemaName}"."${tableName}" (\n${ddlLines.join(",\n")}\n);`;
+  return `${sequenceDdls}CREATE TABLE ${qualifiedTable} (\n${ddlLines.join(",\n")}\n);`;
 }
 
 /**
@@ -165,6 +177,9 @@ export async function captureVolumeMetadata(
   adapter: SnapshotQueryAdapter,
 ): Promise<{ rowCount?: number; totalSizeBytes?: number }> {
   try {
+    validateIdentifier(schemaName);
+    validateIdentifier(tableName);
+    const qualifiedTable = sanitizeTableName(tableName, schemaName);
     const sizeResult = await adapter.executeQuery(
       `SELECT reltuples::bigint AS row_count,
               relpages * current_setting('block_size')::int AS total_size_bytes
@@ -184,7 +199,7 @@ export async function captureVolumeMetadata(
     if (rowCount === -1) {
       try {
         const countResult = await adapter.executeQuery(
-          `SELECT COUNT(*) as _c FROM "${schemaName}"."${tableName}"`,
+          `SELECT COUNT(*) as _c FROM ${qualifiedTable}`,
         );
         const cVal = countResult.rows?.[0]?.["_c"];
         rowCount = asNullableNumber(cVal) ?? -1;
@@ -208,9 +223,10 @@ export async function captureVolumeMetadata(
 }
 
 function formatSqlValue(v: unknown): string {
-  if (v === null) return "NULL";
+  if (v === null || v === undefined) return "NULL";
   if (typeof v === "string") return `'${v.replace(/'/g, "''")}'`;
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NULL";
+  if (typeof v === "boolean") return String(v);
   return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
 }
 
@@ -244,18 +260,21 @@ export async function captureTableData(
   }
 
   try {
+    validateIdentifier(schemaName);
+    validateIdentifier(tableName);
+    const qualifiedTable = sanitizeTableName(tableName, schemaName);
     const result = await adapter.executeQuery(
-      `SELECT * FROM "${schemaName}"."${tableName}" LIMIT ${String(MAX_SAMPLE_ROWS)}`,
+      `SELECT * FROM ${qualifiedTable} LIMIT ${String(MAX_SAMPLE_ROWS)}`,
     );
     const firstRow = result.rows?.[0];
     if (result.rows && firstRow) {
       const cols = Object.keys(firstRow)
-        .map((c) => `"${c}"`)
+        .map((c) => quoteCatalogIdentifier(c))
         .join(", ");
       const data = result.rows
         .map((row) => {
           const vals = Object.values(row).map(formatSqlValue).join(", ");
-          return `INSERT INTO "${schemaName}"."${tableName}" (${cols}) VALUES (${vals});`;
+          return `INSERT INTO ${qualifiedTable} (${cols}) VALUES (${vals});`;
         })
         .join("\n");
       return { data, dataSkipped: false };

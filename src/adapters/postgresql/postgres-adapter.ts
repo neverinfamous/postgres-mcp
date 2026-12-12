@@ -17,6 +17,7 @@ import {
   invalidateTableCache,
   invalidateSchemaCache,
   invalidateCacheForDdl,
+  isDdlStatement,
 } from "./adapter-cache.js";
 import { ConnectionPool } from "../../pool/connection-pool.js";
 import type {
@@ -36,7 +37,6 @@ import { ConnectionError, QueryError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { VERSION } from "../../utils/version.js";
 import { asRecordArray } from "../../utils/type-guards.js";
-import { runSequential } from "../../utils/async-helpers.js";
 import {
   assertWriteAllowedInContext,
   isReadonlyContextActive,
@@ -60,8 +60,14 @@ import {
   releaseSavepoint as txReleaseSavepoint,
   rollbackToSavepoint as txRollbackToSavepoint,
   cleanupTransaction as txCleanup,
+  getAuthorizedTransactionRecord,
+  reapExpiredTransactions,
+  rollbackAllTransactions,
+  mapPgQueryResult,
+  DEFAULT_TX_IDLE_TIMEOUT_MS,
+  type TransactionRecord,
 } from "./transaction-operations.js";
-
+import { assertNoCopyProgram } from "../../utils/pg-sql-classifier.js";
 import {
   getSupportedPostgresToolGroups,
   buildPostgresToolDefinitions,
@@ -76,43 +82,27 @@ export class PostgresAdapter extends DatabaseAdapter {
   readonly version = VERSION;
 
   private pool: ConnectionPool | null = null;
-  private activeTransactions = new Map<string, PoolClient>();
+  private activeTransactions = new Map<string, TransactionRecord>();
+  private txReaperTimer: NodeJS.Timeout | null = null;
   private backupManager: BackupManager | null = null;
-
-  // Performance optimization: cache tool definitions (immutable after creation)
+  private connectedDatabaseName = "postgres";
   private cachedToolDefinitions: ToolDefinition[] | null = null;
-
-  // Performance optimization: cache metadata with TTL
   private metadataCache: MetadataCache = new Map();
   private cacheTtlMs = DEFAULT_CACHE_TTL_MS;
 
-  /**
-   * Invalidate cached metadata for a specific table.
-   * Called after DDL operations that change table structure.
-   */
   invalidateTableCache(tableName: string, schemaName = "public"): void {
     invalidateTableCache(this.metadataCache, tableName, schemaName);
   }
 
-  /**
-   * Invalidate all schema-related metadata caches.
-   * Used when the specific affected table cannot be determined.
-   */
   invalidateSchemaCache(): void {
     invalidateSchemaCache(this.metadataCache);
   }
-
-  // =========================================================================
-  // Connection Lifecycle
-  // =========================================================================
 
   async connect(config: DatabaseConfig): Promise<void> {
     if (this.connected) {
       logger.warn("Already connected");
       return;
     }
-
-    // Build pool configuration
     const poolConfig = {
       host: config.host ?? "localhost",
       port: config.port ?? 5432,
@@ -124,7 +114,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       statementTimeout: config.options?.statementTimeout,
       applicationName: config.options?.applicationName ?? "postgres-mcp",
     };
-
+    this.connectedDatabaseName = poolConfig.database;
     this.pool = new ConnectionPool(poolConfig);
 
     try {
@@ -141,26 +131,37 @@ export class PostgresAdapter extends DatabaseAdapter {
     }
   }
 
+  override getConnectedDatabaseName(): string {
+    return this.pool?.getDatabaseName() ?? this.connectedDatabaseName;
+  }
+
+  private syncTxReaperTimer(): void {
+    if (this.activeTransactions.size === 0) {
+      if (this.txReaperTimer !== null) {
+        clearInterval(this.txReaperTimer);
+        this.txReaperTimer = null;
+      }
+      return;
+    }
+    if (this.txReaperTimer === null) {
+      this.txReaperTimer = setInterval(() => {
+        void reapExpiredTransactions(this.activeTransactions).finally(() => {
+          this.syncTxReaperTimer();
+        });
+      }, Math.min(60_000, DEFAULT_TX_IDLE_TIMEOUT_MS));
+      this.txReaperTimer.unref();
+    }
+  }
+
   async disconnect(): Promise<void> {
+    if (this.txReaperTimer !== null) {
+      clearInterval(this.txReaperTimer);
+      this.txReaperTimer = null;
+    }
     if (!this.connected || !this.pool) {
       return;
     }
-
-    // Close any active transactions sequentially
-    await runSequential(
-      Array.from(this.activeTransactions.entries()),
-      async ([id, client]) => {
-        try {
-          await client.query("ROLLBACK");
-          client.release();
-          logger.warn(`Rolled back orphaned transaction: ${id}`);
-        } catch {
-          // Ignore errors during cleanup
-        }
-      },
-    );
-    this.activeTransactions.clear();
-
+    await rollbackAllTransactions(this.activeTransactions);
     await this.pool.shutdown();
     this.pool = null;
     this.connected = false;
@@ -169,69 +170,63 @@ export class PostgresAdapter extends DatabaseAdapter {
 
   async getHealth(): Promise<HealthStatus> {
     if (!this.pool) {
-      return {
-        connected: false,
-        error: "Not connected",
-      };
+      return { connected: false, error: "Not connected" };
     }
-
     return this.pool.checkHealth();
   }
 
-  // =========================================================================
-  // Query Execution
-  // =========================================================================
-
-  async executeReadQuery(
-    sql: string,
-    params?: unknown[],
-  ): Promise<QueryResult> {
+  async executeReadQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
     this.validateQuery(sql, true);
-    return this.executeQuery(sql, params);
+    return this.executeReadOnlyPoolQuery(sql, params);
   }
 
-  async executeWriteQuery(
+  async executeReadOnlyPoolQuery(
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
+    if (!this.pool) {
+      throw new ConnectionError("Not connected to database");
+    }
+    const startTime = Date.now();
+    try {
+      const result =
+        typeof this.pool.executeReadOnly === "function"
+          ? await this.pool.executeReadOnly(sql, params)
+          : await this.pool.query(sql, params);
+      return mapPgQueryResult(result, Date.now() - startTime);
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new QueryError(
+        `Query failed: ${message}`,
+        { sql },
+        error instanceof Error ? { cause: error } : undefined,
+      );
+    }
+  }
+
+  async executeWriteQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
     assertWriteAllowedInContext("write query");
     this.validateQuery(sql, false);
     const result = await this.executeQuery(sql, params);
-    // Invalidate metadata cache for DDL statements so subsequent
-    // describeTable / listTables calls return fresh results
     invalidateCacheForDdl(this.metadataCache, sql);
     return result;
   }
 
   async executeQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
-    if (isReadonlyContextActive() && !isReadOnlyPostgresStatement(sql)) {
-      assertWriteAllowedInContext("write query");
+    if (isReadonlyContextActive()) {
+      if (!isReadOnlyPostgresStatement(sql)) {
+        assertWriteAllowedInContext("write query");
+      }
+      return this.executeReadOnlyPoolQuery(sql, params);
     }
+    assertNoCopyProgram(sql);
     if (!this.pool) {
       throw new ConnectionError("Not connected to database");
     }
-
     const startTime = Date.now();
-
     try {
       const result = await this.pool.query(sql, params);
-      const executionTimeMs = Date.now() - startTime;
-
-      return {
-        rows: result.rows,
-        rowsAffected: result.rowCount ?? undefined,
-        command: result.command,
-        executionTimeMs,
-        fields: result.fields?.map((f) => ({
-          name: f.name,
-          tableID: f.tableID,
-          columnID: f.columnID,
-          dataTypeID: f.dataTypeID,
-          dataTypeSize: f.dataTypeSize,
-          dataTypeModifier: f.dataTypeModifier,
-          format: f.format,
-        })),
-      };
+      return mapPgQueryResult(result, Date.now() - startTime);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
@@ -253,17 +248,20 @@ export class PostgresAdapter extends DatabaseAdapter {
     if (isReadonlyContextActive() && !isReadOnlyPostgresStatement(sql)) {
       assertWriteAllowedInContext("transaction write query");
     }
+    assertNoCopyProgram(sql);
+    for (const record of this.activeTransactions.values()) {
+      if (record.client === client && isDdlStatement(sql)) {
+        record.hasDdl = true;
+      }
+    }
     const startTime = Date.now();
-
     try {
       const result = await client.query(sql, params);
-      const executionTimeMs = Date.now() - startTime;
-
       return {
         rows: asRecordArray(result.rows),
         rowsAffected: result.rowCount ?? undefined,
         command: result.command,
-        executionTimeMs,
+        executionTimeMs: Date.now() - startTime,
       };
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -284,73 +282,71 @@ export class PostgresAdapter extends DatabaseAdapter {
     readOnly?: boolean,
   ): Promise<string> {
     if (readOnly !== true) assertWriteAllowedInContext("beginTransaction");
-    return txBegin(this.pool, this.activeTransactions, isolationLevel, readOnly);
+    const txId = await txBegin(
+      this.pool,
+      this.activeTransactions,
+      isolationLevel,
+      readOnly,
+    );
+    this.syncTxReaperTimer();
+    return txId;
   }
 
   async commitTransaction(transactionId: string): Promise<void> {
-    assertWriteAllowedInContext("commitTransaction");
-    return txCommit(this.activeTransactions, transactionId);
+    const rec = this.getTransactionRecord(transactionId);
+    if (rec?.readOnly !== true) {
+      assertWriteAllowedInContext("commitTransaction");
+    }
+    try {
+      await txCommit(this.activeTransactions, transactionId, this.metadataCache);
+    } finally {
+      this.syncTxReaperTimer();
+    }
   }
 
   async rollbackTransaction(transactionId: string): Promise<void> {
-    return txRollback(this.activeTransactions, transactionId);
+    try {
+      await txRollback(this.activeTransactions, transactionId);
+    } finally {
+      this.syncTxReaperTimer();
+    }
   }
 
-  async createSavepoint(
-    transactionId: string,
-    savepointName: string,
-  ): Promise<void> {
+  async createSavepoint(transactionId: string, savepointName: string): Promise<void> {
     return txCreateSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
-  async releaseSavepoint(
-    transactionId: string,
-    savepointName: string,
-  ): Promise<void> {
+  async releaseSavepoint(transactionId: string, savepointName: string): Promise<void> {
     return txReleaseSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
-  async rollbackToSavepoint(
-    transactionId: string,
-    savepointName: string,
-  ): Promise<void> {
+  async rollbackToSavepoint(transactionId: string, savepointName: string): Promise<void> {
     return txRollbackToSavepoint(this.activeTransactions, transactionId, savepointName);
   }
 
-  /**
-   * Get connection for a transaction
-   */
-  getTransactionConnection(transactionId: string): PoolClient | undefined {
-    return this.activeTransactions.get(transactionId);
+  getTransactionRecord(transactionId: string): TransactionRecord | undefined {
+    return getAuthorizedTransactionRecord(this.activeTransactions, transactionId);
   }
 
-  /**
-   * Get all active transaction IDs
-   * Used by code mode to track transactions started during execution
-   */
+  getTransactionConnection(transactionId: string): PoolClient | undefined {
+    return this.getTransactionRecord(transactionId)?.client;
+  }
+
   getActiveTransactionIds(): string[] {
     return Array.from(this.activeTransactions.keys());
   }
 
-  /**
-   * Rollback and cleanup a specific transaction by ID
-   * Used for cleaning up orphaned transactions after code mode errors
-   */
   async cleanupTransaction(transactionId: string): Promise<boolean> {
-    return txCleanup(this.activeTransactions, transactionId);
+    try {
+      return await txCleanup(this.activeTransactions, transactionId);
+    } finally {
+      this.syncTxReaperTimer();
+    }
   }
 
-  // =========================================================================
-  // Schema Operations (delegated to schema-operations.ts)
-  // =========================================================================
-
-  /**
-   * Cache helpers object for schema operation functions
-   */
   private get cacheHelpers(): CacheHelpers {
     return {
-      getCached: (key: string) =>
-        getCached(this.metadataCache, key, this.cacheTtlMs),
+      getCached: (key: string) => getCached(this.metadataCache, key, this.cacheTtlMs),
       setCache: (key: string, data: unknown) => {
         setCache(this.metadataCache, key, data);
       },
@@ -358,35 +354,18 @@ export class PostgresAdapter extends DatabaseAdapter {
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    return getSchemaInfo(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-    );
+    return getSchemaInfo((sql, params) => this.executeQuery(sql, params), this.cacheHelpers);
   }
 
-  /**
-   * Get all indexes across all user tables in a single query
-   * Performance optimization: eliminates N+1 query pattern
-   * Public so it can be used by pg_get_indexes when no table is specified
-   */
   async getAllIndexes(): Promise<IndexInfo[]> {
-    return queryAllIndexes(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-    );
+    return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cacheHelpers);
   }
 
   async listTables(): Promise<TableInfo[]> {
-    return queryListTables(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-    );
+    return queryListTables((sql, params) => this.executeQuery(sql, params), this.cacheHelpers);
   }
 
-  async describeTable(
-    tableName: string,
-    schemaName = "public",
-  ): Promise<TableInfo> {
+  async describeTable(tableName: string, schemaName = "public"): Promise<TableInfo> {
     return queryDescribeTable(
       (sql, params) => this.executeQuery(sql, params),
       this.cacheHelpers,
@@ -399,40 +378,20 @@ export class PostgresAdapter extends DatabaseAdapter {
     return queryListSchemas((sql, params) => this.executeQuery(sql, params));
   }
 
-  /**
-   * Get indexes for a table
-   */
-  async getTableIndexes(
-    tableName: string,
-    schemaName = "public",
-  ): Promise<IndexInfo[]> {
-    return queryTableIndexes(
-      (sql, params) => this.executeQuery(sql, params),
-      tableName,
-      schemaName,
-    );
+  async getTableIndexes(tableName: string, schemaName = "public"): Promise<IndexInfo[]> {
+    return queryTableIndexes((sql, params) => this.executeQuery(sql, params), tableName, schemaName);
   }
 
-  /**
-   * Check if an extension is available
-   */
   async isExtensionAvailable(extensionName: string): Promise<boolean> {
-    return queryIsExtensionAvailable(
-      (sql, params) => this.executeQuery(sql, params),
-      extensionName,
-    );
+    return queryIsExtensionAvailable((sql, params) => this.executeQuery(sql, params), extensionName);
   }
-
-  // =========================================================================
-  // Capabilities
-  // =========================================================================
 
   getCapabilities(): AdapterCapabilities {
     return {
       json: true,
       fullTextSearch: true,
-      vector: true, // With pgvector extension
-      geospatial: true, // With PostGIS extension
+      vector: true,
+      geospatial: true,
       transactions: true,
       preparedStatements: true,
       connectionPooling: true,
@@ -447,21 +406,8 @@ export class PostgresAdapter extends DatabaseAdapter {
     return getSupportedPostgresToolGroups();
   }
 
-  // =========================================================================
-  // Tool/Resource/Prompt Registration
-  // =========================================================================
-
   getToolDefinitions(): ToolDefinition[] {
-    // Performance optimization: cache tool definitions (immutable after creation)
-    if (this.cachedToolDefinitions) {
-      return this.cachedToolDefinitions;
-    }
-
-    this.cachedToolDefinitions = buildPostgresToolDefinitions(
-      this,
-      this.backupManager,
-    );
-
+    this.cachedToolDefinitions ??= buildPostgresToolDefinitions(this, this.backupManager);
     return this.cachedToolDefinitions;
   }
 
@@ -473,24 +419,12 @@ export class PostgresAdapter extends DatabaseAdapter {
     return buildPostgresPromptDefinitions(this);
   }
 
-  // =========================================================================
-  // Helpers
-  // =========================================================================
-
-  /**
-   * Get the connection pool (for monitoring tools)
-   */
   getPool(): ConnectionPool | null {
     return this.pool;
   }
 
-  /**
-   * Set the backup manager reference for audit backup tools.
-   * Called by PostgresMcpServer after creating the BackupManager.
-   */
   setBackupManager(manager: BackupManager): void {
     this.backupManager = manager;
-    // Invalidate cached tool definitions so new tools are included
     this.cachedToolDefinitions = null;
   }
 }

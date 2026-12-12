@@ -1,24 +1,115 @@
 /**
  * postgres-mcp - PostgreSQL Transaction Operations
  *
- * Transaction lifecycle management: begin, commit, rollback,
- * savepoints, and cleanup for the PostgresAdapter.
+ * Transaction lifecycle management with principal ownership isolation,
+ * read-only flag tracking, max-concurrent pool cap, idle TTL reaper,
+ * and post-commit DDL cache invalidation.
  */
 
-import type { PoolClient } from "pg";
-import { ConnectionError, TransactionError } from "../../types/index.js";
+import type { PoolClient, QueryResult as PgQueryResult } from "pg";
+import type { QueryResult } from "../../types/index.js";
+import {
+  ConnectionError,
+  TransactionError,
+  ValidationError,
+} from "../../types/index.js";
+import { getAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
 import { quoteIdentifier } from "../../utils/identifiers.js";
 import { getErrnoCode } from "../../utils/type-guards.js";
+import { runSequential } from "../../utils/async-helpers.js";
 import { parsePostgresError } from "./tools/core/error-helpers.js";
 import type { ConnectionPool } from "../../pool/connection-pool.js";
+import {
+  invalidateSchemaCache,
+  type MetadataCache,
+} from "./adapter-cache.js";
+
+const rawIdleMs = process.env["PG_TRANSACTION_IDLE_TIMEOUT_MS"] ?? "300000";
+const parsedIdleMs = /^\d+$/.test(rawIdleMs) ? Number(rawIdleMs) : 300_000;
+export const DEFAULT_TX_IDLE_TIMEOUT_MS =
+  Number.isSafeInteger(parsedIdleMs) && parsedIdleMs >= 1000
+    ? parsedIdleMs
+    : 300_000;
+
+const ALLOWED_ISOLATION_LEVELS = new Set([
+  "READ UNCOMMITTED",
+  "READ COMMITTED",
+  "REPEATABLE READ",
+  "SERIALIZABLE",
+]);
+
+export interface TransactionRecord {
+  readonly client: PoolClient;
+  readonly readOnly: boolean;
+  readonly ownerKey: string | null;
+  hasDdl: boolean;
+  readonly createdAt: number;
+  lastUsedAt: number;
+}
+
+export function resolveCurrentOwnerKey(): string | null {
+  const authCtx = getAuthContext();
+  if (!authCtx?.authenticated) {
+    return null;
+  }
+  const sub = authCtx.claims?.sub;
+  if (typeof sub === "string" && sub.length > 0) {
+    return `sub:${sub}`;
+  }
+  const clientId = authCtx.claims?.client_id;
+  if (typeof clientId === "string" && clientId.length > 0) {
+    return `client:${clientId}`;
+  }
+  return "authenticated:unknown";
+}
+
+export function getAuthorizedTransactionRecord(
+  activeTransactions: Map<string, TransactionRecord>,
+  transactionId: string,
+): TransactionRecord | undefined {
+  const record = activeTransactions.get(transactionId);
+  if (!record) {
+    return undefined;
+  }
+  const callerOwner = resolveCurrentOwnerKey();
+  if (record.ownerKey !== null && callerOwner !== record.ownerKey) {
+    throw new TransactionError(
+      `Transaction '${transactionId}' belongs to a different authenticated principal`,
+    );
+  }
+  if (record.ownerKey === null && callerOwner !== null) {
+    throw new TransactionError(
+      `Transaction '${transactionId}' is not accessible to authenticated session`,
+    );
+  }
+  record.lastUsedAt = Date.now();
+  return record;
+}
+
+export async function reapExpiredTransactions(
+  activeTransactions: Map<string, TransactionRecord>,
+  idleTimeoutMs = DEFAULT_TX_IDLE_TIMEOUT_MS,
+): Promise<number> {
+  const now = Date.now();
+  const expiredIds: string[] = [];
+  for (const [txId, record] of activeTransactions.entries()) {
+    if (now - record.lastUsedAt >= idleTimeoutMs) {
+      expiredIds.push(txId);
+    }
+  }
+  await runSequential(expiredIds, async (txId) => {
+    await cleanupTransaction(activeTransactions, txId);
+  });
+  return expiredIds.length;
+}
 
 /**
  * Begin a transaction
  */
 export async function beginTransaction(
   pool: ConnectionPool | null,
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   isolationLevel?: string,
   readOnly?: boolean,
 ): Promise<string> {
@@ -26,23 +117,52 @@ export async function beginTransaction(
     throw new ConnectionError("Not connected");
   }
 
+  await reapExpiredTransactions(activeTransactions);
+
+  const poolMax =
+    typeof pool.getMaxConnections === "function" ? pool.getMaxConnections() : 10;
+  const maxActiveTransactions = Math.max(2, Math.floor(poolMax * 0.7));
+  if (activeTransactions.size >= maxActiveTransactions) {
+    throw new TransactionError(
+      `Maximum concurrent open transactions (${String(maxActiveTransactions)}) reached. Commit or rollback existing transactions first.`,
+    );
+  }
+
+  let normalizedLevel: string | undefined;
+  if (isolationLevel !== undefined) {
+    normalizedLevel = isolationLevel.trim().toUpperCase();
+    if (!ALLOWED_ISOLATION_LEVELS.has(normalizedLevel)) {
+      throw new ValidationError(
+        `Invalid transaction isolation level: ${isolationLevel}`,
+      );
+    }
+  }
+
   const client = await pool.getConnection();
   const transactionId = crypto.randomUUID();
 
   try {
     let beginCmd = "BEGIN";
-    const options = [];
-    if (isolationLevel) {
-      options.push(`ISOLATION LEVEL ${isolationLevel}`);
+    const options: string[] = [];
+    if (normalizedLevel !== undefined) {
+      options.push(`ISOLATION LEVEL ${normalizedLevel}`);
     }
-    if (readOnly) {
+    if (readOnly === true) {
       options.push("READ ONLY");
     }
     if (options.length > 0) {
       beginCmd += ` ${options.join(", ")}`;
     }
     await client.query(beginCmd);
-    activeTransactions.set(transactionId, client);
+    const now = Date.now();
+    activeTransactions.set(transactionId, {
+      client,
+      readOnly: readOnly === true,
+      ownerKey: resolveCurrentOwnerKey(),
+      hasDdl: false,
+      createdAt: now,
+      lastUsedAt: now,
+    });
     return transactionId;
   } catch (error: unknown) {
     client.release();
@@ -54,20 +174,21 @@ export async function beginTransaction(
  * Commit a transaction
  */
 export async function commitTransaction(
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
+  metadataCache?: MetadataCache,
 ): Promise<void> {
-  const client = activeTransactions.get(transactionId);
-  if (!client) {
+  const record = getAuthorizedTransactionRecord(
+    activeTransactions,
+    transactionId,
+  );
+  if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
+  const { client } = record;
+  let destroyClient = false;
 
   try {
-    // Probe for aborted transaction state before committing.
-    // In PostgreSQL, if any statement in a transaction fails, the transaction
-    // enters an "aborted" state where only ROLLBACK is accepted. A COMMIT on
-    // an aborted transaction silently performs a ROLLBACK — this probe detects
-    // that situation and reports it clearly instead of lying with "committed".
     try {
       await client.query("SELECT 1");
     } catch (probeError) {
@@ -77,12 +198,10 @@ export async function commitTransaction(
         (probeError instanceof Error &&
           /current transaction is aborted/i.test(probeError.message))
       ) {
-        // Transaction is aborted — rollback and report accurately.
-        // Note: client.release() and Map cleanup are handled by the outer finally block.
         try {
           await client.query("ROLLBACK");
         } catch {
-          // Ignore rollback failure — cleanup happens in finally
+          destroyClient = true;
         }
         throw new TransactionError(
           "Transaction is in an aborted state and cannot be committed. " +
@@ -91,12 +210,14 @@ export async function commitTransaction(
             "The transaction has been rolled back.",
         );
       }
-      // Non-aborted probe error — let it fall through to COMMIT
     }
 
     await client.query("COMMIT");
+    if (record.hasDdl && metadataCache !== undefined) {
+      invalidateSchemaCache(metadataCache);
+    }
   } finally {
-    client.release();
+    client.release(destroyClient);
     activeTransactions.delete(transactionId);
   }
 }
@@ -105,18 +226,25 @@ export async function commitTransaction(
  * Rollback a transaction
  */
 export async function rollbackTransaction(
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
 ): Promise<void> {
-  const client = activeTransactions.get(transactionId);
-  if (!client) {
+  const record = getAuthorizedTransactionRecord(
+    activeTransactions,
+    transactionId,
+  );
+  if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
 
+  let destroyClient = false;
   try {
-    await client.query("ROLLBACK");
+    await record.client.query("ROLLBACK");
+  } catch (err: unknown) {
+    destroyClient = true;
+    throw err;
   } finally {
-    client.release();
+    record.client.release(destroyClient);
     activeTransactions.delete(transactionId);
   }
 }
@@ -125,17 +253,20 @@ export async function rollbackTransaction(
  * Create a savepoint
  */
 export async function createSavepoint(
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
   savepointName: string,
 ): Promise<void> {
-  const client = activeTransactions.get(transactionId);
-  if (!client) {
+  const record = getAuthorizedTransactionRecord(
+    activeTransactions,
+    transactionId,
+  );
+  if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
 
   try {
-    await client.query(`SAVEPOINT ${quoteIdentifier(savepointName)}`);
+    await record.client.query(`SAVEPOINT ${quoteIdentifier(savepointName)}`);
   } catch (error: unknown) {
     throw parsePostgresError(error, {
       tool: "pg_transaction_savepoint",
@@ -147,17 +278,22 @@ export async function createSavepoint(
  * Release a savepoint
  */
 export async function releaseSavepoint(
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
   savepointName: string,
 ): Promise<void> {
-  const client = activeTransactions.get(transactionId);
-  if (!client) {
+  const record = getAuthorizedTransactionRecord(
+    activeTransactions,
+    transactionId,
+  );
+  if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
 
   try {
-    await client.query(`RELEASE SAVEPOINT ${quoteIdentifier(savepointName)}`);
+    await record.client.query(
+      `RELEASE SAVEPOINT ${quoteIdentifier(savepointName)}`,
+    );
   } catch (error: unknown) {
     throw parsePostgresError(error, {
       tool: "pg_transaction_release",
@@ -169,17 +305,20 @@ export async function releaseSavepoint(
  * Rollback to a savepoint
  */
 export async function rollbackToSavepoint(
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
   savepointName: string,
 ): Promise<void> {
-  const client = activeTransactions.get(transactionId);
-  if (!client) {
+  const record = getAuthorizedTransactionRecord(
+    activeTransactions,
+    transactionId,
+  );
+  if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
 
   try {
-    await client.query(
+    await record.client.query(
       `ROLLBACK TO SAVEPOINT ${quoteIdentifier(savepointName)}`,
     );
   } catch (error: unknown) {
@@ -189,41 +328,78 @@ export async function rollbackToSavepoint(
   }
 }
 
+export function mapPgQueryResult(
+  result: PgQueryResult<Record<string, unknown>>,
+  executionTimeMs: number,
+): QueryResult {
+  return {
+    rows: result.rows,
+    rowsAffected: result.rowCount ?? undefined,
+    command: result.command,
+    executionTimeMs,
+    fields: result.fields?.map((f) => ({
+      name: f.name,
+      tableID: f.tableID,
+      columnID: f.columnID,
+      dataTypeID: f.dataTypeID,
+      dataTypeSize: f.dataTypeSize,
+      dataTypeModifier: f.dataTypeModifier,
+      format: f.format,
+    })),
+  };
+}
+
+export async function rollbackAllTransactions(
+  activeTransactions: Map<string, TransactionRecord>,
+): Promise<void> {
+  await runSequential(
+    Array.from(activeTransactions.entries()),
+    async ([id, record]) => {
+      try {
+        await record.client.query("ROLLBACK");
+        record.client.release();
+        logger.warn(`Rolled back orphaned transaction: ${id}`);
+      } catch {
+        try {
+          record.client.release(true);
+        } catch {
+          // Ignore errors during cleanup
+        }
+      }
+    },
+  );
+  activeTransactions.clear();
+}
+
 /**
  * Rollback and cleanup a specific transaction by ID.
- * Used for cleaning up orphaned transactions after code mode errors.
- *
- * @param transactionId - The transaction ID to cleanup
- * @returns true if transaction was found and cleaned up, false if not found
  */
 export async function cleanupTransaction(
-  activeTransactions: Map<string, PoolClient>,
+  activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
 ): Promise<boolean> {
-  const client = activeTransactions.get(transactionId);
-  if (!client) {
+  const record = activeTransactions.get(transactionId);
+  if (!record) {
     return false;
   }
 
   try {
-    await client.query("ROLLBACK");
-    client.release();
+    await record.client.query("ROLLBACK");
+    record.client.release();
     activeTransactions.delete(transactionId);
     logger.warn(
-      `Cleaned up orphaned transaction during code mode error recovery: ${transactionId}`,
+      `Cleaned up orphaned or expired transaction: ${transactionId}`,
       { module: "CODEMODE" as const },
     );
     return true;
   } catch (error: unknown) {
-    // Best effort cleanup - log and continue
     logger.error("Failed to cleanup orphaned transaction", {
       module: "CODEMODE" as const,
       error: error instanceof Error ? error.message : String(error),
       transactionId,
     });
-    // Still try to release the client
     try {
-      client.release(true); // Force release with error
+      record.client.release(true);
       activeTransactions.delete(transactionId);
     } catch {
       // Ignore - connection may be broken

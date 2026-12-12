@@ -14,6 +14,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { ValidationError } from "../../../../types/errors.js";
 import {
   // Output schemas
   TextNormalizeOutputSchema,
@@ -49,14 +50,27 @@ export function createTextNormalizeTool(
       try {
         const parsed = NormalizeSchema.parse(params ?? {});
 
-        // Ensure unaccent extension is available
-        await adapter.executeQuery("CREATE EXTENSION IF NOT EXISTS unaccent");
-
-        const result = await adapter.executeQuery(
-          `SELECT unaccent($1) as normalized`,
-          [parsed.text],
-        );
-        return { success: true, normalized: result.rows?.[0]?.["normalized"] };
+        try {
+          const result = await adapter.executeQuery(
+            `SELECT unaccent($1) as normalized`,
+            [parsed.text],
+          );
+          return {
+            success: true,
+            normalized: result.rows?.[0]?.["normalized"],
+          };
+        } catch (queryError: unknown) {
+          if (
+            queryError instanceof Error &&
+            queryError.message.includes("function unaccent") &&
+            queryError.message.includes("does not exist")
+          ) {
+            throw new ValidationError(
+              "EXTENSION_MISSING: PostgreSQL 'unaccent' extension is not installed. An administrator must run CREATE EXTENSION IF NOT EXISTS unaccent.",
+            );
+          }
+          throw queryError;
+        }
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_text_normalize",

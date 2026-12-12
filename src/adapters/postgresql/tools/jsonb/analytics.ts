@@ -54,8 +54,12 @@ async function prepareJsonbAnalyticsTarget(
   if (!parsed.table || !parsed.column) {
     throw new ValidationError("table and column are required");
   }
-  const rawSample = Number(parsed.sampleSize);
-  const sample = Number.isNaN(rawSample) ? defaultSample : rawSample;
+  const rawSample =
+    parsed.sampleSize === undefined ? defaultSample : Number(parsed.sampleSize);
+  if (!Number.isInteger(rawSample) || rawSample < 1) {
+    throw new ValidationError("sampleSize must be a positive integer");
+  }
+  const sample = rawSample;
   const whereClause = parsed.where
     ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
     : "";
@@ -263,6 +267,36 @@ export function createJsonbSecurityScanTool(
   };
 }
 
+async function queryTopJsonbKeys(
+  adapter: PostgresAdapter,
+  tableName: string,
+  columnName: string,
+  whereClause: string,
+  sample: number,
+  keyLimit: number,
+): Promise<{ key: string; frequency: number }[]> {
+  try {
+    const keyResult = await adapter.executeQuery(
+      `SELECT key, COUNT(*) as frequency
+       FROM (SELECT * FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
+            jsonb_object_keys(${columnName}) key
+       GROUP BY key ORDER BY frequency DESC LIMIT ${String(keyLimit)}`,
+    );
+    return (keyResult.rows ?? []).map((row) => ({
+      key: asString(row["key"]),
+      frequency: asNumber(row["frequency"]),
+    }));
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      error.message.includes("cannot call jsonb_object_keys")
+    ) {
+      return [];
+    }
+    throw error;
+  }
+}
+
 async function handleJsonbStats(
   adapter: PostgresAdapter,
   params: unknown,
@@ -288,30 +322,23 @@ async function handleJsonbStats(
         }
       : undefined;
 
-    const rawKeyLimit = Number(parsed.topKeysLimit);
-    const keyLimit = Number.isNaN(rawKeyLimit) ? 20 : rawKeyLimit;
-    let topKeys: { key: string; frequency: number }[] = [];
-    try {
-      const keyResult = await adapter.executeQuery(
-        `SELECT key, COUNT(*) as frequency
-         FROM (SELECT * FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
-              jsonb_object_keys(${columnName}) key
-         GROUP BY key ORDER BY frequency DESC LIMIT ${String(keyLimit)}`,
-      );
-      topKeys = (keyResult.rows ?? []).map((row) => ({
-        key: asString(row["key"]),
-        frequency: asNumber(row["frequency"]),
-      }));
-    } catch (error: unknown) {
-      if (
-        !(
-          error instanceof Error &&
-          error.message.includes("cannot call jsonb_object_keys")
-        )
-      ) {
-        throw error;
-      }
+    const rawKeyLimit =
+      typeof parsed.topKeysLimit === "number"
+        ? parsed.topKeysLimit
+        : parsed.topKeysLimit === undefined
+          ? 20
+          : Number(parsed.topKeysLimit);
+    if (!Number.isInteger(rawKeyLimit) || rawKeyLimit < 1) {
+      throw new ValidationError("topKeysLimit must be a positive integer");
     }
+    const topKeys = await queryTopJsonbKeys(
+      adapter,
+      tableName,
+      columnName,
+      whereClause,
+      sample,
+      rawKeyLimit,
+    );
 
     const typeResult = await adapter.executeQuery(
       `SELECT jsonb_typeof(${columnName}) as type, COUNT(*) as count

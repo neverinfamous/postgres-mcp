@@ -2,13 +2,23 @@
  * postgres-mcp - CLI Server Starters
  *
  * Functions to start the MCP server with stdio or HTTP transport.
+ * HTTP transport instantiates an isolated `PostgresMcpServer` per session/request
+ * over a shared `PostgresAdapter` and fail-closes OAuth 2.1 initialization.
  */
 
 import type { PostgresAdapter } from "../adapters/postgresql/index.js";
-import { PostgresMcpServer } from "../server/mcp-server.js";
+import {
+  PostgresMcpServer,
+  createSnapshotAdapter,
+} from "../server/mcp-server.js";
 import { logger } from "../utils/logger.js";
 import type { InstructionLevel } from "../constants/server-instructions.js";
-import type { AuditConfig } from "../audit/index.js";
+import {
+  AuditLogger,
+  BackupManager,
+  createAuditInterceptor,
+  type AuditConfig,
+} from "../audit/index.js";
 import {
   HttpTransport,
   type HttpTransportConfig,
@@ -18,21 +28,21 @@ import {
   TokenValidator,
   ALL_SCOPES,
 } from "../auth/index.js";
-import type { OAuthConfig } from "../types/index.js";
+import { ValidationError, type OAuthConfig } from "../types/index.js";
 import { VERSION } from "../utils/version.js";
+import { parseStrictCliInt } from "./config.js";
 
-interface ServerCliOptions {
+export interface ServerCliOptions {
   port?: number;
   serverHost?: string;
   authToken?: string;
   stateless?: boolean;
   enableHsts?: boolean;
   trustProxy?: boolean;
+  allowedHosts?: string;
+  allowUnauthenticatedNetwork?: boolean;
 }
 
-/**
- * Start the server with stdio transport
- */
 export async function startStdioServer(
   adapter: PostgresAdapter,
   toolFilter?: string,
@@ -48,7 +58,6 @@ export async function startStdioServer(
     auditConfig,
   });
 
-  // Handle shutdown
   const shutdown = (): void => {
     logger.info("Shutting down...");
     void server
@@ -63,7 +72,7 @@ export async function startStdioServer(
   await server.start();
 }
 
-function initHttpOAuth(
+export function initHttpOAuth(
   oauthConfig: OAuthConfig | undefined,
   host: string,
   port: number,
@@ -71,17 +80,19 @@ function initHttpOAuth(
   resourceServer?: OAuthResourceServer | undefined;
   tokenValidator?: TokenValidator | undefined;
 } {
-  if (
-    !oauthConfig?.enabled ||
-    !oauthConfig.issuer ||
-    !oauthConfig.jwksUri ||
-    !oauthConfig.audience
-  ) {
+  if (!oauthConfig?.enabled) {
     return {};
   }
+  if (!oauthConfig.issuer || !oauthConfig.jwksUri || !oauthConfig.audience) {
+    throw new ValidationError(
+      "OAuth 2.1 is enabled, but issuer, audience, or jwksUri is missing. Refusing to start unauthenticated HTTP server.",
+    );
+  }
+  const resourceIdentifier =
+    oauthConfig.resourceUri ?? `http://${host}:${String(port)}`;
   return {
     resourceServer: new OAuthResourceServer({
-      resource: `http://${host}:${String(port)}`,
+      resource: resourceIdentifier,
       authorizationServers: [oauthConfig.issuer],
       scopesSupported: [...ALL_SCOPES],
     }),
@@ -94,9 +105,96 @@ function initHttpOAuth(
   };
 }
 
-/**
- * Start the server with HTTP transport
- */
+function initSharedHttpAudit(
+  adapter: PostgresAdapter,
+  auditConfig?: AuditConfig,
+): {
+  auditLogger: AuditLogger | null;
+  backupManager: BackupManager | null;
+} {
+  if (!auditConfig?.enabled) {
+    return { auditLogger: null, backupManager: null };
+  }
+  const auditLogger = new AuditLogger(auditConfig);
+  let backupManager: BackupManager | null = null;
+  if (auditConfig.backup?.enabled && auditConfig.logPath !== "stderr") {
+    backupManager = new BackupManager(auditConfig.backup, auditConfig.logPath);
+    adapter.setBackupManager(backupManager);
+  }
+  const interceptor = createAuditInterceptor(
+    auditLogger,
+    backupManager ?? undefined,
+    createSnapshotAdapter(adapter),
+  );
+  adapter.setAuditInterceptor(interceptor);
+  return { auditLogger, backupManager };
+}
+
+function parseAllowedHosts(raw: string | undefined): string[] | undefined {
+  if (!raw || raw.trim() === "") return undefined;
+  const list = raw
+    .split(",")
+    .map((h) => h.trim())
+    .filter((h) => h.length > 0);
+  return list.length > 0 ? list : undefined;
+}
+
+function buildHttpTransportConfig(
+  port: number,
+  host: string,
+  oauthConfig: OAuthConfig | undefined,
+  options: ServerCliOptions,
+  resourceServer: ReturnType<typeof initHttpOAuth>["resourceServer"],
+  tokenValidator: ReturnType<typeof initHttpOAuth>["tokenValidator"],
+): HttpTransportConfig {
+  const resolvedToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
+  const allowedHosts = parseAllowedHosts(
+    options.allowedHosts ?? process.env["MCP_ALLOWED_HOSTS"],
+  );
+  const transportConfig: HttpTransportConfig = {
+    port,
+    host,
+    ...(resolvedToken !== undefined ? { authToken: resolvedToken } : {}),
+    stateless: options.stateless ?? false,
+    ...(options.enableHsts !== undefined && { enableHSTS: options.enableHsts }),
+    publicPaths: oauthConfig?.publicPaths ?? ["/health", "/.well-known/*"],
+    trustProxy: options.trustProxy ?? process.env["TRUST_PROXY"] === "true",
+    ...(allowedHosts !== undefined ? { allowedHosts } : {}),
+    ...(options.allowUnauthenticatedNetwork !== undefined
+      ? { allowUnauthenticatedNetwork: options.allowUnauthenticatedNetwork }
+      : {}),
+  };
+  if (resourceServer) transportConfig.resourceServer = resourceServer;
+  if (tokenValidator) transportConfig.tokenValidator = tokenValidator;
+  return transportConfig;
+}
+
+function registerHttpSignalShutdown(
+  httpTransport: HttpTransport,
+  activeSessionServers: Set<PostgresMcpServer>,
+  adapter: PostgresAdapter,
+  auditLogger: ReturnType<typeof initSharedHttpAudit>["auditLogger"],
+  backupManager: ReturnType<typeof initSharedHttpAudit>["backupManager"],
+): void {
+  const shutdown = (): void => {
+    logger.info("Shutting down...");
+    void httpTransport
+      .stop()
+      .then(async () => {
+        await Promise.allSettled(
+          [...activeSessionServers].map((s) => s.stop()),
+        );
+        activeSessionServers.clear();
+        if (backupManager) await backupManager.flush();
+        if (auditLogger) await auditLogger.close();
+      })
+      .then(() => adapter.disconnect())
+      .then(() => process.exit(0));
+  };
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+}
+
 export async function startHttpServer(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,
@@ -105,7 +203,12 @@ export async function startHttpServer(
   options: ServerCliOptions,
   auditConfig?: AuditConfig,
 ): Promise<void> {
-  const port = options.port ?? parseInt(process.env["PORT"] ?? "3000", 10);
+  const envPort = process.env["PORT"];
+  const port =
+    options.port ?? (envPort ? parseStrictCliInt(envPort, "PORT") : 3000);
+  if (port < 1 || port > 65535) {
+    throw new ValidationError(`HTTP port out of valid range (1-65535): ${String(port)}`);
+  }
   const host =
     options.serverHost ??
     process.env["MCP_HOST"] ??
@@ -117,52 +220,54 @@ export async function startHttpServer(
     host,
     port,
   );
-
-  const mcpServer = new PostgresMcpServer({
-    name: "postgres-mcp",
-    version: VERSION,
+  const { auditLogger, backupManager } = initSharedHttpAudit(
     adapter,
-    toolFilter,
-    instructionLevel,
     auditConfig,
-  });
-  mcpServer.registerComponents();
-
-  const resolvedToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
-  const transportConfig: HttpTransportConfig = {
+  );
+  const transportConfig = buildHttpTransportConfig(
     port,
     host,
-    ...(resolvedToken !== undefined ? { authToken: resolvedToken } : {}),
-    stateless: options.stateless ?? false,
-    ...(options.enableHsts !== undefined && { enableHSTS: options.enableHsts }),
-    publicPaths: oauthConfig?.publicPaths ?? ["/health", "/.well-known/*"],
-    trustProxy: options.trustProxy ?? process.env["TRUST_PROXY"] === "true",
-  };
-  if (resourceServer) transportConfig.resourceServer = resourceServer;
-  if (tokenValidator) transportConfig.tokenValidator = tokenValidator;
+    oauthConfig,
+    options,
+    resourceServer,
+    tokenValidator,
+  );
 
+  const activeSessionServers = new Set<PostgresMcpServer>();
   const httpTransport = new HttpTransport(
     transportConfig,
     async (transport) => {
-      const server = mcpServer.getMcpServer();
-      if (server.isConnected()) {
-        await server.close();
-      }
-      await server.connect(transport);
+      const sessionMcpServer = new PostgresMcpServer({
+        name: "postgres-mcp",
+        version: VERSION,
+        adapter,
+        toolFilter,
+        instructionLevel,
+        bindGlobalLogger: false,
+        sharedAuditLogger: auditLogger,
+        sharedBackupManager: backupManager,
+      });
+      sessionMcpServer.registerComponents();
+      activeSessionServers.add(sessionMcpServer);
+
+      const origOnClose = transport.onclose;
+      transport.onclose = () => {
+        origOnClose?.();
+        activeSessionServers.delete(sessionMcpServer);
+        void sessionMcpServer.stop();
+      };
+
+      await sessionMcpServer.getMcpServer().connect(transport);
     },
   );
 
-  const shutdown = (): void => {
-    logger.info("Shutting down...");
-    void httpTransport
-      .stop()
-      .then(() => mcpServer.stop())
-      .then(() => adapter.disconnect())
-      .then(() => process.exit(0));
-  };
-
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  registerHttpSignalShutdown(
+    httpTransport,
+    activeSessionServers,
+    adapter,
+    auditLogger,
+    backupManager,
+  );
 
   await httpTransport.start();
   logger.info(

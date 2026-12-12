@@ -232,7 +232,10 @@ export function createExtensionSetupPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const extensionName = args["extensionName"] ?? "pg_stat_statements";
+      const rawExt = args["extensionName"] ?? "pg_stat_statements";
+      const extensionName = /^[a-zA-Z0-9_-]{1,63}$/.test(rawExt)
+        ? rawExt
+        : "pg_stat_statements";
       const info = extensionInfo[extensionName] ?? {
         purpose: "PostgreSQL extension",
         useCases: ["Database operations"],

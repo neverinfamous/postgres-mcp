@@ -11,6 +11,12 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { ModuleLogger } from "./module-logger.js";
 import { isRecord } from "./type-guards.js";
+import {
+  redactInlineSecrets,
+  redactSensitiveValue,
+  sanitizeLogText,
+  stripUnsafeControlChars,
+} from "./log-sanitizer.js";
 
 /**
  * RFC 5424 syslog severity levels
@@ -144,110 +150,27 @@ export class Logger {
   }
 
   /**
-   * Canonical list of keys that contain sensitive data and should be redacted.
-   * Includes authentication credentials and OAuth 2.1 configuration fields.
-   * Both sensitiveKeys (Set) and sensitiveKeyPattern (RegExp) are derived
-   * from this single source of truth.
-   */
-  private static readonly SENSITIVE_KEY_LIST: readonly string[] = [
-    // Authentication credentials
-    "password",
-    "secret",
-    "token",
-    "key",
-    "apikey",
-    "api_key",
-    "accesstoken",
-    "access_token",
-    "refreshtoken",
-    "refresh_token",
-    "authorization",
-    "credential",
-    "credentials",
-    "client_secret",
-    "clientsecret",
-    // OAuth 2.1 configuration (may expose auth infrastructure)
-    "issuer",
-    "audience",
-    "jwksuri",
-    "jwks_uri",
-    "authorizationserverurl",
-    "authorization_server_url",
-    "bearerformat",
-    "bearer_format",
-    "oauthconfig",
-    "oauth_config",
-    "oauth",
-    "scopes_supported",
-    "scopessupported",
-  ];
-
-  /** Fast-path exact match for sensitive keys */
-  private readonly sensitiveKeys: ReadonlySet<string> = new Set(
-    Logger.SENSITIVE_KEY_LIST,
-  );
-
-  /**
-   * Pre-compiled regex for substring-based sensitive key detection.
-   * Replaces O(n) Set iteration with a single regex test on the slow path.
-   */
-  private readonly sensitiveKeyPattern: RegExp = new RegExp(
-    Logger.SENSITIVE_KEY_LIST.join("|"),
-  );
-
-  /**
-   * Sanitize log message to prevent log injection attacks
-   * Removes newlines, carriage returns, and all control characters
+   * Sanitize log message to prevent log injection and inline credential leakage.
+   * Strips C0/C1/Unicode line-separator/BiDi control characters and redacts DSNs/tokens.
    */
   private sanitizeMessage(message: string): string {
-    // Remove newlines and all control characters to prevent log injection/forging
-    // eslint-disable-next-line no-control-regex -- Intentionally matching control characters for security
-    return message.replace(/[\x00-\x1F\x7F]/g, " ");
+    return sanitizeLogText(message);
   }
 
   /**
-   * Sanitize stack trace to prevent log injection
-   * Preserves structure but removes dangerous control characters
+   * Sanitize stack trace to prevent log injection while preserving frame delimiters.
    */
   private sanitizeStack(stack: string): string {
-    // Replace newlines with a safe delimiter, remove other control characters
-    return (
-      stack
-        .replace(/\r\n|\r|\n/g, " \u2192 ") // Replace newlines with arrow separator
-        // eslint-disable-next-line no-control-regex -- Intentionally matching control characters for security
-        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-    ); // Remove other control chars
+    const redacted = redactInlineSecrets(stack).replace(/\r\n|\r|\n/g, " \u2192 ");
+    return stripUnsafeControlChars(redacted, false);
   }
 
   /**
-   * Sanitize context object by redacting sensitive values
-   * This prevents clear-text logging of OAuth config and other secrets
+   * Sanitize context object by recursively redacting sensitive keys and arrays.
    */
   private sanitizeContext(context: LogContext): LogContext {
-    const sanitized: LogContext = {};
-
-    for (const [key, value] of Object.entries(context)) {
-      const lowerKey = key.toLowerCase();
-
-      // Check if this key matches any sensitive pattern
-      // Fast path: exact Set membership
-      let isSensitive = this.sensitiveKeys.has(lowerKey);
-      // Slow path: single regex test for substring containment
-      if (!isSensitive) {
-        isSensitive = this.sensitiveKeyPattern.test(lowerKey);
-      }
-
-      if (isSensitive && value !== undefined && value !== null) {
-        sanitized[key] = "[REDACTED]";
-      } else if (isRecord(value)) {
-        // Recursively sanitize nested objects
-        sanitized[key] = this.sanitizeContext(value);
-      } else {
-        sanitized[key] = value;
-      }
-    }
-
-    return sanitized;
+    const redacted = redactSensitiveValue(context);
+    return isRecord(redacted) ? redacted : {};
   }
 
   /**
@@ -296,7 +219,7 @@ export class Logger {
 
     try {
       const data: Record<string, unknown> = {
-        message: entry.message,
+        message: this.sanitizeMessage(entry.message),
       };
       if (entry.module) data["module"] = entry.module;
       if (entry.code) data["code"] = entry.code;

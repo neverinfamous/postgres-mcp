@@ -6,6 +6,7 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { asString } from "../../../../utils/type-guards.js";
 
 /**
@@ -32,6 +33,9 @@ export async function validateNumericColumn(
   column: string,
   schema: string,
 ): Promise<void> {
+  validateIdentifier(schema);
+  validateIdentifier(table);
+  validateIdentifier(column);
   const typeCheckQuery = `
     SELECT data_type
     FROM information_schema.columns

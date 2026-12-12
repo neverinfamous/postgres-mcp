@@ -18,6 +18,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   IDENTIFIER_RE,
+  isValidSqlIdentifier,
   parseDocFilter,
   checkCollectionExists,
   escapeTableRef,
@@ -89,12 +90,12 @@ async function handleFind(
   try {
     const { collection, schema, filter, fields, limit, offset } =
       FindSchema.parse(params);
-    if (!IDENTIFIER_RE.test(collection)) {
+    if (!isValidSqlIdentifier(collection)) {
       return formatHandlerErrorResponse(new Error("Invalid collection name"), {
         tool: "pg_doc_find",
       });
     }
-    if (schema && !IDENTIFIER_RE.test(schema)) {
+    if (schema && !isValidSqlIdentifier(schema)) {
       return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_find",
       });
@@ -179,13 +180,13 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
             { tool: "pg_doc_add" },
           );
         }
-        if (!IDENTIFIER_RE.test(collection)) {
+        if (!isValidSqlIdentifier(collection)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_add" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        if (schema && !isValidSqlIdentifier(schema)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_add",
           });
@@ -299,12 +300,12 @@ async function handleModify(
   try {
     const { collection, schema, filter, set, unset } =
       ModifyDocSchema.parse(params);
-    if (!IDENTIFIER_RE.test(collection)) {
+    if (!isValidSqlIdentifier(collection)) {
       return formatHandlerErrorResponse(new Error("Invalid collection name"), {
         tool: "pg_doc_modify",
       });
     }
-    if (schema && !IDENTIFIER_RE.test(schema)) {
+    if (schema && !isValidSqlIdentifier(schema)) {
       return formatHandlerErrorResponse(new Error("Invalid schema name"), {
         tool: "pg_doc_modify",
       });
@@ -374,13 +375,13 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { collection, schema, filter } = RemoveDocSchema.parse(params);
-        if (!IDENTIFIER_RE.test(collection)) {
+        if (!isValidSqlIdentifier(collection)) {
           return formatHandlerErrorResponse(
             new Error("Invalid collection name"),
             { tool: "pg_doc_remove" },
           );
         }
-        if (schema && !IDENTIFIER_RE.test(schema)) {
+        if (schema && !isValidSqlIdentifier(schema)) {
           return formatHandlerErrorResponse(new Error("Invalid schema name"), {
             tool: "pg_doc_remove",
           });

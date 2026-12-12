@@ -25,6 +25,9 @@ export interface AuditEntry {
   /** MCP tool name (e.g. "pg_write_query") */
   tool: string;
 
+  /** Parent wrapper tool when invoked indirectly (e.g. "pg_execute_code") */
+  caller?: string | undefined;
+
   /** Operation category */
   category: AuditCategory;
 
