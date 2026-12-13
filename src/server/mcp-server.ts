@@ -39,6 +39,8 @@ export interface ServerConfig {
   stateless?: boolean | undefined;
   /** Enable MCP SDK v2.5.0 OpenTelemetry spans, metrics, and `_meta` trace propagation */
   openTelemetry?: boolean | undefined;
+  /** Allowed absolute filesystem roots for host file I/O (`S1`) */
+  allowedIoRoots?: readonly string[] | undefined;
   /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
   bindGlobalLogger?: boolean | undefined;
   /** Shared audit logger for per-session HTTP McpServer instances */
@@ -115,6 +117,9 @@ export class PostgresMcpServer {
     this.adapter = config.adapter;
     this.quietRegistration = config.bindGlobalLogger === false;
     this.filterConfig = parseToolFilter(config.toolFilter);
+    if (config.allowedIoRoots !== undefined) {
+      this.adapter.setAllowedIoRoots(config.allowedIoRoots);
+    }
     this.adapter.setToolFilterPolicy(
       this.filterConfig.enabledTools,
       this.filterConfig.forceReadonlyCodeMode === true,
@@ -202,7 +207,11 @@ export class PostgresMcpServer {
     if (!config.auditConfig?.enabled) return;
 
     this.ownsAuditLifecycle = true;
-    this.auditLogger = new AuditLogger(config.auditConfig);
+    this.auditLogger = new AuditLogger(
+      config.auditConfig,
+      config.allowedIoRoots,
+    );
+    this.adapter.setAuditLogger(this.auditLogger);
 
     if (
       config.auditConfig.backup?.enabled &&
@@ -211,6 +220,7 @@ export class PostgresMcpServer {
       this.backupManager = new BackupManager(
         config.auditConfig.backup,
         config.auditConfig.logPath,
+        config.allowedIoRoots,
       );
       if (hasSetBackupManager(this.adapter)) {
         this.adapter.setBackupManager(this.backupManager);

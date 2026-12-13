@@ -110,8 +110,9 @@ jobs:
         run: |
           docker run --rm -d --name pr-smoke -p 3000:3000 \
             -e MCP_TRANSPORT=http -e PORT=3000 -e HOST=0.0.0.0 \
+            -e ALLOWED_IO_ROOTS=/tmp \
             -e TOOL_FILTER=codemode pr-smoke-test:latest \
-            --transport http --port 3000 --server-host 0.0.0.0 --no-auth-enforcement --tool-filter codemode
+            --transport http --port 3000 --server-host 0.0.0.0 --allow-unauthenticated-network --allowed-io-roots /tmp --tool-filter codemode
           sleep 5
           if ! docker ps --filter name=pr-smoke --format '{{.Status}}' | grep -q "Up"; then
             echo "❌ Docker smoke test failed — container crashed on startup"

@@ -27,6 +27,12 @@ export const ErrorCategory = {
   AUTHORIZATION: "authorization",
   /** Unexpected internal errors */
   INTERNAL: "internal",
+  /** Execution timeout errors */
+  TIMEOUT: "timeout",
+  /** Rate limit enforcement errors */
+  RATE_LIMIT: "rate_limit",
+  /** Version and concurrency conflict errors */
+  CONFLICT: "conflict",
 } as const;
 
 export type ErrorCategory = (typeof ErrorCategory)[keyof typeof ErrorCategory];

@@ -48,6 +48,7 @@ import {
 } from "./handlers.js";
 import { handleStreamableRequest } from "./streamable.js";
 import { handleStatelessRequest } from "./stateless.js";
+import { StreamableSessionManager } from "./session-manager.js";
 
 // Re-export for consumers and tests
 export type { HttpTransportConfig } from "./types.js";
@@ -64,6 +65,7 @@ export class HttpTransport {
 
   /** Active transports by session ID */
   private readonly transports = new Map<string, NodeStreamableHTTPServerTransport>();
+  private readonly sessionManager: StreamableSessionManager;
 
   // Rate limiting state
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
@@ -73,6 +75,7 @@ export class HttpTransport {
     config: HttpTransportConfig,
     onConnect?: (transport: Transport) => void | Promise<void>,
   ) {
+    this.sessionManager = new StreamableSessionManager(this.transports);
     this.config = {
       ...config,
       host: config.host ?? "127.0.0.1",
@@ -176,6 +179,10 @@ export class HttpTransport {
         this.rateLimitCleanupInterval.unref();
       }
 
+      if (!this.config.stateless) {
+        this.sessionManager.startSweep();
+      }
+
       this.server.on("error", reject);
 
       this.server.listen(this.config.port, this.config.host, () => {
@@ -196,17 +203,8 @@ export class HttpTransport {
       this.rateLimitCleanupInterval = null;
     }
 
-    // Close all active transports in parallel
-    await Promise.allSettled(
-      [...this.transports.entries()].map(async ([sessionId, transport]) => {
-        try {
-          await transport.close();
-        } catch {
-          logger.warn("Error closing transport during shutdown", { sessionId });
-        }
-      }),
-    );
-    this.transports.clear();
+    // Close all active transports and stop idle/TTL sweep
+    await this.sessionManager.closeAll();
 
     return new Promise((resolve) => {
       if (this.server) {
@@ -417,6 +415,7 @@ export class HttpTransport {
             this.config,
             this.transports,
             this.onConnect,
+            this.sessionManager,
           );
         }
         return;

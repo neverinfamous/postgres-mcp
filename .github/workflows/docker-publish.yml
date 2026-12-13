@@ -176,8 +176,9 @@ jobs:
           # Start with codemode filter (no PG connection needed for init)
           docker run --rm -d --name smoke-http -p 3000:3000 \
             -e MCP_TRANSPORT=http -e PORT=3000 -e HOST=0.0.0.0 \
+            -e ALLOWED_IO_ROOTS=/tmp \
             -e TOOL_FILTER=codemode smoke-test:latest \
-            --transport http --port 3000 --server-host 0.0.0.0 --no-auth-enforcement --tool-filter codemode
+            --transport http --port 3000 --server-host 0.0.0.0 --allow-unauthenticated-network --allowed-io-roots /tmp --tool-filter codemode
           sleep 5
           if ! docker ps --filter name=smoke-http --format '{{.Status}}' | grep -q "Up"; then
             echo "❌ HTTP smoke test failed — container crashed"

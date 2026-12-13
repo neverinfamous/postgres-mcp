@@ -20,6 +20,15 @@ export const HTTP_KEEP_ALIVE_TIMEOUT_MS = 65_000;
 /** Headers timeout (ms) — must be > keepAliveTimeout per Node.js docs */
 export const HTTP_HEADERS_TIMEOUT_MS = 66_000;
 
+/** Stateful Streamable HTTP session idle timeout (30 minutes) */
+export const SESSION_IDLE_TIMEOUT_MS = 30 * 60_000;
+
+/** Stateful Streamable HTTP background sweep interval (1 minute) */
+export const SESSION_SWEEP_INTERVAL_MS = 60_000;
+
+/** Stateful Streamable HTTP absolute session TTL (24 hours) */
+export const SESSION_ABSOLUTE_TTL_MS = 24 * 60 * 60_000;
+
 // =============================================================================
 // Configuration
 // =============================================================================

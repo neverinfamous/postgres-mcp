@@ -233,3 +233,174 @@ export class ExtensionNotAvailableError extends PostgresMcpError {
     );
   }
 }
+
+/**
+ * Configuration error for invalid CLI/file/env settings
+ */
+export class ConfigurationError extends PostgresMcpError {
+  constructor(
+    message: string,
+    details?: Record<string, unknown>,
+    options?: {
+      code?: string;
+      suggestion?: string;
+      cause?: Error;
+    },
+  ) {
+    super(
+      message,
+      options?.code ?? "CONFIG_ERROR",
+      ErrorCategory.CONFIGURATION,
+      {
+        suggestion:
+          options?.suggestion ??
+          "Verify CLI flags, environment variables, and configuration file settings.",
+        details,
+        recoverable: false,
+        cause: options?.cause,
+      },
+    );
+  }
+}
+
+/**
+ * Resource not found error
+ */
+export class ResourceNotFoundError extends PostgresMcpError {
+  constructor(
+    message: string,
+    details?: Record<string, unknown>,
+    options?: {
+      code?: string;
+      suggestion?: string;
+      resourceType?: string;
+      resourceName?: string;
+      cause?: Error;
+    },
+  ) {
+    const mergedDetails: Record<string, unknown> = {
+      ...details,
+      ...(options?.resourceType !== undefined
+        ? { resourceType: options.resourceType }
+        : {}),
+      ...(options?.resourceName !== undefined
+        ? { resourceName: options.resourceName }
+        : {}),
+    };
+    super(
+      message,
+      options?.code ?? "RESOURCE_NOT_FOUND",
+      ErrorCategory.RESOURCE,
+      {
+        suggestion: options?.suggestion,
+        details:
+          Object.keys(mergedDetails).length > 0 ? mergedDetails : undefined,
+        recoverable: false,
+        cause: options?.cause,
+      },
+    );
+  }
+}
+
+/**
+ * Execution timeout error (statement_timeout, lock_timeout, or Code Mode sandbox timeout)
+ */
+export class TimeoutError extends PostgresMcpError {
+  constructor(
+    message: string,
+    details?: Record<string, unknown>,
+    options?: {
+      code?: string;
+      suggestion?: string;
+      timeoutMs?: number;
+      cause?: Error;
+    },
+  ) {
+    const mergedDetails: Record<string, unknown> = {
+      ...details,
+      ...(options?.timeoutMs !== undefined
+        ? { timeoutMs: options.timeoutMs }
+        : {}),
+    };
+    super(message, options?.code ?? "TIMEOUT_ERROR", ErrorCategory.TIMEOUT, {
+      suggestion:
+        options?.suggestion ??
+        "Simplify the query or script, add appropriate indexes, or increase the configured timeout.",
+      details:
+        Object.keys(mergedDetails).length > 0 ? mergedDetails : undefined,
+      recoverable: true,
+      cause: options?.cause,
+    });
+  }
+}
+
+/**
+ * Rate limit enforcement error (HTTP rate limit, Code Mode throttling, or connection saturation)
+ */
+export class RateLimitError extends PostgresMcpError {
+  constructor(
+    message: string,
+    details?: Record<string, unknown>,
+    options?: {
+      code?: string;
+      suggestion?: string;
+      retryAfterMs?: number;
+      limit?: number;
+      cause?: Error;
+    },
+  ) {
+    const mergedDetails: Record<string, unknown> = {
+      ...details,
+      ...(options?.retryAfterMs !== undefined
+        ? { retryAfterMs: options.retryAfterMs }
+        : {}),
+      ...(options?.limit !== undefined ? { limit: options.limit } : {}),
+    };
+    super(
+      message,
+      options?.code ?? "RATE_LIMIT_ERROR",
+      ErrorCategory.RATE_LIMIT,
+      {
+        suggestion:
+          options?.suggestion ??
+          "Wait before retrying and batch operations where possible.",
+        details:
+          Object.keys(mergedDetails).length > 0 ? mergedDetails : undefined,
+        recoverable: true,
+        cause: options?.cause,
+      },
+    );
+  }
+}
+
+/**
+ * Concurrency or optimistic locking conflict error (OCC version mismatch, serialization failure, deadlock)
+ */
+export class ConflictError extends PostgresMcpError {
+  constructor(
+    message: string,
+    details?: Record<string, unknown>,
+    options?: {
+      code?: string;
+      suggestion?: string;
+      conflictType?: string;
+      cause?: Error;
+    },
+  ) {
+    const mergedDetails: Record<string, unknown> = {
+      ...details,
+      ...(options?.conflictType !== undefined
+        ? { conflictType: options.conflictType }
+        : {}),
+    };
+    super(message, options?.code ?? "CONFLICT_ERROR", ErrorCategory.CONFLICT, {
+      suggestion:
+        options?.suggestion ??
+        "Re-read the current row or transaction state and retry the operation.",
+      details:
+        Object.keys(mergedDetails).length > 0 ? mergedDetails : undefined,
+      recoverable: true,
+      cause: options?.cause,
+    });
+  }
+}

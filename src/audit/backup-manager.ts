@@ -5,41 +5,28 @@
  * Non-throwing by design: snapshot failures log to stderr without blocking tool execution.
  */
 
+import { readdir } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import {
-  chmod,
-  lstat,
-  writeFile,
-  readFile,
-  readdir,
-  mkdir,
-  stat,
-  unlink,
-  rename,
-} from "node:fs/promises";
-import { join, dirname, basename } from "node:path";
-import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
-import { promisify } from "node:util";
-import { runSequential } from "../utils/async-helpers.js";
-import {
-  DEFAULT_MAX_DATA_SIZE_BYTES,
   SNAPSHOT_TOOL_ARGS,
   buildTableDdl,
-  captureVolumeMetadata,
   captureTableData,
-  parseSnapshotContent,
+  captureVolumeMetadata,
 } from "./backup-capture.js";
+import {
+  SNAPSHOT_EXT,
+  collectSnapshotStats,
+  ensureSnapshotDirectory,
+  isSnapshotFilename,
+  pruneExpiredSnapshots,
+  queueCompressedSnapshotWrite,
+  readDecompressedSnapshotFile,
+} from "./backup-io.js";
 import type {
   BackupConfig,
-  SnapshotMetadata,
   SnapshotContent,
+  SnapshotMetadata,
 } from "./types.js";
-
-const gzipAsync = promisify(gzipCb);
-const gunzipAsync = promisify<Buffer, ZlibOptions, Buffer>(gunzipCb);
-const MAX_SNAPSHOT_DECOMPRESS_BYTES =
-  DEFAULT_MAX_DATA_SIZE_BYTES + 2 * 1024 * 1024;
-const SNAPSHOT_EXT = ".snapshot.json.gz";
-const SNAPSHOT_EXT_LEGACY = ".snapshot.json";
 
 export interface SnapshotQueryAdapter {
   executeQuery(
@@ -63,12 +50,18 @@ export interface SnapshotQueryAdapter {
 export class BackupManager {
   readonly config: BackupConfig;
   private readonly snapshotDir: string;
+  private readonly allowedIoRoots: readonly string[] | undefined;
   private dirEnsured = false;
   private readonly pendingWrites = new Set<Promise<void>>();
 
-  constructor(config: BackupConfig, auditLogPath: string) {
+  constructor(
+    config: BackupConfig,
+    auditLogPath: string,
+    allowedIoRoots?: readonly string[],
+  ) {
     this.config = config;
     this.snapshotDir = join(dirname(auditLogPath), "snapshots");
+    this.allowedIoRoots = allowedIoRoots;
   }
 
   shouldSnapshot(toolName: string): boolean {
@@ -93,20 +86,35 @@ export class BackupManager {
       const mapping = SNAPSHOT_TOOL_ARGS[toolName];
       if (!mapping) return undefined;
 
-    const rawTarget = args[mapping.targetKey];
-    const target = typeof rawTarget === "string" ? rawTarget : "unknown";
-    const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
-    const schema = typeof rawSchema === "string" ? rawSchema : "public";
-    if (
-      toolName === "pg_migration_apply" ||
-      toolName === "pg_migration_rollback"
-    ) {
-      return await this.captureSchemaSnapshot(logAs ?? toolName, target, requestId);
-    }
-    if (toolName === "pg_drop_schema") {
-      return await this.captureSchemaDropSnapshot(logAs ?? toolName, target, requestId, adapter);
-    }
-    return await this.captureObjectSnapshot(logAs ?? toolName, target, schema, requestId, adapter);
+      const rawTarget = args[mapping.targetKey];
+      const target = typeof rawTarget === "string" ? rawTarget : "unknown";
+      const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
+      const schema = typeof rawSchema === "string" ? rawSchema : "public";
+      if (
+        toolName === "pg_migration_apply" ||
+        toolName === "pg_migration_rollback"
+      ) {
+        return await this.captureSchemaSnapshot(
+          logAs ?? toolName,
+          target,
+          requestId,
+        );
+      }
+      if (toolName === "pg_drop_schema") {
+        return await this.captureSchemaDropSnapshot(
+          logAs ?? toolName,
+          target,
+          requestId,
+          adapter,
+        );
+      }
+      return await this.captureObjectSnapshot(
+        logAs ?? toolName,
+        target,
+        schema,
+        requestId,
+        adapter,
+      );
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       process.stderr.write(
@@ -125,12 +133,14 @@ export class BackupManager {
       const files = await readdir(this.snapshotDir);
       const results: (SnapshotMetadata | null)[] = await Promise.all(
         files
-          .filter(
-            (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
-          )
+          .filter(isSnapshotFilename)
           .map(async (file): Promise<SnapshotMetadata | null> => {
             try {
-              const parsed = await this.readSnapshotFile(file);
+              const parsed = await readDecompressedSnapshotFile(
+                this.snapshotDir,
+                file,
+                this.allowedIoRoots,
+              );
               return parsed ? { ...parsed.metadata, filename: file } : null;
             } catch {
               return null;
@@ -140,12 +150,9 @@ export class BackupManager {
       const snapshots = results.filter(
         (s): s is SnapshotMetadata => s !== null,
       );
-
-      // Sort newest first
       snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
       return snapshots;
     } catch {
-      // Intentional: listSnapshots is best-effort — return empty on error
       return [];
     }
   }
@@ -155,11 +162,13 @@ export class BackupManager {
    */
   async getSnapshot(filename: string): Promise<SnapshotContent | null> {
     try {
-      // Sanitize: only allow the basename to prevent path traversal
       const safe = basename(filename);
-      return await this.readSnapshotFile(safe);
+      return await readDecompressedSnapshotFile(
+        this.snapshotDir,
+        safe,
+        this.allowedIoRoots,
+      );
     } catch {
-      // Intentional: getSnapshot is best-effort — return null on corrupt/missing file
       return null;
     }
   }
@@ -169,70 +178,19 @@ export class BackupManager {
    */
   async cleanup(): Promise<number> {
     if (!this.config.enabled) return 0;
-
     try {
-      const files = await readdir(this.snapshotDir);
-      const snapshotFiles = files.filter(
-        (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
+      return await pruneExpiredSnapshots(
+        this.snapshotDir,
+        this.config.maxAgeDays,
+        this.config.maxCount,
       );
-
-      if (snapshotFiles.length === 0) return 0;
-
-      // Gather file info in parallel
-      const rawInfos = await Promise.all(
-        snapshotFiles.map(async (file) => {
-          const filePath = join(this.snapshotDir, file);
-          try {
-            const stats = await stat(filePath);
-            return { name: file, mtime: stats.mtime, path: filePath };
-          } catch {
-            return null;
-          }
-        }),
-      );
-      const fileInfos = rawInfos.filter(
-        (info): info is { name: string; mtime: Date; path: string } =>
-          info !== null,
-      );
-
-      // Sort oldest first
-      fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
-
-      let deleted = 0;
-      const now = Date.now();
-      const maxAgeMs = this.config.maxAgeDays * 24 * 60 * 60 * 1000;
-
-      // Preserve oldest-first deletion accounting sequentially
-      await runSequential(fileInfos, async (info) => {
-        const age = now - info.mtime.getTime();
-        const overAge = age > maxAgeMs;
-        const overCount = fileInfos.length - deleted > this.config.maxCount;
-        if (overAge || overCount) {
-          try {
-            await unlink(info.path);
-            deleted++;
-          } catch {
-            // Skip undeletable files
-          }
-        }
-      });
-
-      if (deleted > 0) {
-        process.stderr.write(
-          `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,
-        );
-      }
-
-      return deleted;
     } catch {
-      // Intentional: cleanup is best-effort — don't fail on inaccessible directory
       return 0;
     }
   }
 
   /**
-   * Flush all pending async snapshot writes.
-   * Call during graceful shutdown to ensure all snapshots are persisted.
+   * Flush all pending async snapshot writes during graceful shutdown.
    */
   async flush(): Promise<void> {
     if (this.pendingWrites.size > 0) {
@@ -246,44 +204,11 @@ export class BackupManager {
     totalSizeKB: number;
   }> {
     try {
-      const files = await readdir(this.snapshotDir);
-      const snapshotFiles = files.filter(
-        (f) => f.endsWith(SNAPSHOT_EXT) || f.endsWith(SNAPSHOT_EXT_LEGACY),
-      );
-      let totalSize = 0;
-      let oldestMtime: Date | undefined;
-
-      const statsList = await Promise.all(
-        snapshotFiles.map(async (file) => {
-          try {
-            return await stat(join(this.snapshotDir, file));
-          } catch {
-            return null;
-          }
-        }),
-      );
-      for (const stats of statsList) {
-        if (!stats) continue;
-        totalSize += stats.size;
-        if (!oldestMtime || stats.mtime < oldestMtime) {
-          oldestMtime = stats.mtime;
-        }
-      }
-
-      return {
-        count: snapshotFiles.length,
-        ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
-        totalSizeKB: Math.round(totalSize / 1024),
-      };
+      return await collectSnapshotStats(this.snapshotDir);
     } catch {
-      // Intentional: stats gathering is best-effort — return zero counts
       return { count: 0, totalSizeKB: 0 };
     }
   }
-
-  // =========================================================================
-  // Private snapshot capture methods
-  // =========================================================================
 
   private async captureObjectSnapshot(
     toolName: string,
@@ -292,7 +217,6 @@ export class BackupManager {
     requestId: string,
     adapter: SnapshotQueryAdapter,
   ): Promise<string | undefined> {
-    // Parse schema.table format
     let tableName = target;
     let schemaName = schema;
     if (target.includes(".")) {
@@ -339,9 +263,7 @@ export class BackupManager {
     target: string,
     requestId: string,
   ): Promise<string | undefined> {
-    // For migration tools, we just record the migration context
     const ddl = `-- Pre-migration schema snapshot\n-- Tool: ${toolName}\n-- Target: ${target}\n-- Timestamp: ${new Date().toISOString()}\n-- Note: Full schema capture requires pg_dump; this is a marker for audit correlation.`;
-
     return this.writeSnapshot(toolName, target, "migration", requestId, ddl);
   }
 
@@ -351,7 +273,6 @@ export class BackupManager {
     requestId: string,
     adapter: SnapshotQueryAdapter,
   ): Promise<string | undefined> {
-    // List all objects in the schema before it's dropped
     let ddl = `-- Pre-drop snapshot of schema "${schema}"\n`;
     try {
       const tables = await adapter.executeQuery(
@@ -371,7 +292,6 @@ export class BackupManager {
     } catch {
       ddl += "-- Could not enumerate schema objects\n";
     }
-
     return this.writeSnapshot(toolName, schema, schema, requestId, ddl);
   }
 
@@ -404,7 +324,7 @@ export class BackupManager {
         schema,
         type: data ? "ddl+data" : "ddl",
         requestId,
-        sizeBytes: 0, // Updated after serialization
+        sizeBytes: 0,
         ...(volumeMeta?.rowCount !== undefined && {
           rowCount: volumeMeta.rowCount,
         }),
@@ -420,74 +340,19 @@ export class BackupManager {
       data,
     };
 
-    // Compute exact serialized byte size on metadata without string-replace hazards
-    const initialJson = JSON.stringify(content, null, 2);
-    content.metadata.sizeBytes = Buffer.byteLength(initialJson, "utf-8");
-    const finalJson = JSON.stringify(content, null, 2);
-
-    const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
-    const filePath = join(this.snapshotDir, filename);
-
-    // Async atomic write (tmp -> rename) with restrictive 0o600 permissions
-    const tmpPath = `${filePath}.tmp`;
-    const writePromise = writeFile(tmpPath, compressed, { mode: 0o600 })
-      .then(async () => {
-        await chmod(tmpPath, 0o600).catch(() => undefined);
-        await rename(tmpPath, filePath);
-      })
-      .catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        process.stderr.write(
-          `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
-        );
-        void unlink(tmpPath).catch(() => null);
-      });
-    this.pendingWrites.add(writePromise);
-    void writePromise.finally(() => {
-      this.pendingWrites.delete(writePromise);
-    });
-
+    await queueCompressedSnapshotWrite(
+      this.snapshotDir,
+      filename,
+      content,
+      this.pendingWrites,
+      this.allowedIoRoots,
+    );
     return filename;
-  }
-
-  /**
-   * Read and decompress a snapshot file (async bounded gunzip + symlink rejection).
-   */
-  private async readSnapshotFile(
-    filename: string,
-  ): Promise<SnapshotContent | null> {
-    const filePath = join(this.snapshotDir, filename);
-    const fileStat = await lstat(filePath);
-    if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
-      return null;
-    }
-    if (fileStat.size > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
-      return null;
-    }
-    const raw = await readFile(filePath);
-    const decompressed =
-      raw[0] === 0x1f && raw[1] === 0x8b
-        ? await gunzipAsync(raw, {
-            maxOutputLength: MAX_SNAPSHOT_DECOMPRESS_BYTES,
-          })
-        : raw;
-    return parseSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
   }
 
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
-    const existing = await lstat(this.snapshotDir).catch(() => null);
-    if (existing?.isSymbolicLink()) {
-      throw new Error(
-        `Refusing to use symlinked snapshot directory: ${this.snapshotDir}`,
-      );
-    }
-    try {
-      await mkdir(this.snapshotDir, { recursive: true, mode: 0o700 });
-      await chmod(this.snapshotDir, 0o700).catch(() => undefined);
-      this.dirEnsured = true;
-    } catch {
-      this.dirEnsured = true;
-    }
+    await ensureSnapshotDirectory(this.snapshotDir, this.allowedIoRoots);
+    this.dirEnsured = true;
   }
 }

@@ -13,6 +13,7 @@ import { logger } from "./utils/logger.js";
 import type { TransportType } from "./types/index.js";
 import { VERSION } from "./utils/version.js";
 import { redactInlineSecrets } from "./utils/log-sanitizer.js";
+import { parseAllowedIoRoots } from "./utils/security-utils.js";
 import {
   buildDatabaseConfig,
   buildOAuthConfig,
@@ -61,6 +62,7 @@ interface CliOptions extends CliAuditOptions {
   oauthClockTolerance?: number;
   trustProxy?: boolean;
   allowedHosts?: string;
+  allowedIoRoots?: string;
   allowUnauthenticatedNetwork?: boolean;
   allowCopyProgram?: boolean;
 }
@@ -88,15 +90,72 @@ function isTransportType(val: string | undefined): val is TransportType {
 const parseCommanderInt = (value: string): number =>
   parseStrictCliInt(value, "CLI numeric option");
 
-async function runStartAction(options: CliOptions): Promise<void> {
+function applyStartupLogAndEnv(options: CliOptions): void {
   const rawLogLevel = options.logLevel ?? process.env["LOG_LEVEL"];
   if (isLogLevel(rawLogLevel)) {
     logger.setLevel(rawLogLevel);
   }
-
   if (options.allowCopyProgram === true) {
     process.env["ALLOW_COPY_PROGRAM"] = "true";
   }
+}
+
+async function dispatchConfiguredTransport(params: {
+  transport: TransportType;
+  adapter: PostgresAdapter;
+  toolFilter: string | undefined;
+  oauthConfig: Awaited<ReturnType<typeof buildOAuthConfig>>;
+  options: CliOptions;
+  auditConfig: ReturnType<typeof buildAuditConfigFromOptions>;
+  openTelemetry: boolean;
+  allowedIoRoots: string[] | undefined;
+}): Promise<void> {
+  const {
+    transport,
+    adapter,
+    toolFilter,
+    oauthConfig,
+    options,
+    auditConfig,
+    openTelemetry,
+    allowedIoRoots,
+  } = params;
+  if (transport === "http") {
+    if (
+      !oauthConfig?.enabled &&
+      !options.authToken &&
+      !process.env["MCP_AUTH_TOKEN"]
+    ) {
+      logger.warn(
+        "HTTP transport started WITHOUT authentication — all clients have unrestricted access. " +
+          "Enable OAuth with --oauth-enabled or use --auth-token for simple bearer auth.",
+      );
+    }
+    const { allowedIoRoots: _rawIoRoots, ...httpBaseOptions } = options;
+    await startHttpServer(
+      adapter,
+      toolFilter,
+      oauthConfig,
+      {
+        ...httpBaseOptions,
+        openTelemetry,
+        ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
+      },
+      auditConfig,
+    );
+    return;
+  }
+  await startStdioServer(
+    adapter,
+    toolFilter,
+    auditConfig,
+    openTelemetry,
+    allowedIoRoots,
+  );
+}
+
+async function runStartAction(options: CliOptions): Promise<void> {
+  applyStartupLogAndEnv(options);
 
   const adapter = new PostgresAdapter();
 
@@ -120,6 +179,9 @@ async function runStartAction(options: CliOptions): Promise<void> {
     }
 
     const auditConfig = buildAuditConfigFromOptions(options);
+    const allowedIoRoots = parseAllowedIoRoots(
+      options.allowedIoRoots ?? process.env["ALLOWED_IO_ROOTS"],
+    );
     const openTelemetry =
       options.opentelemetry === true
         ? true
@@ -133,32 +195,16 @@ async function runStartAction(options: CliOptions): Promise<void> {
       ? rawTransport
       : "stdio";
 
-    if (transport === "http") {
-      if (
-        !oauthConfig?.enabled &&
-        !options.authToken &&
-        !process.env["MCP_AUTH_TOKEN"]
-      ) {
-        logger.warn(
-          "HTTP transport started WITHOUT authentication — all clients have unrestricted access. " +
-            "Enable OAuth with --oauth-enabled or use --auth-token for simple bearer auth.",
-        );
-      }
-      await startHttpServer(
-        adapter,
-        toolFilter,
-        oauthConfig,
-        { ...options, openTelemetry },
-        auditConfig,
-      );
-    } else {
-      await startStdioServer(
-        adapter,
-        toolFilter,
-        auditConfig,
-        openTelemetry,
-      );
-    }
+    await dispatchConfiguredTransport({
+      transport,
+      adapter,
+      toolFilter,
+      oauthConfig,
+      options,
+      auditConfig,
+      openTelemetry,
+      allowedIoRoots,
+    });
   } catch (error: unknown) {
     const rawMsg = error instanceof Error ? error.message : String(error);
     logger.error("Failed to start server", {
@@ -219,6 +265,10 @@ program
   .option(
     "--allowed-hosts <hosts>",
     "Comma-separated allowed Host header hostnames for HTTP transport (env: MCP_ALLOWED_HOSTS)",
+  )
+  .option(
+    "--allowed-io-roots <roots>",
+    "Comma-separated or JSON array of allowed absolute directory roots for host file I/O (env: ALLOWED_IO_ROOTS)",
   )
   .option(
     "--allow-unauthenticated-network",

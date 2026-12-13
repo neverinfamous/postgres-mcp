@@ -7,6 +7,7 @@
  */
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import {
   Client,
@@ -202,12 +203,14 @@ export async function startServer(
   port: number,
   extraArgs: string[] = [],
   label = "test",
+  envOverrides: Record<string, string | undefined> = {},
 ): Promise<void> {
   if (serverProcesses.has(port)) {
     stopServer(port);
   }
 
   const hasPostgres = extraArgs.includes("--postgres");
+  const defaultIoRoots = [tmpdir(), process.cwd()].join(",");
   const proc = spawn(
     "node",
     [
@@ -227,7 +230,9 @@ export async function startServer(
       windowsHide: true,
       env: {
         ...process.env,
+        ALLOWED_IO_ROOTS: process.env.ALLOWED_IO_ROOTS ?? defaultIoRoots,
         MCP_RATE_LIMIT_MAX: "10000",
+        ...envOverrides,
       },
     },
   );

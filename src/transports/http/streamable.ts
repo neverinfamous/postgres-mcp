@@ -2,7 +2,9 @@
  * postgres-mcp - Streamable HTTP Transport Handler
  *
  * Handles Streamable HTTP (MCP protocol 2025-11-25) requests on `/mcp`.
- * Supports GET (SSE stream), POST (initialize + messages), DELETE (terminate).
+ * Supports GET (SSE stream), POST (initialize + messages), DELETE (terminate),
+ * with principal ownership verification, per-principal quotas, 30m idle timeout,
+ * 24h absolute TTL, and in-flight request tracking (`S2`).
  */
 
 import { randomUUID } from "node:crypto";
@@ -14,9 +16,12 @@ import { asOptionalString } from "../../utils/type-guards.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { DEFAULTS, readBody } from "./security.js";
 import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
+import {
+  MAX_STREAMABLE_SESSIONS,
+  type StreamableSessionManager,
+} from "./session-manager.js";
 import type { HttpTransportConfig } from "./types.js";
 
-const MAX_STREAMABLE_SESSIONS = 1000;
 const sessionOwners = new WeakMap<
   NodeStreamableHTTPServerTransport,
   string | null
@@ -48,35 +53,61 @@ function isSessionOwnerAuthorized(
   return owner === currentSessionPrincipal();
 }
 
-function writeForbiddenSession(res: ServerResponse): void {
-  res.writeHead(403, { "Content-Type": "application/json" });
+function writeJsonRpcError(
+  res: ServerResponse,
+  statusCode: number,
+  code: number,
+  message: string,
+): void {
+  res.writeHead(statusCode, { "Content-Type": "application/json" });
   res.end(
     JSON.stringify({
       jsonrpc: "2.0",
-      error: {
-        code: -32001,
-        message: "Forbidden: Session belongs to a different principal",
-      },
+      error: { code, message },
       id: null,
     }),
   );
 }
 
-async function handleExistingStreamableSession(
+async function dispatchTrackedSessionRequest(
+  sessionId: string,
+  transport: NodeStreamableHTTPServerTransport,
   req: IncomingMessage,
   res: ServerResponse,
-  body: unknown,
-  sessionId: string,
-  transports: Map<string, NodeStreamableHTTPServerTransport>,
-): Promise<boolean> {
-  const existing = transports.get(sessionId);
-  if (!existing) return false;
-  if (!isSessionOwnerAuthorized(existing)) {
-    writeForbiddenSession(res);
-    return true;
+  sessionManager: StreamableSessionManager | undefined,
+  body?: unknown,
+): Promise<void> {
+  if (!isSessionOwnerAuthorized(transport)) {
+    writeJsonRpcError(
+      res,
+      403,
+      -32001,
+      "Forbidden: Session belongs to a different principal",
+    );
+    return;
   }
-  await existing.handleRequest(req, res, body);
-  return true;
+  if (sessionManager?.isAbsoluteTtlExpired(sessionId)) {
+    await sessionManager.evict(sessionId, "ttl");
+    writeJsonRpcError(
+      res,
+      401,
+      -32000,
+      "Unauthorized: Session absolute TTL expired",
+    );
+    return;
+  }
+  const invoke = async (): Promise<void> => {
+    if (body !== undefined) {
+      await transport.handleRequest(req, res, body);
+    } else {
+      await transport.handleRequest(req, res);
+    }
+  };
+  if (sessionManager) {
+    await sessionManager.runInFlight(sessionId, invoke);
+  } else {
+    await invoke();
+  }
 }
 
 async function readPostBody(
@@ -93,14 +124,7 @@ async function readPostBody(
     ) {
       return { ok: false };
     }
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error: Invalid JSON" },
-        id: null,
-      }),
-    );
+    writeJsonRpcError(res, 400, -32700, "Parse error: Invalid JSON");
     return { ok: false };
   }
 }
@@ -110,29 +134,22 @@ async function handleNonPostRequest(
   res: ServerResponse,
   sessionId: string | undefined,
   transports: Map<string, NodeStreamableHTTPServerTransport>,
+  sessionManager: StreamableSessionManager | undefined,
 ): Promise<void> {
   if (sessionId) {
     const existing = transports.get(sessionId);
     if (existing) {
-      if (!isSessionOwnerAuthorized(existing)) {
-        writeForbiddenSession(res);
-        return;
-      }
-      await existing.handleRequest(req, res);
+      await dispatchTrackedSessionRequest(
+        sessionId,
+        existing,
+        req,
+        res,
+        sessionManager,
+      );
       return;
     }
   }
-  res.writeHead(400, { "Content-Type": "application/json" });
-  res.end(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      error: {
-        code: -32000,
-        message: "Bad Request: No valid session ID provided",
-      },
-      id: null,
-    }),
-  );
+  writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
 }
 
 async function initializeStreamableSession(
@@ -140,50 +157,71 @@ async function initializeStreamableSession(
   res: ServerResponse,
   body: unknown,
   transports: Map<string, NodeStreamableHTTPServerTransport>,
-  onConnect?: (transport: Transport) => void | Promise<void>,
+  onConnect: ((transport: Transport) => void | Promise<void>) | undefined,
+  sessionManager: StreamableSessionManager | undefined,
 ): Promise<void> {
-  if (transports.size >= MAX_STREAMABLE_SESSIONS) {
-    res.writeHead(503, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: {
-          code: -32000,
-          message: "Service Unavailable: Maximum active MCP sessions reached",
-        },
-        id: null,
-      }),
+  const creatorPrincipal = currentSessionPrincipal();
+  if (
+    transports.size >= MAX_STREAMABLE_SESSIONS ||
+    sessionManager?.isFull() === true
+  ) {
+    writeJsonRpcError(
+      res,
+      503,
+      -32000,
+      "Service Unavailable: Maximum active MCP sessions reached",
     );
     return;
   }
-  const creatorPrincipal = currentSessionPrincipal();
+  if (sessionManager?.isPrincipalFull(creatorPrincipal) === true) {
+    writeJsonRpcError(
+      res,
+      429,
+      -32000,
+      "Too Many Requests: Maximum active MCP sessions for principal reached",
+    );
+    return;
+  }
+
+  let initializedSessionId: string | undefined;
   const newTransport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
     onsessioninitialized: (newSessionId: string) => {
+      initializedSessionId = newSessionId;
       logger.debug("Streamable HTTP session initialized", {
         sessionId: newSessionId,
       });
       sessionOwners.set(newTransport, creatorPrincipal);
-      transports.set(newSessionId, newTransport);
+      if (sessionManager) {
+        sessionManager.register(newSessionId, newTransport, creatorPrincipal);
+      } else {
+        transports.set(newSessionId, newTransport);
+      }
     },
   });
   sessionOwners.set(newTransport, creatorPrincipal);
   newTransport.onclose = () => {
-    const sid = newTransport.sessionId;
-    if (sid && transports.has(sid)) {
+    const sid = newTransport.sessionId ?? initializedSessionId;
+    if (!sid) return;
+    if (sessionManager) {
+      if (transports.has(sid)) {
+        logger.debug("Streamable HTTP transport closed", { sessionId: sid });
+        sessionManager.remove(sid);
+      }
+    } else if (transports.has(sid)) {
       logger.debug("Streamable HTTP transport closed", { sessionId: sid });
       transports.delete(sid);
     }
   };
   if (onConnect) await onConnect(newTransport);
   await newTransport.handleRequest(req, res, body);
+  if (initializedSessionId && sessionManager) {
+    sessionManager.touch(initializedSessionId);
+  }
 }
 
 /**
  * Handle Streamable HTTP requests on `/mcp`.
- *
- * Supports GET (SSE stream), POST (initialize + messages), DELETE (terminate).
- * Session management is handled via the `Mcp-Session-Id` header.
  */
 export async function handleStreamableRequest(
   req: IncomingMessage,
@@ -191,11 +229,12 @@ export async function handleStreamableRequest(
   config: HttpTransportConfig,
   transports: Map<string, NodeStreamableHTTPServerTransport>,
   onConnect?: (transport: Transport) => void | Promise<void>,
+  sessionManager?: StreamableSessionManager,
 ): Promise<void> {
   const sessionId = asOptionalString(req.headers["mcp-session-id"]);
 
   if (req.method !== "POST") {
-    await handleNonPostRequest(req, res, sessionId, transports);
+    await handleNonPostRequest(req, res, sessionId, transports, sessionManager);
     return;
   }
 
@@ -211,34 +250,32 @@ export async function handleStreamableRequest(
     return;
   }
 
-  if (
-    sessionId &&
-    (await handleExistingStreamableSession(
-      req,
-      res,
-      body,
-      sessionId,
-      transports,
-    ))
-  ) {
-    return;
+  if (sessionId) {
+    const existing = transports.get(sessionId);
+    if (existing) {
+      await dispatchTrackedSessionRequest(
+        sessionId,
+        existing,
+        req,
+        res,
+        sessionManager,
+        body,
+      );
+      return;
+    }
   }
 
   if (!sessionId && isInitializeRequest(body)) {
-    await initializeStreamableSession(req, res, body, transports, onConnect);
+    await initializeStreamableSession(
+      req,
+      res,
+      body,
+      transports,
+      onConnect,
+      sessionManager,
+    );
     return;
   }
 
-  // POST without session ID and not an initialization request
-  res.writeHead(400, { "Content-Type": "application/json" });
-  res.end(
-    JSON.stringify({
-      jsonrpc: "2.0",
-      error: {
-        code: -32000,
-        message: "Bad Request: No valid session ID provided",
-      },
-      id: null,
-    }),
-  );
+  writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
 }

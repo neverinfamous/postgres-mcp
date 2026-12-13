@@ -29,6 +29,7 @@ import {
   sanitizeIdentifiers,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
+import { assertSafeIoPath } from "../../../../utils/security-utils.js";
 
 function formatCsvCell(v: unknown, delim: string): string {
   if (v === null) return "";
@@ -276,6 +277,10 @@ async function handleCopyImport(
       : rawParams.format === "binary"
         ? "bin"
         : "csv";
+  const allowedIoRoots = adapter.getAllowedIoRoots();
+  if (rawParams.filePath !== undefined && allowedIoRoots !== undefined) {
+    assertSafeIoPath(rawParams.filePath, allowedIoRoots);
+  }
   const rawFilePath = rawParams.filePath ?? `/path/to/file.${ext}`;
   for (let i = 0; i < rawFilePath.length; i++) {
     const code = rawFilePath.charCodeAt(i);

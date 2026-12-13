@@ -25,7 +25,7 @@ import {
   registerAdapterResources,
   registerAdapterPrompts,
 } from "./mcp-registry.js";
-import type { AuditInterceptor } from "../audit/index.js";
+import type { AuditInterceptor, AuditLogger } from "../audit/index.js";
 import { validateQuery as doValidateQuery } from "../utils/query-validation.js";
 
 /**
@@ -46,6 +46,12 @@ export abstract class DatabaseAdapter {
 
   /** Optional audit interceptor for write/admin tools */
   private auditInterceptor: AuditInterceptor | null = null;
+
+  /** Optional audit logger instance for admin audit search tool */
+  private auditLogger: AuditLogger | null = null;
+
+  /** Configured ALLOWED_IO_ROOTS sandbox boundaries for host file operations */
+  private allowedIoRoots: readonly string[] | undefined = undefined;
 
   /** Active enabled tool names when registered under a tool filter */
   private enabledToolNames: ReadonlySet<string> | null = null;
@@ -81,6 +87,22 @@ export abstract class DatabaseAdapter {
    */
   getAuditInterceptor(): AuditInterceptor | null {
     return this.auditInterceptor;
+  }
+
+  setAuditLogger(auditLogger: AuditLogger | null): void {
+    this.auditLogger = auditLogger;
+  }
+
+  getAuditLogger(): AuditLogger | null {
+    return this.auditLogger;
+  }
+
+  setAllowedIoRoots(roots: readonly string[] | undefined): void {
+    this.allowedIoRoots = roots;
+  }
+
+  getAllowedIoRoots(): readonly string[] | undefined {
+    return this.allowedIoRoots;
   }
 
   /**

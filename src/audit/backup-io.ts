@@ -1,0 +1,207 @@
+/**
+ * postgres-mcp — Snapshot Filesystem I/O Helpers
+ *
+ * Extracted from backup-manager.ts to keep modules below the 500-line ceiling
+ * while enforcing symlink-free, `ALLOWED_IO_ROOTS`-bounded snapshot storage.
+ */
+
+import {
+  chmod,
+  lstat,
+  mkdir,
+  readdir,
+  readFile,
+  rename,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
+import { join } from "node:path";
+import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
+import { promisify } from "node:util";
+import { runSequential } from "../utils/async-helpers.js";
+import { assertSafeIoPath } from "../utils/security-utils.js";
+import {
+  DEFAULT_MAX_DATA_SIZE_BYTES,
+  parseSnapshotContent,
+} from "./backup-capture.js";
+import type { SnapshotContent } from "./types.js";
+
+const gzipAsync = promisify(gzipCb);
+const gunzipAsync = promisify<Buffer, ZlibOptions, Buffer>(gunzipCb);
+
+export const MAX_SNAPSHOT_DECOMPRESS_BYTES =
+  DEFAULT_MAX_DATA_SIZE_BYTES + 2 * 1024 * 1024;
+export const SNAPSHOT_EXT = ".snapshot.json.gz";
+export const SNAPSHOT_EXT_LEGACY = ".snapshot.json";
+
+export function isSnapshotFilename(filename: string): boolean {
+  return (
+    filename.endsWith(SNAPSHOT_EXT) || filename.endsWith(SNAPSHOT_EXT_LEGACY)
+  );
+}
+
+export async function ensureSnapshotDirectory(
+  snapshotDir: string,
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<void> {
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(snapshotDir, allowedIoRoots, { allowDirectory: true });
+  }
+  const existing = await lstat(snapshotDir).catch(() => null);
+  if (existing?.isSymbolicLink()) {
+    throw new Error(
+      `Refusing to use symlinked snapshot directory: ${snapshotDir}`,
+    );
+  }
+  await mkdir(snapshotDir, { recursive: true, mode: 0o700 });
+  await chmod(snapshotDir, 0o700).catch(() => undefined);
+}
+
+export async function readDecompressedSnapshotFile(
+  snapshotDir: string,
+  filename: string,
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<SnapshotContent | null> {
+  const filePath = join(snapshotDir, filename);
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(filePath, allowedIoRoots);
+  }
+  const fileStat = await lstat(filePath);
+  if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+    return null;
+  }
+  if (fileStat.size > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
+    return null;
+  }
+  const raw = await readFile(filePath);
+  const decompressed =
+    raw[0] === 0x1f && raw[1] === 0x8b
+      ? await gunzipAsync(raw, {
+          maxOutputLength: MAX_SNAPSHOT_DECOMPRESS_BYTES,
+        })
+      : raw;
+  return parseSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
+}
+
+export async function queueCompressedSnapshotWrite(
+  snapshotDir: string,
+  filename: string,
+  content: SnapshotContent,
+  pendingWrites: Set<Promise<void>>,
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<void> {
+  const filePath = join(snapshotDir, filename);
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(filePath, allowedIoRoots);
+  }
+  const initialJson = JSON.stringify(content, null, 2);
+  content.metadata.sizeBytes = Buffer.byteLength(initialJson, "utf-8");
+  const finalJson = JSON.stringify(content, null, 2);
+
+  const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
+  const tmpPath = `${filePath}.tmp`;
+  const writePromise = writeFile(tmpPath, compressed, { mode: 0o600 })
+    .then(async () => {
+      await chmod(tmpPath, 0o600).catch(() => undefined);
+      await rename(tmpPath, filePath);
+    })
+    .catch((err: unknown) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(
+        `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
+      );
+      void unlink(tmpPath).catch(() => null);
+    });
+
+  pendingWrites.add(writePromise);
+  void writePromise.finally(() => {
+    pendingWrites.delete(writePromise);
+  });
+}
+
+export async function pruneExpiredSnapshots(
+  snapshotDir: string,
+  maxAgeDays: number,
+  maxCount: number,
+): Promise<number> {
+  const files = await readdir(snapshotDir);
+  const snapshotFiles = files.filter(isSnapshotFilename);
+  if (snapshotFiles.length === 0) return 0;
+
+  const rawInfos = await Promise.all(
+    snapshotFiles.map(async (file) => {
+      const filePath = join(snapshotDir, file);
+      try {
+        const stats = await stat(filePath);
+        return { name: file, mtime: stats.mtime, path: filePath };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  const fileInfos = rawInfos.filter(
+    (info): info is { name: string; mtime: Date; path: string } =>
+      info !== null,
+  );
+  fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
+
+  let deleted = 0;
+  const now = Date.now();
+  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+
+  await runSequential(fileInfos, async (info) => {
+    const age = now - info.mtime.getTime();
+    const overAge = age > maxAgeMs;
+    const overCount = fileInfos.length - deleted > maxCount;
+    if (overAge || overCount) {
+      try {
+        await unlink(info.path);
+        deleted++;
+      } catch {
+        // Skip undeletable files
+      }
+    }
+  });
+
+  if (deleted > 0) {
+    process.stderr.write(
+      `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,
+    );
+  }
+  return deleted;
+}
+
+export async function collectSnapshotStats(snapshotDir: string): Promise<{
+  count: number;
+  oldestAge?: string;
+  totalSizeKB: number;
+}> {
+  const files = await readdir(snapshotDir);
+  const snapshotFiles = files.filter(isSnapshotFilename);
+  let totalSize = 0;
+  let oldestMtime: Date | undefined;
+
+  const statsList = await Promise.all(
+    snapshotFiles.map(async (file) => {
+      try {
+        return await stat(join(snapshotDir, file));
+      } catch {
+        return null;
+      }
+    }),
+  );
+  for (const stats of statsList) {
+    if (!stats) continue;
+    totalSize += stats.size;
+    if (!oldestMtime || stats.mtime < oldestMtime) {
+      oldestMtime = stats.mtime;
+    }
+  }
+
+  return {
+    count: snapshotFiles.length,
+    ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
+    totalSizeKB: Math.round(totalSize / 1024),
+  };
+}

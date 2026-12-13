@@ -68,4 +68,9 @@ export {
   ValidationError,
   TransactionError,
   ExtensionNotAvailableError,
+  ConfigurationError,
+  ResourceNotFoundError,
+  TimeoutError,
+  RateLimitError,
+  ConflictError,
 } from "./errors.js";

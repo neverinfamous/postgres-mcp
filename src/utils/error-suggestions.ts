@@ -327,13 +327,24 @@ const ERROR_SUGGESTIONS: {
     pattern: /rate limit exceeded/i,
     suggestion:
       "Wait before retrying. Combine multiple operations into fewer pg_execute_code calls.",
-    category: ErrorCategory.PERMISSION,
+    category: ErrorCategory.RATE_LIMIT,
+    code: "RATE_LIMIT_ERROR",
   },
   {
-    pattern: /execution timed out/i,
+    pattern:
+      /(?:execution timed out|canceling statement due to (?:statement|lock) timeout)/i,
     suggestion:
-      "Reduce code complexity or increase timeout (max 30s). Break into smaller operations.",
-    category: ErrorCategory.QUERY,
+      "Reduce query/code complexity or increase timeout (max 30s). Break into smaller operations.",
+    category: ErrorCategory.TIMEOUT,
+    code: "TIMEOUT_ERROR",
+  },
+  {
+    pattern:
+      /(?:could not serialize access due to|deadlock detected|version conflict: expected version)/i,
+    suggestion:
+      "Concurrent modification detected. Re-read the current state and retry the transaction or update.",
+    category: ErrorCategory.CONFLICT,
+    code: "CONFLICT_ERROR",
   },
   {
     pattern: /sandbox.*not initialized/i,

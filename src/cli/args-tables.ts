@@ -1,0 +1,125 @@
+/**
+ * postgres-mcp — CLI Argument Tables & Help Text
+ *
+ * Extracted from args.ts to keep modules below the 500-line ceiling.
+ */
+
+import { VERSION } from "../utils/version.js";
+
+export interface ArgAccumulator {
+  oauthEnabled: boolean;
+  oauthIssuer?: string | undefined;
+  oauthAudience?: string | undefined;
+  oauthJwksUri?: string | undefined;
+  oauthClockTolerance?: number | undefined;
+  pgConnectionString?: string | undefined;
+  pgHost?: string | undefined;
+  pgPort?: number | undefined;
+  pgUser?: string | undefined;
+  pgPassword?: string | undefined;
+  pgDatabase?: string | undefined;
+  pgSsl: boolean;
+  poolMax?: number | undefined;
+}
+
+export const STRING_RESULT_FLAGS: ReadonlyMap<
+  string,
+  "serverHost" | "auditLogPath" | "configPath"
+> = new Map([
+  ["--server-host", "serverHost"],
+  ["--audit-log", "auditLogPath"],
+  ["--config", "configPath"],
+]);
+
+export const INT_RESULT_FLAGS: ReadonlyMap<
+  string,
+  "port" | "auditLogMaxSize" | "metricsPort"
+> = new Map([
+  ["--port", "port"],
+  ["-p", "port"],
+  ["--audit-log-max-size", "auditLogMaxSize"],
+  ["--metrics-port", "metricsPort"],
+]);
+
+export const STRING_ACC_FLAGS: ReadonlyMap<
+  string,
+  | "pgConnectionString"
+  | "pgHost"
+  | "pgUser"
+  | "pgPassword"
+  | "pgDatabase"
+  | "oauthIssuer"
+  | "oauthAudience"
+  | "oauthJwksUri"
+> = new Map([
+  ["--postgres", "pgConnectionString"],
+  ["--host", "pgHost"],
+  ["--user", "pgUser"],
+  ["--password", "pgPassword"],
+  ["--database", "pgDatabase"],
+  ["--oauth-issuer", "oauthIssuer"],
+  ["--oauth-audience", "oauthAudience"],
+  ["--oauth-jwks-uri", "oauthJwksUri"],
+]);
+
+export const INT_ACC_FLAGS: ReadonlyMap<
+  string,
+  "pgPort" | "poolMax" | "oauthClockTolerance"
+> = new Map([
+  ["--pg-port", "pgPort"],
+  ["--pool-max", "poolMax"],
+  ["--oauth-clock-tolerance", "oauthClockTolerance"],
+]);
+
+export function printVersion(): void {
+  console.error(`postgres-mcp version ${VERSION}`);
+}
+
+export function printHelp(): void {
+  console.error(`
+postgres-mcp - PostgreSQL MCP Server
+
+Usage: postgres-mcp [options]
+
+Connection Options:
+  --postgres <url>          PostgreSQL connection string
+                            (postgres://user:pass@host:port/database)
+  --host <host>             PostgreSQL host (default: localhost)
+  --pg-port <port>          PostgreSQL port (default: 5432)
+  --user <user>             PostgreSQL username (default: postgres)
+  --password <pass>         PostgreSQL password
+  --database <db>           PostgreSQL database name (default: postgres)
+  --ssl                     Enable SSL connection
+  --pool-max <n>            Maximum pool connections (default: 10)
+
+Server Options:
+  --config <path>           Load server configuration from YAML or JSON file (env: MCP_CONFIG_FILE)
+  --dump-config             Print effective secret-redacted configuration as JSON and exit
+  --transport, -t <type>    Transport type: stdio, http (default: stdio)
+  --port, -p <port>         HTTP port for http transport (default: 3000)
+  --server-host <host>      Server bind host for http transport (default: 127.0.0.1)
+  --allowed-io-roots <str>  Comma-separated or JSON array of allowed filesystem roots (env: ALLOWED_IO_ROOTS)
+  --tool-filter, -f <str>   Tool filter string (e.g., "starter", "readonly", "-vector,-postgis")
+  --log-level <level>       Log level: debug, info, notice, warning, error, critical, alert, emergency
+  --opentelemetry           Enable MCP SDK OpenTelemetry spans and metrics (env: MCP_OPENTELEMETRY)
+  --metrics-export [fmt]    Expose Prometheus /metrics endpoint (format: prometheus, env: MCP_METRICS_EXPORT)
+  --metrics-port <port>     Standalone Prometheus HTTP port in stdio mode (default: 9464, env: MCP_METRICS_PORT)
+
+OAuth Options:
+  --oauth-enabled, -o       Enable OAuth 2.1 authentication
+  --oauth-issuer <url>      Authorization server URL (issuer)
+  --oauth-audience <aud>    Expected token audience
+  --oauth-jwks-uri <url>    JWKS URI (auto-discovered from issuer if not set)
+  --oauth-clock-tolerance   Clock tolerance in seconds (default: 60)
+
+Audit Options:
+  --audit-log <path>        Enable JSONL audit trail for write/admin tool calls
+  --audit-redact            Omit tool arguments from audit entries
+  --audit-reads             Enable audit logging for read-scoped tool calls (default: off)
+  --audit-log-max-size <n>  Maximum log file size before rotation (default: 10485760)
+
+Other:
+  --version, -v             Show version
+  --help, -h                Show this help
+`);
+}

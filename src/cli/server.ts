@@ -29,7 +29,12 @@ import {
   TokenValidator,
   ALL_SCOPES,
 } from "../auth/index.js";
-import { ValidationError, type OAuthConfig } from "../types/index.js";
+import {
+  ConfigurationError,
+  ValidationError,
+  type OAuthConfig,
+} from "../types/index.js";
+import { isAbsolute } from "node:path";
 import { VERSION } from "../utils/version.js";
 import { parseStrictCliInt } from "./config.js";
 
@@ -41,6 +46,7 @@ export interface ServerCliOptions {
   enableHsts?: boolean;
   trustProxy?: boolean;
   allowedHosts?: string;
+  allowedIoRoots?: readonly string[];
   allowUnauthenticatedNetwork?: boolean;
   openTelemetry?: boolean;
 }
@@ -50,7 +56,13 @@ export async function startStdioServer(
   toolFilter?: string,
   auditConfig?: AuditConfig,
   openTelemetry?: boolean,
+  allowedIoRoots?: readonly string[],
 ): Promise<void> {
+  if (!allowedIoRoots || allowedIoRoots.length === 0) {
+    logger.warn(
+      "SECURITY WARNING: ALLOWED_IO_ROOTS is empty. Set ALLOWED_IO_ROOTS or --allowed-io-roots to confine host filesystem paths.",
+    );
+  }
   const server = new PostgresMcpServer({
     name: "postgres-mcp",
     version: VERSION,
@@ -58,6 +70,7 @@ export async function startStdioServer(
     toolFilter,
     auditConfig,
     openTelemetry,
+    ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
   });
 
   const shutdown = (): void => {
@@ -109,18 +122,24 @@ export function initHttpOAuth(
 
 function initSharedHttpAudit(
   adapter: PostgresAdapter,
+  allowedIoRoots: readonly string[],
   auditConfig?: AuditConfig,
 ): {
   auditLogger: AuditLogger | null;
   backupManager: BackupManager | null;
 } {
+  adapter.setAllowedIoRoots(allowedIoRoots);
   if (!auditConfig?.enabled) {
     return { auditLogger: null, backupManager: null };
   }
-  const auditLogger = new AuditLogger(auditConfig);
+  const auditLogger = new AuditLogger(auditConfig, allowedIoRoots);
   let backupManager: BackupManager | null = null;
   if (auditConfig.backup?.enabled && auditConfig.logPath !== "stderr") {
-    backupManager = new BackupManager(auditConfig.backup, auditConfig.logPath);
+    backupManager = new BackupManager(
+      auditConfig.backup,
+      auditConfig.logPath,
+      allowedIoRoots,
+    );
     adapter.setBackupManager(backupManager);
   }
   const interceptor = createAuditInterceptor(
@@ -129,6 +148,7 @@ function initSharedHttpAudit(
     createSnapshotAdapter(adapter),
   );
   adapter.setAuditInterceptor(interceptor);
+  adapter.setAuditLogger(auditLogger);
   return { auditLogger, backupManager };
 }
 
@@ -288,8 +308,21 @@ export async function startHttpServer(
     process.env["HOST"] ??
     "127.0.0.1";
 
+  const validIoRoots = (options.allowedIoRoots ?? []).filter(
+    (root) => root.trim() !== "" && isAbsolute(root.trim()),
+  );
+  if (validIoRoots.length === 0) {
+    throw new ConfigurationError(
+      "CRITICAL SECURITY ERROR: HTTP transport requires ALLOWED_IO_ROOTS (--allowed-io-roots) to be configured with at least one absolute directory path.",
+    );
+  }
+
   const { resourceServer, tokenValidator } = initHttpOAuth(oauthConfig, host, port);
-  const { auditLogger, backupManager } = initSharedHttpAudit(adapter, auditConfig);
+  const { auditLogger, backupManager } = initSharedHttpAudit(
+    adapter,
+    validIoRoots,
+    auditConfig,
+  );
   const transportConfig = buildHttpTransportConfig(
     port,
     host,

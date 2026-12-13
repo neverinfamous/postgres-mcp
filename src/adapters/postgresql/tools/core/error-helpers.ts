@@ -121,6 +121,9 @@ export function formatHandlerErrorResponse(
   try {
     parsePostgresError(error, context);
   } catch (structured: unknown) {
+    if (structured instanceof PostgresMcpError) {
+      return structured.toResponse();
+    }
     const message =
       structured instanceof Error ? structured.message : String(structured);
 

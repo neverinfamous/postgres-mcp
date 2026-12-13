@@ -9,6 +9,11 @@
  */
 
 import type { ErrorContext } from "../../../../types/error-types.js";
+import {
+  ConflictError,
+  RateLimitError,
+  TimeoutError,
+} from "../../../../types/errors.js";
 import { getErrnoCode } from "../../../../utils/type-guards.js";
 import {
   checkConfigAndCronErrors,
@@ -45,6 +50,43 @@ export function parsePostgresError(
   }
 
   const msg = error.message;
+  if (pgCode === "57014" || pgCode === "55P03") {
+    throw new TimeoutError(
+      pgCode === "55P03"
+        ? `Lock acquisition timed out: ${msg}`
+        : `Query execution timed out or was canceled: ${msg}`,
+      { pgCode, tool: context.tool },
+      {
+        code: pgCode === "55P03" ? "LOCK_TIMEOUT" : "QUERY_TIMEOUT",
+        cause: error,
+      },
+    );
+  }
+  if (pgCode === "40001" || pgCode === "40P01") {
+    throw new ConflictError(
+      pgCode === "40P01"
+        ? `Deadlock detected: ${msg}`
+        : `Serialization conflict: ${msg}`,
+      { pgCode, tool: context.tool },
+      {
+        code: pgCode === "40P01" ? "DEADLOCK_DETECTED" : "SERIALIZATION_FAILURE",
+        conflictType: pgCode === "40P01" ? "deadlock" : "serialization",
+        cause: error,
+      },
+    );
+  }
+  if (pgCode === "53300") {
+    throw new RateLimitError(
+      `Connection limit exceeded: ${msg}`,
+      { pgCode, tool: context.tool },
+      {
+        code: "TOO_MANY_CONNECTIONS",
+        suggestion:
+          "Release idle connections, reduce pool size, or increase PostgreSQL max_connections.",
+        cause: error,
+      },
+    );
+  }
   checkExtensionMissingErrors(error, msg, context);
   checkRelationNotFoundError(error, pgCode, msg, context);
   checkDuplicateAndSyntaxErrors(error, pgCode, msg, context);

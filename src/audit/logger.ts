@@ -29,6 +29,7 @@ import {
   isRecord,
 } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
+import { assertSafeIoPath } from "../utils/security-utils.js";
 
 const VALID_CATEGORIES = new Set<string>([
   "read",
@@ -98,10 +99,20 @@ export class AuditLogger {
   private closed = false;
   private dirEnsured = false;
   private readonly stderrMode: boolean;
+  private readonly allowedIoRoots: readonly string[] | undefined;
 
-  constructor(config: AuditConfig) {
+  constructor(config: AuditConfig, allowedIoRoots?: readonly string[]) {
     this.config = config;
     this.stderrMode = config.logPath.toLowerCase() === STDERR_SENTINEL;
+    this.allowedIoRoots = allowedIoRoots;
+
+    if (
+      config.enabled &&
+      !this.stderrMode &&
+      this.allowedIoRoots !== undefined
+    ) {
+      assertSafeIoPath(config.logPath, this.allowedIoRoots);
+    }
 
     if (config.enabled) {
       // Use unref() so the timer doesn't keep the process alive
@@ -263,6 +274,9 @@ export class AuditLogger {
   }
 
   private async assertNotSymlink(targetPath: string): Promise<void> {
+    if (this.allowedIoRoots !== undefined && targetPath === this.config.logPath) {
+      assertSafeIoPath(targetPath, this.allowedIoRoots);
+    }
     const info = await lstat(targetPath).catch(() => null);
     if (info?.isSymbolicLink()) {
       throw new Error(`Refusing to access symlinked audit path: ${targetPath}`);
