@@ -76,21 +76,59 @@ function parsePortOrDefault(raw: string | undefined, fallback: number): number {
 }
 
 /**
+ * Resolve the `POSTGRES_URL` environment connection string, honoring
+ * explicit CLI flags > environment variables > config file > defaults.
+ *
+ * [INVARIANT]: Returns `undefined` when an explicit `--postgres` URL or any explicit
+ * individual connection flag (`--host`, `--pg-port`, `--user`, `--password`,
+ * `--database`, `--ssl`) was supplied, so CLI flags always beat the environment.
+ * Blank/whitespace values are treated as unset. When it returns a URL, that URL
+ * overrides the individual `PG*` / `POSTGRES_*` environment variables.
+ */
+export function resolveEnvPostgresUrl(
+  options: Pick<
+    CliConfigOptions,
+    "postgres" | "host" | "pgPort" | "user" | "password" | "database" | "ssl"
+  >,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (options.postgres) return undefined;
+  const raw = env["POSTGRES_URL"];
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const hasExplicitConnectionFlag =
+    options.host !== undefined ||
+    options.pgPort !== undefined ||
+    options.user !== undefined ||
+    options.password !== undefined ||
+    options.database !== undefined ||
+    options.ssl === true;
+  return hasExplicitConnectionFlag ? undefined : raw;
+}
+
+/**
  * Build database configuration from CLI options and environment.
  * Redacts raw connection strings on URL parse errors so credentials never leak to stderr.
  */
-export function buildDatabaseConfig(options: CliConfigOptions): DatabaseConfig {
+export function buildDatabaseConfig(
+  options: CliConfigOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): DatabaseConfig {
   const config: DatabaseConfig = {
     type: "postgresql",
   };
 
-  if (options.postgres) {
+  const envUrl = resolveEnvPostgresUrl(options, env);
+  const explicitUrl = options.postgres === "" ? undefined : options.postgres;
+  const connectionUrl = explicitUrl ?? envUrl;
+
+  if (connectionUrl) {
+    const source = explicitUrl === undefined ? " in POSTGRES_URL" : "";
     let url: URL;
     try {
-      url = new URL(options.postgres);
+      url = new URL(connectionUrl);
     } catch {
       throw new ValidationError(
-        `Invalid PostgreSQL connection URL: ${redactInlineSecrets(options.postgres)}`,
+        `Invalid PostgreSQL connection URL${source}: ${redactInlineSecrets(connectionUrl)}`,
       );
     }
     config.host = url.hostname || "localhost";

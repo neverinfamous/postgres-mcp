@@ -167,7 +167,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `POSTGRES_USER` | `postgres` | Database username |
 | `POSTGRES_PASSWORD` | _(empty)_ | Database password |
 | `POSTGRES_DATABASE` | `postgres` | Database name |
-| `POSTGRES_URL` | — | Connection string (overrides individual vars) |
+| `POSTGRES_URL` | — | Connection string (overrides the individual `PG*` / `POSTGRES_*` vars; `--postgres` and explicit connection flags win) |
 | `MCP_TRANSPORT` | `stdio` | Transport type: `stdio`, `http` |
 | `MCP_HOST` | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in) |
 | `PORT` | `3000` | HTTP port for `http` transport |

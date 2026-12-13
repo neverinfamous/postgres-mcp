@@ -435,7 +435,7 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 | `POSTGRES_USER`                    | `postgres`  | Database username                                                                           | `--user`                           |
 | `POSTGRES_PASSWORD`                | _(empty)_   | Database password                                                                           | `--password`                       |
 | `POSTGRES_DATABASE`                | `postgres`  | Database name                                                                               | `--database`                       |
-| `POSTGRES_URL`                     | —           | Connection string (overrides individual vars)                                               | `--postgres`                       |
+| `POSTGRES_URL`                     | —           | Connection string (overrides the individual `PG*` / `POSTGRES_*` vars; `--postgres` and explicit connection flags win) | `--postgres`                       |
 | `MCP_TRANSPORT`                    | `stdio`     | Transport type: `stdio`, `http`                                                             | `--transport`                      |
 | `MCP_HOST`                         | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in)        | `--server-host`                    |
 | `PORT`                             | `3000`      | HTTP port for `http` transport                                                              | `--port`                           |

@@ -94,6 +94,7 @@ services:
       ]
     environment:
       - NODE_ENV=production
+      # Individual variables are used here (supported by every published image); `POSTGRES_URL` also works with current source.
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-postgres}

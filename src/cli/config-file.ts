@@ -21,9 +21,20 @@ import {
   buildDatabaseConfig,
   parseStrictCliInt,
   parseStrictEnvBoolean,
+  resolveEnvPostgresUrl,
 } from "./config.js";
 
 const MAX_CONFIG_FILE_BYTES = 1_048_576; // 1 MiB
+
+/** Config-file keys that describe an individual connection part (replaced by `POSTGRES_URL`). */
+const DB_CONNECTION_FILE_KEYS: ReadonlySet<string> = new Set([
+  "host",
+  "pgPort",
+  "user",
+  "password",
+  "database",
+  "ssl",
+]);
 const SUPPORTED_CONFIG_EXTENSIONS = new Set([".json", ".yaml", ".yml"]);
 
 const LOG_LEVEL_SCHEMA = z.enum([
@@ -127,6 +138,7 @@ export interface MergeableCliOptions extends CliAuditOptions {
 const OPTION_ENV_OVERRIDES: Readonly<
   Partial<Record<keyof ValidatedConfigFile, readonly string[]>>
 > = {
+  postgres: ["POSTGRES_URL"],
   host: ["PGHOST", "POSTGRES_HOST"],
   pgPort: ["PGPORT", "POSTGRES_PORT"],
   user: ["PGUSER", "POSTGRES_USER"],
@@ -223,6 +235,13 @@ function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
 ): boolean {
+  // POSTGRES_URL overrides every individual connection key from the config file as well.
+  if (
+    DB_CONNECTION_FILE_KEYS.has(key) &&
+    (env["POSTGRES_URL"] ?? "").trim() !== ""
+  ) {
+    return true;
+  }
   const envVars = OPTION_ENV_OVERRIDES[key];
   if (!envVars) return false;
   return envVars.some((name) => {
@@ -338,6 +357,12 @@ function withDbEnvFallbacks(
   env: NodeJS.ProcessEnv,
 ): MergeableCliOptions {
   const next: MergeableCliOptions = { ...options };
+  // POSTGRES_URL (when no explicit CLI connection flag exists) replaces the individual env vars.
+  const envUrl = resolveEnvPostgresUrl(next, env);
+  if (envUrl !== undefined) {
+    next.postgres = envUrl;
+    return next;
+  }
   const envHost = env["PGHOST"] ?? env["POSTGRES_HOST"];
   if (next.host === undefined && envHost !== undefined) next.host = envHost;
 
@@ -363,7 +388,7 @@ export function buildRedactedConfigDump(
   options: MergeableCliOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): Record<string, unknown> {
-  const dbConfig = buildDatabaseConfig(withDbEnvFallbacks(options, env));
+  const dbConfig = buildDatabaseConfig(withDbEnvFallbacks(options, env), env);
   const auditConfig = buildAuditConfigFromOptions(options);
   const oauthEnabled =
     options.oauthEnabled ?? env["OAUTH_ENABLED"] === "true";
