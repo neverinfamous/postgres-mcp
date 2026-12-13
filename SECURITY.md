@@ -1,6 +1,6 @@
 # 🔒 Security Policy
 
-The `postgres-mcp` PostgreSQL MCP server (v4.0+) implements defense-in-depth security controls across stdio and Streamable HTTP/SSE transports, database query execution, Code Mode V8 isolation, OAuth 2.1 authorization, and forensic audit trails.
+The `postgres-mcp` PostgreSQL MCP server (v4.0+) implements defense-in-depth security controls across stdio and Streamable HTTP transports, database query execution, Code Mode V8 isolation, OAuth 2.1 authorization, and forensic audit trails.
 
 ## 🛡️ Database & SQL Security
 

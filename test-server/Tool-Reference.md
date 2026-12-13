@@ -1,6 +1,6 @@
 # Tool Reference
 
-Complete reference of all **284 tools** organized by their 25 tool groups. Each group automatically includes Code Mode (`pg_execute_code`) for token-efficient operations.
+Complete reference of all **284 tools** organized by their 25 tool groups. Workload meta-groups and blacklist filters automatically include Code Mode (`pg_execute_code`) for token-efficient operations (add `,codemode` explicitly when whitelisting raw groups).
 
 > Use [Tool Filtering](Tool-Filtering) to select the groups you need. See [Code Mode](Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
 
@@ -101,13 +101,13 @@ Full-text search, trigram similarity, fuzzy matching, and text normalization.
 
 | Tool                    | Description                                                                                                                                            |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `pg_text_search`        | Full-text search using tsvector and tsquery.                                                                                                           |
-| `pg_text_rank`          | Get relevance ranking for full-text search results. Returns matching rows only with rank score.                                                        |
+| `pg_text_search`        | Full-text search using tsvector and tsquery with FTS query sanitization, `limit`/`cursor` pagination (`nextCursor`), and optional `includeFacets` match counts. |
+| `pg_text_rank`          | Get relevance ranking for full-text search results (matching rows only with rank score), with FTS query sanitization, `limit`/`cursor` pagination (`nextCursor`), and optional `includeFacets` match counts. |
 | `pg_trigram_similarity` | Find similar strings using pg_trgm trigram matching. Returns similarity score (0–1). Default threshold 0.3; use lower (e.g., 0.1) for partial matches. |
 | `pg_fuzzy_match`        | Fuzzy string matching using fuzzystrmatch extension. Levenshtein (default): returns distance. Soundex/metaphone: returns phonetic code.                |
 | `pg_regexp_match`       | Match text using POSIX regular expressions.                                                                                                            |
 | `pg_like_search`        | Search text using LIKE patterns. Case-insensitive (ILIKE) by default.                                                                                  |
-| `pg_text_headline`      | Generate highlighted snippets from full-text search matches. Use `select` param for stable row identification.                                         |
+| `pg_text_headline`      | Generate highlighted snippets from full-text search matches with FTS query sanitization, `limit`/`cursor` pagination (`nextCursor`), and optional `includeFacets` match counts. Use `select` param for stable row identification. |
 | `pg_create_fts_index`   | Create a GIN index for full-text search on a column.                                                                                                   |
 | `pg_text_normalize`     | Remove accent marks (diacritics) from text using the `unaccent` extension. Does not lowercase or trim.                                                 |
 | `pg_text_sentiment`     | Perform basic sentiment analysis on text using keyword matching.                                                                                       |
@@ -187,7 +187,7 @@ Real-time database monitoring — sizes, connections, replication, capacity, and
 | `pg_uptime`                 | Get server uptime and startup time.                                                                                                                          |
 | `pg_recovery_status`        | Check if server is in recovery mode (replica).                                                                                                               |
 | `pg_capacity_planning`      | Analyze database growth trends and provide capacity planning forecasts. Growth estimates are based on `pg_stat_user_tables` counters since last stats reset. |
-| `pg_resource_usage_analyze` | Analyze current resource usage including CPU, memory, and I/O patterns.                                                                                      |
+| `pg_system_health`          | Analyze current system health and resource usage including CPU, memory, and I/O patterns.                                                                    |
 | `pg_alert_threshold_set`    | Get recommended alert thresholds for monitoring key database metrics. Informational only — does not configure alerts in PostgreSQL itself.                   |
 
 ---

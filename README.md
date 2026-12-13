@@ -17,26 +17,26 @@
 
 **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/postgres-mcp/wiki)** • **[Changelog](CHANGELOG.md)** • **[Security](SECURITY.md)**
 
-**PostgreSQL MCP Server** binding the Model Context Protocol to a secure PostgreSQL sandbox.
+**PostgreSQL MCP Server** binding the Model Context Protocol to a secure PostgreSQL backend.
 
-Features **Code Mode** — a revolutionary approach that provides access to its comprehensive toolset through a secure, true V8 isolate (`worker_threads`), eliminating the massive token overhead of multi-step tool calls. Also includes schema introspection, migration tracking, smart tool filtering, deterministic error handling, connection pooling, HTTP/SSE Transport, OAuth 2.1 authentication, and extension support for citext, ltree, pgcrypto, pg_cron, pg_stat_kcache, pgvector, PostGIS, and HypoPG.
+Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows across all **284 tools** inside a hardware-isolated, single-use **`isolated-vm`** V8 C++ isolate validated by an Acorn strict-mode AST gate, reducing AI token overhead by up to 90%. Also includes schema introspection, migration tracking, optimistic concurrency control (OCC), cursor pagination & MCP progress streaming, FTS query sanitization & facets, smart tool filtering (12 workload meta-groups + `readonly` preset), deterministic error handling, connection pooling, Streamable HTTP transport (`MCP 2025-11-25`), OAuth 2.1 authentication, `ALLOWED_IO_ROOTS` filesystem sandboxing, `SystemDb` SQLite audit search (`pg_audit_search`), `postgres://metrics` + Prometheus `/metrics`, opt-in OpenTelemetry, YAML/JSON `--config` files (`--dump-config`), SEP-2640 bundled skills (`skill://`), and extension support for citext, ltree, pgcrypto, pg_cron, pg_partman, pg_stat_kcache, pgvector, PostGIS, and HypoPG.
 
-**Specialized Tools** · **Resources** · **AI-Powered Prompts**
+**284 Specialized Tools** · **25 Static Resources + 2 ResourceTemplates** · **3 Bundled Skills** · **21 AI-Powered Prompts**
 
 ## 🎯 What Sets Us Apart
 
-| Feature                             | Description                                                                                                                                                                                                         |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Code Mode (V8 Isolate)**          | **Massive Token Savings:** Execute complex, multi-step operations inside a secure, true V8 isolate (`worker_threads`). Stop burning tokens on back-and-forth tool calls and reduce your AI overhead by up to 90%.   |
-| **Deterministic Error Handling**    | No more cryptic database errors causing AI hallucinations. We intercept and translate raw SQL exceptions into clear, actionable advice so your agent knows exactly how to recover without guessing.                 |
-| **Token-Optimized Tools**       | The largest PostgreSQL toolset on the MCP registry. Every query uses zero-cost token estimation and smart dataset truncation, ensuring agents always see the big picture without blowing their context windows.     |
-| **OAuth 2.1 + Granular Control**    | Real enterprise security. Authenticate via OAuth 2.1 and control exactly who can read, write, or administer your database with precision scopes mapped down to the specific tool layer.                             |
-| **Audit Trails & Semantic Diffing** | Total accountability. Track exactly what your AI is doing with detailed JSON logs, automatically snapshot schemas before mutations, and confidently review semantic row-by-row diffs before restoring data.         |
-| **24 Resources & 21 Prompts**       | Instant database meta-awareness. Agents automatically read real-time health, performance, and replication metrics, and can invoke built-in prompt workflows for query tuning and schema design.                     |
-| **Introspection & Migrations**      | Prevent costly mistakes. Let your AI simulate the cascade impact of schema changes, safely order foreign-key updates, and track migration history automatically.                                                    |
-| **8 Extension Ecosystems**          | Ready for advanced workloads. First-class API support for **pgvector** (AI search), **PostGIS** (geospatial), **pg_cron**, **pgcrypto**, and more—all strictly typed and validated out of the box.                  |
-| **Smart Tool Filtering**            | Give your agent exactly what it needs without overflowing IDE limits. Dynamically compile your server with any combination of our 25 distinct tool groups.                                                          |
-| **Enterprise Infrastructure**       | Built for production. Blazing fast (millions of ops/sec), protected against SQL injection, features high-performance connection pooling, and supports both Streamable HTTP and Legacy SSE protocols simultaneously. |
+| Feature                                    | Description                                                                                                                                                                                                                                  |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Code Mode (`isolated-vm` V8 Isolate)**   | **Massive Token Savings:** Execute multi-step JavaScript against the typed `pg.*` SDK inside a single-use C++ V8 isolate (`isolated-vm`) with Acorn AST validation—cutting multi-turn tool overhead by up to 90%.                            |
+| **Deterministic Error Handling**           | Intercepts and translates raw PostgreSQL exceptions into structured, typed error payloads with actionable remediation hints so agents recover deterministically without guessing.                                                             |
+| **284 Token-Optimized Tools**              | Calibrated content-type-aware token estimation (`/3` JSON, `/3.5` SQL, `/4` text), `pg_read_query` cursor pagination & MCP progress streaming, FTS sanitization with optional `includeFacets`, and 4 optimistic concurrency (OCC) tools.     |
+| **OAuth 2.1 + Granular Control**           | Authenticate via OAuth 2.1 (DNS-pinned SSRF guard + JWKS validation) and enforce fine-grained `read`, `write`, `admin`, `full`, `db:*`, `schema:*`, and `table:*:*` scopes across tools, Code Mode RPCs, resources, and prompts.             |
+| **Audit Trails, `SystemDb` & Snapshots**   | JSONL audit logging backed by a `SystemDb` SQLite sidecar (`pg_audit_search`), pre-mutation DDL/data snapshots, and semantic schema/volume drift diffs before safe restore.                                                                  |
+| **25 Resources, 2 Templates & 3 Skills**   | Real-time database meta-awareness via 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 21 prompts. |
+| **Introspection & Migrations**             | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication.                                                                     |
+| **8+ Extension Ecosystems**                | Strictly typed first-class tools for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**.                                                                        |
+| **Smart Tool Filtering & Meta-Groups**     | Select from 12 workload meta-groups (all `<= 70` tools), `readonly` (168 read-scoped tools), or custom +/- rules across 25 tool groups to stay cleanly within IDE tool limits.                                                               |
+| **Enterprise Infrastructure & Telemetry**  | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and opt-in OpenTelemetry.      |
 
 ## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc)
 
@@ -80,6 +80,8 @@ Add to your `~/.cursor/mcp.json` or Claude Desktop config:
         "POSTGRES_PASSWORD",
         "-e",
         "POSTGRES_DATABASE",
+        "-e",
+        "ALLOWED_IO_ROOTS",
         "writenotenow/postgres-mcp:latest",
         "--tool-filter",
         "codemode",
@@ -91,7 +93,8 @@ Add to your `~/.cursor/mcp.json` or Claude Desktop config:
         "POSTGRES_PORT": "5432",
         "POSTGRES_USER": "your_username",
         "POSTGRES_PASSWORD": "your_password",
-        "POSTGRES_DATABASE": "your_database"
+        "POSTGRES_DATABASE": "your_database",
+        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs"
       }
     }
   }
@@ -114,28 +117,27 @@ postgres-mcp --transport stdio --postgres postgres://user:password@localhost:543
 ```bash
 git clone https://github.com/neverinfamous/postgres-mcp.git
 cd postgres-mcp
-npm install
-npm run build
+pnpm install
+pnpm run build
 node dist/cli.js --transport stdio --postgres postgres://user:password@localhost:5432/database
 ```
 ---
 
 ## Code Mode: Maximum Efficiency
 
-Code Mode (`postgres_execute_code`) dramatically reduces token usage (70–90%) and is included by default in all presets.
+Code Mode (`pg_execute_code`) dramatically reduces token usage (70–90%) and is included automatically in all 12 workload meta-groups and blacklist filters.
 
-Code executes in a **worker-thread sandbox** — a separate V8 isolate with its own memory space. All `postgres.*` API calls are forwarded to the main thread via a `MessagePort`-based RPC bridge, where the actual database operations execute. This provides:
+Code executes inside a **hardware-isolated, single-use V8 C++ isolate (`isolated-vm`)** pre-validated by an **Acorn strict-mode AST gate**. All `pg.*` API calls cross the isolate boundary as JSON-serialized RPC payloads and execute on the host against the active tool filter and OAuth 2.1 principal context. This provides:
 
-- **Process-level isolation** — user code runs in a separate V8 instance with enforced heap limits
-- **Readonly enforcement** — when `readonly: true`, write methods return structured errors instead of executing
-- **Hard timeouts** — worker termination if execution exceeds the configured limit
-- **Full API access** - all 25 tool groups are available via `postgres.*` (e.g., `postgres.core.readQuery()`, `postgres.json.extract()`)
-
-Set `CODEMODE_ISOLATION=vm` to fall back to the in-process `vm` module sandbox if needed.
+- **True V8 heap & realm isolation** — each execution runs in a fresh `ivm.Isolate` (`128 MB` memory limit) with zero Node.js globals (`process`, `require`, `fs`, `fetch`, `WebAssembly` do not exist)
+- **Acorn AST pre-validation** — rejects `with`, dynamic `import()`, `import.meta`, forbidden identifier/member chains, and dynamic computed destructuring before compilation
+- **Readonly & scope enforcement** — `readonly: true` enforces a read-only barrier, and every `pg.<group>.<method>()` call re-verifies OAuth scopes and active `--tool-filter` rules
+- **Hard timeouts & RPC quotas** — unconditional `isolate.dispose()` teardown on wall-clock timeout, plus `200`-call RPC and `100 KB` default result caps (`CODE_MODE_MAX_RESULT_SIZE`)
+- **Full API access** — enabled tool groups are exposed via `pg.*` (e.g., `pg.core.readQuery()`, `pg.jsonb.extract()`)
 
 ### ⚡ Code Mode Only (Maximum Token Savings)
 
-If you control your own setup, you can run with **only Code Mode enabled** — a single tool that provides access to its full capability through the `postgres.*` API:
+If you control your own setup, you can run with **only Code Mode enabled** — a single tool (`--tool-filter codemode`, or `all` / meta-groups when pairing direct tools with `pg.*`):
 
 ```json
 {
@@ -157,26 +159,27 @@ If you control your own setup, you can run with **only Code Mode enabled** — a
 }
 ```
 
-This exposes just `postgres_execute_code`. The agent writes JavaScript against the typed `postgres.*` SDK — composing queries, chaining operations across all 25 tool groups, and returning exactly the data it needs — in one execution. This mirrors the [Code Mode pattern](https://blog.cloudflare.com/code-mode-mcp/) pioneered by Cloudflare for their entire API: fixed token cost regardless of how many capabilities exist.
+This exposes just `pg_execute_code`. The agent writes JavaScript against the typed `pg.*` SDK — composing queries, chaining operations across tool groups, and returning exactly the data it needs — in one execution. This mirrors the [Code Mode pattern](https://blog.cloudflare.com/code-mode-mcp/) pioneered by Cloudflare: fixed token cost regardless of how many capabilities exist.
 
 > [!TIP]
 > **Maximize Token Savings:** Instruct your AI agent to prefer Code Mode over individual tool calls:
 >
-> _"When using postgres-mcp, prefer `postgres_execute_code` (Code Mode) for multi-step database operations to minimize token usage."_
+> _"When using postgres-mcp, prefer `pg_execute_code` (Code Mode) for multi-step database operations to minimize token usage."_
 
 ## Development
 See **[From Source](#from-source)** above for setup. After cloning:
 
 ```bash
-npm run lint && npm run typecheck  # Run checks
-npm run bench                      # Run performance benchmarks
-node dist/cli.js info              # Test CLI
-node dist/cli.js list-tools        # List available tools
+pnpm run lint && pnpm run typecheck  # Run checks (src/ + scripts/)
+pnpm run bench                       # Run performance benchmarks
+node dist/cli.js info                # Test CLI
+node dist/cli.js list-tools          # List available tools
+node dist/cli.js --dump-config       # Inspect redacted effective configuration
 ```
 
 ### Benchmarks
 
-Run `npm run bench` to execute the performance benchmark suite (10 files, 93+ scenarios) powered by [Vitest Bench](https://vitest.dev/guide/features.html#benchmarking). Use `npm run bench:verbose` for detailed table output.
+Run `pnpm run bench` to execute the performance benchmark suite (10 files, 93+ scenarios) powered by [Vitest Bench](https://vitest.dev/guide/features.html#benchmarking). Use `pnpm run bench:verbose` for detailed table output.
 
 **Performance Highlights** (Node.js 24, Windows 11):
 
@@ -214,54 +217,72 @@ Run `npm run bench` to execute the performance benchmark suite (10 files, 93+ sc
 ### 🛠️ Tool Filtering
 
 > [!IMPORTANT]
-> All tool groups include **Code Mode** (`pg_execute_code`) by default. To exclude it, add `-codemode` to your filter: `--tool-filter cron,pgcrypto,-codemode`
+> All **12 workload meta-groups** and **blacklist filters** (e.g., `-vector,-postgis`) include **Code Mode** (`pg_execute_code`) automatically. **Raw group whitelists** (e.g., `--tool-filter core`) do **not** auto-inject `codemode` — append `,codemode` explicitly (`--tool-filter core,codemode`) when combining raw group whitelists with Code Mode. To exclude Code Mode from a meta-group or blacklist filter, append `-codemode` (e.g., `--tool-filter starter,-codemode`).
 
-> **💡 Code Mode** (`--tool-filter codemode`) is the recommended configuration — it exposes `pg_execute_code`, a secure, true V8 isolate sandbox providing access to its full capability with up to 90% token savings. See [Tool Filtering](#%EF%B8%8F-tool-filtering) for alternatives.
+> **💡 Code Mode** (`--tool-filter codemode`) exposes `pg_execute_code` inside a single-use `isolated-vm` V8 isolate sandbox with up to 90% token savings (note: inner `pg.*` calls respect the active `--tool-filter`). Requires the `admin` (or `full`) OAuth scope when OAuth 2.1 is enabled.
 
-- **Requires `admin` OAuth scope** — execution is logged for audit
+**📖 [See Full Tool Filtering Guide →](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering)**
 
-**📖 [See Full Installation Guide →](https://github.com/neverinfamous/postgres-mcp#readme)**
+### Workload Meta-Groups (12 Shortcuts, All `<= 70` Tools) & Built-in Presets
+
+| Meta-Group / Preset | Tools | Included Groups / Scope                                                |
+| ------------------- | ----- | ---------------------------------------------------------------------- |
+| `starter`           | 65    | `core, transactions, jsonb, schema, codemode`                          |
+| `essential`         | 33    | `core, transactions, codemode`                                         |
+| `dev-power`         | 64    | `core, schema, transactions, text, introspection, codemode`            |
+| `dev-analytics`     | 68    | `core, stats, performance, codemode`                                   |
+| `ai-data`           | 67    | `core, jsonb, docstore, text, codemode`                                |
+| `ai-vector`         | 54    | `core, vector, text, codemode`                                         |
+| `ai-spatial`        | 48    | `core, postgis, transactions, codemode`                                |
+| `dba-monitor`       | 67    | `core, monitoring, performance, kcache, codemode`                      |
+| `dba-manage`        | 64    | `core, admin, backup, partitioning, cron, codemode`                    |
+| `dba-secure`        | 55    | `core, security, roles, pgcrypto, codemode`                            |
+| `dba-schema`        | 59    | `core, schema, introspection, migration, partman, codemode`            |
+| `extensions`        | 62    | `vector, postgis, kcache, citext, ltree, pgcrypto, codemode`           |
+| `readonly`          | 168   | Built-in preset: all read-scoped tools across every group              |
+| `all`               | 284   | Built-in preset: all 284 tools across all 25 groups                    |
 
 ### What Can You Filter?
 
-The `--tool-filter` argument accepts **groups** or **tool names** — mix and match freely:
+The `--tool-filter` argument accepts **presets**, **meta-groups**, **raw groups**, or **tool names** — mix and match freely:
 
-| Filter Pattern | Example                    | Description               |
-| -------------- | -------------------------- | ------------------------- |
-| Groups only    | `core,jsonb,transactions`  | Combine individual groups |
-| Tool names     | `pg_read_query,pg_explain` | Custom tool selection     |
-| Group + Tool   | `core,+pg_stat_statements` | Extend a group            |
-| Group - Tool   | `core,-pg_drop_table`      | Remove specific tools     |
+| Filter Pattern | Example                        | Description                                       |
+| -------------- | ------------------------------ | ------------------------------------------------- |
+| Meta-group     | `starter` or `dba-monitor`     | Curated workload bundle (includes `codemode`)     |
+| Raw groups     | `core,jsonb,transactions`      | Exact group whitelist (add `,codemode` if needed) |
+| Tool names     | `pg_read_query,pg_explain`     | Custom tool selection                             |
+| Group + Tool   | `core,+pg_stat_statements`     | Extend a group                                    |
+| Group - Tool   | `starter,-pg_drop_table`       | Remove specific tools                             |
 
-### Tool Groups (25 Available)
+### Tool Groups (25 Available — 284 Tools Total)
 
-| Group           | Tools | Description                                                           |
-| --------------- | ----- | --------------------------------------------------------------------- |
-| `codemode`      | 1     | Code Mode (sandboxed code execution) 🌟 **Recommended**               |
-| `core`          | 21    | Read/write queries, tables, indexes, convenience/drop tools           |
-| `transactions`  | 9     | BEGIN, COMMIT, ROLLBACK, savepoints, status                           |
-| `jsonb`         | 21    | JSONB manipulation, queries, and pretty-print                         |
-| `text`          | 14    | Full-text search, fuzzy matching                                      |
-| `performance`   | 25    | EXPLAIN, query analysis, optimization, diagnostics, anomaly detection |
-| `admin`         | 12    | VACUUM, ANALYZE, REINDEX, insights                                    |
-| `monitoring`    | 12    | Database sizes, connections, status                                   |
-| `backup`        | 13    | pg_dump, COPY, restore, audit backups                                 |
-| `schema`        | 13    | Schemas, views, sequences, functions, triggers                        |
-| `introspection` | 7     | Dependency graphs, cascade simulation, schema analysis                |
-| `migration`     | 7     | Schema migration tracking and management                              |
-| `partitioning`  | 7     | Native partition management                                           |
-| `stats`         | 20    | Statistical analysis, window functions, outlier detection             |
-| `vector`        | 17    | pgvector (AI/ML similarity search)                                    |
-| `postgis`       | 16    | PostGIS (geospatial)                                                  |
-| `cron`          | 9     | pg_cron (job scheduling)                                              |
-| `partman`       | 11    | pg_partman (auto-partitioning)                                        |
-| `kcache`        | 8     | pg_stat_kcache (OS-level stats)                                       |
-| `citext`        | 7     | citext (case-insensitive text)                                        |
-| `ltree`         | 9     | ltree (hierarchical data)                                             |
-| `pgcrypto`      | 10    | pgcrypto (encryption, UUIDs)                                          |
-| `security`      | 10    | Security auditing, SSL, firewall, data masking, privilege analysis    |
-| `roles`         | 13    | Role management, privileges, membership, RLS                          |
-| `docstore`      | 10    | JSONB document collections (NoSQL-style CRUD, indexing)               |
+| Group           | Tools | Description                                                                              |
+| --------------- | ----- | ---------------------------------------------------------------------------------------- |
+| `codemode`      | 1     | Code Mode (`pg_execute_code` — `isolated-vm` V8 isolate) 🌟 **Recommended**              |
+| `core`          | 24    | Read/write queries (cursor/streaming), tables, indexes, convenience & 4 OCC tools        |
+| `transactions`  | 8     | BEGIN, COMMIT, ROLLBACK, savepoints, atomic batch execute, status                        |
+| `jsonb`         | 20    | JSONB manipulation, SQL/JSON path queries, indexing, security scan, pretty-print         |
+| `text`          | 13    | Full-text search (sanitized, paginated, optional `includeFacets`), trigram, fuzzy match  |
+| `performance`   | 24    | EXPLAIN, query analysis, HypoPG recommendations, diagnostics, anomaly detection          |
+| `admin`         | 13    | VACUUM, ANALYZE, REINDEX, insights, `pg_server_config`, `pg_audit_search` (`SystemDb`)   |
+| `monitoring`    | 11    | Database sizes, connections, replication, capacity planning, `pg_system_health`          |
+| `backup`        | 12    | pg_dump, COPY, restore validation, pre-mutation audit snapshots & semantic diffs         |
+| `schema`        | 12    | Schemas, views, sequences, functions, triggers, constraints                              |
+| `introspection` | 6     | Dependency graphs, topological sort, cascade simulation, schema snapshots, risk checks   |
+| `migration`     | 6     | Schema migration tracking, atomic apply, rollback, and SHA-256 history                   |
+| `partitioning`  | 6     | Native RANGE, LIST, and HASH partition management                                        |
+| `stats`         | 19    | Descriptive stats, regression, time series, window functions, outlier detection          |
+| `vector`        | 16    | pgvector (AI/ML similarity search, HNSW/IVFFlat, hybrid search, clustering)              |
+| `postgis`       | 15    | PostGIS (geospatial queries, spatial indexes, transforms, DBSCAN/K-Means clustering)     |
+| `cron`          | 8     | pg_cron (job scheduling, cross-DB jobs, execution history)                               |
+| `partman`       | 10    | pg_partman (automated partition lifecycle, retention, health analysis)                   |
+| `kcache`        | 7     | pg_stat_kcache (OS-level CPU and filesystem I/O metrics)                                 |
+| `citext`        | 6     | citext (case-insensitive text columns and schema advisor)                                |
+| `ltree`         | 8     | ltree (hierarchical tree label queries and GiST indexing)                                |
+| `pgcrypto`      | 9     | pgcrypto (hashing, HMAC, PGP encryption, UUIDs, salts)                                   |
+| `security`      | 9     | Security auditing, SSL/TLS, `pg_hba` firewall rules, PII masking, privilege analysis     |
+| `roles`         | 12    | Role lifecycle, privileges, memberships, isolated `SET LOCAL ROLE`, RLS policies         |
+| `docstore`      | 9     | JSONB document collections (NoSQL-style CRUD and expression indexing)                    |
 
 ### Syntax Reference
 
@@ -274,14 +295,16 @@ The `--tool-filter` argument accepts **groups** or **tool names** — mix and ma
 | `+`      | Tool   | `+pg_explain`    | Add one specific tool                       |
 | `-`      | Tool   | `-pg_drop_table` | Remove one specific tool                    |
 
-## 🌐 HTTP/SSE Transport (Remote Access)
+## 🌐 Streamable HTTP Transport (Remote Access)
 
-For remote access, web-based clients, or HTTP-compatible MCP hosts, use the HTTP transport:
+For remote access, web-based clients, or HTTP-compatible MCP hosts, use Streamable HTTP (`--transport http`). HTTP transport requires `--allowed-io-roots` (`ALLOWED_IO_ROOTS`), and binding to a non-loopback address (`0.0.0.0`) requires authentication (`--oauth-enabled` or `--auth-token`) unless `--allow-unauthenticated-network` is explicitly passed:
 
 ```bash
 node dist/cli.js \
   --transport http \
   --port 3000 \
+  --allowed-io-roots /tmp \
+  --auth-token my-secret \
   --postgres "postgres://user:pass@localhost:5432/db"
 ```
 
@@ -289,16 +312,17 @@ node dist/cli.js \
 
 ```bash
 docker run --rm -p 3000:3000 \
-  -e POSTGRES_URL=postgres://user:pass@host:5432/db \
+  -e POSTGRES_URL=postgres://user:pass@host.docker.internal:5432/db \
+  -e ALLOWED_IO_ROOTS=/tmp \
+  -e MCP_HOST=0.0.0.0 \
+  -e MCP_AUTH_TOKEN=my-secret \
   writenotenow/postgres-mcp:latest \
   --transport http --port 3000
 ```
 
-The server supports **two MCP transport protocols simultaneously**, enabling both modern and legacy clients to connect:
+### Streamable HTTP (`MCP 2025-11-25`)
 
-### Streamable HTTP (Recommended)
-
-Modern protocol (MCP 2025-03-26) — single endpoint, session-based:
+Single `/mcp` endpoint supporting stateful session management and serverless stateless execution (legacy `/sse` and `/messages` transports are retired):
 
 | Method   | Endpoint | Purpose                                          |
 | -------- | -------- | ------------------------------------------------ |
@@ -306,32 +330,28 @@ Modern protocol (MCP 2025-03-26) — single endpoint, session-based:
 | `GET`    | `/mcp`   | SSE stream for server notifications              |
 | `DELETE` | `/mcp`   | Session termination                              |
 
-Sessions are managed via the `Mcp-Session-Id` header.
+Stateful sessions use the `Mcp-Session-Id` header and are managed by `StreamableSessionManager`: principal-bound (returning `403` on cross-principal reuse), isolated per session, capped at `1,000` global / `50` per-principal sessions, and swept every minute with a **30-minute idle timeout**, **24-hour absolute TTL**, and in-flight request reference counting.
 
 ### Stateless Mode
 
-For serverless/stateless deployments where sessions are not needed:
+For serverless or horizontal load-balanced deployments where sticky sessions are not needed:
 
 ```bash
-node dist/cli.js --transport http --port 3000 --stateless --postgres "postgres://..."
+node dist/cli.js \
+  --transport http --port 3000 --stateless \
+  --allowed-io-roots /tmp --auth-token my-secret \
+  --postgres "postgres://user:pass@localhost:5432/db"
 ```
 
-In stateless mode: `GET /mcp` returns 405, `DELETE /mcp` returns 204, `/sse` and `/messages` return 404. Each `POST /mcp` creates a fresh transport.
+In stateless mode: each `POST /mcp` creates an isolated single-request transport, `GET /mcp` returns `405`, and `DELETE /mcp` returns `204`.
 
-### Legacy SSE (Backward Compatibility)
+### Utility & Metadata Endpoints
 
-Legacy protocol (MCP 2024-11-05) — for clients like Python `mcp.client.sse`:
-
-| Method | Endpoint                   | Purpose                                                       |
-| ------ | -------------------------- | ------------------------------------------------------------- |
-| `GET`  | `/sse`                     | Opens SSE stream, returns `/messages?sessionId=<id>` endpoint |
-| `POST` | `/messages?sessionId=<id>` | Send JSON-RPC messages to the session                         |
-
-### Utility Endpoints
-
-| Method | Endpoint  | Purpose                                                                |
-| ------ | --------- | ---------------------------------------------------------------------- |
-| `GET`  | `/health` | Health check (bypasses rate limiting, always available for monitoring) |
+| Method | Endpoint                                | Purpose                                                                                   |
+| ------ | --------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `GET`  | `/health`                               | Health check (bypasses rate limiting, always available for container probes)              |
+| `GET`  | `/.well-known/oauth-protected-resource` | RFC 9728 OAuth 2.1 Protected Resource Metadata (when `--oauth-enabled` is active)         |
+| `GET`  | `/metrics`                              | Prometheus text exposition endpoint (when `--metrics-export prometheus` is enabled)       |
 
 ## 🔐 Authentication
 
@@ -339,17 +359,18 @@ postgres-mcp supports two authentication mechanisms for HTTP transport:
 
 ### Simple Bearer Token (`--auth-token`)
 
-Lightweight authentication for development or single-tenant deployments:
+Lightweight constant-time SHA-256 bearer authentication for development or single-tenant deployments:
 
 ```bash
-node dist/cli.js --transport http --port 3000 --auth-token my-secret --postgres "postgres://..."
+node dist/cli.js --transport http --port 3000 --allowed-io-roots /tmp --auth-token my-secret --postgres "postgres://..."
 
 # Or via environment variable
 export MCP_AUTH_TOKEN=my-secret
+export ALLOWED_IO_ROOTS=/tmp
 node dist/cli.js --transport http --port 3000 --postgres "postgres://..."
 ```
 
-Clients must include `Authorization: Bearer my-secret` on all requests. `/health` and `/` are exempt. Unauthenticated requests receive `401` with `WWW-Authenticate: Bearer` headers per RFC 6750.
+Clients must include `Authorization: Bearer my-secret` on protected requests (`/health` and `/` are exempt). Unauthenticated requests receive `401` with `WWW-Authenticate: Bearer` headers per RFC 6750.
 
 ### OAuth 2.1 (Enterprise)
 
@@ -359,6 +380,7 @@ Full OAuth 2.1 with RFC 9728/8414 compliance for production multi-tenant deploym
 node dist/cli.js \
   --transport http \
   --port 3000 \
+  --allowed-io-roots /tmp \
   --postgres "postgres://user:pass@localhost:5432/db" \
   --oauth-enabled \
   --oauth-issuer http://localhost:8080/realms/postgres-mcp \
@@ -397,51 +419,60 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 > **Per-tool scope enforcement:** Scopes are enforced at the tool level — each tool group maps to a required scope (`read`, `write`, or `admin`). When OAuth is enabled, every tool invocation checks the calling token's scopes before execution. When OAuth is not configured, scope checks are skipped entirely.
 
 > [!WARNING]
-> **HTTP without authentication:** When using `--transport http` without enabling OAuth or `--auth-token`, all clients have full unrestricted access. Always enable authentication for production HTTP deployments. See [SECURITY.md](SECURITY.md) for details.
+> **HTTP without authentication:** Loopback `--transport http` (`127.0.0.1`) runs without authentication if neither OAuth nor `--auth-token` is set, whereas non-loopback binds (`0.0.0.0`) fail closed unless `--oauth-enabled`, `--auth-token`, or `--allow-unauthenticated-network` is provided. Always enable authentication for network HTTP deployments. See [SECURITY.md](SECURITY.md) for details.
 
-> **Priority:** When both `--auth-token` and `--oauth-enabled` are set, OAuth 2.1 takes precedence. If neither is configured, the server warns and runs without authentication.
+> **Priority:** When both `--auth-token` and `--oauth-enabled` are set, OAuth 2.1 takes precedence.
 
 ## 🔧 Configuration
 
 ### Environment Variables
 
-| Variable                     | Default     | Description                                                     | CLI Flag                       |
-| ---------------------------- | ----------- | --------------------------------------------------------------- | ------------------------------ |
-| `POSTGRES_HOST`              | `localhost` | Database host                                                   | `--host`                       |
-| `POSTGRES_PORT`              | `5432`      | Database port                                                   | `--pg-port`                    |
-| `POSTGRES_USER`              | `postgres`  | Database username                                               | `--user`                       |
-| `POSTGRES_PASSWORD`          | _(empty)_   | Database password                                               | `--password`                   |
-| `POSTGRES_DATABASE`          | `postgres`  | Database name                                                   | `--database`                   |
-| `POSTGRES_URL`               | —           | Connection string (overrides individual vars)                   | `--postgres`                   |
-| `MCP_HOST`                   | `localhost` | Server bind host (`0.0.0.0` for containers)                     | `--server-host`                |
-| `MCP_TRANSPORT`              | `stdio`     | Transport type: `stdio`, `http`, `sse`                          | `--transport`                  |
-| `PORT`                       | `3000`      | HTTP port for http/sse transports                               | `--port`                       |
-| `MCP_AUTH_TOKEN`             | —           | Simple bearer token for HTTP auth                               | `--auth-token`                 |
-| `LOG_LEVEL`                  | `info`      | Log level: `debug`, `info`, `warning`, `error`                  | `--log-level`                  |
-| `METADATA_CACHE_TTL_MS`      | `30000`     | Schema cache TTL (ms)                                           | —                              |
-| `POSTGRES_TOOL_FILTER`       | —           | Tool filter string (also `MCP_TOOL_FILTER`)                     | `--tool-filter`                |
-| `MCP_RATE_LIMIT_MAX`         | `100`       | Rate limit per IP per 15min window                              | —                              |
-| `MCP_REQUEST_TIMEOUT`        | `300000`    | HTTP request timeout (ms) for Slowloris protection              | —                              |
-| `MCP_HEADERS_TIMEOUT`        | `60000`     | HTTP headers timeout (ms)                                       | —                              |
-| `TRUST_PROXY`                | `false`     | Trust X-Forwarded-For for client IP                             | `--trust-proxy`                |
-| `OAUTH_ENABLED`              | `false`     | Enable OAuth 2.1 authentication                                 | `--oauth-enabled`              |
-| `OAUTH_ISSUER`               | —           | Authorization server URL                                        | `--oauth-issuer`               |
-| `OAUTH_AUDIENCE`             | —           | Expected token audience                                         | `--oauth-audience`             |
-| `OAUTH_JWKS_URI`             | _(auto)_    | JWKS URI (auto-discovered from issuer)                          | `--oauth-jwks-uri`             |
-| `OAUTH_CLOCK_TOLERANCE`      | `60`        | Clock tolerance in seconds                                      | `--oauth-clock-tolerance`      |
-| `AUDIT_LOG_PATH`             | —           | Audit log file path (`stderr` for container logs)               | `--audit-log`                  |
-| `AUDIT_REDACT`               | `false`     | Omit tool arguments from audit entries                          | `--audit-redact`               |
-| `AUDIT_BACKUP`               | `false`     | Enable pre-mutation DDL snapshots                               | `--audit-backup`               |
-| `AUDIT_BACKUP_DATA`          | `false`     | Include sample data rows in snapshots                           | `--audit-backup-data`          |
-| `AUDIT_BACKUP_MAX_AGE`       | `30`        | Maximum snapshot age in days                                    | `--audit-backup-max-age`       |
-| `AUDIT_BACKUP_MAX_COUNT`     | `1000`      | Maximum number of snapshots to retain                           | `--audit-backup-max-count`     |
-| `AUDIT_BACKUP_MAX_DATA_SIZE` | `52428800`  | Maximum table size for data capture (bytes)                     | `--audit-backup-max-data-size` |
-| `AUDIT_READS`                | `false`     | Log read-scoped tool calls (compact entries)                    | `--audit-reads`                |
-| `AUDIT_LOG_MAX_SIZE`         | `10485760`  | Max log file size before rotation (bytes). Keeps up to 5 files. | `--audit-log-max-size`         |
-| `CODEMODE_ISOLATION`         | `worker`    | Code Mode isolation: `worker` (V8 isolate) or `vm` (in-process) | —                              |
-| `CODE_MODE_MAX_RESULT_SIZE`  | `102400`    | Max result payload in bytes (cap: 50MB)                         | —                              |
+| Variable                           | Default     | Description                                                                                 | CLI Flag                           |
+| ---------------------------------- | ----------- | ------------------------------------------------------------------------------------------- | ---------------------------------- |
+| `MCP_CONFIG_FILE`                  | —           | YAML (`.yaml`/`.yml`) or JSON (`.json`) configuration file path                             | `--config`                         |
+| `POSTGRES_HOST`                    | `localhost` | Database host                                                                               | `--host`                           |
+| `POSTGRES_PORT`                    | `5432`      | Database port                                                                               | `--pg-port`                        |
+| `POSTGRES_USER`                    | `postgres`  | Database username                                                                           | `--user`                           |
+| `POSTGRES_PASSWORD`                | _(empty)_   | Database password                                                                           | `--password`                       |
+| `POSTGRES_DATABASE`                | `postgres`  | Database name                                                                               | `--database`                       |
+| `POSTGRES_URL`                     | —           | Connection string (overrides individual vars)                                               | `--postgres`                       |
+| `MCP_TRANSPORT`                    | `stdio`     | Transport type: `stdio`, `http`                                                             | `--transport`                      |
+| `MCP_HOST`                         | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in)        | `--server-host`                    |
+| `PORT`                             | `3000`      | HTTP port for `http` transport                                                              | `--port`                           |
+| `ALLOWED_IO_ROOTS`                 | —           | Comma-separated/JSON absolute directory roots for host file I/O (required for `http`)       | `--allowed-io-roots`               |
+| `MCP_ALLOWED_HOSTS`                | —           | Comma-separated allowed `Host` header hostnames for HTTP transport                          | `--allowed-hosts`                  |
+| `MCP_ALLOW_UNAUTHENTICATED_NETWORK`| `false`     | Permit non-loopback HTTP bind without OAuth or `MCP_AUTH_TOKEN`                             | `--allow-unauthenticated-network`  |
+| `ALLOW_COPY_PROGRAM`               | `false`     | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements                                     | `--allow-copy-program`             |
+| `MCP_AUTH_TOKEN`                   | —           | Simple bearer token for HTTP (and stdio `/metrics`) auth                                    | `--auth-token`                     |
+| `LOG_LEVEL`                        | `info`      | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` | `--log-level`                  |
+| `METADATA_CACHE_TTL_MS`            | `30000`     | Schema cache TTL (ms)                                                                       | —                                  |
+| `POSTGRES_TOOL_FILTER`             | —           | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`)                       | `--tool-filter`                    |
+| `MCP_RATE_LIMIT_MAX`               | `100`       | Rate limit per IP per 15min window                                                          | —                                  |
+| `MCP_REQUEST_TIMEOUT`              | `300000`    | HTTP request timeout (ms) for Slowloris protection                                          | —                                  |
+| `MCP_HEADERS_TIMEOUT`              | `60000`     | HTTP headers timeout (ms)                                                                   | —                                  |
+| `TRUST_PROXY`                      | `false`     | Trust `X-Forwarded-For` for client IP                                                       | `--trust-proxy`                    |
+| `MCP_ENABLE_HSTS`                  | `false`     | Enable `Strict-Transport-Security` header on HTTP responses                                 | `--enable-hsts`                    |
+| `OAUTH_ENABLED`                    | `false`     | Enable OAuth 2.1 authentication                                                             | `--oauth-enabled`                  |
+| `OAUTH_ISSUER`                     | —           | Authorization server URL                                                                    | `--oauth-issuer`                   |
+| `OAUTH_AUDIENCE`                   | —           | Expected token audience                                                                     | `--oauth-audience`                 |
+| `OAUTH_JWKS_URI`                   | _(auto)_    | JWKS URI (auto-discovered from issuer)                                                      | `--oauth-jwks-uri`                 |
+| `OAUTH_RESOURCE_URI`               | —           | Public RFC 9728 protected resource identifier URI                                           | `--oauth-resource-uri`             |
+| `OAUTH_CLOCK_TOLERANCE`            | `60`        | Clock tolerance in seconds                                                                  | `--oauth-clock-tolerance`          |
+| `MCP_OPENTELEMETRY`                | `false`     | Enable MCP SDK OpenTelemetry spans, metrics, and `_meta` trace propagation                  | `--opentelemetry`                  |
+| `MCP_METRICS_EXPORT`               | —           | Expose Prometheus `/metrics` endpoint (`prometheus` or `true`)                              | `--metrics-export`                 |
+| `MCP_METRICS_PORT`                 | `9464`      | Standalone Prometheus `/metrics` port in `stdio` mode (binds to `MCP_HOST`)                 | `--metrics-port`                   |
+| `AUDIT_LOG_PATH`                   | —           | Audit log file path (`stderr` for container logs; creates `<path>.sqlite` `SystemDb`)       | `--audit-log`                      |
+| `AUDIT_REDACT`                     | `false`     | Omit tool arguments from audit entries                                                      | `--audit-redact`                   |
+| `AUDIT_BACKUP`                     | `false`     | Enable pre-mutation DDL snapshots                                                           | `--audit-backup`                   |
+| `AUDIT_BACKUP_DATA`                | `false`     | Include sample data rows in snapshots                                                       | `--audit-backup-data`              |
+| `AUDIT_BACKUP_MAX_AGE`             | `30`        | Maximum snapshot age in days                                                                | `--audit-backup-max-age`           |
+| `AUDIT_BACKUP_MAX_COUNT`           | `1000`      | Maximum number of snapshots to retain                                                       | `--audit-backup-max-count`         |
+| `AUDIT_BACKUP_MAX_DATA_SIZE`       | `52428800`  | Maximum table size for data capture (bytes)                                                 | `--audit-backup-max-data-size`     |
+| `AUDIT_READS`                      | `false`     | Log read-scoped tool calls (compact entries)                                                | `--audit-reads`                    |
+| `AUDIT_LOG_MAX_SIZE`               | `10485760`  | Max log file size before rotation (bytes). Keeps up to 5 files.                             | `--audit-log-max-size`             |
+| `CODE_MODE_MAX_RESULT_SIZE`        | `102400`    | Max Code Mode serialized result payload in bytes (cap: 50MB)                                | —                                  |
 
-> **Aliases:** `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` are also supported (standard PostgreSQL client env vars).
+> **Aliases:** `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` (and `HOST` for `MCP_HOST`) are also supported.
 
 > **Pool Tuning for IAM Auth:** For cloud-managed databases with IAM authentication (e.g., AWS RDS, Google Cloud SQL), use `--pool-max` to control pool size.
 
@@ -449,30 +480,45 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 
 | Flag                                   | Description                                                                                                                                       |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--config <path>`                      | Load configuration from a YAML (`.yaml`/`.yml`) or JSON (`.json`) file                                                                            |
+| `--dump-config`                        | Print effective secret-redacted configuration as JSON and exit                                                                                    |
 | `--postgres <url>`                     | Connection string                                                                                                                                 |
-| `--host <host>`                        | PostgreSQL host                                                                                                                                   |
-| `--pg-port <port>`                     | PostgreSQL port                                                                                                                                   |
+| `--host <host>`                        | PostgreSQL host (default: `localhost`)                                                                                                            |
+| `--pg-port <port>`                     | PostgreSQL port (default: `5432`)                                                                                                                 |
 | `--user <user>`                        | Username                                                                                                                                          |
 | `--password <pw>`                      | Password (prefer `PGPASSWORD`)                                                                                                                    |
 | `--database <db>`                      | Database name                                                                                                                                     |
 | `--ssl`                                | Enable SSL                                                                                                                                        |
-| `--pool-max <n>`                       | Max pool connections (default: 10)                                                                                                                |
-| `--transport <type>`                   | `stdio` \| `http` \| `sse`                                                                                                                        |
-| `--port <n>`                           | HTTP port                                                                                                                                         |
-| `--server-host <host>`                 | Server bind host                                                                                                                                  |
-| `--auth-token <token>`                 | Simple bearer token for HTTP auth                                                                                                                 |
+| `--pool-max <n>`                       | Max pool connections (default: `10`)                                                                                                              |
+| `--transport, -t <type>`               | `stdio` \| `http` (default: `stdio`)                                                                                                              |
+| `--port, -p <n>`                       | HTTP port (default: `3000`)                                                                                                                       |
+| `--server-host <host>`                 | Server bind host for HTTP and stdio `/metrics` (default: `127.0.0.1`)                                                                             |
+| `--allowed-io-roots <roots>`           | Allowed absolute directory roots for host file I/O (required for `--transport http`)                                                              |
+| `--allowed-hosts <hosts>`              | Comma-separated allowed `Host` header hostnames for HTTP transport                                                                                |
+| `--allow-unauthenticated-network`      | Permit non-loopback HTTP bind without OAuth or `--auth-token`                                                                                     |
+| `--allow-copy-program`                 | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements (disabled by default)                                                                     |
+| `--auth-token <token>`                 | Simple bearer token for HTTP (and stdio `/metrics`) authentication                                                                                |
 | `--stateless`                          | Stateless HTTP mode (no sessions, no SSE)                                                                                                         |
-| `--tool-filter <filter>`               | Tool filter string                                                                                                                                |
-| `--log-level <level>`                  | Log verbosity                                                                                                                                     |
-| `--oauth-enabled`                      | Enable OAuth 2.1                                                                                                                                  |
+| `--enable-hsts`                        | Enable HSTS header for HTTP transport                                                                                                             |
+| `--tool-filter <filter>`               | Tool filter preset, meta-group, or group/tool rules                                                                                               |
+| `--log-level <level>`                  | RFC 5424 log verbosity (`debug`..`emergency`, default: `info`)                                                                                    |
+| `--opentelemetry`                      | Enable MCP SDK OpenTelemetry spans, metrics, and `_meta` trace propagation                                                                        |
+| `--metrics-export [format]`            | Expose Prometheus `/metrics` endpoint (`prometheus`)                                                                                              |
+| `--metrics-port <port>`                | Standalone Prometheus HTTP port in `stdio` mode (default: `9464`)                                                                                 |
+| `--oauth-enabled, -o`                  | Enable OAuth 2.1                                                                                                                                  |
+| `--oauth-issuer <url>`                 | Authorization server URL (issuer)                                                                                                                 |
+| `--oauth-audience <aud>`               | Expected token audience                                                                                                                           |
+| `--oauth-jwks-uri <url>`               | JWKS URI (auto-discovered from issuer if omitted)                                                                                                 |
+| `--oauth-resource-uri <url>`           | Public RFC 9728 protected resource identifier URI                                                                                                 |
+| `--oauth-clock-tolerance <seconds>`    | Clock tolerance in seconds (default: `60`)                                                                                                        |
 | `--trust-proxy`                        | Trust reverse proxy headers                                                                                                                       |
-| `--audit-log <path>`                   | Enable JSONL audit trail (`stderr` for container logs)                                                                                            |
+| `--audit-log <path>`                   | Enable JSONL audit trail + `SystemDb` sidecar (`stderr` for container logs)                                                                       |
 | `--audit-redact`                       | Omit tool arguments from audit entries                                                                                                            |
 | `--audit-backup`                       | Enable pre-mutation DDL snapshots                                                                                                                 |
 | `--audit-backup-data`                  | Include sample data rows in snapshots                                                                                                             |
-| `--audit-backup-max-age <days>`        | Maximum snapshot age in days (default: 30)                                                                                                        |
-| `--audit-backup-max-count <count>`     | Maximum number of snapshots to retain (default: 1000)                                                                                             |
-| `--audit-backup-max-data-size <bytes>` | Maximum table size for data capture (default: 52428800)                                                                                           |
+| `--audit-backup-max-age <days>`        | Maximum snapshot age in days (default: `30`)                                                                                                      |
+| `--audit-backup-max-count <count>`     | Maximum number of snapshots to retain (default: `1000`)                                                                                           |
+| `--audit-backup-max-data-size <bytes>` | Maximum table size for data capture (default: `52428800`)                                                                                         |
 | `--audit-reads`                        | Log read-scoped tool calls (compact entries)                                                                                                      |
 | `--audit-log-max-size <bytes>`         | Max log file size before rotation (default: 10MB). System retains up to 5 rotated historical archives before oldest deletion (`.1` through `.5`). |
 
@@ -506,38 +552,44 @@ This server includes **21 intelligent prompts** for guided workflows:
 | `pg_safe_restore_workflow` | 6-step safe restore playbook with `restoreAs`      | backup                        |
 | `pg_setup_docstore`        | Complete docstore setup for document collections   | core, docstore                |
 
-## 📦 Resources
+## 📦 Resources, Templates & Bundled Skills
 
-Resources give you instant snapshots of database state without writing queries. Perfect for quickly checking schema, health, or performance metrics — the AI can read these to understand your database context before suggesting changes.
+Resources give agents instant snapshots of database state, runtime metrics, and reference guides with SEP-2549 cache hints.
 
-This server provides **24 resources** for structured data access:
+This server provides **25 static `postgres://` resources**, **2 `ResourceTemplate`s**, **`resources/subscribe`** live notifications, and **3 bundled SEP-2640 `skill://` skills**:
 
-| Resource     | URI                       | Description                                        |
-| ------------ | ------------------------- | -------------------------------------------------- |
-| Schema       | `postgres://schema`       | Full database schema                               |
-| Tables       | `postgres://tables`       | Table listing with sizes                           |
-| Settings     | `postgres://settings`     | PostgreSQL configuration                           |
-| Statistics   | `postgres://stats`        | Database statistics with stale detection           |
-| Activity     | `postgres://activity`     | Current connections                                |
-| Pool         | `postgres://pool`         | Connection pool status                             |
-| Capabilities | `postgres://capabilities` | Server version, extensions, tool categories        |
-| Performance  | `postgres://performance`  | pg_stat_statements query metrics                   |
-| Health       | `postgres://health`       | Comprehensive database health status               |
-| Extensions   | `postgres://extensions`   | Extension inventory with recommendations           |
-| Indexes      | `postgres://indexes`      | Index usage with unused detection                  |
-| Replication  | `postgres://replication`  | Replication status and lag monitoring              |
-| Vacuum       | `postgres://vacuum`       | Vacuum stats and wraparound warnings               |
-| Locks        | `postgres://locks`        | Lock contention detection                          |
-| Cron         | `postgres://cron`         | pg_cron job status and execution history           |
-| Partman      | `postgres://partman`      | pg_partman partition configuration and health      |
-| Kcache       | `postgres://kcache`       | pg_stat_kcache CPU/I/O metrics summary             |
-| Vector       | `postgres://vector`       | pgvector columns, indexes, and recommendations     |
-| PostGIS      | `postgres://postgis`      | PostGIS spatial columns and index status           |
-| Crypto       | `postgres://crypto`       | pgcrypto availability and security recommendations |
-| Insights     | `postgres://insights`     | AI-appended business insights and observations     |
-| Audit        | `postgres://audit`        | Audit trail with token summary and top tools       |
-| Help         | `postgres://help/{group}` | Group-specific help and workflow documentation     |
-| Docstore     | `postgres://docstore`     | JSONB document collection overview                 |
+| Resource              | URI                       | Description                                                        |
+| --------------------- | ------------------------- | ------------------------------------------------------------------ |
+| Schema                | `postgres://schema`       | Full database schema (subscribable)                                |
+| Tables                | `postgres://tables`       | Table listing with sizes (subscribable)                            |
+| Settings              | `postgres://settings`     | PostgreSQL configuration                                           |
+| Statistics            | `postgres://stats`        | Database statistics with stale detection                           |
+| Activity              | `postgres://activity`     | Current connections (nonce-fenced peer queries)                    |
+| Pool                  | `postgres://pool`         | Connection pool status                                             |
+| Capabilities          | `postgres://capabilities` | Server version, extensions, tool categories                        |
+| Performance           | `postgres://performance`  | pg_stat_statements query metrics                                   |
+| Health                | `postgres://health`       | Comprehensive database health status (subscribable)                |
+| Extensions            | `postgres://extensions`   | Extension inventory with recommendations                           |
+| Indexes               | `postgres://indexes`      | Index usage with unused detection                                  |
+| Replication           | `postgres://replication`  | Replication status and lag monitoring                              |
+| Vacuum                | `postgres://vacuum`       | Vacuum stats and wraparound warnings                               |
+| Locks                 | `postgres://locks`        | Lock contention detection                                          |
+| Cron                  | `postgres://cron`         | pg_cron job status and execution history                           |
+| Partman               | `postgres://partman`      | pg_partman partition configuration and health                      |
+| Kcache                | `postgres://kcache`       | pg_stat_kcache CPU/I/O metrics summary                             |
+| Vector                | `postgres://vector`       | pgvector columns, indexes, and recommendations                     |
+| PostGIS               | `postgres://postgis`      | PostGIS spatial columns and index status                           |
+| Crypto                | `postgres://crypto`       | pgcrypto availability and security recommendations                 |
+| Docstore              | `postgres://docstore`     | JSONB document collection overview                                 |
+| Insights              | `postgres://insights`     | AI-appended business insights and observations                     |
+| Help Index            | `postgres://help`         | Filter-aware directory of enabled tool groups and workflow topics  |
+| Audit                 | `postgres://audit`        | Audit trail with token summary and top tools (`admin` OAuth scope) |
+| Metrics               | `postgres://metrics`      | In-process `MetricsRegistry` counters, latencies, and pool stats   |
+| Help Topic (Template) | `postgres://help/{group}` | `ResourceTemplate`: group-specific help and `gotchas` reference    |
+| Table DDL (Template)  | `postgres://table/{name}` | `ResourceTemplate`: single-table schema (`schema.table`, subscribable) |
+| Bundled Skills (3)    | `skill://{name}/SKILL.md` | SEP-2640 agent skills: `postgres`, `opentelemetry`, `datadog`      |
+
+> **Subscriptions (`resources/subscribe`):** Clients can subscribe to `postgres://health`, `postgres://schema`, `postgres://tables`, and `postgres://table/{name}` (`resources/unsubscribe` to stop) for `notifications/resources/updated` change events.
 
 ## 🔧 Extension Support
 
@@ -556,7 +608,7 @@ This server provides **24 resources** for structured data access:
 | `ltree`              | Hierarchical tree labels       | 8 ltree tools              |
 | `pgcrypto`           | Hashing, encryption, UUIDs     | 9 pgcrypto tools           |
 
-> Extension tools gracefully handle cases where extensions are not installed. Extension tool counts include `create_extension` helpers but exclude Code Mode; the [Tool Groups](#-tool-filtering) table above adds +1 per group for Code Mode.
+> Extension tools gracefully handle cases where extensions are not installed and include `create_extension` helpers matching the native counts in the [Tool Groups](#-tool-filtering) table above.
 
 ## Contributing
 

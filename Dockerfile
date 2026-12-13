@@ -78,9 +78,14 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 # Run the MCP server
 ENTRYPOINT ["node", "dist/cli.js"]
 
-# Labels for Docker Hub
+# Labels for Docker Hub & OCI Registry
 LABEL maintainer="Adamic.tech"
-LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 284 tools, 46 resources, 21 prompts"
+LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 284 tools, 25 resources, 21 prompts"
 LABEL version="4.0.0"
+LABEL org.opencontainers.image.title="postgres-mcp"
+LABEL org.opencontainers.image.description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 284 tools, 25 resources, 21 prompts"
+LABEL org.opencontainers.image.version="4.0.0"
+LABEL org.opencontainers.image.authors="Adamic.tech"
+LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.source="https://github.com/neverinfamous/postgres-mcp"
 LABEL io.modelcontextprotocol.server.name="io.github.neverinfamous/postgres-mcp"

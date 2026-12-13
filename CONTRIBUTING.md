@@ -15,7 +15,7 @@ Thank you for your interest in contributing to postgres-mcp! This project is bui
 ### Prerequisites
 
 - **Node.js 24+** (see `engines` in `package.json`)
-- **npm** (comes with Node.js)
+- **pnpm** (`packageManager` in `package.json`)
 - **Git** (for version control)
 - **PostgreSQL** (local instance or Docker)
 - **Docker** (optional, for container testing)
@@ -28,16 +28,16 @@ git clone https://github.com/YOUR_USERNAME/postgres-mcp.git
 cd postgres-mcp
 
 # Install dependencies
-npm install
+pnpm install
 
 # Build TypeScript
-npm run build
+pnpm run build
 
 # Run the test suite
-npm test
+pnpm test
 
 # Run the full quality check
-npm run check   # Runs ESLint + TypeScript strict-mode type checking
+pnpm run check   # Runs ESLint + TypeScript strict-mode type checking
 ```
 
 ### Running the Server Locally
@@ -46,8 +46,8 @@ npm run check   # Runs ESLint + TypeScript strict-mode type checking
 # Connect to a local PostgreSQL instance via stdio
 node dist/cli.js --transport stdio --postgres "postgresql://user:pass@localhost:5432/mydb"
 
-# HTTP transport (for testing with an MCP client)
-node dist/cli.js --transport http --port 3000 --postgres "postgresql://user:pass@localhost:5432/mydb"
+# Streamable HTTP transport (requires explicit --allowed-io-roots)
+node dist/cli.js --transport http --port 3000 --allowed-io-roots /tmp --postgres "postgresql://user:pass@localhost:5432/mydb"
 ```
 
 > **Connection string required.** The server requires a valid PostgreSQL connection string. For local testing, you can use a `.env` file or pass the string directly. Never commit credentials to version control.
@@ -75,7 +75,7 @@ We especially welcome contributions in these areas:
 
 ### 🔍 Medium Priority
 
-- **Enhanced Code Mode** worker-thread operations and sandbox capabilities
+- **Enhanced Code Mode** `isolated-vm` V8 C++ isolate operations and sandbox capabilities
 - **Additional PostGIS / pgvector** advanced spatial/math tool coverage
 - **New PostgreSQL extensions integrations** (e.g., TimescaleDB)
 - **Documentation improvements** and Playwright end-to-end examples
@@ -93,35 +93,35 @@ We especially welcome contributions in these areas:
 
 ```bash
 # Run all tests
-npm test
+pnpm test
 
 # Run tests with coverage
-npm run test:coverage
+pnpm run test:coverage
 
 # Run a specific test file
-npx vitest run src/__tests__/your-test-file.test.ts
+pnpm exec vitest run src/__tests__/your-test-file.test.ts
 
 # Run benchmarks
-npm run bench
+pnpm run bench
 ```
 
 ### Quality Checks
 
 ```bash
 # Lint + type check (required before submitting)
-npm run check   # ESLint + TypeScript strict-mode
+pnpm run check   # ESLint + TypeScript strict-mode
 
 # Or individually
-npm run lint        # ESLint only
-npm run typecheck   # TypeScript strict-mode type checking
+pnpm run lint        # ESLint over src/ and scripts/
+pnpm run typecheck   # TypeScript strict-mode type checking (tsconfig.json + tsconfig.scripts.json)
 ```
 
 ### End-to-End Tests
 
-The Playwright E2E suite validates HTTP and SSE transport parity:
+The Playwright E2E suite validates stdio and Streamable HTTP (`StreamableSessionManager` stateful + `--stateless`) transport parity:
 
 ```bash
-npm run test:e2e
+pnpm run test:e2e
 ```
 
 ### Manual Testing with MCP Client
@@ -157,11 +157,12 @@ docker run --rm -i postgres-mcp-dev --transport stdio --postgres "postgresql://u
 
 ### TypeScript Code Style
 
-- **Strict mode** — `tsconfig.json` enforces strict TypeScript
-- **ESLint** — Run `npm run lint` to check, `npm run lint:fix` to auto-fix (when available)
+- **Strict mode** — `tsconfig.json` and `tsconfig.scripts.json` enforce strict TypeScript
+- **ESLint** — Run `pnpm run lint` to validate `src/` and `scripts/`
 - **Prettier** — Formatting is handled automatically during the release workflow
 - **Type safety** — Avoid `any`; use proper types and Zod schemas
 - **Modularity** — Keep files under ~500 lines; split into sub-modules when approaching the limit
+- **Token estimation** — Use calibrated content-type-aware token estimation (`src/utils/tokens.ts`: `/3` JSON, `/3.5` SQL, `/4` text)
 - **Error handling** — Use structured `{success, error, code, category, suggestion, recoverable}` responses in tool handlers
 
 ### File Naming
@@ -186,7 +187,7 @@ Every tool must return structured error responses — never raw exceptions:
 }
 ```
 
-Error logic should leverage the `PostgresMcpError` hierarchy (e.g., `ValidationError`, `QueryError`). Our Auto-refinement system automatically maps generic codes to specific ones (e.g., `QUERY_ERROR` → `TABLE_NOT_FOUND`) and populates suggestions. Catch at the handler boundary and return `formatHandlerError(error)` to ensure a highly-compliant JSON payload. Always propagate stack traces — don't swallow errors.
+Error logic should leverage the `PostgresMcpError` hierarchy (e.g., `ValidationError`, `QueryError`, `ConnectionError`, `PoolError`, `AuthenticationError`, `AuthorizationError`, `TransactionError`, `ExtensionNotAvailableError`, `ConfigurationError`, `ResourceNotFoundError`, `TimeoutError`, `RateLimitError`, `ConflictError`, and `IoPathError`). Our auto-refinement system maps generic codes to specific ones (e.g., `QUERY_ERROR` → `TABLE_NOT_FOUND`) and populates suggestions. Catch at the handler boundary and return `formatHandlerError(error)` to ensure a compliant JSON payload. Always propagate stack traces — don't swallow errors.
 
 ### Input Validation
 
@@ -197,7 +198,7 @@ Error logic should leverage the `PostgresMcpError` hierarchy (e.g., `ValidationE
 
 ### Logging
 
-Use the centralized logger with structured payloads. Include: `module`, `operation`, `entityId`, `context`, and `stack` (for errors). Severity levels: `error`, `warning`, `info`, `debug`.
+Use the centralized logger with structured payloads. Include: `module`, `operation`, `entityId`, `context`, and `stack` (for errors). Supports all 8 RFC 5424 severity levels: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency`.
 
 ### Docker Considerations
 
@@ -208,13 +209,13 @@ Use the centralized logger with structured payloads. Include: `module`, `operati
 
 ## 🔧 Adding or Modifying Tools
 
-postgres-mcp organizes tools into groups covering: `core`, `schema`, `introspection`, `migration`, `monitoring`, `performance`, `stats`, `text`, `jsonb`, `vector`, `admin`, `transactions`, `partitioning`, `backup`, `codemode`, and PostgreSQL extensions (`postgis`, `ltree`, `citext`, `pgcrypto`, `partman`, `cron`, `kcache`). When adding a new tool:
+postgres-mcp organizes 284 tools across 25 tool groups: `core`, `schema`, `introspection`, `migration`, `monitoring`, `performance`, `stats`, `text`, `jsonb`, `docstore`, `vector`, `admin`, `security`, `roles`, `transactions`, `partitioning`, `backup`, `codemode`, and PostgreSQL extensions (`postgis`, `ltree`, `citext`, `pgcrypto`, `partman`, `cron`, `kcache`). When adding a new tool:
 
 1. **Define the tool input and output schemas** using Zod in the appropriate group under `src/adapters/postgresql/schemas/`
-2. **Implement the handler** in the corresponding adapter directory under `src/adapters/postgresql/tools/`
+2. **Implement the handler** in the corresponding adapter directory under `src/adapters/postgresql/tools/` and register the tool in `TOOL_GROUPS` (`src/filtering/tool-constants.ts`)
 3. **Add structured error handling** by letting the handler return `formatHandlerError()` when exceptions are caught
 4. **Write meaningful Vitest tests** and update E2E spec files if making systemic changes
-5. **Add the tool to the group's help resource** (the markdown file under `src/constants/server-instructions/`)
+5. **Add the tool to the group's help resource** (the markdown file under `src/constants/server-instructions/`), then run `pnpm run generate:instructions` and `pnpm run generate:code-map`
 6. **Verify OAuth Scope** — ensure the new tool aligns with its group's defined OAuth 2.1 scope (`read`, `write`, or `admin`)
 7. **Update `UNRELEASED.md`** with your change (see [Changelog](#-changelog) below)
 
@@ -222,7 +223,7 @@ postgres-mcp organizes tools into groups covering: `core`, `schema`, `introspect
 
 When reporting bugs, please include:
 
-1. **Environment details** (OS, Node.js version, npm version)
+1. **Environment details** (OS, Node.js version, pnpm version)
 2. **Steps to reproduce** the issue
 3. **Expected vs actual behavior**
 4. **PostgreSQL version** and relevant extensions enabled
@@ -248,7 +249,7 @@ Use our [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md).
 ### Before Submitting
 
 - [ ] **Fork** the repository and create a feature branch
-- [ ] **Test** your changes (`npm run check && npm test`)
+- [ ] **Test** your changes (`pnpm run check && pnpm test`)
 - [ ] **Update documentation** if you changed APIs or behavior
 - [ ] **Add examples** for new features
 - [ ] **Update `UNRELEASED.md`** with your change
@@ -305,41 +306,44 @@ Log all changes in **[`UNRELEASED.md`](UNRELEASED.md)** at the project root usin
 src/
 ├── adapters/       # PostgreSQL queries, handlers, Zod schemas, prompts, and resources
 ├── audit/          # JSONL audit trail with session token estimates, pre-mutation snapshots, interceptor
-├── auth/           # Transport-agnostic OAuth 2.1, scopes, RFC 6750 enforcement
-├── cli/            # CLI argument parsing and server bootstrap
+├── auth/           # Transport-agnostic OAuth 2.1, scopes, DNS-pinned SSRF guard, RFC 6750 enforcement
+├── cli/            # CLI argument parsing, config file loader, and server bootstrap
 ├── cli.ts          # Entry point
-├── codemode/       # Sandboxed JavaScript execution (Code Mode — VM & Worker Isolate)
+├── codemode/       # Sandboxed JavaScript execution (Code Mode — isolated-vm V8 C++ isolate + Acorn AST validator)
 ├── constants/      # Help content generation and dynamic server instructions
-├── filtering/      # Tool filter parsing, group resolution
+├── filtering/      # Tool filter parsing, meta-groups, group resolution
+├── observability/  # MetricsRegistry, Prometheus /metrics exposition, and SystemDb SQLite sidecar
 ├── pool/           # Connection pool management
-├── server/         # MCP server setup, handler registration
-├── transports/     # HTTP/SSE/stdio transport layer
+├── server/         # MCP server setup, bundled SEP-2640 skills, ResourceTemplates, subscriptions
+├── transports/     # Streamable HTTP (StreamableSessionManager + --stateless) and stdio transport layer
 ├── types/          # Core TypeScript types (errors, schema, mcp, oauth)
-├── utils/          # Logging, sanitization, validation, errors helpers
+├── utils/          # Logging, sanitization, validation, calibrated token estimation, error helpers
 └── index.ts        # Public API exports
 ```
 
 ### Available Scripts
 
-| Script                  | Purpose                                              |
-| ----------------------- | ---------------------------------------------------- |
-| `npm run build`         | Production build via tsc                             |
-| `npm run dev`           | Watch mode (incremental builds)                      |
-| `npm run check`         | **Quality gate** — lint + typecheck (run before PRs) |
-| `npm run lint`          | ESLint only                                          |
-| `npm run typecheck`     | TypeScript strict-mode type checking                 |
-| `npm test`              | Run all unit tests (Vitest)                          |
-| `npm run test:coverage` | Tests with V8 coverage report                        |
-| `npm run test:e2e`      | Playwright end-to-end tests (HTTP/SSE transport)     |
-| `npm run bench`         | Performance benchmarks (tinybench via Vitest)        |
-| `npm run bench:verbose` | Benchmarks with detailed timings                     |
+| Script                           | Purpose                                                       |
+| -------------------------------- | ------------------------------------------------------------- |
+| `pnpm run build`                 | Production build via tsc                                      |
+| `pnpm run dev`                   | Watch mode (incremental builds)                               |
+| `pnpm run check`                 | **Quality gate** — lint + typecheck (run before PRs)          |
+| `pnpm run lint`                  | ESLint over `src/` and `scripts/`                             |
+| `pnpm run typecheck`             | TypeScript strict-mode type checking (`src/` + `scripts/`)    |
+| `pnpm test`                      | Run all unit tests (Vitest)                                   |
+| `pnpm run test:coverage`         | Tests with V8 coverage report                                 |
+| `pnpm run test:e2e`              | Playwright end-to-end tests (stdio & Streamable HTTP)         |
+| `pnpm run bench`                 | Performance benchmarks (tinybench via Vitest)                 |
+| `pnpm run bench:verbose`         | Benchmarks with detailed timings                              |
+| `pnpm run generate:instructions` | Compile markdown help into `server-instructions.ts`           |
+| `pnpm run generate:code-map`     | Regenerate tool-group tables in `test-server/code-map.md`     |
 
 ### Benchmarks
 
 If your change touches a hot path (tool dispatch, schema parsing, auth, Code Mode, connection pool), run benchmarks to verify you haven't introduced a regression:
 
 ```bash
-npm run bench
+pnpm run bench
 ```
 
 ## 🔐 Security

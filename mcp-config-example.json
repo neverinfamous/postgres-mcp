@@ -34,6 +34,8 @@
         "AUDIT_BACKUP",
         "-e",
         "AUDIT_REDACT",
+        "-e",
+        "ALLOWED_IO_ROOTS",
         "writenotenow/postgres-mcp:latest",
         "--tool-filter",
         "codemode",
@@ -55,7 +57,7 @@
         "OAUTH_AUDIENCE": "",
         "AUDIT_BACKUP": "false",
         "AUDIT_REDACT": "false",
-        "CODEMODE_ISOLATION": "worker",
+        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs",
         "CODE_MODE_MAX_RESULT_SIZE": "102400"
       }
     }

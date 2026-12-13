@@ -33,6 +33,7 @@ If you already run Keycloak 26.8.2 locally on the host:
 # Terminal 2: Start postgres-mcp on localhost with OAuth 2.1 enabled
 node dist/cli.js \
   --transport http --port 3000 \
+  --allowed-io-roots /tmp \
   --postgres "postgres://postgres:postgres@localhost:5432/postgres" \
   --oauth-enabled \
   --oauth-issuer http://localhost:8080/realms/postgres-mcp \
@@ -79,14 +80,14 @@ FULL_TOKEN=$(curl -s -X POST http://localhost:8080/realms/postgres-mcp/protocol/
 curl -i -X POST http://localhost:3000/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl-oauth-test","version":"1.0"}}}'
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl-oauth-test","version":"1.0"}}}'
 
 # Initialize session with OAuth Bearer token (200 OK)
 SESSION_ID=$(curl -si -X POST http://localhost:3000/mcp \
   -H "Authorization: Bearer $FULL_TOKEN" \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
-  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"curl-oauth-test","version":"1.0"}}}' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl-oauth-test","version":"1.0"}}}' \
   | awk -F': ' 'tolower($1)=="mcp-session-id"{print $2}' | tr -d '\r')
 
 # List tools inside the authenticated session
@@ -109,3 +110,4 @@ Before deploying outside localhost:
 3. **Run Keycloak in production mode** (`kc.sh start` backed by PostgreSQL) instead of `start-dev`.
 4. **Rotate all credentials**: regenerate the `postgres-mcp-client` secret in Keycloak, change bootstrap admin and PostgreSQL credentials, and inject secrets via your secret manager.
 5. **Least-privilege scopes**: issue client tokens with only the required scopes (`read`, `write`, `db:{name}`, `schema:{name}`, `table:{schema}:{table}`) rather than `full` / `admin`.
+6. **Lock down host and filesystem boundaries**: set explicit `ALLOWED_IO_ROOTS` (mandatory for `--transport http` host file I/O such as audit logs, snapshots, and `pg_copy_import`) and configure `MCP_ALLOWED_HOSTS` (`--allowed-hosts`) to restrict accepted `Host` header hostnames.

@@ -90,6 +90,7 @@ services:
     environment:
       - NODE_ENV=production
       - POSTGRES_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-postgres}
+      - ALLOWED_IO_ROOTS=/tmp
       - OAUTH_ENABLED=true
       - OAUTH_ISSUER=http://localhost:8080/realms/postgres-mcp
       - OAUTH_AUDIENCE=postgres-mcp-client

@@ -7,19 +7,22 @@
 Run static validation gates **sequentially** (never concurrently):
 
 ```bash
-pnpm run lint              # ESLint over src/
-pnpm run typecheck         # tsc --noEmit
-pnpm run build             # Clean & compile TypeScript to dist/
-pnpm test                  # Vitest unit/integration suite
-pnpm run test:e2e          # Playwright E2E suite (serial workers recommended)
+pnpm run lint                # ESLint over src/ and scripts/
+pnpm run typecheck           # tsc --noEmit (tsconfig.json + tsconfig.scripts.json)
+pnpm run build               # Clean & compile TypeScript to dist/
+pnpm test                    # Vitest unit/integration suite
+pnpm run test:e2e            # Playwright E2E suite (serial workers recommended)
+pnpm run generate:instructions # Compile markdown help into src/constants/server-instructions.ts
+pnpm run generate:code-map   # Regenerate tool-group tables in test-server/code-map.md
 ```
 
 ## Architecture & Conventions
 
 - **Package Manager**: `pnpm` (Node.js >= 24, strict TypeScript ESM). Never commit secrets or `.env` files.
-- **Code Mode & Token Visibility**: Prefer Code Mode when orchestrating multi-step workflows; inspect `_meta.tokenEstimate` / `metrics.tokenEstimate` and `postgres://audit` for token consumption.
+- **Configuration & HTTP Filesystem Gate**: Supports `--config <path>` (`MCP_CONFIG_FILE`, YAML/JSON) and `--dump-config` (secret-redacted effective JSON). `--transport http` requires explicit `--allowed-io-roots <dirs>` (`ALLOWED_IO_ROOTS`) at startup.
+- **Code Mode & Token Visibility**: Prefer Code Mode (`pg_execute_code` via `isolated-vm`) when orchestrating multi-step workflows; inspect `_meta.tokenEstimate` / `metrics.tokenEstimate` and `postgres://audit` for calibrated token consumption.
 - **Generated / Test Reference Docs**:
-  - Architectural and tool code map: [test-server/code-map.md](test-server/code-map.md)
+  - Architectural and tool code map: [test-server/code-map.md](test-server/code-map.md) (`pnpm run generate:code-map`)
   - Public documentation wiki: companion `postgres-mcp.wiki` repository
   - Server instructions generator: `pnpm run generate:instructions` (`scripts/generate-server-instructions.ts`)
   - Security policy & changelog: [SECURITY.md](SECURITY.md) • [CHANGELOG.md](CHANGELOG.md)
@@ -29,7 +32,7 @@ pnpm run test:e2e          # Playwright E2E suite (serial workers recommended)
 <!-- BEGIN: REPO_TREE -->
 ```text
 postgres-mcp/
-├── .github/ (16 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
+├── .github/ (17 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
 ├── examples/                                  # Runnable local deployment templates
 │   └── oauth-keycloak/ (3 files)              # Local Keycloak 26.8.2 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                       # Release notes archive
@@ -41,23 +44,24 @@ postgres-mcp/
 │   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/                                    # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (16 files)                  # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (310 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
-│   ├── audit/ (9 files)                       # JSONL audit logging and snapshot/diff tracking
-│   ├── auth/ (20 files)                       # OAuth 2.1, JWT/JWKS validation, and scope enforcement
-│   ├── cli/ (7 files)                         # CLI argument parsing, subcommands, audit options, and server starters
-│   ├── codemode/ (23 files)                   # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── __tests__/ (23 files)                  # Co-located adapter, CLI, and server unit tests
+│   ├── adapters/ (319 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
+│   ├── audit/ (10 files)                      # JSONL audit logging and snapshot/diff tracking
+│   ├── auth/ (23 files)                       # OAuth 2.1, JWT/JWKS validation, and scope enforcement
+│   ├── cli/ (9 files)                         # CLI argument parsing, subcommands, audit options, and server starters
+│   ├── codemode/ (26 files)                   # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (31 files)                  # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                   # Dynamic tool-group filter parser and registry
+│   ├── observability/ (7 files)               # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (2 files)                        # PostgreSQL pg connection pool management
-│   ├── server/ (11 files)                     # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
-│   ├── transports/ (11 files)                 # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
+│   ├── server/ (12 files)                     # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── transports/ (12 files)                 # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                      # Core adapter, tool, and protocol TypeScript interfaces
-│   ├── utils/ (23 files)                      # SQL identifier quoting, error formatting, and token estimation
+│   ├── utils/ (32 files)                      # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                 # CLI binary entrypoint
 │   └── index.ts                               # Library and server programmatic entrypoint
 ├── test-server/                               # Manual agent QA matrices, schemas, and code maps
-│   ├── scripts/ (5 files)                     # Prompt/annotation validation and test helper scripts
+│   ├── infrastructure/ (2 files)              # Test database container & environment setup
 │   ├── test-advanced/ (31 files)              # Second-pass stress and edge-case test prompts
 │   ├── test-tool-groups/ (31 files)           # Direct tool-group deterministic checklists
 │   ├── test-tool-groups-codemode/ (31 files)  # Code Mode deterministic tool-group checklists
@@ -69,7 +73,7 @@ postgres-mcp/
 │   ├── test-resources.sql                     # Seed SQL for resource test data
 │   └── Tool-Reference.md                      # Complete reference of 284 MCP tools by group
 ├── tests/                                     # Integration and Playwright E2E test suites
-│   ├── e2e/ (55 files)                        # Playwright MCP protocol, auth, and HTTP transport specs
+│   ├── e2e/ (57 files)                        # Playwright MCP protocol, auth, and HTTP transport specs
 │   └── README.md                              # Test suite organization and execution guide
 ├── AGENT_README.md                            # Agent-optimized repository quick reference
 ├── CHANGELOG.md                               # Version changelog
