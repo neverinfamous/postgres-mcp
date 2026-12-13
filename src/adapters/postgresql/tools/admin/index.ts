@@ -28,6 +28,7 @@ import {
 } from "./config-tools.js";
 
 import { createAppendInsightTool } from "./insights.js";
+import { createServerConfigTool } from "./server-config.js";
 
 /**
  * Get all admin tools
@@ -45,6 +46,7 @@ export function getAdminTools(adapter: PostgresAdapter): ToolDefinition[] {
     createResetStatsTool(adapter),
     createClusterTool(adapter),
     createAppendInsightTool(),
+    createServerConfigTool(),
   ];
 }
 
@@ -61,4 +63,5 @@ export {
   createResetStatsTool,
   createClusterTool,
   createAppendInsightTool,
+  createServerConfigTool,
 };

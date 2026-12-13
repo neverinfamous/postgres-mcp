@@ -13,6 +13,7 @@
 
 import type {
   ToolGroup,
+  MetaGroup,
   ToolFilterConfig,
   ToolDefinition,
 } from "../types/index.js";
@@ -39,8 +40,8 @@ let toolToGroupMap: Map<string, ToolGroup> | null = null;
  * Default tool groups and their member tools.
  * This serves as the canonical mapping of tools to groups.
  */
-export { TOOL_GROUPS } from "./tool-constants.js";
-import { TOOL_GROUPS } from "./tool-constants.js";
+export { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
+import { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
 
 /**
  * Get all tool names from all groups (cached)
@@ -99,13 +100,12 @@ export function isToolGroup(name: string): name is ToolGroup {
   return Object.hasOwn(TOOL_GROUPS, name);
 }
 
-const STARTER_GROUPS: readonly ToolGroup[] = [
-  "core",
-  "transactions",
-  "jsonb",
-  "performance",
-  "schema",
-];
+/**
+ * Check if a name is a valid workload meta-group
+ */
+export function isMetaGroup(name: string): name is MetaGroup {
+  return Object.hasOwn(META_GROUPS, name);
+}
 
 function getReadonlyPresetTools(): string[] {
   const readonlyTools: string[] = [];
@@ -130,9 +130,9 @@ function resolveFilterTargets(
   if (target === "all") {
     return { targets: allTools, isGroup: true, isReadonlyPreset: false };
   }
-  if (target === "starter") {
-    const starterTools = STARTER_GROUPS.flatMap((g) => TOOL_GROUPS[g]);
-    return { targets: starterTools, isGroup: true, isReadonlyPreset: false };
+  if (isMetaGroup(target)) {
+    const metaTools = META_GROUPS[target].flatMap((g) => TOOL_GROUPS[g]);
+    return { targets: metaTools, isGroup: true, isReadonlyPreset: false };
   }
   if (target === "readonly") {
     return {

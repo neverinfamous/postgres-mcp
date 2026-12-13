@@ -12,7 +12,7 @@
  *   Tests will catch inconsistencies automatically.
  */
 
-import type { ToolGroup } from "../types/index.js";
+import type { ToolGroup, MetaGroup } from "../types/index.js";
 
 /**
  * Default tool groups and their member tools.
@@ -127,6 +127,7 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_reset_stats",
     "pg_cluster",
     "pg_append_insight",
+    "pg_server_config",
   ],
   monitoring: [
     "pg_database_size",
@@ -346,4 +347,59 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_doc_create_index",
   ],
   codemode: ["pg_execute_code"],
+};
+
+/**
+ * Meta-groups that expand to multiple tool groups for common workloads.
+ * [INVARIANT]: No meta-group may exceed 70 tools so LLM context budgets remain bounded.
+ */
+export const META_GROUPS: Record<MetaGroup, readonly ToolGroup[]> = {
+  // 1. General Development
+  starter: ["core", "transactions", "jsonb", "schema", "codemode"],
+  essential: ["core", "transactions", "codemode"],
+  "dev-power": [
+    "core",
+    "schema",
+    "transactions",
+    "text",
+    "introspection",
+    "codemode",
+  ],
+  "dev-analytics": ["core", "stats", "performance", "codemode"],
+
+  // 2. AI & Data Workloads
+  "ai-data": ["core", "jsonb", "docstore", "text", "codemode"],
+  "ai-vector": ["core", "vector", "text", "codemode"],
+  "ai-spatial": ["core", "postgis", "transactions", "codemode"],
+
+  // 3. DBA Workloads
+  "dba-monitor": ["core", "monitoring", "performance", "kcache", "codemode"],
+  "dba-manage": [
+    "core",
+    "admin",
+    "backup",
+    "partitioning",
+    "cron",
+    "codemode",
+  ],
+  "dba-secure": ["core", "security", "roles", "pgcrypto", "codemode"],
+  "dba-schema": [
+    "core",
+    "schema",
+    "introspection",
+    "migration",
+    "partman",
+    "codemode",
+  ],
+
+  // 4. Extension Bundle
+  extensions: [
+    "vector",
+    "postgis",
+    "kcache",
+    "citext",
+    "ltree",
+    "pgcrypto",
+    "codemode",
+  ],
 };

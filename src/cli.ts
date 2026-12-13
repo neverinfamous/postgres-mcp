@@ -26,9 +26,15 @@ import {
   registerAuditCliOptions,
   type CliAuditOptions,
 } from "./cli/audit-options.js";
+import {
+  buildRedactedConfigDump,
+  resolveCliOptionsWithConfigFile,
+} from "./cli/config-file.js";
 import { registerCliSubcommands } from "./cli/commands.js";
 
 interface CliOptions extends CliAuditOptions {
+  config?: string;
+  dumpConfig?: boolean;
   postgres?: string;
   host?: string;
   pgPort?: number;
@@ -154,7 +160,37 @@ async function dispatchConfiguredTransport(params: {
   );
 }
 
-async function runStartAction(options: CliOptions): Promise<void> {
+function resolveStartupOptionsOrExit(
+  rawOptions: CliOptions,
+  command: Command,
+): CliOptions | null {
+  try {
+    const options = resolveCliOptionsWithConfigFile(
+      rawOptions,
+      (name) => command.getOptionValueSource(name) === "cli",
+    );
+    if (options.dumpConfig === true) {
+      const dump = buildRedactedConfigDump(options);
+      process.stdout.write(`${JSON.stringify(dump, null, 2)}\n`);
+      return null;
+    }
+    return options;
+  } catch (error: unknown) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    logger.error("Configuration error", {
+      error: redactInlineSecrets(rawMsg),
+    });
+    process.exit(1);
+  }
+}
+
+async function runStartAction(
+  rawOptions: CliOptions,
+  command: Command,
+): Promise<void> {
+  const options = resolveStartupOptionsOrExit(rawOptions, command);
+  if (options === null) return;
+
   applyStartupLogAndEnv(options);
 
   const adapter = new PostgresAdapter();
@@ -225,6 +261,15 @@ program
   .version(VERSION);
 
 program
+  // Configuration file & diagnostics
+  .option(
+    "--config <path>",
+    "Load configuration from a YAML (.yaml/.yml) or JSON (.json) file (env: MCP_CONFIG_FILE)",
+  )
+  .option(
+    "--dump-config",
+    "Print effective secret-redacted configuration as JSON and exit",
+  )
   // Connection options
   .option(
     "--postgres <url>",

@@ -8,8 +8,10 @@ import { describe, it, expect } from "vitest";
 
 import {
   TOOL_GROUPS,
+  META_GROUPS,
   getAllToolNames,
   getToolGroup,
+  isMetaGroup,
   parseToolFilter,
   filterTools,
   getFilterSummary,
@@ -283,5 +285,22 @@ describe("getFilterSummary", () => {
     const summary = getFilterSummary(config);
     expect(summary).toContain("By group:");
     expect(summary).toContain("vector: 0/16");
+  });
+});
+
+describe("META_GROUPS", () => {
+  it("keeps every workload meta-group strictly <= 70 tools and resolves cleanly in parseToolFilter", () => {
+    const entries = Object.entries(META_GROUPS);
+    expect(entries.length).toBeGreaterThanOrEqual(12);
+
+    for (const [metaName, groups] of entries) {
+      expect(isMetaGroup(metaName)).toBe(true);
+      const config = parseToolFilter(metaName);
+      expect(
+        config.enabledTools.size,
+        `META_GROUP '${metaName}' (${groups.join(",")}) exceeded 70-tool limit`,
+      ).toBeLessThanOrEqual(70);
+      expect(config.enabledTools.size).toBeGreaterThan(0);
+    }
   });
 });

@@ -6,3 +6,4 @@
 
 export * from "./core-exports.js";
 export * from "./extension-exports.js";
+export * from "./server-admin.js";

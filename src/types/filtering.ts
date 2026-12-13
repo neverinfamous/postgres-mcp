@@ -35,6 +35,23 @@ export type ToolGroup =
   | "codemode"; // Code Mode - sandboxed code execution
 
 /**
+ * Workload meta-group shortcuts expanding to curated sets of tool groups (<= 70 tools each)
+ */
+export type MetaGroup =
+  | "starter"
+  | "essential"
+  | "dev-power"
+  | "dev-analytics"
+  | "ai-data"
+  | "ai-vector"
+  | "ai-spatial"
+  | "dba-monitor"
+  | "dba-manage"
+  | "dba-secure"
+  | "dba-schema"
+  | "extensions";
+
+/**
  * Tool filter rule
  */
 export interface ToolFilterRule {
