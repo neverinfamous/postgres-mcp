@@ -228,12 +228,13 @@ export function getToolIcons(
     return createWarningIcon();
   }
 
-  // Admin/maintenance operations get gear icon
+  // Admin/maintenance operations get gear icon (only for non-read-only tools)
   const title = annotations?.title?.toLowerCase() ?? "";
   if (
-    title.includes("vacuum") ||
-    title.includes("analyze") ||
-    title.includes("reindex")
+    annotations?.readOnlyHint !== true &&
+    (title.includes("vacuum") ||
+      title.includes("analyze") ||
+      title.includes("reindex"))
   ) {
     return createAdminIcon();
   }

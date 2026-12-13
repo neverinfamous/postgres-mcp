@@ -141,8 +141,8 @@ export function createDetectQueryAnomaliesTool(
     inputSchema: QueryAnomaliesInputBase,
     outputSchema: DetectQueryAnomaliesOutputSchema,
     group: "performance",
-    annotations: readOnly("Detect query anomalies"),
-    icons: getToolIcons("performance", readOnly("Detect query anomalies")),
+    annotations: readOnly("Detect Query Anomalies"),
+    icons: getToolIcons("performance", readOnly("Detect Query Anomalies")),
     handler: (params: unknown, _context: RequestContext) =>
       handleDetectQueryAnomalies(adapter, params),
   };
@@ -305,8 +305,8 @@ export function createDetectBloatRiskTool(
     inputSchema: BloatRiskInputBase,
     outputSchema: DetectBloatRiskOutputSchema,
     group: "performance",
-    annotations: readOnly("Detect bloat risk"),
-    icons: getToolIcons("performance", readOnly("Detect bloat risk")),
+    annotations: readOnly("Detect Bloat Risk"),
+    icons: getToolIcons("performance", readOnly("Detect Bloat Risk")),
     handler: (params: unknown, _context: RequestContext) =>
       handleDetectBloatRisk(adapter, params),
   };

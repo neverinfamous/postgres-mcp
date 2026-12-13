@@ -12,7 +12,7 @@ import {
   ValidationError,
 } from "../../../../types/index.js";
 
-import { readOnly, write } from "../../../../utils/annotations.js";
+import { adminIdempotent, readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   asNullableString,
@@ -63,8 +63,8 @@ function createLtreeExtensionTool(adapter: PostgresAdapter): ToolDefinition {
     group: "ltree",
     inputSchema: LtreeCreateExtensionSchemaBase,
     outputSchema: LtreeCreateExtensionOutputSchema,
-    annotations: write("Create Ltree Extension"),
-    icons: getToolIcons("ltree", write("Create Ltree Extension")),
+    annotations: adminIdempotent("Create Ltree Extension"),
+    icons: getToolIcons("ltree", adminIdempotent("Create Ltree Extension")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = LtreeCreateExtensionSchema.parse(params);

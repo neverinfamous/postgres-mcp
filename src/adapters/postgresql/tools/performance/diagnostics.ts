@@ -449,10 +449,10 @@ export function createDiagnoseTool(adapter: PostgresAdapter): ToolDefinition {
     inputSchema: DiagnoseInputSchemaBase,
     outputSchema: DiagnoseOutputSchema,
     group: "performance",
-    annotations: readOnly("Diagnose database performance"),
+    annotations: readOnly("Diagnose Database Performance"),
     icons: getToolIcons(
       "performance",
-      readOnly("Diagnose database performance"),
+      readOnly("Diagnose Database Performance"),
     ),
     handler: (params: unknown, _context: RequestContext) =>
       handleDiagnose(adapter, params),

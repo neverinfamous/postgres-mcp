@@ -10,7 +10,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { admin } from "../../../../utils/annotations.js";
+import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
@@ -236,8 +236,8 @@ export function createSecurityUserPrivilegesTool(
     group: "security",
     inputSchema: UserPrivilegesSchemaBase,
     outputSchema: UserPrivilegesOutputSchema,
-    annotations: admin("User Privileges"),
-    icons: getToolIcons("security", admin("User Privileges")),
+    annotations: readOnlySensitive("User Privileges"),
+    icons: getToolIcons("security", readOnlySensitive("User Privileges")),
     handler: async (params: unknown, _context: RequestContext) =>
       handleUserPrivileges(adapter, params),
   };

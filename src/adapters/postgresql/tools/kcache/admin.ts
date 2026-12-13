@@ -12,7 +12,7 @@ import {
   ExtensionNotAvailableError,
 } from "../../../../types/index.js";
 import { z } from "zod";
-import { readOnly, write, destructive } from "../../../../utils/annotations.js";
+import { adminIdempotent, readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
@@ -58,8 +58,8 @@ Requires pg_stat_statements to be installed first. Both extensions must be in sh
     group: "kcache",
     inputSchema: KcacheCreateExtensionSchema,
     outputSchema: KcacheCreateExtensionOutputSchema,
-    annotations: write("Create Kcache Extension"),
-    icons: getToolIcons("kcache", write("Create Kcache Extension")),
+    annotations: adminIdempotent("Create Kcache Extension"),
+    icons: getToolIcons("kcache", adminIdempotent("Create Kcache Extension")),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         const statementsCheck = await adapter.executeQuery(`

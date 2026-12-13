@@ -40,8 +40,9 @@ const SERVER_CONFIG_ANNOTATIONS: ToolAnnotations = {
   title: "Server Configuration",
   readOnlyHint: false,
   destructiveHint: false,
-  idempotentHint: false,
+  idempotentHint: true,
   openWorldHint: false,
+  sensitiveHint: true,
 };
 
 function handleServerConfig(params: unknown): Record<string, unknown> {

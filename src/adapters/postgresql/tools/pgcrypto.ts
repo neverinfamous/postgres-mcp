@@ -10,7 +10,7 @@ import type {
   ErrorResponse,
 } from "../../../types/index.js";
 import { ValidationError } from "../../../types/index.js";
-import { readOnly, write } from "../../../utils/annotations.js";
+import { adminIdempotent, readOnly } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "./core/error-helpers.js";
 import { sanitizeIdentifier } from "../../../utils/identifiers.js";
@@ -67,8 +67,8 @@ function createPgcryptoExtensionTool(adapter: PostgresAdapter): ToolDefinition {
     group: "pgcrypto",
     inputSchema: PgcryptoCreateExtensionSchemaBase,
     outputSchema: PgcryptoCreateExtensionOutputSchema,
-    annotations: write("Create Pgcrypto Extension"),
-    icons: getToolIcons("pgcrypto", write("Create Pgcrypto Extension")),
+    annotations: adminIdempotent("Create Pgcrypto Extension"),
+    icons: getToolIcons("pgcrypto", adminIdempotent("Create Pgcrypto Extension")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = PgcryptoCreateExtensionSchema.parse(params);

@@ -205,8 +205,8 @@ export function createDetectConnectionSpikeTool(
     inputSchema: ConnectionSpikeInputBase,
     outputSchema: DetectConnectionSpikeOutputSchema,
     group: "performance",
-    annotations: readOnly("Detect connection spike"),
-    icons: getToolIcons("performance", readOnly("Detect connection spike")),
+    annotations: readOnly("Detect Connection Spike"),
+    icons: getToolIcons("performance", readOnly("Detect Connection Spike")),
     handler: (params: unknown, _context: RequestContext) =>
       handleDetectConnectionSpike(adapter, params),
   };

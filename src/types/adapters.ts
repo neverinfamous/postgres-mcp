@@ -49,7 +49,7 @@ export interface AdapterCapabilities {
 }
 
 /**
- * MCP Tool Annotations (SDK 1.25+)
+ * MCP Tool Annotations (MCP SDK v2.5+)
  * Provides metadata hints about tool behavior to help clients
  * present and manage tools appropriately.
  */
@@ -62,8 +62,10 @@ export interface ToolAnnotations {
   destructiveHint?: boolean;
   /** Repeated calls with same args have no additional effect */
   idempotentHint?: boolean;
-  /** Tool may interact with external systems (default: false) */
+  /** Tool may interact with external systems (default: true) */
   openWorldHint?: boolean;
+  /** Tool accesses or exposes sensitive/privileged metadata or internal structures */
+  sensitiveHint?: boolean;
 }
 
 /**

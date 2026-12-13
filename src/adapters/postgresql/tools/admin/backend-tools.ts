@@ -9,7 +9,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { admin, destructive } from "../../../../utils/annotations.js";
+import { admin, adminIdempotent, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -37,8 +37,8 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: ReindexSchemaBase,
     outputSchema: ReindexOutputSchema,
-    annotations: admin("Reindex"),
-    icons: getToolIcons("admin", admin("Reindex")),
+    annotations: adminIdempotent("Reindex"),
+    icons: getToolIcons("admin", adminIdempotent("Reindex")),
     handler: async (params: unknown, context: RequestContext) => {
       let parsedTarget: string | undefined;
       try {

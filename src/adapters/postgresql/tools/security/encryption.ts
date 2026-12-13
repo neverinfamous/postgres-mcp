@@ -11,7 +11,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -213,8 +213,8 @@ export function createSecurityEncryptionStatusTool(
     group: "security",
     inputSchema: EncryptionStatusSchemaBase,
     outputSchema: EncryptionStatusOutputSchema,
-    annotations: admin("Encryption Status"),
-    icons: getToolIcons("security", admin("Encryption Status")),
+    annotations: readOnlySensitive("Encryption Status"),
+    icons: getToolIcons("security", readOnlySensitive("Encryption Status")),
     handler: async (params: unknown, _context: RequestContext) =>
       handleEncryptionStatus(adapter, params),
   };

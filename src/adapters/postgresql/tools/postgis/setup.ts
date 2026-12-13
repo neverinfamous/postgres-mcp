@@ -11,7 +11,7 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { z } from "zod";
-import { write } from "../../../../utils/annotations.js";
+import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -43,8 +43,8 @@ export function createPostgisExtensionTool(
     group: "postgis",
     inputSchema: z.object({}).strict(),
     outputSchema: PostgisCreateExtensionOutputSchema,
-    annotations: write("Create PostGIS Extension"),
-    icons: getToolIcons("postgis", write("Create PostGIS Extension")),
+    annotations: adminIdempotent("Create PostGIS Extension"),
+    icons: getToolIcons("postgis", adminIdempotent("Create PostGIS Extension")),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         // Check if PostGIS is already installed before attempting CREATE EXTENSION

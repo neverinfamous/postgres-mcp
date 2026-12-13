@@ -12,7 +12,7 @@ import {
   ValidationError,
 } from "../../../../types/index.js";
 
-import { write } from "../../../../utils/annotations.js";
+import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -47,8 +47,8 @@ export function createPartmanExtensionTool(
     group: "partman",
     inputSchema: PartmanCreateExtensionSchemaBase,
     outputSchema: PartmanCreateExtensionOutputSchema,
-    annotations: write("Create Partman Extension"),
-    icons: getToolIcons("partman", write("Create Partman Extension")),
+    annotations: adminIdempotent("Create Partman Extension"),
+    icons: getToolIcons("partman", adminIdempotent("Create Partman Extension")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schema } = PartmanCreateExtensionSchema.parse(params);

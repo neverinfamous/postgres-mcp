@@ -151,13 +151,9 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_jsonb_insert: SCOPES.WRITE,
   pg_jsonb_delete: SCOPES.WRITE,
   pg_jsonb_strip_nulls: SCOPES.WRITE,
-  pg_jsonb_normalize: SCOPES.WRITE,
 
   // Text group — index creation
   pg_create_fts_index: SCOPES.WRITE,
-
-  // Monitoring group — threshold configuration
-  pg_alert_threshold_set: SCOPES.WRITE,
 
   // Vector group — extension & write operations
   pg_vector_create_extension: SCOPES.ADMIN,

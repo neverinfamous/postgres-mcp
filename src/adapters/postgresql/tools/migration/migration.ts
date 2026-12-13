@@ -11,7 +11,7 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { QueryError } from "../../../../types/index.js";
-import { write, destructive } from "../../../../utils/annotations.js";
+import { idempotent, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   formatHandlerErrorResponse,
@@ -46,7 +46,7 @@ import {
 export function createMigrationInitTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = write("Initialize migration tracking");
+  const annotations = idempotent("Initialize Migration Tracking");
   return {
     name: "pg_migration_init",
     description:
@@ -115,7 +115,7 @@ export function createMigrationInitTool(
 export function createMigrationRecordTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = write("Record migration");
+  const annotations = write("Record Migration");
   return {
     name: "pg_migration_record",
     description:
@@ -268,7 +268,7 @@ async function executeMigrationApplyTx(
 export function createMigrationApplyTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = destructive("Apply migration");
+  const annotations = destructive("Apply Migration");
   return {
     name: "pg_migration_apply",
     description:

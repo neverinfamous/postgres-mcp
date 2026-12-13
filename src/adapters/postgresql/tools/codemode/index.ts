@@ -342,6 +342,7 @@ export function createExecuteCodeTool(
       destructiveHint: true,
       idempotentHint: false,
       openWorldHint: false,
+      sensitiveHint: true,
     },
     icons: getToolIcons("codemode", { destructiveHint: true }),
     handler: async (params: unknown) => {

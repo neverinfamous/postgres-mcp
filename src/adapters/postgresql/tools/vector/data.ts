@@ -11,7 +11,7 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { z } from "zod";
-import { write } from "../../../../utils/annotations.js";
+import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -125,8 +125,8 @@ export function createVectorExtensionTool(
     group: "vector",
     inputSchema: VectorCreateExtensionSchemaBase,
     outputSchema: VectorCreateExtensionOutputSchema,
-    annotations: write("Create Vector Extension"),
-    icons: getToolIcons("vector", write("Create Vector Extension")),
+    annotations: adminIdempotent("Create Vector Extension"),
+    icons: getToolIcons("vector", adminIdempotent("Create Vector Extension")),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         const parsed = VectorCreateExtensionSchemaBase.parse(_params ?? {});

@@ -14,7 +14,7 @@ import type {
   RequestContext,
   QueryResult,
 } from "../../../../types/index.js";
-import { write } from "../../../../utils/annotations.js";
+import { idempotent, write } from "../../../../utils/annotations.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
@@ -179,8 +179,8 @@ export function createUpsertTool(adapter: PostgresAdapter): ToolDefinition {
     group: "core",
     inputSchema: UpsertSchemaBase,
     outputSchema: WriteQueryOutputSchema,
-    annotations: write("Upsert"),
-    icons: getToolIcons("core", write("Upsert")),
+    annotations: idempotent("Upsert"),
+    icons: getToolIcons("core", idempotent("Upsert")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         return await handleUpsert(adapter, params);

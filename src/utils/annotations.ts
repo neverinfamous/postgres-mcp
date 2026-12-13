@@ -15,21 +15,36 @@ import type { ToolAnnotations } from "../types/index.js";
 export const READ_ONLY: ToolAnnotations = {
   readOnlyHint: true,
   destructiveHint: false,
+  idempotentHint: true,
   openWorldHint: false,
+  sensitiveHint: false,
+};
+
+/** Read-only tools that access sensitive or privileged metadata */
+export const READ_ONLY_SENSITIVE: ToolAnnotations = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+  sensitiveHint: true,
 };
 
 /** Standard write tools (INSERT, UPDATE, CREATE) */
 export const WRITE: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
+  idempotentHint: false,
   openWorldHint: false,
+  sensitiveHint: false,
 };
 
 /** Destructive tools (DELETE, DROP, TRUNCATE) */
 export const DESTRUCTIVE: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: true,
+  idempotentHint: false,
   openWorldHint: false,
+  sensitiveHint: false,
 };
 
 /** Idempotent tools (CREATE IF NOT EXISTS, upserts) */
@@ -38,13 +53,25 @@ export const IDEMPOTENT: ToolAnnotations = {
   destructiveHint: false,
   idempotentHint: true,
   openWorldHint: false,
+  sensitiveHint: false,
 };
 
-/** Admin/maintenance tools (VACUUM, ANALYZE, REINDEX) */
+/** Admin/maintenance tools (TERMINATE, RESET) */
 export const ADMIN: ToolAnnotations = {
   readOnlyHint: false,
   destructiveHint: false,
+  idempotentHint: false,
   openWorldHint: false,
+  sensitiveHint: true,
+};
+
+/** Idempotent admin/maintenance tools (VACUUM, ANALYZE, REINDEX, CREATE EXTENSION IF NOT EXISTS) */
+export const ADMIN_IDEMPOTENT: ToolAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: true,
+  openWorldHint: false,
+  sensitiveHint: true,
 };
 
 // =============================================================================
@@ -66,6 +93,13 @@ export function withTitle(
  */
 export function readOnly(title: string): ToolAnnotations {
   return { title, ...READ_ONLY };
+}
+
+/**
+ * Create sensitive read-only annotations with title
+ */
+export function readOnlySensitive(title: string): ToolAnnotations {
+  return { title, ...READ_ONLY_SENSITIVE };
 }
 
 /**
@@ -94,4 +128,11 @@ export function idempotent(title: string): ToolAnnotations {
  */
 export function admin(title: string): ToolAnnotations {
   return { title, ...ADMIN };
+}
+
+/**
+ * Create idempotent admin annotations with title
+ */
+export function adminIdempotent(title: string): ToolAnnotations {
+  return { title, ...ADMIN_IDEMPOTENT };
 }

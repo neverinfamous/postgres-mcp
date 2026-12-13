@@ -12,7 +12,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
@@ -337,8 +337,8 @@ export function createAuditRestoreBackupTool(
     group: "backup",
     inputSchema: AuditRestoreBackupSchema,
     outputSchema: AuditRestoreBackupOutputSchema,
-    annotations: admin("Audit Restore Backup"),
-    icons: getToolIcons("backup", admin("Audit Restore Backup")),
+    annotations: destructive("Audit Restore Backup"),
+    icons: getToolIcons("backup", destructive("Audit Restore Backup")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
         return await handleAuditRestoreBackup(

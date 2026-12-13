@@ -13,7 +13,7 @@ import type {
   RequestContext,
   ErrorResponse,
 } from "../../../../types/index.js";
-import { admin } from "../../../../utils/annotations.js";
+import { adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   RoleRevokeSchemaBase,
@@ -303,8 +303,8 @@ export function createRoleRevokeTool(adapter: PostgresAdapter): ToolDefinition {
     group: "roles",
     inputSchema: RoleRevokeSchemaBase.partial(),
     outputSchema: RoleRevokeOutputSchema,
-    annotations: admin("Revoke Role/Privileges"),
-    icons: getToolIcons("roles", admin("Revoke Role/Privileges")),
+    annotations: adminIdempotent("Revoke Role/Privileges"),
+    icons: getToolIcons("roles", adminIdempotent("Revoke Role/Privileges")),
     handler: (params: unknown, _context: RequestContext) =>
       handleRoleRevoke(adapter, params),
   };

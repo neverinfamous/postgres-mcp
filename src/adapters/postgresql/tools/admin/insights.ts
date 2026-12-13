@@ -37,6 +37,7 @@ export function createAppendInsightTool(): ToolDefinition {
       destructiveHint: false,
       idempotentHint: false,
       openWorldHint: false,
+      sensitiveHint: false,
     },
     icons: getToolIcons("admin", {
       title: "Append Insight",
@@ -44,6 +45,7 @@ export function createAppendInsightTool(): ToolDefinition {
       destructiveHint: false,
       idempotentHint: false,
       openWorldHint: false,
+      sensitiveHint: false,
     }),
     handler: async (params: unknown, _context: RequestContext) => {
       try {

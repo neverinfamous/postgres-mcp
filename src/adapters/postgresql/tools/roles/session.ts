@@ -14,7 +14,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   asBoolean,
@@ -256,8 +256,8 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
     group: "roles",
     inputSchema: RoleSetSchemaBase.partial(),
     outputSchema: RoleSetOutputSchema,
-    annotations: admin("Set Role"),
-    icons: getToolIcons("roles", admin("Set Role")),
+    annotations: adminIdempotent("Set Role"),
+    icons: getToolIcons("roles", adminIdempotent("Set Role")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = RoleSetSchema.parse(params);

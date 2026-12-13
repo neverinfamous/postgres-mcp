@@ -192,7 +192,7 @@ async function handleMigrationRollback(
 export function createMigrationRollbackTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = destructive("Roll back migration");
+  const annotations = destructive("Roll Back Migration");
   return {
     name: "pg_migration_rollback",
     description:
@@ -292,7 +292,7 @@ async function handleMigrationHistory(
 export function createMigrationHistoryTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = readOnly("Migration history");
+  const annotations = readOnly("Migration History");
   return {
     name: "pg_migration_history",
     description:
@@ -435,7 +435,7 @@ async function handleMigrationStatus(
 export function createMigrationStatusTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = readOnly("Migration status");
+  const annotations = readOnly("Migration Status");
   return {
     name: "pg_migration_status",
     description:

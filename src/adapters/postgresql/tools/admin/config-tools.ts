@@ -9,7 +9,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { admin } from "../../../../utils/annotations.js";
+import { admin, adminIdempotent, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -39,8 +39,8 @@ export function createReloadConfTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: ReloadConfSchemaBase,
     outputSchema: ConfigOutputSchema,
-    annotations: admin("Reload Configuration"),
-    icons: getToolIcons("admin", admin("Reload Configuration")),
+    annotations: adminIdempotent("Reload Configuration"),
+    icons: getToolIcons("admin", adminIdempotent("Reload Configuration")),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         const sql = `SELECT pg_reload_conf()`;
@@ -63,8 +63,8 @@ export function createSetConfigTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: SetConfigSchemaBase,
     outputSchema: ConfigOutputSchema,
-    annotations: admin("Set Configuration"),
-    icons: getToolIcons("admin", admin("Set Configuration")),
+    annotations: adminIdempotent("Set Configuration"),
+    icons: getToolIcons("admin", adminIdempotent("Set Configuration")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = SetConfigSchema.parse(params);
@@ -96,8 +96,8 @@ export function createResetStatsTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: ResetStatsSchemaBase,
     outputSchema: ConfigOutputSchema,
-    annotations: admin("Reset Statistics"),
-    icons: getToolIcons("admin", admin("Reset Statistics")),
+    annotations: destructive("Reset Statistics"),
+    icons: getToolIcons("admin", destructive("Reset Statistics")),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         await adapter.executeQuery(`SELECT pg_stat_reset()`);

@@ -12,7 +12,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -288,8 +288,8 @@ export function createSecurityAuditTool(
     group: "security",
     inputSchema: SecurityAuditSchemaBase,
     outputSchema: SecurityAuditOutputSchema,
-    annotations: admin("Security Audit"),
-    icons: getToolIcons("security", admin("Security Audit")),
+    annotations: readOnlySensitive("Security Audit"),
+    icons: getToolIcons("security", readOnlySensitive("Security Audit")),
     handler: async (params: unknown, _context: RequestContext) =>
       handleSecurityAudit(adapter, params),
   };
@@ -477,8 +477,8 @@ export function createSecurityFirewallRulesTool(
     group: "security",
     inputSchema: FirewallRulesSchemaBase,
     outputSchema: FirewallRulesOutputSchema,
-    annotations: admin("HBA/Firewall Rules"),
-    icons: getToolIcons("security", admin("HBA/Firewall Rules")),
+    annotations: readOnlySensitive("HBA/Firewall Rules"),
+    icons: getToolIcons("security", readOnlySensitive("HBA/Firewall Rules")),
     handler: async (params: unknown, _context: RequestContext) =>
       handleFirewallRules(adapter, params),
   };

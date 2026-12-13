@@ -9,7 +9,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { admin } from "../../../../utils/annotations.js";
+import { adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -38,8 +38,8 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: VacuumSchemaBase,
     outputSchema: VacuumOutputSchema,
-    annotations: admin("Vacuum"),
-    icons: getToolIcons("admin", admin("Vacuum")),
+    annotations: adminIdempotent("Vacuum"),
+    icons: getToolIcons("admin", adminIdempotent("Vacuum")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
         const parsed = VacuumSchema.parse(params);
@@ -99,8 +99,8 @@ export function createVacuumAnalyzeTool(
     group: "admin",
     inputSchema: VacuumSchemaBase,
     outputSchema: VacuumOutputSchema,
-    annotations: admin("Vacuum Analyze"),
-    icons: getToolIcons("admin", admin("Vacuum Analyze")),
+    annotations: adminIdempotent("Vacuum Analyze"),
+    icons: getToolIcons("admin", adminIdempotent("Vacuum Analyze")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
         const parsed = VacuumSchema.parse(params);
@@ -156,8 +156,8 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
     group: "admin",
     inputSchema: AnalyzeSchemaBase,
     outputSchema: AnalyzeOutputSchema,
-    annotations: admin("Analyze"),
-    icons: getToolIcons("admin", admin("Analyze")),
+    annotations: adminIdempotent("Analyze"),
+    icons: getToolIcons("admin", adminIdempotent("Analyze")),
     handler: async (params: unknown, context: RequestContext) => {
       try {
         const parsed = AnalyzeSchema.parse(params);

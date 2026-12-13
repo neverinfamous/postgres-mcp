@@ -15,7 +15,7 @@ import {
   asBoolean,
   asNullableString,
 } from "../../../../utils/type-guards.js";
-import { write, destructive } from "../../../../utils/annotations.js";
+import { adminIdempotent, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -47,8 +47,8 @@ export function createCronExtensionTool(
     group: "cron",
     inputSchema: CronCreateExtensionSchemaBase,
     outputSchema: CronCreateExtensionOutputSchema,
-    annotations: write("Create Cron Extension"),
-    icons: getToolIcons("cron", write("Create Cron Extension")),
+    annotations: adminIdempotent("Create Cron Extension"),
+    icons: getToolIcons("cron", adminIdempotent("Create Cron Extension")),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         CronCreateExtensionSchema.parse(_params ?? {});

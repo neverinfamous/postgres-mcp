@@ -13,7 +13,7 @@ import type {
   RequestContext,
   ErrorResponse,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
 import {
@@ -133,8 +133,8 @@ export function createRoleRlsEnableTool(
     group: "roles",
     inputSchema: RoleRlsEnableSchemaBase.partial(),
     outputSchema: RoleRlsEnableOutputSchema,
-    annotations: admin("RLS Enable/Disable"),
-    icons: getToolIcons("roles", admin("RLS Enable/Disable")),
+    annotations: adminIdempotent("RLS Enable/Disable"),
+    icons: getToolIcons("roles", adminIdempotent("RLS Enable/Disable")),
     handler: (params: unknown, _context: RequestContext) =>
       handleRoleRlsEnable(adapter, params),
   };

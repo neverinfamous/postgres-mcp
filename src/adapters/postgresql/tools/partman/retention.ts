@@ -10,7 +10,7 @@ import {
   type RequestContext,
   ValidationError,
 } from "../../../../types/index.js";
-import { write, destructive } from "../../../../utils/annotations.js";
+import { adminIdempotent, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -162,8 +162,8 @@ Partitions older than the retention period will be dropped or detached during ma
     group: "partman",
     inputSchema: PartmanRetentionSchemaBase,
     outputSchema: PartmanSetRetentionOutputSchema,
-    annotations: write("Set Partition Retention"),
-    icons: getToolIcons("partman", write("Set Partition Retention")),
+    annotations: adminIdempotent("Set Partition Retention"),
+    icons: getToolIcons("partman", adminIdempotent("Set Partition Retention")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         return await handleSetRetention(adapter, params);

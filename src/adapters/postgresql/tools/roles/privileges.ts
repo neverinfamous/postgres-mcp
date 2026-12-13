@@ -14,7 +14,7 @@ import type {
   RequestContext,
   ErrorResponse,
 } from "../../../../types/index.js";
-import { readOnly, admin } from "../../../../utils/annotations.js";
+import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asString } from "../../../../utils/type-guards.js";
 import {
@@ -221,8 +221,8 @@ export function createRoleGrantTool(adapter: PostgresAdapter): ToolDefinition {
     group: "roles",
     inputSchema: RoleGrantSchemaBase.partial(),
     outputSchema: RoleGrantOutputSchema,
-    annotations: admin("Grant Privileges"),
-    icons: getToolIcons("roles", admin("Grant Privileges")),
+    annotations: adminIdempotent("Grant Privileges"),
+    icons: getToolIcons("roles", adminIdempotent("Grant Privileges")),
     handler: (params: unknown, _context: RequestContext) =>
       handleRoleGrant(adapter, params),
   };
@@ -243,8 +243,8 @@ export function createRoleAssignTool(adapter: PostgresAdapter): ToolDefinition {
     group: "roles",
     inputSchema: RoleAssignSchemaBase.partial(),
     outputSchema: RoleAssignOutputSchema,
-    annotations: admin("Assign Role"),
-    icons: getToolIcons("roles", admin("Assign Role")),
+    annotations: adminIdempotent("Assign Role"),
+    icons: getToolIcons("roles", adminIdempotent("Assign Role")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = RoleAssignSchema.parse(params);

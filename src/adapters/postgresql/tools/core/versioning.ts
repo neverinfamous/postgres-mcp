@@ -18,7 +18,7 @@ import {
   ResourceNotFoundError,
   ValidationError,
 } from "../../../../types/errors.js";
-import { destructive, readOnly, write } from "../../../../utils/annotations.js";
+import { destructive, idempotent, readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   sanitizeIdentifier,
@@ -52,7 +52,7 @@ import {
 export function createEnableVersioningTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const annotations = write("Enable OCC Versioning");
+  const annotations = idempotent("Enable OCC Versioning");
   return {
     name: "pg_enable_versioning",
     description:

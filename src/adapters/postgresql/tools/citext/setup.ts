@@ -11,7 +11,7 @@ import {
   ExtensionNotAvailableError,
   ValidationError,
 } from "../../../../types/index.js";
-import { write } from "../../../../utils/annotations.js";
+import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   asBoolean,
@@ -46,8 +46,8 @@ citext is ideal for emails, usernames, and other identifiers where case shouldn'
     group: "citext",
     inputSchema: CitextCreateExtensionSchemaBase,
     outputSchema: CitextCreateExtensionOutputSchema,
-    annotations: write("Create Citext Extension"),
-    icons: getToolIcons("citext", write("Create Citext Extension")),
+    annotations: adminIdempotent("Create Citext Extension"),
+    icons: getToolIcons("citext", adminIdempotent("Create Citext Extension")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed: unknown = CitextCreateExtensionSchema.parse(params ?? {});
