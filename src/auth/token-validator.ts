@@ -84,14 +84,11 @@ export class TokenValidator {
       }
 
       const rawSub = typeof payload.sub === "string" ? payload.sub.trim() : "";
-      const rawClientId = asOptionalString(payload["client_id"])?.trim() ?? "";
-      if (rawSub === "" && rawClientId === "") {
-        return {
-          valid: false,
-          error: "Token missing required sub or client_id claim",
-          errorCode: "INVALID_CLAIMS",
-        };
-      }
+      const rawClientId =
+        (
+          asOptionalString(payload["client_id"]) ??
+          asOptionalString(payload["azp"])
+        )?.trim() ?? "";
 
       const claims: TokenClaims = {
         sub: rawSub,

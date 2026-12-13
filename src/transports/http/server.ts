@@ -379,16 +379,19 @@ export class HttpTransport {
       return;
     }
 
-    if (this.checkRequestLimits(req, res)) return;
-
     const url = new URL(
       req.url ?? "/",
       `http://${req.headers.host ?? "127.0.0.1"}`,
     );
-    if (url.pathname === "/health") {
+    if (
+      url.pathname === "/health" &&
+      (req.method === "GET" || req.method === "HEAD")
+    ) {
       handleHealthCheck(res, !!this.config.resourceServer);
       return;
     }
+
+    if (this.checkRequestLimits(req, res)) return;
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       handleProtectedResourceMetadata(res, this.config.resourceServer);
       return;

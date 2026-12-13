@@ -95,6 +95,17 @@ export interface RequestContext {
   /** MCP Server instance for sending notifications */
   server?: unknown;
 
+  /** Request-scoped notification sender (binds relatedRequestId on Streamable HTTP) */
+  sendNotification?: (notification: {
+    method: "notifications/progress";
+    params: {
+      progressToken: string | number;
+      progress: number;
+      total?: number;
+      message?: string;
+    };
+  }) => Promise<void>;
+
   /** Progress token from client request _meta */
   progressToken?: string | number;
 }

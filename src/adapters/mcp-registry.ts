@@ -8,6 +8,7 @@ import type {
   PromptDefinition,
   ToolAnnotations,
   ToolIcon,
+  RequestContext,
 } from "../types/index.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { registerToolScopeMetadata } from "../auth/scope-map.js";
@@ -48,6 +49,17 @@ function extractProgressToken(extra: unknown): string | number | undefined {
   return typeof token === "string" || typeof token === "number"
     ? token
     : undefined;
+}
+
+function extractSendNotification(
+  extra: unknown,
+): RequestContext["sendNotification"] | undefined {
+  if (!isRecord(extra)) return undefined;
+  const fn = extra["sendNotification"];
+  if (typeof fn !== "function") return undefined;
+  return async (notification) => {
+    await Promise.resolve(Reflect.apply(fn, extra, [notification]));
+  };
 }
 
 function buildToolOptions(tool: ToolDefinition): {
@@ -190,6 +202,10 @@ export function registerSingleTool(
           server,
           extractProgressToken(extra),
         );
+        const sendNotification = extractSendNotification(extra);
+        if (sendNotification !== undefined) {
+          context.sendNotification = sendNotification;
+        }
         const auditInterceptor = adapter.getAuditInterceptor();
         const result = auditInterceptor
           ? await auditInterceptor.around(

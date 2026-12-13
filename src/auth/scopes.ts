@@ -135,9 +135,6 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_drop_index: SCOPES.ADMIN,
   pg_truncate: SCOPES.ADMIN,
 
-  // Transactions group — read-only status inspection
-  pg_transaction_status: SCOPES.READ,
-
   // Schema group — write & destructive DDL operations
   pg_create_schema: SCOPES.WRITE,
   pg_drop_schema: SCOPES.ADMIN,

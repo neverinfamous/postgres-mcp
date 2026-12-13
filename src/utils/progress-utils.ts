@@ -32,7 +32,9 @@ function isProgressServer(val: unknown): val is ProgressNotificationServer {
 /** Context required to send progress notifications */
 export interface ProgressContext {
   /** MCP Server instance for sending notifications */
-  server: ProgressNotificationServer;
+  server?: ProgressNotificationServer;
+  /** Request-scoped notification sender (sets relatedRequestId on Streamable HTTP) */
+  sendNotification?: RequestContext["sendNotification"];
   /** Progress token from request _meta (if client requested progress) */
   progressToken?: string | number;
 }
@@ -44,15 +46,19 @@ export interface ProgressContext {
 export function buildProgressContext(
   ctx: RequestContext | undefined,
 ): ProgressContext | undefined {
-  if (
-    ctx?.server === undefined ||
-    ctx.progressToken === undefined ||
-    !isProgressServer(ctx.server)
-  ) {
+  if (ctx?.progressToken === undefined) {
+    return undefined;
+  }
+  const hasSender = typeof ctx.sendNotification === "function";
+  const hasServer = ctx.server !== undefined && isProgressServer(ctx.server);
+  if (!hasSender && !hasServer) {
     return undefined;
   }
   return {
-    server: ctx.server,
+    ...(hasServer && isProgressServer(ctx.server) ? { server: ctx.server } : {}),
+    ...(hasSender && ctx.sendNotification !== undefined
+      ? { sendNotification: ctx.sendNotification }
+      : {}),
     progressToken: ctx.progressToken,
   };
 }
@@ -61,12 +67,9 @@ export function buildProgressContext(
  * Send a progress notification to the client.
  *
  * Only sends if a progressToken was provided in the original request.
- * Silently no-ops if no token was provided.
- *
- * @param ctx - Progress context with server and optional token
- * @param progress - Current progress value (e.g., items processed)
- * @param total - Optional total value for percentage calculation
- * @param message - Optional human-readable status message
+ * Prefers request-scoped `sendNotification` so Streamable HTTP attaches
+ * `relatedRequestId` and delivers progress frames inline on the active
+ * POST response SSE stream before the final tool result.
  */
 export async function sendProgress(
   ctx: ProgressContext | undefined,
@@ -74,12 +77,9 @@ export async function sendProgress(
   total?: number,
   message?: string,
 ): Promise<void> {
-  // Early return if no context, no progressToken, or no server
-  if (ctx === undefined) return;
-  if (ctx.progressToken === undefined) return;
+  if (ctx?.progressToken === undefined) return;
 
   try {
-    // Build notification payload per MCP spec
     const notification = {
       method: "notifications/progress" as const,
       params: {
@@ -90,10 +90,12 @@ export async function sendProgress(
       },
     };
 
-    // Send via server's internal notification method
-    await ctx.server.server.notification(notification);
+    if (ctx.sendNotification !== undefined) {
+      await ctx.sendNotification(notification);
+    } else if (ctx.server !== undefined) {
+      await ctx.server.server.notification(notification);
+    }
   } catch {
     // Non-critical: progress notifications are best-effort
-    // Don't let notification failures break the operation
   }
 }
