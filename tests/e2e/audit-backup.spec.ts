@@ -136,7 +136,7 @@ test.describe("Audit Backup Snapshots", () => {
       }
       if (client) await client.close();
       stopServer(port);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     }
   });
 
@@ -224,7 +224,7 @@ test.describe("Audit Backup Snapshots", () => {
       }
       if (client) await client.close();
       stopServer(port);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     }
   });
 
@@ -290,7 +290,7 @@ test.describe("Audit Backup Snapshots", () => {
     } finally {
       if (client) await client.close();
       stopServer(port);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     }
   });
 
@@ -435,7 +435,7 @@ test.describe("Audit Backup Snapshots", () => {
       }
       if (client) await client.close();
       stopServer(port);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     }
   });
 
@@ -499,7 +499,7 @@ test.describe("Audit Backup Snapshots", () => {
     } finally {
       if (client) await client.close();
       stopServer(port);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     }
   });
 
@@ -592,7 +592,7 @@ test.describe("Audit Backup Snapshots", () => {
       }
       if (client) await client.close();
       stopServer(port);
-      await rm(dir, { recursive: true, force: true });
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
     }
   });
 });

@@ -14,6 +14,8 @@ import {
 const PORT = 3194;
 const BASE_URL = `http://127.0.0.1:${String(PORT)}`;
 
+test.describe.configure({ mode: "serial" });
+
 test.describe("Fleet Capability Harmonization E2E (Observability, Config, Streaming, FTS Facets & OCC)", () => {
   const ioDir = join(tmpdir(), `pg-mcp-e2e-harm-${randomUUID()}`);
   const auditPath = join(ioDir, "audit.jsonl");
@@ -35,7 +37,7 @@ test.describe("Fleet Capability Harmonization E2E (Observability, Config, Stream
 
   test.afterAll(async () => {
     stopServer(PORT);
-    await rm(ioDir, { recursive: true, force: true });
+    await rm(ioDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {});
   });
 
   test("serves postgres://metrics, Prometheus /metrics, pg_server_config, and pg_audit_search", async () => {
