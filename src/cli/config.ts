@@ -75,6 +75,17 @@ function parsePortOrDefault(raw: string | undefined, fallback: number): number {
   return port;
 }
 
+/** Connection-related options considered when deciding whether `POSTGRES_URL` applies. */
+export interface EnvUrlResolutionOptions {
+  postgres?: string | undefined;
+  host?: string | undefined;
+  pgPort?: number | undefined;
+  user?: string | undefined;
+  password?: string | undefined;
+  database?: string | undefined;
+  ssl?: boolean | undefined;
+}
+
 /**
  * Resolve the `POSTGRES_URL` environment connection string, honoring
  * explicit CLI flags > environment variables > config file > defaults.
@@ -86,10 +97,7 @@ function parsePortOrDefault(raw: string | undefined, fallback: number): number {
  * overrides the individual `PG*` / `POSTGRES_*` environment variables.
  */
 export function resolveEnvPostgresUrl(
-  options: Pick<
-    CliConfigOptions,
-    "postgres" | "host" | "pgPort" | "user" | "password" | "database" | "ssl"
-  >,
+  options: EnvUrlResolutionOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
   if (options.postgres) return undefined;

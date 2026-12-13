@@ -26,6 +26,7 @@ describe("parseArgs", () => {
     delete process.env["POSTGRES_PASSWORD"];
     delete process.env["PGDATABASE"];
     delete process.env["POSTGRES_DATABASE"];
+    delete process.env["POSTGRES_URL"];
     delete process.env["POSTGRES_TOOL_FILTER"];
     delete process.env["MCP_TOOL_FILTER"];
     delete process.env["LOG_LEVEL"];
@@ -290,6 +291,45 @@ describe("parseArgs", () => {
       process.env["POSTGRES_HOST"] = "docker-host.example.com";
       const result = parseArgs([]);
       expect(result.database?.host).toBe("docker-host.example.com");
+    });
+
+    it("should use POSTGRES_URL when no connection flag is set", () => {
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:6543/urldb";
+      const result = parseArgs([]);
+      expect(result.database?.host).toBe("url-host");
+      expect(result.database?.port).toBe(6543);
+      expect(result.database?.username).toBe("app");
+      expect(result.database?.database).toBe("urldb");
+    });
+
+    it("should prefer POSTGRES_URL over PGHOST / POSTGRES_USER", () => {
+      process.env["PGHOST"] = "ignored-host";
+      process.env["POSTGRES_USER"] = "ignored-user";
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:5432/urldb";
+      const result = parseArgs([]);
+      expect(result.database?.host).toBe("url-host");
+      expect(result.database?.username).toBe("app");
+    });
+
+    it("should let --postgres beat POSTGRES_URL", () => {
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:5432/urldb";
+      const result = parseArgs(["--postgres", "postgres://cli:pw@cli-host:5432/clidb"]);
+      expect(result.database?.host).toBe("cli-host");
+      expect(result.database?.database).toBe("clidb");
+    });
+
+    it("should let an explicit --host beat POSTGRES_URL", () => {
+      process.env["POSTGRES_URL"] = "postgres://app:pw@url-host:5432/urldb";
+      const result = parseArgs(["--host", "flag-host"]);
+      expect(result.database?.host).toBe("flag-host");
+      expect(result.database?.username).toBe("postgres");
+    });
+
+    it("should ignore a blank POSTGRES_URL", () => {
+      process.env["POSTGRES_URL"] = "   ";
+      process.env["POSTGRES_HOST"] = "fallback-host";
+      const result = parseArgs([]);
+      expect(result.database?.host).toBe("fallback-host");
     });
 
     it("should fall back to PGUSER", () => {

@@ -11,7 +11,7 @@ import type {
   OAuthConfig,
 } from "../types/index.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
-import { parseStrictEnvBoolean } from "./config.js";
+import { parseStrictEnvBoolean, resolveEnvPostgresUrl } from "./config.js";
 import {
   INT_ACC_FLAGS,
   INT_RESULT_FLAGS,
@@ -129,6 +129,18 @@ function buildOAuthFromEnv(acc: ArgAccumulator): OAuthConfig | undefined {
 function buildDatabaseFromAcc(acc: ArgAccumulator): DatabaseConfig | undefined {
   if (acc.pgConnectionString) {
     return parseConnectionString(acc.pgConnectionString, acc.poolMax);
+  }
+  // Mirrors the production resolver: POSTGRES_URL applies only when no explicit connection flag exists.
+  const envUrl = resolveEnvPostgresUrl({
+    host: acc.pgHost,
+    pgPort: acc.pgPort,
+    user: acc.pgUser,
+    password: acc.pgPassword,
+    database: acc.pgDatabase,
+    ssl: acc.pgSsl,
+  });
+  if (envUrl !== undefined) {
+    return parseConnectionString(envUrl, acc.poolMax);
   }
   const host =
     acc.pgHost ?? process.env["PGHOST"] ?? process.env["POSTGRES_HOST"];
