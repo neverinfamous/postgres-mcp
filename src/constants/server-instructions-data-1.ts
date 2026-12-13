@@ -9,7 +9,7 @@
 export const HELP_CONTENT_PART_1: readonly (readonly [string, string])[] = [
   ["admin", `# Admin Tools
 
-Core: \`vacuum()\`, \`vacuumAnalyze()\`, \`analyze()\`, \`reindex()\`, \`cluster()\`, \`setConfig()\`, \`reloadConf()\`, \`resetStats()\`, \`cancelBackend()\`, \`terminateBackend()\`, \`appendInsight()\`
+Core: \`vacuum()\`, \`vacuumAnalyze()\`, \`analyze()\`, \`reindex()\`, \`cluster()\`, \`setConfig()\`, \`reloadConf()\`, \`resetStats()\`, \`cancelBackend()\`, \`terminateBackend()\`, \`appendInsight()\`, \`serverConfig()\`, \`auditSearch()\`
 
 - All admin tools support \`schema.table\` format (auto-parsed, embedded schema takes priority over explicit \`schema\` param)
 - \`vacuum({ table?, full?, analyze?, verbose? })\`: Without \`table\`, vacuums ALL tables. \`verbose\` output goes to logs. Note: Vacuum timing logic triggers log progress feedback _after_ validation execution correctly.
@@ -19,6 +19,8 @@ Core: \`vacuum()\`, \`vacuumAnalyze()\`, \`analyze()\`, \`reindex()\`, \`cluster
 - \`cancelBackend({ pid })\`: Graceful query cancellation—returns \`{success: false}\` for invalid PID (no error thrown)
 - \`terminateBackend({ pid })\`: Forceful connection termination—use with caution
 - \`appendInsight({ insight })\`: Record a business insight to in-memory memo. Insights are accessible via \`postgres://insights\` resource. Use to record key findings during database analysis. Returns \`{success, insightCount, message}\`
+- \`serverConfig({ action: 'get'|'set', settings? })\`: Inspect redacted runtime MCP server settings (\`allowedIoRoots\`, pool/filter/audit config) or dynamically update \`logLevel\` / \`auditReads\` without restart (requires \`admin\` scope; \`set\` blocked in readonly Code Mode).
+- \`auditSearch({ tool?, category?, success?, requestId?, fromTimestamp?, toTimestamp?, search?, limit?, offset? })\`: Query and paginate structured MCP audit logs backed by the \`SystemDb\` SQLite sidecar (or JSONL fallback) with literal \`%\`/\`_\` wildcard safety.
 
 Aliases: \`tableName\`→\`table\`, \`indexName\`→\`index\`, \`param\`/\`setting\`→\`name\`, \`processId\`→\`pid\`, \`text\`→\`insight\`. (Note: for \`reindex\`, \`tableName\`/\`table\`/\`indexName\` all map to \`name\`).
 
@@ -97,13 +99,17 @@ Sandboxed JavaScript execution inside an \`isolated-vm\` V8 isolate (\`pg_execut
   - Return plain JSON-serializable values from the async body (e.g., \`const rows = await pg.core.readQuery("SELECT ..."); return rows;\`).`],
   ["core", `# Core PostgreSQL Tools (\`core\`)
 
-Core CRUD, parameterized SQL query execution, table/index DDL, object introspection, and database health diagnostics (20 tools).
+Core CRUD, parameterized SQL query execution with cursor pagination and MCP progress streaming, optimistic concurrency control (OCC), table/index DDL, object introspection, and database health diagnostics (24 tools).
 
 ## Key Usage Patterns
 
 - **Read vs. Write SQL**:
-  - \`pg_read_query\`: Parameterized \`SELECT\` / \`WITH ... SELECT\` / \`EXPLAIN\` (\`{ query, params?: [...] }\`). Enforced read-only across 4 boundary layers.
-  - \`pg_write_query\`: Parameterized \`INSERT\` / \`UPDATE\` / \`DELETE\` / DDL (\`{ query, params?: [...] }\`). Rejects bare \`SELECT\` statements (\`ValidationError\`).
+  - \`pg_read_query\`: Parameterized \`SELECT\` / \`WITH ... SELECT\` / \`EXPLAIN\` (\`{ sql, params?, limit?, cursor?, stream?, chunkSize? }\`). Supports opaque base64 cursor pagination (\`nextCursor\`) and incremental \`notifications/progress\` streaming (\`stream: true\`). Enforced read-only across 4 boundary layers.
+  - \`pg_write_query\`: Parameterized \`INSERT\` / \`UPDATE\` / \`DELETE\` / DDL (\`{ sql, params? }\`). Rejects bare \`SELECT\` statements (\`ValidationError\`).
+- **Optimistic Concurrency Control (OCC)**:
+  - \`pg_enable_versioning\` / \`pg_disable_versioning\`: Provision or remove an integer \`_version\` column and \`BEFORE UPDATE\` auto-increment trigger on a table.
+  - \`pg_check_version\`: Read current integer row version via parameterized \`filter\` (e.g., \`{ id: 42 }\`).
+  - \`pg_conditional_update\`: Atomically update a row only when \`_version = expectedVersion\`; returns recoverable \`VERSION_CONFLICT\` (\`expectedVersion\`, \`currentVersion\`) on concurrent modification or \`ROW_NOT_FOUND\` if absent.
 - **Schema & Object Discovery**:
   - \`pg_list_tables\`: Lightweight table inventory (\`{ schema?, limit?, exclude? }\`).
   - \`pg_describe_table\`: Full columns, primary keys, indexes, constraints, and foreign keys (\`{ table, schema? }\` or \`'myschema.users'\`). Also available via \`postgres://table/{name}\`.
@@ -179,7 +185,7 @@ Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unsched
 
 | Tool                          | Returns                                                                                                                                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| \`pg_read_query\`               | \`{rows, rowCount, fields?}\`                                                                                                                 | \`fields\` contains column metadata (name, dataTypeID)                                                                                                                                                                                                                                                                                                                                                                                        |
+| \`pg_read_query\`               | \`{rows?, rowCount, fields?, nextCursor?, streamed?, chunksEmitted?}\`                                                                        | \`fields\` contains column metadata (\`name\`, \`dataTypeID\`). Pass \`limit\`/\`cursor\` for keyset/offset pagination or \`stream: true\` (with \`progressToken\`) for chunked streaming                                                                                                                                                                                                                                                                        |
 | \`pg_write_query\`              | \`{rowsAffected, rows?}\`                                                                                                                     | \`rows\` only with RETURNING clause. DDL statements return \`rowsAffected: 0\`. ⛔ Throws for SELECT                                                                                                                                                                                                                                                                                                                                            |
 | \`pg_upsert\`                   | \`{success, operation, rowsAffected, rows?}\`                                                                                                 | \`operation: 'insert'                                                                                                                                                                                                                                                                            \\| 'update'\`. \`rows\` only with RETURNING clause                                                                                             |
 | \`pg_batch_insert\`             | \`{success, rowsAffected, rows?}\`                                                                                                            | Empty objects use DEFAULT VALUES. ⚠️ BIGINT > 2^53 loses precision                                                                                                                                                                                                                                                                                                                                                                          |
@@ -215,9 +221,9 @@ Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unsched
 | \`pg_duplicate_indexes\`        | \`{duplicateIndexes, count, hint, truncated?, totalCount?}\`                                                                                  | Default 50 rows. \`duplicate_type\`: EXACT_DUPLICATE, OVERLAPPING, SUBSET                                                                                                                                                                                                                                                                                                                                                                     |
 | \`pg_query_plan_compare\`       | \`{query1, query2, analysis, fullPlans, compact?}\`                                                                                           | \`analysis.costDifference\` + \`recommendation\`. Pass \`compact: true\` to suppress massive \`fullPlans\` JSON.                                                                                                                                                                                                                                                                                                                                    |
 | \`pg_unused_indexes\`           | \`{unusedIndexes, count, hint, truncated?, totalCount?}\`                                                                                     | Default 20 rows. \`summary: true\` → \`{summary, bySchema, totalCount}\`                                                                                                                                                                                                                                                                                                                                                                        |
-| All tools                     | \`_meta.tokenEstimate\` in \`content[].text\`                                                                                                   | Every response wraps result with \`{ ...result, _meta: { tokenEstimate: N } }\`. Token cost heuristic: ~4 bytes/token (~4 chars). \`structuredContent\` stays schema-pure (no \`_meta\`). Code Mode adds \`metrics.tokenEstimate\` instead.                                                                                                                                                                                                         |
+| All tools                     | \`_meta.tokenEstimate\` in \`content[].text\`                                                                                                   | Every response wraps result with \`{ ...result, _meta: { tokenEstimate: N } }\`. Content-type-aware token estimator: ~3 bytes/token JSON, ~3.5 bytes/token SQL, ~4 bytes/token prose. \`structuredContent\` stays schema-pure (no \`_meta\`). Code Mode adds \`metrics.tokenEstimate\` instead.                                                                                                                                                            |
 
-💡 **Token Optimization**: Monitor \`_meta.tokenEstimate\` on responses. For multi-step tasks or large result sets, use **Code Mode** (\`pg_execute_code\`) to execute logic server-side. Check \`postgres://audit\` for a full session token summary.
+💡 **Token Optimization**: Monitor \`_meta.tokenEstimate\` on responses. For multi-step tasks or large result sets, use **Code Mode** (\`pg_execute_code\`) to execute logic server-side. Check \`postgres://audit\` and \`postgres://metrics\` for session token and latency summaries.
 
 ## API Mapping
 
@@ -241,7 +247,7 @@ Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unsched
 
 No \`setTimeout\`, \`setInterval\`, \`fetch\`, or network access. Use \`pg.core.readQuery()\` for data access.
 
-📊 **Metrics Note**: \`memoryUsedMb\` measures heap delta (end - start). Negative values indicate memory freed during execution (e.g., GC ran). \`metrics.tokenEstimate\` = estimated token cost of the sandbox result (~4 bytes/token).`],
+📊 **Metrics Note**: \`memoryUsedMb\` measures heap delta (end - start). Negative values indicate memory freed during execution (e.g., GC ran). \`metrics.tokenEstimate\` = content-type-calibrated estimated token cost of the sandbox result (~3 bytes/token JSON, ~3.5 SQL, ~4 prose).`],
   ["introspection", `# Introspection Tools
 
 Code Mode: \`pg.introspection.*\` — 6 read-only tools for schema analysis.

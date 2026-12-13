@@ -53,12 +53,14 @@ Code Mode executes JavaScript exclusively inside **hardware-isolated, single-use
 
 ## 🌐 HTTP Transport & Docker Hardening
 
-- **Safe Network Binding**: Binding `--transport http` to a non-loopback address (`0.0.0.0`, `::`, LAN IP) without `--oauth-enabled` or `--auth-token` fails closed at startup unless `--allow-unauthenticated-network` (`MCP_ALLOW_UNAUTHENTICATED_NETWORK=true`) is explicitly set.
+- **Safe Network Binding & Filesystem Boundary (`ALLOWED_IO_ROOTS`)**:
+  - Binding `--transport http` to a non-loopback address (`0.0.0.0`, `::`, LAN IP) without `--oauth-enabled` or `--auth-token` fails closed at startup unless `--allow-unauthenticated-network` (`MCP_ALLOW_UNAUTHENTICATED_NETWORK=true`) is explicitly set.
+  - HTTP transport hard-gates at startup unless `--allowed-io-roots <dirs>` or `ALLOWED_IO_ROOTS` is configured. All host-side file I/O (`--audit-log`, `SystemDb` SQLite sidecar, pre-mutation snapshot `backupDir`, and `pg_copy_import` local `filePath`) resolves ancestor `realpathSync` symlinks and enforces strict `path.relative` root containment (`IoPathError` on traversal, UNC paths, NUL bytes, or Windows ADS streams).
 - **Constant-Time Bearer Auth**: Simple `--auth-token` checks compare SHA-256 digests via `crypto.timingSafeEqual`.
 - **Strict Host, Body & Session Isolation**:
   - `validateHostHeader()` runs on every HTTP request and rejects path/userinfo/query characters (`@`, `/`, `\`, `?`, `#`).
   - `readBody()` enforces `maxBodySize` (default `1 MB`), JSON nesting depth `<= 32`, and JSON-RPC batch size `<= 16`.
-  - Stateful `Mcp-Session-Id` sessions bind to the authenticated principal (returning `403` on cross-principal reuse), isolate per-session `PostgresMcpServer` instances (`bindGlobalLogger: false`), and cap active sessions at `1,000` with idle eviction.
+  - Stateful `Mcp-Session-Id` sessions are managed by `StreamableSessionManager`: bound to the authenticated principal (returning `403` on cross-principal reuse), isolated via per-session `PostgresMcpServer` instances (`bindGlobalLogger: false`), capped at `1,000` global / `50` per-principal sessions, swept every `1 minute` with a `30-minute` idle timeout and `24-hour` absolute TTL, and protected by `inFlightRequests` reference counting so active streaming tools are never evicted mid-call.
   - Rate limiting extracts the rightmost non-private `X-Forwarded-For` hop when `trustProxy: true` and caps tracked IP buckets at `10,000`.
 - **Docker Container (`Dockerfile`)**: Multi-stage `node:24-alpine` + `pnpm --frozen-lockfile` build running as non-root `appuser` (`UID 1001`) with `ENV HOST=127.0.0.1` by default.
 
@@ -66,7 +68,7 @@ Code Mode executes JavaScript exclusively inside **hardware-isolated, single-use
 
 ## 🔐 Audit Trail, Redaction & Prompt-Injection Defenses
 
-- **Restrictive Audit & Snapshot Permissions**: Audit log directories and `snapshots/` are created with `0o700` permissions; JSONL audit logs and `.snapshot.json.gz` files use `0o600` permissions, reject symlinks via `lstat()`, and decompress snapshots asynchronously with a bounded `maxOutputLength` (`~52 MB`) to block zip bombs.
+- **Restrictive Audit, `SystemDb` Sidecar & Snapshot Permissions**: Audit log directories and `snapshots/` are created with `0o700` permissions; JSONL audit logs and `.snapshot.json.gz` files use `0o600` permissions, reject symlinks via `lstat()`, and decompress snapshots asynchronously with a bounded `maxOutputLength` (`~52 MB`) to block zip bombs. The `SystemDb` SQLite sidecar (`<auditLogPath>.sqlite`) enforces `PRAGMA trusted_schema = OFF` before `busy_timeout` and `WAL`, `.immediate()` write transactions, `ESCAPE '\'` literal wildcard escaping on `pg_audit_search`, and `setImmediate`-sliced retention pruning.
 - **Recursive Secret Redaction (`src/utils/log-sanitizer.ts`)**: Logs, MCP logging notifications, and non-redacted audit entries scrub sensitive keys across nested objects and arrays, redact inline DSNs (`postgres://user:pass@host`), Bearer/Basic tokens, and `password=...` pairs, and strip C0, `0x7F`, C1 (`0x80–0x9F`), Unicode line separators (`U+2028`/`U+2029`), and BiDi override characters.
 - **Per-Response Nonce Fencing**: Untrusted peer query strings surfaced in `postgres://activity` are sanitized and wrapped in per-response 128-bit random `<untrusted_remote_content_<32-hex>>` delimiters.
 

@@ -1,6 +1,6 @@
 # Tool Reference
 
-Complete reference of all **278 tools** organized by their 25 tool groups. Each group automatically includes Code Mode (`pg_execute_code`) for token-efficient operations.
+Complete reference of all **284 tools** organized by their 25 tool groups. Each group automatically includes Code Mode (`pg_execute_code`) for token-efficient operations.
 
 > Use [Tool Filtering](Tool-Filtering) to select the groups you need. See [Code Mode](Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
 
@@ -16,13 +16,13 @@ Sandboxed JavaScript execution that exposes all 25 tool groups through the `pg.*
 
 ---
 
-## core (20 tools + Code Mode)
+## core (24 tools + Code Mode)
 
-Read/write queries, table and index management, object discovery, health analysis, and convenience operations.
+Read/write queries (with cursor pagination & MCP progress streaming), optimistic concurrency control (OCC), table and index management, object discovery, health analysis, and convenience operations.
 
 | Tool                          | Description                                                                                                 |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `pg_read_query`               | Execute a read-only SQL query (SELECT, WITH). Returns rows as JSON. Supports `transactionId`.               |
+| `pg_read_query`               | Execute a read-only SQL query (SELECT, WITH). Supports `transactionId`, `limit`/`cursor` pagination, and `stream`/`chunkSize` progress streaming. |
 | `pg_write_query`              | Execute a write SQL query (INSERT, UPDATE, DELETE). Returns affected row count. Supports `transactionId`.   |
 | `pg_list_tables`              | List all tables, views, and materialized views with metadata. Use `limit` to restrict results.              |
 | `pg_describe_table`           | Get detailed table structure including columns, types, and constraints. For tables/views only.              |
@@ -42,6 +42,10 @@ Read/write queries, table and index management, object discovery, health analysi
 | `pg_count`                    | Count rows in a table, optionally filtered by a WHERE clause.                                               |
 | `pg_exists`                   | Check whether rows exist in a table, optionally filtered by a WHERE clause.                                 |
 | `pg_truncate`                 | Truncate a table. Supports `CASCADE` and `RESTART IDENTITY`.                                                |
+| `pg_enable_versioning`        | Enable optimistic concurrency control on a table by adding `_version` and a `BEFORE UPDATE` increment trigger. |
+| `pg_disable_versioning`       | Disable optimistic concurrency control on a table by dropping the OCC trigger, function, and optionally `_version`. |
+| `pg_check_version`            | Read the current integer optimistic concurrency version for a uniquely filtered row.                         |
+| `pg_conditional_update`       | Atomically update a row only when its version matches `expectedVersion`, returning recoverable `VERSION_CONFLICT` on mismatch. |
 
 ---
 
@@ -146,9 +150,9 @@ Query analysis, execution plans, statistics, index recommendations, diagnostics,
 
 ---
 
-## admin (11 tools + Code Mode)
+## admin (13 tools + Code Mode)
 
-Database maintenance — vacuum, analyze, reindex, and configuration management.
+Database maintenance — vacuum, analyze, reindex, runtime MCP server configuration, and structured audit trail search.
 
 | Tool                   | Description                                                                                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -163,6 +167,8 @@ Database maintenance — vacuum, analyze, reindex, and configuration management.
 | `pg_reset_stats`       | Reset statistics counters (requires superuser).                                                                                                      |
 | `pg_cluster`           | Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables.                                    |
 | `pg_append_insight`    | Append a business insight to the in-memory insights memo. Accessible via `postgres://insights` resource. Returns `{success, insightCount, message}`. |
+| `pg_server_config`     | Inspect redacted runtime MCP server settings (`get`) or dynamically update safe runtime flags (`set`: `logLevel`, `auditReads`).                      |
+| `pg_audit_search`      | Search and paginate structured MCP audit logs via the `SystemDb` SQLite sidecar (or JSONL fallback) by tool, category, outcome, requestId, or keyword. |
 
 ---
 

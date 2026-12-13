@@ -9,6 +9,7 @@
 | Server health    | `postgres://health` resource          |
 | Capabilities     | `postgres://capabilities` resource    |
 | Audit & Tokens   | `postgres://audit` resource           |
+| Server Metrics   | `postgres://metrics` resource         |
 | Tool directory   | `postgres://help` resource            |
 
 ## Built-in Tools

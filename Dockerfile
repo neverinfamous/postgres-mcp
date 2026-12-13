@@ -80,7 +80,7 @@ ENTRYPOINT ["node", "dist/cli.js"]
 
 # Labels for Docker Hub
 LABEL maintainer="Adamic.tech"
-LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 278 tools, 45 resources, 21 prompts"
+LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 284 tools, 46 resources, 21 prompts"
 LABEL version="4.0.0"
 LABEL org.opencontainers.image.source="https://github.com/neverinfamous/postgres-mcp"
 LABEL io.modelcontextprotocol.server.name="io.github.neverinfamous/postgres-mcp"

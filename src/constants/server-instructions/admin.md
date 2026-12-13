@@ -1,6 +1,6 @@
 # Admin Tools
 
-Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `setConfig()`, `reloadConf()`, `resetStats()`, `cancelBackend()`, `terminateBackend()`, `appendInsight()`
+Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `setConfig()`, `reloadConf()`, `resetStats()`, `cancelBackend()`, `terminateBackend()`, `appendInsight()`, `serverConfig()`, `auditSearch()`
 
 - All admin tools support `schema.table` format (auto-parsed, embedded schema takes priority over explicit `schema` param)
 - `vacuum({ table?, full?, analyze?, verbose? })`: Without `table`, vacuums ALL tables. `verbose` output goes to logs. Note: Vacuum timing logic triggers log progress feedback _after_ validation execution correctly.
@@ -10,6 +10,8 @@ Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `set
 - `cancelBackend({ pid })`: Graceful query cancellation—returns `{success: false}` for invalid PID (no error thrown)
 - `terminateBackend({ pid })`: Forceful connection termination—use with caution
 - `appendInsight({ insight })`: Record a business insight to in-memory memo. Insights are accessible via `postgres://insights` resource. Use to record key findings during database analysis. Returns `{success, insightCount, message}`
+- `serverConfig({ action: 'get'|'set', settings? })`: Inspect redacted runtime MCP server settings (`allowedIoRoots`, pool/filter/audit config) or dynamically update `logLevel` / `auditReads` without restart (requires `admin` scope; `set` blocked in readonly Code Mode).
+- `auditSearch({ tool?, category?, success?, requestId?, fromTimestamp?, toTimestamp?, search?, limit?, offset? })`: Query and paginate structured MCP audit logs backed by the `SystemDb` SQLite sidecar (or JSONL fallback) with literal `%`/`_` wildcard safety.
 
 Aliases: `tableName`→`table`, `indexName`→`index`, `param`/`setting`→`name`, `processId`→`pid`, `text`→`insight`. (Note: for `reindex`, `tableName`/`table`/`indexName` all map to `name`).
 

@@ -150,11 +150,11 @@ Each handler file registers tools with `group` labels.
 <!-- BEGIN: TOOL_MAPPING -->
 | Group | Tools |
 | ----- | ----- |
-| **admin** | `pg_vacuum`, `pg_vacuum_analyze`, `pg_analyze`, `pg_reindex`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_set_config`, `pg_reset_stats`, `pg_cluster`, `pg_append_insight` |
+| **admin** | `pg_vacuum`, `pg_vacuum_analyze`, `pg_analyze`, `pg_reindex`, `pg_terminate_backend`, `pg_cancel_backend`, `pg_reload_conf`, `pg_set_config`, `pg_reset_stats`, `pg_cluster`, `pg_append_insight`, `pg_server_config`, `pg_audit_search` |
 | **backup** | `pg_dump_table`, `pg_dump_schema`, `pg_copy_export`, `pg_copy_import`, `pg_create_backup_plan`, `pg_restore_command`, `pg_backup_physical`, `pg_restore_validate`, `pg_backup_schedule_optimize`, `pg_audit_list_backups`, `pg_audit_restore_backup`, `pg_audit_diff_backup` |
 | **citext** | `pg_citext_create_extension`, `pg_citext_convert_column`, `pg_citext_list_columns`, `pg_citext_analyze_candidates`, `pg_citext_compare`, `pg_citext_schema_advisor` |
 | **codemode** | `pg_execute_code` |
-| **core** | `pg_read_query`, `pg_write_query`, `pg_list_tables`, `pg_describe_table`, `pg_create_table`, `pg_drop_table`, `pg_get_indexes`, `pg_create_index`, `pg_list_objects`, `pg_object_details`, `pg_list_extensions`, `pg_analyze_db_health`, `pg_analyze_workload_indexes`, `pg_analyze_query_indexes`, `pg_upsert`, `pg_batch_insert`, `pg_count`, `pg_exists`, `pg_truncate`, `pg_drop_index` |
+| **core** | `pg_read_query`, `pg_write_query`, `pg_list_tables`, `pg_describe_table`, `pg_create_table`, `pg_drop_table`, `pg_get_indexes`, `pg_create_index`, `pg_list_objects`, `pg_object_details`, `pg_list_extensions`, `pg_analyze_db_health`, `pg_analyze_workload_indexes`, `pg_analyze_query_indexes`, `pg_upsert`, `pg_batch_insert`, `pg_count`, `pg_exists`, `pg_truncate`, `pg_drop_index`, `pg_enable_versioning`, `pg_disable_versioning`, `pg_check_version`, `pg_conditional_update` |
 | **cron** | `pg_cron_create_extension`, `pg_cron_schedule`, `pg_cron_schedule_in_database`, `pg_cron_unschedule`, `pg_cron_alter_job`, `pg_cron_list_jobs`, `pg_cron_job_run_details`, `pg_cron_cleanup_history` |
 | **docstore** | `pg_doc_list_collections`, `pg_doc_create_collection`, `pg_doc_drop_collection`, `pg_doc_collection_info`, `pg_doc_find`, `pg_doc_add`, `pg_doc_modify`, `pg_doc_remove`, `pg_doc_create_index` |
 | **introspection** | `pg_dependency_graph`, `pg_topological_sort`, `pg_cascade_simulator`, `pg_schema_snapshot`, `pg_constraint_analysis`, `pg_migration_risks` |
