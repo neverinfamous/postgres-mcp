@@ -11,6 +11,7 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { test, expect } from "./fixtures.js";
 import { killProcessTreeSync } from "./helpers.js";
@@ -45,6 +46,8 @@ async function startRateLimitedServer(
       windowsHide: true,
       env: {
         ...process.env,
+        ALLOWED_IO_ROOTS:
+          process.env.ALLOWED_IO_ROOTS ?? [tmpdir(), process.cwd()].join(","),
         MCP_RATE_LIMIT_MAX: String(rateLimitMax),
       },
     },

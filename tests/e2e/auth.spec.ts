@@ -7,6 +7,7 @@
 
 import { test, expect } from "./fixtures.js";
 import { type ChildProcess, spawn } from "node:child_process";
+import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { killProcessTreeSync } from "./helpers.js";
 
@@ -37,7 +38,12 @@ async function startAuthServer(): Promise<void> {
       cwd: process.cwd(),
       stdio: "pipe",
       windowsHide: true,
-      env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
+      env: {
+        ...process.env,
+        ALLOWED_IO_ROOTS:
+          process.env.ALLOWED_IO_ROOTS ?? [tmpdir(), process.cwd()].join(","),
+        MCP_RATE_LIMIT_MAX: "10000",
+      },
     },
   );
   serverProcess.stderr?.resume();

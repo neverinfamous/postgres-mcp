@@ -26,7 +26,11 @@ import {
   redactSensitiveValue,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
-import { estimateJsonTokens, estimatePayloadTokens } from "../utils/tokens.js";
+import {
+  estimateJsonTokens,
+  estimatePayloadTokens,
+  estimateTokens,
+} from "../utils/tokens.js";
 import { metrics } from "../observability/index.js";
 import { PostgresMcpError } from "../types/errors.js";
 import { findSuggestion } from "../utils/error-suggestions.js";
@@ -72,6 +76,12 @@ function scopeToCategory(scope: string): AuditCategory {
 function computeTokenEstimate(result: unknown): number | undefined {
   if (result === undefined) return undefined;
   try {
+    if (isRecord(result)) {
+      return estimateTokens(
+        JSON.stringify({ ...result, _meta: { tokenEstimate: 0 } }),
+        "json",
+      );
+    }
     return estimatePayloadTokens(result);
   } catch {
     return undefined;
