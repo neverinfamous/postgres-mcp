@@ -43,6 +43,10 @@ postgres-mcp/
 │   ├── update-badges.ts                       # Updates README test and coverage badges after test runs
 │   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
 ├── skills/                                    # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
+│   ├── datadog/ (63 files)                    # Bundled Datadog agent skill & sub-skills
+│   ├── opentelemetry/ (1 file)                # Bundled OpenTelemetry agent skill
+│   ├── postgres/ (1 file)                     # Bundled PostgreSQL production standards skill
+│   └── README.md                              # postgres-mcp Agent Skills
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (23 files)                  # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (319 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
@@ -85,6 +89,7 @@ postgres-mcp/
 ├── README.md                                  # Human-readable project documentation
 ├── SECURITY.md                                # Security policy and vulnerability disclosure
 ├── tsconfig.json                              # TypeScript strict configuration
+├── tsconfig.scripts.json                      # TypeScript config for scripts/ typechecking
 └── vitest.config.ts                           # Vitest unit/coverage test configuration
 ```
 <!-- END: REPO_TREE -->
