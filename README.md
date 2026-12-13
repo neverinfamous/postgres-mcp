@@ -365,7 +365,7 @@ node dist/cli.js \
   --oauth-audience postgres-mcp-client
 ```
 
-> **Additional flags:** `--oauth-jwks-uri <url>` (auto-discovered if omitted), `--oauth-clock-tolerance <seconds>` (default: 60).
+> **Additional flags:** `--oauth-jwks-uri <url>` (auto-discovered via RFC 8414 if omitted), `--oauth-clock-tolerance <seconds>` (default: 60), and optional `OAUTH_RESOURCE_URI`. When `--oauth-enabled` / `OAUTH_ENABLED=true` is set, startup fails closed if `issuer`, `audience`, or a reachable `jwksUri` is missing. Outbound discovery and JWKS fetches enforce HTTPS + DNS-pinned SSRF protection (plaintext `http://localhost:...` is allowed automatically for local development), validate JWT `typ` (`jwt`, `at+jwt`, `application/at+jwt`) and finite `exp`, and support `sub`-less `client_credentials` tokens via `client_id` fallback.
 
 ### OAuth Scopes
 
@@ -391,7 +391,7 @@ This implementation follows:
 
 The server exposes metadata at `/.well-known/oauth-protected-resource`.
 
-> **Note for Keycloak users:** Add an **Audience mapper** to your client (Client → Client scopes → dedicated scope → Add mapper → Audience) to include the correct `aud` claim in tokens. Reviewed against Keycloak 26.8.2; in dev mode on Keycloak 26.6+ use `--http-host=0.0.0.0` if running in a container.
+> **Note for Keycloak users:** Add an **Audience mapper** to your client (Client → Client scopes → dedicated scope → Add mapper → Audience) to include the correct `aud` claim in tokens. Reviewed against Keycloak 26.8.2; in dev mode on Keycloak 26.6+ use `--http-host=0.0.0.0` if running in a container. For a turnkey local Keycloak 26.8.2 Compose stack, see [`examples/oauth-keycloak/`](examples/oauth-keycloak/README.md).
 
 > [!NOTE]
 > **Per-tool scope enforcement:** Scopes are enforced at the tool level — each tool group maps to a required scope (`read`, `write`, or `admin`). When OAuth is enabled, every tool invocation checks the calling token's scopes before execution. When OAuth is not configured, scope checks are skipped entirely.

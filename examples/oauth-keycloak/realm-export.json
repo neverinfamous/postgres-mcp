@@ -1,0 +1,88 @@
+{
+  "realm": "postgres-mcp",
+  "displayName": "PostgreSQL MCP Development Realm",
+  "enabled": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 3600,
+  "clientScopes": [
+    {
+      "name": "read",
+      "description": "Read-only PostgreSQL queries (SELECT, EXPLAIN, introspection)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true"
+      }
+    },
+    {
+      "name": "write",
+      "description": "Read and write PostgreSQL operations (INSERT, UPDATE, DELETE)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true"
+      }
+    },
+    {
+      "name": "admin",
+      "description": "Administrative PostgreSQL operations and Code Mode (pg_execute_code)",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true"
+      }
+    },
+    {
+      "name": "full",
+      "description": "Unrestricted access across all PostgreSQL MCP tools, resources, and prompts",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true",
+        "display.on.consent.screen": "true"
+      }
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "postgres-mcp-client",
+      "name": "PostgreSQL MCP Dev Client",
+      "description": "Confidential service-account client for local OAuth 2.1 testing",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-local-client-secret-replace-me",
+      "serviceAccountsEnabled": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost/*"
+      ],
+      "webOrigins": [
+        "http://localhost:3000"
+      ],
+      "defaultClientScopes": [
+        "read"
+      ],
+      "optionalClientScopes": [
+        "write",
+        "admin",
+        "full"
+      ],
+      "protocolMappers": [
+        {
+          "name": "postgres-mcp-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "postgres-mcp-client",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ]
+}

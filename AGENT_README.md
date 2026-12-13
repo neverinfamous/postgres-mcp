@@ -30,6 +30,8 @@ pnpm run test:e2e          # Playwright E2E suite (serial workers recommended)
 ```text
 postgres-mcp/
 ├── .github/ (16 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
+├── examples/                                  # Runnable local deployment templates
+│   └── oauth-keycloak/ (3 files)              # Local Keycloak 26.8.2 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                       # Release notes archive
 ├── scripts/                                   # Build and documentation generation scripts
 │   ├── generate-server-instructions.ts        # Compiles markdown help into server-instructions.ts

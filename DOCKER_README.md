@@ -311,11 +311,13 @@ docker run --rm -p 3000:3000 \
 docker run --rm -p 3000:3000 \
   -e POSTGRES_URL=postgres://user:pass@host:5432/db \
   -e OAUTH_ENABLED=true \
-  -e OAUTH_ISSUER=http://keycloak:8080/realms/postgres-mcp \
+  -e OAUTH_ISSUER=https://auth.example.com/realms/postgres-mcp \
   -e OAUTH_AUDIENCE=postgres-mcp-client \
   writenotenow/postgres-mcp:latest \
   --transport http --port 3000
 ```
+
+> **Note (Keycloak 26.8.2 & SSRF protection):** `postgres-mcp` enforces HTTPS and DNS-pinned SSRF protection on non-loopback OAuth discovery/JWKS URLs (so container-bridge `http://keycloak:8080/...` URLs are rejected). For turnkey local Docker dev with Keycloak 26.8.2, use [`examples/oauth-keycloak/`](https://github.com/neverinfamous/postgres-mcp/tree/main/examples/oauth-keycloak) (`network_mode: service:keycloak` + `--http-host=0.0.0.0`).
 
 **Stateless mode (serverless, no sessions):**
 

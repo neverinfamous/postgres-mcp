@@ -1,0 +1,114 @@
+# Local OAuth 2.1 Development Stack: Keycloak 26.8.2 + PostgreSQL + postgres-mcp
+#
+# Usage:
+#   docker compose -f examples/oauth-keycloak/docker-compose.yml up -d
+#
+# Access:
+#   - Keycloak Admin Console:   http://localhost:8080/admin (admin / admin)
+#   - OAuth Protected Resource: http://localhost:3000/.well-known/oauth-protected-resource
+#   - MCP Streamable HTTP:      http://localhost:3000/mcp
+#
+# Design note:
+#   `postgres-mcp` shares Keycloak's network namespace (`network_mode: service:keycloak`)
+#   so internal RFC 8414 discovery and JWKS fetches hit `http://localhost:8080/...` over
+#   loopback, satisfying v4.0.0's HTTPS + DNS-pinned SSRF guard without weakening
+#   production protections, while still reaching `postgres:5432` on the Compose network.
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: pg-oauth-dev-db
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-postgres}
+    volumes:
+      - pg_oauth_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 512m
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-postgres}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.2
+    container_name: pg-keycloak-dev
+    # Keycloak 26.6+ binds dev mode to localhost by default; bind all interfaces so the
+    # published ports (8080/3000) are reachable from the Docker host.
+    command: ['start-dev', '--import-realm', '--http-host=0.0.0.0']
+    environment:
+      - KC_BOOTSTRAP_ADMIN_USERNAME=${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin}
+      - KC_HEALTH_ENABLED=true
+    volumes:
+      - ./realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    ports:
+      - '8080:8080'
+      - '3000:3000'
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1024m
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 && grep -q 'UP' <&3",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  postgres-mcp:
+    image: writenotenow/postgres-mcp:latest
+    container_name: pg-mcp-oauth-dev
+    network_mode: 'service:keycloak'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      keycloak:
+        condition: service_healthy
+    command:
+      [
+        '--transport',
+        'http',
+        '--port',
+        '3000',
+        '--server-host',
+        '0.0.0.0',
+        '--oauth-enabled',
+      ]
+    environment:
+      - NODE_ENV=production
+      - POSTGRES_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-postgres}
+      - OAUTH_ENABLED=true
+      - OAUTH_ISSUER=http://localhost:8080/realms/postgres-mcp
+      - OAUTH_AUDIENCE=postgres-mcp-client
+      - OAUTH_JWKS_URI=http://localhost:8080/realms/postgres-mcp/protocol/openid-connect/certs
+      - OAUTH_CLOCK_TOLERANCE=60
+    restart: unless-stopped
+    stop_grace_period: 15s
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  pg_oauth_data:
