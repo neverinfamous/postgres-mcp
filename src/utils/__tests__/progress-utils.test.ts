@@ -8,7 +8,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { buildProgressContext, sendProgress } from "../progress-utils.js";
 import type { ProgressContext } from "../progress-utils.js";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 
 // Create a minimal mock Server
 function createMockServer() {

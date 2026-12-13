@@ -146,6 +146,8 @@ export function createIndexesResource(
       "Index usage statistics with unused/rarely-used detection and DROP recommendations",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
+    ttlMs: 60_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const indexResult = await adapter.executeQuery(`
                 SELECT

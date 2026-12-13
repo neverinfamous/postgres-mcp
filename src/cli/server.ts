@@ -11,8 +11,9 @@ import {
   PostgresMcpServer,
   createSnapshotAdapter,
 } from "../server/mcp-server.js";
+import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
+import { SubscriptionManager } from "../server/subscription-manager.js";
 import { logger } from "../utils/logger.js";
-import type { InstructionLevel } from "../constants/server-instructions.js";
 import {
   AuditLogger,
   BackupManager,
@@ -41,21 +42,22 @@ export interface ServerCliOptions {
   trustProxy?: boolean;
   allowedHosts?: string;
   allowUnauthenticatedNetwork?: boolean;
+  openTelemetry?: boolean;
 }
 
 export async function startStdioServer(
   adapter: PostgresAdapter,
   toolFilter?: string,
-  instructionLevel?: InstructionLevel,
   auditConfig?: AuditConfig,
+  openTelemetry?: boolean,
 ): Promise<void> {
   const server = new PostgresMcpServer({
     name: "postgres-mcp",
     version: VERSION,
     adapter,
     toolFilter,
-    instructionLevel,
     auditConfig,
+    openTelemetry,
   });
 
   const shutdown = (): void => {
@@ -175,9 +177,14 @@ function registerHttpSignalShutdown(
   adapter: PostgresAdapter,
   auditLogger: ReturnType<typeof initSharedHttpAudit>["auditLogger"],
   backupManager: ReturnType<typeof initSharedHttpAudit>["backupManager"],
+  healthInterval: NodeJS.Timeout | null,
 ): void {
   const shutdown = (): void => {
     logger.info("Shutting down...");
+    if (healthInterval !== null) {
+      clearInterval(healthInterval);
+    }
+    adapter.setSchemaChangeListener(null);
     void httpTransport
       .stop()
       .then(async () => {
@@ -195,10 +202,76 @@ function registerHttpSignalShutdown(
   process.on("SIGTERM", shutdown);
 }
 
+interface HttpSessionFactoryDeps {
+  adapter: PostgresAdapter;
+  toolFilter: string | undefined;
+  stateless: boolean;
+  openTelemetry: boolean | undefined;
+  auditLogger: AuditLogger | null;
+  backupManager: BackupManager | null;
+  sharedSkillCatalog: Awaited<ReturnType<typeof loadBundledSkillCatalog>> | null;
+  sharedSubscriptionManager: SubscriptionManager;
+  activeSessionServers: Set<PostgresMcpServer>;
+}
+
+function createHttpTransportInstance(
+  transportConfig: HttpTransportConfig,
+  deps: HttpSessionFactoryDeps,
+): HttpTransport {
+  return new HttpTransport(transportConfig, async (transport) => {
+    const sessionMcpServer = new PostgresMcpServer({
+      name: "postgres-mcp",
+      version: VERSION,
+      adapter: deps.adapter,
+      toolFilter: deps.toolFilter,
+      stateless: deps.stateless,
+      openTelemetry: deps.openTelemetry,
+      bindGlobalLogger: false,
+      sharedAuditLogger: deps.auditLogger,
+      sharedBackupManager: deps.backupManager,
+      sharedSkillCatalog: deps.sharedSkillCatalog ?? null,
+      sharedSubscriptionManager: deps.sharedSubscriptionManager,
+    });
+    sessionMcpServer.registerComponents();
+    if (!deps.stateless) {
+      deps.activeSessionServers.add(sessionMcpServer);
+      const origOnClose = transport.onclose;
+      transport.onclose = () => {
+        origOnClose?.();
+        deps.activeSessionServers.delete(sessionMcpServer);
+        void sessionMcpServer.stop();
+      };
+    }
+    await sessionMcpServer.getMcpServer().connect(transport);
+  });
+}
+
+function initHttpSubscriptionLifecycle(
+  adapter: PostgresAdapter,
+  stateless: boolean,
+): {
+  sharedSubscriptionManager: SubscriptionManager;
+  healthInterval: NodeJS.Timeout | null;
+} {
+  const sharedSubscriptionManager = new SubscriptionManager();
+  if (stateless) {
+    return { sharedSubscriptionManager, healthInterval: null };
+  }
+  adapter.setSchemaChangeListener(() => {
+    void sharedSubscriptionManager.notifySchemaSubscribers();
+  });
+  const healthInterval = setInterval(() => {
+    if (sharedSubscriptionManager.hasSubscribers("postgres://health")) {
+      void sharedSubscriptionManager.notifyResourceUpdated("postgres://health");
+    }
+  }, 60_000);
+  healthInterval.unref();
+  return { sharedSubscriptionManager, healthInterval };
+}
+
 export async function startHttpServer(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,
-  instructionLevel: InstructionLevel | undefined,
   oauthConfig: OAuthConfig | undefined,
   options: ServerCliOptions,
   auditConfig?: AuditConfig,
@@ -215,15 +288,8 @@ export async function startHttpServer(
     process.env["HOST"] ??
     "127.0.0.1";
 
-  const { resourceServer, tokenValidator } = initHttpOAuth(
-    oauthConfig,
-    host,
-    port,
-  );
-  const { auditLogger, backupManager } = initSharedHttpAudit(
-    adapter,
-    auditConfig,
-  );
+  const { resourceServer, tokenValidator } = initHttpOAuth(oauthConfig, host, port);
+  const { auditLogger, backupManager } = initSharedHttpAudit(adapter, auditConfig);
   const transportConfig = buildHttpTransportConfig(
     port,
     host,
@@ -233,33 +299,23 @@ export async function startHttpServer(
     tokenValidator,
   );
 
+  const stateless = options.stateless === true;
+  const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
+  const { sharedSubscriptionManager, healthInterval } =
+    initHttpSubscriptionLifecycle(adapter, stateless);
+
   const activeSessionServers = new Set<PostgresMcpServer>();
-  const httpTransport = new HttpTransport(
-    transportConfig,
-    async (transport) => {
-      const sessionMcpServer = new PostgresMcpServer({
-        name: "postgres-mcp",
-        version: VERSION,
-        adapter,
-        toolFilter,
-        instructionLevel,
-        bindGlobalLogger: false,
-        sharedAuditLogger: auditLogger,
-        sharedBackupManager: backupManager,
-      });
-      sessionMcpServer.registerComponents();
-      activeSessionServers.add(sessionMcpServer);
-
-      const origOnClose = transport.onclose;
-      transport.onclose = () => {
-        origOnClose?.();
-        activeSessionServers.delete(sessionMcpServer);
-        void sessionMcpServer.stop();
-      };
-
-      await sessionMcpServer.getMcpServer().connect(transport);
-    },
-  );
+  const httpTransport = createHttpTransportInstance(transportConfig, {
+    adapter,
+    toolFilter,
+    stateless,
+    openTelemetry: options.openTelemetry,
+    auditLogger,
+    backupManager,
+    sharedSkillCatalog,
+    sharedSubscriptionManager,
+    activeSessionServers,
+  });
 
   registerHttpSignalShutdown(
     httpTransport,
@@ -267,12 +323,11 @@ export async function startHttpServer(
     adapter,
     auditLogger,
     backupManager,
+    healthInterval,
   );
 
   await httpTransport.start();
-  logger.info(
-    `PostgreSQL MCP Server started on http://${host}:${String(port)}`,
-  );
+  logger.info(`PostgreSQL MCP Server started on http://${host}:${String(port)}`);
   if (oauthConfig?.enabled) {
     logger.info(
       "OAuth 2.1 protected resource metadata available at /.well-known/oauth-protected-resource",

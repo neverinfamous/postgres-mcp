@@ -7,4 +7,4 @@
 /**
  * Transport type for MCP communication
  */
-export type TransportType = "stdio" | "http" | "sse";
+export type TransportType = "stdio" | "http";

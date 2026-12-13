@@ -194,6 +194,8 @@ export function createPartmanResource(
       "pg_partman partition set configuration, partition counts, and health status",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyPartmanData();
       const extCheck = await adapter.executeQuery(

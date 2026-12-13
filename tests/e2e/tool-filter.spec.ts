@@ -41,8 +41,7 @@ test.describe("Tool Filter Runtime Behavior", () => {
         const instructions = client.getInstructions() ?? "";
         expect(instructions).toContain("## Quick Access");
         expect(instructions).not.toContain("API: `pg_group_action`");
-        expect(instructions).not.toContain("postgres://help/{group}");
-        expect(instructions).not.toContain("## Active Tools");
+        expect(instructions).toContain("postgres://help/{group}");
       } finally {
         await client.close();
       }
@@ -105,41 +104,26 @@ test.describe("Tool Filter Runtime Behavior", () => {
     }
   });
 
-  test("--instruction-level essential vs full controls instruction detail", async () => {
-    const essentialPort = FILTER_PORT_BASE + 4;
-    const fullPort = FILTER_PORT_BASE + 5;
-    await startServer(
-      essentialPort,
-      ["--instruction-level", "essential"],
-      "instructions-essential",
-    );
-    await startServer(
-      fullPort,
-      ["--instruction-level", "full"],
-      "instructions-full",
-    );
+  test("filtered postgres://help/{group} rejects disabled tool groups with ResourceNotFound", async () => {
+    const port = FILTER_PORT_BASE + 4;
+    await startServer(port, ["--tool-filter", "core"], "filter-help-template");
 
     try {
-      const essentialClient = await createClient(
-        `http://127.0.0.1:${essentialPort}`,
-      );
-      const fullClient = await createClient(`http://127.0.0.1:${fullPort}`);
+      const client = await createClient(`http://127.0.0.1:${port}`);
       try {
-        const essential = essentialClient.getInstructions() ?? "";
-        const full = fullClient.getInstructions() ?? "";
+        const coreHelp = await client.readResource({
+          uri: "postgres://help/core",
+        });
+        expect(coreHelp.contents.length).toBe(1);
 
-        expect(essential.length).toBeLessThan(full.length);
-        expect(essential).not.toContain("postgres://help/{group}");
-        expect(essential).not.toContain("## Active Tools");
-        expect(full).toContain("postgres://help/{group}");
-        expect(full).toContain("## Active Tools");
+        await expect(
+          client.readResource({ uri: "postgres://help/vector" }),
+        ).rejects.toThrow(/not enabled/);
       } finally {
-        await essentialClient.close();
-        await fullClient.close();
+        await client.close();
       }
     } finally {
-      stopServer(essentialPort);
-      stopServer(fullPort);
+      stopServer(port);
     }
   });
 });

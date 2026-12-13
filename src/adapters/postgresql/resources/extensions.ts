@@ -77,6 +77,8 @@ export function createExtensionsResource(
       "Installed extensions with versions and installation recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const installedResult = await adapter.executeQuery(`
                 SELECT 

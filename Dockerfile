@@ -43,9 +43,10 @@ RUN apk add --no-cache ca-certificates && \
     apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0' 'musl>=1.2.6-r6' && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /root/.npm
 
-# Copy built artifacts and production dependencies
+# Copy built artifacts, bundled SEP-2640 skills, and production dependencies
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/node_modules ./node_modules
+COPY skills/ ./skills/
 COPY package.json ./
 COPY LICENSE ./
 
@@ -61,14 +62,14 @@ ENV HOST=127.0.0.1
 # Switch to non-root user
 USER appuser
 
-# Expose HTTP port for SSE transport (optional)
+# Expose HTTP port for Streamable HTTP transport (optional)
 EXPOSE 3000
 
 # Health check — transport-aware:
-# HTTP/SSE: fetch the /health endpoint via Node.js (curl intentionally excluded from production image)
-# stdio:    verify Node.js runtime is alive (no HTTP endpoint available)
+# HTTP:  fetch the /health endpoint via Node.js (curl intentionally excluded from production image)
+# stdio: verify Node.js runtime is alive (no HTTP endpoint available)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD if [ "$MCP_TRANSPORT" = "http" ] || [ "$MCP_TRANSPORT" = "sse" ]; then \
+    CMD if [ "$MCP_TRANSPORT" = "http" ]; then \
         node -e "fetch('http://localhost:' + (process.env.PORT || '3000') + '/health').then(r => r.ok ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))" || exit 1; \
     else \
         node -e "console.log('healthy')" || exit 1; \

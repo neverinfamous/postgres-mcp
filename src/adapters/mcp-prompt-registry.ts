@@ -1,0 +1,163 @@
+/**
+ * postgres-mcp - MCP Prompt Registration Helpers (SDK v2.5.0)
+ *
+ * Wraps `server.registerPrompt` with WeakMap-memoized Zod 4 `z.object()`
+ * `argsSchema`s, null-prototype argument maps, and OAuth `read` scope checks.
+ */
+
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import type { PromptDefinition } from "../types/index.js";
+import { getAuthContext } from "../auth/auth-context.js";
+import { authorizePromptRead } from "../auth/scope-enforcement.js";
+import { isOAuthError } from "../auth/errors.js";
+import type { DatabaseAdapter } from "./database-adapter.js";
+
+const MAX_PROMPT_ARG_CHARS = 16_384;
+const FORBIDDEN_PROMPT_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+type PromptArgsZodSchema = z.ZodObject<
+  Record<string, z.ZodString | z.ZodOptional<z.ZodString>>
+>;
+const promptArgsSchemaCache = new WeakMap<
+  PromptDefinition,
+  PromptArgsZodSchema
+>();
+
+function buildPromptArgsSchema(
+  prompt: PromptDefinition,
+  promptArgs: NonNullable<PromptDefinition["arguments"]>,
+): PromptArgsZodSchema {
+  const cached = promptArgsSchemaCache.get(prompt);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
+  for (const arg of promptArgs) {
+    shape[arg.name] = arg.required
+      ? z.string().max(MAX_PROMPT_ARG_CHARS).describe(arg.description)
+      : z
+          .string()
+          .max(MAX_PROMPT_ARG_CHARS)
+          .optional()
+          .describe(arg.description);
+  }
+  const built = z.object(shape);
+  promptArgsSchemaCache.set(prompt, built);
+  return built;
+}
+
+function createNullProtoArgs(): Record<string, string> {
+  // [BOUNDARY]: Null-prototype map blocks prototype pollution from untrusted MCP prompt args without `any` assertions.
+  const args: Record<string, string> = {};
+  Object.setPrototypeOf(args, null);
+  return args;
+}
+
+function normalizePromptArgs(
+  providedArgs: Record<string, unknown> | undefined,
+): Record<string, string> {
+  const args = createNullProtoArgs();
+  if (!providedArgs) {
+    return args;
+  }
+  for (const [key, value] of Object.entries(providedArgs)) {
+    if (!FORBIDDEN_PROMPT_KEYS.has(key) && typeof value === "string") {
+      args[key] = value;
+    }
+  }
+  return args;
+}
+
+function formatPromptResult(result: unknown): {
+  messages: {
+    role: "user";
+    content: { type: "text"; text: string };
+  }[];
+} {
+  return {
+    messages: [
+      {
+        role: "user" as const,
+        content: {
+          type: "text" as const,
+          text:
+            typeof result === "string"
+              ? result
+              : JSON.stringify(result, null, 2),
+        },
+      },
+    ],
+  };
+}
+
+function enforcePromptScope(): void {
+  const authCtx = getAuthContext();
+  if (!authCtx?.authenticated) return;
+  try {
+    authorizePromptRead(authCtx);
+  } catch (err: unknown) {
+    if (isOAuthError(err)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidRequest,
+        `Forbidden: ${sanitizeLogText(err.message)}`,
+      );
+    }
+    throw err;
+  }
+}
+
+export function registerAdapterPrompts(
+  adapter: DatabaseAdapter,
+  server: McpServer,
+): void {
+  const prompts = adapter.getPromptDefinitions();
+  for (const prompt of prompts) {
+    registerSinglePrompt(adapter, server, prompt);
+  }
+  logger.info(
+    `Registered ${String(prompts.length)} prompts from ${adapter.name}`,
+    { module: "SERVER" },
+  );
+}
+
+export function registerSinglePrompt(
+  adapter: DatabaseAdapter,
+  server: McpServer,
+  prompt: PromptDefinition,
+): void {
+  if (prompt.arguments && prompt.arguments.length > 0) {
+    const argsSchema = buildPromptArgsSchema(prompt, prompt.arguments);
+    server.registerPrompt(
+      prompt.name,
+      { description: prompt.description, argsSchema },
+      async (providedArgs) => {
+        enforcePromptScope();
+        const context = adapter.createContext();
+        const result = await prompt.handler(
+          normalizePromptArgs(providedArgs),
+          context,
+        );
+        return formatPromptResult(result);
+      },
+    );
+    return;
+  }
+
+  server.registerPrompt(
+    prompt.name,
+    { description: prompt.description },
+    async () => {
+      enforcePromptScope();
+      const context = adapter.createContext();
+      const result = await prompt.handler(createNullProtoArgs(), context);
+      return formatPromptResult(result);
+    },
+  );
+}

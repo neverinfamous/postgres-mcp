@@ -198,6 +198,8 @@ export function createHealthResource(
       "Comprehensive database health status across multiple dimensions",
     mimeType: "application/json",
     annotations: HIGH_PRIORITY,
+    ttlMs: 10_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const q = await runHealthQueries(adapter);
       const checks: Record<string, HealthCheck> = {

@@ -21,6 +21,8 @@ export function createDocstoreResource(
       audience: ["user", "assistant"],
       priority: 0.5,
     },
+    ttlMs: 60_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       try {
         const result = await adapter.executeQuery(`

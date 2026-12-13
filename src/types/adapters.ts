@@ -133,6 +133,12 @@ export interface ResourceDefinition {
   /** MCP Resource Annotations for behavior hints */
   annotations?: ResourceAnnotations;
 
+  /** SEP-2549 cache TTL hint in milliseconds (0 = no-store/live) */
+  ttlMs?: number;
+
+  /** SEP-2549 cache visibility scope ("private" fail-closed default for DB/audit resources) */
+  cacheScope?: "public" | "private";
+
   /** Resource handler */
   handler: (uri: string, context: RequestContext) => Promise<unknown>;
 }

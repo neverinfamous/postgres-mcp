@@ -256,6 +256,8 @@ export function createVectorResource(
       "pgvector extension status, vector columns, index types, and performance recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyVectorData();
       const extCheck = await adapter.executeQuery(

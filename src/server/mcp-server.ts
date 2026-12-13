@@ -5,43 +5,50 @@
  * tool filtering, logging capabilities, and graceful shutdown support.
  */
 
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
+import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import type { DatabaseAdapter } from "../adapters/database-adapter.js";
 import type { ToolFilterConfig } from "../types/index.js";
-import {
-  parseToolFilter,
-  getEnabledGroups,
-  isToolGroup,
-} from "../filtering/tool-filter.js";
+import { parseToolFilter } from "../filtering/tool-filter.js";
 import { logger } from "../utils/logger.js";
-import {
-  generateInstructions,
-  HELP_CONTENT,
-} from "../constants/server-instructions.js";
-import type { InstructionLevel } from "../constants/server-instructions.js";
+import { buildServerInstructions } from "../constants/server-instructions.js";
 import {
   AuditLogger,
   createAuditInterceptor,
   BackupManager,
 } from "../audit/index.js";
 import type { AuditConfig, SnapshotQueryAdapter } from "../audit/index.js";
-import { getAuthContext } from "../auth/auth-context.js";
-import { authorizeResourceRead } from "../auth/scope-enforcement.js";
+import { buildSdkServerOptions } from "./sdk-options.js";
+import { loadBundledSkillCatalog } from "./bundled-skills.js";
+import { SubscriptionManager } from "./subscription-manager.js";
+import { setupSubscriptions } from "./subscriptions.js";
+import {
+  registerAuditResource,
+  registerDynamicTableResource,
+  registerHelpResources,
+} from "./resources.js";
 
 export interface ServerConfig {
   name: string;
   version: string;
   adapter: DatabaseAdapter;
   toolFilter?: string | undefined;
-  instructionLevel?: InstructionLevel | undefined;
   auditConfig?: AuditConfig | undefined;
+  /** Disable stateful capabilities (`resources/subscribe`) for stateless HTTP */
+  stateless?: boolean | undefined;
+  /** Enable MCP SDK v2.5.0 OpenTelemetry spans, metrics, and `_meta` trace propagation */
+  openTelemetry?: boolean | undefined;
   /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
   bindGlobalLogger?: boolean | undefined;
   /** Shared audit logger for per-session HTTP McpServer instances */
   sharedAuditLogger?: AuditLogger | null | undefined;
   /** Shared backup manager for per-session HTTP McpServer instances */
   sharedBackupManager?: BackupManager | null | undefined;
+  /** Preloaded SEP-2640 skill catalog shared across HTTP sessions */
+  sharedSkillCatalog?: SkillCatalog | null | undefined;
+  /** Shared subscription manager across stateful HTTP sessions */
+  sharedSubscriptionManager?: SubscriptionManager | undefined;
 }
 
 export function createSnapshotAdapter(
@@ -96,35 +103,47 @@ export class PostgresMcpServer {
   private transport: StdioServerTransport | null = null;
   private auditLogger: AuditLogger | null = null;
   private backupManager: BackupManager | null = null;
+  private skillCatalog: SkillCatalog | null = null;
+  private skillsAttached = false;
   private ownsAuditLifecycle = false;
+  private ownsSubscriptionLifecycle = false;
+  private healthInterval: NodeJS.Timeout | null = null;
+  private readonly quietRegistration: boolean;
+  public readonly subscriptionManager: SubscriptionManager;
 
   constructor(config: ServerConfig) {
     this.adapter = config.adapter;
+    this.quietRegistration = config.bindGlobalLogger === false;
     this.filterConfig = parseToolFilter(config.toolFilter);
     this.adapter.setToolFilterPolicy(
       this.filterConfig.enabledTools,
       this.filterConfig.forceReadonlyCodeMode === true,
     );
 
-    const enabledGroups = getEnabledGroups(this.filterConfig.enabledTools);
-    const level = config.instructionLevel ?? "standard";
-    const instructions = generateInstructions(
-      enabledGroups,
-      level,
-      this.filterConfig.enabledTools.size,
+    const instructions = buildServerInstructions(
+      this.filterConfig.enabledTools,
     );
+    const stateless = config.stateless === true;
 
     this.mcpServer = new McpServer(
       {
         name: config.name,
         version: config.version,
       },
-      {
-        capabilities: {
-          logging: {},
-        },
+      buildSdkServerOptions({
         instructions,
-      },
+        stateless,
+        openTelemetry: config.openTelemetry,
+      }),
+    );
+
+    if (config.sharedSkillCatalog !== undefined) {
+      this.skillCatalog = config.sharedSkillCatalog;
+    }
+
+    this.subscriptionManager = this.initSubscriptionSubsystem(
+      config.sharedSubscriptionManager,
+      stateless,
     );
 
     if (config.bindGlobalLogger !== false) {
@@ -134,169 +153,137 @@ export class PostgresMcpServer {
         name: config.name,
         version: config.version,
         toolFilter: config.toolFilter ?? "none",
-        instructionLevel: level,
-        capabilities: ["logging"],
+        openTelemetry: config.openTelemetry === true,
+        capabilities: stateless ? ["logging"] : ["logging", "resources.subscribe"],
       });
     }
 
+    this.initAuditSubsystem(config);
+  }
+
+  private initSubscriptionSubsystem(
+    shared: SubscriptionManager | undefined,
+    stateless: boolean,
+  ): SubscriptionManager {
+    let mgr: SubscriptionManager;
+    if (shared !== undefined) {
+      mgr = shared;
+      this.ownsSubscriptionLifecycle = false;
+    } else {
+      mgr = new SubscriptionManager(this.mcpServer);
+      this.ownsSubscriptionLifecycle = true;
+      if (!stateless) {
+        this.adapter.setSchemaChangeListener(() => {
+          void mgr.notifySchemaSubscribers();
+        });
+        this.healthInterval = setInterval(() => {
+          if (mgr.hasSubscribers("postgres://health")) {
+            void mgr.notifyResourceUpdated("postgres://health");
+          }
+        }, 60_000);
+        this.healthInterval.unref();
+      }
+    }
+    if (!stateless) {
+      setupSubscriptions(this.mcpServer, mgr, () =>
+        this.adapter.getConnectedDatabaseName(),
+      );
+    }
+    return mgr;
+  }
+
+  private initAuditSubsystem(config: ServerConfig): void {
     if (config.sharedAuditLogger !== undefined) {
       this.auditLogger = config.sharedAuditLogger;
       this.backupManager = config.sharedBackupManager ?? null;
       this.ownsAuditLifecycle = false;
-    } else if (config.auditConfig?.enabled) {
-      this.ownsAuditLifecycle = true;
-      this.auditLogger = new AuditLogger(config.auditConfig);
-
-      if (
-        config.auditConfig.backup?.enabled &&
-        config.auditConfig.logPath !== "stderr"
-      ) {
-        this.backupManager = new BackupManager(
-          config.auditConfig.backup,
-          config.auditConfig.logPath,
-        );
-        if (hasSetBackupManager(this.adapter)) {
-          this.adapter.setBackupManager(this.backupManager);
-        }
-      }
-
-      const interceptor = createAuditInterceptor(
-        this.auditLogger,
-        this.backupManager ?? undefined,
-        createSnapshotAdapter(this.adapter),
-      );
-      this.adapter.setAuditInterceptor(interceptor);
-      logger.info("Audit logging enabled", {
-        path: config.auditConfig.logPath,
-        redact: config.auditConfig.redact,
-        backup: config.auditConfig.backup?.enabled ?? false,
-        backupData: config.auditConfig.backup?.includeData ?? false,
-      });
+      return;
     }
-  }
+    if (!config.auditConfig?.enabled) return;
 
-  /**
-   * Register all tools, resources, and prompts
-   */
-  public registerComponents(): void {
-    // Register tools (with filtering)
-    this.adapter.registerTools(this.mcpServer, this.filterConfig.enabledTools);
+    this.ownsAuditLifecycle = true;
+    this.auditLogger = new AuditLogger(config.auditConfig);
 
-    // Register resources
-    this.adapter.registerResources(this.mcpServer);
+    if (
+      config.auditConfig.backup?.enabled &&
+      config.auditConfig.logPath !== "stderr"
+    ) {
+      this.backupManager = new BackupManager(
+        config.auditConfig.backup,
+        config.auditConfig.logPath,
+      );
+      if (hasSetBackupManager(this.adapter)) {
+        this.adapter.setBackupManager(this.backupManager);
+      }
+    }
 
-    // Register help resources (filtered by enabled tool groups)
-    this.registerHelpResources();
-
-    // Register audit resource
-    this.registerAuditResource();
-
-    // Register prompts
-    this.adapter.registerPrompts(this.mcpServer);
-
-    const toolCount = this.filterConfig.enabledTools.size;
-    const resourceCount = this.adapter.getResourceDefinitions().length;
-    const promptCount = this.adapter.getPromptDefinitions().length;
-
-    logger.info("Components registered", {
-      tools: toolCount,
-      resources: resourceCount,
-      prompts: promptCount,
+    const interceptor = createAuditInterceptor(
+      this.auditLogger,
+      this.backupManager ?? undefined,
+      createSnapshotAdapter(this.adapter),
+    );
+    this.adapter.setAuditInterceptor(interceptor);
+    logger.info("Audit logging enabled", {
+      path: config.auditConfig.logPath,
+      redact: config.auditConfig.redact,
+      backup: config.auditConfig.backup?.enabled ?? false,
+      backupData: config.auditConfig.backup?.includeData ?? false,
     });
   }
 
+  private attachSkillsIfReady(): void {
+    if (!this.skillsAttached && this.skillCatalog !== null) {
+      this.skillCatalog.attach(this.mcpServer);
+      this.skillsAttached = true;
+    }
+  }
+
   /**
-   * Register postgres://help resources for on-demand reference documentation.
-   * Always registers postgres://help (gotchas). Group-specific help is filtered
-   * by the tool filter configuration.
+   * Register all tools, resources, prompts, and bundled SEP-2640 skills
    */
-  private registerHelpResources(): void {
-    // Derive enabled groups using the centralized utility
-    const enabledGroups = getEnabledGroups(this.filterConfig.enabledTools);
+  public registerComponents(): void {
+    this.adapter.registerTools(this.mcpServer, this.filterConfig.enabledTools);
+    this.adapter.registerResources(this.mcpServer);
 
-    const helpContent = HELP_CONTENT;
+    registerHelpResources(
+      this.mcpServer,
+      this.adapter,
+      this.filterConfig.enabledTools,
+      this.quietRegistration,
+    );
+    registerDynamicTableResource(
+      this.mcpServer,
+      this.adapter,
+      this.quietRegistration,
+    );
+    registerAuditResource(
+      this.mcpServer,
+      this.adapter,
+      this.auditLogger,
+      this.backupManager,
+    );
 
-    // Always register postgres://help (gotchas + response structures + Code Mode API)
-    const gotchasContent = helpContent.get("gotchas");
-    if (gotchasContent) {
-      this.mcpServer.registerResource(
-        "postgres_help",
-        "postgres://help",
-        {
-          description:
-            "Critical gotchas, response structures, and Code Mode API reference",
-          mimeType: "text/markdown",
-        },
-        () => {
-          const authCtx = getAuthContext();
-          if (authCtx?.authenticated) {
-            authorizeResourceRead(
-              authCtx,
-              "postgres://help",
-              this.adapter.getConnectedDatabaseName(),
-            );
-          }
-          return {
-            contents: [
-              {
-                uri: "postgres://help",
-                mimeType: "text/markdown",
-                text: gotchasContent,
-              },
-            ],
-          };
-        },
-      );
+    this.adapter.registerPrompts(this.mcpServer);
+    this.attachSkillsIfReady();
+
+    if (!this.quietRegistration) {
+      logger.info("Components registered", {
+        tools: this.filterConfig.enabledTools.size,
+        resources: this.adapter.getResourceDefinitions().length,
+        prompts: this.adapter.getPromptDefinitions().length,
+        skills: this.skillCatalog !== null,
+      });
     }
-
-    const registeredHelp = ["postgres://help"];
-    for (const [key, content] of helpContent) {
-      if (key === "gotchas") continue;
-      if (!isToolGroup(key) || !enabledGroups.has(key)) continue;
-
-      this.mcpServer.registerResource(
-        `postgres_help_${key}`,
-        `postgres://help/${key}`,
-        {
-          description: `Tool reference for the ${key} tool group`,
-          mimeType: "text/markdown",
-        },
-        () => {
-          const authCtx = getAuthContext();
-          if (authCtx?.authenticated) {
-            authorizeResourceRead(
-              authCtx,
-              `postgres://help/${key}`,
-              this.adapter.getConnectedDatabaseName(),
-            );
-          }
-          return {
-            contents: [
-              {
-                uri: `postgres://help/${key}`,
-                mimeType: "text/markdown",
-                text: content,
-              },
-            ],
-          };
-        },
-      );
-      registeredHelp.push(`postgres://help/${key}`);
-    }
-
-    logger.info(`Help resources: ${registeredHelp.join(", ")}`);
   }
 
   /**
    * Start the server with stdio transport
    */
   async start(): Promise<void> {
-    // Register all components
+    this.skillCatalog ??= (await loadBundledSkillCatalog()) ?? null;
     this.registerComponents();
 
-    // Create and connect transport
     this.transport = new StdioServerTransport();
-
     await this.mcpServer.connect(this.transport);
 
     logger.info("MCP Server started with stdio transport");
@@ -306,9 +293,20 @@ export class PostgresMcpServer {
    * Gracefully stop the server
    */
   async stop(): Promise<void> {
-    logger.info("Stopping MCP Server...");
+    if (!this.quietRegistration) {
+      logger.info("Stopping MCP Server...");
+    }
+
+    if (this.healthInterval !== null) {
+      clearInterval(this.healthInterval);
+      this.healthInterval = null;
+    }
 
     try {
+      this.subscriptionManager.unregisterServer(this.mcpServer);
+      if (this.ownsSubscriptionLifecycle) {
+        this.adapter.setSchemaChangeListener(null);
+      }
       if (this.ownsAuditLifecycle) {
         if (this.backupManager) {
           await this.backupManager.flush();
@@ -318,7 +316,9 @@ export class PostgresMcpServer {
         }
       }
       await this.mcpServer.close();
-      logger.info("MCP Server stopped");
+      if (!this.quietRegistration) {
+        logger.info("MCP Server stopped");
+      }
     } catch (error: unknown) {
       logger.error("Error stopping server", {
         error: error instanceof Error ? error.message : "Unknown error",
@@ -347,95 +347,10 @@ export class PostgresMcpServer {
     return this.filterConfig;
   }
 
-  private buildAuditResourceSummary(
-    entries: Awaited<ReturnType<AuditLogger["recent"]>>,
-  ): Record<string, unknown> {
-    const totalTokenEstimate = entries.reduce(
-      (sum, e) => sum + (e.tokenEstimate ?? 0),
-      0,
-    );
-    const callCount = entries.length;
-    const toolTokenMap = new Map<string, { calls: number; tokens: number }>();
-    for (const e of entries) {
-      const existing = toolTokenMap.get(e.tool) ?? { calls: 0, tokens: 0 };
-      existing.calls++;
-      existing.tokens += e.tokenEstimate ?? 0;
-      toolTokenMap.set(e.tool, existing);
-    }
-    const topToolsByTokens = [...toolTokenMap.entries()]
-      .sort((a, b) => b[1].tokens - a[1].tokens)
-      .slice(0, 5)
-      .map(([tool, stats]) => ({
-        tool,
-        calls: stats.calls,
-        tokens: stats.tokens,
-      }));
-    return {
-      totalTokenEstimate,
-      callCount,
-      topToolsByTokens,
-      note: `Last ${String(callCount)} tool calls consumed ~${totalTokenEstimate.toLocaleString()} tokens`,
-    };
-  }
-
   /**
-   * Register the postgres://audit resource for agent-readable audit trail.
+   * Get loaded SEP-2640 skill catalog (if available)
    */
-  private registerAuditResource(): void {
-    const auditLogger = this.auditLogger;
-    const backupMgr = this.backupManager;
-
-    this.mcpServer.registerResource(
-      "postgres_audit",
-      "postgres://audit",
-      {
-        description:
-          "Audit trail with token estimates — all tool invocations with user identity, timing, outcome, and per-call token consumption",
-        mimeType: "application/json",
-      },
-      async () => {
-        const authCtx = getAuthContext();
-        if (authCtx?.authenticated) {
-          authorizeResourceRead(
-            authCtx,
-            "postgres://audit",
-            this.adapter.getConnectedDatabaseName(),
-          );
-        }
-        if (!auditLogger) {
-          return {
-            contents: [
-              {
-                uri: "postgres://audit",
-                mimeType: "application/json",
-                text: JSON.stringify({
-                  entries: [],
-                  message:
-                    "Audit logging not enabled. Start with --audit-log <path> to enable.",
-                }),
-              },
-            ],
-          };
-        }
-
-        const entries = await auditLogger.recent();
-        const backups = backupMgr ? await backupMgr.getStats() : undefined;
-
-        return {
-          contents: [
-            {
-              uri: "postgres://audit",
-              mimeType: "application/json",
-              text: JSON.stringify({
-                summary: this.buildAuditResourceSummary(entries),
-                entries,
-                total: entries.length,
-                ...(backups && { backups }),
-              }),
-            },
-          ],
-        };
-      },
-    );
+  getSkillCatalog(): SkillCatalog | null {
+    return this.skillCatalog;
   }
 }

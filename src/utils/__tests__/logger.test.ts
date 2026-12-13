@@ -408,139 +408,34 @@ describe("Logger", () => {
     });
   });
 
-  describe("MCP Logging Integration", () => {
-    it("should send log messages to MCP server when connected", async () => {
-      const mockServer = {
-        sendLoggingMessage: vi.fn().mockResolvedValue(undefined),
-      };
+  describe("MCP Logging Integration (SEP-2577 stderr migration)", () => {
+    it("emits sanitized logs exclusively to stderr without invoking deprecated sendLoggingMessage", () => {
+      const sendLoggingMessage = vi.fn().mockResolvedValue(undefined);
+      const mockServer = { sendLoggingMessage };
+      const stderrSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
       logger.setMcpServer(
         mockServer as unknown as Parameters<typeof logger.setMcpServer>[0],
       );
-
-      logger.info("test message");
-
-      // Wait a tick for async sendLoggingMessage to be called
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      expect(mockServer.sendLoggingMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          level: "info",
-          logger: expect.any(String),
-          data: expect.objectContaining({
-            message: expect.stringContaining("test message"),
-          }),
-        }),
-      );
-
-      // Reset
-      logger.setMcpServer(
-        null as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-    });
-
-    it("should include module in MCP log data", async () => {
-      const mockServer = {
-        sendLoggingMessage: vi.fn().mockResolvedValue(undefined),
-      };
-
-      logger.setMcpServer(
-        mockServer as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-
-      logger.info("test", { module: "ADAPTER" });
-
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      expect(mockServer.sendLoggingMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            module: "ADAPTER",
-          }),
-        }),
-      );
-
-      logger.setMcpServer(
-        null as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-    });
-
-    it("should include code in MCP log data", async () => {
-      const mockServer = {
-        sendLoggingMessage: vi.fn().mockResolvedValue(undefined),
-      };
-
-      logger.setMcpServer(
-        mockServer as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-
-      logger.error("failed", { code: "PG_CONNECT_FAILED" });
-
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      expect(mockServer.sendLoggingMessage).toHaveBeenCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            code: "PG_CONNECT_FAILED",
-          }),
-        }),
-      );
-
-      logger.setMcpServer(
-        null as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-    });
-
-    it("should sanitize context in MCP log data", async () => {
-      const mockServer = {
-        sendLoggingMessage: vi.fn().mockResolvedValue(undefined),
-      };
-
-      logger.setMcpServer(
-        mockServer as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-
-      logger.info("test", {
+      logger.info("test message", {
+        module: "ADAPTER",
+        code: "PG_CONNECT_OK",
         password: "secret",
         operation: "query",
       } as LogContext);
 
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(sendLoggingMessage).not.toHaveBeenCalled();
+      expect(stderrSpy).toHaveBeenCalledTimes(1);
+      const line = String(stderrSpy.mock.calls[0]?.[0] ?? "");
+      expect(line).toContain("[ADAPTER]");
+      expect(line).toContain("[PG_CONNECT_OK]");
+      expect(line).toContain("test message");
+      expect(line).toContain('"operation":"query"');
+      expect(line).toContain('"password":"[REDACTED]"');
+      expect(line).not.toContain('"secret"');
 
-      const call = mockServer.sendLoggingMessage.mock.calls[0]?.[0] as {
-        data?: Record<string, unknown>;
-      };
-      expect(call?.data?.["operation"]).toBe("query");
-      // Password should be redacted
-      expect(call?.data?.["password"]).toBe("[REDACTED]");
-
-      logger.setMcpServer(
-        null as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-    });
-
-    it("should silently handle MCP logging failures", async () => {
-      const mockServer = {
-        sendLoggingMessage: vi
-          .fn()
-          .mockRejectedValue(new Error("MCP send failed")),
-      };
-
-      logger.setMcpServer(
-        mockServer as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
-
-      // Should not throw
-      logger.info("test message");
-
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      // The error should be silently caught
-      expect(mockServer.sendLoggingMessage).toHaveBeenCalled();
-
-      logger.setMcpServer(
-        null as unknown as Parameters<typeof logger.setMcpServer>[0],
-      );
+      logger.setMcpServer(null);
+      stderrSpy.mockRestore();
     });
   });
 });

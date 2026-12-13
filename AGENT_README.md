@@ -1,6 +1,6 @@
 # Agent Quick Reference: postgres-mcp
 
-> PostgreSQL MCP Server binding the Model Context Protocol to a secure PostgreSQL backend with connection pooling, smart tool filtering across 25 tool groups, V8 isolate Code Mode (`worker_threads`), OAuth 2.1, audit trails, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`).
+> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.5.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering across 25 tool groups, `isolated-vm` V8 isolate Code Mode, OAuth 2.1, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, opt-in OpenTelemetry, audit trails, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`).
 
 ## Key Commands (`pnpm`)
 
@@ -37,18 +37,19 @@ postgres-mcp/
 │   ├── update-badges-metrics.ts               # Zod-validated coverage and Playwright metrics loader
 │   ├── update-badges.ts                       # Updates README test and coverage badges after test runs
 │   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
+├── skills/                                    # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (16 files)                  # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (309 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
+│   ├── adapters/ (310 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
 │   ├── audit/ (9 files)                       # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (20 files)                       # OAuth 2.1, JWT/JWKS validation, and scope enforcement
-│   ├── cli/ (5 files)                         # CLI argument parsing and configuration loader
-│   ├── codemode/ (23 files)                   # V8 isolate (worker_threads) sandboxed Code Mode engine
-│   ├── constants/ (29 files)                  # Compiled and markdown server instructions and defaults
+│   ├── cli/ (7 files)                         # CLI argument parsing, subcommands, audit options, and server starters
+│   ├── codemode/ (23 files)                   # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── constants/ (31 files)                  # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                   # Dynamic tool-group filter parser and registry
 │   ├── pool/ (2 files)                        # PostgreSQL pg connection pool management
-│   ├── server/ (1 file)                       # MCP server factory and capability registration
-│   ├── transports/ (10 files)                 # stdio, Streamable HTTP, and Legacy SSE transports
+│   ├── server/ (11 files)                     # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── transports/ (11 files)                 # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                      # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (23 files)                      # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                 # CLI binary entrypoint

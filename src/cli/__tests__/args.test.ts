@@ -34,6 +34,7 @@ describe("parseArgs", () => {
     delete process.env["OAUTH_AUDIENCE"];
     delete process.env["OAUTH_JWKS_URI"];
     delete process.env["OAUTH_CLOCK_TOLERANCE"];
+    delete process.env["MCP_OPENTELEMETRY"];
   });
 
   afterEach(() => {
@@ -121,8 +122,13 @@ describe("parseArgs", () => {
     });
 
     it("should parse -t short flag", () => {
+      const result = parseArgs(["-t", "http"]);
+      expect(result.transport).toBe("http");
+    });
+
+    it("should ignore retired sse transport value and fall back to stdio", () => {
       const result = parseArgs(["-t", "sse"]);
-      expect(result.transport).toBe("sse");
+      expect(result.transport).toBe("stdio");
     });
 
     it("should parse --port flag", () => {
@@ -599,6 +605,25 @@ describe("parseArgs", () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
       consoleSpy.mockRestore();
       exitSpy.mockRestore();
+    });
+  });
+
+  describe("--opentelemetry and MCP_OPENTELEMETRY", () => {
+    it("should enable openTelemetry via --opentelemetry flag", () => {
+      const result = parseArgs(["--opentelemetry"]);
+      expect(result.openTelemetry).toBe(true);
+    });
+
+    it("should parse MCP_OPENTELEMETRY=true and MCP_OPENTELEMETRY=false", () => {
+      process.env["MCP_OPENTELEMETRY"] = "true";
+      expect(parseArgs([]).openTelemetry).toBe(true);
+      process.env["MCP_OPENTELEMETRY"] = "false";
+      expect(parseArgs([]).openTelemetry).toBe(false);
+    });
+
+    it("should fail closed on invalid MCP_OPENTELEMETRY value", () => {
+      process.env["MCP_OPENTELEMETRY"] = "yes-please";
+      expect(() => parseArgs([])).toThrow(/MCP_OPENTELEMETRY/);
     });
   });
 

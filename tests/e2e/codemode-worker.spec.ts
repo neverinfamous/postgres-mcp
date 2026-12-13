@@ -5,7 +5,7 @@ import {
   createClient,
   callToolAndParse,
 } from "./helpers.js";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { Client } from "@modelcontextprotocol/client";
 
 const WORKER_PORT = 3125;
 

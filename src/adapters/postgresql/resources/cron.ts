@@ -197,6 +197,8 @@ export function createCronResource(
       "pg_cron job scheduling status, active jobs, and execution history",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 60_000,
+    cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyCronData();
       const extCheck = await adapter.executeQuery(

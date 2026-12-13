@@ -1291,8 +1291,8 @@ describe("HttpTransport", () => {
       const handle = getHandleStreamable(transport);
 
       // Create a mock StreamableHTTPServerTransport
-      const { StreamableHTTPServerTransport: StreamClass } =
-        await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+      const { NodeStreamableHTTPServerTransport: StreamClass } =
+        await import("@modelcontextprotocol/node");
       const mockStreamable = Object.create(StreamClass.prototype);
       mockStreamable.handleRequest = vi.fn().mockResolvedValue(undefined);
       transport.getTransports().set("stream-session", mockStreamable);
@@ -1346,8 +1346,8 @@ describe("HttpTransport", () => {
       const transport = new HttpTransport({ port: 3000 });
       const handle = getHandleStreamable(transport);
 
-      const { StreamableHTTPServerTransport: StreamClass } =
-        await import("@modelcontextprotocol/sdk/server/streamableHttp.js");
+      const { NodeStreamableHTTPServerTransport: StreamClass } =
+        await import("@modelcontextprotocol/node");
       const mockStreamable = Object.create(StreamClass.prototype);
       mockStreamable.handleRequest = vi.fn().mockResolvedValue(undefined);
       transport.getTransports().set("del-session", mockStreamable);

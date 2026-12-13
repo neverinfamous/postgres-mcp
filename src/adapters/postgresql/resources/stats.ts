@@ -114,6 +114,8 @@ export function createStatsResource(
       "Table and index statistics, cache hit ratios, and stale statistics detection",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
+    ttlMs: 60_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const tableStats = await adapter.executeQuery(`
                 SELECT schemaname, relname as table_name,

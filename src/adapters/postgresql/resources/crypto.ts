@@ -216,6 +216,8 @@ export function createCryptoResource(
       "pgcrypto extension availability, algorithms, and security recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyCryptoData();
       const extCheck = await adapter.executeQuery(

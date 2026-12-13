@@ -21,6 +21,8 @@ export function createTablesResource(
       "Lightweight table listing with sizes and row counts. Use postgres://schema for full DDL structure with columns, constraints, and indexes.",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
+    ttlMs: 60_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const tables = await adapter.listTables();
       return { tables, count: tables.length };

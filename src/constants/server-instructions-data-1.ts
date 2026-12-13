@@ -80,6 +80,41 @@ Core: \`createExtension()\`, \`convertColumn()\`, \`listColumns()\`, \`analyzeCa
 - \`pg_citext_schema_advisor\`: Supports \`schema.table\` format (auto-parsed). Analyzes specific table. Optional \`compact\` flag (default: \`true\`) to omit recommendations to 'keep' current types. Returns \`{table, recommendations: [{column, currentType, previousType?, recommendation, confidence, reason}], summary, nextSteps}\`. \`tableName\` alias for \`table\`. Already-citext columns include \`previousType: "text or varchar (converted)"\`
 
 **Discovery**: \`pg.citext.help()\` returns \`{methods, methodAliases, examples}\` object`],
+  ["codemode", `# Code Mode Sandbox (\`codemode\`)
+
+Sandboxed JavaScript execution inside an \`isolated-vm\` V8 isolate (\`pg_execute_code\`) binding enabled \`postgres-mcp\` tools under \`pg.<group>.<method>()\`.
+
+## Key Usage Patterns
+
+- **Namespace & Method Mapping**:
+  - \`pg_<group>_<action>\` maps to \`pg.<group>.<camelCaseAction>()\` (e.g., \`pg_jsonb_extract\` → \`pg.jsonb.extract()\`).
+  - Top-level convenience aliases on \`pg.*\`: \`pg.readQuery()\`, \`pg.writeQuery()\`, \`pg.listTables()\`, \`pg.describeTable()\`, \`pg.upsert()\`, \`pg.batchInsert()\`, \`pg.count()\`, \`pg.exists()\`.
+  - Discovery inside sandbox: \`pg.help()\` lists all enabled groups and methods; \`pg.<group>.help()\` lists group methods.
+- **Security & Isolation Guarantees**:
+  - Runs inside a memory-capped (\`128 MB\`) \`isolated-vm\` V8 isolate with wall-clock + CPU timeouts (\`30s\` default) and zero access to \`process\`, \`require\`, \`fetch\`, timers, filesystem, or network.
+  - Strictly honors \`--tool-filter\` and \`readonly: true\` (\`enforceReadonly()\` strips write bindings and enforces a 4-layer read-only SQL barrier).
+- **Return Values**:
+  - Return plain JSON-serializable values from the async body (e.g., \`const rows = await pg.core.readQuery("SELECT ..."); return rows;\`).`],
+  ["core", `# Core PostgreSQL Tools (\`core\`)
+
+Core CRUD, parameterized SQL query execution, table/index DDL, object introspection, and database health diagnostics (20 tools).
+
+## Key Usage Patterns
+
+- **Read vs. Write SQL**:
+  - \`pg_read_query\`: Parameterized \`SELECT\` / \`WITH ... SELECT\` / \`EXPLAIN\` (\`{ query, params?: [...] }\`). Enforced read-only across 4 boundary layers.
+  - \`pg_write_query\`: Parameterized \`INSERT\` / \`UPDATE\` / \`DELETE\` / DDL (\`{ query, params?: [...] }\`). Rejects bare \`SELECT\` statements (\`ValidationError\`).
+- **Schema & Object Discovery**:
+  - \`pg_list_tables\`: Lightweight table inventory (\`{ schema?, limit?, exclude? }\`).
+  - \`pg_describe_table\`: Full columns, primary keys, indexes, constraints, and foreign keys (\`{ table, schema? }\` or \`'myschema.users'\`). Also available via \`postgres://table/{name}\`.
+  - \`pg_list_objects\` / \`pg_object_details\`: Filter or inspect tables, views, materialized views, sequences, functions, and indexes.
+- **Convenience CRUD & DDL**:
+  - \`pg_upsert\`: \`INSERT ... ON CONFLICT DO UPDATE\` (\`conflictColumns\`, \`data\`, optional explicit \`returning\` column list — \`'*'\` wildcard not allowed).
+  - \`pg_batch_insert\`: Multi-row parameterized insert (\`rows: [...]\`, optional \`returning\`).
+  - \`pg_count\` / \`pg_exists\`: Parameterized \`where\` + \`params\` helpers.
+  - \`pg_create_table\` / \`pg_drop_table\` / \`pg_truncate\` / \`pg_create_index\` / \`pg_drop_index\` / \`pg_get_indexes\`.
+- **Health & Index Advisors**:
+  - \`pg_analyze_db_health\`, \`pg_analyze_workload_indexes\`, \`pg_analyze_query_indexes\`, \`pg_list_extensions\`.`],
   ["cron", `# Cron Tools (pg_cron)
 
 Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unschedule()\`, \`alterJob()\`, \`listJobs()\`, \`jobRunDetails()\`, \`cleanupHistory()\`
@@ -337,40 +372,4 @@ Aliases: \`connections\`/\`activeConnections\`→\`connectionStats\`, \`tables\`
 - 📝 **Schema Resolution**: All partman tools auto-prefix \`public.\` when no schema specified in \`parentTable\`
 - 📝 **Aliases**: \`parentTable\` accepts \`table\`, \`parent\`, \`name\`. \`controlColumn\` accepts \`control\`, \`column\`, \`partitionColumn\`. \`targetTable\` accepts \`target\`. \`retentionKeepTable\` accepts \`keepTable\`.
 - 📝 **Strict Error Handling**: Attempting to query unmanaged tables (e.g. via \`pg_partman_show_config\`) throws \`TABLE_NOT_FOUND\`. Missing the extension completely throws \`EXTENSION_MISSING\` — remediate via \`pg_partman_create_extension\` before using partman tools.`],
-  ["performance", `# Performance Tools
-
-Core (24 methods): \`explain()\`, \`explainAnalyze()\`, \`explainBuffers()\`, \`indexStats()\`, \`tableStats()\`, \`statStatements()\`, \`statActivity()\`, \`locks()\`, \`bloatCheck()\`, \`cacheHitRatio()\`, \`seqScanTables()\`, \`indexRecommendations()\`, \`queryPlanCompare()\`, \`baseline()\`, \`connectionPoolOptimize()\`, \`partitionStrategySuggest()\`, \`unusedIndexes()\`, \`duplicateIndexes()\`, \`vacuumStats()\`, \`queryPlanStats()\`, \`diagnoseDatabasePerformance()\`, \`detectQueryAnomalies()\`, \`detectBloatRisk()\`, \`detectConnectionSpike()\`
-
-Wrappers (3): \`blockingQueries()\`→\`locks({showBlocked:true})\`, \`longRunningQueries({ seconds | minDuration }?)\` filters by duration (returns \`{longRunningQueries, count, threshold}\`), \`analyzeTable({ table })\` runs ANALYZE (accepts \`schema.table\` format)
-
-- \`explain({ sql, format?, params? })\`: Supports \`format: 'text'|'json'|'yaml'|'xml'\`. Default: text. Use \`params: [value]\` for \`$1, $2\` placeholders
-- \`explainAnalyze({ sql, format?, params? })\`: Same format/params options as explain
-- \`explainBuffers({ sql, params? })\`: Always returns JSON format (includes buffer statistics)
-- \`indexRecommendations({ sql?, params?, table?, schema? })\`: Pass \`params: [value]\` for parameterized queries (e.g., \`sql: 'SELECT * FROM orders WHERE id = $1', params: [5]\`)
-- \`queryPlanCompare({ query1, query2, params1?, params2?, compact? })\`: Compare two query plans. Accepts \`sql1\`/\`sql2\` or \`sqlA\`/\`sqlB\` as aliases for \`query1\`/\`query2\`. Use \`compact: true\` to fetch analysis metrics only, omitting large JSON execution plans.
-- \`partitionStrategySuggest({ table })\`: Accepts \`schema.table\` format (auto-parsed) or separate \`table\` + \`schema\` params
-- ⚠️ **Data Type Awareness**: Query literals must match column types exactly—\`WHERE sensor_id = 1\` (integer), not \`'sensor_1'\` (string)
-
-Aliases: \`cacheStats\`→\`cacheHitRatio\`, \`queryStats\`→\`statStatements\`, \`activity\`→\`statActivity\`, \`vacuum\`→\`vacuumStats\`, \`indexUsage\`→\`indexStats\`, \`bloatEstimate\`/\`bloat\`→\`bloatCheck\`, \`runningQueries\`→\`longRunningQueries\`
-
-📦 **AI-Optimized Payloads**: Tools return limited results by default to reduce context size:
-
-- \`indexStats({ table?, schema?, limit? })\`: Default 20 rows, **max 100**. Returns \`truncated: true\` + \`totalCount\` when limited. \`limit: 0\` returns up to the 100-row cap
-- \`tableStats({ table?, schema?, limit? })\`: Default 20 rows, **max 100**. Returns \`truncated: true\` + \`totalCount\` when limited. \`limit: 0\` returns up to the 100-row cap
-- \`vacuumStats({ limit? })\`: Default 10 rows, **max 100**. Same truncation indicators. \`limit: 0\` returns up to the 100-row cap
-- \`statStatements({ limit?, orderBy? })\`: Default 20 rows, **max 50**. Returns \`truncated: true\` + \`totalCount\` when limited. \`limit: 0\` returns up to the 50-row cap. Invalid \`orderBy\` values return a structured validation error
-- \`unusedIndexes({ schema?, minSize?, limit?, summary? })\`: Default 20 rows. Use \`summary: true\` for aggregated stats by schema
-- \`queryPlanStats({ limit?, truncateQuery? })\`: Default 10 rows, **max 50**, queries truncated to 100 chars. Use \`truncateQuery: 0\` for full text
-- \`seqScanTables({ minScans?, schema?, limit? })\`: Default \`minScans: 10\`, \`limit: 20\`, **max 100**. Use \`minScans: 0\` for all tables. \`limit: 0\` returns up to the 100-row cap. Returns \`truncated: true\` + \`totalCount\` when limited
-- \`locks({ showBlocked?, limit? })\`: Default 100 rows, **max 100**. Returns \`count\` + \`truncated\`. \`limit: 0\` returns up to the 100-row cap. \`showBlocked: true\` returns blocking/blocked query pairs instead of the full lock list
-- \`statActivity({ includeIdle?, limit?, truncateQuery? })\`: Default 100 connections (excludes idle), **max 100**, queries truncated to 100 chars. Returns \`count\`, \`truncated\`, and \`backgroundWorkers\`. \`limit: 0\` returns up to the 100-row cap; \`includeIdle: true\` to include idle connections
-- \`detectQueryAnomalies({ threshold?, minCalls? })\`: \`threshold\` must be 0.5–10 (default 2.0); \`minCalls\` must be 1–10000 (default 10). Out-of-range values return a structured validation error
-- \`detectBloatRisk({ minRows?, schema? })\`: \`minRows\` must be 0–1,000,000 (default 1000). Nonexistent \`schema\` returns \`{tables: []}\` instead of a structured error.
-- \`detectConnectionSpike({ warningPercent? })\`: Default 70. Flags users/apps holding ≥ \`warningPercent\`% of connections. Value is clamped to 10–100 (not \`threshold\` — that key is ignored)
-
-📍 **Code Mode Note**: \`pg_performance_baseline\` → \`pg.performance.baseline({ name? })\` (not \`performanceBaseline\`). Optional \`name\` param labels the snapshot; defaults to an ISO timestamp. \`indexRecommendations\` accepts \`query\` alias for \`sql\`
-
-⚠️ **Extension Dependency**: \`diagnoseDatabasePerformance\` uses \`pg_stat_activity\` (not \`pg_stat_statements\`) for slow query detection — it runs correctly even when \`pg_stat_statements\` is unavailable. \`statStatements\` and \`queryPlanStats\` require the \`pg_stat_statements\` extension and return a structured \`QUERY_ERROR\` if it is not installed.
-
-**Top-Level Aliases**: \`pg.explain()\`, \`pg.explainAnalyze()\`, \`pg.cacheHitRatio()\`, \`pg.indexStats()\`, \`pg.tableStats()\`, \`pg.indexRecommendations()\`, \`pg.bloatCheck()\`, \`pg.vacuumStats()\`, \`pg.unusedIndexes()\`, \`pg.duplicateIndexes()\`, \`pg.seqScanTables()\`, \`pg.diagnoseDatabasePerformance()\`, \`pg.detectQueryAnomalies()\`, \`pg.detectBloatRisk()\`, \`pg.detectConnectionSpike()\``],
 ];

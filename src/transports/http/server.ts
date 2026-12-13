@@ -14,8 +14,8 @@ import {
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import type { Transport } from "@modelcontextprotocol/server";
 import {
   validateAuth,
   formatOAuthError,
@@ -63,7 +63,7 @@ export class HttpTransport {
   private readonly onConnect?: (transport: Transport) => void | Promise<void>;
 
   /** Active transports by session ID */
-  private readonly transports = new Map<string, StreamableHTTPServerTransport>();
+  private readonly transports = new Map<string, NodeStreamableHTTPServerTransport>();
 
   // Rate limiting state
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
@@ -440,7 +440,7 @@ export class HttpTransport {
   /**
    * Get all active transports (for testing/introspection)
    */
-  getTransports(): Map<string, StreamableHTTPServerTransport> {
+  getTransports(): Map<string, NodeStreamableHTTPServerTransport> {
     return this.transports;
   }
 }

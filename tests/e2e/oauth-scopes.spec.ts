@@ -36,6 +36,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
   let jwksServer: Server;
 
   // JWTs
+  let scopelessToken: string;
   let readToken: string;
   let writeToken: string;
   let adminToken: string;
@@ -74,6 +75,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
         .setExpirationTime("1h")
         .sign(keypair.privateKey);
 
+    scopelessToken = await makeToken("");
     readToken = await makeToken("read");
     writeToken = await makeToken("read write");
     adminToken = await makeToken("admin read write");
@@ -458,5 +460,46 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
 
     const resInvalid = await getInitRes(invalidSignatureToken);
     expect(resInvalid.status).toBe(401);
+  });
+
+  test("SEP-2640 skills/list and skill:// reads require read scope", async () => {
+    const base = `http://127.0.0.1:${MCP_PORT}/mcp`;
+    const scopelessSession = await initializeSession(scopelessToken);
+    const readSession = await initializeSession(readToken);
+
+    const postRpc = async (
+      token: string,
+      sessionId: string,
+      method: string,
+      params: Record<string, unknown> = {},
+    ) =>
+      fetch(base, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          Authorization: `Bearer ${token}`,
+          "Mcp-Session-Id": sessionId,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 99, method, params }),
+      });
+
+    const deniedSkills = await postRpc(
+      scopelessToken,
+      scopelessSession,
+      "skills/list",
+    );
+    expect(deniedSkills.status).toBe(403);
+
+    const deniedSkillResource = await postRpc(
+      scopelessToken,
+      scopelessSession,
+      "resources/read",
+      { uri: "skill://postgres/SKILL.md" },
+    );
+    expect(deniedSkillResource.status).toBe(403);
+
+    const allowedSkills = await postRpc(readToken, readSession, "skills/list");
+    expect(allowedSkills.status).toBe(200);
   });
 });

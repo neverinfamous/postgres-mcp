@@ -45,6 +45,27 @@ export function parseStrictCliInt(
   return num;
 }
 
+/**
+ * Fail-closed boolean environment variable parser.
+ * Accepts "true"/"1" -> true, "false"/"0"/"" -> false; rejects invalid values.
+ */
+export function parseStrictEnvBoolean(
+  raw: string | undefined,
+  envVarName: string,
+): boolean | undefined {
+  if (raw === undefined) return undefined;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "" || normalized === "false" || normalized === "0") {
+    return false;
+  }
+  if (normalized === "true" || normalized === "1") {
+    return true;
+  }
+  throw new ValidationError(
+    `Invalid boolean value for ${envVarName}: '${redactInlineSecrets(raw)}' (expected 'true', 'false', '1', or '0')`,
+  );
+}
+
 function parsePortOrDefault(raw: string | undefined, fallback: number): number {
   if (!raw || raw.trim() === "") return fallback;
   const port = parseStrictCliInt(raw, "port");

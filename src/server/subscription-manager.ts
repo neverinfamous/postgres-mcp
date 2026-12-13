@@ -1,0 +1,223 @@
+/**
+ * postgres-mcp - MCP Resource Subscription Manager
+ *
+ * Tracks session-scoped subscriptions for `postgres://health`, `postgres://schema`,
+ * `postgres://tables`, and `postgres://table/{name}` with bounded caps and O(k)
+ * reverse-index disconnect cleanup.
+ */
+
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import { logger } from "../utils/logger.js";
+
+export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
+export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
+
+export class SubscriptionManager {
+  private readonly primaryServer: McpServer | null;
+
+  /** URI -> Set of subscribed session IDs */
+  private readonly subscriptions = new Map<string, Set<string>>();
+
+  /** Session ID -> Set of subscribed URIs (for O(k) disconnect cleanup) */
+  private readonly sessionToUris = new Map<string, Set<string>>();
+
+  /** Session ID -> connected SDK McpServer instance (for multi-session HTTP) */
+  private readonly sessionServers = new Map<string, McpServer>();
+
+  /** SDK McpServer -> Set of session IDs (for O(k) server shutdown cleanup) */
+  private readonly serverToSessions = new Map<McpServer, Set<string>>();
+
+  private totalSubscriptions = 0;
+
+  constructor(primaryServer: McpServer | null = null) {
+    this.primaryServer = primaryServer;
+  }
+
+  public registerSessionServer(
+    sessionId: string,
+    sessionServer: McpServer,
+  ): void {
+    if (!sessionId) return;
+    const prev = this.sessionServers.get(sessionId);
+    if (prev !== undefined && prev !== sessionServer) {
+      this.serverToSessions.get(prev)?.delete(sessionId);
+    }
+    this.sessionServers.set(sessionId, sessionServer);
+    let sessions = this.serverToSessions.get(sessionServer);
+    if (!sessions) {
+      sessions = new Set<string>();
+      this.serverToSessions.set(sessionServer, sessions);
+    }
+    sessions.add(sessionId);
+  }
+
+  public unregisterSessionServer(sessionId: string): void {
+    if (!sessionId) return;
+    const server = this.sessionServers.get(sessionId);
+    if (server !== undefined) {
+      const sessions = this.serverToSessions.get(server);
+      if (sessions) {
+        sessions.delete(sessionId);
+        if (sessions.size === 0) {
+          this.serverToSessions.delete(server);
+        }
+      }
+      this.sessionServers.delete(sessionId);
+    }
+  }
+
+  public unregisterServer(sessionServer: McpServer): void {
+    const sessions = this.serverToSessions.get(sessionServer);
+    if (!sessions) return;
+    for (const sessionId of [...sessions]) {
+      this.unsubscribeSession(sessionId);
+    }
+    this.serverToSessions.delete(sessionServer);
+  }
+
+  public subscribe(uri: string, sessionId?: string): void {
+    if (!sessionId) {
+      logger.debug(
+        `Subscription requested for ${uri} without sessionId; skipping stateless subscription`,
+        { module: "RESOURCES" },
+      );
+      return;
+    }
+
+    const existingSessions = this.subscriptions.get(uri);
+    if (existingSessions?.has(sessionId)) {
+      return;
+    }
+
+    const sessionUris = this.sessionToUris.get(sessionId);
+    if (sessionUris && sessionUris.size >= MAX_SUBSCRIPTIONS_PER_SESSION) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Maximum subscriptions per session reached (${String(MAX_SUBSCRIPTIONS_PER_SESSION)})`,
+      );
+    }
+    if (this.totalSubscriptions >= MAX_TOTAL_SUBSCRIPTIONS) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Maximum total subscriptions reached (${String(MAX_TOTAL_SUBSCRIPTIONS)})`,
+      );
+    }
+
+    let sessions = existingSessions;
+    if (!sessions) {
+      sessions = new Set<string>();
+      this.subscriptions.set(uri, sessions);
+    }
+    sessions.add(sessionId);
+
+    let uris = sessionUris;
+    if (!uris) {
+      uris = new Set<string>();
+      this.sessionToUris.set(sessionId, uris);
+    }
+    uris.add(uri);
+    this.totalSubscriptions++;
+    logger.debug(`Session ${sessionId} subscribed to ${uri}`, {
+      module: "RESOURCES",
+    });
+  }
+
+  public unsubscribe(uri: string, sessionId?: string): void {
+    if (!sessionId) return;
+    const sessions = this.subscriptions.get(uri);
+    if (!sessions?.has(sessionId)) return;
+
+    sessions.delete(sessionId);
+    if (this.totalSubscriptions > 0) this.totalSubscriptions--;
+    if (sessions.size === 0) {
+      this.subscriptions.delete(uri);
+    }
+
+    const uris = this.sessionToUris.get(sessionId);
+    if (uris) {
+      uris.delete(uri);
+      if (uris.size === 0) {
+        this.sessionToUris.delete(sessionId);
+      }
+    }
+    logger.debug(`Session ${sessionId} unsubscribed from ${uri}`, {
+      module: "RESOURCES",
+    });
+  }
+
+  public unsubscribeSession(sessionId: string): void {
+    this.unregisterSessionServer(sessionId);
+    const uris = this.sessionToUris.get(sessionId);
+    if (!uris) return;
+    let removed = 0;
+    for (const uri of uris) {
+      const sessions = this.subscriptions.get(uri);
+      if (sessions?.delete(sessionId)) {
+        removed++;
+        if (this.totalSubscriptions > 0) this.totalSubscriptions--;
+        if (sessions.size === 0) {
+          this.subscriptions.delete(uri);
+        }
+      }
+    }
+    this.sessionToUris.delete(sessionId);
+    if (removed > 0) {
+      logger.debug(
+        `Session ${sessionId} disconnected, removed ${String(removed)} subscription(s)`,
+        { module: "RESOURCES" },
+      );
+    }
+  }
+
+  public async notifyResourceUpdated(uri: string): Promise<void> {
+    const sessions = this.subscriptions.get(uri);
+    if (!sessions || sessions.size === 0) return;
+
+    const targetServers = new Set<McpServer>();
+    for (const sessionId of sessions) {
+      const resolved = this.sessionServers.get(sessionId) ?? this.primaryServer;
+      if (resolved !== null) {
+        targetServers.add(resolved);
+      }
+    }
+    if (targetServers.size === 0) return;
+
+    await Promise.allSettled(
+      Array.from(targetServers).map(async (targetServer) => {
+        try {
+          await targetServer.server.sendResourceUpdated({ uri });
+        } catch (error: unknown) {
+          logger.error(`Failed to notify subscribers for ${uri}`, {
+            module: "RESOURCES",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }),
+    );
+  }
+
+  public async notifySchemaSubscribers(): Promise<void> {
+    if (this.subscriptions.size === 0) return;
+    const urisToNotify = new Set<string>([
+      "postgres://schema",
+      "postgres://tables",
+    ]);
+    for (const uri of this.subscriptions.keys()) {
+      if (uri.startsWith("postgres://table/")) {
+        urisToNotify.add(uri);
+      }
+    }
+    await Promise.allSettled(
+      Array.from(urisToNotify).map((uri) => this.notifyResourceUpdated(uri)),
+    );
+  }
+
+  public hasSubscribers(uri: string): boolean {
+    const sessions = this.subscriptions.get(uri);
+    return sessions !== undefined && sessions.size > 0;
+  }
+}

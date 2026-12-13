@@ -140,6 +140,8 @@ export function createVacuumResource(
       "Vacuum statistics, dead tuples, and transaction ID wraparound warnings",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
+    ttlMs: 10_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const vacuumResult = await adapter.executeQuery(`
                 SELECT

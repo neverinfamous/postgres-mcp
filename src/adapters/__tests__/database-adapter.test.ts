@@ -15,7 +15,7 @@ import {
   registerSingleResource,
   registerSinglePrompt,
 } from "../mcp-registry.js";
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   DatabaseConfig,
   QueryResult,
@@ -569,6 +569,7 @@ describe("DatabaseAdapter", () => {
         expect.objectContaining({
           description: "Test resource",
           mimeType: "application/json",
+          cacheHint: { cacheScope: "private" },
         }),
         expect.any(Function),
       );
@@ -656,13 +657,12 @@ describe("DatabaseAdapter", () => {
 
       const withArgsOptions = mockServer.registerPrompt.mock
         .calls[0]?.[1] as Record<string, unknown>;
-      const argsSchema = withArgsOptions["argsSchema"] as Record<
-        string,
-        unknown
-      >;
+      const argsSchema = withArgsOptions["argsSchema"] as {
+        shape: Record<string, unknown>;
+      };
       expect(argsSchema).toBeDefined();
-      expect(argsSchema["tableName"]).toBeDefined();
-      expect(argsSchema["limit"]).toBeDefined();
+      expect(argsSchema.shape["tableName"]).toBeDefined();
+      expect(argsSchema.shape["limit"]).toBeDefined();
 
       const promptWithoutArgs: PromptDefinition = {
         name: "no_args_prompt",

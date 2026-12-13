@@ -20,6 +20,8 @@ export function createInsightsResource(): ResourceDefinition {
       "Synthesized memo of business insights discovered during database analysis. Populated via pg_append_insight tool.",
     mimeType: "text/plain",
     annotations: ASSISTANT_FOCUSED,
+    ttlMs: 0,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const memo = await Promise.resolve(insightsManager.synthesizeMemo());
       return memo;

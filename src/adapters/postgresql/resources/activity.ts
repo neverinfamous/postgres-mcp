@@ -120,6 +120,8 @@ export function createActivityResource(
       "Current database connections, running queries with duration, and blocking relationship detection",
     mimeType: "application/json",
     annotations: HIGH_PRIORITY,
+    ttlMs: 0,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const result = await adapter.executeQuery(ACTIVITY_QUERY);
       const counts = await adapter.executeQuery(STATE_COUNTS_QUERY);

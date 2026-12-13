@@ -195,6 +195,8 @@ export function createCapabilitiesResource(
       "PostgreSQL version, installed extensions, tool categories, and recommendations",
     mimeType: "application/json",
     annotations: ASSISTANT_FOCUSED,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const versionResult = await adapter.executeQuery("SELECT version()");
       const pgVersion = versionResult.rows?.[0]?.["version"] ?? "Unknown";

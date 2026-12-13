@@ -14,13 +14,22 @@ src/
 ├── index.ts                        # Barrel re-export for library consumers
 │
 ├── cli/
-│   ├── args.ts                     # Argument parsing, transport selection
-│   ├── config.ts                   # DB/OAuth config builders
+│   ├── args.ts                     # Standalone argument parser (unit test helper)
+│   ├── audit-options.ts            # CLI audit flag definitions and AuditConfig builder
+│   ├── commands.ts                 # Discovery subcommands (list-tools, info)
+│   ├── config.ts                   # DB/OAuth config builders + strict int/boolean parsers
 │   ├── server.ts                   # stdio/HTTP server starters
 │   └── index.ts                    # Barrel
 │
 ├── server/
-│   └── mcp-server.ts              # McpServer setup, adapter registration, tool/resource/prompt wiring
+│   ├── mcp-server.ts               # PostgresMcpServer setup, adapter registration, lifecycle
+│   ├── sdk-options.ts              # Frozen SDK_LOGGER + buildSdkServerOptions (OTel, SEP-2549 cacheHints)
+│   ├── bundled-skills.ts           # Async SEP-2640 SkillCatalog loader (skills/list, skills/get, skill://)
+│   ├── resources.ts                # postgres://help, postgres://help/{group} & postgres://table/{name} templates, postgres://audit
+│   ├── help-formatters.ts          # WeakMap-cached help directory and tool-group JSON formatters
+│   ├── schema-extractor.ts         # Zod 4 ~standard JSON Schema parameter extractor
+│   ├── subscription-manager.ts     # Session-bounded SubscriptionManager (MAX 64/session, 4096 total)
+│   └── subscriptions.ts            # resources/subscribe & resources/unsubscribe handlers + OAuth scope gate
 │
 ├── types/                          # Core TypeScript types (barrel: types/index.ts)
 │   ├── index.ts                    # Barrel — also re-exports error classes from errors.ts
@@ -35,8 +44,8 @@ src/
 │   └── adapters.ts                 # AdapterCapabilities, ToolDefinition, ResourceDefinition, PromptDefinition
 │
 ├── constants/
-│   ├── server-instructions.ts      # Generated: generateInstructions() + HELP_CONTENT map (composable, filter-aware)
-│   └── server-instructions/        # Source .md files for each help resource (26 files: overview, gotchas, jsonb, text, stats, docstore, etc.)
+│   ├── server-instructions.ts      # Generated: static slim INSTRUCTIONS, CODE_MODE_INSTRUCTIONS, buildServerInstructions(), HELP_CONTENT
+│   └── server-instructions/        # Source .md files for overview + help resources (27 files: overview, gotchas, core, codemode, jsonb, etc.)
 │
 ├── filtering/
 │   ├── tool-constants.ts           # TOOL_GROUPS arrays, group→tools map
@@ -450,7 +459,7 @@ throw new ExtensionNotAvailableError("pgvector");
 
 | What                               | Where                                  | Notes                                                                                                                                                                                                   |
 | ---------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server instructions (agent prompt) | `src/constants/server-instructions.ts` | Generated: `generateInstructions(enabledGroups, level, toolCount)` + `HELP_CONTENT` map. Composable segments gated by tool groups and `InstructionLevel`. Source: `server-instructions/*.md` (26 files) |
+| Server instructions (agent prompt) | `src/constants/server-instructions.ts` | Generated: static slim `INSTRUCTIONS` + `CODE_MODE_INSTRUCTIONS` + `buildServerInstructions(enabledTools)` + `HELP_CONTENT` map. Source: `server-instructions/*.md` (27 files) |
 | Tool group arrays                  | `src/filtering/tool-constants.ts`      | `TOOL_GROUPS` map                                                                                                                                                                                       |
 | Tool filter logic                  | `src/filtering/tool-filter.ts`         | `ToolFilter` class, `getEnabledGroups()` utility                                                                                                                                                        |
 | Connection pool                    | `src/pool/connection-pool.ts`          | pg-native pool wrapper                                                                                                                                                                                  |
@@ -476,7 +485,9 @@ throw new ExtensionNotAvailableError("pgvector");
 | **Tool Aliases**      | postgres-mcp has a dedicated alias system (`codemode/api/aliases.ts`, 15KB) for Code Mode.                                                                                                                                                                                                                                              |
 | **Per-Group Schemas** | Zod schemas separated into `schemas/` subdir organized by group (vs mysql-mcp's monolithic file).                                                                                                                                                                                                                                       |
 | **Extension Tools**   | citext, ltree, pgcrypto, kcache, partman, cron, PostGIS, pgvector — each requires extension installation.                                                                                                                                                                                                                               |
-| **Help Resources**    | `generateInstructions()` produces composable, filter-aware instructions (Code Mode gated by `codemode` group, help pointers list only enabled groups, active tools summary at `full` level). On-demand `postgres://help/{group}` resources filtered by `--tool-filter`. Supports `--instruction-level` (`essential`/`standard`/`full`). |
+| **Help & Templates**  | Static slim `buildServerInstructions()` (Code Mode block gated by `pg_execute_code`) paired with filter-aware `postgres://help` JSON directory and SDK v2.5.0 `ResourceTemplate`s (`postgres://help/{group}` incl. `gotchas`, and `postgres://table/{name}`) with SEP-2549 `ttlMs`/`cacheScope` hints. |
+| **SEP-2640 Skills**   | `bundled-skills.ts` asynchronously loads `skills/{postgres,opentelemetry,datadog}/SKILL.md` once at startup into a shared `SkillCatalog` (`skills/list`, `skills/get`, `skill://`), gated by OAuth `read` scope via `rpc-scope-guard.ts`. |
+| **Subscriptions**     | `SubscriptionManager` + `subscriptions.ts` support `resources/subscribe` (stateful HTTP & stdio) for `postgres://health` (60s poll) and `postgres://schema`, `postgres://tables`, `postgres://table/{name}` (DDL-triggered). |
 | **Barrel Re-exports** | Import from `./module/index.js` (with `.js` extension for ESM).                                                                                                                                                                                                                                                                         |
 | **Input Coercion**    | All numeric input fields use `z.preprocess(coerceNumber, z.number().optional())` for safe validation at parse time. Zero `z.coerce.number()` remaining — fully migrated across 29 source files (15 schema + 14 handler).                                                                                                                |
 | **Token Estimates**   | Every tool response includes `_meta.tokenEstimate` in `content[].text` (~4 bytes/token heuristic). `structuredContent` stays schema-pure. Injected in `database-adapter.ts` `registerTool()`. Code Mode adds `metrics.tokenEstimate` for sandbox result size.                                                                           |

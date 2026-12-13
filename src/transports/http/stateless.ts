@@ -6,9 +6,10 @@
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import type { Transport } from "@modelcontextprotocol/server";
 import { DEFAULTS, readBody } from "./security.js";
+import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import type { HttpTransportConfig } from "./types.js";
 
 /**
@@ -70,14 +71,20 @@ export async function handleStatelessRequest(
     return;
   }
 
-  // Create a fresh transport for each request (no session persistence)
-  // Omitting sessionIdGenerator tells the SDK to run in stateless mode
-  const transport = new StreamableHTTPServerTransport({});
-
-  if (onConnect) {
-    await onConnect(transport);
+  if (!enforceHttpRpcScopeGuard(body, res)) {
+    return;
   }
 
-  await transport.handleRequest(req, res, body);
-  await transport.close();
+  // Create a fresh transport for each request (no session persistence)
+  // Omitting sessionIdGenerator tells the SDK to run in stateless mode
+  const transport = new NodeStreamableHTTPServerTransport({});
+
+  try {
+    if (onConnect) {
+      await onConnect(transport);
+    }
+    await transport.handleRequest(req, res, body);
+  } finally {
+    await transport.close();
+  }
 }

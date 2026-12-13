@@ -85,6 +85,8 @@ export function createReplicationResource(
       "Primary/replica status, replication slots, WAL status, and lag monitoring",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 10_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const roleResult = await adapter.executeQuery(
         "SELECT pg_is_in_recovery() as is_replica",

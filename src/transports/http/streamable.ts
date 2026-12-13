@@ -7,18 +7,18 @@
 
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { isInitializeRequest } from "@modelcontextprotocol/sdk/types.js";
-import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { isInitializeRequest, type Transport } from "@modelcontextprotocol/server";
 import { logger } from "../../utils/logger.js";
 import { asOptionalString } from "../../utils/type-guards.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { DEFAULTS, readBody } from "./security.js";
+import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import type { HttpTransportConfig } from "./types.js";
 
 const MAX_STREAMABLE_SESSIONS = 1000;
 const sessionOwners = new WeakMap<
-  StreamableHTTPServerTransport,
+  NodeStreamableHTTPServerTransport,
   string | null
 >();
 
@@ -39,7 +39,7 @@ function currentSessionPrincipal(): string | null {
 }
 
 function isSessionOwnerAuthorized(
-  transport: StreamableHTTPServerTransport,
+  transport: NodeStreamableHTTPServerTransport,
 ): boolean {
   const owner = sessionOwners.get(transport);
   if (owner === undefined) {
@@ -67,7 +67,7 @@ async function handleExistingStreamableSession(
   res: ServerResponse,
   body: unknown,
   sessionId: string,
-  transports: Map<string, StreamableHTTPServerTransport>,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
 ): Promise<boolean> {
   const existing = transports.get(sessionId);
   if (!existing) return false;
@@ -109,7 +109,7 @@ async function handleNonPostRequest(
   req: IncomingMessage,
   res: ServerResponse,
   sessionId: string | undefined,
-  transports: Map<string, StreamableHTTPServerTransport>,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
 ): Promise<void> {
   if (sessionId) {
     const existing = transports.get(sessionId);
@@ -139,7 +139,7 @@ async function initializeStreamableSession(
   req: IncomingMessage,
   res: ServerResponse,
   body: unknown,
-  transports: Map<string, StreamableHTTPServerTransport>,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
   onConnect?: (transport: Transport) => void | Promise<void>,
 ): Promise<void> {
   if (transports.size >= MAX_STREAMABLE_SESSIONS) {
@@ -157,7 +157,7 @@ async function initializeStreamableSession(
     return;
   }
   const creatorPrincipal = currentSessionPrincipal();
-  const newTransport = new StreamableHTTPServerTransport({
+  const newTransport = new NodeStreamableHTTPServerTransport({
     sessionIdGenerator: () => randomUUID(),
     onsessioninitialized: (newSessionId: string) => {
       logger.debug("Streamable HTTP session initialized", {
@@ -189,7 +189,7 @@ export async function handleStreamableRequest(
   req: IncomingMessage,
   res: ServerResponse,
   config: HttpTransportConfig,
-  transports: Map<string, StreamableHTTPServerTransport>,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
   onConnect?: (transport: Transport) => void | Promise<void>,
 ): Promise<void> {
   const sessionId = asOptionalString(req.headers["mcp-session-id"]);
@@ -206,6 +206,10 @@ export async function handleStreamableRequest(
   );
   if (!parsed.ok) return;
   const { body } = parsed;
+
+  if (!enforceHttpRpcScopeGuard(body, res)) {
+    return;
+  }
 
   if (
     sessionId &&

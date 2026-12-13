@@ -261,7 +261,8 @@ export function authorizeResourceRead(
   }
   if (
     (granular.hasSchema || granular.hasTable) &&
-    !uri.startsWith("postgres://help")
+    !uri.startsWith("postgres://help") &&
+    !uri.startsWith("skill://")
   ) {
     throw new InsufficientScopeError([SCOPES.ADMIN]);
   }

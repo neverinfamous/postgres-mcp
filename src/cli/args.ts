@@ -10,6 +10,7 @@ import type {
   DatabaseConfig,
   OAuthConfig,
 } from "../types/index.js";
+import { parseStrictEnvBoolean } from "./config.js";
 
 /**
  * Parsed CLI configuration
@@ -18,11 +19,14 @@ export interface ParsedArgs {
   /** Server transport type */
   transport: TransportType;
 
-  /** HTTP port (for http/sse transports) */
+  /** HTTP port (for http transport) */
   port?: number;
 
-  /** Server bind host (for http/sse transports) */
+  /** Server bind host (for http transport) */
   serverHost?: string;
+
+  /** Opt-in MCP SDK OpenTelemetry instrumentation */
+  openTelemetry?: boolean;
 
   /** Database configuration */
   database?: DatabaseConfig;
@@ -141,7 +145,7 @@ interface ArgAccumulator {
 }
 
 type CliLogLevel = NonNullable<ParsedArgs["logLevel"]>;
-const VALID_TRANSPORTS = new Set<string>(["stdio", "http", "sse"]);
+const VALID_TRANSPORTS = new Set<string>(["stdio", "http"]);
 const VALID_LOG_LEVELS = new Set<string>([
   "debug",
   "info",
@@ -286,6 +290,9 @@ function processArg(
     case "--audit-reads":
       result.auditReads = true;
       return { consumed: 0, exit: false };
+    case "--opentelemetry":
+      result.openTelemetry = true;
+      return { consumed: 0, exit: false };
     case "--version":
     case "-v":
       console.error(`postgres-mcp version ${VERSION}`);
@@ -340,6 +347,16 @@ export function parseArgs(argv: string[] = process.argv.slice(2)): ParsedArgs {
 
   const oauth = buildOAuthFromEnv(acc);
   if (oauth) result.oauth = oauth;
+
+  if (result.openTelemetry === undefined) {
+    const envOtel = parseStrictEnvBoolean(
+      process.env["MCP_OPENTELEMETRY"],
+      "MCP_OPENTELEMETRY",
+    );
+    if (envOtel !== undefined) {
+      result.openTelemetry = envOtel;
+    }
+  }
 
   return result;
 }
@@ -399,11 +416,12 @@ Connection Options:
   --pool-max <n>            Maximum pool connections (default: 10)
 
 Server Options:
-  --transport, -t <type>    Transport type: stdio, http, sse (default: stdio)
-  --port, -p <port>         HTTP port for http/sse transports (default: 3000)
-  --server-host <host>      Server bind host for http/sse transports (default: localhost)
+  --transport, -t <type>    Transport type: stdio, http (default: stdio)
+  --port, -p <port>         HTTP port for http transport (default: 3000)
+  --server-host <host>      Server bind host for http transport (default: localhost)
   --tool-filter, -f <str>   Tool filter string (e.g., "-base,-extensions,+starter")
   --log-level <level>       Log level: debug, info, notice, warning, error, critical, alert, emergency
+  --opentelemetry           Enable MCP SDK OpenTelemetry spans and metrics (env: MCP_OPENTELEMETRY)
 
 OAuth Options:
   --oauth-enabled, -o       Enable OAuth 2.1 authentication

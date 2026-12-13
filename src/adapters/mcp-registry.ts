@@ -1,23 +1,77 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { z, ZodType } from "zod";
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type McpServer,
+  type ToolCallback,
+} from "@modelcontextprotocol/server";
+import { ZodType } from "zod";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { isRecord } from "../utils/type-guards.js";
-import type {
-  ToolDefinition,
-  ResourceDefinition,
-  PromptDefinition,
-  ToolAnnotations,
-  ToolIcon,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type ResourceDefinition,
+  type ToolAnnotations,
+  type ToolIcon,
+  type RequestContext,
 } from "../types/index.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { registerToolScopeMetadata } from "../auth/scope-map.js";
 import {
-  authorizePromptRead,
   authorizeResourceRead,
   authorizeToolCall,
 } from "../auth/scope-enforcement.js";
+import { isOAuthError } from "../auth/errors.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
+
+export {
+  registerAdapterPrompts,
+  registerSinglePrompt,
+} from "./mcp-prompt-registry.js";
+
+export const MAX_TOOL_INPUT_ELEMENTS = 25_000;
+
+export function exceedsMaxToolInputElements(
+  input: unknown,
+  maxElements = MAX_TOOL_INPUT_ELEMENTS,
+): boolean {
+  if (input === null || typeof input !== "object") {
+    return false;
+  }
+  const seen = new Set<object>();
+  const stack: object[] = [input];
+  let count = 0;
+
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || seen.has(current)) continue;
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      count += current.length;
+      if (count > maxElements) return true;
+      for (const rawItem of current as readonly unknown[]) {
+        if (rawItem !== null && typeof rawItem === "object") {
+          stack.push(rawItem);
+        }
+      }
+      continue;
+    }
+
+    if (!isRecord(current)) continue;
+    const values = Object.values(current);
+    count += values.length;
+    if (count > maxElements) return true;
+    for (const val of values) {
+      if (val !== null && typeof val === "object") {
+        stack.push(val);
+      }
+    }
+  }
+
+  return false;
+}
 
 export function registerAdapterTools(
   adapter: DatabaseAdapter,
@@ -43,8 +97,13 @@ export function registerAdapterTools(
 
 function extractProgressToken(extra: unknown): string | number | undefined {
   if (!isRecord(extra)) return undefined;
-  const meta = extra["_meta"];
-  if (!isRecord(meta)) return undefined;
+  const mcpReq = isRecord(extra["mcpReq"]) ? extra["mcpReq"] : undefined;
+  const meta = isRecord(mcpReq?.["_meta"])
+    ? mcpReq["_meta"]
+    : isRecord(extra["_meta"])
+      ? extra["_meta"]
+      : undefined;
+  if (!meta) return undefined;
   const token = meta["progressToken"];
   return typeof token === "string" || typeof token === "number"
     ? token
@@ -55,6 +114,13 @@ function extractSendNotification(
   extra: unknown,
 ): RequestContext["sendNotification"] | undefined {
   if (!isRecord(extra)) return undefined;
+  const mcpReq = isRecord(extra["mcpReq"]) ? extra["mcpReq"] : undefined;
+  const notifyFn = mcpReq?.["notify"];
+  if (typeof notifyFn === "function") {
+    return async (notification) => {
+      await Promise.resolve(Reflect.apply(notifyFn, mcpReq, [notification]));
+    };
+  }
   const fn = extra["sendNotification"];
   if (typeof fn !== "function") return undefined;
   return async (notification) => {
@@ -182,48 +248,54 @@ export function registerSingleTool(
   const toolOptions = buildToolOptions(tool);
   const hasOutputSchema = Boolean(tool.outputSchema);
 
-  server.registerTool(
-    tool.name,
-    toolOptions,
-    async (args: unknown, extra: unknown) => {
-      try {
-        const authCtx = getAuthContext();
-        if (authCtx?.authenticated) {
-          authorizeToolCall(
-            authCtx,
-            tool,
-            args,
-            adapter.getConnectedDatabaseName(),
-          );
-        }
-
-        const context = adapter.createContext(
-          undefined,
-          server,
-          extractProgressToken(extra),
+  const callback: ToolCallback<ZodType | undefined> = async (
+    args: unknown,
+    extra: unknown,
+  ) => {
+    try {
+      if (exceedsMaxToolInputElements(args)) {
+        throw new ValidationError(
+          `Tool input exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
         );
-        const sendNotification = extractSendNotification(extra);
-        if (sendNotification !== undefined) {
-          context.sendNotification = sendNotification;
-        }
-        const auditInterceptor = adapter.getAuditInterceptor();
-        const result = auditInterceptor
-          ? await auditInterceptor.around(
-              tool.name,
-              args,
-              context.requestId,
-              () => tool.handler(args, context),
-            )
-          : await tool.handler(args, context);
-
-        return hasOutputSchema
-          ? formatStructuredToolResult(result)
-          : formatPlainToolResult(result);
-      } catch (error: unknown) {
-        return formatToolErrorResult(error, hasOutputSchema);
       }
-    },
-  );
+      const authCtx = getAuthContext();
+      if (authCtx?.authenticated) {
+        authorizeToolCall(
+          authCtx,
+          tool,
+          args,
+          adapter.getConnectedDatabaseName(),
+        );
+      }
+
+      const context = adapter.createContext(
+        undefined,
+        server,
+        extractProgressToken(extra),
+      );
+      const sendNotification = extractSendNotification(extra);
+      if (sendNotification !== undefined) {
+        context.sendNotification = sendNotification;
+      }
+      const auditInterceptor = adapter.getAuditInterceptor();
+      const result = auditInterceptor
+        ? await auditInterceptor.around(
+            tool.name,
+            args,
+            context.requestId,
+            () => tool.handler(args, context),
+          )
+        : await tool.handler(args, context);
+
+      return hasOutputSchema
+        ? formatStructuredToolResult(result)
+        : formatPlainToolResult(result);
+    } catch (error: unknown) {
+      return formatToolErrorResult(error, hasOutputSchema);
+    }
+  };
+
+  server.registerTool(tool.name, toolOptions, callback);
 }
 
 export function registerAdapterResources(
@@ -245,6 +317,13 @@ export function registerSingleResource(
   server: McpServer,
   resource: ResourceDefinition,
 ): void {
+  // [BOUNDARY]: Fail-closed "private" default prevents shared intermediary caching of DB/audit resources.
+  const cacheScope = resource.cacheScope ?? "private";
+  const cacheHint = {
+    ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),
+    cacheScope,
+  };
+
   server.registerResource(
     resource.name,
     resource.uri,
@@ -252,22 +331,34 @@ export function registerSingleResource(
       description: resource.description,
       mimeType: resource.mimeType ?? "application/json",
       ...(resource.annotations && { annotations: resource.annotations }),
+      cacheHint,
     },
     async (uri: URL) => {
+      const uriStr = uri.toString();
       const authCtx = getAuthContext();
       if (authCtx?.authenticated) {
-        authorizeResourceRead(
-          authCtx,
-          uri.toString(),
-          adapter.getConnectedDatabaseName(),
-        );
+        try {
+          authorizeResourceRead(
+            authCtx,
+            uriStr,
+            adapter.getConnectedDatabaseName(),
+          );
+        } catch (err: unknown) {
+          if (isOAuthError(err)) {
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidRequest,
+              `Forbidden: ${sanitizeLogText(err.message)}`,
+            );
+          }
+          throw err;
+        }
       }
       const context = adapter.createContext();
-      const result = await resource.handler(uri.toString(), context);
+      const result = await resource.handler(uriStr, context);
       return {
         contents: [
           {
-            uri: uri.toString(),
+            uri: uriStr,
             mimeType: resource.mimeType ?? "application/json",
             text:
               typeof result === "string"
@@ -278,111 +369,9 @@ export function registerSingleResource(
             }),
           },
         ],
+        ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),
+        cacheScope,
       };
-    },
-  );
-}
-
-export function registerAdapterPrompts(
-  adapter: DatabaseAdapter,
-  server: McpServer,
-): void {
-  const prompts = adapter.getPromptDefinitions();
-  for (const prompt of prompts) {
-    registerSinglePrompt(adapter, server, prompt);
-  }
-  logger.info(
-    `Registered ${String(prompts.length)} prompts from ${adapter.name}`,
-    { module: "SERVER" },
-  );
-}
-
-function buildPromptArgsSchema(
-  promptArgs: NonNullable<PromptDefinition["arguments"]>,
-): Record<string, z.ZodString | z.ZodOptional<z.ZodString>> {
-  const schema: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
-  for (const arg of promptArgs) {
-    schema[arg.name] = arg.required
-      ? z.string().describe(arg.description)
-      : z.string().optional().describe(arg.description);
-  }
-  return schema;
-}
-
-function normalizePromptArgs(
-  providedArgs: Record<string, unknown> | undefined,
-): Record<string, string> {
-  const args: Record<string, string> = {};
-  if (!providedArgs) {
-    return args;
-  }
-  for (const [key, value] of Object.entries(providedArgs)) {
-    if (typeof value === "string") {
-      args[key] = value;
-    }
-  }
-  return args;
-}
-
-function formatPromptResult(result: unknown): {
-  messages: {
-    role: "user";
-    content: { type: "text"; text: string };
-  }[];
-} {
-  return {
-    messages: [
-      {
-        role: "user" as const,
-        content: {
-          type: "text" as const,
-          text:
-            typeof result === "string"
-              ? result
-              : JSON.stringify(result, null, 2),
-        },
-      },
-    ],
-  };
-}
-
-export function registerSinglePrompt(
-  adapter: DatabaseAdapter,
-  server: McpServer,
-  prompt: PromptDefinition,
-): void {
-  if (prompt.arguments && prompt.arguments.length > 0) {
-    const argsSchema = buildPromptArgsSchema(prompt.arguments);
-    server.registerPrompt(
-      prompt.name,
-      { description: prompt.description, argsSchema },
-      async (providedArgs) => {
-        const authCtx = getAuthContext();
-        if (authCtx?.authenticated) {
-          authorizePromptRead(authCtx);
-        }
-        const context = adapter.createContext();
-        const result = await prompt.handler(
-          normalizePromptArgs(providedArgs),
-          context,
-        );
-        return formatPromptResult(result);
-      },
-    );
-    return;
-  }
-
-  server.registerPrompt(
-    prompt.name,
-    { description: prompt.description },
-    async () => {
-      const authCtx = getAuthContext();
-      if (authCtx?.authenticated) {
-        authorizePromptRead(authCtx);
-      }
-      const context = adapter.createContext();
-      const result = await prompt.handler({}, context);
-      return formatPromptResult(result);
     },
   );
 }

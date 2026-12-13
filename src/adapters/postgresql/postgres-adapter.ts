@@ -208,7 +208,6 @@ export class PostgresAdapter extends DatabaseAdapter {
     assertWriteAllowedInContext("write query");
     this.validateQuery(sql, false);
     const result = await this.executeQuery(sql, params);
-    invalidateCacheForDdl(this.metadataCache, sql);
     return result;
   }
 
@@ -226,6 +225,10 @@ export class PostgresAdapter extends DatabaseAdapter {
     const startTime = Date.now();
     try {
       const result = await this.pool.query(sql, params);
+      if (isDdlStatement(sql)) {
+        invalidateCacheForDdl(this.metadataCache, sql);
+        this.notifySchemaChanged();
+      }
       return mapPgQueryResult(result, Date.now() - startTime);
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
@@ -294,11 +297,15 @@ export class PostgresAdapter extends DatabaseAdapter {
 
   async commitTransaction(transactionId: string): Promise<void> {
     const rec = this.getTransactionRecord(transactionId);
+    const hadDdl = rec?.hasDdl === true;
     if (rec?.readOnly !== true) {
       assertWriteAllowedInContext("commitTransaction");
     }
     try {
       await txCommit(this.activeTransactions, transactionId, this.metadataCache);
+      if (hadDdl) {
+        this.notifySchemaChanged();
+      }
     } finally {
       this.syncTxReaperTimer();
     }

@@ -5,7 +5,7 @@
  * Provides a consistent interface for database operations.
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   DatabaseType,
   DatabaseConfig,
@@ -52,6 +52,20 @@ export abstract class DatabaseAdapter {
 
   /** Whether active tool filter forces Code Mode to run strictly readonly */
   private forceReadonlyCodeMode = false;
+
+  /** Optional listener invoked when DDL mutations modify database schema */
+  private schemaChangeListener: (() => void) | null = null;
+
+  /**
+   * Register a callback invoked after committed DDL mutations (for MCP `resources/subscribe`).
+   */
+  setSchemaChangeListener(listener: (() => void) | null): void {
+    this.schemaChangeListener = listener;
+  }
+
+  protected notifySchemaChanged(): void {
+    this.schemaChangeListener?.();
+  }
 
   /**
    * Set the audit interceptor for write/admin tool logging.

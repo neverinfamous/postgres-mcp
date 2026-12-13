@@ -95,6 +95,8 @@ export function createLocksResource(
     description: "Current lock information with contention detection",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
+    ttlMs: 0,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const locksResult = await adapter.executeQuery(`
                 SELECT

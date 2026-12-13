@@ -1,9 +1,5 @@
 import { test, expect } from "./fixtures.js";
-import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import {
-  CallToolResultSchema,
-  ProgressNotificationSchema,
-} from "@modelcontextprotocol/sdk/types.js";
+import type { Client } from "@modelcontextprotocol/client";
 import { createClient } from "./helpers.js";
 
 test.describe.configure({ mode: "serial" });
@@ -22,7 +18,7 @@ test.describe("Progress Notifications (Transport Layer)", () => {
   test("pg_dump_table emits progress events", async () => {
     const notifications: Array<{ progress: number; total?: number }> = [];
 
-    // We use callTool with the onprogress option
+    // We use callTool with the onprogress option (SDK v2 2-arg signature)
     const response = await client.callTool(
       {
         name: "pg_dump_table",
@@ -32,7 +28,6 @@ test.describe("Progress Notifications (Transport Layer)", () => {
           limit: 5, // keep it small for speed
         },
       },
-      CallToolResultSchema,
       {
         onprogress: (progress) => {
           notifications.push({
@@ -40,7 +35,7 @@ test.describe("Progress Notifications (Transport Layer)", () => {
             total: progress.total,
           });
         },
-      }
+      },
     );
 
     // Wait a brief moment to allow SSE stream to flush any trailing notifications

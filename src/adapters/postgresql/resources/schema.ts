@@ -38,6 +38,8 @@ export function createSchemaResource(
       "Comprehensive database schema: tables with columns/constraints/indexes, views, and statsStale detection. Use postgres://tables for a lightweight table listing.",
     mimeType: "application/json",
     annotations: HIGH_PRIORITY,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const schema = await adapter.getSchema();
 

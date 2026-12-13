@@ -262,6 +262,8 @@ export function createKcacheResource(
       "pg_stat_kcache OS-level CPU and I/O performance metrics summary",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 60_000,
+    cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyKcacheData();
       const stmtCheck = await adapter.executeQuery(

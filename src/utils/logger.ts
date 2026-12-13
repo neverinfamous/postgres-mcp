@@ -8,7 +8,7 @@
  * Example: [2025-12-18T01:30:00Z] [ERROR] [ADAPTER] [PG_CONNECT_FAILED] Failed to connect {"host":"localhost"}
  */
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { ModuleLogger } from "./module-logger.js";
 import { isRecord } from "./type-guards.js";
 import {
@@ -90,8 +90,6 @@ interface LogEntry {
  */
 export class Logger {
   private minLevel: LogLevel = "info";
-  private mcpServer: McpServer | null = null;
-  private loggerName = "postgres-mcp";
   private defaultModule: LogModule = "SERVER";
 
   /**
@@ -123,18 +121,19 @@ export class Logger {
   }
 
   /**
-   * Set the MCP server for protocol logging
-   * When set, logs will be sent to connected MCP clients
+   * Retain compatibility setter for MCP server attachment.
+   * Per MCP 2026-07-28 (`SEP-2577`), server logs emit exclusively to sanitized
+   * `stderr` (and opt-in OpenTelemetry) rather than deprecated `sendLoggingMessage` frames.
    */
-  setMcpServer(server: McpServer): void {
-    this.mcpServer = server;
+  setMcpServer(_server: McpServer | null): void {
+    // No-op per SEP-2577 deprecation of protocol logging notifications.
   }
 
   /**
-   * Set the logger name (appears in MCP log messages)
+   * Retain compatibility setter for logger name.
    */
-  setLoggerName(name: string): void {
-    this.loggerName = name;
+  setLoggerName(_name: string): void {
+    // Retained for public API backward compatibility.
   }
 
   /**
@@ -142,6 +141,13 @@ export class Logger {
    */
   setDefaultModule(module: LogModule): void {
     this.defaultModule = module;
+  }
+
+  /**
+   * Check whether a given severity level would be emitted under the current minimum level.
+   */
+  isLevelEnabled(level: LogLevel): boolean {
+    return this.shouldLog(level);
   }
 
   private shouldLog(level: LogLevel): boolean {
@@ -210,35 +216,6 @@ export class Logger {
   }
 
   /**
-   * Send log message to MCP client if connected
-   */
-  private async sendToMcp(entry: LogEntry): Promise<void> {
-    if (!this.mcpServer) {
-      return;
-    }
-
-    try {
-      const data: Record<string, unknown> = {
-        message: this.sanitizeMessage(entry.message),
-      };
-      if (entry.module) data["module"] = entry.module;
-      if (entry.code) data["code"] = entry.code;
-      if (entry.context) {
-        const sanitized = this.sanitizeContext(entry.context);
-        Object.assign(data, sanitized);
-      }
-
-      await this.mcpServer.sendLoggingMessage({
-        level: entry.level,
-        logger: this.loggerName,
-        data,
-      });
-    } catch {
-      // Silently ignore MCP logging failures to avoid infinite loops
-    }
-  }
-
-  /**
    * Write a sanitized string to stderr in a way that breaks taint tracking.
    *
    * String concatenation creates a new string reference, breaking the
@@ -299,9 +276,6 @@ export class Logger {
         this.writeToStderr(`  Stack: ${sanitizedStack}`);
       }
     }
-
-    // Also send to MCP client if connected (fire and forget)
-    void this.sendToMcp(entry);
   }
 
   // =========================================================================

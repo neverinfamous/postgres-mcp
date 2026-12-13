@@ -278,6 +278,8 @@ export function createPostgisResource(
       "PostGIS extension status, spatial columns, index usage, and optimization recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyPostgisData();
       const extCheck = await adapter.executeQuery(

@@ -198,6 +198,8 @@ export function createSettingsResource(
       "Current PostgreSQL configuration settings with production defaults analysis",
     mimeType: "application/json",
     annotations: ASSISTANT_FOCUSED,
+    ttlMs: 300_000,
+    cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const result = await adapter.executeQuery(`
                 SELECT name, setting, unit, category, short_desc, boot_val, reset_val
