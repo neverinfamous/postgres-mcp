@@ -108,7 +108,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
         String(MCP_PORT),
         "--postgres",
         process.env.MCP_TEST_DB ||
-          "postgres://postgres:postgres@localhost:5432/postgres",
+          "postgres://postgres:postgres@127.0.0.1:5432/postgres",
         "--tool-filter",
         "+all",
         "--oauth-enabled",
@@ -122,14 +122,19 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
       {
         cwd: process.cwd(),
         stdio: "pipe",
+        windowsHide: true,
         env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
       },
     );
+    serverProcess.stderr?.resume();
+    serverProcess.stdout?.resume();
 
     // Wait for server readiness
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 100; i++) {
       try {
-        const res = await fetch(`http://127.0.0.1:${MCP_PORT}/health`);
+        const res = await fetch(`http://127.0.0.1:${MCP_PORT}/health`, {
+          signal: AbortSignal.timeout(1000),
+        });
         if (res.ok) break;
       } catch {
         // Not ready yet

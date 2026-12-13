@@ -10,6 +10,8 @@
  * Ported from db-mcp/tests/e2e/rate-limiting.spec.ts — adapted for postgres-mcp.
  */
 
+import { type ChildProcess, spawn } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 import { test, expect } from "./fixtures.js";
 import { killProcessTreeSync } from "./helpers.js";
 
@@ -17,53 +19,76 @@ const RATE_PORT_1 = 4104;
 const RATE_PORT_2 = 4105;
 const RATE_PORT_3 = 4106;
 
+async function startRateLimitedServer(
+  port: number,
+  rateLimitMax: number,
+): Promise<{ serverProcess: ChildProcess; baseUrl: string }> {
+  const baseUrl = `http://127.0.0.1:${String(port)}`;
+  const stderrChunks: string[] = [];
+  const serverProcess = spawn(
+    "node",
+    [
+      "dist/cli.js",
+      "--transport",
+      "http",
+      "--port",
+      String(port),
+      "--postgres",
+      process.env.MCP_TEST_DB ||
+        "postgres://postgres:postgres@127.0.0.1:5432/postgres",
+      "--tool-filter",
+      "starter",
+    ],
+    {
+      cwd: process.cwd(),
+      stdio: "pipe",
+      windowsHide: true,
+      env: {
+        ...process.env,
+        MCP_RATE_LIMIT_MAX: String(rateLimitMax),
+      },
+    },
+  );
+
+  serverProcess.stderr?.on("data", (chunk: Buffer) => {
+    stderrChunks.push(chunk.toString("utf8"));
+  });
+  serverProcess.stdout?.resume();
+
+  const maxAttempts = 100;
+  for (let i = 0; i < maxAttempts; i++) {
+    if (serverProcess.exitCode !== null) {
+      const stderrTail = stderrChunks.join("").slice(-1000);
+      throw new Error(
+        `Server on port ${String(port)} exited prematurely (code ${String(serverProcess.exitCode)}): ${stderrTail}`,
+      );
+    }
+    try {
+      const res = await fetch(`${baseUrl}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
+      if (res.ok) {
+        return { serverProcess, baseUrl };
+      }
+    } catch {
+      // Not ready yet
+    }
+    await delay(500);
+  }
+
+  killProcessTreeSync(serverProcess);
+  const stderrTail = stderrChunks.join("").slice(-1000);
+  throw new Error(
+    `Server failed to start on port ${String(port)} within ${String(maxAttempts * 500)}ms. STDERR: ${stderrTail}`,
+  );
+}
+
 test.describe.serial("Rate Limiting", () => {
   test("should return 429 after exceeding rate limit", async () => {
-    const { spawn } = await import("node:child_process");
-    const { setTimeout: delay } = await import("node:timers/promises");
-
-    const serverProcess = spawn(
-      "node",
-      [
-        "dist/cli.js",
-        "--transport",
-        "http",
-        "--port",
-        String(RATE_PORT_1),
-        "--postgres",
-        process.env.MCP_TEST_DB ||
-          "postgres://postgres:postgres@localhost:5432/postgres",
-        "--tool-filter",
-        "starter",
-      ],
-      {
-        cwd: process.cwd(),
-        stdio: "pipe",
-        env: {
-          ...process.env,
-          MCP_RATE_LIMIT_MAX: "5",
-        },
-      },
+    const { serverProcess, baseUrl: RATE_BASE } = await startRateLimitedServer(
+      RATE_PORT_1,
+      5,
     );
-
-    const RATE_BASE = `http://127.0.0.1:${RATE_PORT_1}`;
-
-    // Wait for server to start
-    let serverReady = false;
-    for (let i = 0; i < 30; i++) {
-      try {
-        const res = await fetch(`${RATE_BASE}/health`);
-        if (res.ok) {
-          serverReady = true;
-          break;
-        }
-      } catch {
-        // Not ready
-      }
-      await delay(500);
-    }
-    if (!serverReady)
-      throw new Error("Server failed to start on port " + RATE_PORT_1);
 
     try {
       // Send 5 requests (within limit)
@@ -115,49 +140,10 @@ test.describe.serial("Rate Limiting", () => {
   });
 
   test("should include Retry-After header on 429", async () => {
-    const { spawn } = await import("node:child_process");
-    const { setTimeout: delay } = await import("node:timers/promises");
-
-    const serverProcess = spawn(
-      "node",
-      [
-        "dist/cli.js",
-        "--transport",
-        "http",
-        "--port",
-        String(RATE_PORT_2),
-        "--postgres",
-        process.env.MCP_TEST_DB ||
-          "postgres://postgres:postgres@localhost:5432/postgres",
-        "--tool-filter",
-        "starter",
-      ],
-      {
-        cwd: process.cwd(),
-        stdio: "pipe",
-        env: {
-          ...process.env,
-          MCP_RATE_LIMIT_MAX: "3",
-        },
-      },
+    const { serverProcess, baseUrl: RATE_BASE } = await startRateLimitedServer(
+      RATE_PORT_2,
+      3,
     );
-
-    const RATE_BASE = `http://127.0.0.1:${RATE_PORT_2}`;
-    let serverReady = false;
-    for (let i = 0; i < 30; i++) {
-      try {
-        const res = await fetch(`${RATE_BASE}/health`);
-        if (res.ok) {
-          serverReady = true;
-          break;
-        }
-      } catch {
-        // Not ready
-      }
-      await delay(500);
-    }
-    if (!serverReady)
-      throw new Error("Server failed to start on port " + RATE_PORT_2);
 
     try {
       // Exhaust the limit
@@ -210,49 +196,10 @@ test.describe.serial("Rate Limiting", () => {
   });
 
   test("should exempt /health from rate limiting", async () => {
-    const { spawn } = await import("node:child_process");
-    const { setTimeout: delay } = await import("node:timers/promises");
-
-    const serverProcess = spawn(
-      "node",
-      [
-        "dist/cli.js",
-        "--transport",
-        "http",
-        "--port",
-        String(RATE_PORT_3),
-        "--postgres",
-        process.env.MCP_TEST_DB ||
-          "postgres://postgres:postgres@localhost:5432/postgres",
-        "--tool-filter",
-        "starter",
-      ],
-      {
-        cwd: process.cwd(),
-        stdio: "pipe",
-        env: {
-          ...process.env,
-          MCP_RATE_LIMIT_MAX: "2",
-        },
-      },
+    const { serverProcess, baseUrl: RATE_BASE } = await startRateLimitedServer(
+      RATE_PORT_3,
+      2,
     );
-
-    const RATE_BASE = `http://127.0.0.1:${RATE_PORT_3}`;
-    let serverReady = false;
-    for (let i = 0; i < 30; i++) {
-      try {
-        const res = await fetch(`${RATE_BASE}/health`);
-        if (res.ok) {
-          serverReady = true;
-          break;
-        }
-      } catch {
-        // Not ready
-      }
-      await delay(500);
-    }
-    if (!serverReady)
-      throw new Error("Server failed to start on port " + RATE_PORT_3);
 
     try {
       // Exhaust rate limit

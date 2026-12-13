@@ -27,7 +27,7 @@ async function startAuthServer(): Promise<void> {
       String(AUTH_PORT),
       "--postgres",
       process.env.MCP_TEST_DB ||
-        "postgres://postgres:postgres@localhost:5432/postgres",
+        "postgres://postgres:postgres@127.0.0.1:5432/postgres",
       "--auth-token",
       AUTH_TOKEN,
       "--tool-filter",
@@ -40,11 +40,15 @@ async function startAuthServer(): Promise<void> {
       env: { ...process.env, MCP_RATE_LIMIT_MAX: "10000" },
     },
   );
+  serverProcess.stderr?.resume();
+  serverProcess.stdout?.resume();
 
-  const maxAttempts = 30;
+  const maxAttempts = 100;
   for (let i = 0; i < maxAttempts; i++) {
     try {
-      const res = await fetch(`${AUTH_BASE}/health`);
+      const res = await fetch(`${AUTH_BASE}/health`, {
+        signal: AbortSignal.timeout(1000),
+      });
       if (res.ok) return;
     } catch {
       // Server not ready yet
