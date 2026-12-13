@@ -22,6 +22,10 @@ docker compose -f examples/oauth-keycloak/docker-compose.yml up -d
 
 Wait until `pg-oauth-dev-db`, `pg-keycloak-dev` (`9000/health/ready`), and `pg-mcp-oauth-dev` (`3000/health`) all report `healthy`.
 
+**Ports already in use?** Override the published host ports with `KC_HOST_PORT` / `MCP_HOST_PORT` (for example `KC_HOST_PORT=18080 MCP_HOST_PORT=13000 docker compose -f ... up -d`). The token `iss` claim stays `http://localhost:8080/realms/postgres-mcp` regardless, because `KC_HOSTNAME` pins it. Request tokens from whichever host port you published.
+
+**Testing unreleased source?** Build an image (`docker build -t postgres-mcp:local .`) and set `POSTGRES_MCP_IMAGE=postgres-mcp:local`. The published `writenotenow/postgres-mcp:latest` can lag behind the repository.
+
 ## Option B: Local Keycloak Binary + Host `postgres-mcp`
 
 If you already run Keycloak 26.8.2 locally on the host:

@@ -3,7 +3,7 @@
 # Usage:
 #   docker compose -f examples/oauth-keycloak/docker-compose.yml up -d
 #
-# Access:
+# Access (host ports are overridable with KC_HOST_PORT / MCP_HOST_PORT):
 #   - Keycloak Admin Console:   http://localhost:8080/admin (admin / admin)
 #   - OAuth Protected Resource: http://localhost:3000/.well-known/oauth-protected-resource
 #   - MCP Streamable HTTP:      http://localhost:3000/mcp
@@ -13,6 +13,8 @@
 #   so internal RFC 8414 discovery and JWKS fetches hit `http://localhost:8080/...` over
 #   loopback, satisfying v4.0.0's HTTPS + DNS-pinned SSRF guard without weakening
 #   production protections, while still reaching `postgres:5432` on the Compose network.
+#   `KC_HOSTNAME` pins the token `iss` claim to `http://localhost:8080/realms/postgres-mcp`, so
+#   the issuer stays stable even when you publish Keycloak on a different host port.
 
 services:
   postgres:
@@ -23,7 +25,8 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - POSTGRES_DB=${POSTGRES_DB:-postgres}
     volumes:
-      - pg_oauth_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ images keep data in a version-specific subdirectory, so mount /var/lib/postgresql.
+      - pg_oauth_data:/var/lib/postgresql
     restart: unless-stopped
     stop_grace_period: 15s
     mem_limit: 512m
@@ -43,12 +46,13 @@ services:
     environment:
       - KC_BOOTSTRAP_ADMIN_USERNAME=${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
       - KC_BOOTSTRAP_ADMIN_PASSWORD=${KC_BOOTSTRAP_ADMIN_PASSWORD:-admin}
+      - KC_HOSTNAME=http://localhost:8080
       - KC_HEALTH_ENABLED=true
     volumes:
       - ./realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
     ports:
-      - '8080:8080'
-      - '3000:3000'
+      - '${KC_HOST_PORT:-8080}:8080'
+      - '${MCP_HOST_PORT:-3000}:3000'
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: 1024m
@@ -69,7 +73,8 @@ services:
       start_period: 30s
 
   postgres-mcp:
-    image: writenotenow/postgres-mcp:latest
+    # Override with POSTGRES_MCP_IMAGE to test a locally built image (`docker build -t postgres-mcp:local .`).
+    image: ${POSTGRES_MCP_IMAGE:-writenotenow/postgres-mcp:latest}
     container_name: pg-mcp-oauth-dev
     network_mode: 'service:keycloak'
     depends_on:
@@ -89,7 +94,11 @@ services:
       ]
     environment:
       - NODE_ENV=production
-      - POSTGRES_URL=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-postgres}
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DATABASE=${POSTGRES_DB:-postgres}
       - ALLOWED_IO_ROOTS=/tmp
       - OAUTH_ENABLED=true
       - OAUTH_ISSUER=http://localhost:8080/realms/postgres-mcp
