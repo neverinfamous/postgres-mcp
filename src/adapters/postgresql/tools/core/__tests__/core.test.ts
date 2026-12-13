@@ -25,8 +25,8 @@ describe("getCoreTools", () => {
     tools = getCoreTools(adapter);
   });
 
-  it("should return 20 core tools", () => {
-    expect(tools).toHaveLength(20);
+  it("should return 24 core tools", () => {
+    expect(tools).toHaveLength(24);
   });
 
   it("should have all expected tool names", () => {

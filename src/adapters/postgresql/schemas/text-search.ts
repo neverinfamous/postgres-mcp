@@ -100,6 +100,14 @@ export const TextSearchSchemaBase = z.object({
     .describe("Text search config (default: english)"),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
+  cursor: z
+    .string()
+    .optional()
+    .describe("Opaque base64 pagination cursor from previous nextCursor"),
+  includeFacets: z
+    .boolean()
+    .optional()
+    .describe("Include per-column and total match count facets"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -151,6 +159,14 @@ export const TextRankSchemaBase = z.object({
   normalization: z.union([z.number(), z.string()]).optional(),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
+  cursor: z
+    .string()
+    .optional()
+    .describe("Opaque base64 pagination cursor from previous nextCursor"),
+  includeFacets: z
+    .boolean()
+    .optional()
+    .describe("Include per-column and total match count facets"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -187,6 +203,14 @@ export const HeadlineSchemaBase = z.object({
     .optional()
     .describe('Columns to return for row identification (e.g., ["id"])'),
   limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
+  cursor: z
+    .string()
+    .optional()
+    .describe("Opaque base64 pagination cursor from previous nextCursor"),
+  includeFacets: z
+    .boolean()
+    .optional()
+    .describe("Include per-column and total match count facets"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 

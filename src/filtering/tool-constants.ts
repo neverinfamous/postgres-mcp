@@ -5,7 +5,7 @@
  *
  * TOOL COUNT NOTES:
  *   Counts and shortcut capacities are validated by unit tests in tool-filter.test.ts.
- *   The 278 "Specialized Tools" total encompasses all tools defined below,
+ *   The 284 "Specialized Tools" total encompasses all tools defined below,
  *   including Code Mode and extension utilities.
  *
  *   When adding new tools: update the group array below.
@@ -41,6 +41,11 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_exists",
     "pg_truncate",
     "pg_drop_index",
+    // Optimistic Concurrency Control (OCC)
+    "pg_enable_versioning",
+    "pg_disable_versioning",
+    "pg_check_version",
+    "pg_conditional_update",
   ],
   transactions: [
     "pg_transaction_begin",

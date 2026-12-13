@@ -2,7 +2,7 @@
  * PostgreSQL Text Tools - Core Full-Text Search
  *
  * Core FTS tools: search, rank, headline, and index creation.
- * 4 tools total.
+ * Supports query sanitization (`Q4`), cursor pagination (`Q1`), and match facets (`Q2`).
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -10,7 +10,6 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -24,7 +23,6 @@ import {
 } from "../../../../utils/identifiers.js";
 import { checkTableAndColumn } from "../vector/data.js";
 import { sanitizeFtsConfig } from "../../../../utils/fts-config.js";
-import { buildLimitClause } from "../../../../utils/query-helpers.js";
 import {
   TextSearchSchema,
   TextSearchSchemaBase,
@@ -34,32 +32,17 @@ import {
   HeadlineSchemaBase,
   FtsIndexSchema,
   FtsIndexSchemaBase,
-  // Output schemas
   TextRowsOutputSchema,
   FtsIndexOutputSchema,
 } from "../../schemas/index.js";
-
-function resolveFtsLimit(safeLimit: number | undefined): number {
-  if (safeLimit === undefined) return 100;
-  if (safeLimit < 0) {
-    throw new ValidationError("limit must be non-negative", {
-      code: "VALIDATION_ERROR",
-    });
-  }
-  if (safeLimit === 0) {
-    throw new ValidationError(
-      "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-      { code: "VALIDATION_ERROR" },
-    );
-  }
-  if (safeLimit > 100) {
-    throw new ValidationError(
-      "limit must not exceed 100 to prevent large payloads",
-      { code: "VALIDATION_ERROR" },
-    );
-  }
-  return safeLimit;
-}
+import {
+  FTS_TOTAL_WINDOW_COL,
+  buildFtsPaginationPlan,
+  collectPgFtsFacets,
+  finalizeFtsRows,
+  resolveFtsColumns,
+  sanitizePgFtsQuery,
+} from "./fts-helpers.js";
 
 function getOptionalTxId(params: unknown): string | undefined {
   return isRecord(params)
@@ -67,14 +50,26 @@ function getOptionalTxId(params: unknown): string | undefined {
     : undefined;
 }
 
-function resolveFtsColumns(
-  columns: string[] | undefined,
-  column: string | undefined,
-  errorMessage: string,
-): string[] {
-  if (columns !== undefined && columns.length > 0) return columns;
-  if (column !== undefined) return [column];
-  throw new ValidationError(errorMessage);
+function buildFtsResponse(
+  finalized: ReturnType<typeof finalizeFtsRows>,
+  limitVal: number,
+  facets?: Record<string, number>,
+): Record<string, unknown> {
+  return {
+    success: true,
+    rows: finalized.rows,
+    count: finalized.count,
+    ...(finalized.nextCursor !== undefined
+      ? { nextCursor: finalized.nextCursor }
+      : {}),
+    ...(facets !== undefined ? { facets } : {}),
+    ...(finalized.truncated
+      ? {
+          truncated: true,
+          hint: `Results limited to ${String(limitVal)}. Pass cursor: nextCursor to paginate or increase limit.`,
+        }
+      : {}),
+  };
 }
 
 // =============================================================================
@@ -98,11 +93,16 @@ async function handleTextSearch(
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
     const tableName = sanitizeTableName(resolvedTable, parsed.schema);
-    const insertSchemaName = parsed.schema ?? "public";
     const txId = getOptionalTxId(params);
 
     const missingResults = await runSequential(cols, async (col) =>
-      checkTableAndColumn(adapter, resolvedTable, col, insertSchemaName, txId),
+      checkTableAndColumn(
+        adapter,
+        resolvedTable,
+        col,
+        parsed.schema ?? "public",
+        txId,
+      ),
     );
     const missing = missingResults.find((item) => item !== null);
     if (missing !== undefined && missing !== null) {
@@ -117,41 +117,47 @@ async function handleTextSearch(
     const tsvector = sanitizedCols
       .map((c) => `coalesce(${c}, '')`)
       .join(" || ' ' || ");
-    const limitVal = resolveFtsLimit(parsed.limit);
-    const limitClause = buildLimitClause(limitVal);
+    const plan = buildFtsPaginationPlan(parsed.limit, parsed.cursor);
+    const cleanQuery = sanitizePgFtsQuery(parsed.query ?? "");
+    const windowCol =
+      parsed.includeFacets === true
+        ? `, COUNT(*) OVER ()::int AS ${FTS_TOTAL_WINDOW_COL}`
+        : "";
 
-    const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1)) as rank
+    const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1)) as rank${windowCol}
                         FROM ${tableName}
                         WHERE to_tsvector('${cfg}', ${tsvector}) @@ plainto_tsquery('${cfg}', $1)
-                        ORDER BY rank DESC${limitClause}`;
+                        ORDER BY rank DESC${plan.limitClause}`;
 
-    const result = await adapter.executeQuery(sql, [parsed.query]);
-    const count = result.rows?.length ?? 0;
-    const truncated = count === limitVal;
-    return {
-      success: true,
-      rows: result.rows,
-      count,
-      ...(truncated
-        ? {
-            truncated: true,
-            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-          }
-        : {}),
-    };
+    const result = await adapter.executeQuery(sql, [cleanQuery]);
+    const finalized = finalizeFtsRows(result.rows ?? [], plan);
+    const facets =
+      parsed.includeFacets === true
+        ? await collectPgFtsFacets(
+            adapter,
+            tableName,
+            cfg,
+            cols,
+            sanitizedCols,
+            tsvector,
+            cleanQuery,
+            finalized.windowTotal,
+          )
+        : undefined;
+
+    return buildFtsResponse(finalized, plan.limitVal, facets);
   } catch (error: unknown) {
-    return formatHandlerErrorResponse(error, {
-      tool: "pg_text_search",
-    });
+    return formatHandlerErrorResponse(error, { tool: "pg_text_search" });
   }
 }
 
 export function createTextSearchTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_text_search",
-    description: "Full-text search using tsvector and tsquery.",
+    description:
+      "Full-text search using tsvector and tsquery with query sanitization, cursor pagination, and optional match facets.",
     group: "text",
-    inputSchema: TextSearchSchemaBase, // Base schema for MCP visibility
+    inputSchema: TextSearchSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Full-Text Search"),
     icons: getToolIcons("text", readOnly("Full-Text Search")),
@@ -178,7 +184,6 @@ async function handleTextRank(
         "normalization must be an integer bitmask between 0 and 63",
       );
     }
-    const norm = rawNorm;
     const cols = resolveFtsColumns(
       parsed.columns,
       parsed.column,
@@ -197,32 +202,37 @@ async function handleTextRank(
     const tsvector = sanitizedCols
       .map((c) => `coalesce(${c}, '')`)
       .join(" || ' ' || ");
-    const limitVal = resolveFtsLimit(parsed.limit);
-    const limitClause = buildLimitClause(limitVal);
+    const plan = buildFtsPaginationPlan(parsed.limit, parsed.cursor);
+    const cleanQuery = sanitizePgFtsQuery(parsed.query ?? "");
+    const windowCol =
+      parsed.includeFacets === true
+        ? `, COUNT(*) OVER ()::int AS ${FTS_TOTAL_WINDOW_COL}`
+        : "";
 
-    const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1), ${String(norm)}) as rank
+    const sql = `SELECT ${selectCols}, ts_rank_cd(to_tsvector('${cfg}', ${tsvector}), plainto_tsquery('${cfg}', $1), ${String(rawNorm)}) as rank${windowCol}
                         FROM ${tableName}
                         WHERE to_tsvector('${cfg}', ${tsvector}) @@ plainto_tsquery('${cfg}', $1)
-                        ORDER BY rank DESC${limitClause}`;
+                        ORDER BY rank DESC${plan.limitClause}`;
 
-    const result = await adapter.executeQuery(sql, [parsed.query]);
-    const count = result.rows?.length ?? 0;
-    const truncated = count === limitVal;
-    return {
-      success: true,
-      rows: result.rows,
-      count,
-      ...(truncated
-        ? {
-            truncated: true,
-            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-          }
-        : {}),
-    };
+    const result = await adapter.executeQuery(sql, [cleanQuery]);
+    const finalized = finalizeFtsRows(result.rows ?? [], plan);
+    const facets =
+      parsed.includeFacets === true
+        ? await collectPgFtsFacets(
+            adapter,
+            tableName,
+            cfg,
+            cols,
+            sanitizedCols,
+            tsvector,
+            cleanQuery,
+            finalized.windowTotal,
+          )
+        : undefined;
+
+    return buildFtsResponse(finalized, plan.limitVal, facets);
   } catch (error: unknown) {
-    return formatHandlerErrorResponse(error, {
-      tool: "pg_text_rank",
-    });
+    return formatHandlerErrorResponse(error, { tool: "pg_text_rank" });
   }
 }
 
@@ -230,9 +240,9 @@ export function createTextRankTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_text_rank",
     description:
-      "Get relevance ranking for full-text search results. Returns matching rows only with rank score.",
+      "Get relevance ranking for full-text search results with query sanitization, cursor pagination, and optional match facets.",
     group: "text",
-    inputSchema: TextRankSchemaBase, // Base schema for MCP visibility
+    inputSchema: TextRankSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Text Rank"),
     icons: getToolIcons("text", readOnly("Text Rank")),
@@ -288,31 +298,36 @@ async function handleTextHeadline(
       parsed.select !== undefined && parsed.select.length > 0
         ? sanitizeIdentifiers(parsed.select).join(", ") + ", "
         : "";
-    const limitVal = resolveFtsLimit(parsed.limit);
-    const limitClause = buildLimitClause(limitVal);
+    const plan = buildFtsPaginationPlan(parsed.limit, parsed.cursor);
+    const cleanQuery = sanitizePgFtsQuery(parsed.query);
+    const windowCol =
+      parsed.includeFacets === true
+        ? `, COUNT(*) OVER ()::int AS ${FTS_TOTAL_WINDOW_COL}`
+        : "";
 
-    const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), $2) as headline
+    const sql = `SELECT ${selectCols}ts_headline('${cfg}', ${columnName}, plainto_tsquery('${cfg}', $1), $2) as headline${windowCol}
                         FROM ${tableName}
-                        WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)${limitClause}`;
+                        WHERE to_tsvector('${cfg}', ${columnName}) @@ plainto_tsquery('${cfg}', $1)${plan.limitClause}`;
 
-    const result = await adapter.executeQuery(sql, [parsed.query, opts]);
-    const count = result.rows?.length ?? 0;
-    const truncated = count === limitVal;
-    return {
-      success: true,
-      rows: result.rows,
-      count,
-      ...(truncated
-        ? {
-            truncated: true,
-            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
-          }
-        : {}),
-    };
+    const result = await adapter.executeQuery(sql, [cleanQuery, opts]);
+    const finalized = finalizeFtsRows(result.rows ?? [], plan);
+    const facets =
+      parsed.includeFacets === true
+        ? await collectPgFtsFacets(
+            adapter,
+            tableName,
+            cfg,
+            [parsed.column],
+            [columnName],
+            `coalesce(${columnName}, '')`,
+            cleanQuery,
+            finalized.windowTotal,
+          )
+        : undefined;
+
+    return buildFtsResponse(finalized, plan.limitVal, facets);
   } catch (error: unknown) {
-    return formatHandlerErrorResponse(error, {
-      tool: "pg_text_headline",
-    });
+    return formatHandlerErrorResponse(error, { tool: "pg_text_headline" });
   }
 }
 
@@ -322,9 +337,9 @@ export function createTextHeadlineTool(
   return {
     name: "pg_text_headline",
     description:
-      "Generate highlighted snippets from full-text search matches. Use select param for stable row identification (e.g., primary key).",
+      "Generate highlighted snippets from full-text search matches. Supports query sanitization, cursor pagination, and optional match facets.",
     group: "text",
-    inputSchema: HeadlineSchemaBase, // Base schema for MCP visibility
+    inputSchema: HeadlineSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Text Headline"),
     icons: getToolIcons("text", readOnly("Text Headline")),
@@ -342,7 +357,7 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_create_fts_index",
     description: "Create a GIN index for full-text search on a column.",
     group: "text",
-    inputSchema: FtsIndexSchemaBase, // Base schema for MCP visibility
+    inputSchema: FtsIndexSchemaBase,
     outputSchema: FtsIndexOutputSchema,
     annotations: write("Create FTS Index"),
     icons: getToolIcons("text", write("Create FTS Index")),
@@ -350,7 +365,6 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = FtsIndexSchema.parse(params);
         const cfg = sanitizeFtsConfig(parsed.config ?? "english");
-        // The preprocessor guarantees table is set (converts tableName → table)
         const resolvedTable = parsed.table ?? parsed.tableName;
         if (!resolvedTable) {
           throw new ValidationError(
@@ -363,16 +377,12 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
         const defaultIndexName = `idx_${resolvedTable}_${parsed.column}_fts`;
         const resolvedIndexName = parsed.name ?? defaultIndexName;
         const indexName = sanitizeIdentifier(resolvedIndexName);
-        // Default to IF NOT EXISTS for safer operation (skip existing indexes)
         const useIfNotExists = parsed.ifNotExists !== false;
         const ifNotExists = useIfNotExists ? "IF NOT EXISTS " : "";
-
-        // Build qualified table name with schema support
         const schemaName = parsed.schema ?? "public";
         const tableName = sanitizeTableName(resolvedTable, schemaName);
         const columnName = sanitizeIdentifier(parsed.column);
 
-        // P154: Pre-validate table and columns exist
         const missing = await checkTableAndColumn(
           adapter,
           resolvedTable,
@@ -384,7 +394,6 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
           return { success: false, ...missing };
         }
 
-        // Check if index exists before creation (to accurately report 'skipped')
         let existedBefore = false;
         if (useIfNotExists) {
           const checkResult = await adapter.executeQuery(

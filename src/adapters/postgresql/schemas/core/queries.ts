@@ -31,29 +31,42 @@ export const ReadQuerySchemaBase = z.object({
     .describe("Transaction ID to execute within (from pg_transaction_begin)"),
   txId: z.string().optional().describe("Alias for transactionId"),
   tx: z.string().optional().describe("Alias for transactionId"),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Page size for cursor pagination (1-500, default 50 when cursor is set)"),
+  cursor: z
+    .string()
+    .optional()
+    .describe("Opaque base64 pagination cursor from previous nextCursor"),
+  stream: z
+    .boolean()
+    .optional()
+    .describe("Stream result rows incrementally via MCP progress notifications"),
+  chunkSize: z
+    .number()
+    .int()
+    .min(1)
+    .max(500)
+    .optional()
+    .describe("Rows per streamed MCP progress chunk (default: 10)"),
 });
 
 // Internal parsing schema - sql optional for alias resolution
-const ReadQueryParseSchema = z.object({
-  sql: z.string().optional().describe("SELECT query to execute"),
-  query: z.string().optional().describe("Alias for sql"),
-  params: z
-    .array(z.unknown())
-    .optional()
-    .describe("Query parameters ($1, $2, etc.)"),
-  transactionId: z
-    .string()
-    .optional()
-    .describe("Transaction ID to execute within (from pg_transaction_begin)"),
-  txId: z.string().optional().describe("Alias for transactionId"),
-  tx: z.string().optional().describe("Alias for transactionId"),
-});
+const ReadQueryParseSchema = ReadQuerySchemaBase;
 
 // Transformed schema with alias resolution (for handler parsing)
 export const ReadQuerySchema = ReadQueryParseSchema.transform((data) => ({
   sql: data.sql ?? data.query ?? "",
   params: data.params,
   transactionId: data.transactionId ?? data.txId ?? data.tx,
+  limit: data.limit,
+  cursor: data.cursor,
+  stream: data.stream,
+  chunkSize: data.chunkSize,
 })).refine((data) => data.sql !== "", {
   error: "sql (or query alias) is required",
 });

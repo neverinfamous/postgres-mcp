@@ -19,8 +19,14 @@ import {
   classifySqlForWrite,
 } from "../../../../utils/pg-sql-classifier.js";
 import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
+import { buildProgressContext } from "../../../../utils/progress-utils.js";
+import { streamResultRows } from "../../../../utils/stream-utils.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
+import {
+  preparePaginatedReadSql,
+  sliceReadPageRows,
+} from "./query-pagination.js";
 import {
   ReadQuerySchemaBase,
   ReadQuerySchema,
@@ -32,6 +38,37 @@ import {
   WriteQueryOutputSchema,
 } from "./schemas/index.js";
 
+async function executeReadSqlWithOptionalTx(
+  adapter: PostgresAdapter,
+  sql: string,
+  queryParams: unknown[] | undefined,
+  transactionId: string | undefined,
+): Promise<
+  | { ok: true; result: Awaited<ReturnType<PostgresAdapter["executeReadQuery"]>> }
+  | { ok: false; errorResponse: { success: false; error: string } }
+> {
+  if (transactionId !== undefined) {
+    const client = adapter.getTransactionConnection(transactionId);
+    if (!client) {
+      return {
+        ok: false,
+        errorResponse: {
+          success: false,
+          error: `Invalid or expired transactionId: ${transactionId}. Use pg_transaction_begin to start a new transaction.`,
+        },
+      };
+    }
+    return {
+      ok: true,
+      result: await adapter.executeOnConnection(client, sql, queryParams),
+    };
+  }
+  return {
+    ok: true,
+    result: await adapter.executeReadQuery(sql, queryParams),
+  };
+}
+
 /**
  * Execute a read-only SQL query
  */
@@ -39,51 +76,69 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_read_query",
     description:
-      "Execute a read-only SQL query (SELECT, WITH). Returns rows as JSON. Pass transactionId to execute within a transaction.",
+      "Execute a read-only SQL query (SELECT, WITH). Supports cursor pagination (limit, cursor) and MCP progress result streaming (stream, chunkSize).",
     group: "core",
-    inputSchema: ReadQuerySchemaBase, // Base schema for MCP visibility (sql required)
+    inputSchema: ReadQuerySchemaBase,
     outputSchema: ReadQueryOutputSchema,
     annotations: readOnly("Read Query"),
     icons: getToolIcons("core", readOnly("Read Query")),
-    handler: async (params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, context: RequestContext) => {
       const sql = isRecord(params) ? asOptionalString(params["sql"]) : undefined;
       try {
-        const {
-          sql: parsedSql,
-          params: queryParams,
-          transactionId,
-        } = ReadQuerySchema.parse(params);
+        const parsed = ReadQuerySchema.parse(params);
+        classifySqlForRead(parsed.sql);
+        const pagination = preparePaginatedReadSql(
+          parsed.sql,
+          parsed.limit,
+          parsed.cursor,
+        );
+        const execOut = await executeReadSqlWithOptionalTx(
+          adapter,
+          pagination.effectiveSql,
+          parsed.params,
+          parsed.transactionId,
+        );
+        if (!execOut.ok) return execOut.errorResponse;
+        const { result } = execOut;
 
-        // Lexically enforce read-only statement grammar even when joining a transaction
-        classifySqlForRead(parsedSql);
+        const paged = sliceReadPageRows(
+          result.rows ?? [],
+          pagination,
+          parsed.stream === true,
+        );
+        const fields = result.fields?.map((f) => ({
+          name: f.name,
+          dataTypeID: f.dataTypeID,
+        }));
+        const pageMeta = {
+          fields,
+          executionTimeMs: result.executionTimeMs,
+          ...(paged.truncated === true ? { truncated: true } : {}),
+          ...(paged.nextCursor !== undefined
+            ? { nextCursor: paged.nextCursor }
+            : {}),
+        };
 
-        let result;
-        if (transactionId !== undefined) {
-          const client = adapter.getTransactionConnection(transactionId);
-          if (!client) {
+        if (parsed.stream === true) {
+          const streamedOut = await streamResultRows(
+            buildProgressContext(context),
+            paged.rows,
+            parsed.chunkSize,
+          );
+          if (streamedOut.streamed) {
             return {
-              success: false,
-              error: `Invalid or expired transactionId: ${transactionId}. Use pg_transaction_begin to start a new transaction.`,
+              streamed: true,
+              chunksEmitted: streamedOut.chunksEmitted,
+              rowCount: paged.rows.length,
+              ...pageMeta,
             };
           }
-          result = await adapter.executeOnConnection(
-            client,
-            parsedSql,
-            queryParams,
-          );
-        } else {
-          result = await adapter.executeReadQuery(parsedSql, queryParams);
         }
 
         return {
-          rows: result.rows,
-          rowCount: result.rows?.length ?? 0,
-          // Include column metadata if available
-          fields: result.fields?.map((f) => ({
-            name: f.name,
-            dataTypeID: f.dataTypeID,
-          })),
-          executionTimeMs: result.executionTimeMs,
+          rows: result.rows === undefined ? undefined : paged.rows,
+          rowCount: paged.rows.length,
+          ...pageMeta,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

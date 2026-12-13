@@ -30,6 +30,22 @@ export const ReadQueryOutputSchema = z
       .number()
       .optional()
       .describe("Query execution time in ms"),
+    nextCursor: z
+      .string()
+      .optional()
+      .describe("Opaque pagination cursor for fetching the next page"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether additional rows are available via nextCursor"),
+    streamed: z
+      .boolean()
+      .optional()
+      .describe("Whether rows were delivered incrementally via progress notifications"),
+    chunksEmitted: z
+      .number()
+      .optional()
+      .describe("Number of streamed progress chunks emitted"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
   .extend(ErrorResponseFields.shape);

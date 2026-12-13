@@ -36,6 +36,7 @@ export const SNAPSHOT_TOOL_ARGS: Record<
   pg_detach_partition: { targetKey: "partition", schemaKey: "schema" },
   pg_migration_apply: { targetKey: "sql" },
   pg_migration_rollback: { targetKey: "id" },
+  pg_disable_versioning: { targetKey: "table", schemaKey: "schema" },
 };
 
 /** Parse and validate a deserialized JSON snapshot object without unsafe assertions. */

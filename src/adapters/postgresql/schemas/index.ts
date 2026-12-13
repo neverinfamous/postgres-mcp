@@ -7,3 +7,4 @@
 export * from "./core-exports.js";
 export * from "./extension-exports.js";
 export * from "./server-admin.js";
+export * from "./versioning.js";

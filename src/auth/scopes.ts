@@ -129,11 +129,14 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_create_index: SCOPES.WRITE,
   pg_upsert: SCOPES.WRITE,
   pg_batch_insert: SCOPES.WRITE,
+  pg_enable_versioning: SCOPES.WRITE,
+  pg_conditional_update: SCOPES.WRITE,
 
   // Core group — destructive operations
   pg_drop_table: SCOPES.ADMIN,
   pg_drop_index: SCOPES.ADMIN,
   pg_truncate: SCOPES.ADMIN,
+  pg_disable_versioning: SCOPES.ADMIN,
 
   // Schema group — write & destructive DDL operations
   pg_create_schema: SCOPES.WRITE,

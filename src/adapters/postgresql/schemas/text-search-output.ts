@@ -19,6 +19,14 @@ export const TextRowsOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether results were truncated by the default limit"),
+    nextCursor: z
+      .string()
+      .optional()
+      .describe("Opaque pagination cursor for fetching the next page"),
+    facets: z
+      .record(z.string(), z.number())
+      .optional()
+      .describe("Per-column and total FTS match count facets"),
     hint: z
       .string()
       .optional()

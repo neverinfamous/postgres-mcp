@@ -1,8 +1,8 @@
 /**
  * PostgreSQL Core Database Tools
  *
- * Fundamental database operations: read, write, table management, indexes, and convenience utilities.
- * 20 tools total.
+ * Fundamental database operations: read, write, table management, indexes, OCC versioning, and convenience utilities.
+ * 24 tools total.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -32,6 +32,7 @@ import {
 } from "./health.js";
 import { createAnalyzeWorkloadIndexesTool } from "./workload-indexes.js";
 import { getConvenienceTools } from "./utility.js";
+import { getVersioningTools } from "./versioning.js";
 
 // Re-export schemas from core tools (moved to schemas dir)
 export {
@@ -67,5 +68,6 @@ export function getCoreTools(adapter: PostgresAdapter): ToolDefinition[] {
     createAnalyzeWorkloadIndexesTool(adapter),
     createAnalyzeQueryIndexesTool(adapter),
     ...getConvenienceTools(adapter),
+    ...getVersioningTools(adapter),
   ];
 }
