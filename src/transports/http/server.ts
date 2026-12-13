@@ -49,6 +49,10 @@ import {
 import { handleStreamableRequest } from "./streamable.js";
 import { handleStatelessRequest } from "./stateless.js";
 import { StreamableSessionManager } from "./session-manager.js";
+import {
+  attachHttpMetricsListener,
+  handlePrometheusMetrics,
+} from "./metrics-endpoint.js";
 
 // Re-export for consumers and tests
 export type { HttpTransportConfig } from "./types.js";
@@ -364,6 +368,8 @@ export class HttpTransport {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
+    attachHttpMetricsListener(req, res);
+
     setSecurityHeaders(res, this.config);
     setCorsHeaders(req, res, this.config);
 
@@ -405,6 +411,14 @@ export class HttpTransport {
     const authCtx = authResult.authCtx;
 
     const dispatch = async (): Promise<void> => {
+      if (
+        this.config.enableMetrics === true &&
+        url.pathname === "/metrics" &&
+        req.method === "GET"
+      ) {
+        handlePrometheusMetrics(res);
+        return;
+      }
       if (url.pathname === "/mcp") {
         if (this.config.stateless) {
           await handleStatelessRequest(req, res, this.config, this.onConnect);

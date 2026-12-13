@@ -30,6 +30,10 @@ import {
 } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
+import type {
+  AuditSearchFilters,
+  SystemDb,
+} from "../observability/system-db.js";
 
 const VALID_CATEGORIES = new Set<string>([
   "read",
@@ -94,6 +98,8 @@ export class AuditLogger {
   readonly config: AuditConfig;
 
   private buffer: string[] = [];
+  private sqliteQueue: AuditEntry[] = [];
+  private systemDb: SystemDb | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private activeFlush: Promise<void> | null = null;
   private closed = false;
@@ -123,6 +129,30 @@ export class AuditLogger {
     }
   }
 
+  setSystemDb(systemDb: SystemDb): void {
+    this.systemDb = systemDb;
+    if (this.sqliteQueue.length > 0 && systemDb.isReady()) {
+      this.flushSqliteQueue();
+    }
+  }
+
+  private flushSqliteQueue(): void {
+    if (!this.systemDb?.isReady() || this.sqliteQueue.length === 0) return;
+    const pending = this.sqliteQueue;
+    this.sqliteQueue = [];
+    try {
+      this.systemDb.insertAuditBatch(pending);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(`[AUDIT] SystemDb write failed: ${msg}\n`);
+      const combined = [...pending, ...this.sqliteQueue];
+      this.sqliteQueue =
+        combined.length > MAX_BUFFER_ENTRIES
+          ? combined.slice(combined.length - MAX_BUFFER_ENTRIES)
+          : combined;
+    }
+  }
+
   /**
    * Append an audit entry to the buffer.
    * Non-blocking — the entry is serialised and queued; the
@@ -132,6 +162,14 @@ export class AuditLogger {
     if (this.closed || !this.config.enabled) return;
 
     this.buffer.push(JSON.stringify(entry));
+    if (!this.stderrMode) {
+      this.sqliteQueue.push(entry);
+      if (this.sqliteQueue.length > MAX_BUFFER_ENTRIES) {
+        this.sqliteQueue = this.sqliteQueue.slice(
+          this.sqliteQueue.length - MAX_BUFFER_ENTRIES,
+        );
+      }
+    }
 
     // Eagerly flush when the buffer is full
     if (this.buffer.length >= BUFFER_HIGH_WATER) {
@@ -144,14 +182,15 @@ export class AuditLogger {
    * Safe to call concurrently — serialises via `this.activeFlush` Promise.
    */
   async flush(): Promise<void> {
-    // If a flush is currently running, wait for it to finish
-    if (this.activeFlush) {
-      await this.activeFlush;
-      // If the buffer is empty after waiting, return
-      if (this.buffer.length === 0) return;
-    }
+      // If a flush is currently running, wait for it to finish
+      if (this.activeFlush) {
+        await this.activeFlush;
+      }
 
-    if (this.buffer.length === 0) return;
+      if (this.buffer.length === 0) {
+        this.flushSqliteQueue();
+        return;
+      }
 
     const doFlush = async (): Promise<void> => {
       // Rotate before writing if the log exceeds the configured size
@@ -174,6 +213,7 @@ export class AuditLogger {
             mode: 0o600,
           });
           await chmod(this.config.logPath, 0o600).catch(() => undefined);
+          this.flushSqliteQueue();
         }
       } catch (err) {
         // Never throw — audit must not break tool execution
@@ -224,6 +264,14 @@ export class AuditLogger {
 
     // Force flush buffered entries to ensure the read includes up-to-the-millisecond events
     await this.flush();
+
+    if (this.systemDb?.isReady()) {
+      try {
+        return this.systemDb.queryRecentAuditLogs(count);
+      } catch {
+        // Fall through to JSONL tail reader
+      }
+    }
 
     try {
       await this.assertNotSymlink(this.config.logPath);
@@ -324,5 +372,51 @@ export class AuditLogger {
     } catch {
       // Rotation failure must not block logging
     }
+  }
+
+  /**
+   * Search and paginate audit trail entries (`O4`).
+   * Queries `SystemDb` SQLite sidecar when ready; falls back to filtering recent JSONL entries.
+   */
+  async search(filters: AuditSearchFilters): Promise<{
+    entries: AuditEntry[];
+    totalCount: number;
+    source: "sqlite" | "jsonl";
+  }> {
+    if (this.stderrMode) {
+      return { entries: [], totalCount: 0, source: "jsonl" };
+    }
+    await this.flush();
+    if (this.systemDb?.isReady()) {
+      const res = this.systemDb.searchAuditLogs(filters);
+      return { ...res, source: "sqlite" };
+    }
+
+    const recentEntries = [...(await this.recent(1000))].reverse();
+    const needle = filters.search?.toLowerCase();
+    const matched = recentEntries.filter((e) => {
+      if (filters.tool && e.tool !== filters.tool) return false;
+      if (filters.category && e.category !== filters.category) return false;
+      if (filters.success !== undefined && e.success !== filters.success) {
+        return false;
+      }
+      if (filters.requestId && e.requestId !== filters.requestId) return false;
+      if (filters.fromTimestamp && e.timestamp < filters.fromTimestamp) {
+        return false;
+      }
+      if (filters.toTimestamp && e.timestamp > filters.toTimestamp) return false;
+      if (needle) {
+        const hay = `${e.tool} ${e.error ?? ""} ${e.args ? JSON.stringify(e.args) : ""}`.toLowerCase();
+        if (!hay.includes(needle)) return false;
+      }
+      return true;
+    });
+    const limit = Math.min(Math.max(1, Math.trunc(filters.limit ?? 50)), 1000);
+    const offset = Math.max(0, Math.trunc(filters.offset ?? 0));
+    return {
+      entries: matched.slice(offset, offset + limit),
+      totalCount: matched.length,
+      source: "jsonl",
+    };
   }
 }

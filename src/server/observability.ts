@@ -1,0 +1,129 @@
+/**
+ * postgres-mcp — Server Observability & `SystemDb` Bootstrap (`O1`, `O2`, `O6`)
+ *
+ * Registers `postgres://metrics` and manages non-blocking `SystemDb` SQLite
+ * sidecar startup/shutdown so MCP `initialize` handshakes are never stalled.
+ */
+
+import {
+  ProtocolError,
+  ProtocolErrorCode,
+  type McpServer,
+} from "@modelcontextprotocol/server";
+import type { DatabaseAdapter } from "../adapters/database-adapter.js";
+import type { AuditConfig, AuditLogger } from "../audit/index.js";
+import { getAuthContext } from "../auth/auth-context.js";
+import { isOAuthError } from "../auth/errors.js";
+import { authorizeResourceRead } from "../auth/scope-enforcement.js";
+import { SystemDb, metrics } from "../observability/index.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { logger } from "../utils/logger.js";
+import { stringifyWithTokenEstimate } from "./help-formatters.js";
+
+export function deriveSystemDbPath(auditLogPath: string): string {
+  return auditLogPath.endsWith(".jsonl")
+    ? `${auditLogPath.slice(0, -6)}.sqlite`
+    : `${auditLogPath}.sqlite`;
+}
+
+export function startBackgroundSystemDb(
+  auditConfig: AuditConfig,
+  auditLogger: AuditLogger,
+  allowedIoRoots?: readonly string[],
+): { systemDb: SystemDb; initPromise: Promise<void> } | null {
+  if (!auditConfig.enabled || auditConfig.logPath.toLowerCase() === "stderr") {
+    return null;
+  }
+
+  const dbPath = deriveSystemDbPath(auditConfig.logPath);
+  const systemDb = new SystemDb({
+    dbPath,
+    ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
+  });
+
+  // [INVARIANT]: Non-blocking async init keeps stdio/HTTP MCP handshakes fast;
+  // AuditLogger buffers sqliteQueue entries until setSystemDb() runs.
+  const initPromise = systemDb
+    .init()
+    .then(() => {
+      auditLogger.setSystemDb(systemDb);
+      metrics.setSystemDb(systemDb);
+    })
+    .catch((err: unknown) => {
+      logger.error("Failed to initialize SystemDb SQLite sidecar", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    });
+
+  return { systemDb, initPromise };
+}
+
+export function registerMetricsResource(
+  server: McpServer,
+  adapter: DatabaseAdapter,
+  quiet = false,
+): void {
+  metrics.preRegisterResources([
+    "postgres://metrics",
+    "postgres://help",
+    "postgres://audit",
+  ]);
+
+  server.registerResource(
+    "postgres_metrics",
+    "postgres://metrics",
+    {
+      title: "PostgreSQL MCP Server Metrics",
+      description:
+        "In-memory and persisted telemetry summary: per-tool calls, errors by category, p50/p95/p99 latency, input/output token estimates, resource read volumes, and HTTP traffic",
+      mimeType: "application/json",
+      annotations: { audience: ["user", "assistant"], priority: 0.7 },
+      cacheHint: { ttlMs: 0, cacheScope: "private" },
+    },
+    () => {
+      const authCtx = getAuthContext();
+      if (authCtx?.authenticated) {
+        try {
+          authorizeResourceRead(
+            authCtx,
+            "postgres://metrics",
+            adapter.getConnectedDatabaseName(),
+          );
+        } catch (err: unknown) {
+          if (isOAuthError(err)) {
+            throw new ProtocolError(
+              ProtocolErrorCode.InvalidRequest,
+              `Forbidden: ${sanitizeLogText(err.message)}`,
+            );
+          }
+          throw err;
+        }
+      }
+
+      const summary = metrics.getSummary();
+      const text = stringifyWithTokenEstimate({
+        ...summary,
+      });
+      metrics.recordResourceRead(
+        "postgres://metrics",
+        Buffer.byteLength(text, "utf8"),
+      );
+
+      return {
+        contents: [
+          {
+            uri: "postgres://metrics",
+            mimeType: "application/json",
+            text,
+          },
+        ],
+        ttlMs: 0,
+        cacheScope: "private" as const,
+      };
+    },
+  );
+
+  if (!quiet) {
+    logger.info("Observability resource: postgres://metrics");
+  }
+}

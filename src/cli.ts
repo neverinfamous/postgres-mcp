@@ -60,6 +60,8 @@ interface CliOptions extends CliAuditOptions {
   stateless?: boolean;
   enableHsts?: boolean;
   opentelemetry?: boolean;
+  metricsExport?: boolean | string;
+  metricsPort?: number;
   oauthEnabled?: boolean;
   oauthIssuer?: string;
   oauthAudience?: string;
@@ -106,6 +108,22 @@ function applyStartupLogAndEnv(options: CliOptions): void {
   }
 }
 
+function resolveMetricsExportOption(
+  raw: boolean | string | undefined,
+): "prometheus" | undefined {
+  const candidate = raw ?? process.env["MCP_METRICS_EXPORT"];
+  if (candidate === undefined || candidate === false) return undefined;
+  if (
+    candidate === true ||
+    candidate.trim().toLowerCase() === "prometheus" ||
+    candidate.trim().toLowerCase() === "true" ||
+    candidate.trim() === "1"
+  ) {
+    return "prometheus";
+  }
+  return undefined;
+}
+
 async function dispatchConfiguredTransport(params: {
   transport: TransportType;
   adapter: PostgresAdapter;
@@ -126,6 +144,14 @@ async function dispatchConfiguredTransport(params: {
     openTelemetry,
     allowedIoRoots,
   } = params;
+  const metricsExport = resolveMetricsExportOption(options.metricsExport);
+  const envMetricsPort = process.env["MCP_METRICS_PORT"];
+  const metricsPort =
+    options.metricsPort ??
+    (envMetricsPort
+      ? parseStrictCliInt(envMetricsPort, "MCP_METRICS_PORT")
+      : undefined);
+
   if (transport === "http") {
     if (
       !oauthConfig?.enabled &&
@@ -137,7 +163,11 @@ async function dispatchConfiguredTransport(params: {
           "Enable OAuth with --oauth-enabled or use --auth-token for simple bearer auth.",
       );
     }
-    const { allowedIoRoots: _rawIoRoots, ...httpBaseOptions } = options;
+    const {
+      allowedIoRoots: _rawIoRoots,
+      metricsExport: _rawMetricsExport,
+      ...httpBaseOptions
+    } = options;
     await startHttpServer(
       adapter,
       toolFilter,
@@ -146,17 +176,30 @@ async function dispatchConfiguredTransport(params: {
         ...httpBaseOptions,
         openTelemetry,
         ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
+        ...(metricsExport !== undefined ? { metricsExport } : {}),
+        ...(metricsPort !== undefined ? { metricsPort } : {}),
       },
       auditConfig,
     );
     return;
   }
+  const resolvedAuthToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
   await startStdioServer(
     adapter,
     toolFilter,
     auditConfig,
     openTelemetry,
     allowedIoRoots,
+    {
+      ...(metricsExport !== undefined ? { metricsExport } : {}),
+      ...(metricsPort !== undefined ? { metricsPort } : {}),
+      ...(options.serverHost !== undefined
+        ? { metricsHost: options.serverHost }
+        : {}),
+      ...(resolvedAuthToken !== undefined
+        ? { authToken: resolvedAuthToken }
+        : {}),
+    },
   );
 }
 
@@ -334,6 +377,15 @@ program
   .option(
     "--opentelemetry",
     "Enable MCP SDK OpenTelemetry spans, metrics, and _meta trace propagation (env: MCP_OPENTELEMETRY)",
+  )
+  .option(
+    "--metrics-export [format]",
+    "Expose Prometheus /metrics endpoint (format: prometheus, env: MCP_METRICS_EXPORT)",
+  )
+  .option(
+    "--metrics-port <port>",
+    "Standalone Prometheus HTTP port in stdio mode (default: 9464, env: MCP_METRICS_PORT)",
+    parseCommanderInt,
   )
   // OAuth options
   .option("--oauth-enabled, -o", "Enable OAuth 2.1 authentication")

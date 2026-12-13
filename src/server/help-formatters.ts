@@ -5,6 +5,7 @@
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 import { getToolGroup } from "../filtering/tool-filter.js";
 import { isRecord } from "../utils/type-guards.js";
+import { estimateTokens } from "../utils/tokens.js";
 import type { ToolDefinition } from "../types/index.js";
 import {
   extractJsonSchema,
@@ -21,7 +22,7 @@ export function stringifyWithTokenEstimate(
     null,
     2,
   );
-  const tokenEstimate = Math.ceil(Buffer.byteLength(initial, "utf8") / 4);
+  const tokenEstimate = estimateTokens(initial, "json");
   const needle = '"tokenEstimate": 0';
   const idx = initial.lastIndexOf(needle);
   if (idx === -1) return initial;

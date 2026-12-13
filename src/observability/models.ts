@@ -1,0 +1,210 @@
+/**
+ * postgres-mcp — In-Memory Streaming Metric Aggregators (`O1`, `O6`)
+ *
+ * Uses bounded 1,000-sample circular buffers for p50/p95/p99 latency
+ * percentiles and supports hydration from `SystemDb` snapshots (`O2`).
+ */
+
+import { isRecord } from "../utils/type-guards.js";
+import {
+  normalizeMetricErrorCategory,
+  type HttpTrafficSummary,
+  type MetricErrorCategory,
+  type MetricSummary,
+  type PersistedToolMetricRow,
+  type ResourceMetricSummary,
+} from "./types.js";
+
+const MAX_SAMPLES = 1000;
+
+function clampNonNegativeNumber(value: number): number {
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function clampNonNegativeInt(value: number): number {
+  return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+}
+
+function computePercentile(sorted: readonly number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = (sorted.length - 1) * p;
+  const base = Math.floor(idx);
+  const rest = idx - base;
+  const v0 = sorted[base] ?? 0;
+  const v1 = sorted[base + 1];
+  const raw = v1 !== undefined ? v0 + rest * (v1 - v0) : v0;
+  return Math.round(raw);
+}
+
+function parsePersistedCategories(
+  categoriesJson: string | null,
+): Map<MetricErrorCategory, number> | null {
+  if (!categoriesJson) return null;
+  try {
+    const parsed: unknown = JSON.parse(categoriesJson);
+    if (!isRecord(parsed)) return null;
+    const map = new Map<MetricErrorCategory, number>();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === "number" && v > 0) {
+        map.set(normalizeMetricErrorCategory(k), clampNonNegativeInt(v));
+      }
+    }
+    return map.size > 0 ? map : null;
+  } catch {
+    return null;
+  }
+}
+
+export class ToolMetric {
+  public calls = 0;
+  public errors = 0;
+  public totalDurationMs = 0;
+  public inputTokens = 0;
+  public outputTokens = 0;
+
+  private errorCategories: Map<MetricErrorCategory, number> | null = null;
+  private samples: number[] | null = null;
+  private sampleIndex = 0;
+  private sampleCount = 0;
+  private percentilesDirty = false;
+  private cachedP50 = 0;
+  private cachedP95 = 0;
+  private cachedP99 = 0;
+
+  record(
+    durationMs: number,
+    success: boolean,
+    inputTokens = 0,
+    outputTokens = 0,
+    errorCategory?: string,
+  ): void {
+    const safeDuration = clampNonNegativeNumber(durationMs);
+    this.calls++;
+    this.totalDurationMs += safeDuration;
+    if (!success) {
+      this.errors++;
+      const cat = normalizeMetricErrorCategory(errorCategory);
+      this.errorCategories ??= new Map<MetricErrorCategory, number>();
+      this.errorCategories.set(cat, (this.errorCategories.get(cat) ?? 0) + 1);
+    }
+    this.inputTokens += clampNonNegativeInt(inputTokens);
+    this.outputTokens += clampNonNegativeInt(outputTokens);
+
+    this.samples ??= new Array<number>(MAX_SAMPLES).fill(0);
+    this.samples[this.sampleIndex] = safeDuration;
+    this.sampleIndex = (this.sampleIndex + 1) % MAX_SAMPLES;
+    if (this.sampleCount < MAX_SAMPLES) {
+      this.sampleCount++;
+    }
+    this.percentilesDirty = true;
+  }
+
+  restoreFromSnapshot(row: PersistedToolMetricRow): void {
+    this.calls = clampNonNegativeInt(row.calls);
+    this.errors = clampNonNegativeInt(row.errors);
+    this.totalDurationMs = clampNonNegativeNumber(row.totalDurationMs);
+    this.inputTokens = clampNonNegativeInt(row.inputTokens);
+    this.outputTokens = clampNonNegativeInt(row.outputTokens);
+    this.cachedP50 = clampNonNegativeInt(row.p50);
+    this.cachedP95 = clampNonNegativeInt(row.p95);
+    this.cachedP99 = clampNonNegativeInt(row.p99);
+    this.percentilesDirty = false;
+
+    this.errorCategories = parsePersistedCategories(row.categoriesJson);
+  }
+
+  get tokens(): number {
+    return this.inputTokens + this.outputTokens;
+  }
+
+  private buildErrorCategoriesRecord(): Record<string, number> {
+    if (this.errorCategories === null || this.errorCategories.size === 0) {
+      return {};
+    }
+    const out: Record<string, number> = {};
+    for (const [cat, count] of this.errorCategories) {
+      out[cat] = count;
+    }
+    return out;
+  }
+
+  getSummary(): MetricSummary {
+    const errorCategories = this.buildErrorCategoriesRecord();
+    if (this.percentilesDirty && this.samples !== null && this.sampleCount > 0) {
+      const activeSamples = this.samples
+        .slice(0, this.sampleCount)
+        .sort((a, b) => a - b);
+      this.cachedP50 = computePercentile(activeSamples, 0.5);
+      this.cachedP95 = computePercentile(activeSamples, 0.95);
+      this.cachedP99 = computePercentile(activeSamples, 0.99);
+      this.percentilesDirty = false;
+    }
+
+    return {
+      calls: this.calls,
+      errors: this.errors,
+      errorCategories,
+      totalDurationMs: this.totalDurationMs,
+      inputTokens: this.inputTokens,
+      outputTokens: this.outputTokens,
+      tokens: this.tokens,
+      p50: this.cachedP50,
+      p95: this.cachedP95,
+      p99: this.cachedP99,
+    };
+  }
+}
+
+export class ResourceMetric {
+  public reads = 0;
+  public readBytes = 0;
+
+  record(): void {
+    this.reads++;
+  }
+
+  recordBytes(bytes: number): void {
+    this.readBytes += clampNonNegativeInt(bytes);
+  }
+
+  restore(reads: number, readBytes: number): void {
+    this.reads = clampNonNegativeInt(reads);
+    this.readBytes = clampNonNegativeInt(readBytes);
+  }
+
+  getSummary(): ResourceMetricSummary {
+    return {
+      reads: this.reads,
+      readBytes: this.readBytes,
+    };
+  }
+}
+
+export class HttpTrafficMetric {
+  public rxBytes = 0;
+  public txBytes = 0;
+
+  record(rxBytes: number, txBytes: number): void {
+    this.rxBytes += clampNonNegativeInt(rxBytes);
+    this.txBytes += clampNonNegativeInt(txBytes);
+  }
+
+  getSummary(): HttpTrafficSummary {
+    return {
+      rxBytes: this.rxBytes,
+      txBytes: this.txBytes,
+    };
+  }
+}
+
+export class HttpErrorMetric {
+  private readonly counts = new Map<number, number>();
+
+  record(statusCode: number): void {
+    this.counts.set(statusCode, (this.counts.get(statusCode) ?? 0) + 1);
+  }
+
+  getSnapshot(): Map<number, number> {
+    return new Map(this.counts);
+  }
+}

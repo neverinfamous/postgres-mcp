@@ -128,4 +128,9 @@ export interface HttpTransportConfig {
    * Explicit opt-in required to bind an unauthenticated HTTP server to a non-loopback address
    */
   allowUnauthenticatedNetwork?: boolean | undefined;
+
+  /**
+   * Expose Prometheus `/metrics` endpoint on this HTTP transport (`O3`)
+   */
+  enableMetrics?: boolean | undefined;
 }

@@ -128,6 +128,7 @@ export const TOOL_GROUPS: Record<ToolGroup, string[]> = {
     "pg_cluster",
     "pg_append_insight",
     "pg_server_config",
+    "pg_audit_search",
   ],
   monitoring: [
     "pg_database_size",

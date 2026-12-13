@@ -30,6 +30,7 @@ import {
 } from "../utils/log-sanitizer.js";
 import { isRecord } from "../utils/type-guards.js";
 import { logger } from "../utils/logger.js";
+import { metrics } from "../observability/index.js";
 import {
   GROUP_DESCRIPTIONS,
   collectHelpDirectoryGroups,
@@ -176,7 +177,13 @@ export function registerHelpResources(
     },
     () => {
       enforceReadAuth("postgres://help", adapter.getConnectedDatabaseName());
-      return buildHelpDirectoryPayload(adapter, enabledTools);
+      const payload = buildHelpDirectoryPayload(adapter, enabledTools);
+      const text = payload.contents[0]?.text ?? "";
+      metrics.recordResourceRead(
+        "postgres://help",
+        Buffer.byteLength(text, "utf8"),
+      );
+      return payload;
     },
   );
 
@@ -196,7 +203,15 @@ export function registerHelpResources(
     },
     (uri: URL, variables: Variables) => {
       enforceReadAuth(uri.href, adapter.getConnectedDatabaseName());
-      return buildHelpGroupPayload(adapter, enabledTools, uri, variables);
+      const payload = buildHelpGroupPayload(
+        adapter,
+        enabledTools,
+        uri,
+        variables,
+      );
+      const text = payload.contents[0]?.text ?? "";
+      metrics.recordResourceRead(uri.href, Buffer.byteLength(text, "utf8"));
+      return payload;
     },
   );
 
@@ -326,8 +341,12 @@ export function registerDynamicTableResource(
       annotations: { audience: ["user", "assistant"], priority: 0.8 },
       cacheHint: { ttlMs: TABLE_SCHEMA_TTL_MS, cacheScope: "private" },
     },
-    (uri: URL, variables: Variables) =>
-      readDynamicTablePayload(adapter, uri, variables),
+    async (uri: URL, variables: Variables) => {
+      const payload = await readDynamicTablePayload(adapter, uri, variables);
+      const text = payload.contents[0]?.text ?? "";
+      metrics.recordResourceRead(uri.href, Buffer.byteLength(text, "utf8"));
+      return payload;
+    },
   );
 
   if (!quiet) {
@@ -386,16 +405,21 @@ export function registerAuditResource(
     async () => {
       enforceReadAuth("postgres://audit", adapter.getConnectedDatabaseName());
       if (!auditLogger) {
+        const emptyText = JSON.stringify({
+          entries: [],
+          message:
+            "Audit logging not enabled. Start with --audit-log <path> to enable.",
+        });
+        metrics.recordResourceRead(
+          "postgres://audit",
+          Buffer.byteLength(emptyText, "utf8"),
+        );
         return {
           contents: [
             {
               uri: "postgres://audit",
               mimeType: "application/json",
-              text: JSON.stringify({
-                entries: [],
-                message:
-                  "Audit logging not enabled. Start with --audit-log <path> to enable.",
-              }),
+              text: emptyText,
             },
           ],
           ttlMs: 0,
@@ -405,18 +429,23 @@ export function registerAuditResource(
 
       const entries = await auditLogger.recent();
       const backups = backupMgr ? await backupMgr.getStats() : undefined;
+      const text = JSON.stringify({
+        summary: buildAuditResourceSummary(entries),
+        entries,
+        total: entries.length,
+        ...(backups && { backups }),
+      });
+      metrics.recordResourceRead(
+        "postgres://audit",
+        Buffer.byteLength(text, "utf8"),
+      );
 
       return {
         contents: [
           {
             uri: "postgres://audit",
             mimeType: "application/json",
-            text: JSON.stringify({
-              summary: buildAuditResourceSummary(entries),
-              entries,
-              total: entries.length,
-              ...(backups && { backups }),
-            }),
+            text,
           },
         ],
         ttlMs: 0,

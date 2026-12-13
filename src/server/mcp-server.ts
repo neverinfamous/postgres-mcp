@@ -5,6 +5,7 @@
  * tool filtering, logging capabilities, and graceful shutdown support.
  */
 
+import type { Server } from "node:http";
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
@@ -28,6 +29,12 @@ import {
   registerDynamicTableResource,
   registerHelpResources,
 } from "./resources.js";
+import {
+  registerMetricsResource,
+  startBackgroundSystemDb,
+} from "./observability.js";
+import { metrics, type SystemDb } from "../observability/index.js";
+import { startStdioMetricsServer } from "../transports/http/metrics-endpoint.js";
 
 export interface ServerConfig {
   name: string;
@@ -41,6 +48,14 @@ export interface ServerConfig {
   openTelemetry?: boolean | undefined;
   /** Allowed absolute filesystem roots for host file I/O (`S1`) */
   allowedIoRoots?: readonly string[] | undefined;
+  /** Expose Prometheus `/metrics` exporter (`O3`: true | "prometheus") */
+  metricsExport?: boolean | "prometheus" | undefined;
+  /** Standalone Prometheus exporter port in stdio mode (default: 9464) */
+  metricsPort?: number | undefined;
+  /** Standalone Prometheus exporter bind host in stdio mode (default: 127.0.0.1) */
+  metricsHost?: string | undefined;
+  /** Optional bearer token protecting standalone `/metrics` */
+  authToken?: string | undefined;
   /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
   bindGlobalLogger?: boolean | undefined;
   /** Shared audit logger for per-session HTTP McpServer instances */
@@ -105,6 +120,13 @@ export class PostgresMcpServer {
   private transport: StdioServerTransport | null = null;
   private auditLogger: AuditLogger | null = null;
   private backupManager: BackupManager | null = null;
+  private systemDb: SystemDb | null = null;
+  private systemDbInitPromise: Promise<void> | null = null;
+  private metricsHttpServer: Server | null = null;
+  private readonly metricsExportEnabled: boolean;
+  private readonly metricsPort: number | undefined;
+  private readonly metricsHost: string | undefined;
+  private readonly metricsAuthToken: string | undefined;
   private skillCatalog: SkillCatalog | null = null;
   private skillsAttached = false;
   private ownsAuditLifecycle = false;
@@ -116,6 +138,11 @@ export class PostgresMcpServer {
   constructor(config: ServerConfig) {
     this.adapter = config.adapter;
     this.quietRegistration = config.bindGlobalLogger === false;
+    this.metricsExportEnabled =
+      config.metricsExport === true || config.metricsExport === "prometheus";
+    this.metricsPort = config.metricsPort;
+    this.metricsHost = config.metricsHost;
+    this.metricsAuthToken = config.authToken;
     this.filterConfig = parseToolFilter(config.toolFilter);
     if (config.allowedIoRoots !== undefined) {
       this.adapter.setAllowedIoRoots(config.allowedIoRoots);
@@ -233,6 +260,15 @@ export class PostgresMcpServer {
       createSnapshotAdapter(this.adapter),
     );
     this.adapter.setAuditInterceptor(interceptor);
+    const sidecar = startBackgroundSystemDb(
+      config.auditConfig,
+      this.auditLogger,
+      config.allowedIoRoots,
+    );
+    if (sidecar) {
+      this.systemDb = sidecar.systemDb;
+      this.systemDbInitPromise = sidecar.initPromise;
+    }
     logger.info("Audit logging enabled", {
       path: config.auditConfig.logPath,
       redact: config.auditConfig.redact,
@@ -272,6 +308,11 @@ export class PostgresMcpServer {
       this.auditLogger,
       this.backupManager,
     );
+    registerMetricsResource(
+      this.mcpServer,
+      this.adapter,
+      this.quietRegistration,
+    );
 
     this.adapter.registerPrompts(this.mcpServer);
     this.attachSkillsIfReady();
@@ -296,6 +337,16 @@ export class PostgresMcpServer {
     this.transport = new StdioServerTransport();
     await this.mcpServer.connect(this.transport);
 
+    if (this.metricsExportEnabled) {
+      this.metricsHttpServer = startStdioMetricsServer({
+        ...(this.metricsPort !== undefined ? { port: this.metricsPort } : {}),
+        ...(this.metricsHost !== undefined ? { host: this.metricsHost } : {}),
+        ...(this.metricsAuthToken !== undefined
+          ? { authToken: this.metricsAuthToken }
+          : {}),
+      });
+    }
+
     logger.info("MCP Server started with stdio transport");
   }
 
@@ -317,12 +368,31 @@ export class PostgresMcpServer {
       if (this.ownsSubscriptionLifecycle) {
         this.adapter.setSchemaChangeListener(null);
       }
+      if (this.metricsHttpServer !== null) {
+        const srv = this.metricsHttpServer;
+        this.metricsHttpServer = null;
+        await new Promise<void>((resolve) => {
+          srv.close(() => {
+            resolve();
+          });
+          srv.closeIdleConnections?.();
+        });
+      }
       if (this.ownsAuditLifecycle) {
         if (this.backupManager) {
           await this.backupManager.flush();
         }
+        if (this.systemDbInitPromise !== null) {
+          await this.systemDbInitPromise;
+          this.systemDbInitPromise = null;
+        }
         if (this.auditLogger) {
           await this.auditLogger.close();
+        }
+        metrics.close();
+        if (this.systemDb !== null) {
+          this.systemDb.close();
+          this.systemDb = null;
         }
       }
       await this.mcpServer.close();

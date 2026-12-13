@@ -21,6 +21,7 @@ import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
+import { estimatePayloadTokens } from "../../../../utils/tokens.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { ErrorResponseFields } from "../../schemas/error-response-fields.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -278,8 +279,7 @@ async function handleExecuteCode(
     result.result = security.sanitizeResult(result.result);
   }
 
-  const resultJson = JSON.stringify(result.result ?? null);
-  const tokenEstimate = Math.ceil(Buffer.byteLength(resultJson, "utf8") / 4);
+  const tokenEstimate = estimatePayloadTokens(result.result ?? null);
   security.auditLog(
     security.createExecutionRecord(code, result, isReadonlyExec, clientId),
   );

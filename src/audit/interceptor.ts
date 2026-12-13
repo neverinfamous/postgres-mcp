@@ -26,6 +26,10 @@ import {
   redactSensitiveValue,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
+import { estimateJsonTokens, estimatePayloadTokens } from "../utils/tokens.js";
+import { metrics } from "../observability/index.js";
+import { PostgresMcpError } from "../types/errors.js";
+import { findSuggestion } from "../utils/error-suggestions.js";
 
 /**
  * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
@@ -66,22 +70,16 @@ function scopeToCategory(scope: string): AuditCategory {
 }
 
 function computeTokenEstimate(result: unknown): number | undefined {
-  if (typeof result === "object" && result !== null) {
-    try {
-      const json = JSON.stringify({ ...result, _meta: { tokenEstimate: 0 } });
-      return Math.ceil(Buffer.byteLength(json, "utf8") / 4);
-    } catch {
-      return undefined;
-    }
+  if (result === undefined) return undefined;
+  try {
+    return estimatePayloadTokens(result);
+  } catch {
+    return undefined;
   }
-  if (typeof result === "string") {
-    return Math.ceil(Buffer.byteLength(result, "utf8") / 4);
-  }
-  return undefined;
 }
 
 function computeErrorTokenEstimate(error: string): number {
-  const enriched = JSON.stringify({
+  return estimateJsonTokens({
     success: false,
     error,
     code: "INTERNAL_ERROR",
@@ -89,7 +87,19 @@ function computeErrorTokenEstimate(error: string): number {
     recoverable: false,
     _meta: { tokenEstimate: 0 },
   });
-  return Math.ceil(Buffer.byteLength(enriched, "utf8") / 4);
+}
+
+function inferErrorCategory(errOrResult: unknown): string | undefined {
+  if (errOrResult instanceof PostgresMcpError) {
+    return errOrResult.category;
+  }
+  if (isRecord(errOrResult) && typeof errOrResult["category"] === "string") {
+    return errOrResult["category"];
+  }
+  if (errOrResult instanceof Error) {
+    return findSuggestion(errOrResult.message)?.category;
+  }
+  return undefined;
 }
 
 interface LogInvocationParams {
@@ -162,6 +172,83 @@ function writeAuditEntry(p: LogInvocationParams): void {
  * @param backupManager Optional backup manager for pre-mutation snapshots
  * @param queryAdapter  Optional query adapter for snapshot DDL capture
  */
+async function capturePreMutationSnapshotIfNeeded(
+  shouldAudit: boolean,
+  backupManager: BackupManager | undefined,
+  queryAdapter: SnapshotQueryAdapter | undefined,
+  toolName: string,
+  args: unknown,
+  requestId: string,
+  logAs: string | undefined,
+): Promise<string | undefined> {
+  if (
+    !shouldAudit ||
+    !backupManager ||
+    !queryAdapter ||
+    !backupManager.shouldSnapshot(toolName)
+  ) {
+    return undefined;
+  }
+  try {
+    return await backupManager.createSnapshot(
+      toolName,
+      isRecord(args) ? args : {},
+      requestId,
+      queryAdapter,
+      logAs,
+    );
+  } catch {
+    // Snapshot failure must not block tool execution
+    return undefined;
+  }
+}
+
+function recordOutcomeAndAudit(params: {
+  auditLogger: AuditLogger;
+  shouldAudit: boolean;
+  scope: string;
+  requestId: string;
+  toolName: string;
+  logAs: string | undefined;
+  durationMs: number;
+  success: boolean;
+  error: string | undefined;
+  errorCategory: string | undefined;
+  args: unknown;
+  backupRef: string | undefined;
+  inputTokens: number;
+  tokenEstimate: number | undefined;
+}): void {
+  const loggedTool = params.logAs ?? params.toolName;
+  metrics.recordToolCall(
+    loggedTool,
+    params.durationMs,
+    params.success,
+    params.inputTokens,
+    params.tokenEstimate ?? 0,
+    params.errorCategory,
+  );
+  if (!params.shouldAudit) return;
+  const caller =
+    params.logAs !== undefined && params.logAs !== params.toolName
+      ? params.logAs
+      : undefined;
+  writeAuditEntry({
+    auditLogger: params.auditLogger,
+    isReadScope: params.scope === "read",
+    requestId: params.requestId,
+    toolName: params.toolName,
+    caller,
+    scope: params.scope,
+    durationMs: params.durationMs,
+    success: params.success,
+    error: params.error,
+    args: params.args,
+    backupRef: params.backupRef,
+    tokenEstimate: params.tokenEstimate,
+  });
+}
+
 export function createAuditInterceptor(
   auditLogger: AuditLogger,
   backupManager?: BackupManager,
@@ -178,66 +265,55 @@ export function createAuditInterceptor(
       options?: { logAs?: string },
     ): Promise<T> {
       const scope = getRequiredScope(toolName);
-      if (!ALWAYS_AUDITED_SCOPES.has(scope) && !auditReads) {
-        return fn();
-      }
-
+      const shouldAudit = ALWAYS_AUDITED_SCOPES.has(scope) || auditReads;
       const start = performance.now();
       let success = true;
       let error: string | undefined;
-      let backupRef: string | undefined;
+      let errorCategory: string | undefined;
       let tokenEstimate: number | undefined;
+      const inputTokens =
+        args !== undefined && args !== null ? estimateJsonTokens(args) : 0;
 
-      if (
-        backupManager &&
-        queryAdapter &&
-        backupManager.shouldSnapshot(toolName)
-      ) {
-        try {
-          backupRef = await backupManager.createSnapshot(
-            toolName,
-            isRecord(args) ? args : {},
-            requestId,
-            queryAdapter,
-            options?.logAs,
-          );
-        } catch {
-          // Snapshot failure must not block tool execution
-        }
-      }
+      const backupRef = await capturePreMutationSnapshotIfNeeded(
+        shouldAudit,
+        backupManager,
+        queryAdapter,
+        toolName,
+        args,
+        requestId,
+        options?.logAs,
+      );
 
       try {
         const result = await fn();
         if (isRecord(result) && result["success"] === false) {
           success = false;
-          if (typeof result["error"] === "string") {
-            error = result["error"];
-          }
+          if (typeof result["error"] === "string") error = result["error"];
+          errorCategory = inferErrorCategory(result);
         }
         tokenEstimate = computeTokenEstimate(result);
         return result;
       } catch (err) {
         success = false;
         error = err instanceof Error ? err.message : String(err);
+        errorCategory = inferErrorCategory(err);
         tokenEstimate = computeErrorTokenEstimate(error);
         throw err;
       } finally {
-        const caller =
-          options?.logAs !== undefined && options.logAs !== toolName
-            ? options.logAs
-            : undefined;
-        writeAuditEntry({
+        recordOutcomeAndAudit({
           auditLogger,
-          isReadScope: scope === "read",
+          shouldAudit,
+          scope,
           requestId,
           toolName,
-          caller,
-          scope,
+          logAs: options?.logAs,
           durationMs: Math.round(performance.now() - start),
           success,
           error,
+          errorCategory,
           args,
           backupRef,
+          inputTokens,
           tokenEstimate,
         });
       }

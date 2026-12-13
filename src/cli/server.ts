@@ -13,6 +13,8 @@ import {
 } from "../server/mcp-server.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { SubscriptionManager } from "../server/subscription-manager.js";
+import { startBackgroundSystemDb } from "../server/observability.js";
+import { metrics, type SystemDb } from "../observability/index.js";
 import { logger } from "../utils/logger.js";
 import {
   AuditLogger,
@@ -49,6 +51,8 @@ export interface ServerCliOptions {
   allowedIoRoots?: readonly string[];
   allowUnauthenticatedNetwork?: boolean;
   openTelemetry?: boolean;
+  metricsExport?: boolean | "prometheus";
+  metricsPort?: number;
 }
 
 export async function startStdioServer(
@@ -57,6 +61,12 @@ export async function startStdioServer(
   auditConfig?: AuditConfig,
   openTelemetry?: boolean,
   allowedIoRoots?: readonly string[],
+  metricsOptions?: {
+    metricsExport?: boolean | "prometheus";
+    metricsPort?: number;
+    metricsHost?: string;
+    authToken?: string;
+  },
 ): Promise<void> {
   if (!allowedIoRoots || allowedIoRoots.length === 0) {
     logger.warn(
@@ -71,6 +81,18 @@ export async function startStdioServer(
     auditConfig,
     openTelemetry,
     ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
+    ...(metricsOptions?.metricsExport !== undefined
+      ? { metricsExport: metricsOptions.metricsExport }
+      : {}),
+    ...(metricsOptions?.metricsPort !== undefined
+      ? { metricsPort: metricsOptions.metricsPort }
+      : {}),
+    ...(metricsOptions?.metricsHost !== undefined
+      ? { metricsHost: metricsOptions.metricsHost }
+      : {}),
+    ...(metricsOptions?.authToken !== undefined
+      ? { authToken: metricsOptions.authToken }
+      : {}),
   });
 
   const shutdown = (): void => {
@@ -127,10 +149,17 @@ function initSharedHttpAudit(
 ): {
   auditLogger: AuditLogger | null;
   backupManager: BackupManager | null;
+  systemDb: SystemDb | null;
+  systemDbInitPromise: Promise<void> | null;
 } {
   adapter.setAllowedIoRoots(allowedIoRoots);
   if (!auditConfig?.enabled) {
-    return { auditLogger: null, backupManager: null };
+    return {
+      auditLogger: null,
+      backupManager: null,
+      systemDb: null,
+      systemDbInitPromise: null,
+    };
   }
   const auditLogger = new AuditLogger(auditConfig, allowedIoRoots);
   let backupManager: BackupManager | null = null;
@@ -149,7 +178,17 @@ function initSharedHttpAudit(
   );
   adapter.setAuditInterceptor(interceptor);
   adapter.setAuditLogger(auditLogger);
-  return { auditLogger, backupManager };
+  const sidecar = startBackgroundSystemDb(
+    auditConfig,
+    auditLogger,
+    allowedIoRoots,
+  );
+  return {
+    auditLogger,
+    backupManager,
+    systemDb: sidecar?.systemDb ?? null,
+    systemDbInitPromise: sidecar?.initPromise ?? null,
+  };
 }
 
 function parseAllowedHosts(raw: string | undefined): string[] | undefined {
@@ -185,6 +224,10 @@ function buildHttpTransportConfig(
     ...(options.allowUnauthenticatedNetwork !== undefined
       ? { allowUnauthenticatedNetwork: options.allowUnauthenticatedNetwork }
       : {}),
+    ...(options.metricsExport === true ||
+    options.metricsExport === "prometheus"
+      ? { enableMetrics: true }
+      : {}),
   };
   if (resourceServer) transportConfig.resourceServer = resourceServer;
   if (tokenValidator) transportConfig.tokenValidator = tokenValidator;
@@ -195,8 +238,10 @@ function registerHttpSignalShutdown(
   httpTransport: HttpTransport,
   activeSessionServers: Set<PostgresMcpServer>,
   adapter: PostgresAdapter,
-  auditLogger: ReturnType<typeof initSharedHttpAudit>["auditLogger"],
-  backupManager: ReturnType<typeof initSharedHttpAudit>["backupManager"],
+  auditLogger: AuditLogger | null,
+  backupManager: BackupManager | null,
+  systemDb: SystemDb | null,
+  systemDbInitPromise: Promise<void> | null,
   healthInterval: NodeJS.Timeout | null,
 ): void {
   const shutdown = (): void => {
@@ -213,7 +258,10 @@ function registerHttpSignalShutdown(
         );
         activeSessionServers.clear();
         if (backupManager) await backupManager.flush();
+        if (systemDbInitPromise) await systemDbInitPromise;
         if (auditLogger) await auditLogger.close();
+        metrics.close();
+        if (systemDb) systemDb.close();
       })
       .then(() => adapter.disconnect())
       .then(() => process.exit(0));
@@ -318,11 +366,8 @@ export async function startHttpServer(
   }
 
   const { resourceServer, tokenValidator } = initHttpOAuth(oauthConfig, host, port);
-  const { auditLogger, backupManager } = initSharedHttpAudit(
-    adapter,
-    validIoRoots,
-    auditConfig,
-  );
+  const { auditLogger, backupManager, systemDb, systemDbInitPromise } =
+    initSharedHttpAudit(adapter, validIoRoots, auditConfig);
   const transportConfig = buildHttpTransportConfig(
     port,
     host,
@@ -356,6 +401,8 @@ export async function startHttpServer(
     adapter,
     auditLogger,
     backupManager,
+    systemDb,
+    systemDbInitPromise,
     healthInterval,
   );
 
