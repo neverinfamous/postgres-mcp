@@ -2,7 +2,7 @@
  * PostgreSQL Admin Tools
  *
  * Database maintenance: VACUUM, ANALYZE, REINDEX, configuration, insights.
- * 11 tools total.
+ * 13 tools total.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

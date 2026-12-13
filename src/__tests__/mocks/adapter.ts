@@ -232,6 +232,7 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> &
     setToolFilterPolicy: vi.fn(),
     isCodeModeForcedReadonly: vi.fn().mockReturnValue(false),
     getConnectedDatabaseName: vi.fn().mockReturnValue("postgres"),
+    getAllowedIoRoots: vi.fn().mockReturnValue(undefined),
   };
 }
 

@@ -23,8 +23,8 @@ describe("getAdminTools", () => {
     tools = getAdminTools(adapter);
   });
 
-  it("should return 11 admin tools", () => {
-    expect(tools).toHaveLength(11);
+  it("should return 13 admin tools", () => {
+    expect(tools).toHaveLength(13);
   });
 
   it("should have all expected tool names", () => {
@@ -40,6 +40,8 @@ describe("getAdminTools", () => {
     expect(toolNames).toContain("pg_reset_stats");
     expect(toolNames).toContain("pg_cluster");
     expect(toolNames).toContain("pg_append_insight");
+    expect(toolNames).toContain("pg_server_config");
+    expect(toolNames).toContain("pg_audit_search");
   });
 
   it("should have group set to admin for all tools", () => {

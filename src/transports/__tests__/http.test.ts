@@ -64,6 +64,7 @@ function createMockResponse(): ServerResponse & {
       headers[name.toLowerCase()] = value;
     }),
     getHeader: vi.fn((name: string) => headers[name.toLowerCase()]),
+    on: vi.fn(),
     writeHead: vi.fn(function (this: { _statusCode: number }, code: number) {
       this._statusCode = code;
     }),
