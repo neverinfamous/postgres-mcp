@@ -163,9 +163,6 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = AnalyzeSchema.parse(params);
         const { table, schema, columns, verbose, skipLocked } = parsed;
 
-        const progress = buildProgressContext(context);
-        await sendProgress(progress, 1, 2, "Starting ANALYZE...");
-
         // Validate: columns requires table
         if (
           columns !== undefined &&
@@ -176,6 +173,9 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
             "table is required when columns is specified",
           ).toResponse();
         }
+
+        const progress = buildProgressContext(context);
+        await sendProgress(progress, 1, 2, "Starting ANALYZE...");
 
         const target =
           table !== undefined ? sanitizeTableName(table, schema) : "";

@@ -189,6 +189,32 @@ function prepareRestoreSql(
   return { ddl, dataStatements: snapshotData };
 }
 
+async function executeRestoreStatements(
+  adapter: PostgresAdapter,
+  client: NonNullable<ReturnType<PostgresAdapter["getTransactionConnection"]>>,
+  statements: readonly string[],
+  progress: ReturnType<typeof buildProgressContext>,
+): Promise<void> {
+  if (statements.length === 0) return;
+  await sendProgress(progress, 2, 4, "Restoring data...");
+  let executed = 0;
+  await runSequential(statements, async (stmt) => {
+    if (progress?.signal?.aborted === true) {
+      throw new ValidationError("Restore cancelled by client");
+    }
+    await adapter.executeOnConnection(client, stmt);
+    executed += 1;
+    if (statements.length > 10 && executed % 10 === 0) {
+      await sendProgress(
+        progress,
+        2,
+        4,
+        `Restoring data (${String(executed)}/${String(statements.length)} statements)...`,
+      );
+    }
+  });
+}
+
 async function executeRestoreTransaction(
   adapter: PostgresAdapter,
   context: RequestContext,
@@ -208,19 +234,15 @@ async function executeRestoreTransaction(
   }
   try {
     const progress = buildProgressContext(context);
-    await sendProgress(progress, 1, 3, "Restoring schema...");
+    await sendProgress(progress, 1, 4, "Restoring schema...");
     await adapter.executeOnConnection(client, ddl);
 
     const statements = dataStatements ? splitSqlStatements(dataStatements) : [];
-    if (statements.length > 0) {
-      await sendProgress(progress, 2, 3, "Restoring data...");
-      await runSequential(statements, async (stmt) => {
-        await adapter.executeOnConnection(client, stmt);
-      });
-    }
+    await executeRestoreStatements(adapter, client, statements, progress);
 
-    await sendProgress(progress, 3, 3, "Committing transaction...");
+    await sendProgress(progress, 3, 4, "Committing transaction...");
     await adapter.commitTransaction(txId);
+    await sendProgress(progress, 4, 4, "Restore complete");
 
     adapter.invalidateTableCache(restoreAs ?? metadata.target, originalSchema);
 

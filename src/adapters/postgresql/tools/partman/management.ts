@@ -17,6 +17,10 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  buildProgressContext,
+  sendProgress,
+} from "../../../../utils/progress-utils.js";
+import {
   PartmanRunMaintenanceSchema,
   PartmanRunMaintenanceSchemaBase,
   PartmanShowPartitionsSchema,
@@ -54,6 +58,7 @@ async function runSingleMaintenance(
   partmanSchema: string,
   parentTable: string,
   analyze: boolean | undefined,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
   if (!(await checkTableExists(adapter, parentTable))) {
     throw new ValidationError(`Table '${parentTable}' does not exist.`, {
@@ -81,10 +86,19 @@ async function runSingleMaintenance(
     args.push(`p_analyze := ${analyze ? "true" : "false"}`);
   }
 
+  const progress = buildProgressContext(context);
+  await sendProgress(
+    progress,
+    1,
+    2,
+    `Running partition maintenance for ${parentTable}...`,
+  );
+
   try {
     await adapter.executeQuery(
       `SELECT ${partmanSchema}.run_maintenance(${args.join(", ")})`,
     );
+    await sendProgress(progress, 2, 2, "Partition maintenance complete");
     return {
       success: true,
       parentTable,
@@ -111,45 +125,61 @@ async function runSingleMaintenance(
   }
 }
 
+async function maintainPartitionConfig(
+  adapter: PostgresAdapter,
+  partmanSchema: string,
+  table: string,
+  analyze: boolean | undefined,
+  state: {
+    maintained: string[];
+    orphanedTables: string[];
+    errors: { table: string; reason: string }[];
+  },
+): Promise<string> {
+  if (!(await checkTableExists(adapter, table))) {
+    state.orphanedTables.push(table);
+    return `Checked ${table} (orphaned)`;
+  }
+  try {
+    const safeTable = sanitizePartmanTableName(table);
+    const args: string[] = [`p_parent_table := '${safeTable}'`];
+    if (analyze !== undefined) {
+      args.push(`p_analyze := ${analyze ? "true" : "false"}`);
+    }
+    await adapter.executeQuery(`SELECT ${partmanSchema}.run_maintenance(${args.join(", ")})`);
+    state.maintained.push(table);
+  } catch (error: unknown) {
+    const reason = cleanPgErrorMessage(error);
+    if (isNoChildTablesError(reason)) {
+      state.maintained.push(table);
+    } else {
+      state.errors.push({ table, reason });
+    }
+  }
+  return `Maintained ${table}`;
+}
+
 async function runAllMaintenance(
   adapter: PostgresAdapter,
   partmanSchema: string,
   analyze: boolean | undefined,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
-  const configsResult = await adapter.executeQuery(
-    `SELECT parent_table FROM ${partmanSchema}.part_config`,
-  );
+  const configsResult = await adapter.executeQuery(`SELECT parent_table FROM ${partmanSchema}.part_config`);
   const configs = configsResult.rows ?? [];
-  const maintained: string[] = [];
-  const orphanedTables: string[] = [];
-  const errors: { table: string; reason: string }[] = [];
+  const state = { maintained: [] as string[], orphanedTables: [] as string[], errors: [] as { table: string; reason: string }[] };
+  const progress = buildProgressContext(context);
+  const totalConfigs = configs.length;
+  let processed = 0;
 
   await runSequential(configs, async (config) => {
-    const table = asString(config["parent_table"]);
-    if (!(await checkTableExists(adapter, table))) {
-      orphanedTables.push(table);
-      return;
-    }
-
-    try {
-      const safeTable = sanitizePartmanTableName(table);
-      const args: string[] = [`p_parent_table := '${safeTable}'`];
-      if (analyze !== undefined) {
-        args.push(`p_analyze := ${analyze ? "true" : "false"}`);
-      }
-      await adapter.executeQuery(
-        `SELECT ${partmanSchema}.run_maintenance(${args.join(", ")})`,
-      );
-      maintained.push(table);
-    } catch (error: unknown) {
-      const reason = cleanPgErrorMessage(error);
-      if (isNoChildTablesError(reason)) {
-        maintained.push(table);
-        return;
-      }
-      errors.push({ table, reason });
-    }
+    if (progress?.signal?.aborted === true) return;
+    const msg = await maintainPartitionConfig(adapter, partmanSchema, asString(config["parent_table"]), analyze, state);
+    processed += 1;
+    await sendProgress(progress, processed, totalConfigs, msg);
   });
+
+  const { maintained, orphanedTables, errors } = state;
 
   const skippedCount = orphanedTables.length + errors.length;
   const allFailed = maintained.length === 0 && skippedCount > 0;
@@ -193,7 +223,7 @@ Maintains all partition sets if no specific parent table is specified.`,
     outputSchema: PartmanRunMaintenanceOutputSchema,
     annotations: write("Run Partition Maintenance"),
     icons: getToolIcons("partman", write("Run Partition Maintenance")),
-    handler: async (params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, context: RequestContext) => {
       try {
         const { parentTable, analyze } =
           PartmanRunMaintenanceSchema.parse(params);
@@ -204,9 +234,10 @@ Maintains all partition sets if no specific parent table is specified.`,
             partmanSchema,
             parentTable,
             analyze,
+            context,
           );
         }
-        return await runAllMaintenance(adapter, partmanSchema, analyze);
+        return await runAllMaintenance(adapter, partmanSchema, analyze, context);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_partman_run_maintenance",

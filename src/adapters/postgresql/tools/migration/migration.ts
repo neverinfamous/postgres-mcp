@@ -20,6 +20,10 @@ import {
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import { asNullableNumber } from "../../../../utils/type-guards.js";
 import {
+  buildProgressContext,
+  sendProgress,
+} from "../../../../utils/progress-utils.js";
+import {
   MigrationInitSchemaBase,
   MigrationInitSchema,
   MigrationRecordSchemaBase,
@@ -188,19 +192,51 @@ export function createMigrationRecordTool(
 // pg_migration_apply
 // =============================================================================
 
+async function recordMigrationFailure(
+  adapter: PostgresAdapter,
+  qualifiedTable: string,
+  parsed: ReturnType<typeof MigrationApplySchema.parse>,
+  migrationHash: string,
+  message: string,
+): Promise<void> {
+  try {
+    await adapter.executeQuery(
+      `INSERT INTO ${qualifiedTable}
+       (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status, error_information)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'failed', $8)`,
+      [
+        parsed.version,
+        parsed.description ?? null,
+        parsed.appliedBy ?? null,
+        migrationHash,
+        parsed.migrationSql,
+        parsed.sourceSystem ?? null,
+        parsed.rollbackSql ?? null,
+        message,
+      ],
+    );
+  } catch {
+    // Best-effort: if we can't record the failure, still return the error
+  }
+}
+
 async function executeMigrationApplyTx(
   adapter: PostgresAdapter,
   qualifiedTable: string,
   parsed: ReturnType<typeof MigrationApplySchema.parse>,
   migrationHash: string,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
+  const progress = buildProgressContext(context);
   const transactionId = await adapter.beginTransaction();
   try {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) throw new Error("Could not acquire transaction connection");
 
+    await sendProgress(progress, 1, 3, `Applying migration ${parsed.version}...`);
     await adapter.executeOnConnection(client, parsed.migrationSql);
 
+    await sendProgress(progress, 2, 3, `Recording migration ${parsed.version}...`);
     const result = await adapter.executeOnConnection(
       client,
       `INSERT INTO ${qualifiedTable}
@@ -219,6 +255,7 @@ async function executeMigrationApplyTx(
     );
 
     await adapter.commitTransaction(transactionId);
+    await sendProgress(progress, 3, 3, `Migration ${parsed.version} applied`);
     adapter.invalidateSchemaCache();
 
     const resultRows = result.rows ?? [];
@@ -228,37 +265,11 @@ async function executeMigrationApplyTx(
         error: "Migration was applied but failed to insert tracking record.",
       };
     }
-    return {
-      success: true,
-      record: formatRecord(resultRows[0] ?? {}),
-    };
+    return { success: true, record: formatRecord(resultRows[0] ?? {}) };
   } catch (err: unknown) {
     await adapter.rollbackTransaction(transactionId);
-
-    const message = formatPostgresError(err, {
-      tool: "pg_migration_apply",
-    });
-
-    try {
-      await adapter.executeQuery(
-        `INSERT INTO ${qualifiedTable}
-         (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql, status, error_information)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'failed', $8)`,
-        [
-          parsed.version,
-          parsed.description ?? null,
-          parsed.appliedBy ?? null,
-          migrationHash,
-          parsed.migrationSql,
-          parsed.sourceSystem ?? null,
-          parsed.rollbackSql ?? null,
-          message,
-        ],
-      );
-    } catch {
-      // Best-effort: if we can't record the failure, still return the error
-    }
-
+    const message = formatPostgresError(err, { tool: "pg_migration_apply" });
+    await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
     throw new QueryError(
       `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.`,
     );
@@ -281,7 +292,7 @@ export function createMigrationApplyTool(
     outputSchema: MigrationApplyOutputSchema,
     annotations,
     icons: getToolIcons("migration", annotations),
-    handler: async (params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, context: RequestContext) => {
       try {
         const parsed = MigrationApplySchema.parse(params);
         const targetSchema = parsed.schema ?? "public";
@@ -305,6 +316,7 @@ export function createMigrationApplyTool(
           qualifiedTable,
           parsed,
           migrationHash,
+          context,
         );
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

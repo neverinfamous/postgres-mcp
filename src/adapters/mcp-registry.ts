@@ -115,9 +115,20 @@ function extractProgressToken(extra: unknown): string | number | undefined {
       : undefined;
   if (!meta) return undefined;
   const token = meta["progressToken"];
-  return typeof token === "string" || typeof token === "number"
-    ? token
-    : undefined;
+  if (typeof token === "string") {
+    return token.length > 0 ? token : undefined;
+  }
+  if (typeof token === "number") {
+    return Number.isFinite(token) ? token : undefined;
+  }
+  return undefined;
+}
+
+function extractAbortSignal(extra: unknown): AbortSignal | undefined {
+  if (!isRecord(extra)) return undefined;
+  const mcpReq = isRecord(extra["mcpReq"]) ? extra["mcpReq"] : undefined;
+  const candidate = mcpReq?.["signal"] ?? extra["signal"];
+  return candidate instanceof AbortSignal ? candidate : undefined;
 }
 
 function extractSendNotification(
@@ -320,6 +331,10 @@ export function registerSingleTool(
       const sendNotification = extractSendNotification(extra);
       if (sendNotification !== undefined) {
         context.sendNotification = sendNotification;
+      }
+      const signal = extractAbortSignal(extra);
+      if (signal !== undefined) {
+        context.signal = signal;
       }
       const auditInterceptor = adapter.getAuditInterceptor();
       const result = auditInterceptor

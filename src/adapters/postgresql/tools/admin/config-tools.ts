@@ -126,11 +126,11 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
         schema?: string | undefined;
       } = {};
       try {
-        const progress = buildProgressContext(context);
-        await sendProgress(progress, 1, 2, "Starting CLUSTER...");
-
         const parsed = ClusterSchema.parse(params);
         parsedTarget = parsed;
+
+        const progress = buildProgressContext(context);
+        await sendProgress(progress, 1, 2, "Starting CLUSTER...");
 
         // Database-wide CLUSTER (all previously clustered tables)
         if (parsed.table === undefined) {

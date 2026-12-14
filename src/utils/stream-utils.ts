@@ -29,6 +29,9 @@ export async function streamResultRows(
   if (progressCtx?.progressToken === undefined) {
     return { streamed: false, chunksEmitted: 0 };
   }
+  if (progressCtx.signal?.aborted === true) {
+    throw new Error("Query streaming cancelled by client");
+  }
 
   const safeChunkSize = Math.min(
     Math.max(1, Math.trunc(chunkSize)),
@@ -41,32 +44,30 @@ export async function streamResultRows(
       0,
       0,
       JSON.stringify({ chunkIndex: 0, rows: [] }),
+      { throwOnError: true },
     );
     return { streamed: true, chunksEmitted: 1 };
   }
 
-  const chunks: {
-    chunkIndex: number;
-    delivered: number;
-    rows: readonly Record<string, unknown>[];
-  }[] = [];
-  for (let offset = 0; offset < total; offset += safeChunkSize) {
-    const slice = rows.slice(offset, offset + safeChunkSize);
-    chunks.push({
-      chunkIndex: chunks.length,
-      delivered: Math.min(offset + slice.length, total),
-      rows: slice,
-    });
-  }
+  const chunkCount = Math.ceil(total / safeChunkSize);
+  await runSequential(
+    Array.from({ length: chunkCount }, (_, i) => i),
+    async (chunkIndex) => {
+      if (progressCtx.signal?.aborted === true) {
+        throw new Error("Query streaming cancelled by client");
+      }
+      const offset = chunkIndex * safeChunkSize;
+      const slice = rows.slice(offset, offset + safeChunkSize);
+      const delivered = Math.min(offset + slice.length, total);
+      await sendProgress(
+        progressCtx,
+        delivered,
+        total,
+        JSON.stringify({ chunkIndex, rows: slice }),
+        { throwOnError: true },
+      );
+    },
+  );
 
-  await runSequential(chunks, async (c) => {
-    await sendProgress(
-      progressCtx,
-      c.delivered,
-      total,
-      JSON.stringify({ chunkIndex: c.chunkIndex, rows: c.rows }),
-    );
-  });
-
-  return { streamed: true, chunksEmitted: chunks.length };
+  return { streamed: true, chunksEmitted: chunkCount };
 }

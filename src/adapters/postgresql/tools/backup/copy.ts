@@ -86,6 +86,7 @@ async function buildDelimitedExport(
   }
 
   if (result.rows === undefined || result.rows.length === 0) {
+    await sendProgress(options.progress, 3, 3, "Export complete");
     return {
       success: true,
       data: lines.join("\n"),
@@ -135,9 +136,6 @@ async function handleCopyExport(
   params: unknown,
   context: RequestContext,
 ): Promise<Record<string, unknown>> {
-  const progress = buildProgressContext(context);
-  await sendProgress(progress, 1, 3, "Preparing COPY export...");
-
   const {
     query,
     format,
@@ -153,6 +151,15 @@ async function handleCopyExport(
     );
   }
 
+  if (format === "binary") {
+    throw new Error(
+      'Validation error: Binary format is not supported via MCP protocol. Use format: "csv" or "text" instead. For binary export, use pg_dump_schema to generate a pg_dump command.',
+    );
+  }
+
+  const progress = buildProgressContext(context);
+  await sendProgress(progress, 1, 3, "Preparing COPY export...");
+
   await sendProgress(progress, 2, 3, "Executing query...");
   const result = await adapter.executeReadQuery(query);
 
@@ -167,20 +174,14 @@ async function handleCopyExport(
     });
   }
 
-  if (format === "text") {
-    return buildDelimitedExport(result, {
-      delim: delimiter ?? "\t",
-      includeHeader: header !== false,
-      formatCell: (v) => formatTextCell(v),
-      effectiveLimit,
-      conflictWarning,
-      progress,
-    });
-  }
-
-  throw new Error(
-    'Validation error: Binary format is not supported via MCP protocol. Use format: "csv" or "text" instead. For binary export, use pg_dump_schema to generate a pg_dump command.',
-  );
+  return buildDelimitedExport(result, {
+    delim: delimiter ?? "\t",
+    includeHeader: header !== false,
+    formatCell: (v) => formatTextCell(v),
+    effectiveLimit,
+    conflictWarning,
+    progress,
+  });
 }
 
 export function createCopyExportTool(adapter: PostgresAdapter): ToolDefinition {

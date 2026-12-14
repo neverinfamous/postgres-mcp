@@ -15,6 +15,10 @@ import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  buildProgressContext,
+  sendProgress,
+} from "../../../../utils/progress-utils.js";
+import {
   MigrationRollbackSchemaBase,
   MigrationRollbackSchema,
   MigrationHistorySchemaBase,
@@ -50,19 +54,34 @@ async function executeRollbackTransaction(
   rowId: number,
   rowVersion: string,
   rollbackSql: string,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
+  const progress = buildProgressContext(context);
   const transactionId = await adapter.beginTransaction();
   try {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) throw new Error("Could not acquire transaction connection");
 
+    await sendProgress(
+      progress,
+      1,
+      3,
+      `Rolling back migration ${rowVersion}...`,
+    );
     await adapter.executeOnConnection(client, rollbackSql);
+    await sendProgress(progress, 2, 3, "Updating migration status...");
     await adapter.executeOnConnection(
       client,
       `UPDATE ${qualifiedTable} SET status = 'rolled_back' WHERE id = $1`,
       [rowId],
     );
     await adapter.commitTransaction(transactionId);
+    await sendProgress(
+      progress,
+      3,
+      3,
+      `Migration ${rowVersion} rolled back`,
+    );
     adapter.invalidateSchemaCache();
 
     return {
@@ -155,6 +174,7 @@ async function findMigrationForRollback(
 async function handleMigrationRollback(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
   const parsed = MigrationRollbackSchema.parse(params);
   const targetSchema = parsed.schema ?? "public";
@@ -186,6 +206,7 @@ async function handleMigrationRollback(
     rowId,
     rowVersion,
     rollbackSql,
+    context,
   );
 }
 
@@ -204,9 +225,9 @@ export function createMigrationRollbackTool(
     outputSchema: MigrationRollbackOutputSchema,
     annotations,
     icons: getToolIcons("migration", annotations),
-    handler: async (params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, context: RequestContext) => {
       try {
-        return await handleMigrationRollback(adapter, params);
+        return await handleMigrationRollback(adapter, params, context);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_migration_rollback",

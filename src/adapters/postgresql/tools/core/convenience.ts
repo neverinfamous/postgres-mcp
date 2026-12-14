@@ -16,6 +16,11 @@ import type {
 } from "../../../../types/index.js";
 import { idempotent, write } from "../../../../utils/annotations.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
+import {
+  buildProgressContext,
+  createBatchProgressReporter,
+  type ProgressContext,
+} from "../../../../utils/progress-utils.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
@@ -197,11 +202,31 @@ async function insertDefaultValuesBatch(
   rowCount: number,
   returningClause: string,
   txId: string | undefined,
+  progress: ProgressContext | undefined,
 ): Promise<Record<string, unknown>> {
   const sql = `INSERT INTO ${qualifiedTable} DEFAULT VALUES${returningClause}`;
+  const throttle =
+    rowCount <= 20 ? 1 : Math.max(1, Math.floor(rowCount / 10));
+  const reportProgress = createBatchProgressReporter(
+    progress,
+    rowCount,
+    throttle,
+  );
+  let inserted = 0;
   const results = await runSequential(
     Array.from({ length: rowCount }),
-    () => runWithOptionalTx(adapter, sql, undefined, txId),
+    async () => {
+      if (progress?.signal?.aborted === true) {
+        throw new Error("Batch insert cancelled by client");
+      }
+      const res = await runWithOptionalTx(adapter, sql, undefined, txId);
+      inserted += 1;
+      await reportProgress(
+        inserted,
+        `Inserted row ${String(inserted)} of ${String(rowCount)}`,
+      );
+      return res;
+    },
   );
   let totalAffected = 0;
   const allRows: Record<string, unknown>[] = [];
@@ -241,6 +266,7 @@ function buildBatchInsertParams(
 async function handleBatchInsert(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<unknown> {
   let parsed;
   try {
@@ -280,7 +306,14 @@ async function handleBatchInsert(
       : "";
 
   if (columns.length === 0) {
-    return insertDefaultValuesBatch(adapter, qualifiedTable, parsed.rows.length, returningClause, txId);
+    return insertDefaultValuesBatch(
+      adapter,
+      qualifiedTable,
+      parsed.rows.length,
+      returningClause,
+      txId,
+      buildProgressContext(context),
+    );
   }
 
   const { values, placeholders } = buildBatchInsertParams(parsed.rows, columns);
@@ -312,7 +345,7 @@ export function createBatchInsertTool(
     outputSchema: WriteQueryOutputSchema,
     annotations: write("Batch Insert"),
     icons: getToolIcons("core", write("Batch Insert")),
-    handler: async (params: unknown, _context: RequestContext) =>
-      handleBatchInsert(adapter, params),
+    handler: async (params: unknown, context: RequestContext) =>
+      handleBatchInsert(adapter, params, context),
   };
 }

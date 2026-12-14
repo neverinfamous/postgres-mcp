@@ -101,10 +101,16 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
         if (!execOut.ok) return execOut.errorResponse;
         const { result } = execOut;
 
+        const progressCtx = buildProgressContext(context);
+        const canStream =
+          parsed.stream === true &&
+          progressCtx !== undefined &&
+          context.isCodeMode !== true;
+
         const paged = sliceReadPageRows(
           result.rows ?? [],
           pagination,
-          parsed.stream === true,
+          canStream,
         );
         const fields = result.fields?.map((f) => ({
           name: f.name,
@@ -119,9 +125,9 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
             : {}),
         };
 
-        if (parsed.stream === true) {
+        if (canStream) {
           const streamedOut = await streamResultRows(
-            buildProgressContext(context),
+            progressCtx,
             paged.rows,
             parsed.chunkSize,
           );

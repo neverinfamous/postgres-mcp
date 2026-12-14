@@ -12,6 +12,11 @@ import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
 import { getErrnoCode } from "../../../utils/type-guards.js";
 import { runSequential } from "../../../utils/async-helpers.js";
+import {
+  buildProgressContext,
+  createBatchProgressReporter,
+  type ProgressContext,
+} from "../../../utils/progress-utils.js";
 import { getAuthContext } from "../../../auth/auth-context.js";
 import { hasScope, SCOPES } from "../../../auth/scopes.js";
 import {
@@ -309,6 +314,7 @@ async function executeTransactionStatements(
   statements: readonly { sql: string; params?: unknown[] | undefined }[],
   limit: number,
   results: unknown[],
+  progress: ProgressContext | undefined,
 ): Promise<void> {
   const txRecord =
     typeof adapter.getTransactionRecord === "function"
@@ -328,8 +334,21 @@ async function executeTransactionStatements(
   const restrictToDml = Boolean(
     authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN),
   );
+  const throttle =
+    statements.length <= 20
+      ? 1
+      : Math.max(1, Math.floor(statements.length / 10));
+  const reportProgress = createBatchProgressReporter(
+    progress,
+    statements.length,
+    throttle,
+  );
+  let executedCount = 0;
 
   await runSequential(statements, async (stmt) => {
+    if (progress?.signal?.aborted === true) {
+      throw new ValidationError("Transaction execution cancelled by client");
+    }
     if (effectiveReadOnly) {
       classifySqlForRead(stmt.sql);
     } else {
@@ -350,6 +369,11 @@ async function executeTransactionStatements(
       ...(result.rows &&
         result.rows.length > 0 && { rows: result.rows.slice(0, limit) }),
     });
+    executedCount += 1;
+    await reportProgress(
+      executedCount,
+      `Executed statement ${String(executedCount)} of ${String(statements.length)}`,
+    );
   });
 
   if (!isJoiningExisting) {
@@ -360,6 +384,7 @@ async function executeTransactionStatements(
 async function handleTransactionExecute(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<unknown> {
   let parsed: z.infer<typeof TransactionExecuteSchema>;
 
@@ -381,6 +406,7 @@ async function handleTransactionExecute(
     : await adapter.beginTransaction(isolationLevel, read_only);
 
   const results: unknown[] = [];
+  const progress = buildProgressContext(context);
 
   try {
     await executeTransactionStatements(
@@ -391,6 +417,7 @@ async function handleTransactionExecute(
       statements,
       limit,
       results,
+      progress,
     );
 
     return {
@@ -442,7 +469,7 @@ function createTransactionExecuteTool(
     outputSchema: TransactionExecuteOutputSchema,
     annotations: write("Transaction Execute"),
     icons: getToolIcons("transactions", write("Transaction Execute")),
-    handler: async (params: unknown, _context: RequestContext) =>
-      handleTransactionExecute(adapter, params),
+    handler: async (params: unknown, context: RequestContext) =>
+      handleTransactionExecute(adapter, params, context),
   };
 }

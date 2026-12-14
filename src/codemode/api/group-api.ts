@@ -7,11 +7,12 @@
  */
 
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
-import type { ToolDefinition } from "../../types/index.js";
+import type { RequestContext, ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCall } from "../../auth/scope-enforcement.js";
 import { assertWriteAllowedInContext } from "../readonly-context.js";
+import { getCodeModeProgressContext } from "../progress-context.js";
 import { METHOD_ALIASES } from "./maps.js";
 import { normalizeParams } from "./normalize.js";
 import {
@@ -19,6 +20,23 @@ import {
   asRecordArray,
   isRecord,
 } from "../../utils/type-guards.js";
+
+function buildCodeModeContext(adapter: PostgresAdapter): RequestContext {
+  const cmProgress = getCodeModeProgressContext();
+  const context = adapter.createContext(
+    undefined,
+    cmProgress?.server,
+    cmProgress?.progressToken,
+  );
+  if (cmProgress?.sendNotification !== undefined) {
+    context.sendNotification = cmProgress.sendNotification;
+  }
+  if (cmProgress?.signal !== undefined) {
+    context.signal = cmProgress.signal;
+  }
+  context.isCodeMode = true;
+  return context;
+}
 
 function registerTextWrappers(
   api: Record<string, (...args: unknown[]) => Promise<unknown>>,
@@ -186,7 +204,7 @@ function registerPerformanceWrappers(
     };
 
     if (auditInterceptor) {
-      const context = adapter.createContext();
+      const context = buildCodeModeContext(adapter);
       return auditInterceptor.around(
         "pg_analyze",
         { table: tableName, schema: schemaName },
@@ -224,7 +242,7 @@ export function createGroupApi(
             : "postgres",
         );
       }
-      const context = adapter.createContext();
+      const context = buildCodeModeContext(adapter);
 
       if (auditInterceptor) {
         return auditInterceptor.around(

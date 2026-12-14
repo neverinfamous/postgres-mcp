@@ -108,4 +108,10 @@ export interface RequestContext {
 
   /** Progress token from client request _meta */
   progressToken?: string | number;
+
+  /** Abort signal for request cancellation */
+  signal?: AbortSignal;
+
+  /** True when invoked inside pg_execute_code sandbox */
+  isCodeMode?: boolean;
 }

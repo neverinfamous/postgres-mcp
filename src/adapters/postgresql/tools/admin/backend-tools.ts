@@ -43,15 +43,19 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
       let parsedTarget: string | undefined;
       try {
         const parsed = ReindexSchema.parse(params);
-
-        const progress = buildProgressContext(context);
-        await sendProgress(progress, 1, 3, "Starting REINDEX...");
         parsedTarget = parsed.target;
         const concurrentlyClause =
           parsed.concurrently === true ? "CONCURRENTLY " : "";
 
         // Auto-default to current database when target is 'database' and name is not provided
         let effectiveName = parsed.name;
+        if (parsed.target !== "database" && effectiveName === undefined) {
+          return new ValidationError("name is required").toResponse();
+        }
+
+        const progress = buildProgressContext(context);
+        await sendProgress(progress, 1, 3, "Starting REINDEX...");
+
         if (parsed.target === "database" && effectiveName === undefined) {
           const dbResult = await adapter.executeQuery(
             "SELECT current_database()",
@@ -62,7 +66,6 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
 
         await sendProgress(progress, 2, 3, `Reindexing ${parsed.target}...`);
 
-        // name should always be defined at this point (refine ensures it for non-database targets)
         if (effectiveName === undefined) {
           return new ValidationError("name is required").toResponse();
         }

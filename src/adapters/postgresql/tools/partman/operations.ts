@@ -15,6 +15,10 @@ import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  buildProgressContext,
+  sendProgress,
+} from "../../../../utils/progress-utils.js";
+import {
   quoteCatalogIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -257,6 +261,7 @@ async function assertPartmanConfigExists(
 async function handlePartitionData(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
   const { parentTable, batchSize, lockWaitSeconds } =
     PartmanPartitionDataSchema.parse(params);
@@ -286,7 +291,16 @@ async function handlePartitionData(
   await assertPartmanConfigExists(adapter, partmanSchema, parentTable);
   const defaultPartitionName = resolveDefaultPartitionName(safeParent);
 
+  const progress = buildProgressContext(context);
+  await sendProgress(progress, 1, 3, "Counting default partition rows...");
+
   const rowsBeforeMove = await countDefaultRows(adapter, defaultPartitionName);
+  await sendProgress(
+    progress,
+    2,
+    3,
+    "Moving rows to child partitions...",
+  );
   const sql = `CALL ${partmanSchema}.partition_data_proc(${args.join(", ")})`;
   try {
     await callPartmanProcedure(adapter, partmanSchema, sql);
@@ -304,6 +318,7 @@ async function handlePartitionData(
   }
 
   const rowsAfterMove = await countDefaultRows(adapter, defaultPartitionName);
+  await sendProgress(progress, 3, 3, "Data partitioning complete");
   const rowsMoved = rowsBeforeMove - rowsAfterMove;
 
   return {
@@ -333,9 +348,9 @@ Creates new partitions if needed for the data being moved.`,
     outputSchema: PartmanPartitionDataOutputSchema,
     annotations: write("Partition Data"),
     icons: getToolIcons("partman", write("Partition Data")),
-    handler: async (params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, context: RequestContext) => {
       try {
-        return await handlePartitionData(adapter, params);
+        return await handlePartitionData(adapter, params, context);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_partman_partition_data",

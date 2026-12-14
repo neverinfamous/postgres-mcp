@@ -28,6 +28,10 @@ import {
 } from "../../schemas/index.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
+import {
+  buildProgressContext,
+  sendProgress,
+} from "../../../../utils/progress-utils.js";
 
 function resolveDistanceExpression(
   columnName: string,
@@ -414,6 +418,7 @@ function buildVectorIndexConfig(
 async function handleVectorCreateIndex(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<unknown> {
   try {
     const { table, column, type, metric, ifNotExists, lists, m, efConstruction, schema, indexName: customIndexName } =
@@ -433,10 +438,18 @@ async function handleVectorCreateIndex(
         };
       }
     }
+    const progress = buildProgressContext(context);
+    await sendProgress(
+      progress,
+      1,
+      2,
+      `Creating ${indexType} index on ${table}.${column}...`,
+    );
     try {
       await adapter.executeQuery(
         `CREATE INDEX ${cfg.indexName} ON ${sanitizeTableName(table, schema)} USING ${indexType} (${sanitizeIdentifier(column)} ${cfg.opsClass}) ${cfg.withClause} `,
       );
+      await sendProgress(progress, 2, 2, "Vector index created");
       return {
         success: true, index: cfg.indexNameRaw, type: indexType, metric, table, column,
         appliedParams: cfg.appliedParams, ifNotExists: ifNotExists ?? false,
@@ -463,7 +476,7 @@ export function createVectorCreateIndexTool(
     outputSchema: VectorCreateIndexOutputSchema,
     annotations: write("Create Vector Index"),
     icons: getToolIcons("vector", write("Create Vector Index")),
-    handler: async (params: unknown, _context: RequestContext) =>
-      handleVectorCreateIndex(adapter, params),
+    handler: async (params: unknown, context: RequestContext) =>
+      handleVectorCreateIndex(adapter, params, context),
   };
 }

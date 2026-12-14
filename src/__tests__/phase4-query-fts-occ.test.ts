@@ -145,6 +145,86 @@ describe("Phase 4: Cursor Pagination, Streaming, FTS Sanitization/Facets & OCC T
       expect(bufferedRes.streamed).toBeUndefined();
       expect(bufferedRes.rows).toHaveLength(25);
     });
+
+    it("enforces 500-row cap when stream: true is passed without progressToken or inside Code Mode", async () => {
+      const mockAdapter = createMockPostgresAdapter();
+      const rows = Array.from({ length: 600 }, (_, i) => ({ id: i + 1 }));
+      mockAdapter.executeReadQuery.mockResolvedValue({
+        rows,
+        executionTimeMs: 5,
+      });
+
+      const tool = createReadQueryTool(mockAdapter as unknown as PostgresAdapter);
+
+      const noTokenRes = (await tool.handler(
+        { sql: "SELECT id FROM items", stream: true },
+        createMockRequestContext(),
+      )) as {
+        streamed?: boolean;
+        rows?: unknown[];
+        rowCount: number;
+        truncated?: boolean;
+        nextCursor?: string;
+      };
+      expect(noTokenRes.streamed).toBeUndefined();
+      expect(noTokenRes.rows).toHaveLength(500);
+      expect(noTokenRes.rowCount).toBe(500);
+      expect(noTokenRes.truncated).toBe(true);
+      expect(noTokenRes.nextCursor).toBeDefined();
+
+      const sendNotification = vi.fn().mockResolvedValue(undefined);
+      const codeModeRes = (await tool.handler(
+        { sql: "SELECT id FROM items", stream: true },
+        {
+          ...createMockRequestContext(),
+          progressToken: "tok-cm",
+          sendNotification,
+          isCodeMode: true,
+        },
+      )) as {
+        streamed?: boolean;
+        rows?: unknown[];
+        truncated?: boolean;
+      };
+      expect(codeModeRes.streamed).toBeUndefined();
+      expect(codeModeRes.rows).toHaveLength(500);
+      expect(codeModeRes.truncated).toBe(true);
+      expect(sendNotification).not.toHaveBeenCalled();
+    });
+
+    it("surfaces an error when streaming fails mid-flight or is aborted", async () => {
+      const mockAdapter = createMockPostgresAdapter();
+      mockAdapter.executeReadQuery.mockResolvedValue({
+        rows: Array.from({ length: 15 }, (_, i) => ({ id: i + 1 })),
+        executionTimeMs: 2,
+      });
+
+      const tool = createReadQueryTool(mockAdapter as unknown as PostgresAdapter);
+      const failingRes = (await tool.handler(
+        { sql: "SELECT id FROM items", stream: true, chunkSize: 10 },
+        {
+          ...createMockRequestContext(),
+          progressToken: "tok-fail",
+          sendNotification: vi.fn().mockRejectedValue(new Error("SSE disconnected")),
+        },
+      )) as { success?: boolean; error?: string };
+      expect(failingRes.success).toBe(false);
+      expect(failingRes.error).toContain("SSE disconnected");
+
+      const controller = new AbortController();
+      controller.abort();
+      const abortedRes = (await tool.handler(
+        { sql: "SELECT id FROM items", stream: true, chunkSize: 10 },
+        {
+          ...createMockRequestContext(),
+          progressToken: "tok-aborted",
+          sendNotification: vi.fn().mockResolvedValue(undefined),
+          signal: controller.signal,
+        },
+      )) as { success?: boolean; error?: string };
+      expect(abortedRes.success).toBe(false);
+      expect(abortedRes.error).toContain("cancelled");
+    });
   });
 
   describe("Q1, Q2 & Q4: FTS query sanitization, cursor pagination & includeFacets", () => {

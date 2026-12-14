@@ -23,6 +23,11 @@ import { checkTableAndColumn, truncateVector } from "./data.js";
 import { asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
+  buildProgressContext,
+  sendProgress,
+  type ProgressContext,
+} from "../../../../utils/progress-utils.js";
+import {
   VectorClusterOutputSchema,
   VectorClusterSchemaBase,
   VectorClusterSchema,
@@ -46,17 +51,27 @@ async function runKMeansIterations(
   clusterSql: string,
   initialCentroids: string[],
   maxIter: number,
+  progress: ProgressContext | undefined,
 ): Promise<string[]> {
   let centroids = initialCentroids;
   let stopped = false;
   await runSequential(
     Array.from({ length: maxIter }, (_, i) => i),
-    async () => {
-      if (stopped) return;
+    async (iterIndex) => {
+      if (stopped || progress?.signal?.aborted === true) {
+        stopped = true;
+        return;
+      }
       try {
         const result = await adapter.executeQuery(clusterSql, [centroids]);
         centroids = (result.rows ?? []).map((r: Record<string, unknown>) =>
           asString(r["new_centroid"]),
+        );
+        await sendProgress(
+          progress,
+          iterIndex + 1,
+          maxIter,
+          `K-means iteration ${String(iterIndex + 1)} of ${String(maxIter)}...`,
         );
       } catch {
         stopped = true;
@@ -154,6 +169,7 @@ function buildClusterSql(
 async function handleVectorCluster(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<unknown> {
   try {
     const parsed = VectorClusterSchema.parse(params);
@@ -202,11 +218,15 @@ async function handleVectorCluster(
       };
     }
 
+    const progress = buildProgressContext(context);
+    await sendProgress(progress, 0, maxIter, "Starting K-means clustering...");
+
     const finalCentroids = await runKMeansIterations(
       adapter,
       buildClusterSql(tableName, columnName, sample),
       vectors.slice(0, k),
       maxIter,
+      progress,
     );
     return {
       success: true,
@@ -233,7 +253,7 @@ export function createVectorClusterTool(
     outputSchema: VectorClusterOutputSchema,
     annotations: readOnly("Vector Cluster"),
     icons: getToolIcons("vector", readOnly("Vector Cluster")),
-    handler: async (params: unknown, _context: RequestContext) =>
-      handleVectorCluster(adapter, params),
+    handler: async (params: unknown, context: RequestContext) =>
+      handleVectorCluster(adapter, params, context),
   };
 }

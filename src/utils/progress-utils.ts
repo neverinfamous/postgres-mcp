@@ -37,6 +37,8 @@ export interface ProgressContext {
   sendNotification?: RequestContext["sendNotification"];
   /** Progress token from request _meta (if client requested progress) */
   progressToken?: string | number;
+  /** Abort signal for request cancellation */
+  signal?: AbortSignal;
 }
 
 /**
@@ -59,6 +61,7 @@ export function buildProgressContext(
     ...(hasSender && ctx.sendNotification !== undefined
       ? { sendNotification: ctx.sendNotification }
       : {}),
+    ...(ctx.signal !== undefined ? { signal: ctx.signal } : {}),
     progressToken: ctx.progressToken,
   };
 }
@@ -76,8 +79,15 @@ export async function sendProgress(
   progress: number,
   total?: number,
   message?: string,
+  options?: { throwOnError?: boolean },
 ): Promise<void> {
   if (ctx?.progressToken === undefined) return;
+  if (ctx.signal?.aborted === true) {
+    if (options?.throwOnError === true) {
+      throw new Error("Operation cancelled by client");
+    }
+    return;
+  }
 
   try {
     const notification = {
@@ -95,7 +105,32 @@ export async function sendProgress(
     } else if (ctx.server !== undefined) {
       await ctx.server.server.notification(notification);
     }
-  } catch {
+  } catch (error: unknown) {
+    if (options?.throwOnError === true) {
+      throw error;
+    }
     // Non-critical: progress notifications are best-effort
   }
+}
+
+/**
+ * Create a throttled progress reporter for batch/loop operations.
+ */
+export function createBatchProgressReporter(
+  ctx: ProgressContext | undefined,
+  total: number,
+  throttle = 10,
+): (current: number, message?: string) => Promise<void> {
+  if (ctx === undefined || total <= 0) {
+    return () => Promise.resolve();
+  }
+  const step = Math.max(1, Math.trunc(throttle));
+  let lastReported = 0;
+
+  return async (current: number, message?: string) => {
+    if (current - lastReported >= step || current >= total) {
+      await sendProgress(ctx, current, total, message);
+      lastReported = current;
+    }
+  };
 }

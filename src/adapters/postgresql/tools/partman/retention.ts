@@ -14,6 +14,10 @@ import { adminIdempotent, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  buildProgressContext,
+  sendProgress,
+} from "../../../../utils/progress-utils.js";
+import {
   PartmanRetentionSchema,
   PartmanRetentionSchemaBase,
   PartmanUndoPartitionSchema,
@@ -179,6 +183,7 @@ Partitions older than the retention period will be dropped or detached during ma
 async function handleUndoPartition(
   adapter: PostgresAdapter,
   params: unknown,
+  context: RequestContext,
 ): Promise<Record<string, unknown>> {
   const { parentTable, targetTable, batchSize, keepTable } =
     PartmanUndoPartitionSchema.parse(params);
@@ -224,8 +229,11 @@ async function handleUndoPartition(
     args.push(`p_keep_table := ${keepTable ? "true" : "false"}`);
   }
   const sql = `CALL ${partmanSchema}.undo_partition_proc(${args.join(", ")})`;
+  const progress = buildProgressContext(context);
+  await sendProgress(progress, 1, 2, "Undoing partition set...");
   try {
     await callPartmanProcedure(adapter, partmanSchema, sql);
+    await sendProgress(progress, 2, 2, "Partition set undone");
   } catch (error: unknown) {
     const errorMsg = error instanceof Error ? error.message : String(error);
     const firstLine = errorMsg.split("\n")[0] ?? errorMsg;
@@ -272,9 +280,9 @@ Example: undoPartition({ parentTable: "public.events", targetTable: "public.even
     outputSchema: PartmanUndoPartitionOutputSchema,
     annotations: destructive("Undo Partitioning"),
     icons: getToolIcons("partman", destructive("Undo Partitioning")),
-    handler: async (params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, context: RequestContext) => {
       try {
-        return await handleUndoPartition(adapter, params);
+        return await handleUndoPartition(adapter, params, context);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
           tool: "pg_partman_undo_partition",
