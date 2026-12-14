@@ -253,3 +253,18 @@ export interface TableInfo {
       }[]
     | undefined;
 }
+
+/**
+ * Target relation identified from a table-scoped DDL statement
+ */
+export interface DdlTableTarget {
+  readonly schema: string;
+  readonly table: string;
+}
+
+/**
+ * Event emitted after a committed DDL mutation
+ */
+export interface SchemaChangeEvent {
+  readonly targets: readonly DdlTableTarget[] | "all";
+}

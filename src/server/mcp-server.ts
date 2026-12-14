@@ -23,7 +23,11 @@ import type { AuditConfig, SnapshotQueryAdapter } from "../audit/index.js";
 import { buildSdkServerOptions } from "./sdk-options.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
 import { SubscriptionManager } from "./subscription-manager.js";
-import { setupSubscriptions } from "./subscriptions.js";
+import {
+  setupSubscriptions,
+  startHealthSubscriptionPoller,
+} from "./subscriptions.js";
+import { insightsManager } from "../utils/insights-manager.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
@@ -132,6 +136,7 @@ export class PostgresMcpServer {
   private ownsAuditLifecycle = false;
   private ownsSubscriptionLifecycle = false;
   private healthInterval: NodeJS.Timeout | null = null;
+  private unsubscribeInsights: (() => void) | null = null;
   private readonly quietRegistration: boolean;
   public readonly subscriptionManager: SubscriptionManager;
 
@@ -205,20 +210,21 @@ export class PostgresMcpServer {
       mgr = new SubscriptionManager(this.mcpServer);
       this.ownsSubscriptionLifecycle = true;
       if (!stateless) {
-        this.adapter.setSchemaChangeListener(() => {
-          void mgr.notifySchemaSubscribers();
+        this.adapter.setSchemaChangeListener((event) => {
+          void mgr.notifySchemaSubscribers(event);
         });
-        this.healthInterval = setInterval(() => {
-          if (mgr.hasSubscribers("postgres://health")) {
-            void mgr.notifyResourceUpdated("postgres://health");
-          }
-        }, 60_000);
-        this.healthInterval.unref();
+        this.healthInterval = startHealthSubscriptionPoller(this.adapter, mgr);
+        this.unsubscribeInsights = insightsManager.subscribe(() => {
+          void mgr.notifyResourceUpdated("postgres://insights");
+        });
       }
     }
     if (!stateless) {
-      setupSubscriptions(this.mcpServer, mgr, () =>
-        this.adapter.getConnectedDatabaseName(),
+      setupSubscriptions(
+        this.mcpServer,
+        mgr,
+        () => this.adapter.getConnectedDatabaseName(),
+        { requireSessionId: shared !== undefined },
       );
     }
     return mgr;
@@ -362,11 +368,16 @@ export class PostgresMcpServer {
       clearInterval(this.healthInterval);
       this.healthInterval = null;
     }
+    if (this.unsubscribeInsights !== null) {
+      this.unsubscribeInsights();
+      this.unsubscribeInsights = null;
+    }
 
     try {
       this.subscriptionManager.unregisterServer(this.mcpServer);
       if (this.ownsSubscriptionLifecycle) {
         this.adapter.setSchemaChangeListener(null);
+        this.subscriptionManager.dispose();
       }
       if (this.metricsHttpServer !== null) {
         const srv = this.metricsHttpServer;

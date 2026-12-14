@@ -581,7 +581,7 @@ This server provides **25 static `postgres://` resources**, **2 `ResourceTemplat
 | PostGIS               | `postgres://postgis`      | PostGIS spatial columns and index status                           |
 | Crypto                | `postgres://crypto`       | pgcrypto availability and security recommendations                 |
 | Docstore              | `postgres://docstore`     | JSONB document collection overview                                 |
-| Insights              | `postgres://insights`     | AI-appended business insights and observations                     |
+| Insights              | `postgres://insights`     | AI-appended business insights and observations (subscribable)      |
 | Help Index            | `postgres://help`         | Filter-aware directory of enabled tool groups and workflow topics  |
 | Audit                 | `postgres://audit`        | Audit trail with token summary and top tools (`admin` OAuth scope) |
 | Metrics               | `postgres://metrics`      | In-process `MetricsRegistry` counters, latencies, and pool stats   |
@@ -589,7 +589,7 @@ This server provides **25 static `postgres://` resources**, **2 `ResourceTemplat
 | Table DDL (Template)  | `postgres://table/{name}` | `ResourceTemplate`: single-table schema (`schema.table`, subscribable) |
 | Bundled Skills (3)    | `skill://{name}/SKILL.md` | SEP-2640 agent skills: `postgres`, `opentelemetry`, `datadog`      |
 
-> **Subscriptions (`resources/subscribe`):** Clients can subscribe to `postgres://health`, `postgres://schema`, `postgres://tables`, and `postgres://table/{name}` (`resources/unsubscribe` to stop) for `notifications/resources/updated` change events.
+> **Subscriptions (`resources/subscribe`):** Clients can subscribe to `postgres://health`, `postgres://schema`, `postgres://tables`, `postgres://table/{name}`, and `postgres://insights` (`resources/unsubscribe` to stop) for `notifications/resources/updated` change events.
 
 ## 🔧 Extension Support
 

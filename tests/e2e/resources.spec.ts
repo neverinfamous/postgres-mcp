@@ -126,6 +126,35 @@ test.describe("E2E Resource Reads (via MCP SDK Client)", () => {
     await client.unsubscribeResource({ uri: "postgres://schema" });
   });
 
+  test("should receive notifications/resources/updated for postgres://insights over Streamable HTTP", async () => {
+    const updatedPromise = new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        reject(new Error("Timed out waiting for postgres://insights update"));
+      }, 10_000);
+      client.setNotificationHandler(
+        "notifications/resources/updated",
+        (notification) => {
+          if (notification.params.uri === "postgres://insights") {
+            clearTimeout(timer);
+            resolve(notification.params.uri);
+          }
+        },
+      );
+    });
+
+    await client.subscribeResource({ uri: "postgres://insights" });
+    try {
+      await client.callTool({
+        name: "pg_append_insight",
+        arguments: { insight: "E2E subscription notification check" },
+      });
+      const updatedUri = await updatedPromise;
+      expect(updatedUri).toBe("postgres://insights");
+    } finally {
+      await client.unsubscribeResource({ uri: "postgres://insights" });
+    }
+  });
+
   test("should serve SEP-2640 bundled skills via skills/list, skills/get, and skill:// URIs", async () => {
     const skillsClient = new SkillsClient(client);
     const listing = await skillsClient.list();

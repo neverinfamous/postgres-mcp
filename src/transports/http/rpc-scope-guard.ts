@@ -64,6 +64,17 @@ function checkSingleRpcMessage(
     }
   }
 
+  if (
+    method === "resources/subscribe" ||
+    method === "resources/unsubscribe"
+  ) {
+    if (!hasScope(authCtx.scopes, SCOPES.READ)) {
+      writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));
+      return false;
+    }
+    return true;
+  }
+
   if (method === "resources/read" || method === "resources/directory/read") {
     const params = isRecord(msg["params"]) ? msg["params"] : undefined;
     const uri = typeof params?.["uri"] === "string" ? params["uri"] : "";

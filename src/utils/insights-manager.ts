@@ -9,6 +9,7 @@ import {
   redactInlineSecrets,
   stripUnsafeControlChars,
 } from "./log-sanitizer.js";
+import { logger } from "./logger.js";
 
 const MAX_INSIGHTS = 500;
 const MAX_INSIGHT_CHARS = 4_000;
@@ -19,6 +20,30 @@ const MAX_INSIGHT_CHARS = 4_000;
  */
 class InsightsManager {
   private insights: string[] = [];
+  private readonly listeners = new Set<() => void>();
+
+  /**
+   * Subscribe to insight additions or clears. Returns an unsubscribe callback.
+   */
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notifyListeners(): void {
+    for (const listener of [...this.listeners]) {
+      try {
+        listener();
+      } catch (error: unknown) {
+        logger.error("Insights listener failed", {
+          module: "RESOURCES",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
 
   /**
    * Append a new business insight (sanitized and bounded).
@@ -40,6 +65,7 @@ class InsightsManager {
       this.insights.shift();
     }
     this.insights.push(sanitized);
+    this.notifyListeners();
   }
 
   /**
@@ -60,7 +86,11 @@ class InsightsManager {
    * Clear all insights
    */
   clear(): void {
+    if (this.insights.length === 0) {
+      return;
+    }
     this.insights = [];
+    this.notifyListeners();
   }
 
   /**

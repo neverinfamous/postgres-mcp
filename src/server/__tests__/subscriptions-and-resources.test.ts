@@ -7,18 +7,26 @@
  */
 
 import type { ServerResponse } from "node:http";
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { InMemoryTransport, McpServer } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import { PostgresAdapter } from "../../adapters/postgresql/index.js";
+import {
+  analyzeDdlStatement,
+  invalidateCacheForDdl,
+} from "../../adapters/postgresql/adapter-cache.js";
 import { getPostgresResources } from "../../adapters/postgresql/resources/index.js";
 import { parseToolFilter } from "../../filtering/tool-filter.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
+import { insightsManager } from "../../utils/insights-manager.js";
 import {
   SubscriptionManager,
   MAX_SUBSCRIPTIONS_PER_SESSION,
 } from "../subscription-manager.js";
-import { setupSubscriptions } from "../subscriptions.js";
+import {
+  setupSubscriptions,
+  startHealthSubscriptionPoller,
+} from "../subscriptions.js";
 import {
   registerDynamicTableResource,
   registerHelpResources,
@@ -147,6 +155,259 @@ describe("ResourceTemplates (postgres://help/{group} & postgres://table/{name}) 
   });
 });
 
+describe("SubscriptionManager Optimization & Hardening", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    insightsManager.clear();
+  });
+
+  it("delivers targeted DDL notifications only to matching subscribed tables", async () => {
+    const server = new McpServer(
+      { name: "test-targeted", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server);
+    mgr.subscribe("postgres://schema", "s1");
+    mgr.subscribe("postgres://tables", "s1");
+    mgr.subscribe("postgres://table/users", "s1");
+    mgr.subscribe("postgres://table/public.users", "s1");
+    mgr.subscribe("postgres://table/PUBLIC.USERS", "s1");
+    mgr.subscribe("postgres://table/orders", "s1");
+    mgr.subscribe("postgres://table/analytics.users", "s1");
+
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "public", table: "users" }],
+    });
+
+    const notified = sendSpy.mock.calls.map((c) => c[0].uri);
+    expect(notified).toContain("postgres://schema");
+    expect(notified).toContain("postgres://tables");
+    expect(notified).toContain("postgres://table/users");
+    expect(notified).toContain("postgres://table/public.users");
+    expect(notified).toContain("postgres://table/PUBLIC.USERS");
+    expect(notified).not.toContain("postgres://table/orders");
+    expect(notified).not.toContain("postgres://table/analytics.users");
+
+    sendSpy.mockClear();
+    await mgr.notifySchemaSubscribers({ targets: "all" });
+    const allNotified = sendSpy.mock.calls.map((c) => c[0].uri);
+    expect(allNotified).toContain("postgres://table/orders");
+    expect(allNotified).toContain("postgres://table/analytics.users");
+    mgr.dispose();
+  });
+
+  it("debounces rapid DDL bursts and cancels pending timers on dispose", async () => {
+    vi.useFakeTimers();
+    const server = new McpServer(
+      { name: "test-debounce", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const mgr = new SubscriptionManager(server, { debounceMs: 25 });
+    mgr.registerSessionServer("s1", server);
+    mgr.subscribe("postgres://schema", "s1");
+    mgr.subscribe("postgres://table/users", "s1");
+    mgr.subscribe("postgres://table/orders", "s1");
+
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "public", table: "users" }],
+    });
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "public", table: "orders" }],
+    });
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(25);
+    const notified = sendSpy.mock.calls.map((c) => c[0].uri);
+    expect(notified).toEqual([
+      "postgres://schema",
+      "postgres://table/users",
+      "postgres://table/orders",
+    ]);
+
+    sendSpy.mockClear();
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "public", table: "users" }],
+    });
+    mgr.dispose();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(sendSpy).not.toHaveBeenCalled();
+  });
+
+  it("auto-prunes disconnected session servers during notification", async () => {
+    const server = new McpServer(
+      { name: "test-dead", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(false);
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    mgr.registerSessionServer("dead-sess", server);
+    mgr.subscribe("postgres://health", "dead-sess");
+
+    await mgr.notifyResourceUpdated("postgres://health");
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(mgr.hasSubscribers("postgres://health")).toBe(false);
+    mgr.dispose();
+  });
+
+  it("analyzes multi-statement and schema-wide DDL in a single pass", () => {
+    const targeted = analyzeDdlStatement(
+      "SELECT 1; /* comment */ ALTER TABLE analytics.events ADD COLUMN id int;",
+    );
+    expect(targeted).toEqual({
+      targets: [{ schema: "analytics", table: "events" }],
+    });
+
+    const schemaWide = analyzeDdlStatement(
+      "CREATE TABLE public.items (id int); CREATE INDEX idx_items ON public.items (id);",
+    );
+    expect(schemaWide).toEqual({ targets: "all" });
+
+    expect(analyzeDdlStatement("SELECT * FROM public.users")).toBeNull();
+
+    const cache = new Map();
+    cache.set("describe:public.users", { data: {}, timestamp: Date.now() });
+    cache.set("describe:public.orders", { data: {}, timestamp: Date.now() });
+    const evt = invalidateCacheForDdl(
+      cache,
+      "ALTER TABLE public.users ADD COLUMN active boolean;",
+    );
+    expect(evt).toEqual({ targets: [{ schema: "public", table: "users" }] });
+    expect(cache.has("describe:public.users")).toBe(false);
+    expect(cache.has("describe:public.orders")).toBe(true);
+  });
+
+  it("enforces ingress ordering (cap -> auth -> subscribable -> sessionId)", async () => {
+    const server = new McpServer(
+      { name: "test-security", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    setupSubscriptions(server, mgr, () => "appdb", { requireSessionId: true });
+
+    const client = new Client({ name: "sec-client", version: "1.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    await client.connect(ct);
+
+    try {
+      await expect(
+        client.subscribeResource({ uri: `postgres://table/${"a".repeat(520)}` }),
+      ).rejects.toThrow(/Invalid resource URI/);
+
+      await expect(
+        runWithAuthContext(
+          { authenticated: true, scopes: [], claims: { sub: "u1" } },
+          () => client.subscribeResource({ uri: "postgres://audit" }),
+        ),
+      ).rejects.toThrow(/Forbidden/);
+
+      await expect(
+        client.subscribeResource({ uri: "postgres://health" }),
+      ).rejects.toThrow(/Session ID required/);
+    } finally {
+      await client.close();
+      await server.close();
+      mgr.dispose();
+    }
+  });
+
+  it("polls postgres://health only when subscribed and notifies only on status change", async () => {
+    vi.useFakeTimers();
+    const adapter = new PostgresAdapter();
+    vi.spyOn(adapter, "isConnected").mockReturnValue(true);
+    const healthSpy = vi
+      .spyOn(adapter, "getHealth")
+      .mockResolvedValue({ connected: true, version: "17.2" });
+
+    const server = new McpServer(
+      { name: "test-health-poll", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server);
+
+    const timer = startHealthSubscriptionPoller(adapter, mgr, 1000);
+    try {
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(healthSpy).not.toHaveBeenCalled();
+
+      mgr.subscribe("postgres://health", "s1");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(healthSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(healthSpy).toHaveBeenCalledTimes(2);
+      expect(sendSpy).not.toHaveBeenCalled();
+
+      healthSpy.mockResolvedValueOnce({
+        connected: false,
+        error: "connection lost",
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(sendSpy).toHaveBeenCalledTimes(1);
+      expect(sendSpy).toHaveBeenCalledWith({ uri: "postgres://health" });
+    } finally {
+      clearInterval(timer);
+      mgr.dispose();
+    }
+  });
+
+  it("delivers live notifications for postgres://insights when insightsManager updates", async () => {
+    const server = new McpServer(
+      { name: "test-insights-sub", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    setupSubscriptions(server, mgr, () => "appdb");
+    const unsubInsights = insightsManager.subscribe(() => {
+      void mgr.notifyResourceUpdated("postgres://insights");
+    });
+
+    const client = new Client({ name: "insights-client", version: "1.0.0" });
+    const received: string[] = [];
+    client.setNotificationHandler(
+      "notifications/resources/updated",
+      (notification) => {
+        received.push(notification.params.uri);
+      },
+    );
+
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    await client.connect(ct);
+
+    try {
+      await client.subscribeResource({ uri: "postgres://insights" });
+      insightsManager.append("Index idx_orders_user_id has 0 scans");
+      await vi.waitFor(() => {
+        expect(received).toContain("postgres://insights");
+      });
+    } finally {
+      unsubInsights();
+      await client.close();
+      await server.close();
+      mgr.dispose();
+    }
+  });
+});
+
 describe("enforceHttpRpcScopeGuard", () => {
   function createMockRes(): {
     res: ServerResponse;
@@ -200,6 +461,19 @@ describe("enforceHttpRpcScopeGuard", () => {
         enforceHttpRpcScopeGuard({ method: "skills/list" }, deniedSkillList.res),
       ).toBe(false);
       expect(deniedSkillList.getStatus()).toBe(403);
+
+      expect(
+        enforceHttpRpcScopeGuard(
+          { method: "resources/subscribe", params: { uri: "postgres://health" } },
+          deniedSkillList.res,
+        ),
+      ).toBe(false);
+      expect(
+        enforceHttpRpcScopeGuard(
+          { method: "resources/unsubscribe", params: { uri: "postgres://health" } },
+          deniedSkillList.res,
+        ),
+      ).toBe(false);
 
       const deniedSkillUri = createMockRes();
       expect(

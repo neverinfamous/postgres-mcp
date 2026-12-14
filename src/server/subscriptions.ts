@@ -7,9 +7,14 @@ import {
   ProtocolErrorCode,
   type McpServer,
 } from "@modelcontextprotocol/server";
-import type { SubscriptionManager } from "./subscription-manager.js";
+import type { DatabaseAdapter } from "../adapters/database-adapter.js";
+import {
+  parseTableResourceTarget,
+  type SubscriptionManager,
+} from "./subscription-manager.js";
 import { isRecord } from "../utils/type-guards.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { logger } from "../utils/logger.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import {
   authorizeResourceRead,
@@ -17,13 +22,21 @@ import {
 } from "../auth/scope-enforcement.js";
 import { isOAuthError } from "../auth/errors.js";
 
-const VALID_TABLE_URI_RE =
-  /^postgres:\/\/table\/(?:([a-zA-Z_][a-zA-Z0-9_$]{0,62})\.)?([a-zA-Z_][a-zA-Z0-9_$]{0,62})$/;
+export { parseTableResourceTarget };
 
-function extractSessionId(ctx: {
-  sessionId?: string;
-  http?: { req?: { headers?: unknown } };
-}): string {
+export const MAX_SUBSCRIPTION_URI_LENGTH = 512;
+
+export interface SetupSubscriptionsOptions {
+  requireSessionId?: boolean | undefined;
+}
+
+function extractSessionId(
+  ctx: {
+    sessionId?: string;
+    http?: { req?: { headers?: unknown } };
+  },
+  requireSessionId = false,
+): string {
   if (ctx.sessionId !== undefined && ctx.sessionId !== "") {
     return ctx.sessionId;
   }
@@ -42,29 +55,25 @@ function extractSessionId(ctx: {
       }
     }
   }
+  if (requireSessionId) {
+    throw new ProtocolError(
+      ProtocolErrorCode.InvalidRequest,
+      "Session ID required for resource subscriptions",
+    );
+  }
   return "default";
-}
-
-export function parseTableResourceTarget(
-  uri: string,
-): { schema?: string; table: string } | null {
-  const match = VALID_TABLE_URI_RE.exec(uri);
-  if (!match) return null;
-  const schema = match[1];
-  const table = match[2];
-  if (!table) return null;
-  return schema !== undefined ? { schema, table } : { table };
 }
 
 export function isSubscribableUri(uri: string): boolean {
   if (
     uri === "postgres://schema" ||
     uri === "postgres://tables" ||
-    uri === "postgres://health"
+    uri === "postgres://health" ||
+    uri === "postgres://insights"
   ) {
     return true;
   }
-  return VALID_TABLE_URI_RE.test(uri);
+  return parseTableResourceTarget(uri) !== null;
 }
 
 function enforceSubscriptionScope(
@@ -105,10 +114,20 @@ export function setupSubscriptions(
   server: McpServer,
   subscriptionManager: SubscriptionManager,
   getConnectedDatabase?: () => string | undefined,
+  options?: SetupSubscriptionsOptions,
 ): void {
+  const requireSessionId = options?.requireSessionId === true;
+
   server.server.setRequestHandler("resources/subscribe", (request, ctx) => {
     const uri = request.params.uri;
-    const sessionId = extractSessionId(ctx);
+    if (uri.length === 0 || uri.length > MAX_SUBSCRIPTION_URI_LENGTH) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Invalid resource URI",
+      );
+    }
+
+    enforceSubscriptionScope(uri, getConnectedDatabase);
 
     if (!isSubscribableUri(uri)) {
       throw new ProtocolError(
@@ -117,20 +136,78 @@ export function setupSubscriptions(
       );
     }
 
-    enforceSubscriptionScope(uri, getConnectedDatabase);
-
-    subscriptionManager.registerSessionServer(sessionId, server);
+    const sessionId = extractSessionId(ctx, requireSessionId);
     subscriptionManager.subscribe(uri, sessionId);
+    subscriptionManager.registerSessionServer(sessionId, server);
     return {};
   });
 
   server.server.setRequestHandler("resources/unsubscribe", (request, ctx) => {
     const uri = request.params.uri;
-    const sessionId = extractSessionId(ctx);
+    if (uri.length === 0 || uri.length > MAX_SUBSCRIPTION_URI_LENGTH) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        "Invalid resource URI",
+      );
+    }
 
     enforceSubscriptionScope(uri, getConnectedDatabase);
 
+    const sessionId = extractSessionId(ctx, requireSessionId);
     subscriptionManager.unsubscribe(uri, sessionId);
     return {};
   });
+}
+
+/**
+ * Poll `postgres://health` only when at least one subscriber is active,
+ * emitting notifications only when connection/health status actually changes.
+ */
+export function startHealthSubscriptionPoller(
+  adapter: DatabaseAdapter,
+  subscriptionManager: SubscriptionManager,
+  intervalMs = 60_000,
+): NodeJS.Timeout {
+  let lastFingerprint: string | null = null;
+  let inFlight = false;
+
+  const timer = setInterval(() => {
+    if (!subscriptionManager.hasSubscribers("postgres://health")) {
+      lastFingerprint = null;
+      return;
+    }
+    if (inFlight) return;
+    inFlight = true;
+
+    void (async () => {
+      try {
+        const health = adapter.isConnected()
+          ? await adapter.getHealth()
+          : { connected: false, error: "Not connected" };
+        const dbName =
+          typeof health.details?.["database"] === "string"
+            ? health.details["database"]
+            : "";
+        const fp = `${String(health.connected)}|${health.error ?? ""}|${health.version ?? ""}|${dbName}`;
+        if (lastFingerprint === null) {
+          lastFingerprint = fp;
+          return;
+        }
+        if (fp !== lastFingerprint) {
+          lastFingerprint = fp;
+          await subscriptionManager.notifyResourceUpdated("postgres://health");
+        }
+      } catch (error: unknown) {
+        logger.warn("Health subscription poll failed", {
+          module: "RESOURCES",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      } finally {
+        inFlight = false;
+      }
+    })();
+  }, intervalMs);
+
+  timer.unref();
+  return timer;
 }

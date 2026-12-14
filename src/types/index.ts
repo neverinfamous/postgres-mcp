@@ -19,6 +19,8 @@ export type {
   ColumnInfo,
   FieldInfo,
   TableInfo,
+  DdlTableTarget,
+  SchemaChangeEvent,
 } from "./database.js";
 
 // Schema metadata types

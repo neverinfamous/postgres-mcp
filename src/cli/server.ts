@@ -13,6 +13,8 @@ import {
 } from "../server/mcp-server.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { SubscriptionManager } from "../server/subscription-manager.js";
+import { startHealthSubscriptionPoller } from "../server/subscriptions.js";
+import { insightsManager } from "../utils/insights-manager.js";
 import { startBackgroundSystemDb } from "../server/observability.js";
 import { metrics, type SystemDb } from "../observability/index.js";
 import { logger } from "../utils/logger.js";
@@ -243,13 +245,17 @@ function registerHttpSignalShutdown(
   systemDb: SystemDb | null,
   systemDbInitPromise: Promise<void> | null,
   healthInterval: NodeJS.Timeout | null,
+  unsubscribeInsights: (() => void) | null,
+  sharedSubscriptionManager: SubscriptionManager,
 ): void {
   const shutdown = (): void => {
     logger.info("Shutting down...");
     if (healthInterval !== null) {
       clearInterval(healthInterval);
     }
+    unsubscribeInsights?.();
     adapter.setSchemaChangeListener(null);
+    sharedSubscriptionManager.dispose();
     void httpTransport
       .stop()
       .then(async () => {
@@ -320,21 +326,27 @@ function initHttpSubscriptionLifecycle(
 ): {
   sharedSubscriptionManager: SubscriptionManager;
   healthInterval: NodeJS.Timeout | null;
+  unsubscribeInsights: (() => void) | null;
 } {
   const sharedSubscriptionManager = new SubscriptionManager();
   if (stateless) {
-    return { sharedSubscriptionManager, healthInterval: null };
+    return {
+      sharedSubscriptionManager,
+      healthInterval: null,
+      unsubscribeInsights: null,
+    };
   }
-  adapter.setSchemaChangeListener(() => {
-    void sharedSubscriptionManager.notifySchemaSubscribers();
+  adapter.setSchemaChangeListener((event) => {
+    void sharedSubscriptionManager.notifySchemaSubscribers(event);
   });
-  const healthInterval = setInterval(() => {
-    if (sharedSubscriptionManager.hasSubscribers("postgres://health")) {
-      void sharedSubscriptionManager.notifyResourceUpdated("postgres://health");
-    }
-  }, 60_000);
-  healthInterval.unref();
-  return { sharedSubscriptionManager, healthInterval };
+  const healthInterval = startHealthSubscriptionPoller(
+    adapter,
+    sharedSubscriptionManager,
+  );
+  const unsubscribeInsights = insightsManager.subscribe(() => {
+    void sharedSubscriptionManager.notifyResourceUpdated("postgres://insights");
+  });
+  return { sharedSubscriptionManager, healthInterval, unsubscribeInsights };
 }
 
 export async function startHttpServer(
@@ -379,7 +391,7 @@ export async function startHttpServer(
 
   const stateless = options.stateless === true;
   const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
-  const { sharedSubscriptionManager, healthInterval } =
+  const { sharedSubscriptionManager, healthInterval, unsubscribeInsights } =
     initHttpSubscriptionLifecycle(adapter, stateless);
 
   const activeSessionServers = new Set<PostgresMcpServer>();
@@ -404,6 +416,8 @@ export async function startHttpServer(
     systemDb,
     systemDbInitPromise,
     healthInterval,
+    unsubscribeInsights,
+    sharedSubscriptionManager,
   );
 
   await httpTransport.start();

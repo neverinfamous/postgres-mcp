@@ -7,7 +7,7 @@
  */
 
 import type { PoolClient, QueryResult as PgQueryResult } from "pg";
-import type { QueryResult } from "../../types/index.js";
+import type { DdlTableTarget, QueryResult } from "../../types/index.js";
 import {
   ConnectionError,
   TransactionError,
@@ -44,6 +44,11 @@ export interface TransactionRecord {
   readonly readOnly: boolean;
   readonly ownerKey: string | null;
   hasDdl: boolean;
+  /**
+   * [INVARIANT]: Tracks table targets touched by DDL within this transaction.
+   * `ROLLBACK TO SAVEPOINT` conservatively preserves recorded targets (over-notifying is safe).
+   */
+  ddlTargets: Map<string, DdlTableTarget> | "all" | null;
   readonly createdAt: number;
   lastUsedAt: number;
 }
@@ -160,6 +165,7 @@ export async function beginTransaction(
       readOnly: readOnly === true,
       ownerKey: resolveCurrentOwnerKey(),
       hasDdl: false,
+      ddlTargets: null,
       createdAt: now,
       lastUsedAt: now,
     });

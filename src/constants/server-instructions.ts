@@ -43,8 +43,9 @@ export const INSTRUCTIONS = `# postgres-mcp (PostgreSQL MCP Server)
 ## Subscriptions
 
 Supports MCP \`resources/subscribe\` (stateful HTTP & stdio) for live change notifications:
-- \`postgres://health\`: Polled every 60 seconds when subscribed.
-- \`postgres://schema\`, \`postgres://tables\`, \`postgres://table/{name}\`: Event-driven notifications on DDL changes.
+- \`postgres://health\`: Polled every 60 seconds when subscribed (notifies on status change).
+- \`postgres://schema\`, \`postgres://tables\`, \`postgres://table/{name}\`: Targeted, debounced notifications on DDL changes.
+- \`postgres://insights\`: Event-driven notifications when \`pg_append_insight\` updates the memo.
 
 ## Structured Errors
 

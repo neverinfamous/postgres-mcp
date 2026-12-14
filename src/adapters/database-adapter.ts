@@ -19,6 +19,7 @@ import type {
   PromptDefinition,
   RequestContext,
   ToolGroup,
+  SchemaChangeEvent,
 } from "../types/index.js";
 import {
   registerAdapterTools,
@@ -60,17 +61,22 @@ export abstract class DatabaseAdapter {
   private forceReadonlyCodeMode = false;
 
   /** Optional listener invoked when DDL mutations modify database schema */
-  private schemaChangeListener: (() => void) | null = null;
+  private schemaChangeListener: ((event: SchemaChangeEvent) => void) | null =
+    null;
 
   /**
    * Register a callback invoked after committed DDL mutations (for MCP `resources/subscribe`).
    */
-  setSchemaChangeListener(listener: (() => void) | null): void {
+  setSchemaChangeListener(
+    listener: ((event: SchemaChangeEvent) => void) | null,
+  ): void {
     this.schemaChangeListener = listener;
   }
 
-  protected notifySchemaChanged(): void {
-    this.schemaChangeListener?.();
+  protected notifySchemaChanged(
+    event: SchemaChangeEvent = { targets: "all" },
+  ): void {
+    this.schemaChangeListener?.(event);
   }
 
   /**

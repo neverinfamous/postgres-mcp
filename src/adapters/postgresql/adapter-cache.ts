@@ -6,6 +6,7 @@
  */
 
 import { tokenizePgSql, type PgToken } from "../../utils/pg-sql-lexer.js";
+import type { DdlTableTarget, SchemaChangeEvent } from "../../types/index.js";
 
 const MAX_METADATA_CACHE_ENTRIES = 500;
 const rawTtl = process.env["METADATA_CACHE_TTL_MS"] ?? "30000";
@@ -72,24 +73,23 @@ export function invalidateSchemaCache(cache: MetadataCache): void {
   }
 }
 
-const DDL_VERBS = new Set(["ALTER", "CREATE", "DROP", "TRUNCATE"]);
-
-export function isDdlStatement(sql: string): boolean {
-  try {
-    const tokens = tokenizePgSql(sql);
-    const first = tokens[0];
-    return first?.kind === "word" && DDL_VERBS.has(first.upper);
-  } catch {
-    return false;
-  }
-}
+const DDL_VERBS = new Set([
+  "ALTER",
+  "CREATE",
+  "DROP",
+  "TRUNCATE",
+  "COMMENT",
+  "REFRESH",
+]);
 
 function readTargetRelation(
   tokens: readonly PgToken[],
   startIdx: number,
-): { schema: string; table: string } | null {
+  endIdx: number,
+): DdlTableTarget | null {
   let idx = startIdx;
   while (
+    idx < endIdx &&
     tokens[idx]?.kind === "word" &&
     (tokens[idx]?.upper === "IF" ||
       tokens[idx]?.upper === "NOT" ||
@@ -98,57 +98,153 @@ function readTargetRelation(
   ) {
     idx++;
   }
+  if (idx >= endIdx) return null;
   const first = tokens[idx];
   if (first?.kind !== "word" && first?.kind !== "ident") return null;
   if (
+    idx + 2 < endIdx &&
     tokens[idx + 1]?.kind === "dot" &&
     (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
   ) {
     const second = tokens[idx + 2];
     if (second !== undefined) {
-      return { schema: first.raw, table: second.raw };
+      return {
+        schema: first.lower,
+        table: second.lower,
+      };
     }
   }
-  return { schema: "public", table: first.raw };
+  return { schema: "public", table: first.lower };
 }
 
-/**
- * Detect DDL statements lexically (ignoring leading/inline comments) and invalidate cache entries.
- */
-export function invalidateCacheForDdl(cache: MetadataCache, sql: string): void {
-  let tokens: PgToken[];
-  try {
-    tokens = tokenizePgSql(sql);
-  } catch {
-    invalidateSchemaCache(cache);
-    return;
-  }
-  const first = tokens[0];
+function analyzeSingleStatement(
+  tokens: readonly PgToken[],
+  startIdx: number,
+  endIdx: number,
+): { isDdl: boolean; target?: DdlTableTarget; schemaWide?: boolean } {
+  const first = tokens[startIdx];
   if (first?.kind !== "word" || !DDL_VERBS.has(first.upper)) {
-    return;
+    return { isDdl: false };
   }
-  const second = tokens[1];
+
+  let idx = startIdx + 1;
+  while (
+    idx < endIdx &&
+    tokens[idx]?.kind === "word" &&
+    (tokens[idx]?.upper === "TEMP" ||
+      tokens[idx]?.upper === "TEMPORARY" ||
+      tokens[idx]?.upper === "UNLOGGED")
+  ) {
+    idx++;
+  }
+
+  const next = idx < endIdx ? tokens[idx] : undefined;
   if (
     (first.upper === "ALTER" ||
       first.upper === "CREATE" ||
       first.upper === "DROP") &&
-    second?.kind === "word" &&
-    second.upper === "TABLE"
+    next?.kind === "word" &&
+    next.upper === "TABLE"
   ) {
-    const target = readTargetRelation(tokens, 2);
+    const target = readTargetRelation(tokens, idx + 1, endIdx);
     if (target !== null) {
-      invalidateTableCache(cache, target.table, target.schema);
-      return;
+      return { isDdl: true, target };
     }
+    return { isDdl: true, schemaWide: true };
   }
+
   if (first.upper === "TRUNCATE") {
-    const startIdx =
-      second?.kind === "word" && second.upper === "TABLE" ? 2 : 1;
-    const target = readTargetRelation(tokens, startIdx);
+    const targetStart =
+      next?.kind === "word" && next.upper === "TABLE" ? idx + 1 : startIdx + 1;
+    const target = readTargetRelation(tokens, targetStart, endIdx);
     if (target !== null) {
-      invalidateTableCache(cache, target.table, target.schema);
-      return;
+      return { isDdl: true, target };
     }
+    return { isDdl: true, schemaWide: true };
   }
-  invalidateSchemaCache(cache);
+
+  return { isDdl: true, schemaWide: true };
+}
+
+function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null {
+  if (tokens.length === 0) return null;
+
+  let hasDdl = false;
+  let schemaWide = false;
+  const targetsByKey = new Map<string, DdlTableTarget>();
+
+  let stmtStart = 0;
+  for (let i = 0; i <= tokens.length; i++) {
+    if (i < tokens.length && tokens[i]?.kind !== "semi") {
+      continue;
+    }
+    if (stmtStart < i) {
+      const result = analyzeSingleStatement(tokens, stmtStart, i);
+      if (result.isDdl) {
+        hasDdl = true;
+        if (result.schemaWide) {
+          schemaWide = true;
+        } else if (result.target !== undefined) {
+          targetsByKey.set(
+            `${result.target.schema}.${result.target.table}`,
+            result.target,
+          );
+        }
+      }
+    }
+    stmtStart = i + 1;
+  }
+
+  if (!hasDdl) return null;
+  if (schemaWide || targetsByKey.size === 0) {
+    return { targets: "all" };
+  }
+  return { targets: Array.from(targetsByKey.values()) };
+}
+
+/**
+ * Single-pass lexical DDL analysis across all semicolon-separated statements.
+ * Returns `null` when no DDL statement is present, `{ targets: "all" }` when
+ * schema-wide DDL (indexes, views, schemas, unparseable targets) is present,
+ * or `{ targets }` with deduplicated table targets.
+ */
+export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
+  try {
+    return analyzeDdlTokens(tokenizePgSql(sql));
+  } catch {
+    return null;
+  }
+}
+
+export function isDdlStatement(sql: string): boolean {
+  return analyzeDdlStatement(sql) !== null;
+}
+
+/**
+ * Detect DDL statements lexically (ignoring leading/inline comments) and invalidate cache entries.
+ * Returns the analyzed `SchemaChangeEvent` when DDL was detected, or `null` otherwise.
+ */
+export function invalidateCacheForDdl(
+  cache: MetadataCache,
+  sql: string,
+): SchemaChangeEvent | null {
+  let event: SchemaChangeEvent | null;
+  try {
+    event = analyzeDdlTokens(tokenizePgSql(sql));
+  } catch {
+    invalidateSchemaCache(cache);
+    return { targets: "all" };
+  }
+
+  if (event === null) {
+    return null;
+  }
+  if (event.targets === "all") {
+    invalidateSchemaCache(cache);
+    return event;
+  }
+  for (const target of event.targets) {
+    invalidateTableCache(cache, target.table, target.schema);
+  }
+  return event;
 }

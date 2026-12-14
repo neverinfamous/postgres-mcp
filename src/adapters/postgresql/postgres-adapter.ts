@@ -17,7 +17,7 @@ import {
   invalidateTableCache,
   invalidateSchemaCache,
   invalidateCacheForDdl,
-  isDdlStatement,
+  analyzeDdlStatement,
 } from "./adapter-cache.js";
 import { ConnectionPool } from "../../pool/connection-pool.js";
 import type {
@@ -32,7 +32,23 @@ import type {
   ResourceDefinition,
   PromptDefinition,
   ToolGroup,
+  DdlTableTarget,
+  SchemaChangeEvent,
 } from "../../types/index.js";
+
+function mergeTransactionDdlTargets(
+  current: Map<string, DdlTableTarget> | "all" | null,
+  ddlChange: SchemaChangeEvent,
+): Map<string, DdlTableTarget> | "all" {
+  if (ddlChange.targets === "all" || current === "all") {
+    return "all";
+  }
+  const targetMap = current ?? new Map<string, DdlTableTarget>();
+  for (const t of ddlChange.targets) {
+    targetMap.set(`${t.schema}.${t.table}`, t);
+  }
+  return targetMap;
+}
 import { ConnectionError, QueryError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { VERSION } from "../../utils/version.js";
@@ -225,9 +241,9 @@ export class PostgresAdapter extends DatabaseAdapter {
     const startTime = Date.now();
     try {
       const result = await this.pool.query(sql, params);
-      if (isDdlStatement(sql)) {
-        invalidateCacheForDdl(this.metadataCache, sql);
-        this.notifySchemaChanged();
+      const ddlChange = invalidateCacheForDdl(this.metadataCache, sql);
+      if (ddlChange !== null) {
+        this.notifySchemaChanged(ddlChange);
       }
       return mapPgQueryResult(result, Date.now() - startTime);
     } catch (error: unknown) {
@@ -252,9 +268,16 @@ export class PostgresAdapter extends DatabaseAdapter {
       assertWriteAllowedInContext("transaction write query");
     }
     assertNoCopyProgram(sql);
-    for (const record of this.activeTransactions.values()) {
-      if (record.client === client && isDdlStatement(sql)) {
-        record.hasDdl = true;
+    const ddlChange = analyzeDdlStatement(sql);
+    if (ddlChange !== null) {
+      for (const record of this.activeTransactions.values()) {
+        if (record.client === client) {
+          record.hasDdl = true;
+          record.ddlTargets = mergeTransactionDdlTargets(
+            record.ddlTargets,
+            ddlChange,
+          );
+        }
       }
     }
     const startTime = Date.now();
@@ -298,13 +321,19 @@ export class PostgresAdapter extends DatabaseAdapter {
   async commitTransaction(transactionId: string): Promise<void> {
     const rec = this.getTransactionRecord(transactionId);
     const hadDdl = rec?.hasDdl === true;
+    const ddlTargets = rec?.ddlTargets ?? null;
     if (rec?.readOnly !== true) {
       assertWriteAllowedInContext("commitTransaction");
     }
     try {
       await txCommit(this.activeTransactions, transactionId, this.metadataCache);
       if (hadDdl) {
-        this.notifySchemaChanged();
+        this.notifySchemaChanged({
+          targets:
+            ddlTargets === "all" || ddlTargets === null
+              ? "all"
+              : Array.from(ddlTargets.values()),
+        });
       }
     } finally {
       this.syncTxReaperTimer();

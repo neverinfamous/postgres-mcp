@@ -11,10 +11,32 @@ import {
   ProtocolErrorCode,
   type McpServer,
 } from "@modelcontextprotocol/server";
+import type { DdlTableTarget, SchemaChangeEvent } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 
 export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
 export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
+export const DEFAULT_SCHEMA_DEBOUNCE_MS = 50;
+export const DEFAULT_MAX_CONCURRENT_NOTIFICATIONS = 32;
+
+const VALID_TABLE_URI_RE =
+  /^postgres:\/\/table\/(?:([a-zA-Z_][a-zA-Z0-9_$]{0,62})\.)?([a-zA-Z_][a-zA-Z0-9_$]{0,62})$/;
+
+export function parseTableResourceTarget(
+  uri: string,
+): { schema?: string; table: string } | null {
+  const match = VALID_TABLE_URI_RE.exec(uri);
+  if (!match) return null;
+  const schema = match[1];
+  const table = match[2];
+  if (!table) return null;
+  return schema !== undefined ? { schema, table } : { table };
+}
+
+export interface SubscriptionManagerOptions {
+  debounceMs?: number | undefined;
+  maxConcurrentNotifications?: number | undefined;
+}
 
 export class SubscriptionManager {
   private readonly primaryServer: McpServer | null;
@@ -32,9 +54,26 @@ export class SubscriptionManager {
   private readonly serverToSessions = new Map<McpServer, Set<string>>();
 
   private totalSubscriptions = 0;
+  private readonly debounceMs: number;
+  private readonly maxConcurrentNotifications: number;
+  private pendingSchemaTargets: Map<string, DdlTableTarget> | "all" | null =
+    null;
+  private debounceTimer: NodeJS.Timeout | null = null;
 
-  constructor(primaryServer: McpServer | null = null) {
+  constructor(
+    primaryServer: McpServer | null = null,
+    options?: SubscriptionManagerOptions,
+  ) {
     this.primaryServer = primaryServer;
+    this.debounceMs = Math.max(
+      0,
+      options?.debounceMs ?? DEFAULT_SCHEMA_DEBOUNCE_MS,
+    );
+    this.maxConcurrentNotifications = Math.max(
+      1,
+      options?.maxConcurrentNotifications ??
+        DEFAULT_MAX_CONCURRENT_NOTIFICATIONS,
+    );
   }
 
   public registerSessionServer(
@@ -44,7 +83,13 @@ export class SubscriptionManager {
     if (!sessionId) return;
     const prev = this.sessionServers.get(sessionId);
     if (prev !== undefined && prev !== sessionServer) {
-      this.serverToSessions.get(prev)?.delete(sessionId);
+      const prevSessions = this.serverToSessions.get(prev);
+      if (prevSessions) {
+        prevSessions.delete(sessionId);
+        if (prevSessions.size === 0) {
+          this.serverToSessions.delete(prev);
+        }
+      }
     }
     this.sessionServers.set(sessionId, sessionServer);
     let sessions = this.serverToSessions.get(sessionServer);
@@ -178,42 +223,148 @@ export class SubscriptionManager {
     if (!sessions || sessions.size === 0) return;
 
     const targetServers = new Set<McpServer>();
-    for (const sessionId of sessions) {
+    for (const sessionId of [...sessions]) {
       const resolved = this.sessionServers.get(sessionId) ?? this.primaryServer;
-      if (resolved !== null) {
-        targetServers.add(resolved);
+      if (resolved === null) continue;
+      if (typeof resolved.isConnected === "function" && !resolved.isConnected()) {
+        this.unregisterServer(resolved);
+        continue;
       }
+      targetServers.add(resolved);
     }
     if (targetServers.size === 0) return;
 
-    await Promise.allSettled(
-      Array.from(targetServers).map(async (targetServer) => {
-        try {
-          await targetServer.server.sendResourceUpdated({ uri });
-        } catch (error: unknown) {
-          logger.error(`Failed to notify subscribers for ${uri}`, {
-            module: "RESOURCES",
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }),
+    const serverList = Array.from(targetServers);
+    const chunks: McpServer[][] = [];
+    for (let i = 0; i < serverList.length; i += this.maxConcurrentNotifications) {
+      chunks.push(serverList.slice(i, i + this.maxConcurrentNotifications));
+    }
+    await chunks.reduce<Promise<void>>(
+      (chain, chunk) =>
+        chain.then(async () => {
+          await Promise.allSettled(
+            chunk.map(async (targetServer) => {
+              try {
+                await targetServer.server.sendResourceUpdated({ uri });
+              } catch (error: unknown) {
+                logger.error(`Failed to notify subscribers for ${uri}`, {
+                  module: "RESOURCES",
+                  error: error instanceof Error ? error.message : String(error),
+                });
+              }
+            }),
+          );
+        }),
+      Promise.resolve(),
     );
   }
 
-  public async notifySchemaSubscribers(): Promise<void> {
+  private mergePendingTargets(event: SchemaChangeEvent): void {
+    if (event.targets === "all" || this.pendingSchemaTargets === "all") {
+      this.pendingSchemaTargets = "all";
+      return;
+    }
+    const targetMap =
+      this.pendingSchemaTargets ?? new Map<string, DdlTableTarget>();
+    for (const target of event.targets) {
+      targetMap.set(
+        `${target.schema.toLowerCase()}.${target.table.toLowerCase()}`,
+        target,
+      );
+    }
+    this.pendingSchemaTargets = targetMap;
+  }
+
+  private async dispatchSchemaNotifications(
+    event: SchemaChangeEvent,
+  ): Promise<void> {
     if (this.subscriptions.size === 0) return;
-    const urisToNotify = new Set<string>([
-      "postgres://schema",
-      "postgres://tables",
-    ]);
+    const urisToNotify = new Set<string>();
+    if (this.hasSubscribers("postgres://schema")) {
+      urisToNotify.add("postgres://schema");
+    }
+    if (this.hasSubscribers("postgres://tables")) {
+      urisToNotify.add("postgres://tables");
+    }
+
+    const targetKeys =
+      event.targets === "all"
+        ? null
+        : new Set(
+            event.targets.map(
+              (t) => `${t.schema.toLowerCase()}.${t.table.toLowerCase()}`,
+            ),
+          );
+
     for (const uri of this.subscriptions.keys()) {
-      if (uri.startsWith("postgres://table/")) {
+      if (!uri.startsWith("postgres://table/")) continue;
+      if (targetKeys === null) {
+        urisToNotify.add(uri);
+        continue;
+      }
+      const parsed = parseTableResourceTarget(uri);
+      if (parsed === null) continue;
+      const key = `${(parsed.schema ?? "public").toLowerCase()}.${parsed.table.toLowerCase()}`;
+      if (targetKeys.has(key)) {
         urisToNotify.add(uri);
       }
     }
+
+    if (urisToNotify.size === 0) return;
     await Promise.allSettled(
       Array.from(urisToNotify).map((uri) => this.notifyResourceUpdated(uri)),
     );
+  }
+
+  public async flushPendingNotifications(): Promise<void> {
+    if (this.debounceTimer !== null) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    const pending = this.pendingSchemaTargets;
+    this.pendingSchemaTargets = null;
+    if (pending === null) return;
+    const event: SchemaChangeEvent =
+      pending === "all"
+        ? { targets: "all" }
+        : { targets: Array.from(pending.values()) };
+    await this.dispatchSchemaNotifications(event);
+  }
+
+  public async notifySchemaSubscribers(
+    event: SchemaChangeEvent = { targets: "all" },
+  ): Promise<void> {
+    if (this.subscriptions.size === 0) return;
+    if (this.debounceMs <= 0) {
+      await this.dispatchSchemaNotifications(event);
+      return;
+    }
+    this.mergePendingTargets(event);
+    if (this.debounceTimer === null) {
+      this.debounceTimer = setTimeout(() => {
+        this.debounceTimer = null;
+        void this.flushPendingNotifications().catch((error: unknown) => {
+          logger.error("Failed to flush schema notifications", {
+            module: "RESOURCES",
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      }, this.debounceMs);
+      this.debounceTimer.unref();
+    }
+  }
+
+  public dispose(): void {
+    if (this.debounceTimer !== null) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+    this.pendingSchemaTargets = null;
+    this.subscriptions.clear();
+    this.sessionToUris.clear();
+    this.sessionServers.clear();
+    this.serverToSessions.clear();
+    this.totalSubscriptions = 0;
   }
 
   public hasSubscribers(uri: string): boolean {

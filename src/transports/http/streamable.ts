@@ -152,6 +152,19 @@ async function handleNonPostRequest(
   writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
 }
 
+async function closeUninitializedTransport(
+  transport: NodeStreamableHTTPServerTransport,
+  initializedSessionId: string | undefined,
+  reason: string,
+): Promise<void> {
+  if (initializedSessionId) return;
+  await transport.close().catch((closeErr: unknown) => {
+    logger.debug(reason, {
+      error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+    });
+  });
+}
+
 async function initializeStreamableSession(
   req: IncomingMessage,
   res: ServerResponse,
@@ -213,11 +226,25 @@ async function initializeStreamableSession(
       transports.delete(sid);
     }
   };
-  if (onConnect) await onConnect(newTransport);
-  await newTransport.handleRequest(req, res, body);
-  if (initializedSessionId && sessionManager) {
-    sessionManager.touch(initializedSessionId);
+  try {
+    if (onConnect) await onConnect(newTransport);
+    await newTransport.handleRequest(req, res, body);
+    if (initializedSessionId && sessionManager) {
+      sessionManager.touch(initializedSessionId);
+    }
+  } catch (err: unknown) {
+    await closeUninitializedTransport(
+      newTransport,
+      initializedSessionId,
+      "Failed to close aborted initialize transport",
+    );
+    throw err;
   }
+  await closeUninitializedTransport(
+    newTransport,
+    initializedSessionId,
+    "Failed to close uninitialized transport",
+  );
 }
 
 /**
