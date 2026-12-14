@@ -48,18 +48,18 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                     # Bundled PostgreSQL production standards skill
 │   └── README.md                              # postgres-mcp Agent Skills
 ├── src/                                       # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (23 files)                  # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (26 files)                  # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (319 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
 │   ├── audit/ (10 files)                      # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                       # OAuth 2.1, JWT/JWKS validation, and scope enforcement
-│   ├── cli/ (9 files)                         # CLI argument parsing, subcommands, audit options, and server starters
-│   ├── codemode/ (26 files)                   # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── cli/ (10 files)                        # CLI argument parsing, subcommands, audit options, and server starters
+│   ├── codemode/ (27 files)                   # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (31 files)                  # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                   # Dynamic tool-group filter parser and registry
 │   ├── observability/ (7 files)               # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (2 files)                        # PostgreSQL pg connection pool management
 │   ├── server/ (12 files)                     # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
-│   ├── transports/ (12 files)                 # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
+│   ├── transports/ (14 files)                 # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                      # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (32 files)                      # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                 # CLI binary entrypoint
