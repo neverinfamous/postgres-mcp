@@ -1,0 +1,365 @@
+import { spawnSync } from "node:child_process";
+import {
+  type Dirent,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export type CheckTarget = "lint" | "typecheck" | undefined;
+
+export type ParsedCliArgs =
+  | { ok: true; target: CheckTarget; noCache: boolean }
+  | { ok: false; error: string };
+
+export interface HealthStatus {
+  lintOk: boolean;
+  typecheckOk: boolean;
+}
+
+export interface FileLengthResult {
+  ok: boolean;
+  scanned: number;
+  warnings: { path: string; lines: number }[];
+  violations: { path: string; lines: number }[];
+}
+
+const SKIP_DIRS = new Set([
+  ".git",
+  "vendor",
+  "third_party",
+  "node_modules",
+  "dist",
+  "coverage",
+  "build",
+  ".next",
+  "out",
+  ".wrangler",
+  ".turbo",
+  ".output",
+  ".svelte-kit",
+  ".test-output",
+]);
+
+// skills/datadog contains synced upstream MIT-licensed Datadog sub-skills
+// and is intentionally excluded from the repo's 500-line ceiling enforcement.
+const WALK_TARGETS: readonly {
+  dir: string;
+  includeMarkdown: boolean;
+  isSrc: boolean;
+}[] = [
+  { dir: "src", includeMarkdown: false, isSrc: true },
+  { dir: "scripts", includeMarkdown: false, isSrc: false },
+  { dir: "tests", includeMarkdown: false, isSrc: false },
+  { dir: join("skills", "postgres"), includeMarkdown: true, isSrc: false },
+  { dir: join("skills", "opentelemetry"), includeMarkdown: true, isSrc: false },
+];
+
+const CODE_EXT_RE = /\.(ts|tsx|js|mjs|cjs)$/;
+const MD_EXT_RE = /\.md$/;
+const EXCLUDED_TEST_RE = /\.(test|spec|bench)\./;
+const DTS_EXT_RE = /\.d\.ts$/;
+const PATH_STARTS_WITH_RE =
+  /(?:realpathSync|path\.resolve)\([^)]*\)(?:(?!path\.relative)[\s\S]){0,120}\.startsWith\((?!['"]\.\.['"])/;
+const BUF_STARTS_WITH = Buffer.from(".startsWith(");
+const BUF_REALPATH = Buffer.from("realpathSync");
+const BUF_PATH_RESOLVE = Buffer.from("path.resolve");
+
+export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
+  let target: CheckTarget;
+  let noCache = false;
+  let endOfOptions = false;
+
+  for (const arg of argv) {
+    if (arg.trim() === "") {
+      return {
+        ok: false,
+        error:
+          'Blank argument is not allowed. Expected "lint", "typecheck", or "--no-cache".',
+      };
+    }
+    if (!endOfOptions && arg === "--") {
+      endOfOptions = true;
+      continue;
+    }
+    if (!endOfOptions && arg === "--no-cache") {
+      noCache = true;
+      continue;
+    }
+    if (!endOfOptions && arg.startsWith("-")) {
+      return { ok: false, error: `Unknown flag: ${arg}` };
+    }
+    if (arg !== "lint" && arg !== "typecheck") {
+      return {
+        ok: false,
+        error: `Unknown check target "${arg}". Expected "lint" or "typecheck".`,
+      };
+    }
+    if (target !== undefined) {
+      return { ok: false, error: `Duplicate check target "${arg}".` };
+    }
+    target = arg;
+  }
+
+  if (noCache && target === "typecheck") {
+    return {
+      ok: false,
+      error: '--no-cache is only supported for "lint" or full runs.',
+    };
+  }
+
+  return { ok: true, target, noCache };
+}
+
+function isEnoent(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    error.code === "ENOENT"
+  );
+}
+
+function runNodeBin(
+  binSegments: readonly string[],
+  args: readonly string[],
+): boolean {
+  const binPath = resolve(process.cwd(), ...binSegments);
+  const result = spawnSync(process.execPath, [binPath, ...args], {
+    stdio: "inherit",
+    shell: false,
+    windowsHide: true,
+  });
+  if (result.error) {
+    console.error(`Failed to execute ${binPath}: ${result.error.message}`);
+    return false;
+  }
+  return result.status === 0;
+}
+
+export function countBufferLines(buf: Buffer): number {
+  if (buf.length === 0) return 0;
+  let newlines = 0;
+  let pos = buf.indexOf(0x0a, 0);
+  while (pos !== -1) {
+    newlines++;
+    pos = buf.indexOf(0x0a, pos + 1);
+  }
+  return buf[buf.length - 1] === 0x0a ? newlines : newlines + 1;
+}
+
+function isAuditedFile(name: string, includeMarkdown: boolean): boolean {
+  const isCode = CODE_EXT_RE.test(name);
+  const isSkillDoc = includeMarkdown && MD_EXT_RE.test(name);
+  if (!isCode && !isSkillDoc) return false;
+  return !EXCLUDED_TEST_RE.test(name) && !DTS_EXT_RE.test(name);
+}
+
+export function checkFileLengths(rootDir = process.cwd()): FileLengthResult {
+  const warnings: { path: string; lines: number }[] = [];
+  const violations: { path: string; lines: number }[] = [];
+  let scanned = 0;
+
+  const walk = (
+    dir: string,
+    includeMarkdown: boolean,
+    isSrcDir: boolean,
+  ): void => {
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error: unknown) {
+      if (isEnoent(error)) return;
+      throw error;
+    }
+
+    for (const entry of entries) {
+      if (SKIP_DIRS.has(entry.name) || entry.isSymbolicLink()) continue;
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath, includeMarkdown, isSrcDir);
+        continue;
+      }
+      if (!entry.isFile() || !isAuditedFile(entry.name, includeMarkdown)) {
+        continue;
+      }
+
+      scanned++;
+      const buf = readFileSync(fullPath);
+      const lines = countBufferLines(buf);
+      if (lines > 500) {
+        violations.push({ path: fullPath, lines });
+      } else if (lines >= 451) {
+        warnings.push({ path: fullPath, lines });
+      }
+      if (
+        isSrcDir &&
+        buf.includes(BUF_STARTS_WITH) &&
+        (buf.includes(BUF_REALPATH) || buf.includes(BUF_PATH_RESOLVE)) &&
+        PATH_STARTS_WITH_RE.test(buf.toString("utf-8"))
+      ) {
+        console.warn(
+          `⚠️  Path boundary warning: prefer path.relative() over .startsWith() after path.resolve/realpathSync in ${fullPath}`,
+        );
+      }
+    }
+  };
+
+  for (const { dir, includeMarkdown, isSrc } of WALK_TARGETS) {
+    walk(join(rootDir, dir), includeMarkdown, isSrc);
+  }
+
+  if (warnings.length > 0) {
+    console.log(
+      `ℹ️  Advisory: ${String(warnings.length)} file(s) approaching 500-line ceiling (451–500 lines).`,
+    );
+  }
+
+  for (const v of [...violations].sort((a, b) => b.lines - a.lines)) {
+    console.error(
+      `❌ File exceeds 500-line ceiling (${String(v.lines)} lines): ${v.path}`,
+    );
+  }
+
+  return { ok: violations.length === 0, scanned, warnings, violations };
+}
+
+export function loadHealthStatus(filePath: string): HealthStatus {
+  const defaults: HealthStatus = { lintOk: true, typecheckOk: true };
+  let rawText: string;
+  try {
+    rawText = readFileSync(filePath, "utf-8");
+  } catch (error: unknown) {
+    if (isEnoent(error)) return defaults;
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn(`⚠️  Failed to read ${filePath}: ${msg}`);
+    return defaults;
+  }
+
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      console.warn(`⚠️  Ignoring non-object health status in ${filePath}`);
+      return defaults;
+    }
+    return {
+      lintOk:
+        "lintOk" in parsed && typeof parsed.lintOk === "boolean"
+          ? parsed.lintOk
+          : true,
+      typecheckOk:
+        "typecheckOk" in parsed && typeof parsed.typecheckOk === "boolean"
+          ? parsed.typecheckOk
+          : true,
+    };
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : String(error);
+    console.warn(`⚠️  Failed to parse ${filePath}: ${msg}`);
+    return defaults;
+  }
+}
+
+function runFullSuiteFollowupChecks(): { codeMapOk: boolean } {
+  console.log("Running code-map generation...");
+  const codeMapOk = runNodeBin(["scripts", "update-code-map.ts"], []);
+  return { codeMapOk };
+}
+
+function runLintGate(noCache: boolean): boolean {
+  console.log("Running lint...");
+  const eslintArgs = noCache
+    ? ["--no-cache", "src/", "scripts/"]
+    : [
+        "--cache",
+        "--cache-location",
+        "node_modules/.cache/eslintcache",
+        "src/",
+        "scripts/",
+      ];
+  const passed = runNodeBin(
+    ["node_modules", "eslint", "bin", "eslint.js"],
+    eslintArgs,
+  );
+  console.log("Checking file lengths (<= 500 lines)...");
+  const lengthResult = checkFileLengths();
+  return passed && lengthResult.ok;
+}
+
+function runTypecheckGate(): boolean {
+  console.log("Running typecheck...");
+  return (
+    runNodeBin(
+      ["node_modules", "@typescript", "native-preview", "lib", "tsgo.js"],
+      ["--noEmit"],
+    ) &&
+    runNodeBin(
+      ["node_modules", "@typescript", "native-preview", "lib", "tsgo.js"],
+      ["-p", "tsconfig.scripts.json", "--noEmit"],
+    )
+  );
+}
+
+export function main(argv: readonly string[] = process.argv.slice(2)): number {
+  const parsed = parseCliArgs(argv);
+  if (!parsed.ok) {
+    console.error(`❌ ${parsed.error}`);
+    return 1;
+  }
+
+  const testOutputDir = join(process.cwd(), ".test-output");
+  const healthStatusFile = join(testOutputDir, "health-status.json");
+  const existing = loadHealthStatus(healthStatusFile);
+  let lintOk = existing.lintOk;
+  let typecheckOk = existing.typecheckOk;
+  let codeMapOk = true;
+  let success = true;
+
+  mkdirSync(testOutputDir, { recursive: true });
+
+  if (!parsed.target || parsed.target === "lint") {
+    lintOk = runLintGate(parsed.noCache);
+    if (!lintOk) success = false;
+  }
+
+  if (!parsed.target || parsed.target === "typecheck") {
+    typecheckOk = runTypecheckGate();
+    if (!typecheckOk) success = false;
+  }
+
+  if (!parsed.target) {
+    const followup = runFullSuiteFollowupChecks();
+    codeMapOk = followup.codeMapOk;
+    if (!codeMapOk) success = false;
+  }
+
+  // [INVARIANT] `ok` reflects every tracked gate, so a partial run cannot mask a previously failed gate.
+  const overallOk = success && lintOk && typecheckOk && codeMapOk;
+  console.log(success ? "Checks passed!" : "Checks failed!");
+  writeFileSync(
+    healthStatusFile,
+    JSON.stringify(
+      { ok: overallOk, lintOk, typecheckOk, codeMapOk, timestamp: Date.now() },
+      null,
+      2,
+    ),
+  );
+
+  return success ? 0 : 1;
+}
+
+const normPath = (p: string): string =>
+  process.platform === "win32" ? resolve(p).toLowerCase() : resolve(p);
+const isEntrypoint =
+  process.argv[1] !== undefined &&
+  normPath(process.argv[1]) === normPath(fileURLToPath(import.meta.url));
+
+if (isEntrypoint) {
+  process.exitCode = main();
+}

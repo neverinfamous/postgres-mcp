@@ -7,6 +7,7 @@
     "outDir": "./dist",
     "rootDir": "./src",
     "skipLibCheck": true,
+    "types": ["node"],
     "strict": true,
     "noImplicitAny": true,
     "strictNullChecks": true,
@@ -34,12 +35,13 @@
     "declarationMap": true,
     "sourceMap": true,
     "incremental": true,
-    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo"
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsgo.tsbuildinfo"
   },
   "include": ["src/**/*"],
   "exclude": [
     "node_modules",
     "dist",
+    "**/__tests__/**",
     "**/*.test.ts",
     "**/*.spec.ts",
     "**/*.bench.ts"

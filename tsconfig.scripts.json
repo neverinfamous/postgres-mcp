@@ -8,7 +8,7 @@
     "declarationMap": false,
     "types": ["node"],
     "incremental": true,
-    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.scripts.tsbuildinfo"
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.scripts.tsgo.tsbuildinfo"
   },
   "include": ["scripts/**/*.ts"]
 }

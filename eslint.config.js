@@ -18,7 +18,7 @@ export default tseslint.config(
       ...tseslint.configs.stylisticTypeChecked,
     ],
     files: ["src/**/*.ts"],
-    ignores: ["**/*.test.ts", "**/*.spec.ts"],
+    ignores: ["**/__tests__/**", "**/*.test.ts", "**/*.spec.ts"],
     languageOptions: {
       ecmaVersion: 2022,
       globals: { ...globals.node },
@@ -60,6 +60,9 @@ export default tseslint.config(
       "@typescript-eslint/no-unsafe-call": "error",
       "@typescript-eslint/no-unsafe-return": "error",
       "@typescript-eslint/no-unsafe-argument": "error",
+      // Zero-value behind active TSEnumDeclaration ban in no-restricted-syntax
+      "@typescript-eslint/no-unsafe-enum-assignment": "off",
+      "@typescript-eslint/no-unsafe-enum-comparison": "off",
       "@typescript-eslint/consistent-type-imports": [
         "error",
         {
@@ -200,7 +203,7 @@ export default tseslint.config(
   // Test file configuration - catches unused imports/vars but relaxes
   // type-safety rules that conflict with test patterns (mocks, any casts)
   {
-    files: ["src/**/*.test.ts", "src/**/*.spec.ts"],
+    files: ["src/**/__tests__/**/*.ts", "src/**/*.test.ts", "src/**/*.spec.ts"],
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
