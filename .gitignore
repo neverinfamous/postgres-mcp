@@ -44,6 +44,7 @@ coverage/
 test-results.json
 playwright-report/
 test-results/
+.test-output/
 
 # Database files
 *.db
