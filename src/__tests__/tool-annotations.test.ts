@@ -10,6 +10,9 @@
 
 import { describe, it, expect, beforeAll } from "vitest";
 import { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
+import { isPostgresWriteTool } from "../adapters/postgresql/tools/codemode/index.js";
+import { resolveToolRequiredScope } from "../auth/scope-map.js";
+import { getCategoryIcon } from "../utils/icons.js";
 import type { ToolDefinition } from "../types/index.js";
 
 let tools: ToolDefinition[];
@@ -150,6 +153,125 @@ describe("Tool Annotations Invariants", () => {
     for (const name of ["pg_upsert", "pg_server_config"]) {
       const tool = byName.get(name);
       expect(tool?.annotations?.idempotentHint).toBe(true);
+    }
+  });
+
+  it("every tool title should use Title Case", () => {
+    const minorWords = new Set([
+      "in",
+      "to",
+      "of",
+      "for",
+      "and",
+      "or",
+      "by",
+      "on",
+      "at",
+      "as",
+      "from",
+      "with",
+      "the",
+      "a",
+      "an",
+    ]);
+    const nonTitleCase: Array<[string, string]> = [];
+
+    for (const t of tools) {
+      const title = t.annotations?.title ?? "";
+      const words = title.split(/[\s/]+/).filter(Boolean);
+      const hasLower = words.some(
+        (w, i) => !(i > 0 && minorWords.has(w)) && /^[a-z]/.test(w),
+      );
+      if (hasLower) {
+        nonTitleCase.push([t.name, title]);
+      }
+    }
+
+    expect(nonTitleCase).toEqual([]);
+  });
+
+  it("idempotent extensions, maintenance, and role tools should have idempotentHint=true", () => {
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    const expectedIdempotent = [
+      "pg_vector_create_extension",
+      "pg_postgis_create_extension",
+      "pg_cron_create_extension",
+      "pg_partman_create_extension",
+      "pg_kcache_create_extension",
+      "pg_citext_create_extension",
+      "pg_ltree_create_extension",
+      "pg_pgcrypto_create_extension",
+      "pg_vacuum",
+      "pg_vacuum_analyze",
+      "pg_analyze",
+      "pg_reindex",
+      "pg_reload_conf",
+      "pg_set_config",
+      "pg_role_grant",
+      "pg_role_revoke",
+      "pg_role_assign",
+      "pg_role_set",
+      "pg_role_rls_enable",
+      "pg_migration_init",
+      "pg_partman_set_retention",
+      "pg_enable_versioning",
+    ];
+
+    for (const name of expectedIdempotent) {
+      const tool = byName.get(name);
+      expect(tool, `${name} should be registered`).toBeDefined();
+      expect(
+        tool?.annotations?.idempotentHint,
+        `${name} should have idempotentHint=true`,
+      ).toBe(true);
+    }
+  });
+
+  it("every readOnly tool should receive its category icon (never admin gear icon)", () => {
+    const mismatched = tools
+      .filter(
+        (t) =>
+          t.annotations?.readOnlyHint === true &&
+          JSON.stringify(t.icons) !== JSON.stringify(getCategoryIcon(t.group)),
+      )
+      .map((t) => t.name);
+
+    expect(mismatched).toEqual([]);
+  });
+
+  it("Code Mode readonly classification should match security and destructive fixes", () => {
+    const byName = new Map(tools.map((t) => [t.name, t]));
+
+    for (const name of [
+      "pg_security_audit",
+      "pg_security_firewall_rules",
+      "pg_security_user_privileges",
+      "pg_security_encryption_status",
+    ]) {
+      expect(isPostgresWriteTool(byName.get(name)!)).toBe(false);
+    }
+
+    for (const name of ["pg_audit_restore_backup", "pg_reset_stats"]) {
+      expect(isPostgresWriteTool(byName.get(name)!)).toBe(true);
+    }
+  });
+
+  it("OAuth scope floor resolution should enforce admin on security/destructive tools and read on read-only tools", () => {
+    const byName = new Map(tools.map((t) => [t.name, t]));
+
+    for (const name of [
+      "pg_security_audit",
+      "pg_security_firewall_rules",
+      "pg_security_user_privileges",
+      "pg_security_encryption_status",
+      "pg_audit_restore_backup",
+      "pg_reset_stats",
+    ]) {
+      expect(resolveToolRequiredScope(byName.get(name)!)).toBe("admin");
+    }
+
+    for (const name of ["pg_jsonb_normalize", "pg_alert_threshold_set"]) {
+      expect(resolveToolRequiredScope(byName.get(name)!)).toBe("read");
     }
   });
 

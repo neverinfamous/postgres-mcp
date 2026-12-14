@@ -38,6 +38,71 @@ test.describe("E2E Tool Execution (via MCP SDK Client)", () => {
     expect(toolNames).toContain("pg_read_query");
   });
 
+  test("should expose complete and valid MCP tool annotations over tools/list", async () => {
+    const listResponse = await client.listTools();
+    const tools = listResponse.tools;
+    expect(tools.length).toBeGreaterThanOrEqual(200);
+
+    const seenTitles = new Map<string, string[]>();
+    for (const tool of tools) {
+      const a = tool.annotations;
+      expect(a, `${tool.name} missing annotations`).toBeDefined();
+
+      const title =
+        typeof tool.title === "string" && tool.title.length > 0
+          ? tool.title
+          : (a?.title ?? "");
+      expect(title.length, `${tool.name} missing title`).toBeGreaterThan(0);
+      seenTitles.set(title, [...(seenTitles.get(title) ?? []), tool.name]);
+
+      expect(typeof a?.readOnlyHint, `${tool.name} readOnlyHint`).toBe("boolean");
+      expect(typeof a?.destructiveHint, `${tool.name} destructiveHint`).toBe(
+        "boolean",
+      );
+      expect(typeof a?.idempotentHint, `${tool.name} idempotentHint`).toBe(
+        "boolean",
+      );
+      expect(a?.openWorldHint, `${tool.name} openWorldHint`).toBe(false);
+
+      expect(
+        a?.readOnlyHint === true && a?.destructiveHint === true,
+        `${tool.name} contradictory annotations`,
+      ).toBe(false);
+      if (a?.readOnlyHint === true) {
+        expect(a.idempotentHint, `${tool.name} readOnly => idempotent`).toBe(
+          true,
+        );
+      }
+    }
+
+    const duplicates = [...seenTitles.entries()].filter(
+      ([, names]) => names.length > 1,
+    );
+    expect(duplicates).toEqual([]);
+
+    const byName = new Map(tools.map((t) => [t.name, t]));
+    expect(byName.get("pg_security_audit")?.annotations?.readOnlyHint).toBe(
+      true,
+    );
+    expect(byName.get("pg_security_audit")?.annotations?.idempotentHint).toBe(
+      true,
+    );
+    expect(
+      byName.get("pg_audit_restore_backup")?.annotations?.destructiveHint,
+    ).toBe(true);
+    expect(
+      byName.get("pg_audit_restore_backup")?.annotations?.readOnlyHint,
+    ).toBe(false);
+    expect(byName.get("pg_reset_stats")?.annotations?.destructiveHint).toBe(
+      true,
+    );
+    expect(byName.get("pg_reset_stats")?.annotations?.readOnlyHint).toBe(false);
+    expect(byName.get("pg_upsert")?.annotations?.idempotentHint).toBe(true);
+    expect(byName.get("pg_server_config")?.annotations?.idempotentHint).toBe(
+      true,
+    );
+  });
+
   test("should execute a read tool successfully (pg_list_tables)", async () => {
     const response = await client.callTool({
       name: "pg_list_tables",
