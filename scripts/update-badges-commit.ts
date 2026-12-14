@@ -78,6 +78,20 @@ function resolveCommitRunner(rootDir: string): CommitRunner | null {
   return null;
 }
 
+function hasGitAncestor(rootDir: string): boolean {
+  let current = path.resolve(rootDir);
+  for (;;) {
+    if (fs.lstatSync(path.join(current, ".git"), { throwIfNoEntry: false }) !== undefined) {
+      return true;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return false;
+    }
+    current = parent;
+  }
+}
+
 export function isReleaseBranch(
   rootDir: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -87,6 +101,9 @@ export function isReleaseBranch(
     env["GITHUB_REF"]?.startsWith("refs/heads/release/") === true
   ) {
     return true;
+  }
+  if (!hasGitAncestor(rootDir)) {
+    return false;
   }
   try {
     const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {
