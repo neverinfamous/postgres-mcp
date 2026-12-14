@@ -19,7 +19,13 @@ import {
   validateHostHeader,
   verifyBearerTokenConstantTime,
 } from "./security.js";
-import type { HttpTransportConfig } from "./types.js";
+import { assertHttpBindIsSafe, parseRequestUrl } from "./body-and-bind.js";
+import {
+  HTTP_HEADERS_TIMEOUT_MS,
+  HTTP_KEEP_ALIVE_TIMEOUT_MS,
+  HTTP_REQUEST_TIMEOUT_MS,
+  type HttpTransportConfig,
+} from "./types.js";
 
 export const PROMETHEUS_CONTENT_TYPE =
   "text/plain; version=0.0.4; charset=utf-8";
@@ -121,22 +127,24 @@ export function startStdioMetricsServer(
     ...(options.allowedHosts !== undefined
       ? { allowedHosts: options.allowedHosts }
       : {}),
+    ...(options.authToken !== undefined ? { authToken: options.authToken } : {}),
   };
+  assertHttpBindIsSafe(hostConfig);
 
   const server = createServer((req, res) => {
     setSecurityHeaders(res, hostConfig);
     if (!validateHostHeader(req, res, hostConfig)) {
       return;
     }
-    const url = new URL(
-      req.url ?? "/",
-      `http://${req.headers.host ?? "127.0.0.1"}`,
-    );
+    const url = parseRequestUrl(req, res);
+    if (url === null) {
+      return;
+    }
     if (
       url.pathname === "/health" &&
       (req.method === "GET" || req.method === "HEAD")
     ) {
-      handleHealthCheck(res, false);
+      handleHealthCheck(res, false, req.method === "HEAD");
       return;
     }
     if (url.pathname === "/metrics" && req.method === "GET") {
@@ -148,6 +156,16 @@ export function startStdioMetricsServer(
     }
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Not found" }));
+  });
+
+  server.setTimeout(HTTP_REQUEST_TIMEOUT_MS);
+  server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
+  server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
+
+  server.on("error", (err: Error) => {
+    logger.error("Standalone Prometheus metrics server error", {
+      error: err.message,
+    });
   });
 
   server.listen(port, host, () => {

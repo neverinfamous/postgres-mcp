@@ -1,0 +1,429 @@
+/**
+ * Regression tests for HTTP, Streamable HTTP, and SSE transport hardening.
+ */
+
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import {
+  assertHttpBindIsSafe,
+  BodyReadError,
+  MAX_JSONRPC_BATCH_SIZE,
+  parseRequestUrl,
+  validatePostContentType,
+} from "../http/body-and-bind.js";
+import { setCorsHeaders } from "../http/security.js";
+import { MAX_RPC_BATCH_SIZE } from "../http/rpc-scope-guard.js";
+import { StreamableSessionManager } from "../http/session-manager.js";
+import { handleStreamableRequest } from "../http/streamable.js";
+import { handleStatelessRequest } from "../http/stateless.js";
+import { handleHealthCheck } from "../http/handlers.js";
+import { startStdioMetricsServer } from "../http/metrics-endpoint.js";
+import { HttpTransport } from "../http/server.js";
+import { PostgresMcpServer } from "../../server/mcp-server.js";
+import type { DatabaseAdapter } from "../../adapters/database-adapter.js";
+import { parseToolFilter } from "../../filtering/tool-filter.js";
+
+vi.mock("../../utils/logger.js", () => ({
+  logger: {
+    debug: vi.fn(),
+    info: vi.fn(),
+    warn: vi.fn(),
+    warning: vi.fn(),
+    error: vi.fn(),
+    isLevelEnabled: vi.fn(() => false),
+    setMcpServer: vi.fn(),
+    setLoggerName: vi.fn(),
+  },
+}));
+
+function createMockRequest(
+  overrides: Partial<IncomingMessage> & { body?: string } = {},
+): IncomingMessage {
+  const emitter = new EventEmitter();
+  const req = Object.assign(emitter, {
+    method: "GET",
+    url: "/mcp",
+    headers: { host: "127.0.0.1:3000" },
+    socket: { remoteAddress: "127.0.0.1" },
+    setTimeout: vi.fn(),
+    destroy: vi.fn(),
+    ...overrides,
+  }) as unknown as IncomingMessage;
+
+  if (overrides.body !== undefined) {
+    const raw = overrides.body;
+    queueMicrotask(() => {
+      if (raw.length > 0) {
+        emitter.emit("data", Buffer.from(raw, "utf8"));
+      }
+      emitter.emit("end");
+    });
+  }
+  return req;
+}
+
+function createMockResponse(): ServerResponse & {
+  _headers: Record<string, string>;
+  _statusCode: number | null;
+  _body: string;
+  setTimeoutMock: ReturnType<typeof vi.fn>;
+} {
+  const headers: Record<string, string> = {};
+  const setTimeoutMock = vi.fn();
+  return {
+    _headers: headers,
+    _statusCode: null,
+    _body: "",
+    setTimeoutMock,
+    setTimeout: setTimeoutMock,
+    setHeader: vi.fn((name: string, value: string) => {
+      headers[name.toLowerCase()] = value;
+    }),
+    getHeader: vi.fn((name: string) => headers[name.toLowerCase()]),
+    on: vi.fn(),
+    writeHead: vi.fn(function (
+      this: { _statusCode: number; _headers: Record<string, string> },
+      code: number,
+      hdrs?: Record<string, string>,
+    ) {
+      this._statusCode = code;
+      if (hdrs) {
+        for (const [k, v] of Object.entries(hdrs)) {
+          this._headers[k.toLowerCase()] = v;
+        }
+      }
+    }),
+    end: vi.fn(function (this: { _body: string }, body?: string) {
+      if (body !== undefined) this._body = body;
+    }),
+    headersSent: false,
+  } as unknown as ServerResponse & {
+    _headers: Record<string, string>;
+    _statusCode: number | null;
+    _body: string;
+    setTimeoutMock: ReturnType<typeof vi.fn>;
+  };
+}
+
+describe("HTTP / Streamable / SSE Hardening Regressions", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe("StreamableSessionManager absolute TTL under active SSE", () => {
+    it("evicts sessions past absoluteTtlMs even when inFlightRequests > 0, while protecting idle in-flight sessions", async () => {
+      const mgr = new StreamableSessionManager(new Map(), {
+        idleTimeoutMs: 1_000,
+        absoluteTtlMs: 5_000,
+      });
+
+      const sseTransport = {
+        close: vi.fn().mockResolvedValue(undefined),
+      } as unknown as NodeStreamableHTTPServerTransport;
+      mgr.register("sid-sse", sseTransport, null);
+
+      const t0 = Date.now();
+      let releaseSse!: () => void;
+      const pending = mgr.runInFlight(
+        "sid-sse",
+        () =>
+          new Promise<void>((resolve) => {
+            releaseSse = resolve;
+          }),
+      );
+
+      // Past idle timeout (2s > 1s), before absolute TTL (2s < 5s): protected
+      expect(mgr.sweep(t0 + 2_000)).toEqual([]);
+      expect(mgr.size).toBe(1);
+
+      // Past absolute TTL (6s > 5s): must evict even with active inFlightRequests
+      expect(mgr.sweep(t0 + 6_000)).toEqual(["sid-sse"]);
+      expect(mgr.size).toBe(0);
+
+      releaseSse();
+      await pending;
+      await mgr.closeAll();
+    });
+  });
+
+  describe("SSE timeout bypass & Content-Type enforcement", () => {
+    it("disables socket inactivity timeout on GET /mcp SSE requests", async () => {
+      const handleRequest = vi.fn().mockResolvedValue(undefined);
+      const mockTransport = {
+        handleRequest,
+        close: vi.fn().mockResolvedValue(undefined),
+      } as unknown as NodeStreamableHTTPServerTransport;
+
+      const transports = new Map<string, NodeStreamableHTTPServerTransport>([
+        ["sid-1", mockTransport],
+      ]);
+      const req = createMockRequest({
+        method: "GET",
+        headers: { host: "127.0.0.1:3000", "mcp-session-id": "sid-1" },
+      });
+      const res = createMockResponse();
+
+      await handleStreamableRequest(req, res, { port: 3000 }, transports);
+
+      expect(req.setTimeout).toHaveBeenCalledWith(0);
+      expect(res.setTimeoutMock).toHaveBeenCalledWith(0);
+      expect(handleRequest).toHaveBeenCalledTimes(1);
+    });
+
+    it("rejects non-JSON POST Content-Type with 415 on streamable and stateless handlers", async () => {
+      const res1 = createMockResponse();
+      await handleStreamableRequest(
+        createMockRequest({
+          method: "POST",
+          headers: {
+            host: "127.0.0.1:3000",
+            "content-type": "text/plain; charset=utf-8",
+          },
+          body: "{}",
+        }),
+        res1,
+        { port: 3000 },
+        new Map(),
+      );
+      expect(res1._statusCode).toBe(415);
+
+      const res2 = createMockResponse();
+      await handleStatelessRequest(
+        createMockRequest({
+          method: "POST",
+          headers: {
+            host: "127.0.0.1:3000",
+            "content-type": "application/x-www-form-urlencoded",
+          },
+          body: "a=1",
+        }),
+        res2,
+        { port: 3000 },
+      );
+      expect(res2._statusCode).toBe(415);
+    });
+
+    it("accepts application/json; charset=utf-8 and application/problem+json", () => {
+      const resA = createMockResponse();
+      expect(
+        validatePostContentType(
+          createMockRequest({
+            method: "POST",
+            headers: { "content-type": "application/json; charset=utf-8" },
+          }),
+          resA,
+        ),
+      ).toBe(true);
+
+      const resB = createMockResponse();
+      expect(
+        validatePostContentType(
+          createMockRequest({
+            method: "POST",
+            headers: { "content-type": "application/problem+json" },
+          }),
+          resB,
+        ),
+      ).toBe(true);
+    });
+  });
+
+  describe("Unified batch limit & BodyReadError JSON-RPC code", () => {
+    it("unifies MAX_RPC_BATCH_SIZE and MAX_JSONRPC_BATCH_SIZE at 16", () => {
+      expect(MAX_JSONRPC_BATCH_SIZE).toBe(16);
+      expect(MAX_RPC_BATCH_SIZE).toBe(MAX_JSONRPC_BATCH_SIZE);
+    });
+
+    it("returns -32600 (not -32700) when batch exceeds 16 in stateless and streamable handlers", async () => {
+      const oversizedBatch = JSON.stringify(
+        Array.from({ length: 17 }, (_, i) => ({
+          jsonrpc: "2.0",
+          id: i + 1,
+          method: "ping",
+        })),
+      );
+
+      const resStateless = createMockResponse();
+      await handleStatelessRequest(
+        createMockRequest({
+          method: "POST",
+          headers: {
+            host: "127.0.0.1:3000",
+            "content-type": "application/json",
+          },
+          body: oversizedBatch,
+        }),
+        resStateless,
+        { port: 3000 },
+      );
+      expect(resStateless._statusCode).toBe(400);
+      expect(JSON.parse(resStateless._body).error.code).toBe(-32600);
+
+      const resStreamable = createMockResponse();
+      await handleStreamableRequest(
+        createMockRequest({
+          method: "POST",
+          headers: {
+            host: "127.0.0.1:3000",
+            "content-type": "application/json",
+          },
+          body: oversizedBatch,
+        }),
+        resStreamable,
+        { port: 3000 },
+        new Map(),
+      );
+      expect(resStreamable._statusCode).toBe(400);
+      expect(JSON.parse(resStreamable._body).error.code).toBe(-32600);
+      expect(new BodyReadError("invalid_request", "x").kind).toBe(
+        "invalid_request",
+      );
+    });
+  });
+
+  describe("assertHttpBindIsSafe & CORS URL hostname matching", () => {
+    it("rejects whitespace-only authToken and unauthenticated wildcard CORS even on loopback", () => {
+      expect(() =>
+        assertHttpBindIsSafe({ host: "127.0.0.1", authToken: "   \t " }),
+      ).toThrow(/whitespace-only authToken/);
+
+      expect(() =>
+        assertHttpBindIsSafe({ host: "127.0.0.1", corsOrigins: ["*"] }),
+      ).toThrow(/wildcard CORS origin/);
+
+      // Allowed when bearer token is set
+      expect(() =>
+        assertHttpBindIsSafe({
+          host: "127.0.0.1",
+          corsOrigins: ["*"],
+          authToken: "secret-token",
+        }),
+      ).not.toThrow();
+    });
+
+    it("validates wildcard CORS subdomains strictly against parsed HTTP(S) hostname", () => {
+      const cfg = { port: 3000, corsOrigins: ["*.example.com"] };
+
+      const allowSub = createMockResponse();
+      setCorsHeaders(
+        createMockRequest({ headers: { origin: "https://sub.example.com" } }),
+        allowSub,
+        cfg,
+      );
+      expect(allowSub._headers["access-control-allow-origin"]).toBe(
+        "https://sub.example.com",
+      );
+
+      const allowPort = createMockResponse();
+      setCorsHeaders(
+        createMockRequest({
+          headers: { origin: "https://a.b.example.com:8443" },
+        }),
+        allowPort,
+        cfg,
+      );
+      expect(allowPort._headers["access-control-allow-origin"]).toBe(
+        "https://a.b.example.com:8443",
+      );
+
+      for (const badOrigin of [
+        "https://evil.com?.example.com",
+        "https://notexample.com",
+        "javascript://.example.com",
+        "https://example.com",
+      ]) {
+        const res = createMockResponse();
+        setCorsHeaders(
+          createMockRequest({ headers: { origin: badOrigin } }),
+          res,
+          cfg,
+        );
+        expect(res._headers["access-control-allow-origin"]).toBeUndefined();
+      }
+    });
+  });
+
+  describe("URL guard, HEAD /health, and stop() idle-connection cleanup", () => {
+    it("returns 400 JSON on malformed req.url", () => {
+      const res = createMockResponse();
+      const parsed = parseRequestUrl(
+        createMockRequest({ url: "/mcp", headers: { host: "bad host:abc" } }),
+        res,
+      );
+      expect(parsed).toBeNull();
+      expect(res._statusCode).toBe(400);
+      expect(res._headers["content-type"]).toBe("application/json");
+    });
+
+    it("writes empty body for HEAD /health", () => {
+      const res = createMockResponse();
+      handleHealthCheck(res, false, true);
+      expect(res._statusCode).toBe(200);
+      expect(res._headers["content-type"]).toBe("application/json");
+      expect(res._body).toBe("");
+    });
+
+    it("calls closeIdleConnections during HttpTransport.stop()", async () => {
+      const transport = new HttpTransport({ port: 0, host: "127.0.0.1" });
+      await transport.start();
+      const internalServer = (
+        transport as unknown as {
+          server: { closeIdleConnections?: () => void };
+        }
+      ).server;
+      const spy = vi.spyOn(internalServer, "closeIdleConnections");
+      await transport.stop();
+      expect(spy).toHaveBeenCalled();
+    });
+  });
+
+  describe("PostgresMcpServer idempotent stop() and precomputed filter/instructions", () => {
+    it("is idempotent across repeated stop() calls and honors precomputedFilter", async () => {
+      const setToolFilterPolicy = vi.fn();
+      const fakeAdapter = {
+        setToolFilterPolicy,
+        setAllowedIoRoots: vi.fn(),
+        setSchemaChangeListener: vi.fn(),
+        getConnectedDatabaseName: vi.fn(() => "postgres"),
+        getResourceDefinitions: vi.fn(() => []),
+        getPromptDefinitions: vi.fn(() => []),
+      } as unknown as DatabaseAdapter;
+
+      const precomputedFilter = parseToolFilter("starter");
+      const server = new PostgresMcpServer({
+        name: "postgres-mcp",
+        version: "4.0.0",
+        adapter: fakeAdapter,
+        stateless: true,
+        bindGlobalLogger: false,
+        precomputedFilter,
+        precomputedInstructions: "slim-instructions",
+      });
+
+      expect(setToolFilterPolicy).not.toHaveBeenCalled();
+
+      const closeSpy = vi.spyOn(server.getMcpServer(), "close");
+      await server.stop();
+      await server.stop();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("startStdioMetricsServer fail-closed bind", () => {
+    it("refuses non-loopback unauthenticated bind and whitespace authToken", () => {
+      expect(() =>
+        startStdioMetricsServer({ host: "0.0.0.0", port: 9464 }),
+      ).toThrow(/Refusing to bind unauthenticated HTTP server/);
+
+      expect(() =>
+        startStdioMetricsServer({
+          host: "127.0.0.1",
+          port: 9464,
+          authToken: "   ",
+        }),
+      ).toThrow(/whitespace-only authToken/);
+    });
+  });
+});

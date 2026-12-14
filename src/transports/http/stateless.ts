@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import type { Transport } from "@modelcontextprotocol/server";
 import { DEFAULTS, readBody } from "./security.js";
+import { BodyReadError, validatePostContentType } from "./body-and-bind.js";
 import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import type { HttpTransportConfig } from "./types.js";
 
@@ -49,11 +50,31 @@ export async function handleStatelessRequest(
     return;
   }
 
+  if (!validatePostContentType(req, res)) {
+    return;
+  }
+
   const maxBodySize = config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
   let body: unknown;
   try {
     body = await readBody(req, res, maxBodySize);
   } catch (readError) {
+    if (readError instanceof BodyReadError) {
+      if (readError.kind === "payload_too_large") {
+        return;
+      }
+      if (readError.kind === "invalid_request") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: -32600, message: `Invalid Request: ${readError.message}` },
+            id: null,
+          }),
+        );
+        return;
+      }
+    }
     if (
       readError instanceof Error &&
       readError.message === "Payload too large"

@@ -15,6 +15,7 @@ import { logger } from "../../utils/logger.js";
 import { asOptionalString } from "../../utils/type-guards.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { DEFAULTS, readBody } from "./security.js";
+import { BodyReadError, validatePostContentType } from "./body-and-bind.js";
 import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import {
   MAX_STREAMABLE_SESSIONS,
@@ -97,6 +98,10 @@ async function dispatchTrackedSessionRequest(
     return;
   }
   const invoke = async (): Promise<void> => {
+    if (req.method === "GET") {
+      req.setTimeout?.(0);
+      res.setTimeout?.(0);
+    }
     if (body !== undefined) {
       await transport.handleRequest(req, res, body);
     } else {
@@ -118,6 +123,17 @@ async function readPostBody(
   try {
     return { ok: true, body: await readBody(req, res, maxBodySize) };
   } catch (readError) {
+    if (readError instanceof BodyReadError) {
+      if (readError.kind === "payload_too_large") {
+        return { ok: false };
+      }
+      if (readError.kind === "invalid_request") {
+        writeJsonRpcError(res, 400, -32600, `Invalid Request: ${readError.message}`);
+        return { ok: false };
+      }
+      writeJsonRpcError(res, 400, -32700, "Parse error: Invalid JSON");
+      return { ok: false };
+    }
     if (
       readError instanceof Error &&
       readError.message === "Payload too large"
@@ -262,6 +278,10 @@ export async function handleStreamableRequest(
 
   if (req.method !== "POST") {
     await handleNonPostRequest(req, res, sessionId, transports, sessionManager);
+    return;
+  }
+
+  if (!validatePostContentType(req, res)) {
     return;
   }
 

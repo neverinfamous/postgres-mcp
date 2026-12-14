@@ -11,6 +11,9 @@ import {
   PostgresMcpServer,
   createSnapshotAdapter,
 } from "../server/mcp-server.js";
+import { parseToolFilter } from "../filtering/tool-filter.js";
+import { buildServerInstructions } from "../constants/server-instructions.js";
+import type { ToolFilterConfig } from "../types/index.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { SubscriptionManager } from "../server/subscription-manager.js";
 import { startHealthSubscriptionPoller } from "../server/subscriptions.js";
@@ -279,6 +282,8 @@ function registerHttpSignalShutdown(
 interface HttpSessionFactoryDeps {
   adapter: PostgresAdapter;
   toolFilter: string | undefined;
+  precomputedFilter: ToolFilterConfig;
+  precomputedInstructions: string;
   stateless: boolean;
   openTelemetry: boolean | undefined;
   auditLogger: AuditLogger | null;
@@ -298,6 +303,8 @@ function createHttpTransportInstance(
       version: VERSION,
       adapter: deps.adapter,
       toolFilter: deps.toolFilter,
+      precomputedFilter: deps.precomputedFilter,
+      precomputedInstructions: deps.precomputedInstructions,
       stateless: deps.stateless,
       openTelemetry: deps.openTelemetry,
       bindGlobalLogger: false,
@@ -309,14 +316,24 @@ function createHttpTransportInstance(
     sessionMcpServer.registerComponents();
     if (!deps.stateless) {
       deps.activeSessionServers.add(sessionMcpServer);
-      const origOnClose = transport.onclose;
-      transport.onclose = () => {
-        origOnClose?.();
-        deps.activeSessionServers.delete(sessionMcpServer);
-        void sessionMcpServer.stop();
-      };
     }
-    await sessionMcpServer.getMcpServer().connect(transport);
+    const origOnClose = transport.onclose;
+    transport.onclose = () => {
+      origOnClose?.();
+      if (!deps.stateless) {
+        deps.activeSessionServers.delete(sessionMcpServer);
+      }
+      void sessionMcpServer.stop();
+    };
+    try {
+      await sessionMcpServer.getMcpServer().connect(transport);
+    } catch (err: unknown) {
+      if (!deps.stateless) {
+        deps.activeSessionServers.delete(sessionMcpServer);
+      }
+      await sessionMcpServer.stop();
+      throw err;
+    }
   });
 }
 
@@ -347,6 +364,23 @@ function initHttpSubscriptionLifecycle(
     void sharedSubscriptionManager.notifyResourceUpdated("postgres://insights");
   });
   return { sharedSubscriptionManager, healthInterval, unsubscribeInsights };
+}
+
+function initHttpFilterAndInstructions(
+  adapter: PostgresAdapter,
+  toolFilter: string | undefined,
+): { precomputedFilter: ToolFilterConfig; precomputedInstructions: string } {
+  const precomputedFilter = parseToolFilter(toolFilter);
+  adapter.setToolFilterPolicy(
+    precomputedFilter.enabledTools,
+    precomputedFilter.forceReadonlyCodeMode === true,
+  );
+  return {
+    precomputedFilter,
+    precomputedInstructions: buildServerInstructions(
+      precomputedFilter.enabledTools,
+    ),
+  };
 }
 
 export async function startHttpServer(
@@ -390,6 +424,8 @@ export async function startHttpServer(
   );
 
   const stateless = options.stateless === true;
+  const { precomputedFilter, precomputedInstructions } =
+    initHttpFilterAndInstructions(adapter, toolFilter);
   const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
   const { sharedSubscriptionManager, healthInterval, unsubscribeInsights } =
     initHttpSubscriptionLifecycle(adapter, stateless);
@@ -398,6 +434,8 @@ export async function startHttpServer(
   const httpTransport = createHttpTransportInstance(transportConfig, {
     adapter,
     toolFilter,
+    precomputedFilter,
+    precomputedInstructions,
     stateless,
     openTelemetry: options.openTelemetry,
     auditLogger,

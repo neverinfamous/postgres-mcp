@@ -22,7 +22,6 @@ import {
   type AuthenticatedContext,
 } from "../../auth/middleware.js";
 import { isOAuthError } from "../../auth/errors.js";
-import { isLoopbackHost } from "../../auth/ip-cidr.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
 import type { HttpTransportConfig } from "./types.js";
@@ -49,6 +48,10 @@ import {
 import { handleStreamableRequest } from "./streamable.js";
 import { handleStatelessRequest } from "./stateless.js";
 import { StreamableSessionManager } from "./session-manager.js";
+import {
+  assertHttpBindIsSafe,
+  parseRequestUrl,
+} from "./body-and-bind.js";
 import {
   attachHttpMetricsListener,
   handlePrometheusMetrics,
@@ -121,41 +124,17 @@ export class HttpTransport {
     }
   }
 
-  private assertHttpBindIsSafe(): void {
-    const bindHost = this.config.host ?? "127.0.0.1";
-    if (isLoopbackHost(bindHost)) {
-      return;
-    }
-    const hasOAuth = Boolean(
-      this.config.resourceServer && this.config.tokenValidator,
-    );
-    const hasBearerToken =
-      typeof this.config.authToken === "string" &&
-      this.config.authToken.length > 0;
-    const allowUnauth =
-      this.config.allowUnauthenticatedNetwork === true ||
-      process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] === "true";
-
-    if (!hasOAuth && !hasBearerToken && !allowUnauth) {
-      throw new Error(
-        `Refusing to bind unauthenticated HTTP server to non-loopback host '${bindHost}'. ` +
-          "Configure OAuth (--oauth-enabled), set a bearer token (--auth-token / MCP_AUTH_TOKEN), " +
-          "bind to 127.0.0.1, or explicitly pass --allow-unauthenticated-network.",
-      );
-    }
-  }
-
   /**
    * Start the HTTP server
    */
   async start(): Promise<void> {
-    this.assertHttpBindIsSafe();
+    assertHttpBindIsSafe(this.config);
     return new Promise((resolve, reject) => {
       this.server = createServer((req, res) => {
         this.handleRequest(req, res).catch((error: unknown) => {
           logger.error("HTTP request handler error", { error: String(error) });
           if (!res.headersSent) {
-            res.writeHead(500);
+            res.writeHead(500, { "Content-Type": "application/json" });
             res.end(JSON.stringify({ error: "Internal server error" }));
           }
         });
@@ -211,11 +190,14 @@ export class HttpTransport {
     await this.sessionManager.closeAll();
 
     return new Promise((resolve) => {
-      if (this.server) {
-        this.server.close(() => {
+      const srv = this.server;
+      this.server = null;
+      if (srv) {
+        srv.close(() => {
           logger.info("HTTP transport stopped");
           resolve();
         });
+        srv.closeIdleConnections?.();
       } else {
         resolve();
       }
@@ -383,15 +365,17 @@ export class HttpTransport {
       return;
     }
 
-    const url = new URL(
-      req.url ?? "/",
-      `http://${req.headers.host ?? "127.0.0.1"}`,
-    );
+    const url = parseRequestUrl(req, res);
+    if (url === null) return;
     if (
       url.pathname === "/health" &&
       (req.method === "GET" || req.method === "HEAD")
     ) {
-      handleHealthCheck(res, !!this.config.resourceServer);
+      handleHealthCheck(
+        res,
+        !!this.config.resourceServer,
+        req.method === "HEAD",
+      );
       return;
     }
 
@@ -435,7 +419,7 @@ export class HttpTransport {
         return;
       }
 
-      res.writeHead(404);
+      res.writeHead(404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Not found" }));
     };
 

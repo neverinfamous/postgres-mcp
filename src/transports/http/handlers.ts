@@ -15,7 +15,7 @@ export function handleProtectedResourceMetadata(
   resourceServer?: OAuthResourceServer,
 ): void {
   if (!resourceServer) {
-    res.writeHead(404);
+    res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "OAuth not configured" }));
     return;
   }
@@ -31,8 +31,13 @@ export function handleProtectedResourceMetadata(
 export function handleHealthCheck(
   res: ServerResponse,
   oauthEnabled: boolean,
+  isHead = false,
 ): void {
   res.writeHead(200, { "Content-Type": "application/json" });
+  if (isHead) {
+    res.end();
+    return;
+  }
   res.end(
     JSON.stringify({
       status: "healthy",

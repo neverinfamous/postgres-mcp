@@ -1,0 +1,246 @@
+/**
+ * postgres-mcp — HTTP Bind Safety, Content-Type, URL & Body Parsing
+ *
+ * Extracted from `security.ts` and `server.ts` to keep transport modules
+ * cohesive and well below the 500-line ceiling.
+ */
+
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { isLoopbackHost } from "../../auth/ip-cidr.js";
+import type { HttpTransportConfig } from "./types.js";
+
+export const MAX_JSON_NESTING_DEPTH = 32;
+export const MAX_JSONRPC_BATCH_SIZE = 16;
+
+export type BodyReadErrorKind =
+  | "payload_too_large"
+  | "invalid_request"
+  | "parse_error";
+
+/**
+ * Typed HTTP request body parsing / shape validation error.
+ */
+export class BodyReadError extends Error {
+  readonly kind: BodyReadErrorKind;
+
+  constructor(kind: BodyReadErrorKind, message: string) {
+    super(message);
+    this.name = "BodyReadError";
+    this.kind = kind;
+  }
+}
+
+/**
+ * Fail-closed startup validation for HTTP bind host, auth tokens, and CORS.
+ */
+export function assertHttpBindIsSafe(
+  config: Pick<
+    HttpTransportConfig,
+    | "host"
+    | "resourceServer"
+    | "tokenValidator"
+    | "authToken"
+    | "corsOrigins"
+    | "allowUnauthenticatedNetwork"
+  >,
+): void {
+  if (
+    typeof config.authToken === "string" &&
+    config.authToken.length > 0 &&
+    config.authToken.trim().length === 0
+  ) {
+    throw new Error(
+      "Refusing to start HTTP server with a whitespace-only authToken.",
+    );
+  }
+
+  const bindHost = config.host ?? "127.0.0.1";
+  const hasOAuth = Boolean(config.resourceServer && config.tokenValidator);
+  const hasBearerToken =
+    typeof config.authToken === "string" && config.authToken.trim().length > 0;
+  const allowUnauth =
+    config.allowUnauthenticatedNetwork === true ||
+    process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] === "true";
+
+  if (
+    (config.corsOrigins ?? []).includes("*") &&
+    !hasOAuth &&
+    !hasBearerToken &&
+    !allowUnauth
+  ) {
+    throw new Error(
+      "Refusing to start unauthenticated HTTP server with wildcard CORS origin '*'. " +
+        "Configure OAuth (--oauth-enabled), set a bearer token (--auth-token / MCP_AUTH_TOKEN), " +
+        "restrict corsOrigins, or explicitly pass --allow-unauthenticated-network.",
+    );
+  }
+
+  if (isLoopbackHost(bindHost)) {
+    return;
+  }
+
+  if (!hasOAuth && !hasBearerToken && !allowUnauth) {
+    throw new Error(
+      `Refusing to bind unauthenticated HTTP server to non-loopback host '${bindHost}'. ` +
+        "Configure OAuth (--oauth-enabled), set a bearer token (--auth-token / MCP_AUTH_TOKEN), " +
+        "bind to 127.0.0.1, or explicitly pass --allow-unauthenticated-network.",
+    );
+  }
+}
+
+/**
+ * Validate `Content-Type` on POST requests. Returns `false` and writes `415`
+ * when a non-JSON media type is supplied.
+ */
+export function validatePostContentType(
+  req: IncomingMessage,
+  res: ServerResponse,
+): boolean {
+  const rawHeader = req.headers["content-type"];
+  if (typeof rawHeader !== "string" || rawHeader.trim() === "") return true;
+
+  const mediaType = (rawHeader.split(";")[0] ?? "").trim().toLowerCase();
+  if (
+    mediaType === "application/json" ||
+    (mediaType.startsWith("application/") && mediaType.endsWith("+json"))
+  ) {
+    return true;
+  }
+
+  res.writeHead(415, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      jsonrpc: "2.0",
+      error: {
+        code: -32600,
+        message: "Unsupported Media Type: expected application/json",
+      },
+      id: null,
+    }),
+  );
+  return false;
+}
+
+/**
+ * Parse incoming request URL safely; writes `400` and returns `null` if malformed.
+ */
+export function parseRequestUrl(
+  req: IncomingMessage,
+  res: ServerResponse,
+): URL | null {
+  try {
+    return new URL(req.url ?? "/", `http://${req.headers.host ?? "127.0.0.1"}`);
+  } catch {
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        error: "bad_request",
+        error_description: "Malformed request URL",
+      }),
+    );
+    return null;
+  }
+}
+
+function assertJsonShapeBounds(value: unknown, depth = 0): void {
+  if (depth > MAX_JSON_NESTING_DEPTH) {
+    throw new BodyReadError(
+      "invalid_request",
+      "JSON nesting depth exceeds maximum allowed limit",
+    );
+  }
+  if (
+    depth === 0 &&
+    Array.isArray(value) &&
+    value.length > MAX_JSONRPC_BATCH_SIZE
+  ) {
+    throw new BodyReadError(
+      "invalid_request",
+      `JSON-RPC batch size exceeds maximum allowed (${String(MAX_JSONRPC_BATCH_SIZE)})`,
+    );
+  }
+  if (value === null || typeof value !== "object") {
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      assertJsonShapeBounds(item, depth + 1);
+    }
+    return;
+  }
+  for (const val of Object.values(value)) {
+    assertJsonShapeBounds(val, depth + 1);
+  }
+}
+
+/**
+ * Read and parse JSON body from an incoming request.
+ * Returns undefined for GET/DELETE/OPTIONS (no body expected).
+ * Enforces maxBodySize, JSON nesting depth (`<= 32`), and batch array size (`<= 16`).
+ */
+export async function readBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBodySize: number,
+): Promise<unknown> {
+  if (
+    req.method === "GET" ||
+    req.method === "DELETE" ||
+    req.method === "OPTIONS"
+  ) {
+    return undefined;
+  }
+
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let receivedBytes = 0;
+    let limitExceeded = false;
+
+    req.on("data", (chunk: Buffer) => {
+      if (limitExceeded) return;
+      receivedBytes += chunk.length;
+      if (receivedBytes > maxBodySize) {
+        limitExceeded = true;
+        req.destroy();
+        if (!res.headersSent) {
+          res.writeHead(413, { "Content-Type": "application/json" });
+          res.end(
+            JSON.stringify({
+              error: "payload_too_large",
+              error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
+            }),
+          );
+        }
+        reject(new BodyReadError("payload_too_large", "Payload too large"));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (limitExceeded) return;
+      const raw = Buffer.concat(chunks).toString("utf-8");
+      if (!raw) {
+        resolve(undefined);
+        return;
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        reject(new BodyReadError("parse_error", "Invalid JSON in request body"));
+        return;
+      }
+      try {
+        assertJsonShapeBounds(parsed);
+        resolve(parsed);
+      } catch (err: unknown) {
+        reject(
+          err instanceof Error
+            ? err
+            : new BodyReadError("parse_error", "Invalid JSON in request body"),
+        );
+      }
+    });
+    req.on("error", reject);
+  });
+}

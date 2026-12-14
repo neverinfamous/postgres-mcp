@@ -13,8 +13,6 @@ import type { HttpTransportConfig } from "./types.js";
 
 const DEFAULT_ALLOWED_HOSTNAMES = new Set(["localhost", "127.0.0.1", "::1"]);
 const MAX_RATE_LIMIT_IPS = 10_000;
-const MAX_JSON_NESTING_DEPTH = 32;
-const MAX_JSONRPC_BATCH_SIZE = 16;
 
 export function parseStrictPositiveInt(
   raw: string | undefined,
@@ -330,11 +328,21 @@ export function setCorsHeaders(
     origins.some((allowed) => {
       if (allowed === "*") return true;
       if (allowed.startsWith("*.")) {
-        // Wildcard subdomain matching: "*.example.com" → ".example.com"
-        const domain = allowed.slice(1);
-        return (
-          requestOrigin.endsWith(domain) && requestOrigin.length > domain.length
-        );
+        // Wildcard subdomain matching: "*.example.com" → ".example.com" on HTTP(S) hostname
+        try {
+          const parsedOrigin = new URL(requestOrigin);
+          if (
+            parsedOrigin.protocol !== "http:" &&
+            parsedOrigin.protocol !== "https:"
+          ) {
+            return false;
+          }
+          const domain = allowed.slice(1).toLowerCase();
+          const hostname = parsedOrigin.hostname.toLowerCase();
+          return hostname.endsWith(domain) && hostname.length > domain.length;
+        } catch {
+          return false;
+        }
       }
       return requestOrigin === allowed;
     });
@@ -353,100 +361,12 @@ export function setCorsHeaders(
 }
 
 // =============================================================================
-// Body Parsing
+// Body Parsing (Extracted to ./body-and-bind.ts)
 // =============================================================================
 
-function assertJsonShapeBounds(value: unknown, depth = 0): void {
-  if (depth > MAX_JSON_NESTING_DEPTH) {
-    throw new Error("JSON nesting depth exceeds maximum allowed limit");
-  }
-  if (depth === 0 && Array.isArray(value) && value.length > MAX_JSONRPC_BATCH_SIZE) {
-    throw new Error(
-      `JSON-RPC batch size exceeds maximum allowed (${String(MAX_JSONRPC_BATCH_SIZE)})`,
-    );
-  }
-  if (value === null || typeof value !== "object") {
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      assertJsonShapeBounds(item, depth + 1);
-    }
-    return;
-  }
-  for (const val of Object.values(value)) {
-    assertJsonShapeBounds(val, depth + 1);
-  }
-}
-
-/**
- * Read and parse JSON body from an incoming request.
- * Returns undefined for GET/DELETE/OPTIONS (no body expected).
- * Enforces maxBodySize, JSON nesting depth (`<= 32`), and batch array size (`<= 16`).
- */
-export async function readBody(
-  req: IncomingMessage,
-  res: ServerResponse,
-  maxBodySize: number,
-): Promise<unknown> {
-  if (
-    req.method === "GET" ||
-    req.method === "DELETE" ||
-    req.method === "OPTIONS"
-  ) {
-    return undefined;
-  }
-
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let receivedBytes = 0;
-    let limitExceeded = false;
-
-    req.on("data", (chunk: Buffer) => {
-      if (limitExceeded) return;
-      receivedBytes += chunk.length;
-      if (receivedBytes > maxBodySize) {
-        limitExceeded = true;
-        req.destroy();
-        if (!res.headersSent) {
-          res.writeHead(413, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              error: "payload_too_large",
-              error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-            }),
-          );
-        }
-        reject(new Error("Payload too large"));
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => {
-      if (limitExceeded) return;
-      const raw = Buffer.concat(chunks).toString("utf-8");
-      if (!raw) {
-        resolve(undefined);
-        return;
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        reject(new Error("Invalid JSON in request body"));
-        return;
-      }
-      try {
-        assertJsonShapeBounds(parsed);
-        resolve(parsed);
-      } catch (err: unknown) {
-        reject(
-          err instanceof Error
-            ? err
-            : new Error("Invalid JSON in request body"),
-        );
-      }
-    });
-    req.on("error", reject);
-  });
-}
+export {
+  BodyReadError,
+  MAX_JSON_NESTING_DEPTH,
+  MAX_JSONRPC_BATCH_SIZE,
+  readBody,
+} from "./body-and-bind.js";

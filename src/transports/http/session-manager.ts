@@ -185,17 +185,19 @@ export class StreamableSessionManager {
   sweep(now = Date.now()): string[] {
     const evicted: string[] = [];
     for (const [sessionId, meta] of this.metadata.entries()) {
+      const ageMs = now - meta.createdAt;
+      if (ageMs > this.absoluteTtlMs) {
+        evicted.push(sessionId);
+        void this.evict(sessionId, "ttl");
+        continue;
+      }
       if (meta.inFlightRequests > 0) {
         continue;
       }
       const idleMs = now - meta.lastActivity;
-      const ageMs = now - meta.createdAt;
-      if (idleMs > this.idleTimeoutMs || ageMs > this.absoluteTtlMs) {
+      if (idleMs > this.idleTimeoutMs) {
         evicted.push(sessionId);
-        void this.evict(
-          sessionId,
-          ageMs > this.absoluteTtlMs ? "ttl" : "idle",
-        );
+        void this.evict(sessionId, "idle");
       }
     }
     return evicted;

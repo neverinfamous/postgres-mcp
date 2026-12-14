@@ -70,6 +70,10 @@ export interface ServerConfig {
   sharedSkillCatalog?: SkillCatalog | null | undefined;
   /** Shared subscription manager across stateful HTTP sessions */
   sharedSubscriptionManager?: SubscriptionManager | undefined;
+  /** Pre-parsed tool filter (avoids redundant parsing on per-session/per-request HTTP instances) */
+  precomputedFilter?: ToolFilterConfig | undefined;
+  /** Pre-built server instructions (avoids redundant markdown assembly on HTTP instances) */
+  precomputedInstructions?: string | undefined;
 }
 
 export function createSnapshotAdapter(
@@ -138,6 +142,7 @@ export class PostgresMcpServer {
   private healthInterval: NodeJS.Timeout | null = null;
   private unsubscribeInsights: (() => void) | null = null;
   private readonly quietRegistration: boolean;
+  private stopped = false;
   public readonly subscriptionManager: SubscriptionManager;
 
   constructor(config: ServerConfig) {
@@ -148,18 +153,22 @@ export class PostgresMcpServer {
     this.metricsPort = config.metricsPort;
     this.metricsHost = config.metricsHost;
     this.metricsAuthToken = config.authToken;
-    this.filterConfig = parseToolFilter(config.toolFilter);
+    if (config.precomputedFilter !== undefined) {
+      this.filterConfig = config.precomputedFilter;
+    } else {
+      this.filterConfig = parseToolFilter(config.toolFilter);
+      this.adapter.setToolFilterPolicy(
+        this.filterConfig.enabledTools,
+        this.filterConfig.forceReadonlyCodeMode === true,
+      );
+    }
     if (config.allowedIoRoots !== undefined) {
       this.adapter.setAllowedIoRoots(config.allowedIoRoots);
     }
-    this.adapter.setToolFilterPolicy(
-      this.filterConfig.enabledTools,
-      this.filterConfig.forceReadonlyCodeMode === true,
-    );
 
-    const instructions = buildServerInstructions(
-      this.filterConfig.enabledTools,
-    );
+    const instructions =
+      config.precomputedInstructions ??
+      buildServerInstructions(this.filterConfig.enabledTools);
     const stateless = config.stateless === true;
 
     this.mcpServer = new McpServer(
@@ -360,6 +369,8 @@ export class PostgresMcpServer {
    * Gracefully stop the server
    */
   async stop(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
     if (!this.quietRegistration) {
       logger.info("Stopping MCP Server...");
     }
