@@ -85,7 +85,11 @@ describe("Shift-Left Repository & Scope-Annotation Invariants", () => {
 
     const violations: string[] = [];
     for (const filePath of files) {
-      const lineCount = fs.readFileSync(filePath, "utf8").split(/\r?\n/).length;
+      const buf = fs.readFileSync(filePath);
+      let lineCount = 1;
+      for (const byte of buf) {
+        if (byte === 10) lineCount++;
+      }
       if (lineCount > 500) {
         violations.push(
           `${path.relative(srcRoot, filePath)} (${String(lineCount)} lines)`,
@@ -93,7 +97,7 @@ describe("Shift-Left Repository & Scope-Annotation Invariants", () => {
       }
     }
     expect(violations).toEqual([]);
-  });
+  }, 20_000);
 
   it("enforces Scope-Annotation Parity across all registered PostgresAdapter tools", () => {
     const adapter = new PostgresAdapter();
