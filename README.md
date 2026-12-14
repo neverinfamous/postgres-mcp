@@ -173,7 +173,8 @@ See **[From Source](#from-source)** above for setup. After cloning:
 pnpm run lint && pnpm run typecheck  # Run checks (src/ + scripts/)
 pnpm run bench                       # Run performance benchmarks
 node dist/cli.js info                # Test CLI
-node dist/cli.js list-tools          # List available tools
+node dist/cli.js list-tools [--json] # List available tools
+node dist/cli.js info [--json]       # Show server metadata & capabilities
 node dist/cli.js --dump-config       # Inspect redacted effective configuration
 ```
 

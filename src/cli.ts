@@ -6,7 +6,7 @@
  * Supports stdio and Streamable HTTP transports with OAuth 2.1 authentication.
  */
 
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import { PostgresAdapter } from "./adapters/postgresql/index.js";
 import { parseToolFilter, getFilterSummary } from "./filtering/tool-filter.js";
 import { logger } from "./utils/logger.js";
@@ -19,6 +19,11 @@ import {
   buildOAuthConfig,
   parseStrictCliInt,
   parseStrictEnvBoolean,
+  resolveLogLevelOption,
+  resolveMetricsExportOption,
+  resolveTransportOption,
+  type CliLogLevel,
+  type IntBounds,
 } from "./cli/config.js";
 import { startStdioServer, startHttpServer } from "./cli/server.js";
 import {
@@ -44,15 +49,7 @@ interface CliOptions extends CliAuditOptions {
   ssl?: boolean;
   poolMax?: number;
   toolFilter?: string;
-  logLevel?:
-    | "debug"
-    | "info"
-    | "notice"
-    | "warning"
-    | "error"
-    | "critical"
-    | "alert"
-    | "emergency";
+  logLevel?: CliLogLevel;
   transport?: TransportType;
   port?: number;
   serverHost?: string;
@@ -75,53 +72,25 @@ interface CliOptions extends CliAuditOptions {
   allowCopyProgram?: boolean;
 }
 
-const VALID_LOG_LEVELS = new Set<string>([
-  "debug",
-  "info",
-  "notice",
-  "warning",
-  "error",
-  "critical",
-  "alert",
-  "emergency",
-]);
-const VALID_TRANSPORTS = new Set<string>(["stdio", "http"]);
-
-function isLogLevel(val: string | undefined): val is NonNullable<CliOptions["logLevel"]> {
-  return val !== undefined && VALID_LOG_LEVELS.has(val);
-}
-
-function isTransportType(val: string | undefined): val is TransportType {
-  return val !== undefined && VALID_TRANSPORTS.has(val);
-}
-
-const parseCommanderInt = (value: string): number =>
-  parseStrictCliInt(value, "CLI numeric option");
+const makeCommanderIntParser =
+  (label: string, bounds: IntBounds) =>
+  (value: string): number => {
+    try {
+      return parseStrictCliInt(value, label, bounds);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new InvalidArgumentError(redactInlineSecrets(msg));
+    }
+  };
 
 function applyStartupLogAndEnv(options: CliOptions): void {
-  const rawLogLevel = options.logLevel ?? process.env["LOG_LEVEL"];
-  if (isLogLevel(rawLogLevel)) {
-    logger.setLevel(rawLogLevel);
+  const logLevel = resolveLogLevelOption(options.logLevel);
+  if (logLevel !== undefined) {
+    logger.setLevel(logLevel);
   }
   if (options.allowCopyProgram === true) {
     process.env["ALLOW_COPY_PROGRAM"] = "true";
   }
-}
-
-function resolveMetricsExportOption(
-  raw: boolean | string | undefined,
-): "prometheus" | undefined {
-  const candidate = raw ?? process.env["MCP_METRICS_EXPORT"];
-  if (candidate === undefined || candidate === false) return undefined;
-  if (
-    candidate === true ||
-    candidate.trim().toLowerCase() === "prometheus" ||
-    candidate.trim().toLowerCase() === "true" ||
-    candidate.trim() === "1"
-  ) {
-    return "prometheus";
-  }
-  return undefined;
 }
 
 async function dispatchConfiguredTransport(params: {
@@ -148,8 +117,11 @@ async function dispatchConfiguredTransport(params: {
   const envMetricsPort = process.env["MCP_METRICS_PORT"];
   const metricsPort =
     options.metricsPort ??
-    (envMetricsPort
-      ? parseStrictCliInt(envMetricsPort, "MCP_METRICS_PORT")
+    (envMetricsPort !== undefined && envMetricsPort.trim() !== ""
+      ? parseStrictCliInt(envMetricsPort, "MCP_METRICS_PORT", {
+          min: 1,
+          max: 65535,
+        })
       : undefined);
 
   if (transport === "http") {
@@ -234,11 +206,10 @@ async function runStartAction(
   const options = resolveStartupOptionsOrExit(rawOptions, command);
   if (options === null) return;
 
-  applyStartupLogAndEnv(options);
-
   const adapter = new PostgresAdapter();
 
   try {
+    applyStartupLogAndEnv(options);
     const dbConfig = buildDatabaseConfig(options);
     const oauthConfig = await buildOAuthConfig(options);
     await adapter.connect(dbConfig);
@@ -268,11 +239,7 @@ async function runStartAction(
             process.env["MCP_OPENTELEMETRY"],
             "MCP_OPENTELEMETRY",
           ) ?? false);
-    const rawTransport =
-      options.transport ?? process.env["MCP_TRANSPORT"] ?? "stdio";
-    const transport: TransportType = isTransportType(rawTransport)
-      ? rawTransport
-      : "stdio";
+    const transport = resolveTransportOption(options.transport);
 
     await dispatchConfiguredTransport({
       transport,
@@ -289,7 +256,17 @@ async function runStartAction(
     logger.error("Failed to start server", {
       error: redactInlineSecrets(rawMsg),
     });
-    await adapter.disconnect();
+    try {
+      await adapter.disconnect();
+    } catch (disconnectErr: unknown) {
+      logger.debug("Ignoring adapter.disconnect() error after startup failure", {
+        error: redactInlineSecrets(
+          disconnectErr instanceof Error
+            ? disconnectErr.message
+            : String(disconnectErr),
+        ),
+      });
+    }
     process.exit(1);
   }
 }
@@ -322,7 +299,7 @@ program
   .option(
     "--pg-port <port>",
     "PostgreSQL port (default: 5432)",
-    parseCommanderInt,
+    makeCommanderIntParser("--pg-port", { min: 1, max: 65535 }),
   )
   .option("--user <user>", "PostgreSQL username")
   .option(
@@ -334,7 +311,7 @@ program
   .option(
     "--pool-max <size>",
     "Maximum pool connections (default: 10)",
-    parseCommanderInt,
+    makeCommanderIntParser("--pool-max", { min: 1, max: 1000 }),
   )
   // Server options
   .option(
@@ -344,7 +321,7 @@ program
   .option(
     "--port, -p <port>",
     "HTTP port for http transport (default: 3000)",
-    parseCommanderInt,
+    makeCommanderIntParser("--port", { min: 1, max: 65535 }),
   )
   .option(
     "--server-host <host>",
@@ -385,7 +362,7 @@ program
   .option(
     "--metrics-port <port>",
     "Standalone Prometheus HTTP port in stdio mode (default: 9464, env: MCP_METRICS_PORT)",
-    parseCommanderInt,
+    makeCommanderIntParser("--metrics-port", { min: 1, max: 65535 }),
   )
   // OAuth options
   .option("--oauth-enabled, -o", "Enable OAuth 2.1 authentication")
@@ -402,7 +379,7 @@ program
   .option(
     "--oauth-clock-tolerance <seconds>",
     "Clock tolerance in seconds (default: 60)",
-    parseCommanderInt,
+    makeCommanderIntParser("--oauth-clock-tolerance", { min: 0, max: 3600 }),
   )
   .option(
     "--trust-proxy",
@@ -421,7 +398,7 @@ program
     "Enable HSTS header for HTTP transport (use when behind HTTPS, env: MCP_ENABLE_HSTS)",
   );
 
-registerAuditCliOptions(program, parseCommanderInt).action(runStartAction);
+registerAuditCliOptions(program, makeCommanderIntParser).action(runStartAction);
 registerCliSubcommands(program);
 
 program.parse();

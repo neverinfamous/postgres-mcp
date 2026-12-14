@@ -19,7 +19,7 @@ import { SubscriptionManager } from "../server/subscription-manager.js";
 import { startHealthSubscriptionPoller } from "../server/subscriptions.js";
 import { insightsManager } from "../utils/insights-manager.js";
 import { startBackgroundSystemDb } from "../server/observability.js";
-import { metrics, type SystemDb } from "../observability/index.js";
+import { type SystemDb } from "../observability/index.js";
 import { logger } from "../utils/logger.js";
 import {
   AuditLogger,
@@ -43,7 +43,11 @@ import {
 } from "../types/index.js";
 import { isAbsolute } from "node:path";
 import { VERSION } from "../utils/version.js";
-import { parseStrictCliInt } from "./config.js";
+import { parseStrictCliInt, parseStrictEnvBoolean } from "./config.js";
+import {
+  registerHttpSignalShutdown,
+  registerStdioSignalShutdown,
+} from "./shutdown.js";
 
 export interface ServerCliOptions {
   port?: number;
@@ -100,16 +104,7 @@ export async function startStdioServer(
       : {}),
   });
 
-  const shutdown = (): void => {
-    logger.info("Shutting down...");
-    void server
-      .stop()
-      .then(() => adapter.disconnect())
-      .then(() => process.exit(0));
-  };
-
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  registerStdioSignalShutdown(server, adapter);
 
   await server.start();
 }
@@ -217,17 +212,29 @@ function buildHttpTransportConfig(
   const allowedHosts = parseAllowedHosts(
     options.allowedHosts ?? process.env["MCP_ALLOWED_HOSTS"],
   );
+  const enableHsts =
+    options.enableHsts ??
+    parseStrictEnvBoolean(process.env["MCP_ENABLE_HSTS"], "MCP_ENABLE_HSTS");
+  const allowUnauthenticatedNetwork =
+    options.allowUnauthenticatedNetwork ??
+    parseStrictEnvBoolean(
+      process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
+      "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
+    );
   const transportConfig: HttpTransportConfig = {
     port,
     host,
     ...(resolvedToken !== undefined ? { authToken: resolvedToken } : {}),
     stateless: options.stateless ?? false,
-    ...(options.enableHsts !== undefined && { enableHSTS: options.enableHsts }),
+    ...(enableHsts !== undefined ? { enableHSTS: enableHsts } : {}),
     publicPaths: oauthConfig?.publicPaths ?? ["/health", "/.well-known/*"],
-    trustProxy: options.trustProxy ?? process.env["TRUST_PROXY"] === "true",
+    trustProxy:
+      options.trustProxy ??
+      (parseStrictEnvBoolean(process.env["TRUST_PROXY"], "TRUST_PROXY") ??
+        false),
     ...(allowedHosts !== undefined ? { allowedHosts } : {}),
-    ...(options.allowUnauthenticatedNetwork !== undefined
-      ? { allowUnauthenticatedNetwork: options.allowUnauthenticatedNetwork }
+    ...(allowUnauthenticatedNetwork !== undefined
+      ? { allowUnauthenticatedNetwork }
       : {}),
     ...(options.metricsExport === true ||
     options.metricsExport === "prometheus"
@@ -237,46 +244,6 @@ function buildHttpTransportConfig(
   if (resourceServer) transportConfig.resourceServer = resourceServer;
   if (tokenValidator) transportConfig.tokenValidator = tokenValidator;
   return transportConfig;
-}
-
-function registerHttpSignalShutdown(
-  httpTransport: HttpTransport,
-  activeSessionServers: Set<PostgresMcpServer>,
-  adapter: PostgresAdapter,
-  auditLogger: AuditLogger | null,
-  backupManager: BackupManager | null,
-  systemDb: SystemDb | null,
-  systemDbInitPromise: Promise<void> | null,
-  healthInterval: NodeJS.Timeout | null,
-  unsubscribeInsights: (() => void) | null,
-  sharedSubscriptionManager: SubscriptionManager,
-): void {
-  const shutdown = (): void => {
-    logger.info("Shutting down...");
-    if (healthInterval !== null) {
-      clearInterval(healthInterval);
-    }
-    unsubscribeInsights?.();
-    adapter.setSchemaChangeListener(null);
-    sharedSubscriptionManager.dispose();
-    void httpTransport
-      .stop()
-      .then(async () => {
-        await Promise.allSettled(
-          [...activeSessionServers].map((s) => s.stop()),
-        );
-        activeSessionServers.clear();
-        if (backupManager) await backupManager.flush();
-        if (systemDbInitPromise) await systemDbInitPromise;
-        if (auditLogger) await auditLogger.close();
-        metrics.close();
-        if (systemDb) systemDb.close();
-      })
-      .then(() => adapter.disconnect())
-      .then(() => process.exit(0));
-  };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
 }
 
 interface HttpSessionFactoryDeps {
@@ -392,7 +359,10 @@ export async function startHttpServer(
 ): Promise<void> {
   const envPort = process.env["PORT"];
   const port =
-    options.port ?? (envPort ? parseStrictCliInt(envPort, "PORT") : 3000);
+    options.port ??
+    (envPort !== undefined && envPort.trim() !== ""
+      ? parseStrictCliInt(envPort, "PORT", { min: 1, max: 65535 })
+      : 3000);
   if (port < 1 || port > 65535) {
     throw new ValidationError(`HTTP port out of valid range (1-65535): ${String(port)}`);
   }
@@ -445,7 +415,7 @@ export async function startHttpServer(
     activeSessionServers,
   });
 
-  registerHttpSignalShutdown(
+  registerHttpSignalShutdown({
     httpTransport,
     activeSessionServers,
     adapter,
@@ -456,7 +426,7 @@ export async function startHttpServer(
     healthInterval,
     unsubscribeInsights,
     sharedSubscriptionManager,
-  );
+  });
 
   await httpTransport.start();
   logger.info(`PostgreSQL MCP Server started on http://${host}:${String(port)}`);

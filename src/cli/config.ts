@@ -5,7 +5,7 @@
  * strict integer parsing and secret-redacted error reporting.
  */
 
-import type { DatabaseConfig, OAuthConfig } from "../types/index.js";
+import type { DatabaseConfig, OAuthConfig, TransportType } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";
@@ -28,21 +28,132 @@ export interface CliConfigOptions {
   oauthClockTolerance?: number;
 }
 
+export type CliLogLevel =
+  | "debug"
+  | "info"
+  | "notice"
+  | "warning"
+  | "error"
+  | "critical"
+  | "alert"
+  | "emergency";
+
+export const VALID_LOG_LEVELS: ReadonlySet<string> = new Set([
+  "debug",
+  "info",
+  "notice",
+  "warning",
+  "error",
+  "critical",
+  "alert",
+  "emergency",
+]);
+
+export const VALID_TRANSPORTS: ReadonlySet<string> = new Set(["stdio", "http"]);
+
+function isCliLogLevel(val: string): val is CliLogLevel {
+  return VALID_LOG_LEVELS.has(val);
+}
+
+function isTransportType(val: string): val is TransportType {
+  return VALID_TRANSPORTS.has(val);
+}
+
+export interface IntBounds {
+  min?: number;
+  max?: number;
+}
+
 export function parseStrictCliInt(
   raw: string,
   label = "integer option",
+  bounds?: IntBounds,
 ): number {
+  const min = bounds?.min ?? 0;
+  const max = bounds?.max;
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) {
+    const kind = min >= 1 ? "positive integer" : "non-negative integer";
     throw new ValidationError(
-      `Invalid ${label}: '${redactInlineSecrets(raw)}' (expected positive integer)`,
+      `Invalid ${label}: '${redactInlineSecrets(raw)}' (expected ${kind})`,
     );
   }
   const num = Number(trimmed);
   if (!Number.isSafeInteger(num)) {
     throw new ValidationError(`Out-of-range ${label}`);
   }
+  if (num < min || (max !== undefined && num > max)) {
+    const rangeMsg =
+      max !== undefined
+        ? `expected integer between ${String(min)} and ${String(max)}`
+        : `expected integer >= ${String(min)}`;
+    throw new ValidationError(`Out-of-range ${label}: ${String(num)} (${rangeMsg})`);
+  }
   return num;
+}
+
+/**
+ * Resolve and validate log level from CLI flag or `LOG_LEVEL` env var (fail-closed).
+ */
+export function resolveLogLevelOption(
+  raw: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): CliLogLevel | undefined {
+  const candidate = raw ?? env["LOG_LEVEL"];
+  if (candidate === undefined) return undefined;
+  const normalized = candidate.trim().toLowerCase();
+  if (normalized === "" && raw === undefined) return undefined;
+  if (!isCliLogLevel(normalized)) {
+    throw new ValidationError(
+      `Invalid log level: '${redactInlineSecrets(candidate)}' (expected one of: ${[...VALID_LOG_LEVELS].join(", ")})`,
+    );
+  }
+  return normalized;
+}
+
+/**
+ * Resolve and validate transport type from CLI flag or `MCP_TRANSPORT` env var (fail-closed).
+ */
+export function resolveTransportOption(
+  raw: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): TransportType {
+  const candidate = raw ?? env["MCP_TRANSPORT"];
+  if (candidate === undefined) return "stdio";
+  const normalized = candidate.trim().toLowerCase();
+  if (normalized === "" && raw === undefined) return "stdio";
+  if (!isTransportType(normalized)) {
+    throw new ValidationError(
+      `Invalid transport: '${redactInlineSecrets(candidate)}' (expected 'stdio' or 'http')`,
+    );
+  }
+  return normalized;
+}
+
+/**
+ * Resolve and validate `--metrics-export` / `MCP_METRICS_EXPORT` (fail-closed).
+ */
+export function resolveMetricsExportOption(
+  raw: boolean | string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): "prometheus" | undefined {
+  const candidate = raw ?? env["MCP_METRICS_EXPORT"];
+  if (candidate === undefined || candidate === false) return undefined;
+  if (candidate === true) return "prometheus";
+  const normalized = candidate.trim().toLowerCase();
+  if (normalized === "" || normalized === "false" || normalized === "0") {
+    return undefined;
+  }
+  if (
+    normalized === "prometheus" ||
+    normalized === "true" ||
+    normalized === "1"
+  ) {
+    return "prometheus";
+  }
+  throw new ValidationError(
+    `Invalid metrics export format: '${redactInlineSecrets(candidate)}' (expected 'prometheus', 'true', 'false', '1', or '0')`,
+  );
 }
 
 /**
@@ -113,6 +224,76 @@ export function resolveEnvPostgresUrl(
   return hasExplicitConnectionFlag ? undefined : raw;
 }
 
+function populateDatabaseFromUrl(
+  config: DatabaseConfig,
+  connectionUrl: string,
+  fromEnv: boolean,
+): void {
+  const source = fromEnv ? " in POSTGRES_URL" : "";
+  let url: URL;
+  try {
+    url = new URL(connectionUrl);
+  } catch {
+    throw new ValidationError(
+      `Invalid PostgreSQL connection URL${source}: ${redactInlineSecrets(connectionUrl)}`,
+    );
+  }
+  config.host = url.hostname || "localhost";
+  config.port = parsePortOrDefault(url.port, 5432);
+  config.username = decodeURIComponent(url.username);
+  config.password = decodeURIComponent(url.password);
+  config.database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
+
+  const sslMode = url.searchParams.get("sslmode");
+  if (
+    url.searchParams.get("ssl") === "true" ||
+    sslMode === "require" ||
+    sslMode === "verify-ca" ||
+    sslMode === "verify-full"
+  ) {
+    config.options = { ssl: true };
+  }
+}
+
+function populateDatabaseFromFields(
+  config: DatabaseConfig,
+  options: CliConfigOptions,
+  env: NodeJS.ProcessEnv,
+): void {
+  config.host =
+    options.host ?? env["PGHOST"] ?? env["POSTGRES_HOST"] ?? "localhost";
+  if (options.pgPort !== undefined) {
+    if (
+      !Number.isSafeInteger(options.pgPort) ||
+      options.pgPort < 1 ||
+      options.pgPort > 65535
+    ) {
+      throw new ValidationError(
+        `Port out of valid range (1-65535): ${String(options.pgPort)}`,
+      );
+    }
+    config.port = options.pgPort;
+  } else {
+    config.port = parsePortOrDefault(
+      env["PGPORT"] ?? env["POSTGRES_PORT"],
+      5432,
+    );
+  }
+  config.username =
+    options.user ?? env["PGUSER"] ?? env["POSTGRES_USER"] ?? "postgres";
+  config.password =
+    options.password ?? env["PGPASSWORD"] ?? env["POSTGRES_PASSWORD"] ?? "";
+  config.database =
+    options.database ??
+    env["PGDATABASE"] ??
+    env["POSTGRES_DATABASE"] ??
+    "postgres";
+
+  if (options.ssl) {
+    config.options = { ssl: true };
+  }
+}
+
 /**
  * Build database configuration from CLI options and environment.
  * Redacts raw connection strings on URL parse errors so credentials never leak to stderr.
@@ -130,64 +311,25 @@ export function buildDatabaseConfig(
   const connectionUrl = explicitUrl ?? envUrl;
 
   if (connectionUrl) {
-    const source = explicitUrl === undefined ? " in POSTGRES_URL" : "";
-    let url: URL;
-    try {
-      url = new URL(connectionUrl);
-    } catch {
-      throw new ValidationError(
-        `Invalid PostgreSQL connection URL${source}: ${redactInlineSecrets(connectionUrl)}`,
-      );
-    }
-    config.host = url.hostname || "localhost";
-    config.port = parsePortOrDefault(url.port, 5432);
-    config.username = decodeURIComponent(url.username);
-    config.password = decodeURIComponent(url.password);
-    config.database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
-
-    const sslMode = url.searchParams.get("sslmode");
-    if (
-      url.searchParams.get("ssl") === "true" ||
-      sslMode === "require" ||
-      sslMode === "verify-ca" ||
-      sslMode === "verify-full"
-    ) {
-      config.options = { ssl: true };
-    }
+    populateDatabaseFromUrl(
+      config,
+      connectionUrl,
+      explicitUrl === undefined,
+    );
   } else {
-    config.host =
-      options.host ??
-      process.env["PGHOST"] ??
-      process.env["POSTGRES_HOST"] ??
-      "localhost";
-    config.port =
-      options.pgPort ??
-      parsePortOrDefault(
-        process.env["PGPORT"] ?? process.env["POSTGRES_PORT"],
-        5432,
-      );
-    config.username =
-      options.user ??
-      process.env["PGUSER"] ??
-      process.env["POSTGRES_USER"] ??
-      "postgres";
-    config.password =
-      options.password ??
-      process.env["PGPASSWORD"] ??
-      process.env["POSTGRES_PASSWORD"] ??
-      "";
-    config.database =
-      options.database ??
-      process.env["PGDATABASE"] ??
-      process.env["POSTGRES_DATABASE"] ??
-      "postgres";
-
-    if (options.ssl) {
-      config.options = { ssl: true };
-    }
+    populateDatabaseFromFields(config, options, env);
   }
 
-  if (options.poolMax !== undefined && options.poolMax > 0) {
+  if (options.poolMax !== undefined) {
+    if (
+      !Number.isSafeInteger(options.poolMax) ||
+      options.poolMax < 1 ||
+      options.poolMax > 1000
+    ) {
+      throw new ValidationError(
+        `Out-of-range poolMax: ${String(options.poolMax)} (expected integer between 1 and 1000)`,
+      );
+    }
     config.pool = { max: options.poolMax };
   }
 
@@ -202,23 +344,29 @@ export function buildDatabaseConfig(
  */
 export async function buildOAuthConfig(
   options: CliConfigOptions,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<OAuthConfig | undefined> {
   const oauthEnabled =
-    options.oauthEnabled ?? process.env["OAUTH_ENABLED"] === "true";
+    options.oauthEnabled ??
+    (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
 
   if (!oauthEnabled) {
     return undefined;
   }
 
-  const issuer = options.oauthIssuer ?? process.env["OAUTH_ISSUER"];
-  const audience = options.oauthAudience ?? process.env["OAUTH_AUDIENCE"];
-  let jwksUri = options.oauthJwksUri ?? process.env["OAUTH_JWKS_URI"];
-  const resourceUri =
-    options.oauthResourceUri ?? process.env["OAUTH_RESOURCE_URI"];
-  const rawTolerance = process.env["OAUTH_CLOCK_TOLERANCE"];
+  const issuer = options.oauthIssuer ?? env["OAUTH_ISSUER"];
+  const audience = options.oauthAudience ?? env["OAUTH_AUDIENCE"];
+  let jwksUri = options.oauthJwksUri ?? env["OAUTH_JWKS_URI"];
+  const resourceUri = options.oauthResourceUri ?? env["OAUTH_RESOURCE_URI"];
+  const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
   const clockTolerance =
     options.oauthClockTolerance ??
-    (rawTolerance ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE") : 60);
+    (rawTolerance !== undefined && rawTolerance.trim() !== ""
+      ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
+          min: 0,
+          max: 3600,
+        })
+      : 60);
 
   if (!issuer || issuer.trim() === "") {
     throw new ValidationError(

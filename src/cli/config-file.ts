@@ -6,23 +6,22 @@
  * and `--dump-config` to print the effective secret-redacted configuration and exit.
  */
 
-import { lstatSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+} from "node:fs";
 import { extname, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { ConfigurationError } from "../types/index.js";
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";
-import { parseAllowedIoRoots } from "../utils/security-utils.js";
-import {
-  buildAuditConfigFromOptions,
-  type CliAuditOptions,
-} from "./audit-options.js";
-import {
-  buildDatabaseConfig,
-  parseStrictCliInt,
-  parseStrictEnvBoolean,
-  resolveEnvPostgresUrl,
-} from "./config.js";
+import type { CliAuditOptions } from "./audit-options.js";
+
+export { buildRedactedConfigDump } from "./config-dump.js";
 
 const MAX_CONFIG_FILE_BYTES = 1_048_576; // 1 MiB
 
@@ -147,7 +146,7 @@ const OPTION_ENV_OVERRIDES: Readonly<
   transport: ["MCP_TRANSPORT"],
   port: ["PORT"],
   serverHost: ["MCP_HOST", "HOST"],
-  toolFilter: ["POSTGRES_TOOL_FILTER", "MCP_TOOL_FILTER", "TOOL_FILTER"],
+  toolFilter: ["POSTGRES_TOOL_FILTER", "MCP_TOOL_FILTER"],
   logLevel: ["LOG_LEVEL"],
   opentelemetry: ["MCP_OPENTELEMETRY"],
   metricsExport: ["MCP_METRICS_EXPORT"],
@@ -176,6 +175,30 @@ const OPTION_ENV_OVERRIDES: Readonly<
   auditBackupMaxDataSize: ["AUDIT_BACKUP_MAX_DATA_SIZE"],
 };
 
+function mapConfigReadError(err: unknown, trimmed: string): never {
+  if (err instanceof ConfigurationError) {
+    throw err;
+  }
+  const code =
+    err instanceof Error && "code" in err && typeof err.code === "string"
+      ? err.code
+      : "";
+  if (code === "ENOENT") {
+    throw new ConfigurationError(`Config file not found: ${trimmed}`);
+  }
+  if (code === "ELOOP") {
+    throw new ConfigurationError(
+      `Config file must be a regular non-symlink file: ${trimmed}`,
+    );
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  throw new ConfigurationError(
+    `Failed to parse config file '${trimmed}': ${redactInlineSecrets(msg)}`,
+    undefined,
+    err instanceof Error ? { cause: err } : undefined,
+  );
+}
+
 export function loadConfigFile(configPath: string): ValidatedConfigFile {
   const trimmed = configPath.trim();
   if (trimmed === "" || trimmed.includes("\x00")) {
@@ -188,35 +211,45 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
     );
   }
   const resolved = resolve(trimmed);
-  const st = lstatSync(resolved, { throwIfNoEntry: false });
-  if (!st) {
-    throw new ConfigurationError(`Config file not found: ${trimmed}`);
-  }
-  if (st.isSymbolicLink() || !st.isFile()) {
-    throw new ConfigurationError(
-      `Config file must be a regular non-symlink file: ${trimmed}`,
-    );
-  }
-  if (st.size > MAX_CONFIG_FILE_BYTES) {
-    throw new ConfigurationError(
-      `Config file exceeds 1 MiB limit (${String(st.size)} bytes): ${trimmed}`,
-    );
+  // Windows lacks POSIX O_NOFOLLOW (0), so pre-check symlink status on Windows.
+  if ((constants.O_NOFOLLOW ?? 0) === 0) {
+    const preStat = lstatSync(resolved, { throwIfNoEntry: false });
+    if (!preStat) {
+      throw new ConfigurationError(`Config file not found: ${trimmed}`);
+    }
+    if (preStat.isSymbolicLink() || !preStat.isFile()) {
+      throw new ConfigurationError(
+        `Config file must be a regular non-symlink file: ${trimmed}`,
+      );
+    }
   }
 
   let parsedRaw: unknown;
+  let fd: number | undefined;
   try {
-    const content = readFileSync(resolved, "utf-8");
+    fd = openSync(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile()) {
+      throw new ConfigurationError(
+        `Config file must be a regular non-symlink file: ${trimmed}`,
+      );
+    }
+    if (st.size > MAX_CONFIG_FILE_BYTES) {
+      throw new ConfigurationError(
+        `Config file exceeds 1 MiB limit (${String(st.size)} bytes): ${trimmed}`,
+      );
+    }
+    const content = readFileSync(fd, "utf-8");
     parsedRaw =
       ext === ".json"
         ? JSON.parse(content)
         : parseYaml(content, { maxAliasCount: 50 });
   } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    throw new ConfigurationError(
-      `Failed to parse config file '${trimmed}': ${redactInlineSecrets(msg)}`,
-      undefined,
-      err instanceof Error ? { cause: err } : undefined,
-    );
+    mapConfigReadError(err, trimmed);
+  } finally {
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
   }
 
   const validated = ConfigFileSchema.safeParse(parsedRaw ?? {});
@@ -275,6 +308,14 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
   isExplicitCliOption: (optionName: string) => boolean,
   env: NodeJS.ProcessEnv = process.env,
 ): T {
+  if (
+    isExplicitCliOption("config") &&
+    (cliOptions.config === undefined || cliOptions.config.trim() === "")
+  ) {
+    throw new ConfigurationError(
+      "Invalid --config file path: empty or whitespace",
+    );
+  }
   const configPath = cliOptions.config ?? env["MCP_CONFIG_FILE"];
   if (!configPath || configPath.trim() === "") {
     return cliOptions;
@@ -292,145 +333,4 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
   }
 
   return merged;
-}
-
-function buildRedactedServerDump(
-  options: MergeableCliOptions,
-  env: NodeJS.ProcessEnv,
-): Record<string, unknown> {
-  const allowedIoRoots =
-    parseAllowedIoRoots(options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"]) ??
-    [];
-  const openTelemetry =
-    options.opentelemetry === true
-      ? true
-      : (parseStrictEnvBoolean(env["MCP_OPENTELEMETRY"], "MCP_OPENTELEMETRY") ??
-        false);
-  const rawMetricsExport =
-    options.metricsExport ?? env["MCP_METRICS_EXPORT"] ?? false;
-  const metricsExport =
-    rawMetricsExport === true ||
-    String(rawMetricsExport).trim().toLowerCase() === "prometheus"
-      ? "prometheus"
-      : false;
-  const envPort = env["PORT"];
-  const port =
-    options.port ?? (envPort ? parseStrictCliInt(envPort, "PORT") : 3000);
-  const rawMetricsPort = env["MCP_METRICS_PORT"];
-  const metricsPort =
-    options.metricsPort ??
-    (rawMetricsPort
-      ? parseStrictCliInt(rawMetricsPort, "MCP_METRICS_PORT")
-      : 9464);
-  const authToken = options.authToken ?? env["MCP_AUTH_TOKEN"];
-
-  return {
-    transport: options.transport ?? env["MCP_TRANSPORT"] ?? "stdio",
-    port,
-    serverHost:
-      options.serverHost ?? env["MCP_HOST"] ?? env["HOST"] ?? "127.0.0.1",
-    toolFilter:
-      options.toolFilter ??
-      env["POSTGRES_TOOL_FILTER"] ??
-      env["MCP_TOOL_FILTER"] ??
-      null,
-    logLevel: options.logLevel ?? env["LOG_LEVEL"] ?? "info",
-    openTelemetry,
-    metricsExport,
-    metricsPort,
-    allowedIoRoots,
-    stateless: options.stateless ?? false,
-    enableHsts: options.enableHsts ?? env["MCP_ENABLE_HSTS"] === "true",
-    trustProxy: options.trustProxy ?? env["TRUST_PROXY"] === "true",
-    authToken:
-      authToken !== undefined && authToken.length > 0
-        ? "***REDACTED***"
-        : null,
-  };
-}
-
-/**
- * Build a secret-redacted snapshot of the effective configuration (`--dump-config`).
- */
-function withDbEnvFallbacks(
-  options: MergeableCliOptions,
-  env: NodeJS.ProcessEnv,
-): MergeableCliOptions {
-  const next: MergeableCliOptions = { ...options };
-  // POSTGRES_URL (when no explicit CLI connection flag exists) replaces the individual env vars.
-  const envUrl = resolveEnvPostgresUrl(next, env);
-  if (envUrl !== undefined) {
-    next.postgres = envUrl;
-    return next;
-  }
-  const envHost = env["PGHOST"] ?? env["POSTGRES_HOST"];
-  if (next.host === undefined && envHost !== undefined) next.host = envHost;
-
-  const envPort = env["PGPORT"] ?? env["POSTGRES_PORT"];
-  if (next.pgPort === undefined && envPort !== undefined && envPort.trim() !== "") {
-    next.pgPort = parseStrictCliInt(envPort, "PGPORT");
-  }
-
-  const envUser = env["PGUSER"] ?? env["POSTGRES_USER"];
-  if (next.user === undefined && envUser !== undefined) next.user = envUser;
-
-  const envPass = env["PGPASSWORD"] ?? env["POSTGRES_PASSWORD"];
-  if (next.password === undefined && envPass !== undefined) {
-    next.password = envPass;
-  }
-
-  const envDb = env["PGDATABASE"] ?? env["POSTGRES_DATABASE"];
-  if (next.database === undefined && envDb !== undefined) next.database = envDb;
-  return next;
-}
-
-export function buildRedactedConfigDump(
-  options: MergeableCliOptions,
-  env: NodeJS.ProcessEnv = process.env,
-): Record<string, unknown> {
-  const dbConfig = buildDatabaseConfig(withDbEnvFallbacks(options, env), env);
-  const auditConfig = buildAuditConfigFromOptions(options);
-  const oauthEnabled =
-    options.oauthEnabled ?? env["OAUTH_ENABLED"] === "true";
-
-  return {
-    database: {
-      type: dbConfig.type,
-      host: dbConfig.host ?? "localhost",
-      port: dbConfig.port ?? 5432,
-      username: dbConfig.username ?? "postgres",
-      password:
-        dbConfig.password && dbConfig.password.length > 0
-          ? "***REDACTED***"
-          : "",
-      database: dbConfig.database ?? "postgres",
-      ssl: Boolean(dbConfig.options?.ssl),
-      poolMax: dbConfig.pool?.max ?? 10,
-    },
-    server: buildRedactedServerDump(options, env),
-    oauth: {
-      enabled: oauthEnabled,
-      issuer: options.oauthIssuer ?? env["OAUTH_ISSUER"] ?? null,
-      audience: options.oauthAudience ?? env["OAUTH_AUDIENCE"] ?? null,
-      jwksUri: options.oauthJwksUri ?? env["OAUTH_JWKS_URI"] ?? null,
-      clockTolerance: options.oauthClockTolerance ?? 60,
-    },
-    audit: auditConfig
-      ? {
-          enabled: auditConfig.enabled,
-          logPath: redactInlineSecrets(auditConfig.logPath),
-          redact: auditConfig.redact,
-          auditReads: auditConfig.auditReads,
-          maxSizeBytes: auditConfig.maxSizeBytes ?? null,
-          backup: auditConfig.backup ?? null,
-        }
-      : {
-          enabled: false,
-          logPath: null,
-          redact: false,
-          auditReads: false,
-          maxSizeBytes: null,
-          backup: null,
-        },
-  };
 }

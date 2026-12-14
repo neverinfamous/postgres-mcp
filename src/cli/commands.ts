@@ -10,6 +10,115 @@ import { VERSION } from "../utils/version.js";
 interface ListToolsOptions {
   filter?: string;
   group?: string;
+  json?: boolean;
+}
+
+interface InfoOptions {
+  json?: boolean;
+}
+
+function runListToolsCommand(options: ListToolsOptions): void {
+  const adapter = new PostgresAdapter();
+  const tools = adapter.getToolDefinitions();
+  const supportedGroups = adapter.getSupportedToolGroups();
+  const validGroups = new Set<string>(supportedGroups);
+
+  if (options.group !== undefined && !validGroups.has(options.group)) {
+    process.stderr.write(
+      `Unknown tool group: '${options.group}'. Valid groups: ${supportedGroups.join(", ")}\n`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  const filterConfig = parseToolFilter(options.filter);
+  let filteredTools = options.group
+    ? tools.filter((t) => t.group === options.group)
+    : tools;
+  filteredTools = filteredTools.filter((t) =>
+    filterConfig.enabledTools.has(t.name),
+  );
+
+  if (options.json === true) {
+    const payload = {
+      total: tools.length,
+      filtered: filteredTools.length,
+      filter: options.filter ?? null,
+      group: options.group ?? null,
+      tools: filteredTools.map((t) => ({
+        name: t.name,
+        group: t.group,
+        description: t.description.split(".")[0] ?? "",
+      })),
+    };
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+    return;
+  }
+
+  process.stdout.write(
+    `\nPostgreSQL MCP Tools (${String(filteredTools.length)}/${String(tools.length)}):\n\n`,
+  );
+
+  const grouped = new Map<string, typeof tools>();
+  for (const tool of filteredTools) {
+    const groupTools = grouped.get(tool.group) ?? [];
+    groupTools.push(tool);
+    grouped.set(tool.group, groupTools);
+  }
+
+  for (const [group, groupTools] of grouped) {
+    process.stdout.write(`[${group}] (${String(groupTools.length)})\n`);
+    for (const tool of groupTools) {
+      const desc = tool.description.split(".")[0] ?? "";
+      process.stdout.write(`  - ${tool.name}: ${desc}\n`);
+    }
+    process.stdout.write("\n");
+  }
+}
+
+function runInfoCommand(options: InfoOptions): void {
+  const adapter = new PostgresAdapter();
+  const tools = adapter.getToolDefinitions();
+  const resources = adapter.getResourceDefinitions();
+  const prompts = adapter.getPromptDefinitions();
+  const groups = adapter.getSupportedToolGroups();
+  const caps = adapter.getCapabilities();
+
+  if (options.json === true) {
+    const payload = {
+      name: "postgres-mcp",
+      version: VERSION,
+      counts: {
+        tools: tools.length,
+        resources: resources.length,
+        prompts: prompts.length,
+      },
+      toolGroups: groups,
+      transports: ["stdio", "http"],
+      oauth21: true,
+      bundledSkills: ["postgres", "opentelemetry", "datadog"],
+      capabilities: caps,
+    };
+    process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
+    return;
+  }
+
+  process.stdout.write("\nPostgreSQL MCP Server\n");
+  process.stdout.write("=====================\n");
+  process.stdout.write(`Version: ${VERSION}\n`);
+  process.stdout.write(`Tools: ${String(tools.length)}\n`);
+  process.stdout.write(`Resources: ${String(resources.length)}\n`);
+  process.stdout.write(`Prompts: ${String(prompts.length)}\n`);
+  process.stdout.write(`Tool Groups: ${groups.join(", ")}\n`);
+  process.stdout.write("\nTransports: stdio (default), http\n");
+  process.stdout.write("OAuth 2.1: Supported (RFC 9728/8414)\n");
+  process.stdout.write(
+    "SEP-2640 Skills: Bundled (postgres, opentelemetry, datadog)\n",
+  );
+  process.stdout.write("\nCapabilities:\n");
+  for (const [cap, enabled] of Object.entries(caps)) {
+    process.stdout.write(`  ${cap}: ${enabled ? "✓" : "✗"}\n`);
+  }
 }
 
 export function registerCliSubcommands(program: Command): void {
@@ -18,66 +127,12 @@ export function registerCliSubcommands(program: Command): void {
     .description("List all available tools")
     .option("--filter <filter>", "Apply tool filter")
     .option("--group <group>", "Filter by tool group")
-    .action((options: ListToolsOptions) => {
-      const adapter = new PostgresAdapter();
-      const tools = adapter.getToolDefinitions();
-      const filterConfig = parseToolFilter(options.filter);
-
-      let filteredTools = tools;
-      if (options.group) {
-        filteredTools = tools.filter((t) => t.group === options.group);
-      }
-      filteredTools = filteredTools.filter((t) =>
-        filterConfig.enabledTools.has(t.name),
-      );
-
-      // Use stderr for all output - stdout is reserved for MCP protocol
-      console.error(
-        `\nPostgreSQL MCP Tools (${String(filteredTools.length)}/${String(tools.length)}):\n`,
-      );
-
-      const grouped = new Map<string, typeof tools>();
-      for (const tool of filteredTools) {
-        const groupTools = grouped.get(tool.group) ?? [];
-        groupTools.push(tool);
-        grouped.set(tool.group, groupTools);
-      }
-
-      for (const [group, groupTools] of grouped) {
-        console.error(`[${group}] (${String(groupTools.length)})`);
-        for (const tool of groupTools) {
-          const desc = tool.description.split(".")[0] ?? "";
-          console.error(`  - ${tool.name}: ${desc}`);
-        }
-        console.error("");
-      }
-    });
+    .option("--json", "Output tools as structured JSON to stdout")
+    .action(runListToolsCommand);
 
   program
     .command("info")
     .description("Show server information")
-    .action(() => {
-      const adapter = new PostgresAdapter();
-      const tools = adapter.getToolDefinitions();
-      const resources = adapter.getResourceDefinitions();
-      const prompts = adapter.getPromptDefinitions();
-      const groups = adapter.getSupportedToolGroups();
-
-      // Use stderr for all output - stdout is reserved for MCP protocol
-      console.error("\nPostgreSQL MCP Server");
-      console.error("=====================");
-      console.error(`Version: ${VERSION}`);
-      console.error(`Tools: ${String(tools.length)}`);
-      console.error(`Resources: ${String(resources.length)}`);
-      console.error(`Prompts: ${String(prompts.length)}`);
-      console.error(`Tool Groups: ${groups.join(", ")}`);
-      console.error("\nTransports: stdio (default), http");
-      console.error("OAuth 2.1: Supported (RFC 9728/8414)");
-      console.error("SEP-2640 Skills: Bundled (postgres, opentelemetry, datadog)");
-      console.error("\nCapabilities:");
-      const caps = adapter.getCapabilities();
-      for (const [cap, enabled] of Object.entries(caps)) {
-        console.error(`  ${cap}: ${enabled ? "✓" : "✗"}`);
-      }
-    });
+    .option("--json", "Output server information as structured JSON to stdout")
+    .action(runInfoCommand);
 }
