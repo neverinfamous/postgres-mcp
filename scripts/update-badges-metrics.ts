@@ -247,7 +247,11 @@ export function loadBadgeMetrics(
   const includeE2e = !coverageOnly || e2eOnly;
 
   const summaryPath = path.join(rootDir, "coverage", "coverage-summary.json");
-  const playwrightPath = path.join(rootDir, "playwright-results.json");
+  const playwrightPath = path.join(
+    rootDir,
+    ".test-output",
+    "playwright-results.json",
+  );
 
   let linesPct = 0;
   let coverageColor = "red";

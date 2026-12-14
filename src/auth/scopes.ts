@@ -206,7 +206,7 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_doc_drop_collection: SCOPES.ADMIN,
   pg_doc_add: SCOPES.WRITE,
   pg_doc_modify: SCOPES.WRITE,
-  pg_doc_remove: SCOPES.WRITE,
+  pg_doc_remove: SCOPES.ADMIN,
   pg_doc_create_index: SCOPES.WRITE,
 };
 

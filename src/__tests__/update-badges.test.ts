@@ -230,7 +230,9 @@ describe("update-badges script helpers", () => {
       writeJson(path.join(tempDir, "coverage", "coverage-summary.json"), {
         total: { lines: { pct: 85.26 } },
       });
-      writeJson(path.join(tempDir, "playwright-results.json"), {
+      writeJson(
+        path.join(tempDir, ".test-output", "playwright-results.json"),
+        {
         suites: [{}, {}, {}],
         stats: { expected: 464, skipped: 0 },
       });
@@ -259,7 +261,9 @@ describe("update-badges script helpers", () => {
     });
 
     it("skips E2E metrics on partial runs unless --allow-partial is passed", () => {
-      writeJson(path.join(tempDir, "playwright-results.json"), {
+      writeJson(
+        path.join(tempDir, ".test-output", "playwright-results.json"),
+        {
         suites: [{}],
         stats: { expected: 15, skipped: 1 },
       });

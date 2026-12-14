@@ -3,7 +3,9 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 import swc from "unplugin-swc";
 
-const EXTRA_ISOLATED_THREAD_TESTS: readonly string[] = [];
+const EXTRA_ISOLATED_THREAD_TESTS: readonly string[] = [
+  "src/auth/__tests__/scope-map.test.ts",
+];
 const EXTRA_ISOLATED_FORKS_TESTS: readonly string[] = [];
 
 const FORK_ISOLATION_RE =

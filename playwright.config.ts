@@ -9,7 +9,8 @@ export default defineConfig({
   workers: 4,
   globalSetup: "./tests/e2e/global-setup.ts",
   globalTeardown: "./tests/e2e/global-teardown.ts",
-  reporter: [["list"], ["json", { outputFile: "playwright-results.json" }]],
+  outputDir: ".test-output/playwright-artifacts",
+  reporter: [["list"], ["json", { outputFile: ".test-output/playwright-results.json" }]],
   use: {
     trace: "on-first-retry",
   },
