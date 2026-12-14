@@ -53,7 +53,7 @@ export function buildAuditConfigFromOptions(
   const auditLogMaxSize =
     options.auditLogMaxSize ??
     (rawLogMaxSize !== undefined && rawLogMaxSize.trim() !== ""
-      ? parseStrictCliInt(rawLogMaxSize, "AUDIT_LOG_MAX_SIZE", { min: 1024 })
+      ? parseStrictCliInt(rawLogMaxSize, "AUDIT_LOG_MAX_SIZE", { min: 1 })
       : DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES);
 
   const backupEnabled =
@@ -97,7 +97,7 @@ export function buildAuditConfigFromOptions(
               ? parseStrictCliInt(
                   rawMaxDataSize,
                   "AUDIT_BACKUP_MAX_DATA_SIZE",
-                  { min: 1024 },
+                  { min: 1 },
                 )
               : DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES),
         }
@@ -139,7 +139,7 @@ export function registerAuditCliOptions(
     .option(
       "--audit-backup-max-data-size <bytes>",
       "Maximum table size in bytes for data capture in snapshots (default: 52428800 / 50MB, env: AUDIT_BACKUP_MAX_DATA_SIZE)",
-      makeIntParser("--audit-backup-max-data-size", { min: 1024 }),
+      makeIntParser("--audit-backup-max-data-size", { min: 1 }),
     )
     .option(
       "--audit-reads",
@@ -148,6 +148,6 @@ export function registerAuditCliOptions(
     .option(
       "--audit-log-max-size <bytes>",
       "Maximum audit log file size in bytes before rotation (default: 10485760 / 10MB, env: AUDIT_LOG_MAX_SIZE)",
-      makeIntParser("--audit-log-max-size", { min: 1024 }),
+      makeIntParser("--audit-log-max-size", { min: 1 }),
     );
 }

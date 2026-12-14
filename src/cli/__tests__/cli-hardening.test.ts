@@ -113,7 +113,7 @@ describe("CLI Hardening: Audit Options, Config File & Dump Parity", () => {
     expect(() =>
       buildAuditConfigFromOptions(
         {},
-        { AUDIT_LOG_PATH: "/tmp/audit.jsonl", AUDIT_LOG_MAX_SIZE: "512" },
+        { AUDIT_LOG_PATH: "/tmp/audit.jsonl", AUDIT_LOG_MAX_SIZE: "0" },
       ),
     ).toThrow(ValidationError);
 
@@ -121,11 +121,13 @@ describe("CLI Hardening: Audit Options, Config File & Dump Parity", () => {
       {},
       {
         AUDIT_LOG_PATH: "/tmp/audit.jsonl",
+        AUDIT_LOG_MAX_SIZE: "200",
         AUDIT_REDACT: "1",
         AUDIT_BACKUP: "true",
         AUDIT_BACKUP_MAX_AGE: "14",
       },
     );
+    expect(cfg?.maxSizeBytes).toBe(200);
     expect(cfg?.redact).toBe(true);
     expect(cfg?.backup?.maxAgeDays).toBe(14);
   });

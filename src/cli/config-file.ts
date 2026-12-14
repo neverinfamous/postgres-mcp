@@ -84,12 +84,12 @@ export const ConfigFileSchema = z
     auditLog: z.string().min(1).optional(),
     auditRedact: z.boolean().optional(),
     auditReads: z.boolean().optional(),
-    auditLogMaxSize: z.number().int().min(1024).optional(),
+    auditLogMaxSize: z.number().int().min(1).optional(),
     auditBackup: z.boolean().optional(),
     auditBackupData: z.boolean().optional(),
     auditBackupMaxAge: z.number().int().min(1).optional(),
     auditBackupMaxCount: z.number().int().min(1).optional(),
-    auditBackupMaxDataSize: z.number().int().min(1024).optional(),
+    auditBackupMaxDataSize: z.number().int().min(1).optional(),
   })
   .strict();
 
