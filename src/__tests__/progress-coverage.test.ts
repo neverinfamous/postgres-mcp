@@ -107,12 +107,18 @@ describe("MCP Registry progressToken & signal extraction", () => {
     const ac = new AbortController();
     await registeredCallback!({}, { mcpReq: { _meta: { progressToken: "" }, signal: ac.signal } });
     await registeredCallback!({}, { mcpReq: { _meta: { progressToken: Number.NaN } } });
+    await registeredCallback!({}, { mcpReq: { _meta: { progressToken: Number.POSITIVE_INFINITY } } });
+    await registeredCallback!({}, { mcpReq: { _meta: { progressToken: Number.NEGATIVE_INFINITY } } });
+    await registeredCallback!({}, { mcpReq: { _meta: { progressToken: 0 } } });
     await registeredCallback!({}, { mcpReq: { _meta: { progressToken: "valid-1" }, signal: ac.signal } });
 
     expect(receivedContexts[0]?.progressToken).toBeUndefined();
     expect(receivedContexts[0]?.signal).toBe(ac.signal);
     expect(receivedContexts[1]?.progressToken).toBeUndefined();
-    expect(receivedContexts[2]?.progressToken).toBe("valid-1");
+    expect(receivedContexts[2]?.progressToken).toBeUndefined();
+    expect(receivedContexts[3]?.progressToken).toBeUndefined();
+    expect(receivedContexts[4]?.progressToken).toBe(0);
+    expect(receivedContexts[5]?.progressToken).toBe("valid-1");
   });
 });
 

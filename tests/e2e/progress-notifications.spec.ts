@@ -135,4 +135,106 @@ test.describe("Progress Notifications (Transport Layer)", () => {
       { progress: 2, total: 2 },
     ]);
   });
+
+  test("pg_transaction_execute emits per-statement progress over Streamable HTTP", async () => {
+    const notifications: Array<{ progress: number; total?: number }> = [];
+
+    const response = await client.callTool(
+      {
+        name: "pg_transaction_execute",
+        arguments: {
+          read_only: true,
+          statements: [
+            { sql: "SELECT 1 AS a" },
+            { sql: "SELECT 2 AS b" },
+            { sql: "SELECT 3 AS c" },
+          ],
+        },
+      },
+      {
+        onprogress: (progress) => {
+          notifications.push({
+            progress: progress.progress,
+            total: progress.total,
+          });
+        },
+      },
+    );
+
+    expect(response.isError).toBeFalsy();
+    expect(notifications).toEqual([
+      { progress: 1, total: 3 },
+      { progress: 2, total: 3 },
+      { progress: 3, total: 3 },
+    ]);
+  });
+
+  test("pg_execute_code calling pg.core.readQuery({ stream: true }) preserves buffered rows", async () => {
+    const notifications: Array<{ progress: number; total?: number }> = [];
+
+    const response = await client.callTool(
+      {
+        name: "pg_execute_code",
+        arguments: {
+          code: 'const r = await pg.core.readQuery({ sql: "SELECT id FROM test_products LIMIT 3", stream: true }); return { hasRows: Array.isArray(r.rows), count: r.rows?.length ?? 0, streamed: r.streamed ?? false };',
+        },
+      },
+      {
+        onprogress: (progress) => {
+          notifications.push({
+            progress: progress.progress,
+            total: progress.total,
+          });
+        },
+      },
+    );
+
+    expect(response.isError).toBeFalsy();
+    const text = (response.content[0] as { text?: string } | undefined)?.text ?? "{}";
+    const parsed = JSON.parse(text) as {
+      result?: { hasRows?: boolean; count?: number; streamed?: boolean };
+    };
+    expect(parsed.result).toEqual({
+      hasRows: true,
+      count: 3,
+      streamed: false,
+    });
+    expect(notifications).toEqual([]);
+  });
+
+  test("validation-before-progress emits 0 notifications on invalid inputs", async () => {
+    const copyNotifications: Array<{ progress: number; total?: number }> = [];
+    await client.callTool(
+      {
+        name: "pg_copy_export",
+        arguments: { query: "SELECT 1", format: "binary" },
+      },
+      {
+        onprogress: (progress) => {
+          copyNotifications.push({
+            progress: progress.progress,
+            total: progress.total,
+          });
+        },
+      },
+    );
+    expect(copyNotifications).toEqual([]);
+
+    const analyzeNotifications: Array<{ progress: number; total?: number }> = [];
+    await client.callTool(
+      {
+        name: "pg_analyze",
+        arguments: { columns: ["id"] },
+      },
+      {
+        onprogress: (progress) => {
+          analyzeNotifications.push({
+            progress: progress.progress,
+            total: progress.total,
+          });
+        },
+      },
+    );
+    expect(analyzeNotifications).toEqual([]);
+  });
 });
