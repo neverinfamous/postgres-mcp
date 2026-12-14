@@ -189,9 +189,6 @@ importers:
 
   .:
     dependencies:
-      '@modelcontextprotocol/core':
-        specifier: ^2.5.0
-        version: 2.5.0
       '@modelcontextprotocol/node':
         specifier: ^2.1.2
         version: 2.1.2(@modelcontextprotocol/server@2.5.0)
