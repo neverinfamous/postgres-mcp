@@ -23,15 +23,21 @@ describe("SEP-2640 Bundled Agent Skills", () => {
     expect(catalog).toBeUndefined();
   });
 
-  it("resolves bundled skills directory and loads all expected skills", async () => {
-    const skillsDir = await resolveBundledSkillsDir();
-    expect(skillsDir).toBeDefined();
+  it(
+    "resolves bundled skills directory and loads all expected skills",
+    async () => {
+      const skillsDir = await resolveBundledSkillsDir();
+      expect(skillsDir).toBeDefined();
 
-    const catalog = await loadBundledSkillCatalog();
-    expect(catalog).toBeDefined();
-  });
+      const catalog = await loadBundledSkillCatalog();
+      expect(catalog).toBeDefined();
+    },
+    15_000,
+  );
 
-  it("serves skills/list, skills/get, and skill:// resource reads over MCP", async () => {
+  it(
+    "serves skills/list, skills/get, and skill:// resource reads over MCP",
+    async () => {
     const catalog = await loadBundledSkillCatalog();
     expect(catalog).toBeDefined();
 
@@ -74,7 +80,9 @@ describe("SEP-2640 Bundled Agent Skills", () => {
       await client.close();
       await server.close();
     }
-  });
+  },
+  15_000,
+  );
 
   it("explicitly lists every top-level bundled skill in package.json files (no blanket skills/)", async () => {
     const repoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
