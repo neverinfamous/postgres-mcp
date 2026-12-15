@@ -126,33 +126,23 @@ test.describe("E2E Resource Reads (via MCP SDK Client)", () => {
     await client.unsubscribeResource({ uri: "postgres://schema" });
   });
 
-  test("should receive notifications/resources/updated for postgres://insights over Streamable HTTP", async () => {
-    const updatedPromise = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error("Timed out waiting for postgres://insights update"));
-      }, 10_000);
-      client.setNotificationHandler(
-        "notifications/resources/updated",
-        (notification) => {
-          if (notification.params.uri === "postgres://insights") {
-            clearTimeout(timer);
-            resolve(notification.params.uri);
-          }
-        },
-      );
+  test("should keep postgres://insights pull-only (non-subscribable) and nonce-fenced over Streamable HTTP", async () => {
+    await expect(
+      client.subscribeResource({ uri: "postgres://insights" }),
+    ).rejects.toThrow(/not subscribable/i);
+
+    await client.callTool({
+      name: "pg_append_insight",
+      arguments: { insight: "E2E pull-only <script> check" },
     });
 
-    await client.subscribeResource({ uri: "postgres://insights" });
-    try {
-      await client.callTool({
-        name: "pg_append_insight",
-        arguments: { insight: "E2E subscription notification check" },
-      });
-      const updatedUri = await updatedPromise;
-      expect(updatedUri).toBe("postgres://insights");
-    } finally {
-      await client.unsubscribeResource({ uri: "postgres://insights" });
-    }
+    const response = await client.readResource({ uri: "postgres://insights" });
+    expect(response.contents).toBeDefined();
+    expect(response.contents.length).toBeGreaterThan(0);
+    const text = response.contents[0]!.text as string;
+    expect(text).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(text).toContain("E2E pull-only &lt;script&gt; check");
+    expect(text).not.toContain("<script>");
   });
 
   test("should serve SEP-2640 bundled skills via skills/list, skills/get, and skill:// URIs", async () => {
