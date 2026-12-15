@@ -32,64 +32,70 @@ pnpm run generate:code-map   # Regenerate tool-group tables in test-server/code-
 <!-- BEGIN: REPO_TREE -->
 ```text
 postgres-mcp/
-├── .github/ (17 files)                        # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
-├── examples/                                  # Runnable local deployment templates
-│   └── oauth-keycloak/ (3 files)              # Local Keycloak 26.8.2 OAuth 2.1 Compose stack and realm export
-├── releases/ (17 files)                       # Release notes archive
-├── scripts/                                   # Build and documentation generation scripts
-│   ├── generate-server-instructions.ts        # Compiles markdown help into server-instructions.ts
-│   ├── update-badges-commit.ts                # Release-branch check and commit runner for badge updates
-│   ├── update-badges-metrics.ts               # Zod-validated coverage and Playwright metrics loader
-│   ├── update-badges.ts                       # Updates README test and coverage badges after test runs
-│   └── update-code-map.ts                     # Regenerates tool-group tables in test-server/code-map.md
-├── skills/                                    # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
-│   ├── datadog/ (63 files)                    # Bundled Datadog agent skill & sub-skills
-│   ├── opentelemetry/ (1 file)                # Bundled OpenTelemetry agent skill
-│   ├── postgres/ (1 file)                     # Bundled PostgreSQL production standards skill
-│   └── README.md                              # postgres-mcp Agent Skills
-├── src/                                       # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (26 files)                  # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (319 files)                  # PostgreSQL adapter, 25 tool groups, extensions, and schemas
-│   ├── audit/ (10 files)                      # JSONL audit logging and snapshot/diff tracking
-│   ├── auth/ (23 files)                       # OAuth 2.1, JWT/JWKS validation, and scope enforcement
-│   ├── cli/ (10 files)                        # CLI argument parsing, subcommands, audit options, and server starters
-│   ├── codemode/ (27 files)                   # isolated-vm V8 isolate sandboxed Code Mode engine
-│   ├── constants/ (31 files)                  # Compiled and markdown server instructions and defaults
-│   ├── filtering/ (3 files)                   # Dynamic tool-group filter parser and registry
-│   ├── observability/ (7 files)               # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
-│   ├── pool/ (2 files)                        # PostgreSQL pg connection pool management
-│   ├── server/ (12 files)                     # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
-│   ├── transports/ (14 files)                 # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
-│   ├── types/ (10 files)                      # Core adapter, tool, and protocol TypeScript interfaces
-│   ├── utils/ (32 files)                      # SQL identifier quoting, error formatting, and token estimation
-│   ├── cli.ts                                 # CLI binary entrypoint
-│   └── index.ts                               # Library and server programmatic entrypoint
-├── test-server/                               # Manual agent QA matrices, schemas, and code maps
-│   ├── infrastructure/ (2 files)              # Test database container & environment setup
-│   ├── test-advanced/ (31 files)              # Second-pass stress and edge-case test prompts
-│   ├── test-tool-groups/ (31 files)           # Direct tool-group deterministic checklists
-│   ├── test-tool-groups-codemode/ (31 files)  # Code Mode deterministic tool-group checklists
-│   ├── code-map.md                            # Architecture and handler-to-tool code map
-│   ├── README.md                              # Agent testing protocol and Postgres connection guide
-│   ├── reset-database.ps1                     # PowerShell script to reset Docker PostgreSQL test DB
-│   ├── test-database.sql                      # Core seed SQL for test_* tables
-│   ├── test-preflight.md                      # Pre-flight slim instructions and resource validation
-│   ├── test-resources.sql                     # Seed SQL for resource test data
-│   └── Tool-Reference.md                      # Complete reference of 284 MCP tools by group
-├── tests/                                     # Integration and Playwright E2E test suites
-│   ├── e2e/ (57 files)                        # Playwright MCP protocol, auth, and HTTP transport specs
-│   └── README.md                              # Test suite organization and execution guide
-├── AGENT_README.md                            # Agent-optimized repository quick reference
-├── CHANGELOG.md                               # Version changelog
-├── DOCKER_README.md                           # Docker Hub image overview
-├── Dockerfile                                 # Multi-stage container build
-├── eslint.config.js                           # ESLint flat configuration
-├── package.json                               # Dependencies, bin entrypoint, and pnpm scripts
-├── playwright.config.ts                       # Playwright E2E runner configuration
-├── README.md                                  # Human-readable project documentation
-├── SECURITY.md                                # Security policy and vulnerability disclosure
-├── tsconfig.json                              # TypeScript strict configuration
-├── tsconfig.scripts.json                      # TypeScript config for scripts/ typechecking
-└── vitest.config.ts                           # Vitest unit/coverage test configuration
+├── .github/ (17 files)                           # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
+├── examples/                                     # Runnable local deployment templates
+│   ├── basic-postgres-datadog/ (3 files)         # Single-node PostgreSQL, exporter, and Datadog Agent Compose stack
+│   ├── dashboards/ (5 files)                     # Portable Datadog JSON dashboard templates for postgres-mcp
+│   ├── enterprise-ha-postgres/ (4 files)         # Primary/hot-standby PostgreSQL HA replication and Datadog stack
+│   ├── full-observability-ecosystem/ (11 files)  # Full Prometheus, Grafana, Loki, Alloy, and Datadog observability stack
+│   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.2 OAuth 2.1 Compose stack and realm export
+├── releases/ (17 files)                          # Release notes archive
+├── scripts/                                      # Build and documentation generation scripts
+│   ├── generate-server-instructions.ts           # Compiles markdown help into server-instructions.ts
+│   ├── run-checks.ts                             # Static lint, typecheck, and 500-line ceiling verifier
+│   ├── update-badges-commit.ts                   # Release-branch check and commit runner for badge updates
+│   ├── update-badges-metrics.ts                  # Zod-validated coverage and Playwright metrics loader
+│   ├── update-badges.ts                          # Updates README test and coverage badges after test runs
+│   └── update-code-map.ts                        # Regenerates tool-group tables in test-server/code-map.md
+├── skills/                                       # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
+│   ├── datadog/ (63 files)                       # Bundled Datadog agent skill & sub-skills
+│   ├── opentelemetry/ (1 file)                   # Bundled OpenTelemetry agent skill
+│   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
+│   └── README.md                                 # postgres-mcp Agent Skills
+├── src/                                          # PostgreSQL MCP Server TypeScript source
+│   ├── __tests__/ (27 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── adapters/ (321 files)                     # PostgreSQL adapter, 25 tool groups, extensions, and schemas
+│   ├── audit/ (10 files)                         # JSONL audit logging and snapshot/diff tracking
+│   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
+│   ├── cli/ (13 files)                           # CLI argument parsing, subcommands, audit options, and server starters
+│   ├── codemode/ (27 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── constants/ (31 files)                     # Compiled and markdown server instructions and defaults
+│   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
+│   ├── observability/ (12 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
+│   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
+│   ├── server/ (12 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── transports/ (14 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
+│   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
+│   ├── utils/ (33 files)                         # SQL identifier quoting, error formatting, and token estimation
+│   ├── cli.ts                                    # CLI binary entrypoint
+│   └── index.ts                                  # Library and server programmatic entrypoint
+├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
+│   ├── infrastructure/ (10 files)                # Test database container & environment setup
+│   ├── test-advanced/ (31 files)                 # Second-pass stress and edge-case test prompts
+│   ├── test-tool-groups/ (31 files)              # Direct tool-group deterministic checklists
+│   ├── test-tool-groups-codemode/ (31 files)     # Code Mode deterministic tool-group checklists
+│   ├── code-map.md                               # Architecture and handler-to-tool code map
+│   ├── README.md                                 # Agent testing protocol and Postgres connection guide
+│   ├── reset-database.ps1                        # PowerShell script to reset Docker PostgreSQL test DB
+│   ├── test-database.sql                         # Core seed SQL for test_* tables
+│   ├── test-preflight.md                         # Pre-flight slim instructions and resource validation
+│   ├── test-resources.sql                        # Seed SQL for resource test data
+│   └── Tool-Reference.md                         # Complete reference of 284 MCP tools by group
+├── tests/                                        # Integration and Playwright E2E test suites
+│   ├── e2e/ (57 files)                           # Playwright MCP protocol, auth, and HTTP transport specs
+│   └── README.md                                 # Test suite organization and execution guide
+├── AGENT_README.md                               # Agent-optimized repository quick reference
+├── CHANGELOG.md                                  # Version changelog
+├── DOCKER_README.md                              # Docker Hub image overview
+├── Dockerfile                                    # Multi-stage container build
+├── eslint.config.js                              # ESLint flat configuration
+├── package.json                                  # Dependencies, bin entrypoint, and pnpm scripts
+├── playwright.config.ts                          # Playwright E2E runner configuration
+├── README.md                                     # Human-readable project documentation
+├── SECURITY.md                                   # Security policy and vulnerability disclosure
+├── tsconfig.build.json                           # Production TypeScript compilation config
+├── tsconfig.json                                 # TypeScript strict configuration
+├── tsconfig.scripts.json                         # TypeScript config for scripts/ typechecking
+└── vitest.config.ts                              # Vitest unit/coverage test configuration
 ```
 <!-- END: REPO_TREE -->
