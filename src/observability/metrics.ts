@@ -398,6 +398,7 @@ export class MetricsRegistry {
   private hydrateFromSystemDb(): void {
     if (!this.systemDb?.isReady()) return;
     try {
+      const hadPendingChanges = this.dirtyVersion !== this.lastFlushedVersion;
       const { tools, resources, cache, maxAuditId } =
         this.systemDb.loadLatestMetricsSnapshot();
       this.maxSeenAuditId = maxAuditId;
@@ -411,7 +412,10 @@ export class MetricsRegistry {
         this.cache.restore(cache);
       }
       this.dirtyVersion++;
-      this.lastFlushedVersion = this.dirtyVersion;
+      // Preserve dirty flag if early calls arrived before setSystemDb() attached
+      if (!hadPendingChanges) {
+        this.lastFlushedVersion = this.dirtyVersion;
+      }
     } catch (err: unknown) {
       logger.warn("Failed to hydrate historical metrics from SystemDb", {
         error: err instanceof Error ? err.message : String(err),
