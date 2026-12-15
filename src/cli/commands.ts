@@ -76,10 +76,13 @@ function runListToolsCommand(options: ListToolsOptions): void {
   }
 }
 
+const SERVER_BUILT_IN_RESOURCE_COUNT = 3; // postgres://help, postgres://audit, postgres://metrics
+
 function runInfoCommand(options: InfoOptions): void {
   const adapter = new PostgresAdapter();
   const tools = adapter.getToolDefinitions();
   const resources = adapter.getResourceDefinitions();
+  const totalResources = resources.length + SERVER_BUILT_IN_RESOURCE_COUNT;
   const prompts = adapter.getPromptDefinitions();
   const groups = adapter.getSupportedToolGroups();
   const caps = adapter.getCapabilities();
@@ -90,7 +93,7 @@ function runInfoCommand(options: InfoOptions): void {
       version: VERSION,
       counts: {
         tools: tools.length,
-        resources: resources.length,
+        resources: totalResources,
         prompts: prompts.length,
       },
       toolGroups: groups,
@@ -107,7 +110,7 @@ function runInfoCommand(options: InfoOptions): void {
   process.stdout.write("=====================\n");
   process.stdout.write(`Version: ${VERSION}\n`);
   process.stdout.write(`Tools: ${String(tools.length)}\n`);
-  process.stdout.write(`Resources: ${String(resources.length)}\n`);
+  process.stdout.write(`Resources: ${String(totalResources)}\n`);
   process.stdout.write(`Prompts: ${String(prompts.length)}\n`);
   process.stdout.write(`Tool Groups: ${groups.join(", ")}\n`);
   process.stdout.write("\nTransports: stdio (default), http\n");

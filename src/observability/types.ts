@@ -42,6 +42,23 @@ export interface ResourceMetricSummary {
   readBytes: number;
 }
 
+export interface CacheMetricSummary {
+  hits: number;
+  misses: number;
+  items: number;
+  evictions: number;
+}
+
+export interface PoolMetricSummary {
+  total: number;
+  active: number;
+  idle: number;
+  waiting: number;
+  utilizationRatio: number;
+  totalQueries: number;
+  connectionErrors: number;
+}
+
 export interface HttpTrafficSummary {
   rxBytes: number;
   txBytes: number;
@@ -71,4 +88,22 @@ export interface PersistedResourceMetricRow {
   uri: string;
   reads: number;
   readBytes: number;
+}
+
+export interface PersistedCacheMetricRow {
+  hits: number;
+  misses: number;
+  items: number;
+  evictions: number;
+}
+
+export interface AuditDeltaRow {
+  id: number;
+  requestId: string;
+  tool: string;
+  durationMs: number;
+  success: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  errorCategory: string | undefined;
 }

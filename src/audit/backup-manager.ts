@@ -7,6 +7,7 @@
 
 import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   SNAPSHOT_TOOL_ARGS,
   buildTableDdl,
@@ -90,35 +91,46 @@ export class BackupManager {
       const target = typeof rawTarget === "string" ? rawTarget : "unknown";
       const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
       const schema = typeof rawSchema === "string" ? rawSchema : "public";
+      let filename: string | undefined;
       if (
         toolName === "pg_migration_apply" ||
         toolName === "pg_migration_rollback"
       ) {
-        return await this.captureSchemaSnapshot(
+        filename = await this.captureSchemaSnapshot(
           logAs ?? toolName,
           target,
           requestId,
         );
-      }
-      if (toolName === "pg_drop_schema") {
-        return await this.captureSchemaDropSnapshot(
+      } else if (toolName === "pg_drop_schema") {
+        filename = await this.captureSchemaDropSnapshot(
           logAs ?? toolName,
           target,
           requestId,
           adapter,
         );
+      } else {
+        filename = await this.captureObjectSnapshot(
+          logAs ?? toolName,
+          target,
+          schema,
+          requestId,
+          adapter,
+        );
       }
-      return await this.captureObjectSnapshot(
-        logAs ?? toolName,
-        target,
-        schema,
-        requestId,
-        adapter,
-      );
+      if (filename !== undefined) {
+        const prunePromise = this.cleanup().then(() => undefined);
+        this.pendingWrites.add(prunePromise);
+        void prunePromise.finally(() => {
+          this.pendingWrites.delete(prunePromise);
+        });
+      }
+      return filename;
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = sanitizeLogText(
+        err instanceof Error ? err.message : String(err),
+      );
       process.stderr.write(
-        `[AUDIT-BACKUP] Snapshot failed for ${toolName}: ${message}\n`,
+        `[AUDIT-BACKUP] Snapshot failed for ${sanitizeLogText(toolName)}: ${message}\n`,
       );
       return undefined;
     }

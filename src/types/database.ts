@@ -113,6 +113,9 @@ export interface PoolStats {
 
   /** Total queries executed */
   totalQueries: number;
+
+  /** Cumulative connection/pool errors */
+  connectionErrors?: number;
 }
 
 /**

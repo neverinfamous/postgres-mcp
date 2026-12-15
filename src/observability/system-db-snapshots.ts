@@ -1,0 +1,169 @@
+/**
+ * postgres-mcp — SystemDb Snapshot & Audit Watermark Helpers
+ *
+ * Extracted from `system-db.ts` to keep `system-db.ts` cleanly below 400 lines
+ * while enforcing narrow column projections on cross-process watermark queries.
+ */
+
+import type { Database, Statement } from "better-sqlite3";
+import { asNumber, asOptionalString, asString, isRecord } from "../utils/type-guards.js";
+import {
+  mapPersistedCacheRow,
+  mapPersistedResourceRows,
+  mapPersistedToolRows,
+} from "./system-db-schema.js";
+import type {
+  AuditDeltaRow,
+  CacheMetricSummary,
+  MetricSummary,
+  PersistedCacheMetricRow,
+  PersistedResourceMetricRow,
+  PersistedToolMetricRow,
+  ResourceMetricSummary,
+} from "./types.js";
+
+export type PrepareCachedFn = (sql: string) => Statement;
+
+export function saveMetricsSnapshotToDb(
+  db: Database,
+  prepareCached: PrepareCachedFn,
+  tools: ReadonlyMap<string, MetricSummary>,
+  resources: ReadonlyMap<string, ResourceMetricSummary>,
+  cache?: CacheMetricSummary,
+): void {
+  const now = new Date().toISOString();
+  const toolStmt = prepareCached(`
+    INSERT INTO metrics_snapshots (
+      timestamp, tool, calls, errors, total_duration_ms, p50, p95, p99,
+      input_tokens, output_tokens, categories_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const resStmt = prepareCached(`
+    INSERT INTO resource_metrics_snapshots (timestamp, uri, reads, read_bytes)
+    VALUES (?, ?, ?, ?)
+  `);
+  const cacheStmt = prepareCached(`
+    INSERT INTO cache_metrics_snapshots (timestamp, hits, misses, items, evictions)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+
+  db.transaction(() => {
+    for (const [tool, s] of tools) {
+      if (s.calls === 0) continue;
+      toolStmt.run(
+        now,
+        tool,
+        s.calls,
+        s.errors,
+        s.totalDurationMs,
+        s.p50,
+        s.p95,
+        s.p99,
+        s.inputTokens,
+        s.outputTokens,
+        JSON.stringify(s.errorCategories),
+      );
+    }
+    for (const [uri, r] of resources) {
+      if (r.reads === 0) continue;
+      resStmt.run(now, uri, r.reads, r.readBytes);
+    }
+    if (
+      cache !== undefined &&
+      (cache.hits > 0 || cache.misses > 0 || cache.evictions > 0 || cache.items > 0)
+    ) {
+      cacheStmt.run(now, cache.hits, cache.misses, cache.items, cache.evictions);
+    }
+    // Atomically record the exact audit_logs watermark covered by this snapshot
+    // so crash recovery or sibling startups never miss un-flushed tail rows.
+    prepareCached(`
+      INSERT INTO snapshot_meta (id, max_audit_id)
+      VALUES (1, (SELECT COALESCE(MAX(id), 0) FROM audit_logs))
+      ON CONFLICT(id) DO UPDATE SET max_audit_id = excluded.max_audit_id
+    `).run();
+  }).immediate();
+}
+
+export function loadLatestMetricsSnapshotFromDb(
+  db: Database,
+  prepareCached: PrepareCachedFn,
+): {
+  tools: PersistedToolMetricRow[];
+  resources: PersistedResourceMetricRow[];
+  cache: PersistedCacheMetricRow | null;
+  maxAuditId: number;
+} {
+  // [INVARIANT]: Read snapshot rows and audit_logs MAX(id) together so
+  // subsequent syncFromDb() watermark polling never replays hydrated rows.
+  return db.transaction(() => {
+    const toolRows: unknown[] = prepareCached(`
+      SELECT tool, calls, errors, total_duration_ms, p50, p95, p99,
+             input_tokens, output_tokens, categories_json
+      FROM metrics_snapshots
+      WHERE id IN (SELECT MAX(id) FROM metrics_snapshots GROUP BY tool)
+    `).all();
+    const resRows: unknown[] = prepareCached(`
+      SELECT uri, reads, read_bytes
+      FROM resource_metrics_snapshots
+      WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)
+    `).all();
+    const cacheRow: unknown = prepareCached(`
+      SELECT hits, misses, items, evictions
+      FROM cache_metrics_snapshots
+      ORDER BY id DESC
+      LIMIT 1
+    `).get();
+    const metaRow: unknown = prepareCached(
+      "SELECT max_audit_id FROM snapshot_meta WHERE id = 1",
+    ).get();
+    const maxAuditId = isRecord(metaRow) ? asNumber(metaRow["max_audit_id"]) : 0;
+
+    return {
+      tools: mapPersistedToolRows(toolRows),
+      resources: mapPersistedResourceRows(resRows),
+      cache: mapPersistedCacheRow(cacheRow),
+      maxAuditId,
+    };
+  })();
+}
+
+/**
+ * Narrow-projection watermark query for same-OS cross-process `syncFromDb()`.
+ * [INVARIANT]: Projects only 8 compact columns (never `argsJson` or `error`)
+ * traversing the `INTEGER PRIMARY KEY` B-tree (`rowid > ?`).
+ */
+export function queryAuditDeltaRowsFromDb(
+  prepareCached: PrepareCachedFn,
+  afterId: number,
+  limit = 1000,
+): AuditDeltaRow[] {
+  const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 1000);
+  const rows: unknown[] = prepareCached(`
+    SELECT id, requestId, tool, durationMs, success, inputTokens, tokenEstimate, errorCategory
+    FROM audit_logs
+    WHERE id > ?
+    ORDER BY id ASC
+    LIMIT ?
+  `).all(Math.max(0, Math.trunc(afterId)), safeLimit);
+
+  const out: AuditDeltaRow[] = [];
+  for (const r of rows) {
+    if (!isRecord(r)) continue;
+    const id = asNumber(r["id"]);
+    const tool = asString(r["tool"]);
+    if (id <= 0 || tool === "") continue;
+    out.push({
+      id,
+      requestId: asString(r["requestId"]),
+      tool,
+      durationMs: asNumber(r["durationMs"]),
+      success: r["success"] === 1,
+      inputTokens:
+        typeof r["inputTokens"] === "number" ? r["inputTokens"] : 0,
+      outputTokens:
+        typeof r["tokenEstimate"] === "number" ? r["tokenEstimate"] : 0,
+      errorCategory: asOptionalString(r["errorCategory"]),
+    });
+  }
+  return out;
+}

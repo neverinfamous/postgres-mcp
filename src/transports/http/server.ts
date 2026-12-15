@@ -54,7 +54,8 @@ import {
 } from "./body-and-bind.js";
 import {
   attachHttpMetricsListener,
-  handlePrometheusMetrics,
+  handleAuthenticatedMetricsRequest,
+  isRateLimitExemptMetricsRequest,
 } from "./metrics-endpoint.js";
 
 // Re-export for consumers and tests
@@ -379,13 +380,27 @@ export class HttpTransport {
       return;
     }
 
-    if (this.checkRequestLimits(req, res)) return;
+    const exemptFromRateLimit = isRateLimitExemptMetricsRequest(
+      req,
+      url.pathname,
+      this.config.enableMetrics === true,
+    );
+    const hasAuth =
+      this.config.authToken !== undefined ||
+      this.config.resourceServer !== undefined;
+    // Never exempt unauthenticated /metrics probes when auth is configured
+    if (
+      (!exemptFromRateLimit || (hasAuth && !req.headers.authorization)) &&
+      this.checkRequestLimits(req, res)
+    ) {
+      return;
+    }
     if (url.pathname === "/.well-known/oauth-protected-resource") {
       handleProtectedResourceMetadata(res, this.config.resourceServer);
       return;
     }
     if (url.pathname === "/" && req.method === "GET") {
-      handleRootInfo(res);
+      handleRootInfo(res, this.config.enableMetrics === true);
       return;
     }
     if (this.checkBearerAuth(req, res, url.pathname)) return;
@@ -398,27 +413,19 @@ export class HttpTransport {
       if (
         this.config.enableMetrics === true &&
         url.pathname === "/metrics" &&
-        req.method === "GET"
+        handleAuthenticatedMetricsRequest(
+          req,
+          res,
+          authCtx,
+          this.config.databaseName,
+        )
       ) {
-        handlePrometheusMetrics(res);
         return;
       }
       if (url.pathname === "/mcp") {
-        if (this.config.stateless) {
-          await handleStatelessRequest(req, res, this.config, this.onConnect);
-        } else {
-          await handleStreamableRequest(
-            req,
-            res,
-            this.config,
-            this.transports,
-            this.onConnect,
-            this.sessionManager,
-          );
-        }
+        await this.dispatchMcpRequest(req, res);
         return;
       }
-
       res.writeHead(404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Not found" }));
     };
@@ -428,6 +435,24 @@ export class HttpTransport {
     } else {
       await dispatch();
     }
+  }
+
+  private async dispatchMcpRequest(
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<void> {
+    if (this.config.stateless) {
+      await handleStatelessRequest(req, res, this.config, this.onConnect);
+      return;
+    }
+    await handleStreamableRequest(
+      req,
+      res,
+      this.config,
+      this.transports,
+      this.onConnect,
+      this.sessionManager,
+    );
   }
 
   // ===========================================================================

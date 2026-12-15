@@ -1,0 +1,89 @@
+{
+  "title": "Postgres-MCP Tool, Pool & Cache Telemetry",
+  "uid": "postgres-mcp-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "templating": {
+    "list": [
+      {
+        "name": "tool",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(postgres_mcp_tool_calls_total, tool)",
+        "includeAll": true,
+        "allValue": ".*",
+        "current": { "text": "All", "value": "$__all" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Tool Call Rate (calls/m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "sum by (tool) (increase(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[5m]))", "legendFormat": "{{tool}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Global Error Rate (%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        { "expr": "(sum(postgres_mcp_tool_errors_total{tool=~\"$tool\"}) / clamp_min(sum(postgres_mcp_tool_calls_total{tool=~\"$tool\"}), 1e-9)) * 100" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Schema Cache Hit Ratio (%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        { "expr": "(postgres_mcp_cache_hits_total / clamp_min(postgres_mcp_cache_hits_total + postgres_mcp_cache_misses_total, 1e-9)) * 100" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Latency Percentiles (P50 / P95 / P99 ms)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "avg(postgres_mcp_tool_latency_ms_p50{tool=~\"$tool\"})", "legendFormat": "P50" },
+        { "expr": "avg(postgres_mcp_tool_latency_ms_p95{tool=~\"$tool\"})", "legendFormat": "P95" },
+        { "expr": "avg(postgres_mcp_tool_latency_ms_p99{tool=~\"$tool\"})", "legendFormat": "P99" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "pg.Pool Connections (Active / Idle / Waiting / Total)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "postgres_mcp_pool_connections_active", "legendFormat": "Active" },
+        { "expr": "postgres_mcp_pool_connections_idle", "legendFormat": "Idle" },
+        { "expr": "postgres_mcp_pool_connections_waiting", "legendFormat": "Waiting" },
+        { "expr": "postgres_mcp_pool_connections_total", "legendFormat": "Total" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Node.js Memory (Heap Used / Total / RSS)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "nodejs_heap_size_used_bytes", "legendFormat": "Heap Used" },
+        { "expr": "nodejs_heap_size_total_bytes", "legendFormat": "Heap Total" },
+        { "expr": "nodejs_rss_bytes", "legendFormat": "RSS" }
+      ]
+    }
+  ]
+}

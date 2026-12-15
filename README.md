@@ -448,9 +448,9 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 | `LOG_LEVEL`                        | `info`      | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` | `--log-level`                  |
 | `METADATA_CACHE_TTL_MS`            | `30000`     | Schema cache TTL (ms)                                                                       | —                                  |
 | `POSTGRES_TOOL_FILTER`             | —           | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`)                       | `--tool-filter`                    |
-| `MCP_RATE_LIMIT_MAX`               | `100`       | Rate limit per IP per 15min window                                                          | —                                  |
-| `MCP_REQUEST_TIMEOUT`              | `300000`    | HTTP request timeout (ms) for Slowloris protection                                          | —                                  |
-| `MCP_HEADERS_TIMEOUT`              | `60000`     | HTTP headers timeout (ms)                                                                   | —                                  |
+| `MCP_RATE_LIMIT_MAX`               | `100`       | Rate limit per IP per 1-minute (`60000` ms) window                                          | —                                  |
+| `MCP_REQUEST_TIMEOUT`              | `120000`    | HTTP request timeout (ms, 120s) for Slowloris protection                                    | —                                  |
+| `MCP_HEADERS_TIMEOUT`              | `66000`     | HTTP headers timeout (ms, 66s)                                                              | —                                  |
 | `TRUST_PROXY`                      | `false`     | Trust `X-Forwarded-For` for client IP                                                       | `--trust-proxy`                    |
 | `MCP_ENABLE_HSTS`                  | `false`     | Enable `Strict-Transport-Security` header on HTTP responses                                 | `--enable-hsts`                    |
 | `OAUTH_ENABLED`                    | `false`     | Enable OAuth 2.1 authentication                                                             | `--oauth-enabled`                  |
@@ -463,6 +463,7 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 | `MCP_METRICS_EXPORT`               | —           | Expose Prometheus `/metrics` endpoint (`prometheus` or `true`)                              | `--metrics-export`                 |
 | `MCP_METRICS_PORT`                 | `9464`      | Standalone Prometheus `/metrics` port in `stdio` mode (binds to `MCP_HOST`)                 | `--metrics-port`                   |
 | `AUDIT_LOG_PATH`                   | —           | Audit log file path (`stderr` for container logs; creates `<path>.sqlite` `SystemDb`)       | `--audit-log`                      |
+| `AUDIT_READ_PATH`                  | —           | Separate read-only JSONL audit path for Split-Path exporter delta ingestion                 | `--audit-read-path`                |
 | `AUDIT_REDACT`                     | `false`     | Omit tool arguments from audit entries                                                      | `--audit-redact`                   |
 | `AUDIT_BACKUP`                     | `false`     | Enable pre-mutation DDL snapshots                                                           | `--audit-backup`                   |
 | `AUDIT_BACKUP_DATA`                | `false`     | Include sample data rows in snapshots                                                       | `--audit-backup-data`              |

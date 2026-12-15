@@ -19,7 +19,7 @@ import {
   createAuditInterceptor,
   BackupManager,
 } from "../audit/index.js";
-import type { AuditConfig, SnapshotQueryAdapter } from "../audit/index.js";
+import type { AuditConfig } from "../audit/index.js";
 import { buildSdkServerOptions } from "./sdk-options.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
 import { SubscriptionManager } from "./subscription-manager.js";
@@ -27,18 +27,21 @@ import {
   setupSubscriptions,
   startHealthSubscriptionPoller,
 } from "./subscriptions.js";
-import { insightsManager } from "../utils/insights-manager.js";
+import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
   registerHelpResources,
 } from "./resources.js";
 import {
+  createSnapshotAdapter,
   registerMetricsResource,
   startBackgroundSystemDb,
 } from "./observability.js";
 import { metrics, type SystemDb } from "../observability/index.js";
 import { startStdioMetricsServer } from "../transports/http/metrics-endpoint.js";
+
+export { createSnapshotAdapter } from "./observability.js";
 
 export interface ServerConfig {
   name: string;
@@ -58,6 +61,8 @@ export interface ServerConfig {
   metricsPort?: number | undefined;
   /** Standalone Prometheus exporter bind host in stdio mode (default: 127.0.0.1) */
   metricsHost?: string | undefined;
+  /** Allowed Host headers for standalone stdio `/metrics` listener */
+  allowedHosts?: string[] | undefined;
   /** Optional bearer token protecting standalone `/metrics` */
   authToken?: string | undefined;
   /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
@@ -74,37 +79,6 @@ export interface ServerConfig {
   precomputedFilter?: ToolFilterConfig | undefined;
   /** Pre-built server instructions (avoids redundant markdown assembly on HTTP instances) */
   precomputedInstructions?: string | undefined;
-}
-
-export function createSnapshotAdapter(
-  adapter: DatabaseAdapter,
-): SnapshotQueryAdapter {
-  return {
-    executeQuery: async (sql: string, params?: unknown[]) => {
-      const res = await adapter.executeQuery(sql, params);
-      return res.rows ? { rows: res.rows } : {};
-    },
-    describeTable: async (tableName: string, schemaName?: string) => {
-      const info = await adapter.describeTable(tableName, schemaName);
-      return {
-        ...(info.columns
-          ? {
-              columns: info.columns.map((c) => ({
-                name: c.name,
-                type: c.type,
-                nullable: c.nullable ?? true,
-                ...(c.defaultValue !== undefined
-                  ? { defaultValue: c.defaultValue }
-                  : {}),
-              })),
-            }
-          : {}),
-        ...(info.primaryKey !== undefined
-          ? { primaryKey: info.primaryKey }
-          : {}),
-      };
-    },
-  };
 }
 
 function hasSetBackupManager(
@@ -134,13 +108,13 @@ export class PostgresMcpServer {
   private readonly metricsExportEnabled: boolean;
   private readonly metricsPort: number | undefined;
   private readonly metricsHost: string | undefined;
+  private readonly metricsAllowedHosts: string[] | undefined;
   private readonly metricsAuthToken: string | undefined;
   private skillCatalog: SkillCatalog | null = null;
   private skillsAttached = false;
   private ownsAuditLifecycle = false;
   private ownsSubscriptionLifecycle = false;
   private healthInterval: NodeJS.Timeout | null = null;
-  private unsubscribeInsights: (() => void) | null = null;
   private readonly quietRegistration: boolean;
   private stopped = false;
   public readonly subscriptionManager: SubscriptionManager;
@@ -152,6 +126,7 @@ export class PostgresMcpServer {
       config.metricsExport === true || config.metricsExport === "prometheus";
     this.metricsPort = config.metricsPort;
     this.metricsHost = config.metricsHost;
+    this.metricsAllowedHosts = config.allowedHosts;
     this.metricsAuthToken = config.authToken;
     if (config.precomputedFilter !== undefined) {
       this.filterConfig = config.precomputedFilter;
@@ -205,6 +180,7 @@ export class PostgresMcpServer {
     }
 
     this.initAuditSubsystem(config);
+    preRegisterAdapterCatalog(this.adapter);
   }
 
   private initSubscriptionSubsystem(
@@ -223,9 +199,6 @@ export class PostgresMcpServer {
           void mgr.notifySchemaSubscribers(event);
         });
         this.healthInterval = startHealthSubscriptionPoller(this.adapter, mgr);
-        this.unsubscribeInsights = insightsManager.subscribe(() => {
-          void mgr.notifyResourceUpdated("postgres://insights");
-        });
       }
     }
     if (!stateless) {
@@ -356,6 +329,9 @@ export class PostgresMcpServer {
       this.metricsHttpServer = startStdioMetricsServer({
         ...(this.metricsPort !== undefined ? { port: this.metricsPort } : {}),
         ...(this.metricsHost !== undefined ? { host: this.metricsHost } : {}),
+        ...(this.metricsAllowedHosts !== undefined
+          ? { allowedHosts: this.metricsAllowedHosts }
+          : {}),
         ...(this.metricsAuthToken !== undefined
           ? { authToken: this.metricsAuthToken }
           : {}),
@@ -378,10 +354,6 @@ export class PostgresMcpServer {
     if (this.healthInterval !== null) {
       clearInterval(this.healthInterval);
       this.healthInterval = null;
-    }
-    if (this.unsubscribeInsights !== null) {
-      this.unsubscribeInsights();
-      this.unsubscribeInsights = null;
     }
 
     try {
@@ -411,11 +383,6 @@ export class PostgresMcpServer {
         if (this.auditLogger) {
           await this.auditLogger.close();
         }
-        metrics.close();
-        if (this.systemDb !== null) {
-          this.systemDb.close();
-          this.systemDb = null;
-        }
       }
       await this.mcpServer.close();
       if (!this.quietRegistration) {
@@ -425,6 +392,22 @@ export class PostgresMcpServer {
       logger.error("Error stopping server", {
         error: error instanceof Error ? error.message : "Unknown error",
       });
+    } finally {
+      if (this.ownsAuditLifecycle) {
+        try {
+          metrics.close();
+        } catch {
+          // Best-effort metrics teardown
+        }
+        if (this.systemDb !== null) {
+          try {
+            this.systemDb.close();
+          } catch {
+            // Best-effort SQLite close
+          }
+          this.systemDb = null;
+        }
+      }
     }
   }
 

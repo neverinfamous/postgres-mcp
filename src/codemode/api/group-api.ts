@@ -20,6 +20,7 @@ import {
   asRecordArray,
   isRecord,
 } from "../../utils/type-guards.js";
+import { executeWithToolMetrics } from "../../adapters/mcp-metrics-helpers.js";
 
 function buildCodeModeContext(adapter: PostgresAdapter): RequestContext {
   const cmProgress = getCodeModeProgressContext();
@@ -213,7 +214,11 @@ function registerPerformanceWrappers(
         { logAs: "pg_execute_code" },
       );
     }
-    return runAnalyze();
+    return executeWithToolMetrics(
+      "pg_analyze",
+      { table: tableName, schema: schemaName },
+      runAnalyze,
+    );
   };
 }
 
@@ -253,7 +258,9 @@ export function createGroupApi(
           { logAs: "pg_execute_code" },
         );
       }
-      return tool.handler(normalizedParams, context);
+      return executeWithToolMetrics(tool.name, normalizedParams, () =>
+        tool.handler(normalizedParams, context),
+      );
     };
   }
 

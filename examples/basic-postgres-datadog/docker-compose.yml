@@ -1,0 +1,160 @@
+services:
+  postgres-server:
+    image: postgres:18.7
+    container_name: example-basic-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: postgres
+    command: >
+      postgres
+      -c shared_preload_libraries=pg_stat_statements
+      -c track_io_timing=on
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    stop_grace_period: 30s
+    mem_limit: 1024m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      com.datadoghq.ad.check_names: '["postgres"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "host": "%%host%%",
+            "port": 5432,
+            "username": "postgres",
+            "password": "${POSTGRES_PASSWORD:-postgres}",
+            "dbname": "postgres",
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
+            "dbm": true,
+            "collect_settings": {"enabled": true},
+            "collect_activity_metrics": true,
+            "collect_database_size_metrics": true,
+            "collect_bloat_metrics": true,
+            "collect_wal_metrics": true
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgresql","service":"postgres-server"}]'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  postgres-mcp-exporter:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: postgres-mcp-exporter:1.0.0
+    container_name: example-basic-pg-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    command: >
+      --transport http --server-host 0.0.0.0 --tool-filter codemode
+      --metrics-export prometheus --port 3000
+      --audit-log /tmp/exporter-audit.jsonl --audit-reads
+      --postgres postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
+    environment:
+      - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/tmp
+      - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
+      - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
+      - MCP_ALLOW_UNAUTHENTICATED_NETWORK=true
+      - LOG_LEVEL=warning
+    ports:
+      - "127.0.0.1:3004:3000"
+    volumes:
+      - ../../logs:/var/log/postgres-mcp:ro
+    stop_grace_period: 30s
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:3000/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    labels:
+      com.datadoghq.ad.check_names: '["openmetrics"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
+            "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
+            "namespace": "postgres_mcp",
+            "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
+            "max_returned_metrics": 10000,
+            "send_monotonic_counter": true,
+            "timeout": 10,
+            "min_collection_interval": 15,
+            "tags": ["service:postgres_mcp", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
+
+  datadog-agent:
+    image: gcr.io/datadoghq/agent:7.86.1
+    container_name: example-basic-pg-datadog
+    restart: unless-stopped
+    pid: host
+    cgroup: host
+    stop_grace_period: 30s
+    mem_limit: 1536m
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    environment:
+      - DD_API_KEY=${DD_API_KEY}
+      - DD_SITE=${DD_SITE:-datadoghq.com}
+      - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
+      - DD_LOGS_ENABLED=true
+      - DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true
+      - DD_APM_ENABLED=true
+      - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
+      - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
+      - DD_DOGSTATSD_NON_LOCAL_TRAFFIC=true
+      - DD_SYSTEM_PROBE_ENABLED=true
+      - DD_EXTRA_PERFORMANCE_METRICS=false
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /proc/:/host/proc/:ro
+      - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /etc/passwd:/host/etc/passwd:ro
+      - /etc/os-release:/host/etc/os-release:ro
+      - /sys/kernel/debug:/sys/kernel/debug
+    security_opt:
+      - apparmor:unconfined
+    cap_add:
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - SYS_PTRACE
+      - NET_ADMIN
+      - NET_RAW
+      - IPC_LOCK
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "agent health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  postgres-data:

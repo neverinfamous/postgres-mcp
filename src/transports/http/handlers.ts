@@ -50,7 +50,10 @@ export function handleHealthCheck(
 /**
  * Handle root info endpoint — helpful for browser visitors and debugging
  */
-export function handleRootInfo(res: ServerResponse): void {
+export function handleRootInfo(
+  res: ServerResponse,
+  enableMetrics = false,
+): void {
   res.writeHead(200, { "Content-Type": "application/json" });
   res.end(
     JSON.stringify({
@@ -61,6 +64,9 @@ export function handleRootInfo(res: ServerResponse): void {
         "GET /mcp": "SSE stream for server-to-client notifications",
         "DELETE /mcp": "Session termination",
         "GET /health": "Health check",
+        ...(enableMetrics
+          ? { "GET /metrics": "Prometheus v0.0.4 metrics exposition" }
+          : {}),
       },
       documentation: "https://github.com/neverinfamous/postgres-mcp",
     }),

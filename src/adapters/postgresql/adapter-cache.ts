@@ -7,6 +7,7 @@
 
 import { tokenizePgSql, type PgToken } from "../../utils/pg-sql-lexer.js";
 import type { DdlTableTarget, SchemaChangeEvent } from "../../types/index.js";
+import { metrics } from "../../observability/index.js";
 
 const MAX_METADATA_CACHE_ENTRIES = 500;
 const rawTtl = process.env["METADATA_CACHE_TTL_MS"] ?? "30000";
@@ -29,11 +30,18 @@ export function getCached(
   ttlMs: number,
 ): unknown {
   const entry = cache.get(key);
-  if (!entry) return undefined;
-  if (Date.now() - entry.timestamp > ttlMs) {
-    cache.delete(key);
+  if (!entry) {
+    metrics.recordCacheMiss();
     return undefined;
   }
+  if (Date.now() - entry.timestamp > ttlMs) {
+    cache.delete(key);
+    metrics.recordCacheEviction(1);
+    metrics.recordCacheMiss();
+    metrics.setCacheItems(cache.size);
+    return undefined;
+  }
+  metrics.recordCacheHit();
   return entry.data;
 }
 
@@ -46,9 +54,11 @@ export function setCache(
     const oldestKey = cache.keys().next().value;
     if (oldestKey !== undefined) {
       cache.delete(oldestKey);
+      metrics.recordCacheEviction(1);
     }
   }
   cache.set(key, { data, timestamp: Date.now() });
+  metrics.setCacheItems(cache.size);
 }
 
 export function invalidateTableCache(
@@ -56,12 +66,18 @@ export function invalidateTableCache(
   tableName: string,
   schemaName = "public",
 ): void {
-  cache.delete(`describe:${schemaName}.${tableName}`);
-  cache.delete("list_tables");
-  cache.delete("all_indexes");
+  let removed = 0;
+  if (cache.delete(`describe:${schemaName}.${tableName}`)) removed++;
+  if (cache.delete("list_tables")) removed++;
+  if (cache.delete("all_indexes")) removed++;
+  if (removed > 0) {
+    metrics.recordCacheEviction(removed);
+    metrics.setCacheItems(cache.size);
+  }
 }
 
 export function invalidateSchemaCache(cache: MetadataCache): void {
+  let removed = 0;
   for (const key of cache.keys()) {
     if (
       key.startsWith("describe:") ||
@@ -69,7 +85,12 @@ export function invalidateSchemaCache(cache: MetadataCache): void {
       key === "all_indexes"
     ) {
       cache.delete(key);
+      removed++;
     }
+  }
+  if (removed > 0) {
+    metrics.recordCacheEviction(removed);
+    metrics.setCacheItems(cache.size);
   }
 }
 

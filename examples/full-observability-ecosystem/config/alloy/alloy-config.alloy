@@ -1,0 +1,45 @@
+// Grafana Alloy — Strictly scoped to mcp-audit.jsonl with WSL2 9p file_watch hardening
+local.file_match "postgres_mcp_audit" {
+  path_targets = [{
+    __path__ = "/var/log/postgres-mcp/mcp-audit.jsonl",
+    job      = "postgres-mcp-audit",
+    service  = "postgres-mcp",
+  }]
+  sync_period = "10s"
+}
+
+loki.source.file "postgres_mcp_audit" {
+  targets       = local.file_match.postgres_mcp_audit.targets
+  tail_from_end = true
+  file_watch {
+    min_poll_frequency = "1s"
+    max_poll_frequency = "5s"
+  }
+  forward_to = [loki.process.parse_audit.receiver]
+}
+
+loki.process "parse_audit" {
+  stage.json {
+    expressions = {
+      tool          = "tool",
+      category      = "category",
+      success       = "success",
+      errorCategory = "errorCategory",
+    }
+  }
+  stage.labels {
+    values = {
+      tool          = "",
+      category      = "",
+      success       = "",
+      errorCategory = "",
+    }
+  }
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}

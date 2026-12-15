@@ -11,14 +11,50 @@ import {
   type McpServer,
 } from "@modelcontextprotocol/server";
 import type { DatabaseAdapter } from "../adapters/database-adapter.js";
-import type { AuditConfig, AuditLogger } from "../audit/index.js";
+import type {
+  AuditConfig,
+  AuditLogger,
+  SnapshotQueryAdapter,
+} from "../audit/index.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { isOAuthError } from "../auth/errors.js";
 import { authorizeResourceRead } from "../auth/scope-enforcement.js";
 import { SystemDb, metrics } from "../observability/index.js";
+import { JsonlDeltaLoader } from "../observability/jsonl-loader.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { stringifyWithTokenEstimate } from "./help-formatters.js";
+
+export function createSnapshotAdapter(
+  adapter: DatabaseAdapter,
+): SnapshotQueryAdapter {
+  return {
+    executeQuery: async (sql: string, params?: unknown[]) => {
+      const res = await adapter.executeQuery(sql, params);
+      return res.rows ? { rows: res.rows } : {};
+    },
+    describeTable: async (tableName: string, schemaName?: string) => {
+      const info = await adapter.describeTable(tableName, schemaName);
+      return {
+        ...(info.columns
+          ? {
+              columns: info.columns.map((c) => ({
+                name: c.name,
+                type: c.type,
+                nullable: c.nullable ?? true,
+                ...(c.defaultValue !== undefined
+                  ? { defaultValue: c.defaultValue }
+                  : {}),
+              })),
+            }
+          : {}),
+        ...(info.primaryKey !== undefined
+          ? { primaryKey: info.primaryKey }
+          : {}),
+      };
+    },
+  };
+}
 
 export function deriveSystemDbPath(auditLogPath: string): string {
   return auditLogPath.endsWith(".jsonl")
@@ -31,6 +67,24 @@ export function startBackgroundSystemDb(
   auditLogger: AuditLogger,
   allowedIoRoots?: readonly string[],
 ): { systemDb: SystemDb; initPromise: Promise<void> } | null {
+  // [BOUNDARY]: In Split-Path exporter mode (`readPath` set), ingest host
+  // telemetry via read-only JSONL delta tailing rather than opening host SQLite
+  // WAL `-shm` files across OS/9p boundaries.
+  if (auditConfig.readPath) {
+    try {
+      const loader = new JsonlDeltaLoader(auditConfig.readPath, allowedIoRoots);
+      metrics.enableJsonlDeltaSync(loader);
+      logger.info("Split-Path JSONL delta telemetry sync enabled", {
+        readPath: auditConfig.readPath,
+      });
+    } catch (err: unknown) {
+      logger.error("Failed to initialize Split-Path JSONL delta loader", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+    return null;
+  }
+
   if (!auditConfig.enabled || auditConfig.logPath.toLowerCase() === "stderr") {
     return null;
   }

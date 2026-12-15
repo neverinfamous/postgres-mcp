@@ -93,6 +93,46 @@ function applyStartupLogAndEnv(options: CliOptions): void {
   }
 }
 
+function parseAllowedHostsList(
+  cliValue: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): string[] | undefined {
+  const raw =
+    cliValue ?? env["MCP_ALLOWED_HOSTS"] ?? env["ALLOWED_HOSTS"];
+  if (!raw) return undefined;
+  const parsed = raw
+    .split(",")
+    .map((h) => h.trim())
+    .filter((h) => h.length > 0);
+  return parsed.length > 0 ? parsed : undefined;
+}
+
+function buildStdioMetricsOptions(
+  options: CliOptions,
+  metricsExport: boolean | "prometheus" | undefined,
+  metricsPort: number | undefined,
+): {
+  metricsExport?: boolean | "prometheus";
+  metricsPort?: number;
+  metricsHost?: string;
+  allowedHosts?: string[];
+  authToken?: string;
+} {
+  const resolvedAuthToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
+  const parsedAllowedHosts = parseAllowedHostsList(options.allowedHosts);
+  return {
+    ...(metricsExport !== undefined ? { metricsExport } : {}),
+    ...(metricsPort !== undefined ? { metricsPort } : {}),
+    ...(options.serverHost !== undefined
+      ? { metricsHost: options.serverHost }
+      : {}),
+    ...(parsedAllowedHosts !== undefined
+      ? { allowedHosts: parsedAllowedHosts }
+      : {}),
+    ...(resolvedAuthToken !== undefined ? { authToken: resolvedAuthToken } : {}),
+  };
+}
+
 async function dispatchConfiguredTransport(params: {
   transport: TransportType;
   adapter: PostgresAdapter;
@@ -155,23 +195,13 @@ async function dispatchConfiguredTransport(params: {
     );
     return;
   }
-  const resolvedAuthToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
   await startStdioServer(
     adapter,
     toolFilter,
     auditConfig,
     openTelemetry,
     allowedIoRoots,
-    {
-      ...(metricsExport !== undefined ? { metricsExport } : {}),
-      ...(metricsPort !== undefined ? { metricsPort } : {}),
-      ...(options.serverHost !== undefined
-        ? { metricsHost: options.serverHost }
-        : {}),
-      ...(resolvedAuthToken !== undefined
-        ? { authToken: resolvedAuthToken }
-        : {}),
-    },
+    buildStdioMetricsOptions(options, metricsExport, metricsPort),
   );
 }
 

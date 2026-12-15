@@ -8,9 +8,11 @@
 import { isRecord } from "../utils/type-guards.js";
 import {
   normalizeMetricErrorCategory,
+  type CacheMetricSummary,
   type HttpTrafficSummary,
   type MetricErrorCategory,
   type MetricSummary,
+  type PersistedCacheMetricRow,
   type PersistedToolMetricRow,
   type ResourceMetricSummary,
 } from "./types.js";
@@ -100,17 +102,30 @@ export class ToolMetric {
   }
 
   restoreFromSnapshot(row: PersistedToolMetricRow): void {
-    this.calls = clampNonNegativeInt(row.calls);
-    this.errors = clampNonNegativeInt(row.errors);
-    this.totalDurationMs = clampNonNegativeNumber(row.totalDurationMs);
-    this.inputTokens = clampNonNegativeInt(row.inputTokens);
-    this.outputTokens = clampNonNegativeInt(row.outputTokens);
-    this.cachedP50 = clampNonNegativeInt(row.p50);
-    this.cachedP95 = clampNonNegativeInt(row.p95);
-    this.cachedP99 = clampNonNegativeInt(row.p99);
-    this.percentilesDirty = false;
+    // [INVARIANT]: Accumulate (+=) onto any early startup calls recorded while SystemDb initialized asynchronously.
+    const prevCalls = this.calls;
+    this.calls += clampNonNegativeInt(row.calls);
+    this.errors += clampNonNegativeInt(row.errors);
+    this.totalDurationMs += clampNonNegativeNumber(row.totalDurationMs);
+    this.inputTokens += clampNonNegativeInt(row.inputTokens);
+    this.outputTokens += clampNonNegativeInt(row.outputTokens);
+    if (prevCalls === 0) {
+      this.cachedP50 = clampNonNegativeInt(row.p50);
+      this.cachedP95 = clampNonNegativeInt(row.p95);
+      this.cachedP99 = clampNonNegativeInt(row.p99);
+      this.percentilesDirty = false;
+    }
 
-    this.errorCategories = parsePersistedCategories(row.categoriesJson);
+    const persistedCats = parsePersistedCategories(row.categoriesJson);
+    if (persistedCats !== null) {
+      this.errorCategories ??= new Map<MetricErrorCategory, number>();
+      for (const [cat, count] of persistedCats) {
+        this.errorCategories.set(
+          cat,
+          (this.errorCategories.get(cat) ?? 0) + count,
+        );
+      }
+    }
   }
 
   get tokens(): number {
@@ -168,14 +183,62 @@ export class ResourceMetric {
   }
 
   restore(reads: number, readBytes: number): void {
-    this.reads = clampNonNegativeInt(reads);
-    this.readBytes = clampNonNegativeInt(readBytes);
+    this.reads += clampNonNegativeInt(reads);
+    this.readBytes += clampNonNegativeInt(readBytes);
   }
 
   getSummary(): ResourceMetricSummary {
     return {
       reads: this.reads,
       readBytes: this.readBytes,
+    };
+  }
+}
+
+export class CacheMetric {
+  public hits = 0;
+  public misses = 0;
+  public items = 0;
+  public evictions = 0;
+
+  recordHit(): void {
+    this.hits++;
+  }
+
+  recordMiss(): void {
+    this.misses++;
+  }
+
+  recordEviction(count = 1): void {
+    this.evictions += clampNonNegativeInt(count);
+  }
+
+  setItems(count: number): void {
+    this.items = clampNonNegativeInt(count);
+  }
+
+  restore(row: PersistedCacheMetricRow): void {
+    this.hits += clampNonNegativeInt(row.hits);
+    this.misses += clampNonNegativeInt(row.misses);
+    this.evictions += clampNonNegativeInt(row.evictions);
+    if (this.items === 0) {
+      this.items = clampNonNegativeInt(row.items);
+    }
+  }
+
+  reset(): void {
+    this.hits = 0;
+    this.misses = 0;
+    this.items = 0;
+    this.evictions = 0;
+  }
+
+  getSummary(): CacheMetricSummary {
+    return {
+      hits: this.hits,
+      misses: this.misses,
+      items: this.items,
+      evictions: this.evictions,
     };
   }
 }
@@ -195,6 +258,11 @@ export class HttpTrafficMetric {
       txBytes: this.txBytes,
     };
   }
+
+  reset(): void {
+    this.rxBytes = 0;
+    this.txBytes = 0;
+  }
 }
 
 export class HttpErrorMetric {
@@ -206,5 +274,9 @@ export class HttpErrorMetric {
 
   getSnapshot(): Map<number, number> {
     return new Map(this.counts);
+  }
+
+  reset(): void {
+    this.counts.clear();
   }
 }

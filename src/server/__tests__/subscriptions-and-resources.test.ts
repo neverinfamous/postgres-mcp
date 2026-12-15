@@ -369,38 +369,24 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     }
   });
 
-  it("delivers live notifications for postgres://insights when insightsManager updates", async () => {
+  it("rejects resources/subscribe for per-principal postgres://insights (S10 pull-only)", async () => {
     const server = new McpServer(
       { name: "test-insights-sub", version: "4.0.0" },
       { capabilities: { resources: { subscribe: true } } },
     );
     const mgr = new SubscriptionManager(server, { debounceMs: 0 });
     setupSubscriptions(server, mgr, () => "appdb");
-    const unsubInsights = insightsManager.subscribe(() => {
-      void mgr.notifyResourceUpdated("postgres://insights");
-    });
 
     const client = new Client({ name: "insights-client", version: "1.0.0" });
-    const received: string[] = [];
-    client.setNotificationHandler(
-      "notifications/resources/updated",
-      (notification) => {
-        received.push(notification.params.uri);
-      },
-    );
-
     const [ct, st] = InMemoryTransport.createLinkedPair();
     await server.connect(st);
     await client.connect(ct);
 
     try {
-      await client.subscribeResource({ uri: "postgres://insights" });
-      insightsManager.append("Index idx_orders_user_id has 0 scans");
-      await vi.waitFor(() => {
-        expect(received).toContain("postgres://insights");
-      });
+      await expect(
+        client.subscribeResource({ uri: "postgres://insights" }),
+      ).rejects.toThrow(/not subscribable/i);
     } finally {
-      unsubInsights();
       await client.close();
       await server.close();
       mgr.dispose();

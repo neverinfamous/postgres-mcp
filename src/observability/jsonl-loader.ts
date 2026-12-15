@@ -1,0 +1,175 @@
+/**
+ * postgres-mcp — Split-Path Read-Only JSONL Audit Delta Loader
+ *
+ * [INTENT]: Allows a containerized `postgres-mcp-exporter` to ingest live tool
+ * call/error/token telemetry from a Windows host's `logs/mcp-audit.jsonl` over a
+ * read-only WSL2 `9p` bind mount (`:ro`) without ever opening host SQLite WAL
+ * `-shm` shared-memory files across OS kernels.
+ * [BOUNDARY]: Enforces `assertSafeIoPath()`, `O_RDONLY | O_NOFOLLOW`, regular-file
+ * `fstat.isFile()`, and bounded 256 KB line/chunk limits so oversized or rotated
+ * files never stall scrapes or leak symlinks.
+ */
+
+import {
+  closeSync,
+  constants as fsConstants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+} from "node:fs";
+import { StringDecoder } from "node:string_decoder";
+import { assertSafeIoPath } from "../utils/security-utils.js";
+import { asNumber, asOptionalString, asString, isRecord } from "../utils/type-guards.js";
+
+const READ_CHUNK_BYTES = 64 * 1024;
+const MAX_LINE_BYTES = 256 * 1024;
+const MAX_DELTA_READ_BYTES = 1024 * 1024;
+
+export interface JsonlMetricDelta {
+  tool: string;
+  durationMs: number;
+  success: boolean;
+  inputTokens: number;
+  outputTokens: number;
+  errorCategory: string | undefined;
+}
+
+function parseJsonlDeltaLine(line: string): JsonlMetricDelta | null {
+  const trimmed = line.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_LINE_BYTES) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const tool = asString(parsed["tool"]);
+  if (tool === "") return null;
+  const durationMs = asNumber(parsed["durationMs"]);
+  const success = parsed["success"] !== false;
+  const inputTokens =
+    typeof parsed["inputTokens"] === "number" ? parsed["inputTokens"] : 0;
+  const outputTokens =
+    typeof parsed["tokenEstimate"] === "number" ? parsed["tokenEstimate"] : 0;
+  const errorCategory = asOptionalString(parsed["errorCategory"]);
+  return {
+    tool,
+    durationMs,
+    success,
+    inputTokens,
+    outputTokens,
+    errorCategory,
+  };
+}
+
+export class JsonlDeltaLoader {
+  private readonly filePath: string;
+  private readonly allowedIoRoots: readonly string[] | undefined;
+  private byteOffset = 0;
+  private lastIno: number | bigint | null = null;
+  private trailingPartial = "";
+  private decoder = new StringDecoder("utf8");
+
+  constructor(filePath: string, allowedIoRoots?: readonly string[]) {
+    if (allowedIoRoots !== undefined) {
+      assertSafeIoPath(filePath, allowedIoRoots);
+    }
+    this.filePath = filePath;
+    this.allowedIoRoots = allowedIoRoots;
+  }
+
+  /**
+   * Read newly appended JSONL lines since the previous call, resetting offset
+   * cleanly on file rotation or truncation.
+   */
+  readNewEntries(): JsonlMetricDelta[] {
+    if (this.allowedIoRoots !== undefined) {
+      assertSafeIoPath(this.filePath, this.allowedIoRoots);
+    }
+    const noFollow = fsConstants.O_NOFOLLOW ?? 0;
+    if (noFollow === 0) {
+      try {
+        if (lstatSync(this.filePath).isSymbolicLink()) return [];
+      } catch (err: unknown) {
+        const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
+        if (code === "ENOENT") return [];
+        throw err;
+      }
+    }
+    const openFlags = fsConstants.O_RDONLY | noFollow;
+    let fd: number;
+    try {
+      fd = openSync(this.filePath, openFlags);
+    } catch (err: unknown) {
+      const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
+      if (code === "ENOENT") return [];
+      throw err;
+    }
+
+    try {
+      const stat = fstatSync(fd);
+      if (!stat.isFile()) return [];
+
+      // Reset offset and UTF-8 decoder on file rotation (inode change) or truncation
+      if (
+        (this.lastIno !== null && stat.ino !== this.lastIno) ||
+        stat.size < this.byteOffset
+      ) {
+        this.byteOffset = 0;
+        this.trailingPartial = "";
+        this.decoder = new StringDecoder("utf8");
+      }
+      this.lastIno = stat.ino;
+      if (stat.size <= this.byteOffset) return [];
+
+      const maxToRead = Math.min(
+        stat.size - this.byteOffset,
+        MAX_DELTA_READ_BYTES,
+      );
+      const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxToRead));
+      const entries: JsonlMetricDelta[] = [];
+      let remaining = maxToRead;
+      while (remaining > 0) {
+        const toRead = Math.min(buf.length, remaining);
+        const bytesRead = readSync(fd, buf, 0, toRead, this.byteOffset);
+        if (bytesRead <= 0) break;
+        this.byteOffset += bytesRead;
+        remaining -= bytesRead;
+        this.consumeDecodedChunk(
+          this.decoder.write(buf.subarray(0, bytesRead)),
+          entries,
+        );
+      }
+      return entries;
+    } finally {
+      closeSync(fd);
+    }
+  }
+
+  private consumeDecodedChunk(
+    chunk: string,
+    entries: JsonlMetricDelta[],
+  ): void {
+    if (chunk === "") return;
+    let start = 0;
+    let nlIdx = chunk.indexOf("\n", start);
+    while (nlIdx !== -1) {
+      const segment = chunk.slice(start, nlIdx);
+      const line =
+        this.trailingPartial.length > 0
+          ? this.trailingPartial + segment
+          : segment;
+      this.trailingPartial = "";
+      const parsed = parseJsonlDeltaLine(line);
+      if (parsed !== null) entries.push(parsed);
+      start = nlIdx + 1;
+      nlIdx = chunk.indexOf("\n", start);
+    }
+    if (start < chunk.length) {
+      const tail = this.trailingPartial + chunk.slice(start);
+      this.trailingPartial = tail.length <= MAX_LINE_BYTES ? tail : "";
+    }
+  }
+}

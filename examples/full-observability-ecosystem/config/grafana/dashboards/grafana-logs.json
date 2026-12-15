@@ -1,0 +1,29 @@
+{
+  "title": "Postgres-MCP Logs (Loki)",
+  "uid": "postgres-mcp-logs",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "logs",
+      "title": "Postgres-MCP Error Audit Stream",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 10 },
+      "targets": [
+        { "expr": "{job=\"postgres-mcp-audit\"} | json | success=\"false\"" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "logs",
+      "title": "Postgres-MCP Full Audit Trail",
+      "datasource": { "type": "loki", "uid": "loki" },
+      "gridPos": { "x": 0, "y": 10, "w": 24, "h": 12 },
+      "targets": [
+        { "expr": "{job=\"postgres-mcp-audit\"}" }
+      ]
+    }
+  ]
+}

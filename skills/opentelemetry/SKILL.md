@@ -5,7 +5,7 @@ metadata:
   tags: "agent-skill"
 compatibility: "Node >=22.15 (OTel JS SDK 3.0 / @opentelemetry/sdk-node 0.302+) / runtime-agnostic (@opentelemetry/api 1.10+)"
 description: |
-  Observability standards using OpenTelemetry. Use when instrumenting applications for distributed tracing, metrics, and structured logging, including GenAI/MCP `gen_ai.*` conventions and Prometheus `/metrics` hygiene. Do NOT use for Datadog-specific `pup`, dashboard, or Agent configs (use `datadog`), Prometheus/Grafana/Loki/Datadog stack or dashboard audits, Docker Compose monitoring topology (use `mysql-mcp-infrastructure`), or SQL query authoring.
+  Observability standards using OpenTelemetry. Use when instrumenting applications for distributed tracing, metrics, and structured logging, including GenAI/MCP `gen_ai.*` conventions and Prometheus `/metrics` hygiene. Do NOT use for Datadog-specific `pup`, dashboard, or Agent configs (use `datadog`), Prometheus/Grafana/Loki/Datadog stack or dashboard audits, Docker Compose monitoring topology, or SQL query authoring.
   Triggers on: "OpenTelemetry", "OTel", "distributed tracing", "metrics", "structured logging", "OTLP", "telemetry".
 ---
 
@@ -17,7 +17,7 @@ Production standards for instrumenting applications to achieve high-fidelity obs
 
 - Instrumenting Node.js/TypeScript services, MCP servers, or Cloudflare Workers with OpenTelemetry tracing, metrics, or logs
 - Validating OTLP exporters, Prometheus `0.0.4` `/metrics` exposition, or `gen_ai.*` / `mcp.*` semantic conventions
-- Do **not** load for Datadog `pup` CLI/dashboard workflows (`datadog`) or Compose monitoring-stack audits (`mysql-mcp-infrastructure`)
+- Do **not** load for Datadog `pup` CLI/dashboard workflows (`datadog`) or Docker Compose monitoring-stack audits
 
 ## 1. Distributed Tracing
 

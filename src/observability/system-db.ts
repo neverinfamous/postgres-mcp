@@ -22,12 +22,18 @@ import {
   SYSTEM_DB_PRUNE_TARGETS,
   escapeLikePattern,
   initializeSystemDbSchema,
-  mapPersistedResourceRows,
-  mapPersistedToolRows,
   mapSqliteRowToAuditEntry,
 } from "./system-db-schema.js";
+import {
+  loadLatestMetricsSnapshotFromDb,
+  queryAuditDeltaRowsFromDb,
+  saveMetricsSnapshotToDb,
+} from "./system-db-snapshots.js";
 import type {
+  AuditDeltaRow,
+  CacheMetricSummary,
   MetricSummary,
+  PersistedCacheMetricRow,
   PersistedResourceMetricRow,
   PersistedToolMetricRow,
   ResourceMetricSummary,
@@ -94,6 +100,7 @@ export class SystemDb {
       db.pragma("busy_timeout = 5000");
       db.pragma("journal_mode = WAL");
       db.pragma("synchronous = NORMAL");
+      db.pragma("foreign_keys = ON");
       db.pragma("cache_size = -16000");
       db.pragma("temp_store = MEMORY");
 
@@ -154,8 +161,8 @@ export class SystemDb {
     const stmt = this.prepareCached(`
       INSERT INTO audit_logs (
         timestamp, requestId, tool, caller, category, scope, user, scopesJson,
-        durationMs, success, tokenEstimate, error, argsJson, backupPath
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        durationMs, success, inputTokens, tokenEstimate, error, errorCategory, argsJson, backupPath
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
     const tx = db.transaction((batch: readonly AuditEntry[]) => {
       for (const e of batch) {
@@ -170,8 +177,10 @@ export class SystemDb {
           e.scopes ? JSON.stringify(e.scopes) : null,
           e.durationMs,
           e.success ? 1 : 0,
+          e.inputTokens ?? null,
           e.tokenEstimate ?? null,
           e.error ?? null,
+          e.errorCategory ?? null,
           e.args ? JSON.stringify(e.args) : null,
           e.backup ?? null,
         );
@@ -228,64 +237,34 @@ export class SystemDb {
   saveMetricsSnapshot(
     tools: ReadonlyMap<string, MetricSummary>,
     resources: ReadonlyMap<string, ResourceMetricSummary>,
+    cache?: CacheMetricSummary,
   ): void {
-    const db = this.getDb();
-    const now = new Date().toISOString();
-    const toolStmt = this.prepareCached(`
-      INSERT INTO metrics_snapshots (
-        timestamp, tool, calls, errors, total_duration_ms, p50, p95, p99,
-        input_tokens, output_tokens, categories_json
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const resStmt = this.prepareCached(`
-      INSERT INTO resource_metrics_snapshots (timestamp, uri, reads, read_bytes)
-      VALUES (?, ?, ?, ?)
-    `);
-
-    db.transaction(() => {
-      for (const [tool, s] of tools) {
-        if (s.calls === 0) continue;
-        toolStmt.run(
-          now,
-          tool,
-          s.calls,
-          s.errors,
-          s.totalDurationMs,
-          s.p50,
-          s.p95,
-          s.p99,
-          s.inputTokens,
-          s.outputTokens,
-          JSON.stringify(s.errorCategories),
-        );
-      }
-      for (const [uri, r] of resources) {
-        if (r.reads === 0) continue;
-        resStmt.run(now, uri, r.reads, r.readBytes);
-      }
-    }).immediate();
+    saveMetricsSnapshotToDb(
+      this.getDb(),
+      (sql) => this.prepareCached(sql),
+      tools,
+      resources,
+      cache,
+    );
   }
 
   loadLatestMetricsSnapshot(): {
     tools: PersistedToolMetricRow[];
     resources: PersistedResourceMetricRow[];
+    cache: PersistedCacheMetricRow | null;
+    maxAuditId: number;
   } {
-    const toolRows: unknown[] = this.prepareCached(`
-      SELECT tool, calls, errors, total_duration_ms, p50, p95, p99,
-             input_tokens, output_tokens, categories_json
-      FROM metrics_snapshots
-      WHERE id IN (SELECT MAX(id) FROM metrics_snapshots GROUP BY tool)
-    `).all();
-    const resRows: unknown[] = this.prepareCached(`
-      SELECT uri, reads, read_bytes
-      FROM resource_metrics_snapshots
-      WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)
-    `).all();
+    return loadLatestMetricsSnapshotFromDb(this.getDb(), (sql) =>
+      this.prepareCached(sql),
+    );
+  }
 
-    return {
-      tools: mapPersistedToolRows(toolRows),
-      resources: mapPersistedResourceRows(resRows),
-    };
+  queryAuditDeltaRows(afterId: number, limit = 1000): AuditDeltaRow[] {
+    return queryAuditDeltaRowsFromDb(
+      (sql) => this.prepareCached(sql),
+      afterId,
+      limit,
+    );
   }
 
   private buildAuditWhereClause(filters: AuditSearchFilters): {
@@ -345,6 +324,7 @@ export class SystemDb {
     const targets = [...SYSTEM_DB_PRUNE_TARGETS];
     let idx = 0;
     let batchCount = 0;
+    let currentCutoffId: number | null | undefined = undefined;
 
     const runSlice = (): void => {
       this.pruneSliceTimer = null;
@@ -355,19 +335,26 @@ export class SystemDb {
         return;
       }
       try {
-        const cutoff: unknown = this.prepareCached(
-          `SELECT id FROM ${target.table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
-        ).get(target.limit);
-        if (!isRecord(cutoff) || typeof cutoff["id"] !== "number") {
+        if (currentCutoffId === undefined) {
+          const cutoff: unknown = this.prepareCached(
+            `SELECT id FROM ${target.table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
+          ).get(target.limit);
+          currentCutoffId =
+            isRecord(cutoff) && typeof cutoff["id"] === "number"
+              ? cutoff["id"]
+              : null;
+        }
+        if (currentCutoffId === null) {
           idx += 1;
           batchCount = 0;
+          currentCutoffId = undefined;
         } else {
           const delStmt = this.prepareCached(
             `DELETE FROM ${target.table} WHERE id IN (SELECT id FROM ${target.table} WHERE id <= ? LIMIT ${String(PRUNE_BATCH_SIZE)})`,
           );
           const deleted = db
             .transaction((maxId: number) => delStmt.run(maxId).changes)
-            .immediate(cutoff["id"]);
+            .immediate(currentCutoffId);
           batchCount += 1;
           if (
             deleted < PRUNE_BATCH_SIZE ||
@@ -375,6 +362,7 @@ export class SystemDb {
           ) {
             idx += 1;
             batchCount = 0;
+            currentCutoffId = undefined;
           }
         }
         if (idx < targets.length && this.db !== null) {

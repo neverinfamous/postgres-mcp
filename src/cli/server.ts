@@ -7,18 +7,18 @@
  */
 
 import type { PostgresAdapter } from "../adapters/postgresql/index.js";
-import {
-  PostgresMcpServer,
-  createSnapshotAdapter,
-} from "../server/mcp-server.js";
+import { PostgresMcpServer } from "../server/mcp-server.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { buildServerInstructions } from "../constants/server-instructions.js";
 import type { ToolFilterConfig } from "../types/index.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { SubscriptionManager } from "../server/subscription-manager.js";
 import { startHealthSubscriptionPoller } from "../server/subscriptions.js";
-import { insightsManager } from "../utils/insights-manager.js";
-import { startBackgroundSystemDb } from "../server/observability.js";
+import {
+  createSnapshotAdapter,
+  startBackgroundSystemDb,
+} from "../server/observability.js";
+import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { type SystemDb } from "../observability/index.js";
 import { logger } from "../utils/logger.js";
 import {
@@ -74,6 +74,7 @@ export async function startStdioServer(
     metricsExport?: boolean | "prometheus";
     metricsPort?: number;
     metricsHost?: string;
+    allowedHosts?: string[];
     authToken?: string;
   },
 ): Promise<void> {
@@ -98,6 +99,9 @@ export async function startStdioServer(
       : {}),
     ...(metricsOptions?.metricsHost !== undefined
       ? { metricsHost: metricsOptions.metricsHost }
+      : {}),
+    ...(metricsOptions?.allowedHosts !== undefined
+      ? { allowedHosts: metricsOptions.allowedHosts }
       : {}),
     ...(metricsOptions?.authToken !== undefined
       ? { authToken: metricsOptions.authToken }
@@ -210,7 +214,9 @@ function buildHttpTransportConfig(
 ): HttpTransportConfig {
   const resolvedToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
   const allowedHosts = parseAllowedHosts(
-    options.allowedHosts ?? process.env["MCP_ALLOWED_HOSTS"],
+    options.allowedHosts ??
+      process.env["MCP_ALLOWED_HOSTS"] ??
+      process.env["ALLOWED_HOSTS"],
   );
   const enableHsts =
     options.enableHsts ??
@@ -264,7 +270,12 @@ function createHttpTransportInstance(
   transportConfig: HttpTransportConfig,
   deps: HttpSessionFactoryDeps,
 ): HttpTransport {
-  return new HttpTransport(transportConfig, async (transport) => {
+  const connectedDbName = deps.adapter.getConnectedDatabaseName();
+  const effectiveConfig =
+    connectedDbName !== undefined
+      ? { ...transportConfig, databaseName: connectedDbName }
+      : transportConfig;
+  return new HttpTransport(effectiveConfig, async (transport) => {
     const sessionMcpServer = new PostgresMcpServer({
       name: "postgres-mcp",
       version: VERSION,
@@ -310,14 +321,12 @@ function initHttpSubscriptionLifecycle(
 ): {
   sharedSubscriptionManager: SubscriptionManager;
   healthInterval: NodeJS.Timeout | null;
-  unsubscribeInsights: (() => void) | null;
 } {
   const sharedSubscriptionManager = new SubscriptionManager();
   if (stateless) {
     return {
       sharedSubscriptionManager,
       healthInterval: null,
-      unsubscribeInsights: null,
     };
   }
   adapter.setSchemaChangeListener((event) => {
@@ -327,10 +336,7 @@ function initHttpSubscriptionLifecycle(
     adapter,
     sharedSubscriptionManager,
   );
-  const unsubscribeInsights = insightsManager.subscribe(() => {
-    void sharedSubscriptionManager.notifyResourceUpdated("postgres://insights");
-  });
-  return { sharedSubscriptionManager, healthInterval, unsubscribeInsights };
+  return { sharedSubscriptionManager, healthInterval };
 }
 
 function initHttpFilterAndInstructions(
@@ -396,8 +402,9 @@ export async function startHttpServer(
   const stateless = options.stateless === true;
   const { precomputedFilter, precomputedInstructions } =
     initHttpFilterAndInstructions(adapter, toolFilter);
+  preRegisterAdapterCatalog(adapter);
   const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
-  const { sharedSubscriptionManager, healthInterval, unsubscribeInsights } =
+  const { sharedSubscriptionManager, healthInterval } =
     initHttpSubscriptionLifecycle(adapter, stateless);
 
   const activeSessionServers = new Set<PostgresMcpServer>();
@@ -424,7 +431,6 @@ export async function startHttpServer(
     systemDb,
     systemDbInitPromise,
     healthInterval,
-    unsubscribeInsights,
     sharedSubscriptionManager,
   });
 

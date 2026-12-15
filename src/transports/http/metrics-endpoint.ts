@@ -7,12 +7,17 @@
 
 import {
   createServer,
+  ServerResponse,
   type IncomingMessage,
   type Server,
-  type ServerResponse,
 } from "node:http";
+import { isUint8Array } from "node:util/types";
 import { metrics } from "../../observability/index.js";
 import { logger } from "../../utils/logger.js";
+import { isOAuthError } from "../../auth/errors.js";
+import { formatOAuthError, type AuthenticatedContext } from "../../auth/middleware.js";
+import { authorizeResourceRead } from "../../auth/scope-enforcement.js";
+import { isRecord, asOptionalString } from "../../utils/type-guards.js";
 import { handleHealthCheck } from "./handlers.js";
 import {
   setSecurityHeaders,
@@ -30,25 +35,71 @@ import {
 export const PROMETHEUS_CONTENT_TYPE =
   "text/plain; version=0.0.4; charset=utf-8";
 
+function measureChunkBytes(chunk: unknown, encoding?: unknown): number {
+  if (chunk === null || chunk === undefined) return 0;
+  if (typeof chunk === "string") {
+    return typeof encoding === "string" && Buffer.isEncoding(encoding)
+      ? Buffer.byteLength(chunk, encoding)
+      : Buffer.byteLength(chunk, "utf8");
+  }
+  if (Buffer.isBuffer(chunk) || isUint8Array(chunk)) {
+    return chunk.byteLength;
+  }
+  return 0;
+}
+
+/**
+ * Attach non-destructive wire-byte and HTTP error telemetry hooks to a request/response pair.
+ * [INVARIANT]: Wraps `res.write` and `res.end` + tracks `req.socket.bytesRead` delta so
+ * chunked/SSE `/mcp` responses and `writeHead`-only payloads are accurately counted.
+ */
 export function attachHttpMetricsListener(
   req: IncomingMessage,
   res: ServerResponse,
 ): void {
+  const startSocketRx = req.socket?.bytesRead ?? 0;
+  let txBytes = 0;
+
+  const isRealResponse = res instanceof ServerResponse;
+  if (isRealResponse) {
+    const origWrite = res.write.bind(res);
+    const wrappedWrite = (...args: unknown[]): boolean => {
+      txBytes += measureChunkBytes(args[0], args[1]);
+      return Boolean(Reflect.apply(origWrite, res, args));
+    };
+    Reflect.set(res, "write", wrappedWrite);
+
+    const origEnd = res.end.bind(res);
+    const wrappedEnd = (...args: unknown[]): ServerResponse => {
+      if (typeof args[0] !== "function") {
+        txBytes += measureChunkBytes(args[0], args[1]);
+      }
+      Reflect.apply(origEnd, res, args);
+      return res;
+    };
+    Reflect.set(res, "end", wrappedEnd);
+  }
+
   res.on("finish", () => {
     const rxHeader = req.headers["content-length"];
-    const rxBytes =
+    const headerRx =
       typeof rxHeader === "string" && /^\d+$/.test(rxHeader)
         ? Number(rxHeader)
         : 0;
-    const txHeader = res.getHeader("content-length");
-    const txBytes =
+    const socketDelta = Math.max(0, (req.socket?.bytesRead ?? 0) - startSocketRx);
+    const rxBytes = Math.max(headerRx, socketDelta);
+
+    const txHeader = res.getHeader?.("content-length");
+    const headerTx =
       typeof txHeader === "number"
         ? txHeader
         : typeof txHeader === "string" && /^\d+$/.test(txHeader)
           ? Number(txHeader)
           : 0;
-    if (rxBytes > 0 || txBytes > 0) {
-      metrics.recordHttpTraffic(rxBytes, txBytes);
+    const finalTxBytes = Math.max(txBytes, headerTx);
+
+    if (rxBytes > 0 || finalTxBytes > 0) {
+      metrics.recordHttpTraffic(rxBytes, finalTxBytes);
     }
     if (res.statusCode >= 400) {
       metrics.recordHttpError(res.statusCode);
@@ -56,7 +107,23 @@ export function attachHttpMetricsListener(
   });
 }
 
-export function handlePrometheusMetrics(res: ServerResponse): number {
+/**
+ * Return true for read-only `/health` and `/metrics` scrapes (`GET`/`HEAD`)
+ * that bypass per-IP rate-limiting so 15s Prometheus/Datadog scrapes never hit 429.
+ */
+export function isRateLimitExemptMetricsRequest(
+  req: IncomingMessage,
+  pathname: string,
+  enableMetrics: boolean,
+): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  return pathname === "/health" || (enableMetrics && pathname === "/metrics");
+}
+
+export function handlePrometheusMetrics(
+  res: ServerResponse,
+  isHead = false,
+): number {
   const body = metrics.toPrometheus();
   const byteLength = Buffer.byteLength(body, "utf8");
   res.writeHead(200, {
@@ -64,8 +131,41 @@ export function handlePrometheusMetrics(res: ServerResponse): number {
     "Content-Length": String(byteLength),
     "Cache-Control": "no-store",
   });
-  res.end(body);
+  if (isHead) {
+    res.end();
+  } else {
+    res.end(body);
+  }
   return byteLength;
+}
+
+/**
+ * Authorize (when OAuth 2.1 is active) and serve HTTP `GET|HEAD /metrics`.
+ * Returns `true` when the request was handled.
+ */
+export function handleAuthenticatedMetricsRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  authCtx: AuthenticatedContext | undefined,
+  databaseName?: string,
+): boolean {
+  if (req.method !== "GET" && req.method !== "HEAD") return false;
+  if (authCtx?.authenticated) {
+    try {
+      authorizeResourceRead(authCtx, "postgres://metrics", databaseName);
+    } catch (error: unknown) {
+      const { status, body } = formatOAuthError(error);
+      const wwwAuth = isOAuthError(error) ? error.wwwAuthenticate : "Bearer";
+      res.writeHead(status, {
+        "Content-Type": "application/json",
+        "WWW-Authenticate": wwwAuth,
+      });
+      res.end(JSON.stringify(body));
+      return true;
+    }
+  }
+  handlePrometheusMetrics(res, req.method === "HEAD");
+  return true;
 }
 
 export interface StdioMetricsServerOptions {
@@ -115,6 +215,8 @@ function checkMetricsBearerAuth(
 /**
  * Start a lightweight standalone HTTP server exposing ONLY `/metrics` and `/health`
  * when running `postgres-mcp` over `stdio` with `--metrics-export prometheus`.
+ * [INVARIANT]: Degrades gracefully on `EADDRINUSE` so concurrent stdio sessions
+ * never fail startup if another instance already holds the metrics port.
  */
 export function startStdioMetricsServer(
   options: StdioMetricsServerOptions = {},
@@ -132,6 +234,7 @@ export function startStdioMetricsServer(
   assertHttpBindIsSafe(hostConfig);
 
   const server = createServer((req, res) => {
+    attachHttpMetricsListener(req, res);
     setSecurityHeaders(res, hostConfig);
     if (!validateHostHeader(req, res, hostConfig)) {
       return;
@@ -147,11 +250,14 @@ export function startStdioMetricsServer(
       handleHealthCheck(res, false, req.method === "HEAD");
       return;
     }
-    if (url.pathname === "/metrics" && req.method === "GET") {
+    if (
+      url.pathname === "/metrics" &&
+      (req.method === "GET" || req.method === "HEAD")
+    ) {
       if (checkMetricsBearerAuth(req, res, options.authToken)) {
         return;
       }
-      handlePrometheusMetrics(res);
+      handlePrometheusMetrics(res, req.method === "HEAD");
       return;
     }
     res.writeHead(404, { "Content-Type": "application/json" });
@@ -163,6 +269,13 @@ export function startStdioMetricsServer(
   server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
 
   server.on("error", (err: Error) => {
+    const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
+    if (code === "EADDRINUSE") {
+      logger.warn(
+        `Standalone Prometheus metrics port ${host}:${String(port)} already in use; continuing stdio MCP without local /metrics listener`,
+      );
+      return;
+    }
     logger.error("Standalone Prometheus metrics server error", {
       error: err.message,
     });

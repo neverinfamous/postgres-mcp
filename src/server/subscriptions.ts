@@ -65,11 +65,12 @@ function extractSessionId(
 }
 
 export function isSubscribableUri(uri: string): boolean {
+  // [BOUNDARY]: `postgres://insights` is strictly pull-only (per-principal
+  // `cacheScope: "private"`) so `resources/subscribe` never leaks activity across tenants.
   if (
     uri === "postgres://schema" ||
     uri === "postgres://tables" ||
-    uri === "postgres://health" ||
-    uri === "postgres://insights"
+    uri === "postgres://health"
   ) {
     return true;
   }

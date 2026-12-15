@@ -1,8 +1,11 @@
 /**
- * PostgreSQL Admin Tools - Insights
+ * PostgreSQL Admin Tools — Business Insights (`pg_append_insight`, `S10`)
  *
- * Business insight management tool.
- * 1 tool total.
+ * [INTENT]: Appends a sanitized, bounded insight to the active principal's
+ * in-memory insights buffer (exposed via `postgres://insights`).
+ * [INVARIANT]: Uses explicit non-destructive write annotations paired with
+ * `requiredScopes: ["write"]` and `assertWriteAllowedInContext()` so analysts
+ * with `write` scope can record insights while readonly Code Mode fails closed.
  */
 
 import type {
@@ -10,7 +13,11 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { insightsManager } from "../../../../utils/insights-manager.js";
+import {
+  insightsManager,
+  MAX_INSIGHT_CHARS,
+} from "../../../../utils/insights-manager.js";
+import { assertWriteAllowedInContext } from "../../../../codemode/readonly-context.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
@@ -19,18 +26,15 @@ import {
   AppendInsightOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// Tool
-// =============================================================================
-
 export function createAppendInsightTool(): ToolDefinition {
   return {
     name: "pg_append_insight",
     description:
-      "Append a business insight to the in-memory insights memo. Insights are accessible via the postgres://insights resource. Use to record key findings during database analysis.",
+      "Append a business insight to the per-principal in-memory insights memo. Recorded insights are accessible via the postgres://insights resource.",
     group: "admin",
     inputSchema: AppendInsightSchemaBase,
     outputSchema: AppendInsightOutputSchema,
+    requiredScopes: ["write"],
     annotations: {
       title: "Append Insight",
       readOnlyHint: false,
@@ -49,27 +53,33 @@ export function createAppendInsightTool(): ToolDefinition {
     }),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
+        assertWriteAllowedInContext("pg_append_insight");
         const parsed = await Promise.resolve(AppendInsightSchema.parse(params));
+        const trimmed = parsed.insight.trim();
 
-        if (!parsed.insight?.trim()) {
+        if (trimmed === "") {
           return new ValidationError(
             "Insight text cannot be empty",
           ).toResponse();
         }
 
-        if (parsed.insight.length > 1000) {
-          const lenStr = parsed.insight.length.toString(10);
+        if (trimmed.length > MAX_INSIGHT_CHARS) {
           return new ValidationError(
-            `Insight text is too long (${lenStr} chars). Maximum allowed is 1000 characters.`,
+            `Insight text is too long (${String(trimmed.length)} chars). Maximum allowed is ${String(MAX_INSIGHT_CHARS)} characters.`,
           ).toResponse();
         }
 
-        insightsManager.append(parsed.insight);
+        const result = insightsManager.append(trimmed);
+        if (!result.appended) {
+          return new ValidationError(
+            "Insight text cannot be empty or control-character-only",
+          ).toResponse();
+        }
 
         return {
           success: true,
-          insightCount: insightsManager.count(),
-          message: `Insight recorded (${String(insightsManager.count())} total)`,
+          insightCount: result.count,
+          message: `Insight recorded (${String(result.count)} total)`,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_append_insight" });

@@ -13,6 +13,10 @@ import { logger } from "../utils/logger.js";
 import { asOptionalString, isRecord } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
 import { detectsSessionDirtyingSql } from "../utils/pg-sql-classifier.js";
+import {
+  scrubDirtyClient,
+  warnIfOverPrivilegedRole,
+} from "./connection-hygiene.js";
 
 /** Default statement timeout in milliseconds (0 disables). */
 const DEFAULT_STATEMENT_TIMEOUT_MS = 30_000;
@@ -43,6 +47,7 @@ export class ConnectionPool {
     idle: 0,
     waiting: 0,
     totalQueries: 0,
+    connectionErrors: 0,
   };
   private shuttingDown = false;
 
@@ -68,6 +73,7 @@ export class ConnectionPool {
       this.stats.idle = Math.max(0, this.stats.idle - 1);
     });
     pool.on("error", (err) => {
+      this.stats.connectionErrors = (this.stats.connectionErrors ?? 0) + 1;
       logger.error("Pool error", { error: err.message });
     });
   }
@@ -123,7 +129,7 @@ export class ConnectionPool {
       let result: PgQueryResult;
       try {
         result = await client.query("SELECT version()");
-        await this.warnIfOverPrivilegedRole(client);
+        await warnIfOverPrivilegedRole(client);
       } finally {
         client.release();
       }
@@ -135,6 +141,7 @@ export class ConnectionPool {
           : "unknown",
       });
     } catch (error: unknown) {
+      this.stats.connectionErrors = (this.stats.connectionErrors ?? 0) + 1;
       // Clean up pool on initialization failure
       if (this.pool !== null) {
         try {
@@ -163,16 +170,20 @@ export class ConnectionPool {
     }
 
     try {
+      let client: PoolClient;
       this.stats.waiting++;
-      const client = await this.pool.connect();
-      this.stats.waiting = Math.max(0, this.stats.waiting - 1);
+      try {
+        client = await this.pool.connect();
+      } finally {
+        this.stats.waiting = Math.max(0, this.stats.waiting - 1);
+      }
 
       // Run initialization SQL if configured and not already initialized
       await this.applyInitializationSql(client);
 
       return client;
     } catch (error: unknown) {
-      this.stats.waiting = Math.max(0, this.stats.waiting - 1);
+      this.stats.connectionErrors = (this.stats.connectionErrors ?? 0) + 1;
       const message = error instanceof Error ? error.message : "Unknown error";
       throw new PoolError(`Failed to acquire connection: ${message}`);
     }
@@ -285,7 +296,11 @@ export class ConnectionPool {
       throw error;
     } finally {
       if (hadError || mayDirtySession) {
-        destroyClient = await this.scrubDirtyClient(client, mayDirtySession);
+        destroyClient = await scrubDirtyClient(
+          client,
+          mayDirtySession,
+          this.initializedConnections,
+        );
       }
       this.releaseConnection(client, destroyClient);
     }
@@ -383,51 +398,6 @@ export class ConnectionPool {
     return this.shuttingDown;
   }
 
-  private async scrubDirtyClient(
-    client: PoolClient,
-    discardSessionState: boolean,
-  ): Promise<boolean> {
-    try {
-      await client.query("ROLLBACK");
-      if (discardSessionState) {
-        await client.query("DISCARD ALL");
-        this.initializedConnections.delete(client);
-      }
-      return false;
-    } catch {
-      return true;
-    }
-  }
-
-  private async warnIfOverPrivilegedRole(client: PoolClient): Promise<void> {
-    try {
-      const privRes = await client.query(
-        `SELECT
-           r.rolsuper AS is_superuser,
-           pg_has_role(current_user, 'pg_execute_server_program', 'MEMBER') AS can_exec_program,
-           pg_has_role(current_user, 'pg_read_server_files', 'MEMBER') AS can_read_files
-         FROM pg_roles r
-         WHERE r.rolname = current_user`,
-      );
-      const row: unknown = privRes.rows[0];
-      if (!isRecord(row)) return;
-      const flags: string[] = [];
-      if (row["is_superuser"] === true) flags.push("SUPERUSER");
-      if (row["can_exec_program"] === true) {
-        flags.push("pg_execute_server_program");
-      }
-      if (row["can_read_files"] === true) flags.push("pg_read_server_files");
-      if (flags.length > 0) {
-        logger.warning(
-          `Connected PostgreSQL role holds elevated server-host privileges (${flags.join(", ")}). Use a least-privilege non-superuser role in production.`,
-          { module: "POOL" },
-        );
-      }
-    } catch {
-      // Non-fatal on restricted catalogs or mocked clients
-    }
-  }
-
   /**
    * Apply initialization SQL to a connection if configured and not yet applied.
    * Uses WeakSet tracking so init runs exactly once per physical connection.
@@ -448,7 +418,7 @@ export class ConnectionPool {
       );
       this.initializedConnections.add(client);
     } catch (error: unknown) {
-      client.release();
+      client.release(true);
       const message = error instanceof Error ? error.message : "Unknown error";
       throw new PoolError(`Failed to initialize connection: ${message}`);
     }

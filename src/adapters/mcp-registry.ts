@@ -4,17 +4,16 @@ import {
   type McpServer,
   type ToolCallback,
 } from "@modelcontextprotocol/server";
-import { performance } from "node:perf_hooks";
 import { ZodType } from "zod";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { isRecord } from "../utils/type-guards.js";
-import {
-  estimateJsonTokens,
-  estimatePayloadTokens,
-  estimateTokens,
-} from "../utils/tokens.js";
+import { estimateTokens } from "../utils/tokens.js";
 import { metrics } from "../observability/index.js";
+import {
+  executeToolDefinitionWithMetrics,
+  normalizeResourceMetricUri,
+} from "./mcp-metrics-helpers.js";
 import {
   ValidationError,
   type ToolDefinition,
@@ -87,17 +86,15 @@ export function registerAdapterTools(
 ): void {
   const tools = adapter.getToolDefinitions();
   registerToolScopeMetadata(tools);
+  metrics.preRegisterTools(tools.map((t) => t.name));
   let registered = 0;
 
-  const registeredNames: string[] = [];
   for (const tool of tools) {
     if (enabledTools.has(tool.name)) {
       registerSingleTool(adapter, server, tool);
-      registeredNames.push(tool.name);
       registered++;
     }
   }
-  metrics.preRegisterTools(registeredNames);
 
   logger.info(
     `Registered ${String(registered)}/${String(tools.length)} tools from ${adapter.name}`,
@@ -259,42 +256,6 @@ function formatPlainToolResult(result: unknown): {
   };
 }
 
-async function executeWithFallbackMetrics(
-  tool: ToolDefinition,
-  args: unknown,
-  context: RequestContext,
-): Promise<unknown> {
-  const start = performance.now();
-  const inputTokens =
-    args !== undefined && args !== null ? estimateJsonTokens(args) : 0;
-  try {
-    const result = await tool.handler(args, context);
-    const failed = isRecord(result) && result["success"] === false;
-    const errCat =
-      failed && typeof result["category"] === "string"
-        ? result["category"]
-        : undefined;
-    metrics.recordToolCall(
-      tool.name,
-      Math.round(performance.now() - start),
-      !failed,
-      inputTokens,
-      estimatePayloadTokens(result),
-      errCat,
-    );
-    return result;
-  } catch (err: unknown) {
-    metrics.recordToolCall(
-      tool.name,
-      Math.round(performance.now() - start),
-      false,
-      inputTokens,
-      0,
-    );
-    throw err;
-  }
-}
-
 export function registerSingleTool(
   adapter: DatabaseAdapter,
   server: McpServer,
@@ -344,7 +305,7 @@ export function registerSingleTool(
             context.requestId,
             () => tool.handler(args, context),
           )
-        : await executeWithFallbackMetrics(tool, args, context);
+        : await executeToolDefinitionWithMetrics(tool, args, context);
 
       return hasOutputSchema
         ? formatStructuredToolResult(result)
@@ -417,7 +378,10 @@ export function registerSingleResource(
       const result = await resource.handler(uriStr, context);
       const text =
         typeof result === "string" ? result : JSON.stringify(result, null, 2);
-      metrics.recordResourceRead(uriStr, Buffer.byteLength(text, "utf8"));
+      metrics.recordResourceRead(
+        normalizeResourceMetricUri(uriStr),
+        Buffer.byteLength(text, "utf8"),
+      );
       return {
         contents: [
           {

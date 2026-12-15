@@ -11,11 +11,12 @@ import {
   isRecord,
 } from "../utils/type-guards.js";
 import type {
+  PersistedCacheMetricRow,
   PersistedResourceMetricRow,
   PersistedToolMetricRow,
 } from "./types.js";
 
-export const CURRENT_SYSTEM_DB_SCHEMA_VERSION = 1;
+export const CURRENT_SYSTEM_DB_SCHEMA_VERSION = 2;
 
 export const SYSTEM_DB_PRUNE_TARGETS: readonly {
   table: string;
@@ -24,6 +25,7 @@ export const SYSTEM_DB_PRUNE_TARGETS: readonly {
   { table: "audit_logs", limit: 100_000 },
   { table: "metrics_snapshots", limit: 10_000 },
   { table: "resource_metrics_snapshots", limit: 10_000 },
+  { table: "cache_metrics_snapshots", limit: 10_000 },
 ];
 
 function toAuditCategory(raw: string): AuditCategory {
@@ -63,7 +65,10 @@ export function mapSqliteRowToAuditEntry(row: unknown): AuditEntry {
     : [];
   const caller = asOptionalString(row["caller"]);
   const error = asOptionalString(row["error"]);
+  const errorCategory = asOptionalString(row["errorCategory"]);
   const backup = asOptionalString(row["backupPath"]);
+  const inputTokens =
+    typeof row["inputTokens"] === "number" ? row["inputTokens"] : undefined;
   const tokenEstimate =
     typeof row["tokenEstimate"] === "number" ? row["tokenEstimate"] : undefined;
 
@@ -79,8 +84,10 @@ export function mapSqliteRowToAuditEntry(row: unknown): AuditEntry {
     durationMs: asNumber(row["durationMs"]),
     success: row["success"] === 1,
     ...(error !== undefined ? { error } : {}),
+    ...(errorCategory !== undefined ? { errorCategory } : {}),
     ...(isRecord(argsRaw) ? { args: argsRaw } : {}),
     ...(backup !== undefined ? { backup } : {}),
+    ...(inputTokens !== undefined ? { inputTokens } : {}),
     ...(tokenEstimate !== undefined ? { tokenEstimate } : {}),
   };
 }
@@ -112,6 +119,36 @@ export function mapPersistedResourceRows(
   }));
 }
 
+export function mapPersistedCacheRow(
+  row: unknown,
+): PersistedCacheMetricRow | null {
+  if (!isRecord(row)) return null;
+  return {
+    hits: asNumber(row["hits"]),
+    misses: asNumber(row["misses"]),
+    items: asNumber(row["items"]),
+    evictions: asNumber(row["evictions"]),
+  };
+}
+
+function ensureAuditLogsV2Columns(db: Database): void {
+  const colsRaw: unknown = db.pragma("table_info(audit_logs)");
+  const colNames = new Set<string>();
+  if (Array.isArray(colsRaw)) {
+    for (const c of colsRaw) {
+      if (isRecord(c) && typeof c["name"] === "string") {
+        colNames.add(c["name"]);
+      }
+    }
+  }
+  if (!colNames.has("inputTokens")) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN inputTokens INTEGER");
+  }
+  if (!colNames.has("errorCategory")) {
+    db.exec("ALTER TABLE audit_logs ADD COLUMN errorCategory TEXT");
+  }
+}
+
 export function initializeSystemDbSchema(db: Database): void {
   const versionRaw: unknown = db.pragma("user_version", { simple: true });
   if (
@@ -135,8 +172,10 @@ export function initializeSystemDbSchema(db: Database): void {
         scopesJson TEXT,
         durationMs INTEGER NOT NULL,
         success INTEGER NOT NULL,
+        inputTokens INTEGER,
         tokenEstimate INTEGER,
         error TEXT,
+        errorCategory TEXT,
         argsJson TEXT,
         backupPath TEXT
       );
@@ -170,7 +209,22 @@ export function initializeSystemDbSchema(db: Database): void {
         read_bytes INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_uri ON resource_metrics_snapshots(uri, id DESC);
+
+      CREATE TABLE IF NOT EXISTS cache_metrics_snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        timestamp TEXT NOT NULL,
+        hits INTEGER NOT NULL,
+        misses INTEGER NOT NULL,
+        items INTEGER NOT NULL,
+        evictions INTEGER NOT NULL
+      ) STRICT;
+
+      CREATE TABLE IF NOT EXISTS snapshot_meta (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        max_audit_id INTEGER NOT NULL DEFAULT 0
+      ) STRICT;
     `);
+    ensureAuditLogsV2Columns(db);
     db.pragma(`user_version = ${String(CURRENT_SYSTEM_DB_SCHEMA_VERSION)}`);
   }).immediate();
   db.pragma("optimize");

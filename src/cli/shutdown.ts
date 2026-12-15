@@ -23,7 +23,6 @@ export interface HttpShutdownDeps {
   systemDb: SystemDb | null;
   systemDbInitPromise: Promise<void> | null;
   healthInterval: NodeJS.Timeout | null;
-  unsubscribeInsights: (() => void) | null;
   sharedSubscriptionManager: SubscriptionManager;
 }
 
@@ -84,7 +83,6 @@ export function registerHttpSignalShutdown(
     if (deps.healthInterval !== null) {
       clearInterval(deps.healthInterval);
     }
-    deps.unsubscribeInsights?.();
     deps.adapter.setSchemaChangeListener(null);
     deps.sharedSubscriptionManager.dispose();
 
@@ -99,14 +97,23 @@ export function registerHttpSignalShutdown(
         if (deps.backupManager) await deps.backupManager.flush();
         if (deps.systemDbInitPromise) await deps.systemDbInitPromise;
         if (deps.auditLogger) await deps.auditLogger.close();
-        metrics.close();
-        if (deps.systemDb) deps.systemDb.close();
       } catch (error: unknown) {
         exitCode = 1;
         const rawMsg = error instanceof Error ? error.message : String(error);
         logger.error("Error during HTTP server shutdown", {
           error: redactInlineSecrets(rawMsg),
         });
+      } finally {
+        try {
+          metrics.close();
+        } catch {
+          // Best-effort flush/timer teardown
+        }
+        try {
+          if (deps.systemDb) deps.systemDb.close();
+        } catch {
+          // Best-effort SQLite close
+        }
       }
       try {
         await deps.adapter.disconnect();

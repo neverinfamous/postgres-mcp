@@ -20,6 +20,7 @@ import {
 
 export interface CliAuditOptions {
   auditLog?: string;
+  auditReadPath?: string;
   auditRedact?: boolean;
   auditReads?: boolean;
   auditLogMaxSize?: number;
@@ -30,17 +31,58 @@ export interface CliAuditOptions {
   auditBackupMaxDataSize?: number;
 }
 
-export function buildAuditConfigFromOptions(
+function nonEmpty(val: string | undefined): string | undefined {
+  const trimmed = val?.trim();
+  return trimmed !== undefined && trimmed !== "" ? trimmed : undefined;
+}
+
+function resolveAuditPaths(
   options: CliAuditOptions,
-  env: NodeJS.ProcessEnv = process.env,
-): AuditConfig | undefined {
+  env: NodeJS.ProcessEnv,
+): { logPath: string; readPath?: string } | undefined {
   if (options.auditLog?.trim() === "") {
     throw new ValidationError(
       "Invalid --audit-log path: must be a non-empty file path",
     );
   }
-  const auditLogPath = options.auditLog ?? env["AUDIT_LOG_PATH"]?.trim();
-  if (!auditLogPath) return undefined;
+  if (options.auditReadPath?.trim() === "") {
+    throw new ValidationError(
+      "Invalid --audit-read-path: must be a non-empty file path",
+    );
+  }
+  const cliLog = nonEmpty(options.auditLog);
+  const envLog = nonEmpty(env["AUDIT_LOG_PATH"]);
+  const logPath = cliLog ?? envLog;
+  const explicitRead =
+    nonEmpty(options.auditReadPath) ?? nonEmpty(env["AUDIT_READ_PATH"]);
+  if (logPath === undefined) {
+    if (explicitRead !== undefined) {
+      throw new ValidationError(
+        "Invalid audit configuration: --audit-read-path / AUDIT_READ_PATH requires --audit-log or AUDIT_LOG_PATH",
+      );
+    }
+    return undefined;
+  }
+  // [INTENT]: Split-Path exporter convention — when `--audit-log` writes exporter-own
+  // logs while `AUDIT_LOG_PATH` points at the primary host JSONL, tail `AUDIT_LOG_PATH`.
+  const inferredRead =
+    cliLog !== undefined &&
+    envLog !== undefined &&
+    envLog !== cliLog &&
+    envLog.toLowerCase() !== "stderr"
+      ? envLog
+      : undefined;
+  const readPath = explicitRead ?? inferredRead;
+  return readPath !== undefined ? { logPath, readPath } : { logPath };
+}
+
+export function buildAuditConfigFromOptions(
+  options: CliAuditOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): AuditConfig | undefined {
+  const paths = resolveAuditPaths(options, env);
+  if (!paths) return undefined;
+  const { logPath: auditLogPath, readPath: splitReadPath } = paths;
 
   const auditRedact =
     options.auditRedact ??
@@ -67,6 +109,7 @@ export function buildAuditConfigFromOptions(
   return {
     enabled: true,
     logPath: auditLogPath,
+    ...(splitReadPath !== undefined ? { readPath: splitReadPath } : {}),
     redact: auditRedact,
     auditReads,
     maxSizeBytes: auditLogMaxSize,
@@ -113,6 +156,10 @@ export function registerAuditCliOptions(
     .option(
       "--audit-log <path>",
       "Enable audit logging to the specified JSONL file path (env: AUDIT_LOG_PATH)",
+    )
+    .option(
+      "--audit-read-path <path>",
+      "Separate read-only JSONL audit path for Split-Path exporter delta ingestion (env: AUDIT_READ_PATH)",
     )
     .option(
       "--audit-redact",

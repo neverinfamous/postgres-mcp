@@ -49,13 +49,19 @@ export interface AuditEntry {
   /** Error message when success is false */
   error?: string | undefined;
 
+  /** Canonical error category when success is false */
+  errorCategory?: string | undefined;
+
   /** Tool input arguments (omitted in redact mode) */
   args?: Record<string, unknown> | undefined;
 
   /** Relative path to the pre-mutation snapshot file; undefined when audit backup is disabled. */
   backup?: string | undefined;
 
-  /** Estimated token count of the tool response (~4 bytes per token) */
+  /** Estimated prompt/input token count of tool arguments */
+  inputTokens?: number | undefined;
+
+  /** Estimated token count of the tool response (~3-4 bytes per token) */
   tokenEstimate?: number | undefined;
 }
 
@@ -66,6 +72,9 @@ export interface AuditConfig {
 
   /** Absolute path to the JSONL output file */
   logPath: string;
+
+  /** Optional separate read-only JSONL path tailed by a Split-Path exporter container */
+  readPath?: string | undefined;
 
   /** When true, tool arguments are omitted from entries */
   redact: boolean;

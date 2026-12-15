@@ -32,8 +32,10 @@ import {
   estimateTokens,
 } from "../utils/tokens.js";
 import { metrics } from "../observability/index.js";
-import { PostgresMcpError } from "../types/errors.js";
-import { findSuggestion } from "../utils/error-suggestions.js";
+import {
+  estimateToolInputTokens,
+  inferToolErrorCategory,
+} from "../adapters/mcp-metrics-helpers.js";
 
 /**
  * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
@@ -54,7 +56,7 @@ export interface AuditInterceptor {
     args: unknown,
     requestId: string,
     fn: () => Promise<T>,
-    options?: { logAs?: string },
+    options?: { logAs?: string; skipSnapshot?: boolean },
   ): Promise<T>;
 }
 
@@ -99,19 +101,6 @@ function computeErrorTokenEstimate(error: string): number {
   });
 }
 
-function inferErrorCategory(errOrResult: unknown): string | undefined {
-  if (errOrResult instanceof PostgresMcpError) {
-    return errOrResult.category;
-  }
-  if (isRecord(errOrResult) && typeof errOrResult["category"] === "string") {
-    return errOrResult["category"];
-  }
-  if (errOrResult instanceof Error) {
-    return findSuggestion(errOrResult.message)?.category;
-  }
-  return undefined;
-}
-
 interface LogInvocationParams {
   auditLogger: AuditLogger;
   isReadScope: boolean;
@@ -122,8 +111,10 @@ interface LogInvocationParams {
   durationMs: number;
   success: boolean;
   error: string | undefined;
+  errorCategory: string | undefined;
   args: unknown;
   backupRef: string | undefined;
+  inputTokens: number;
   tokenEstimate: number | undefined;
 }
 
@@ -141,6 +132,7 @@ function sanitizeAuditArgs(
 function writeAuditEntry(p: LogInvocationParams): void {
   const authCtx = getAuthContext();
   const safeError = p.error !== undefined ? sanitizeLogText(p.error) : undefined;
+  const resolvedUser = authCtx?.claims?.sub ?? authCtx?.claims?.client_id ?? null;
   if (p.isReadScope) {
     p.auditLogger.log({
       timestamp: new Date().toISOString(),
@@ -152,6 +144,8 @@ function writeAuditEntry(p: LogInvocationParams): void {
       durationMs: p.durationMs,
       success: p.success,
       error: safeError,
+      ...(p.errorCategory !== undefined ? { errorCategory: p.errorCategory } : {}),
+      ...(p.inputTokens > 0 ? { inputTokens: p.inputTokens } : {}),
       tokenEstimate: p.tokenEstimate,
     });
     return;
@@ -164,13 +158,15 @@ function writeAuditEntry(p: LogInvocationParams): void {
     ...(p.caller !== undefined ? { caller: p.caller } : {}),
     category: scopeToCategory(p.scope),
     scope: p.scope,
-    user: authCtx?.claims?.sub ?? null,
+    user: resolvedUser,
     scopes: authCtx?.scopes ?? [],
     durationMs: p.durationMs,
     success: p.success,
     error: safeError,
+    ...(p.errorCategory !== undefined ? { errorCategory: p.errorCategory } : {}),
     args: safeArgs,
     backup: p.backupRef,
+    ...(p.inputTokens > 0 ? { inputTokens: p.inputTokens } : {}),
     tokenEstimate: p.tokenEstimate,
   });
 }
@@ -229,9 +225,10 @@ function recordOutcomeAndAudit(params: {
   inputTokens: number;
   tokenEstimate: number | undefined;
 }): void {
-  const loggedTool = params.logAs ?? params.toolName;
+  // [INVARIANT]: Always attribute metrics to canonical `params.toolName`;
+  // `params.logAs` records Code Mode provenance in `AuditEntry.caller` only.
   metrics.recordToolCall(
-    loggedTool,
+    params.toolName,
     params.durationMs,
     params.success,
     params.inputTokens,
@@ -239,6 +236,7 @@ function recordOutcomeAndAudit(params: {
     params.errorCategory,
   );
   if (!params.shouldAudit) return;
+  metrics.trackLocalRequestId(params.requestId, params.toolName);
   const caller =
     params.logAs !== undefined && params.logAs !== params.toolName
       ? params.logAs
@@ -253,8 +251,10 @@ function recordOutcomeAndAudit(params: {
     durationMs: params.durationMs,
     success: params.success,
     error: params.error,
+    errorCategory: params.errorCategory,
     args: params.args,
     backupRef: params.backupRef,
+    inputTokens: params.inputTokens,
     tokenEstimate: params.tokenEstimate,
   });
 }
@@ -272,7 +272,7 @@ export function createAuditInterceptor(
       args: unknown,
       requestId: string,
       fn: () => Promise<T>,
-      options?: { logAs?: string },
+      options?: { logAs?: string; skipSnapshot?: boolean },
     ): Promise<T> {
       const scope = getRequiredScope(toolName);
       const shouldAudit = ALWAYS_AUDITED_SCOPES.has(scope) || auditReads;
@@ -281,32 +281,34 @@ export function createAuditInterceptor(
       let error: string | undefined;
       let errorCategory: string | undefined;
       let tokenEstimate: number | undefined;
-      const inputTokens =
-        args !== undefined && args !== null ? estimateJsonTokens(args) : 0;
+      const inputTokens = estimateToolInputTokens(args);
 
-      const backupRef = await capturePreMutationSnapshotIfNeeded(
-        shouldAudit,
-        backupManager,
-        queryAdapter,
-        toolName,
-        args,
-        requestId,
-        options?.logAs,
-      );
+      const backupRef =
+        options?.skipSnapshot === true
+          ? undefined
+          : await capturePreMutationSnapshotIfNeeded(
+              shouldAudit,
+              backupManager,
+              queryAdapter,
+              toolName,
+              args,
+              requestId,
+              options?.logAs,
+            );
 
       try {
         const result = await fn();
         if (isRecord(result) && result["success"] === false) {
           success = false;
           if (typeof result["error"] === "string") error = result["error"];
-          errorCategory = inferErrorCategory(result);
+          errorCategory = inferToolErrorCategory(result);
         }
         tokenEstimate = computeTokenEstimate(result);
         return result;
       } catch (err) {
         success = false;
         error = err instanceof Error ? err.message : String(err);
-        errorCategory = inferErrorCategory(err);
+        errorCategory = inferToolErrorCategory(err);
         tokenEstimate = computeErrorTokenEstimate(error);
         throw err;
       } finally {

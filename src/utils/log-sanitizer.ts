@@ -7,7 +7,13 @@
  */
 
 import { randomBytes } from "node:crypto";
+import { isUint8Array } from "node:util/types";
 import { isRecord } from "./type-guards.js";
+import { redactPgSqlLiterals } from "./pg-sql-redactor.js";
+
+export { redactPgSqlLiterals } from "./pg-sql-redactor.js";
+
+const SQL_FIELD_KEY_RE = /^(?:sql|query|statement|where|ddl|command|filter|expression|definition)$/i;
 
 const SAFE_TOKEN_KEYS_RE =
   /^(?:token_?estimate|tokens|tokenizer|primary_?key|partition_?key|subpartition_?key|foreign_?key|foreign_?keys|target_?key|schema_?key|conflict_?key|group_?key)$/i;
@@ -112,6 +118,12 @@ export function redactSensitiveValue(
   if (typeof value === "string") {
     return stripUnsafeControlChars(redactInlineSecrets(value), true);
   }
+  if (typeof value === "bigint") {
+    return value.toString();
+  }
+  if (isUint8Array(value)) {
+    return `[Binary ${String(value.byteLength)} bytes]`;
+  }
   if (value === null || typeof value !== "object") {
     return value;
   }
@@ -127,12 +139,26 @@ export function redactSensitiveValue(
   }
   const out: Record<string, unknown> = {};
   for (const [key, val] of Object.entries(value)) {
-    if (key === "__proto__") continue;
-    if (isSensitiveKey(key) && val !== undefined && val !== null) {
-      out[key] = "[REDACTED]";
-    } else {
-      out[key] = redactSensitiveValue(val, depth + 1, seen);
+    if (key === "__proto__" || key === "constructor" || key === "prototype") {
+      continue;
     }
+    let nextVal: unknown;
+    if (isSensitiveKey(key) && val !== undefined && val !== null) {
+      nextVal = "[REDACTED]";
+    } else if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
+      nextVal = stripUnsafeControlChars(
+        redactInlineSecrets(redactPgSqlLiterals(val)),
+        true,
+      );
+    } else {
+      nextVal = redactSensitiveValue(val, depth + 1, seen);
+    }
+    Object.defineProperty(out, key, {
+      value: nextVal,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
   }
   return out;
 }

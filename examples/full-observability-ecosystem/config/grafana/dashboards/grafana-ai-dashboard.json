@@ -1,0 +1,50 @@
+{
+  "title": "Postgres-MCP AI Token & Cost Efficiency",
+  "uid": "postgres-mcp-ai",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Prompt vs Completion Tokens (5m increase)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "sum(increase(gen_ai_usage_prompt_tokens_total[5m]))", "legendFormat": "Prompt Tokens" },
+        { "expr": "sum(increase(gen_ai_usage_completion_tokens_total[5m]))", "legendFormat": "Completion Tokens" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Weighted Avg Tokens / Call",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        { "expr": "sum(gen_ai_usage_prompt_tokens_total + gen_ai_usage_completion_tokens_total) / clamp_min(sum(postgres_mcp_tool_calls_total), 1e-9)" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Est. Cost — Claude Sonnet 5.5 (USD)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "targets": [
+        { "expr": "(sum(gen_ai_usage_prompt_tokens_total) * 3 + sum(gen_ai_usage_completion_tokens_total) * 15) / 1000000" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "MCP Resource Read Bytes",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "sum by (resource) (increase(postgres_mcp_resource_read_bytes_total[5m]))", "legendFormat": "{{resource}}" }
+      ]
+    }
+  ]
+}

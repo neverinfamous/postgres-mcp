@@ -461,36 +461,8 @@ export const ConfigOutputSchema = z
   .extend(ErrorResponseFields.shape);
 
 // ============== INSIGHT SCHEMAS ==============
-// Base schema for MCP visibility
-export const AppendInsightSchemaBase = z.object({
-  insight: z.string().optional().describe("Business insight to record"),
-  text: z.string().optional().describe("Alias for insight"),
-});
-
-// Preprocess schema for handlers
-export const AppendInsightSchema = z.preprocess(
-  (input: unknown) => {
-    if (!isRecord(input)) return input;
-    const result: Record<string, unknown> = { ...input };
-    if (result["text"] !== undefined && result["insight"] === undefined) {
-      result["insight"] = result["text"];
-    }
-    return result;
-  },
-  z.object({
-    insight: z.string().describe("Business insight to record"),
-  }),
-);
-
-export const AppendInsightOutputSchema = z
-  .object({
-    success: z.boolean().optional().describe("Whether the operation succeeded"),
-    insightCount: z
-      .number()
-      .optional()
-      .describe("Total number of insights recorded"),
-    message: z.string().optional().describe("Confirmation message"),
-    error: z.string().optional().describe("Error message if failed"),
-  })
-  .extend(ErrorResponseFields.shape)
-  .describe("Append insight output");
+export {
+  AppendInsightSchemaBase,
+  AppendInsightSchema,
+  AppendInsightOutputSchema,
+} from "./admin-insights.js";
