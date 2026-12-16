@@ -31,6 +31,13 @@ const ServiceSchema = z.object({
   environment: EnvSchema.optional(),
   volumes: z.array(z.string()).optional(),
   ports: z.array(z.string()).optional(),
+  healthcheck: z
+    .object({
+      interval: z.string(),
+      retries: z.number(),
+      start_period: z.string().optional(),
+    })
+    .optional(),
 });
 const ComposeSchema = z.object({
   services: z.record(z.string(), ServiceSchema),
@@ -77,6 +84,15 @@ function envOf(service: Service | undefined): Record<string, string> {
   return out;
 }
 
+/** Parses Compose durations of the form `<integer>s`; anything else fails the test loudly. */
+function seconds(duration: string | undefined): number {
+  if (duration === undefined) return 0;
+  expect(duration.endsWith("s"), `unsupported duration ${duration}`).toBe(true);
+  const value = Number(duration.slice(0, -1));
+  expect(Number.isSafeInteger(value) && value >= 0, `bad duration ${duration}`).toBe(true);
+  return value;
+}
+
 const composeText = readText("docker-compose.yml");
 const compose = ComposeSchema.parse(parseYaml(composeText));
 const realmText = readText("realm-export.json");
@@ -99,6 +115,13 @@ describe("examples/oauth-keycloak consistency", () => {
     expect(command).toEqual(
       expect.arrayContaining(["start-dev", "--import-realm", "--http-host=0.0.0.0"]),
     );
+  });
+
+  it("gives a slow first boot enough health budget before dependents fail", () => {
+    const hc = keycloak?.healthcheck;
+    expect(hc, "keycloak healthcheck must exist").toBeDefined();
+    const budget = seconds(hc?.start_period) + (hc?.retries ?? 0) * seconds(hc?.interval);
+    expect(budget).toBeGreaterThanOrEqual(300);
   });
 
   it("imports a realm that matches the configured issuer and JWKS URI", () => {
