@@ -71,7 +71,8 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 Strip API-only response fields cleanly before writing portable backups (`id`, `author_handle`, `author_name`, `created_at`, `modified_at`, `url`). Note that omitting `id` makes backups environment-agnostic, so updates must resolve the target `id` via `pup dashboards list -o json` (and preserve `layout_type`, `reflow_type`, and recursive widget `layout` coordinates):
 
 ```powershell
-pup dashboards get <id> --read-only -o json --jq "{title, description, widgets, template_variables, layout_type, notify_list, pause_auto_refresh, reflow_type}" | Out-File "dashboard.json" -Encoding utf8NoBOM
+$json = pup dashboards get <id> --read-only -o json --jq "{title, description, widgets, template_variables, layout_type, notify_list, pause_auto_refresh, reflow_type}"
+[System.IO.File]::WriteAllText("$PWD\dashboard.json", $json, [System.Text.UTF8Encoding]::new($false))
 ```
 
 ### Upload Pattern & `$scope` Safety
