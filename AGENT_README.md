@@ -41,19 +41,20 @@ postgres-mcp/
 │   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.3 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                          # Release notes archive
 ├── scripts/                                      # Build and documentation generation scripts
+│   ├── code-map-ts-hook.ts                       # Confined Node TS-resolution hook and bounded file I/O for code-map codegen
 │   ├── generate-server-instructions.ts           # Compiles markdown help into server-instructions.ts
 │   ├── run-checks.ts                             # Static lint, typecheck, and 500-line ceiling verifier
 │   ├── update-badges-commit.ts                   # Release-branch check and commit runner for badge updates
 │   ├── update-badges-metrics.ts                  # Zod-validated coverage and Playwright metrics loader
 │   ├── update-badges.ts                          # Updates README test and coverage badges after test runs
-│   └── update-code-map.ts                        # Regenerates tool-group tables in test-server/code-map.md
+│   └── update-code-map.ts                        # Regenerates tool-group, prompt, and resource tables in test-server/code-map.md
 ├── skills/                                       # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
 │   ├── datadog/ (63 files)                       # Bundled Datadog agent skill & sub-skills
 │   ├── opentelemetry/ (1 file)                   # Bundled OpenTelemetry agent skill
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (27 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (28 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (321 files)                     # PostgreSQL adapter, 25 tool groups, extensions, and schemas
 │   ├── audit/ (10 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
@@ -85,6 +86,7 @@ postgres-mcp/
 │   ├── e2e/ (57 files)                           # Playwright MCP protocol, auth, and HTTP transport specs
 │   └── README.md                                 # Test suite organization and execution guide
 ├── AGENT_README.md                               # Agent-optimized repository quick reference
+├── AGENTS.md                                     # Agent Engineering & Security Invariants — `postgres-mcp`
 ├── CHANGELOG.md                                  # Version changelog
 ├── DOCKER_README.md                              # Docker Hub image overview
 ├── Dockerfile                                    # Multi-stage container build
