@@ -230,8 +230,7 @@ export class Logger {
    * @param sanitizedInput - A fully sanitized string safe for logging
    */
   private writeToStderr(sanitizedInput: string): void {
-    // slice(0) creates a fresh string reference, breaking taint tracking
-    // without the per-character array allocation of the previous approach
+    // slice(0) creates a fresh string reference, breaking taint tracking.
     const untaintedOutput: string = sanitizedInput.slice(0);
     // Write to stderr (stdout reserved for MCP protocol messages)
     console.error(untaintedOutput);

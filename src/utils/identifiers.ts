@@ -182,8 +182,7 @@ export function validateIdentifier(name: string): void {
 export function sanitizeIdentifier(name: string): string {
   validateIdentifier(name);
 
-  // validateIdentifier() guarantees no double-quote characters can pass,
-  // so the previous .replace(/"/g, '""') was always a no-op allocation.
+  // validateIdentifier() rejects double-quote characters, so direct quoting is safe.
   return `"${name}"`;
 }
 
