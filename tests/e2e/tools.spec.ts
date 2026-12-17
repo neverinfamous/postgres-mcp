@@ -62,7 +62,9 @@ test.describe("E2E Tool Execution (via MCP SDK Client)", () => {
       expect(typeof a?.idempotentHint, `${tool.name} idempotentHint`).toBe(
         "boolean",
       );
-      expect(a?.openWorldHint, `${tool.name} openWorldHint`).toBe(false);
+      expect(a?.openWorldHint, `${tool.name} openWorldHint`).toBe(
+        tool.name.startsWith("pg_patroni_"),
+      );
 
       expect(
         a?.readOnlyHint === true && a?.destructiveHint === true,

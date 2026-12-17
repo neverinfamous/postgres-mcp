@@ -1,7 +1,7 @@
 /**
  * E2E Tests: MCP Prompt Reads via SDK Client
  *
- * Verifies all 21 prompts are registered and return structured
+ * Verifies all 25 prompts are registered and return structured
  * content when invoked via the MCP SDK client.
  */
 
@@ -55,13 +55,17 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     "pg_setup_pgcrypto",
     "pg_safe_restore_workflow",
     "pg_setup_docstore",
+    "pg_setup_replication",
+    "pg_setup_pgbouncer",
+    "pg_setup_patroni",
+    "pg_setup_pgbackrest",
   ];
 
-  test("should list all 21 prompts", async () => {
+  test("should list all 25 prompts", async () => {
     const listResponse = await client.listPrompts();
 
     expect(listResponse.prompts).toBeDefined();
-    expect(listResponse.prompts.length).toBe(21);
+    expect(listResponse.prompts.length).toBe(25);
 
     const names = listResponse.prompts.map((p) => p.name);
     for (const expected of EXPECTED_PROMPTS) {
@@ -384,6 +388,6 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     }
     // Server must remain responsive after missing-arg call
     const listResponse = await client.listPrompts();
-    expect(listResponse.prompts.length).toBe(21);
+    expect(listResponse.prompts.length).toBe(25);
   });
 });
