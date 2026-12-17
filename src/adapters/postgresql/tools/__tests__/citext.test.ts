@@ -150,23 +150,23 @@ describe("Citext Tools", () => {
 
   describe("pg_citext_list_columns", () => {
     it("should list all citext columns", async () => {
-      // Mock count query first, then main query
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ total: 2 }] })
-        .mockResolvedValueOnce({
-          rows: [
-            {
-              schema: "public",
-              tableName: "users",
-              columnName: "email",
-            },
-            {
-              schema: "public",
-              tableName: "users",
-              columnName: "username",
-            },
-          ],
-        });
+      // Single query with COUNT(*) OVER ()
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            schema: "public",
+            tableName: "users",
+            columnName: "email",
+            _total_count: 2,
+          },
+          {
+            schema: "public",
+            tableName: "users",
+            columnName: "username",
+            _total_count: 2,
+          },
+        ],
+      });
 
       const tool = findTool("pg_citext_list_columns");
       const result = (await tool!.handler({}, mockContext)) as {
@@ -219,17 +219,16 @@ describe("Citext Tools", () => {
     });
 
     it("should apply default limit and return truncation info", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ total: 150 }] })
-        .mockResolvedValueOnce({
-          rows: Array(100)
-            .fill(null)
-            .map((_, i) => ({
-              table_schema: "public",
-              table_name: `table_${String(i)}`,
-              column_name: "col",
-            })),
-        });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: Array(100)
+          .fill(null)
+          .map((_, i) => ({
+            table_schema: "public",
+            table_name: `table_${String(i)}`,
+            column_name: "col",
+            _total_count: 150,
+          })),
+      });
 
       const tool = findTool("pg_citext_list_columns");
       const result = (await tool!.handler({}, mockContext)) as {
@@ -268,25 +267,25 @@ describe("Citext Tools", () => {
     ];
 
     it("should find email and username columns", async () => {
-      // Mock count query first, then main query
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ total: 2 }] })
-        .mockResolvedValueOnce({
-          rows: [
-            {
-              schema: "public",
-              tableName: "users",
-              columnName: "email",
-              dataType: "text",
-            },
-            {
-              schema: "public",
-              tableName: "users",
-              columnName: "username",
-              dataType: "character varying",
-            },
-          ],
-        });
+      // Single query with COUNT(*) OVER ()
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            schema: "public",
+            tableName: "users",
+            columnName: "email",
+            dataType: "text",
+            _total_count: 2,
+          },
+          {
+            schema: "public",
+            tableName: "users",
+            columnName: "username",
+            dataType: "character varying",
+            _total_count: 2,
+          },
+        ],
+      });
 
       const tool = findTool("pg_citext_analyze_candidates");
       const result = (await tool!.handler({}, mockContext)) as {

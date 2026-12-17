@@ -52,15 +52,11 @@ describe("Ltree Tools", () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
-      // Mock COUNT query for limit truncation
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 2 }],
-      });
-      // Mock actual query
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.child1", depth: 2 },
-          { id: 2, path: "root.child1.grandchild", depth: 3 },
+          { id: 1, path: "root.child1", depth: 2, _total_count: 2 },
+          { id: 2, path: "root.child1.grandchild", depth: 3, _total_count: 2 },
         ],
       });
 
@@ -142,14 +138,11 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       // Mock COUNT query for truncation
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 15 }],
-      });
-      // Mock actual query
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.a" },
-          { id: 2, path: "root.b" },
+          { id: 1, path: "root.a", _total_count: 15 },
+          { id: 2, path: "root.b", _total_count: 15 },
         ],
       });
 
@@ -344,15 +337,11 @@ describe("Ltree Tools", () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
-      // Mock COUNT query
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 2 }],
-      });
-      // Mock actual query
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.products.electronics", depth: 3 },
-          { id: 2, path: "root.products.clothing", depth: 3 },
+          { id: 1, path: "root.products.electronics", depth: 3, _total_count: 2 },
+          { id: 2, path: "root.products.clothing", depth: 3, _total_count: 2 },
         ],
       });
 
@@ -448,13 +437,9 @@ describe("Ltree Tools", () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [{ udt_name: "ltree" }],
       });
-      // Mock COUNT query for truncation
+      // Mock actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 20 }],
-      });
-      // Mock actual query
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ id: 1, path: "root.a" }],
+        rows: [{ id: 1, path: "root.a", _total_count: 20 }],
       });
 
       const tool = findTool("pg_ltree_match");
@@ -938,12 +923,9 @@ describe("Ltree Tools", () => {
         rows: [{ udt_name: "ltree" }],
       });
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ total: 50 }],
-      });
-      mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { id: 1, path: "root.a", depth: 2 },
-          { id: 2, path: "root.b", depth: 2 },
+          { id: 1, path: "root.a", depth: 2, _total_count: 50 },
+          { id: 2, path: "root.b", depth: 2, _total_count: 50 },
         ],
       });
 

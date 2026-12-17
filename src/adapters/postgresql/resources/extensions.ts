@@ -80,7 +80,8 @@ export function createExtensionsResource(
     ttlMs: 300_000,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const installedResult = await adapter.executeQuery(`
+      const [installedResult, availableResult] = await Promise.all([
+        adapter.executeQuery(`
                 SELECT 
                     e.extname,
                     e.extversion,
@@ -91,19 +92,19 @@ export function createExtensionsResource(
                 LEFT JOIN pg_namespace n ON e.extnamespace = n.oid
                 LEFT JOIN pg_description d ON d.objoid = e.oid
                 ORDER BY e.extname
-            `);
-      const installed = installedResult.rows ?? [];
-      const installedNames = installed.map((e: Record<string, unknown>) =>
-        asString(e["extname"]),
-      );
-
-      const availableResult = await adapter.executeQuery(`
+            `),
+        adapter.executeQuery(`
                 SELECT name, default_version, comment
                 FROM pg_available_extensions
                 WHERE name NOT IN (SELECT extname FROM pg_extension)
                 AND name IN ('hypopg', 'pg_stat_statements', 'vector', 'postgis', 'pg_trgm', 'fuzzystrmatch')
                 ORDER BY name
-            `);
+            `),
+      ]);
+      const installed = installedResult.rows ?? [];
+      const installedNames = installed.map((e: Record<string, unknown>) =>
+        asString(e["extname"]),
+      );
       const available = availableResult.rows ?? [];
 
       return {

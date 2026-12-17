@@ -158,27 +158,29 @@ async function assertCitextAndColumn(
   column: string,
   qualifiedTable: string,
 ): Promise<{ dataType: string; currentType: string }> {
-  const extCheck = await adapter.executeQuery(
-    `SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'citext') as installed`,
-  );
+  const [extCheck, tableCheck, colCheck] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT EXISTS(SELECT 1 FROM pg_extension WHERE extname = 'citext') as installed`,
+    ),
+    adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, table],
+    ),
+    adapter.executeQuery(
+      `SELECT data_type, udt_name FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+      [schemaName, table, column],
+    ),
+  ]);
   if (!asBoolean(extCheck.rows?.[0]?.["installed"])) {
     throw new ExtensionNotAvailableError("citext");
   }
-  const tableCheck = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-    [schemaName, table],
-  );
   if (!tableCheck.rows || tableCheck.rows.length === 0) {
     throw new ValidationError(
       `Table ${qualifiedTable} does not exist. Verify the table name and schema.`,
       { code: "TABLE_NOT_FOUND" },
     );
   }
-  const colCheck = await adapter.executeQuery(
-    `SELECT data_type, udt_name FROM information_schema.columns
-     WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-    [schemaName, table, column],
-  );
   if (!colCheck.rows || colCheck.rows.length === 0) {
     throw new ValidationError(
       `Column "${column}" does not exist in table ${qualifiedTable}. Verify the column name.`,

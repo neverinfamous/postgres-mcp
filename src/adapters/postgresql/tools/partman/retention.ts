@@ -199,13 +199,13 @@ async function handleUndoPartition(
   const validatedTargetTable = sanitizePartmanTableName(
     targetTable.includes(".") ? targetTable : `public.${targetTable}`,
   );
-  const partmanSchema = await getPartmanSchema(adapter);
-  if (!(await checkTableExists(adapter, validatedParentTable))) {
+  const [partmanSchema, parentExists, targetExists] = await Promise.all([getPartmanSchema(adapter), checkTableExists(adapter, validatedParentTable), checkTableExists(adapter, validatedTargetTable)]);
+  if (!parentExists) {
     throw new ValidationError(`Table '${validatedParentTable}' does not exist.`, {
       hint: "Check that you specified the correct schema and table name.",
     });
   }
-  if (!(await checkTableExists(adapter, validatedTargetTable))) {
+  if (!targetExists) {
     throw new ValidationError(`Target table '${validatedTargetTable}' does not exist.`, {
       hint: "pg_partman's undo_partition requires the target table to exist before consolidating data. Create the target table first with the same structure as the parent table.",
     });

@@ -165,8 +165,8 @@ describe("Sandbox Execution", () => {
     };
   }
 
-  test("execution with 20-group API bindings", async ({ bench }) => {
-    await bench("execution with 20-group API bindings", async () => {
+  test("execution with 20-group API bindings (warm manifest)", async ({ bench }) => {
+    await bench("execution with 20-group API bindings (warm manifest)", async () => {
       const res = await sandbox.execute(
         "const result = await pg.core.readQuery(); return result;",
         apiBindings,
@@ -179,10 +179,11 @@ describe("Sandbox Execution", () => {
     await bench(
       "console output capture",
       async () => {
-        await sandbox.execute(
+        const res = await sandbox.execute(
           'console.log("test output"); console.warn("warning");',
           {},
         );
+        if (!res.success) throw new Error(res.error ?? "sandbox execution failed");
         sandbox.clearConsoleOutput();
       },
     ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
@@ -248,9 +249,13 @@ describe("Security Validation", () => {
     }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
-  test("validateCode() safe large code (10KB)", async ({ bench }) => {
-    await bench("validateCode() safe large code (10KB)", () => {
-      const res = security.validateCode(largeCode);
+  const largeCodeFixtures = Array.from({ length: 600 }, (_, idx) => `${largeCode}\nconst _v${String(idx)} = ${String(idx)};`);
+  let largeCodeIdx = 0;
+
+  test("validateCode() safe large code (10KB, cold)", async ({ bench }) => {
+    await bench("validateCode() safe large code (10KB, cold)", () => {
+      const code = largeCodeFixtures[largeCodeIdx++ % largeCodeFixtures.length] ?? largeCode;
+      const res = security.validateCode(code);
       if (!res.valid) throw new Error("Expected valid code");
     }).run({ iterations: 1000, warmupIterations: 10 });
   });

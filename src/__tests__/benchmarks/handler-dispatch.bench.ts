@@ -10,11 +10,16 @@
 
 import { afterAll, describe, test, vi } from "vitest";
 import type { ToolDefinition } from "../../types/index.js";
-import { exceedsMaxToolInputElements } from "../../adapters/mcp-registry.js";
+import {
+  exceedsMaxToolInputElements,
+  serializeWithTokenEstimate,
+} from "../../adapters/mcp-registry.js";
 import { parsePostgresError } from "../../adapters/postgresql/tools/core/error-parser.js";
 import { createAuditInterceptor } from "../../audit/interceptor.js";
 import type { AuditLogger } from "../../audit/logger.js";
+import { getToolGroup } from "../../filtering/tool-filter.js";
 import { metrics } from "../../observability/index.js";
+import { stringifyWithTokenEstimate } from "../../utils/tokens.js";
 
 const noop = (): void => undefined;
 
@@ -99,17 +104,17 @@ for (const name of toolNames) {
 // 1. Tool Lookup by Name
 // ---------------------------------------------------------------------------
 describe("Tool Lookup by Name", () => {
-  test("Map.get() single — pg_read_query", async ({ bench }) => {
-    await bench("Map.get() single — pg_read_query", () => {
-      return handlerMap.get("pg_read_query");
+  test("getToolGroup() single — pg_read_query", async ({ bench }) => {
+    await bench("getToolGroup() single — pg_read_query", () => {
+      return getToolGroup("pg_read_query");
     }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
-  test("Map.get() x28 tools (full registry scan)", async ({ bench }) => {
-    await bench("Map.get() x28 tools (full registry scan)", () => {
-      let last: (() => unknown) | undefined;
+  test("getToolGroup() x28 tools", async ({ bench }) => {
+    await bench("getToolGroup() x28 tools", () => {
+      let last: string | undefined;
       for (const name of toolNames) {
-        last = handlerMap.get(name);
+        last = getToolGroup(name);
       }
       return last;
     }).run({ iterations: 10000, warmupIterations: 100 });
@@ -188,10 +193,14 @@ describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
   test("parsePostgresError(42P01, 23505, generic)", async ({ bench }) => {
     await bench("parsePostgresError(42P01, 23505, generic)", () => {
       for (const err of [pgUndefinedTableErr, pgUniqueErr, genericErr]) {
+        let threw = false;
         try {
           parsePostgresError(err, { tool: "pg_read_query" });
         } catch {
-          // Expected thrown structured error
+          threw = true;
+        }
+        if (!threw) {
+          throw new Error("Expected parsePostgresError to throw");
         }
       }
     }).run({ iterations: 3000, warmupIterations: 30 });
@@ -223,17 +232,16 @@ describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
 // 3. Progress Notification Overhead
 // ---------------------------------------------------------------------------
 describe("Progress Notification Overhead", () => {
-  test("construct progress payload", async ({ bench }) => {
+  test("construct + serialize progress payload", async ({ bench }) => {
     await bench(
-      "construct progress payload",
+      "construct + serialize progress payload",
       () => {
-        const progress = {
+        void stringifyWithTokenEstimate({
           progressToken: "token-123",
           progress: 42,
           total: 100,
           message: "Processing row 42 of 100",
-        };
-        void JSON.stringify(progress);
+        });
       },
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
@@ -243,7 +251,7 @@ describe("Progress Notification Overhead", () => {
       "10 incremental progress updates",
       () => {
         for (let i = 0; i < 10; i++) {
-          void JSON.stringify({
+          void stringifyWithTokenEstimate({
             progressToken: "token-123",
             progress: i * 10,
             total: 100,
@@ -256,18 +264,18 @@ describe("Progress Notification Overhead", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Full Handler Wrapper Pipeline (Simulated)
+// 4. Full Handler Wrapper Pipeline
 // ---------------------------------------------------------------------------
 describe("Handler Wrapper Pipeline", () => {
-  test("lookup → handler → serialize (sync simulation)", async ({ bench }) => {
+  const samplePayload = { success: true, rows: [{ id: 1, name: "alice" }], count: 1 };
+
+  test("lookup → handler → serializeWithTokenEstimate", async ({ bench }) => {
     await bench(
-      "lookup → handler → serialize (sync simulation)",
+      "lookup → handler → serializeWithTokenEstimate",
       () => {
-        // Simulates the hot path: tool lookup + handler call + response serialization
-        const handler = handlerMap.get("pg_read_query");
-        if (handler) {
-          const result = handler();
-          void JSON.stringify(result);
+        const def = toolRegistry.get("pg_read_query");
+        if (def) {
+          void serializeWithTokenEstimate(samplePayload);
         }
       },
     ).run({ iterations: 10000, warmupIterations: 100 });

@@ -180,16 +180,21 @@ async function handleLtreeQuery(
   const operator = isLqueryPattern ? "~" : getLtreeOperator(queryMode);
   const castType = isLqueryPattern ? "lquery" : "ltree";
 
-  let totalCount: number | undefined;
-  if (limit !== undefined) {
-    const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType}`;
-    const countResult = await adapter.executeQuery(countSql, [path]);
-    totalCount = asNumber(countResult.rows?.[0]?.["total"]);
-  }
-
-  const sql = `SELECT *, nlevel(${quotedCol}) as depth FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
+  const countSelect = limit !== undefined ? ", COUNT(*) OVER () as _total_count" : "";
+  const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
   const result = await adapter.executeQuery(sql, [path]);
-  const resultCount = result.rows?.length ?? 0;
+  const rawRows = result.rows ?? [];
+  const totalCount =
+    limit !== undefined && rawRows.length > 0
+      ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
+      : limit !== undefined
+        ? 0
+        : undefined;
+  const rows =
+    limit !== undefined
+      ? rawRows.map(({ _total_count, ...rest }) => rest)
+      : rawRows;
+  const resultCount = rows.length;
   const response: Record<string, unknown> = {
     success: true,
     path,
@@ -199,7 +204,7 @@ async function handleLtreeQuery(
   };
 
   if (resultCount > 0) {
-    response["rows"] = result.rows;
+    response["rows"] = rows;
   }
 
   if (limit !== undefined && totalCount !== undefined) {

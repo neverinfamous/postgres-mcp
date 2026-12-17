@@ -309,37 +309,35 @@ async function fetchCollectionStats(
 ): Promise<Record<string, unknown>> {
   const tableRef = escapeTableRef(collection, schema);
 
-  const countResult = await adapter.executeQuery(
-    `SELECT COUNT(*) AS "rowCount" FROM ${tableRef}`,
-  );
+  const [countResult, sizeResult, indexResult] = await Promise.all([
+    adapter.executeQuery(`SELECT COUNT(*) AS "rowCount" FROM ${tableRef}`),
+    adapter.executeQuery(
+      `SELECT
+        pg_size_pretty(pg_total_relation_size(c.oid)) AS "totalSize",
+        pg_size_pretty(pg_relation_size(c.oid)) AS "tableSize",
+        pg_size_pretty(pg_indexes_size(c.oid)) AS "indexSize"
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relname = $1
+        AND n.nspname = COALESCE($2, current_schema())`,
+      [collection, schema ?? null],
+    ),
+    adapter.executeQuery(
+      `SELECT
+        i.relname AS "indexName",
+        ix.indisunique AS "isUnique",
+        pg_get_indexdef(ix.indexrelid) AS "definition"
+      FROM pg_index ix
+      JOIN pg_class i ON i.oid = ix.indexrelid
+      JOIN pg_class t ON t.oid = ix.indrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE t.relname = $1
+        AND n.nspname = COALESCE($2, current_schema())`,
+      [collection, schema ?? null],
+    ),
+  ]);
   const rowCount = asNumber(countResult.rows?.[0]?.["rowCount"]);
-
-  const sizeResult = await adapter.executeQuery(
-    `SELECT
-      pg_size_pretty(pg_total_relation_size(c.oid)) AS "totalSize",
-      pg_size_pretty(pg_relation_size(c.oid)) AS "tableSize",
-      pg_size_pretty(pg_indexes_size(c.oid)) AS "indexSize"
-    FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relname = $1
-      AND n.nspname = COALESCE($2, current_schema())`,
-    [collection, schema ?? null],
-  );
   const sizeRow = sizeResult.rows?.[0];
-
-  const indexResult = await adapter.executeQuery(
-    `SELECT
-      i.relname AS "indexName",
-      ix.indisunique AS "isUnique",
-      pg_get_indexdef(ix.indexrelid) AS "definition"
-    FROM pg_index ix
-    JOIN pg_class i ON i.oid = ix.indexrelid
-    JOIN pg_class t ON t.oid = ix.indrelid
-    JOIN pg_namespace n ON n.oid = t.relnamespace
-    WHERE t.relname = $1
-      AND n.nspname = COALESCE($2, current_schema())`,
-    [collection, schema ?? null],
-  );
 
   return {
     success: true,

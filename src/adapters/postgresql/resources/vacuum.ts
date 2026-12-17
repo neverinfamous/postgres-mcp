@@ -143,7 +143,8 @@ export function createVacuumResource(
     ttlMs: 10_000,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const vacuumResult = await adapter.executeQuery(`
+      const [vacuumResult, wraparoundResult] = await Promise.all([
+        adapter.executeQuery(`
                 SELECT
                     schemaname, relname, last_vacuum, last_autovacuum,
                     last_analyze, last_autoanalyze, vacuum_count,
@@ -158,10 +159,8 @@ export function createVacuumResource(
                 WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
                 ORDER BY n_dead_tup DESC
                 LIMIT 20
-            `);
-      const vacuumStats = (vacuumResult.rows ?? []).map(mapVacuumRow);
-
-      const wraparoundResult = await adapter.executeQuery(`
+            `),
+        adapter.executeQuery(`
                 SELECT
                     datname,
                     age(datfrozenxid) as xid_age,
@@ -169,7 +168,9 @@ export function createVacuumResource(
                     round(100.0 * age(datfrozenxid) / 2147483648, 2) as percent_toward_wraparound
                 FROM pg_database
                 WHERE datname = current_database()
-            `);
+            `),
+      ]);
+      const vacuumStats = (vacuumResult.rows ?? []).map(mapVacuumRow);
       const rawWraparound = wraparoundResult.rows?.[0];
       const wraparoundRow = rawWraparound
         ? mapWraparoundRow(rawWraparound)

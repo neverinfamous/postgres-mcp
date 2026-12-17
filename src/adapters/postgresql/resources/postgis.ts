@@ -75,15 +75,28 @@ function createEmptyPostgisData(): PostgisResourceData {
 async function fetchSpatialColumns(
   adapter: PostgresAdapter,
 ): Promise<{ spatialColumns: SpatialColumn[]; geographyCount: number }> {
-  const columnsResult = await adapter.executeQuery(
-    `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geometry_column,
-            gc.type, gc.srid, gc.coord_dimension,
-            COALESCE(s.n_live_tup, 0)::int as row_count
-     FROM geometry_columns gc
-     LEFT JOIN pg_stat_user_tables s
-        ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
-     ORDER BY gc.f_table_schema, gc.f_table_name`,
-  );
+  const [columnsResult, geoColumnsResult] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geometry_column,
+              gc.type, gc.srid, gc.coord_dimension,
+              COALESCE(s.n_live_tup, 0)::int as row_count
+       FROM geometry_columns gc
+       LEFT JOIN pg_stat_user_tables s
+          ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
+       ORDER BY gc.f_table_schema, gc.f_table_name`,
+    ),
+    adapter
+      .executeQuery(
+        `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geography_column,
+                gc.type, gc.srid, gc.coord_dimension,
+                COALESCE(s.n_live_tup, 0)::int as row_count
+         FROM geography_columns gc
+         LEFT JOIN pg_stat_user_tables s
+            ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
+         ORDER BY gc.f_table_schema, gc.f_table_name`,
+      )
+      .catch(() => null),
+  ]);
 
   const spatialColumns: SpatialColumn[] = (columnsResult.rows ?? []).map(
     (row) => ({
@@ -98,31 +111,17 @@ async function fetchSpatialColumns(
   );
 
   let geographyCount = 0;
-  try {
-    const geoColumnsResult = await adapter.executeQuery(
-      `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geography_column,
-              gc.type, gc.srid, gc.coord_dimension,
-              COALESCE(s.n_live_tup, 0)::int as row_count
-       FROM geography_columns gc
-       LEFT JOIN pg_stat_user_tables s
-          ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
-       ORDER BY gc.f_table_schema, gc.f_table_name`,
-    );
-
-    for (const row of geoColumnsResult.rows ?? []) {
-      spatialColumns.push({
-        schema: toStr(row["f_table_schema"]),
-        table: toStr(row["f_table_name"]),
-        column: toStr(row["f_geography_column"]),
-        type: `geography(${toStr(row["type"])})`,
-        srid: Number(row["srid"] ?? 4326),
-        dimensions: Number(row["coord_dimension"] ?? 2),
-        rowCount: Number(row["row_count"] ?? 0),
-      });
-      geographyCount++;
-    }
-  } catch {
-    // geography_columns might not exist
+  for (const row of geoColumnsResult?.rows ?? []) {
+    spatialColumns.push({
+      schema: toStr(row["f_table_schema"]),
+      table: toStr(row["f_table_name"]),
+      column: toStr(row["f_geography_column"]),
+      type: `geography(${toStr(row["type"])})`,
+      srid: Number(row["srid"] ?? 4326),
+      dimensions: Number(row["coord_dimension"] ?? 2),
+      rowCount: Number(row["row_count"] ?? 0),
+    });
+    geographyCount++;
   }
 
   return { spatialColumns, geographyCount };
@@ -159,24 +158,19 @@ async function fetchSpatialIndexes(
   }));
 }
 
-async function findUnindexedSpatialColumns(
-  adapter: PostgresAdapter,
+function findUnindexedSpatialColumns(
   spatialColumns: readonly SpatialColumn[],
   indexes: readonly SpatialIndex[],
-): Promise<{
+  existingIndexRows: readonly Record<string, unknown>[],
+): {
   unindexedColumns: UnindexedSpatialColumn[];
   smallTableCount: number;
-}> {
+} {
   const indexedColumns = new Set(
     indexes.map((i) => `${i.schema}.${i.table}.${i.column}`),
   );
-  const existingIndexResult = await adapter.executeQuery(
-    `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
-  );
   const existingIndexNames = new Set(
-    (existingIndexResult.rows ?? []).map((r: Record<string, unknown>) =>
-      asString(r["indexname"]),
-    ),
+    existingIndexRows.map((r) => asString(r["indexname"])),
   );
 
   const unindexedCols = spatialColumns.filter(
@@ -299,12 +293,15 @@ export function createPostgisResource(
         typeof extVersion === "string" ? extVersion : null;
 
       try {
-        const [versionRes, colRes, idxRes] = await Promise.all([
+        const [versionRes, colRes, idxRes, existingIdxRes] = await Promise.all([
           adapter
             .executeQuery(`SELECT PostGIS_Full_Version() as version`)
             .catch(() => null),
           fetchSpatialColumns(adapter),
           fetchSpatialIndexes(adapter),
+          adapter.executeQuery(
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
+          ),
         ]);
         const fullVersion = versionRes?.rows?.[0]?.["version"];
         result.fullVersion =
@@ -319,10 +316,10 @@ export function createPostgisResource(
         result.indexCount = idxRes.length;
 
         const { unindexedColumns, smallTableCount } =
-          await findUnindexedSpatialColumns(
-            adapter,
+          findUnindexedSpatialColumns(
             colRes.spatialColumns,
             idxRes,
+            existingIdxRes.rows ?? [],
           );
         result.unindexedColumns = unindexedColumns;
 

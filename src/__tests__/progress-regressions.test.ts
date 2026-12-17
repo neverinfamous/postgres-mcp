@@ -256,13 +256,11 @@ describe("Migration dryRun & partman all-tables mode", () => {
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // getPartmanSchema
       .mockResolvedValueOnce({
         rows: [
-          { parent_table: "public.events" },
-          { parent_table: "public.orphaned" },
+          { parent_table: "public.events", table_exists: true },
+          { parent_table: "public.orphaned", table_exists: false },
         ],
       }) // part_config
-      .mockResolvedValueOnce({ rows: [{ exists: true }] }) // checkTableExists events
-      .mockResolvedValueOnce({ rows: [] }) // run_maintenance events
-      .mockResolvedValueOnce({ rows: [] }); // checkTableExists orphaned
+      .mockResolvedValueOnce({ rows: [] }); // run_maintenance events
 
     const rec = createRecordingContext();
     const res = (await createPartmanRunMaintenanceTool(adapter).handler(

@@ -157,11 +157,6 @@ async function handleKcacheQueryStats(
 
     const { joinClause, whereClause, queryParams } =
       buildQueryStatsFilters(parsed);
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as total FROM pg_stat_statements s ${joinClause} ${whereClause}`,
-      queryParams,
-    );
-    const totalCount = Number(countResult.rows?.[0]?.["total"]) || 0;
 
     const sql = `
       SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
@@ -171,12 +166,18 @@ async function handleKcacheQueryStats(
              k.${cols.reads}::float8 as read_bytes, k.${cols.writes}::float8 as write_bytes,
              pg_size_pretty(k.${cols.reads}::bigint) as reads_pretty,
              pg_size_pretty(k.${cols.writes}::bigint) as writes_pretty,
-             k.${cols.minflts} as minor_page_faults, k.${cols.majflts} as major_page_faults
+             k.${cols.minflts} as minor_page_faults, k.${cols.majflts} as major_page_faults,
+             COUNT(*) OVER () as _total_count
       FROM pg_stat_statements s ${joinClause} ${whereClause}
       ORDER BY ${orderColumn} DESC LIMIT ${String(effectiveLimit)}`;
 
     const result = await adapter.executeQuery(sql, queryParams);
-    const rawQueries = result.rows ?? [];
+    const rowsWithTotal = result.rows ?? [];
+    const totalCount =
+      rowsWithTotal.length > 0
+        ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
+        : 0;
+    const rawQueries = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
       success: true,
@@ -227,13 +228,6 @@ async function handleKcacheTopCpu(
     const effectiveLimit = Math.min(parsed.limit ?? 5, 100);
     const previewLen = resolvePreviewLength(parsed.queryPreviewLength);
     const cols = await getKcacheColumnNames(adapter);
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as total FROM pg_stat_statements s
-       JOIN pg_stat_kcache() k ON s.queryid = k.queryid AND s.userid = k.userid AND s.dbid = k.dbid
-       WHERE (k.${cols.userTime} + k.${cols.systemTime}) > 0`,
-    );
-    const totalCount = Number(countResult.rows?.[0]?.["total"]) || 0;
-
     const sql = `
       SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
              s.calls, k.${cols.userTime} as user_time, k.${cols.systemTime} as system_time,
@@ -244,14 +238,20 @@ async function handleKcacheTopCpu(
              s.total_exec_time as total_time_ms,
              CASE WHEN s.total_exec_time > 0
                   THEN ROUND(((k.${cols.userTime} + k.${cols.systemTime}) / s.total_exec_time * 100)::numeric, 2)::float8
-                  ELSE 0 END as cpu_time_percent
+                  ELSE 0 END as cpu_time_percent,
+             COUNT(*) OVER () as _total_count
       FROM pg_stat_statements s
       JOIN pg_stat_kcache() k ON s.queryid = k.queryid AND s.userid = k.userid AND s.dbid = k.dbid
       WHERE (k.${cols.userTime} + k.${cols.systemTime}) > 0
       ORDER BY (k.${cols.userTime} + k.${cols.systemTime}) DESC LIMIT ${String(effectiveLimit)}`;
 
     const result = await adapter.executeQuery(sql);
-    const rawQueries = result.rows ?? [];
+    const rowsWithTotal = result.rows ?? [];
+    const totalCount =
+      rowsWithTotal.length > 0
+        ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
+        : 0;
+    const rawQueries = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
       success: true,
@@ -329,27 +329,26 @@ async function handleKcacheTopIo(
           ? `k.${cols.writes} > 0`
           : `(k.${cols.reads} + k.${cols.writes}) > 0`;
 
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as total FROM pg_stat_statements s
-       JOIN pg_stat_kcache() k ON s.queryid = k.queryid AND s.userid = k.userid AND s.dbid = k.dbid
-       WHERE ${ioFilter}`,
-    );
-    const totalCount = Number(countResult.rows?.[0]?.["total"]) || 0;
-
     const sql = `
       SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
              s.calls, k.${cols.reads}::float8 as read_bytes, k.${cols.writes}::float8 as write_bytes,
              (k.${cols.reads} + k.${cols.writes})::float8 as total_io_bytes,
              pg_size_pretty(k.${cols.reads}::bigint) as reads_pretty,
              pg_size_pretty(k.${cols.writes}::bigint) as writes_pretty,
-             s.total_exec_time as total_time_ms
+             s.total_exec_time as total_time_ms,
+             COUNT(*) OVER () as _total_count
       FROM pg_stat_statements s
       JOIN pg_stat_kcache() k ON s.queryid = k.queryid AND s.userid = k.userid AND s.dbid = k.dbid
       WHERE ${ioFilter}
       ORDER BY ${orderColumn} DESC LIMIT ${String(effectiveLimit)}`;
 
     const result = await adapter.executeQuery(sql);
-    const rawQueries = result.rows ?? [];
+    const rowsWithTotal = result.rows ?? [];
+    const totalCount =
+      rowsWithTotal.length > 0
+        ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
+        : 0;
+    const rawQueries = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
       success: true,

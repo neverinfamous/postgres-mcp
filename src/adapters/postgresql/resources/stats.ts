@@ -116,7 +116,8 @@ export function createStatsResource(
     ttlMs: 60_000,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const tableStats = await adapter.executeQuery(`
+      const [tableStats, cacheStats] = await Promise.all([
+        adapter.executeQuery(`
                 SELECT schemaname, relname as table_name,
                        seq_scan, idx_scan, n_tup_ins as inserts,
                        n_tup_upd as updates, n_tup_del as deletes,
@@ -135,9 +136,8 @@ export function createStatsResource(
                 FROM pg_stat_user_tables
                 ORDER BY n_live_tup DESC
                 LIMIT 50
-            `);
-
-      const cacheStats = await adapter.executeQuery(`
+            `),
+        adapter.executeQuery(`
                 SELECT 
                     sum(heap_blks_read) as heap_read,
                     sum(heap_blks_hit) as heap_hit,
@@ -146,7 +146,8 @@ export function createStatsResource(
                         ELSE 100 
                     END as cache_hit_ratio
                 FROM pg_statio_user_tables
-            `);
+            `),
+      ]);
 
       const tables = (tableStats.rows ?? []).map(mapTableStatsRow);
 

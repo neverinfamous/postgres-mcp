@@ -2347,8 +2347,9 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [] }) // geography_columns (Promise.all inside fetchSpatialColumns)
       .mockResolvedValueOnce({
-        // spatial indexes (started in Promise.all alongside fetchSpatialColumns)
+        // spatial indexes
         rows: [
           {
             schema_name: "public",
@@ -2360,7 +2361,7 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }); // geography_columns
+      .mockResolvedValueOnce({ rows: [] }); // pg_indexes
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2460,9 +2461,8 @@ describe("PostGIS Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "3.4.0" }] })
       .mockResolvedValueOnce({ rows: [{ version: 'POSTGIS="3.4.0"' }] })
       .mockResolvedValueOnce({ rows: [] }) // no geometry columns
-      .mockResolvedValueOnce({ rows: [] }) // spatial indexes (Promise.all)
       .mockResolvedValueOnce({
-        // geography columns
+        // geography columns (Promise.all inside fetchSpatialColumns)
         rows: [
           {
             f_table_schema: "public",
@@ -2474,7 +2474,9 @@ describe("PostGIS Resource", () => {
             row_count: 200,
           },
         ],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }) // spatial indexes
+      .mockResolvedValueOnce({ rows: [] }); // pg_indexes
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2533,8 +2535,9 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // no indexes (Promise.all)
-      .mockRejectedValueOnce(new Error("geography_columns does not exist")); // geography fails
+      .mockRejectedValueOnce(new Error("geography_columns does not exist")) // geography fails
+      .mockResolvedValueOnce({ rows: [] }) // no indexes
+      .mockResolvedValueOnce({ rows: [] }); // pg_indexes
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2577,6 +2580,7 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [] }) // geography_columns
       .mockResolvedValueOnce({
         rows: [
           {
@@ -4750,8 +4754,9 @@ describe("PostGIS Resource (Coverage)", () => {
           },
         ],
       })
+      .mockResolvedValueOnce({ rows: [] }) // no geography columns
       .mockResolvedValueOnce({
-        // has index (Promise.all)
+        // has index
         rows: [
           {
             schema_name: "public",
@@ -4763,7 +4768,7 @@ describe("PostGIS Resource (Coverage)", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }); // no geography columns
+      .mockResolvedValueOnce({ rows: [] }); // pg_indexes
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5108,13 +5113,11 @@ describe("Settings Resource", () => {
   });
 
   it("should generate HIGH priority for shared_buffers < 256MB", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] }) // All settings
-      .mockResolvedValueOnce({
-        rows: [
-          { name: "shared_buffers", setting: "16384", unit: "8kB" }, // 128MB
-        ],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { name: "shared_buffers", setting: "16384", unit: "8kB" }, // 128MB
+      ],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5138,13 +5141,11 @@ describe("Settings Resource", () => {
   });
 
   it("should NOT generate recommendation for shared_buffers >= 256MB", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [
-          { name: "shared_buffers", setting: "65536", unit: "8kB" }, // 512MB
-        ],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { name: "shared_buffers", setting: "65536", unit: "8kB" }, // 512MB
+      ],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5163,11 +5164,9 @@ describe("Settings Resource", () => {
   });
 
   it("should generate MEDIUM priority for work_mem < 8MB", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ name: "work_mem", setting: "4096", unit: "kB" }], // 4MB
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ name: "work_mem", setting: "4096", unit: "kB" }], // 4MB
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5189,11 +5188,9 @@ describe("Settings Resource", () => {
   });
 
   it("should generate MEDIUM priority for max_connections > 200", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ name: "max_connections", setting: "500", unit: null }],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ name: "max_connections", setting: "500", unit: null }],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5217,11 +5214,9 @@ describe("Settings Resource", () => {
   });
 
   it("should generate HIGH priority for wal_level = minimal", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ name: "wal_level", setting: "minimal", unit: null }],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ name: "wal_level", setting: "minimal", unit: null }],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5245,11 +5240,9 @@ describe("Settings Resource", () => {
   });
 
   it("should generate HIGH priority for ssl = off", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ name: "ssl", setting: "off", unit: null }],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ name: "ssl", setting: "off", unit: null }],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5273,11 +5266,9 @@ describe("Settings Resource", () => {
   });
 
   it("should generate MEDIUM priority for password_encryption = md5", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ name: "password_encryption", setting: "md5", unit: null }],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ name: "password_encryption", setting: "md5", unit: null }],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5299,11 +5290,9 @@ describe("Settings Resource", () => {
   });
 
   it("should generate LOW priority for log_statement = none", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ name: "log_statement", setting: "none", unit: null }],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ name: "log_statement", setting: "none", unit: null }],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -5327,16 +5316,14 @@ describe("Settings Resource", () => {
   });
 
   it("should generate memory context for all memory settings", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [
-          { name: "shared_buffers", setting: "32768", unit: "8kB" }, // 256MB
-          { name: "work_mem", setting: "16384", unit: "kB" }, // 16MB
-          { name: "maintenance_work_mem", setting: "65536", unit: "kB" }, // 64MB
-          { name: "effective_cache_size", setting: "524288", unit: "8kB" }, // 4GB
-        ],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { name: "shared_buffers", setting: "32768", unit: "8kB" }, // 256MB
+        { name: "work_mem", setting: "16384", unit: "kB" }, // 16MB
+        { name: "maintenance_work_mem", setting: "65536", unit: "kB" }, // 64MB
+        { name: "effective_cache_size", setting: "524288", unit: "8kB" }, // 4GB
+      ],
+    });
 
     const resource = createSettingsResource(
       mockAdapter as unknown as PostgresAdapter,

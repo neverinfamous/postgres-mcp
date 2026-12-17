@@ -938,22 +938,20 @@ describe("pg_partman_show_config", () => {
         { column_name: "inherit_fk" },
       ],
     });
-    // Mock COUNT query for pagination
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 2 }],
-    });
-    // Mock main config query
+    // Mock main config query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
           parent_table: "public.events",
           control: "created_at",
           partition_interval: "1 month",
+          _total_count: 2,
         },
         {
           parent_table: "public.logs",
           control: "ts",
           partition_interval: "1 day",
+          _total_count: 2,
         },
       ],
     });
@@ -972,7 +970,7 @@ describe("pg_partman_show_config", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      4,
+      3,
       expect.stringContaining("FROM partman.part_config"),
       [],
     );
@@ -993,13 +991,9 @@ describe("pg_partman_show_config", () => {
         { column_name: "partition_interval" },
       ],
     });
-    // Mock COUNT query for pagination
+    // Mock main config query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 1 }],
-    });
-    // Mock main config query
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ parent_table: "public.events" }],
+      rows: [{ parent_table: "public.events", _total_count: 1 }],
     });
     // Mock table exists check
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -1016,7 +1010,7 @@ describe("pg_partman_show_config", () => {
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       4,
-      expect.stringContaining("WHERE parent_table = $1"),
+      expect.stringContaining("WHERE c.parent_table = $1"),
       ["public.events"],
     );
   });
@@ -1028,9 +1022,8 @@ describe("pg_partman_show_config", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ column_name: "parent_table" }, { column_name: "inherit_fk" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 1 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ parent_table: "public.events", inherit_fk: true }],
+      rows: [{ parent_table: "public.events", inherit_fk: true, _total_count: 1 }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
@@ -1658,13 +1651,13 @@ describe("pg_partman_analyze_partition_health", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ table_schema: "partman" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 1 }] }); // count
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
           parent_table: "public.events",
           premake: 4,
           automatic_maintenance: "off",
+          _total_count: 1,
         },
       ],
     }); // configs
@@ -1685,13 +1678,13 @@ describe("pg_partman_analyze_partition_health", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ table_schema: "partman" }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 1 }] }); // count
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
           parent_table: "public.events",
           premake: 4,
           automatic_maintenance: "off",
+          _total_count: 1,
         },
       ],
     }); // configs
@@ -2171,7 +2164,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should analyze and report healthy partition set", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 1 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         // config query
         rows: [
@@ -2184,6 +2176,7 @@ describe("pg_partman_analyze_partition_health", () => {
             retention_keep_table: false,
             automatic_maintenance: "on",
             template_table: null,
+            _total_count: 1,
           },
         ],
       })
@@ -2224,7 +2217,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should detect data in default partition", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 1 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2234,6 +2226,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 4,
             retention: "12 months",
             automatic_maintenance: "on",
+            _total_count: 1,
           },
         ],
       })
@@ -2276,7 +2269,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should not flag missing retention as warning (intentional design for audit tables)", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 1 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2286,6 +2278,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 4,
             retention: null, // no retention - intentional for audit tables
             automatic_maintenance: "on",
+            _total_count: 1,
           },
         ],
       })
@@ -2319,7 +2312,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should detect when automatic maintenance is disabled", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 1 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2329,6 +2321,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 4,
             retention: "1 year",
             automatic_maintenance: "off", // disabled
+            _total_count: 1,
           },
         ],
       })
@@ -2359,7 +2352,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should detect insufficient partition count", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 1 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2369,6 +2361,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 10, // premake is 10
             retention: "1 year",
             automatic_maintenance: "on",
+            _total_count: 1,
           },
         ],
       })
@@ -2402,7 +2395,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should filter by specific table when provided", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 1 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2412,6 +2404,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 4,
             retention: "1 year",
             automatic_maintenance: "on",
+            _total_count: 1,
           },
         ],
       })
@@ -2438,7 +2431,7 @@ describe("pg_partman_analyze_partition_health", () => {
     );
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      3,
+      2,
       expect.stringContaining("WHERE parent_table = $1"),
       ["public.events"],
     );
@@ -2447,7 +2440,6 @@ describe("pg_partman_analyze_partition_health", () => {
   it("should handle multiple partition sets", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
-      .mockResolvedValueOnce({ rows: [{ total: 2 }] }) // COUNT query for pagination
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2457,6 +2449,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 4,
             retention: "1 year",
             automatic_maintenance: "on",
+            _total_count: 2,
           },
           {
             parent_table: "public.logs",
@@ -2465,6 +2458,7 @@ describe("pg_partman_analyze_partition_health", () => {
             premake: 4,
             retention: null,
             automatic_maintenance: "on",
+            _total_count: 2,
           },
         ],
       })
@@ -3027,18 +3021,14 @@ describe("pg_partman_run_maintenance — all tables with orphaned & errors", () 
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ table_schema: "partman" }],
     });
-    // List all configs
+    // List all configs with table_exists
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
-        { parent_table: "public.events" },
-        { parent_table: "public.deleted_table" },
+        { parent_table: "public.events", table_exists: true },
+        { parent_table: "public.deleted_table", table_exists: false },
       ],
     });
-    // Check if public.events exists → yes
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
     // Run maintenance for public.events → success
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-    // Check if public.deleted_table exists → no (orphaned)
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_partman_run_maintenance")!;
@@ -3235,8 +3225,6 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ table_schema: "partman" }],
     });
-    // COUNT
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 1 }] });
     // Config rows
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
@@ -3249,6 +3237,7 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
           retention_keep_table: false,
           automatic_maintenance: "off",
           template_table: null,
+          _total_count: 1,
         },
       ],
     });
@@ -3292,8 +3281,6 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ table_schema: "partman" }],
     });
-    // COUNT
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 1 }] });
     // Config rows
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
@@ -3303,6 +3290,7 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
           partition_interval: "1 month",
           premake: 4,
           automatic_maintenance: "on",
+          _total_count: 1,
         },
       ],
     });

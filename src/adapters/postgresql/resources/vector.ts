@@ -142,24 +142,19 @@ function makeUniqueIndexName(
   return candidate;
 }
 
-async function findUnindexedVectorColumns(
-  adapter: PostgresAdapter,
+function findUnindexedVectorColumns(
   vectorColumns: readonly VectorColumn[],
   indexes: readonly VectorIndex[],
-): Promise<{
+  existingIndexRows: readonly Record<string, unknown>[],
+): {
   unindexedColumns: UnindexedVectorColumn[];
   smallTableCount: number;
-}> {
+} {
   const indexedColumns = new Set(
     indexes.map((i) => `${i.schema}.${i.table}.${i.column}`),
   );
-  const existingIndexResult = await adapter.executeQuery(
-    `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
-  );
   const existingIndexNames = new Set(
-    (existingIndexResult.rows ?? []).map((r: Record<string, unknown>) =>
-      asString(r["indexname"]),
-    ),
+    existingIndexRows.map((r) => asString(r["indexname"])),
   );
 
   const unindexedCols = vectorColumns.filter(
@@ -277,9 +272,12 @@ export function createVectorResource(
         typeof extVersion === "string" ? extVersion : null;
 
       try {
-        const [vectorColumns, indexes] = await Promise.all([
+        const [vectorColumns, indexes, existingIdxRes] = await Promise.all([
           fetchVectorColumns(adapter),
           fetchVectorIndexes(adapter),
+          adapter.executeQuery(
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
+          ),
         ]);
         result.vectorColumns = vectorColumns;
         result.columnCount = vectorColumns.length;
@@ -294,7 +292,11 @@ export function createVectorResource(
         ).length;
 
         const { unindexedColumns, smallTableCount } =
-          await findUnindexedVectorColumns(adapter, vectorColumns, indexes);
+          findUnindexedVectorColumns(
+            vectorColumns,
+            indexes,
+            existingIdxRes.rows ?? [],
+          );
         result.unindexedColumns = unindexedColumns;
         populateVectorRecommendations(result, smallTableCount);
       } catch {

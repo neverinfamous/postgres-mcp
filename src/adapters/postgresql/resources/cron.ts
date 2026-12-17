@@ -102,10 +102,9 @@ async function fetchRecentRunStats(
   return stats;
 }
 
-async function attachLastRuns(
+async function fetchLastRunsMap(
   adapter: PostgresAdapter,
-  jobs: CronJob[],
-): Promise<void> {
+): Promise<Map<number, { status: string; time: string }>> {
   const lastRunResult = await adapter.executeQuery(
     `SELECT DISTINCT ON (jobid)
             jobid,
@@ -122,6 +121,13 @@ async function attachLastRuns(
       time: toStr(row["last_run_time"]),
     });
   }
+  return lastRunMap;
+}
+
+function applyLastRuns(
+  jobs: CronJob[],
+  lastRunMap: ReadonlyMap<number, { status: string; time: string }>,
+): void {
   for (const job of jobs) {
     const lastRun = lastRunMap.get(job.jobid);
     if (lastRun) {
@@ -157,7 +163,7 @@ async function populateCronData(
   adapter: PostgresAdapter,
   result: CronResourceData,
 ): Promise<void> {
-  const [jobs, recentRuns, failedJobs, historyCheck] = await Promise.all([
+  const [jobs, recentRuns, failedJobs, historyCheck, lastRunMap] = await Promise.all([
     fetchCronJobs(adapter),
     fetchRecentRunStats(adapter),
     fetchFailedJobs(adapter),
@@ -166,12 +172,13 @@ async function populateCronData(
        FROM cron.job_run_details
        WHERE start_time < NOW() - INTERVAL '30 days'`,
     ),
+    fetchLastRunsMap(adapter),
   ]);
   result.jobs = jobs;
   result.jobCount = result.jobs.length;
   result.activeJobCount = result.jobs.filter((j) => j.active).length;
   result.recentRuns = recentRuns;
-  await attachLastRuns(adapter, result.jobs);
+  applyLastRuns(result.jobs, lastRunMap);
   result.failedJobs = failedJobs;
 
   const untrustedCommands = [

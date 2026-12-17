@@ -120,26 +120,26 @@ async function handleCitextListColumns(
   }
 
   const whereClause = conditions.join(" AND ");
-  const countResult = await adapter.executeQuery(
-    `SELECT COUNT(*) as total FROM information_schema.columns WHERE ${whereClause}`,
-    queryParams,
-  );
-  const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
-
   const result = await adapter.executeQuery(
     `SELECT
         table_schema as "schema",
         table_name as "tableName",
         column_name as "columnName",
         is_nullable as "isNullable",
-        column_default as "columnDefault"
+        column_default as "columnDefault",
+        COUNT(*) OVER () as _total_count
      FROM information_schema.columns
      WHERE ${whereClause}
      ORDER BY table_schema, table_name, ordinal_position
      LIMIT ${String(effectiveLimit)}`,
     queryParams,
   );
-  const columns = result.rows ?? [];
+  const rowsWithTotal = result.rows ?? [];
+  const totalCount =
+    rowsWithTotal.length > 0
+      ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
+      : 0;
+  const columns = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
 
   return {
     success: true,

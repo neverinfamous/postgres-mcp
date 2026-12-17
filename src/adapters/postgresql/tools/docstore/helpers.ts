@@ -250,21 +250,22 @@ export async function checkCollectionExists(
   | { exists: true }
   | { exists: false; reason: "schema" | "collection"; name: string }
 > {
-  if (schema) {
-    const schemaCheck = await adapter.executeQuery(
-      "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-      [schema],
-    );
-    if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-      return { exists: false, reason: "schema", name: schema };
-    }
+  const [schemaCheck, result] = await Promise.all([
+    schema
+      ? adapter.executeQuery(
+          "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
+          [schema],
+        )
+      : Promise.resolve(null),
+    adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables
+       WHERE table_schema = COALESCE($1, current_schema()) AND table_name = $2`,
+      [schema ?? null, collection],
+    ),
+  ]);
+  if (schema && (!schemaCheck?.rows || schemaCheck.rows.length === 0)) {
+    return { exists: false, reason: "schema", name: schema };
   }
-
-  const result = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables
-     WHERE table_schema = COALESCE($1, current_schema()) AND table_name = $2`,
-    [schema ?? null, collection],
-  );
   if ((result.rows?.length ?? 0) > 0) {
     return { exists: true };
   }

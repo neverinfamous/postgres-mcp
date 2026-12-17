@@ -102,7 +102,8 @@ export function createLocksResource(
     ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const locksResult = await adapter.executeQuery(`
+      const [locksResult, sessionResult] = await Promise.all([
+        adapter.executeQuery(`
                 SELECT
                     l.locktype,
                     l.mode,
@@ -123,14 +124,14 @@ export function createLocksResource(
                 WHERE l.pid != pg_backend_pid()
                 ORDER BY l.granted, a.query_start NULLS LAST
                 LIMIT 50
-            `);
-      const locks = (locksResult.rows ?? []).map(mapLockRow);
-
-      const sessionResult = await adapter.executeQuery(`
+            `),
+        adapter.executeQuery(`
                 SELECT COUNT(*) as count FROM pg_stat_activity 
                 WHERE pid != pg_backend_pid() 
                   AND state = 'active'
-            `);
+            `),
+      ]);
+      const locks = (locksResult.rows ?? []).map(mapLockRow);
       const activeSessions = Number(sessionResult.rows?.[0]?.["count"] ?? 0);
 
       const blockingLocks = locks.filter((lock) => !lock.granted);

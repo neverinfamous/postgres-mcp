@@ -41,25 +41,26 @@ async function buildNoDefaultResponse(
   adapter: PostgresAdapter,
   parentTable: string,
 ): Promise<Record<string, unknown>> {
-  const hasChildrenResult = await adapter.executeQuery(
-    `SELECT 1 FROM pg_inherits i
-     JOIN pg_class p ON p.oid = i.inhparent
-     JOIN pg_namespace pn ON pn.oid = p.relnamespace
-     WHERE (pn.nspname || '.' || p.relname) = $1
-     LIMIT 1`,
-    [parentTable],
-  );
-
   const [tableSchema, tableName] = parentTable.includes(".")
     ? [parentTable.split(".")[0], parentTable.split(".")[1]]
     : ["public", parentTable];
 
-  const partitionedCheckResult = await adapter.executeQuery(
-    `SELECT relkind FROM pg_class c
-     JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = $1 AND c.relname = $2`,
-    [tableSchema, tableName],
-  );
+  const [hasChildrenResult, partitionedCheckResult] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT 1 FROM pg_inherits i
+       JOIN pg_class p ON p.oid = i.inhparent
+       JOIN pg_namespace pn ON pn.oid = p.relnamespace
+       WHERE (pn.nspname || '.' || p.relname) = $1
+       LIMIT 1`,
+      [parentTable],
+    ),
+    adapter.executeQuery(
+      `SELECT relkind FROM pg_class c
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relname = $2`,
+      [tableSchema, tableName],
+    ),
+  ]);
 
   const isActuallyPartitioned =
     partitionedCheckResult.rows?.[0]?.["relkind"] === "p";

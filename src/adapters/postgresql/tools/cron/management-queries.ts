@@ -82,27 +82,25 @@ async function handleCronListJobs(
     if (!limitParsed.ok) return limitParsed.error;
     const { limitVal } = limitParsed;
 
-    let sql = `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active FROM cron.job`;
+    const countSelect = limitVal !== null ? ", COUNT(*) OVER () as _total_count" : "";
+    let sql = `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
     const queryParams: unknown[] = [];
     if (active !== undefined) {
       sql += " WHERE active = $1";
       queryParams.push(active);
     }
     sql += " ORDER BY jobid";
-
-    let totalCount: number | undefined;
     if (limitVal !== null) {
-      const countSql =
-        active !== undefined
-          ? "SELECT COUNT(*)::int as total FROM cron.job WHERE active = $1"
-          : "SELECT COUNT(*)::int as total FROM cron.job";
-      const countResult = await adapter.executeQuery(countSql, active !== undefined ? [active] : []);
-      totalCount = asNullableNumber(countResult.rows?.[0]?.["total"]) ?? undefined;
       sql += ` LIMIT ${String(limitVal)}`;
     }
 
     const result = await adapter.executeQuery(sql, queryParams);
-    const jobs: Record<string, unknown>[] = (result.rows ?? []).map((row) => {
+    const rawRows = result.rows ?? [];
+    const totalCount =
+      limitVal !== null && rawRows.length > 0 && rawRows[0]?.["_total_count"] !== undefined
+        ? Number(rawRows[0]["_total_count"])
+        : undefined;
+    const jobs: Record<string, unknown>[] = rawRows.map(({ _total_count, ...row }) => {
       const cmdRaw = asOptionalString(row["command"]);
       return {
         ...row,
@@ -258,27 +256,18 @@ async function handleCronJobRunDetails(
     const whereClause =
       conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    let totalCount: number | undefined;
-    let summaryStats: RunSummaryStats = { succeeded: 0, failed: 0, running: 0 };
-
-    if (limitVal !== null) {
-      const counts = await fetchRunSummaryCounts(
-        adapter,
-        whereClause,
-        queryParams,
-      );
-      totalCount = counts.totalCount;
-      summaryStats = counts.summaryStats;
-    }
-
     const limitClause = limitVal !== null ? `LIMIT ${String(limitVal)}` : "";
     const sql = `SELECT runid, jobid, job_pid, database, username, command, status, return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC ${limitClause}`;
-    const result = await adapter.executeQuery(sql, queryParams);
+    const [counts, result] = await Promise.all([
+      limitVal !== null
+        ? fetchRunSummaryCounts(adapter, whereClause, queryParams)
+        : Promise.resolve(null),
+      adapter.executeQuery(sql, queryParams),
+    ]);
+    const totalCount = counts?.totalCount;
     const rows = normalizeRunRows(result.rows ?? [], compact);
-
-    if (limitVal === null) {
-      summaryStats = summarizeRunRows(rows);
-    }
+    const summaryStats =
+      counts !== null ? counts.summaryStats : summarizeRunRows(rows);
 
     const truncated =
       limitVal !== null && totalCount !== undefined && rows.length < totalCount;

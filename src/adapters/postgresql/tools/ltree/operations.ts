@@ -15,7 +15,6 @@ import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   asBoolean,
-  asNumber,
   asString,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -137,16 +136,21 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
           qualifiedTable,
         );
 
-        let totalCount: number | undefined;
-        if (limit !== undefined) {
-          const countSql = `SELECT COUNT(*)::int as total FROM ${qualifiedTable} WHERE ${quotedCol} ~ $1::lquery`;
-          const countResult = await adapter.executeQuery(countSql, [pattern]);
-          totalCount = asNumber(countResult.rows?.[0]?.["total"]);
-        }
-
-        const sql = `SELECT *, nlevel(${quotedCol}) as depth FROM ${qualifiedTable} WHERE ${quotedCol} ~ $1::lquery ORDER BY ${quotedCol} ${limitClause}`;
+        const countSelect = limit !== undefined ? ", COUNT(*) OVER () as _total_count" : "";
+        const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ~ $1::lquery ORDER BY ${quotedCol} ${limitClause}`;
         const result = await adapter.executeQuery(sql, [pattern]);
-        const resultCount = result.rows?.length ?? 0;
+        const rawRows = result.rows ?? [];
+        const totalCount =
+          limit !== undefined && rawRows.length > 0
+            ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
+            : limit !== undefined
+              ? 0
+              : undefined;
+        const rows =
+          limit !== undefined
+            ? rawRows.map(({ _total_count, ...rest }) => rest)
+            : rawRows;
+        const resultCount = rows.length;
         const response: Record<string, unknown> = {
           success: true,
           pattern,
@@ -154,7 +158,7 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         };
 
         if (resultCount > 0) {
-          response["rows"] = result.rows;
+          response["rows"] = rows;
         }
 
         if (limit !== undefined && totalCount !== undefined) {
@@ -317,10 +321,19 @@ async function handleLtreeCreateIndex(
 
   await assertColumnIsLtree(adapter, schemaName, table, column, qualifiedTable);
 
-  const idxCheck = await adapter.executeQuery(
-    `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2) as exists`,
-    [schemaName, idxName],
-  );
+  const [idxCheck, semanticCheck] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2) as exists`,
+      [schemaName, idxName],
+    ),
+    adapter.executeQuery(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = $1 AND tablename = $2
+         AND indexdef ILIKE '%using gist%'
+         AND (indexdef ILIKE $3 OR indexdef ILIKE $4)`,
+      [schemaName, table, `%(${column})%`, `%("${column}")%`],
+    ),
+  ]);
   if (asBoolean(idxCheck.rows?.[0]?.["exists"])) {
     return {
       success: true,
@@ -333,13 +346,6 @@ async function handleLtreeCreateIndex(
     };
   }
 
-  const semanticCheck = await adapter.executeQuery(
-    `SELECT indexname FROM pg_indexes
-     WHERE schemaname = $1 AND tablename = $2
-       AND indexdef ILIKE '%using gist%'
-       AND (indexdef ILIKE $3 OR indexdef ILIKE $4)`,
-    [schemaName, table, `%(${column})%`, `%("${column}")%`],
-  );
   if (semanticCheck.rows && semanticCheck.rows.length > 0) {
     const existingName = asString(semanticCheck.rows[0]?.["indexname"]);
     return {

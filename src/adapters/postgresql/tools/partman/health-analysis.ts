@@ -176,15 +176,6 @@ async function fetchHealthConfigs(
   limit: number;
   applyLimit: boolean;
 }> {
-  const countParams: unknown[] = [];
-  let countSql = `SELECT COUNT(*) as total FROM ${partmanSchema}.part_config`;
-  if (parentTable !== undefined) {
-    countSql += " WHERE parent_table = $1";
-    countParams.push(parentTable);
-  }
-  const countResult = await adapter.executeQuery(countSql, countParams);
-  const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
-
   const effectiveRawLimit = rawLimit ?? DEFAULT_PARTMAN_LIMIT;
   if (!Number.isInteger(effectiveRawLimit) || effectiveRawLimit < 0) {
     throw new ValidationError("limit must be a non-negative integer");
@@ -195,7 +186,8 @@ async function fetchHealthConfigs(
   const queryParams: unknown[] = [];
   let configSql = `
     SELECT parent_table, control, partition_interval, premake,
-           retention, retention_keep_table, automatic_maintenance, template_table
+           retention, retention_keep_table, automatic_maintenance, template_table,
+           COUNT(*) OVER () AS _total_count
     FROM ${partmanSchema}.part_config
   `;
   if (parentTable !== undefined) {
@@ -208,8 +200,14 @@ async function fetchHealthConfigs(
   }
 
   const configResult = await adapter.executeQuery(configSql, queryParams);
+  const rawRows = configResult.rows ?? [];
+  const totalCount =
+    rawRows.length > 0
+      ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
+      : 0;
+  const configs = rawRows.map(({ _total_count, ...rest }) => rest);
   return {
-    configs: configResult.rows ?? [],
+    configs,
     totalCount,
     limit,
     applyLimit,

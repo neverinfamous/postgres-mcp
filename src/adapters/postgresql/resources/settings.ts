@@ -208,21 +208,8 @@ export function createSettingsResource(
                 ORDER BY category, name
             `);
 
-      const keySettings = await adapter.executeQuery(`
-                SELECT name, setting, unit
-                FROM pg_settings
-                WHERE name IN (
-                    'shared_buffers', 'work_mem', 'maintenance_work_mem', 
-                    'effective_cache_size', 'max_connections',
-                    'wal_level', 'max_wal_senders', 'wal_keep_size',
-                    'ssl', 'password_encryption', 'log_connections', 
-                    'log_disconnections', 'log_statement', 'log_min_duration_statement',
-                    'checkpoint_timeout', 'checkpoint_completion_target'
-                )
-            `);
-
       const settingsMap = new Map<string, SettingEntry>();
-      for (const row of keySettings.rows ?? []) {
+      for (const row of result.rows ?? []) {
         settingsMap.set(asString(row["name"]), {
           value: asString(row["setting"]),
           unit: asNullableString(row["unit"]),

@@ -216,7 +216,8 @@ function buildResourceAnalysisSql(
              ELSE 'Unknown'
            END as resource_classification,
            user_time, system_time, reads::float8 as reads, writes::float8 as writes,
-           pg_size_pretty(io_bytes::bigint) as io_pretty
+           pg_size_pretty(io_bytes::bigint) as io_pretty,
+           COUNT(*) OVER () as _total_count
     FROM query_metrics ORDER BY total_time_ms DESC LIMIT ${String(effectiveLimit)}`;
 }
 
@@ -291,18 +292,16 @@ async function handleKcacheResourceAnalysis(
     conditions.push(`(k.${cols.userTime} + k.${cols.systemTime} + k.${cols.reads} + k.${cols.writes}) > 0`);
     const whereClause = `WHERE ${conditions.join(" AND ")}`;
 
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as total FROM pg_stat_statements s
-       JOIN pg_stat_kcache() k ON s.queryid = k.queryid AND s.userid = k.userid AND s.dbid = k.dbid
-       ${whereClause}`,
-      queryParams,
-    );
-    const totalCount = Number(countResult.rows?.[0]?.["total"]) || 0;
     const result = await adapter.executeQuery(
       buildResourceAnalysisSql(cols, whereClause, previewLen, thresholdVal, effectiveLimit),
       queryParams,
     );
-    const rawRows = result.rows ?? [];
+    const rowsWithTotal = result.rows ?? [];
+    const totalCount =
+      rowsWithTotal.length > 0
+        ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
+        : 0;
+    const rawRows = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
     const effectiveTotalCount = Math.max(totalCount, rawRows.length);
     const rows = compactZeroFields(rawRows, parsed.compact ?? true);
     const { summary, recommendations } = buildResourceAnalysisSummary(rows, thresholdVal);

@@ -101,11 +101,10 @@ describe("Lookup Operations", () => {
     ).run({ iterations: 5000, warmupIterations: 50 });
   });
 
-  test("getAllToolNames() (cold, fresh parse)", async ({ bench }) => {
+  test("parseToolFilter(undefined) (no filter, cached catalog)", async ({ bench }) => {
     await bench(
-      "getAllToolNames() (cold, fresh parse)",
+      "parseToolFilter(undefined) (no filter, cached catalog)",
       () => {
-        // Parse from scratch to simulate cold path
         parseToolFilter(undefined);
       },
     ).run({ iterations: 500, warmupIterations: 10 });
@@ -142,13 +141,11 @@ describe("Filter Summary", () => {
     ).run({ iterations: 1000, warmupIterations: 10 });
   });
 
-  test("getToolGroupInfo() catalog (inline)", async ({ bench }) => {
-    await bench("getToolGroupInfo() catalog (inline)", () => {
-      return Object.entries(TOOL_GROUPS).map(([group, tools]) => ({
-        group: group as ToolGroup,
-        count: tools.length,
-        tools,
-      }));
-    }).run({ iterations: 2000, warmupIterations: 20 });
+  const fullConfig = parseToolFilter(undefined);
+
+  test("getFilterSummary() for full catalog", async ({ bench }) => {
+    await bench("getFilterSummary() for full catalog", () => {
+      getFilterSummary(fullConfig);
+    }).run({ iterations: 1000, warmupIterations: 10 });
   });
 });

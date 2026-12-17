@@ -129,6 +129,7 @@ async function maintainPartitionConfig(
   adapter: PostgresAdapter,
   partmanSchema: string,
   table: string,
+  tableExists: boolean,
   analyze: boolean | undefined,
   state: {
     maintained: string[];
@@ -136,7 +137,7 @@ async function maintainPartitionConfig(
     errors: { table: string; reason: string }[];
   },
 ): Promise<string> {
-  if (!(await checkTableExists(adapter, table))) {
+  if (!tableExists) {
     state.orphanedTables.push(table);
     return `Checked ${table} (orphaned)`;
   }
@@ -165,7 +166,9 @@ async function runAllMaintenance(
   analyze: boolean | undefined,
   context: RequestContext,
 ): Promise<Record<string, unknown>> {
-  const configsResult = await adapter.executeQuery(`SELECT parent_table FROM ${partmanSchema}.part_config`);
+  const configsResult = await adapter.executeQuery(
+    `SELECT parent_table, (to_regclass(parent_table) IS NOT NULL) AS table_exists FROM ${partmanSchema}.part_config`,
+  );
   const configs = configsResult.rows ?? [];
   const state = { maintained: [] as string[], orphanedTables: [] as string[], errors: [] as { table: string; reason: string }[] };
   const progress = buildProgressContext(context);
@@ -174,7 +177,8 @@ async function runAllMaintenance(
 
   await runSequential(configs, async (config) => {
     if (progress?.signal?.aborted === true) return;
-    const msg = await maintainPartitionConfig(adapter, partmanSchema, asString(config["parent_table"]), analyze, state);
+    const tableExists = config["table_exists"] === undefined ? true : Boolean(config["table_exists"]);
+    const msg = await maintainPartitionConfig(adapter, partmanSchema, asString(config["parent_table"]), tableExists, analyze, state);
     processed += 1;
     await sendProgress(progress, processed, totalConfigs, msg);
   });
@@ -399,14 +403,6 @@ async function handleShowConfig(
 
   const rawSchemaName = partmanSchema.replace(/^"|"$/g, "");
   const columns = await detectPartConfigColumns(adapter, rawSchemaName);
-  let countSql = `SELECT COUNT(*) as total FROM ${partmanSchema}.part_config`;
-  const countParams: unknown[] = [];
-  if (parsed.parentTable !== undefined) {
-    countSql += " WHERE parent_table = $1";
-    countParams.push(parsed.parentTable);
-  }
-  const countResult = await adapter.executeQuery(countSql, countParams);
-  const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
 
   const rawLimit = parsed.limit ?? DEFAULT_PARTMAN_LIMIT;
   if (!Number.isInteger(rawLimit) || rawLimit < 0) {
@@ -416,7 +412,7 @@ async function handleShowConfig(
   const applyLimit = limit > 0;
 
   const colList = columns.map((c) => `c.${c}`).join(", ");
-  let sql = `SELECT ${colList}, (to_regclass(c.parent_table) IS NULL) AS orphaned FROM ${partmanSchema}.part_config c`;
+  let sql = `SELECT ${colList}, (to_regclass(c.parent_table) IS NULL) AS orphaned, COUNT(*) OVER () AS _total_count FROM ${partmanSchema}.part_config c`;
   const queryParams: unknown[] = [];
   if (parsed.parentTable !== undefined) {
     sql += " WHERE c.parent_table = $1";
@@ -428,7 +424,12 @@ async function handleShowConfig(
   }
 
   const result = await adapter.executeQuery(sql, queryParams);
-  const configsWithStatus = (result.rows ?? []).map((config) => ({
+  const rawRows = result.rows ?? [];
+  const totalCount =
+    rawRows.length > 0
+      ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
+      : 0;
+  const configsWithStatus = rawRows.map(({ _total_count, ...config }) => ({
     ...config,
     orphaned: Boolean(config["orphaned"]),
   }));

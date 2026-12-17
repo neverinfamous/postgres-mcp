@@ -402,9 +402,7 @@ describe("Kcache Tools", () => {
     it("should classify queries as CPU-bound or I/O-bound", async () => {
       // First call: column detection
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-      // Second call: COUNT query for totalCount
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 3 }] });
-      // Third call: actual query
+      // Second call: actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
           {
@@ -412,18 +410,21 @@ describe("Kcache Tools", () => {
             resource_classification: "CPU-bound",
             cpu_time: 10,
             io_bytes: 1000,
+            _total_count: 3,
           },
           {
             queryid: "2",
             resource_classification: "I/O-bound",
             cpu_time: 1,
             io_bytes: 10000000,
+            _total_count: 3,
           },
           {
             queryid: "3",
             resource_classification: "Balanced",
             cpu_time: 5,
             io_bytes: 5000000,
+            _total_count: 3,
           },
         ],
       });
@@ -494,15 +495,13 @@ describe("Kcache Tools", () => {
     it("should recommend I/O optimization when I/O-bound > CPU-bound", async () => {
       // First call: column detection
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-      // Second call: COUNT query for totalCount
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 4 }] });
-      // Third call: actual query
+      // Second call: actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { resource_classification: "I/O-bound" },
-          { resource_classification: "I/O-bound" },
-          { resource_classification: "I/O-bound" },
-          { resource_classification: "CPU-bound" },
+          { resource_classification: "I/O-bound", _total_count: 4 },
+          { resource_classification: "I/O-bound", _total_count: 4 },
+          { resource_classification: "I/O-bound", _total_count: 4 },
+          { resource_classification: "CPU-bound", _total_count: 4 },
         ],
       });
 
@@ -520,14 +519,12 @@ describe("Kcache Tools", () => {
     it("should recommend balanced optimization when workload is balanced", async () => {
       // First call: column detection
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-      // Second call: COUNT query for totalCount
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 3 }] });
-      // Third call: actual query
+      // Second call: actual query with COUNT(*) OVER ()
       mockAdapter.executeQuery.mockResolvedValueOnce({
         rows: [
-          { resource_classification: "Balanced" },
-          { resource_classification: "Balanced" },
-          { resource_classification: "Balanced" },
+          { resource_classification: "Balanced", _total_count: 3 },
+          { resource_classification: "Balanced", _total_count: 3 },
+          { resource_classification: "Balanced", _total_count: 3 },
         ],
       });
 

@@ -28,6 +28,12 @@ import {
 } from "../../utils/pg-sql-classifier.js";
 import { redactPgSqlLiterals } from "../../utils/pg-sql-redactor.js";
 import { sanitizePgFtsQuery } from "../../adapters/postgresql/tools/text/fts-helpers.js";
+import {
+  getCached,
+  setCache,
+  invalidateTableCache,
+  type CacheEntry,
+} from "../../adapters/postgresql/adapter-cache.js";
 
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
@@ -168,11 +174,13 @@ describe("WHERE Clause Validation", () => {
     await bench(
       "validateWhereClause(blocked — early rejection)",
       () => {
+        let threw = false;
         try {
           validateWhereClause("1=1; DROP TABLE users;--");
         } catch {
-          // Expected
+          threw = true;
         }
+        if (!threw) throw new Error("Expected validateWhereClause to throw");
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
   });
@@ -217,11 +225,13 @@ describe("SQL Lexer, Classifier & Redactor", () => {
 
   test("classifySqlForRead(mutating CTE rejection)", async ({ bench }) => {
     await bench("classifySqlForRead(mutating CTE rejection)", () => {
+      let threw = false;
       try {
         classifySqlForRead(mutatingCte);
       } catch {
-        // Expected rejection
+        threw = true;
       }
+      if (!threw) throw new Error("Expected classifySqlForRead to throw");
     }).run({ iterations: 3000, warmupIterations: 30 });
   });
 
@@ -261,39 +271,29 @@ describe("FTS Query Sanitization", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 5. Metadata Cache Operations
+// 5. Metadata Cache Operations (adapter-cache.ts)
 // ---------------------------------------------------------------------------
 describe("Metadata Cache Operations", () => {
-  const cache = new Map<string, { data: unknown; timestamp: number }>();
+  const cache = new Map<string, CacheEntry>();
   const TTL_MS = 30000;
-  cache.set("schema", {
-    data: { tables: ["users", "orders"] },
-    timestamp: Date.now(),
-  });
-  cache.set("tables", {
-    data: [{ name: "users" }, { name: "orders" }],
-    timestamp: Date.now(),
-  });
+  setCache(cache, "describe:public.users", { tables: ["users", "orders"] });
 
-  test("cache hit + miss pattern", async ({ bench }) => {
+  test("getCached() hit + miss", async ({ bench }) => {
     await bench(
-      "cache hit + miss pattern",
+      "getCached() hit + miss",
       () => {
-        const entry = cache.get("schema");
-        if (entry && Date.now() - entry.timestamp <= TTL_MS) {
-          void entry.data;
-        }
-        cache.get("nonexistent");
+        void getCached(cache, "describe:public.users", TTL_MS);
+        void getCached(cache, "describe:public.nonexistent", TTL_MS);
       },
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
 
-  test("cache set + delete pattern", async ({ bench }) => {
+  test("setCache() + invalidateTableCache()", async ({ bench }) => {
     await bench(
-      "cache set + delete pattern",
+      "setCache() + invalidateTableCache()",
       () => {
-        cache.set("key", { data: "value", timestamp: Date.now() });
-        cache.delete("key");
+        setCache(cache, "describe:public.temp", { columns: ["id"] });
+        invalidateTableCache(cache, "temp", "public");
       },
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
