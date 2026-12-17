@@ -87,6 +87,8 @@ async function fetchObjectsByType(
     })
     .filter((k): k is "'r'" | "'v'" | "'m'" | "'S'" => k !== null);
 
+  const queries: Promise<ListedObject[]>[] = [];
+
   if (classKinds.length > 0) {
     const sql = `
       SELECT
@@ -100,7 +102,7 @@ async function fetchObjectsByType(
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind IN (${classKinds.join(", ")}) ${clause}
       ORDER BY n.nspname, c.relname`;
-    objects.push(...(await execFiltered(sql)));
+    queries.push(execFiltered(sql));
   }
 
   if (selectedTypes.includes("function") || selectedTypes.includes("procedure")) {
@@ -113,7 +115,7 @@ async function fetchObjectsByType(
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE p.prokind IN (${kindFilter.join(", ")}) ${clause}
       ORDER BY n.nspname, p.proname`;
-    objects.push(...(await execFiltered(sql)));
+    queries.push(execFiltered(sql));
   }
 
   if (selectedTypes.includes("index")) {
@@ -121,7 +123,7 @@ async function fetchObjectsByType(
       SELECT 'index' as type, n.nspname as schema, c.relname as name, pg_get_userbyid(c.relowner) as owner
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind = 'i' ${clause} ORDER BY n.nspname, c.relname`;
-    objects.push(...(await execFiltered(sql)));
+    queries.push(execFiltered(sql));
   }
 
   if (selectedTypes.includes("trigger")) {
@@ -129,9 +131,14 @@ async function fetchObjectsByType(
       SELECT DISTINCT 'trigger' as type, n.nspname as schema, t.tgname as name, pg_get_userbyid(c.relowner) as owner
       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE NOT t.tgisinternal ${clause} ORDER BY n.nspname, t.tgname`;
-    objects.push(...(await execFiltered(sql)));
+    queries.push(execFiltered(sql));
   }
 
+  if (queries.length === 0) return objects;
+  const batches = await Promise.all(queries);
+  for (const batch of batches) {
+    objects.push(...batch);
+  }
   return objects;
 }
 

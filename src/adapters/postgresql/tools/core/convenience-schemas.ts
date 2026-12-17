@@ -41,9 +41,16 @@ export async function validateTableExists(
 
   // Check if the schema exists first for granular error messages
   const schemaSql = `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`;
-  const schemaResult = client
-    ? await adapter.executeOnConnection(client, schemaSql, [schema])
-    : await adapter.executeQuery(schemaSql, [schema]);
+  const tableSql = `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`;
+  const [schemaResult, result] = client
+    ? [
+        await adapter.executeOnConnection(client, schemaSql, [schema]),
+        await adapter.executeOnConnection(client, tableSql, [schema, table]),
+      ]
+    : await Promise.all([
+        adapter.executeQuery(schemaSql, [schema]),
+        adapter.executeQuery(tableSql, [schema, table]),
+      ]);
 
   if (!schemaResult.rows || schemaResult.rows.length === 0) {
     return {
@@ -57,11 +64,6 @@ export async function validateTableExists(
       details: undefined,
     };
   }
-
-  const tableSql = `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`;
-  const result = client
-    ? await adapter.executeOnConnection(client, tableSql, [schema, table])
-    : await adapter.executeQuery(tableSql, [schema, table]);
 
   if (!result.rows || result.rows.length === 0) {
     return {

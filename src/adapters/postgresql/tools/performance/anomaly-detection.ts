@@ -261,12 +261,11 @@ async function handleDetectBloatRisk(
 
     const result = await adapter.executeQuery(`
       WITH top_bloat AS (
-        SELECT schemaname AS schema, relname AS table_name,
+        SELECT relid, schemaname AS schema, relname AS table_name,
                n_live_tup AS live_tuples, n_dead_tup AS dead_tuples,
                CASE WHEN n_live_tup + n_dead_tup > 0
                  THEN round((100.0 * n_dead_tup / (n_live_tup + n_dead_tup))::numeric, 2)
                  ELSE 0 END AS dead_pct,
-               pg_total_relation_size(relid) AS total_bytes,
                last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,
                vacuum_count, autovacuum_count, autoanalyze_count,
                EXTRACT(EPOCH FROM (now() - COALESCE(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum
@@ -274,7 +273,9 @@ async function handleDetectBloatRisk(
         WHERE n_live_tup >= ${String(minRows)} ${schemaFilter}
         ORDER BY n_dead_tup DESC LIMIT 50
       )
-      SELECT *, pg_size_pretty(total_bytes) AS total_size
+      SELECT schema, table_name, live_tuples, dead_tuples, dead_pct,
+             pg_total_relation_size(relid) AS total_bytes, pg_size_pretty(pg_total_relation_size(relid)) AS total_size,
+             last_vacuum, last_autovacuum, last_analyze, last_autoanalyze, vacuum_count, autovacuum_count, autoanalyze_count, seconds_since_vacuum
       FROM top_bloat`);
 
     const tables = (result.rows ?? [])
