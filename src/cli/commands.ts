@@ -3,7 +3,6 @@
  */
 
 import type { Command } from "commander";
-import { PostgresAdapter } from "../adapters/postgresql/index.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { VERSION } from "../utils/version.js";
 
@@ -17,7 +16,8 @@ interface InfoOptions {
   json?: boolean;
 }
 
-function runListToolsCommand(options: ListToolsOptions): void {
+async function runListToolsCommand(options: ListToolsOptions): Promise<void> {
+  const { PostgresAdapter } = await import("../adapters/postgresql/index.js");
   const adapter = new PostgresAdapter();
   const tools = adapter.getToolDefinitions();
   const supportedGroups = adapter.getSupportedToolGroups();
@@ -78,7 +78,8 @@ function runListToolsCommand(options: ListToolsOptions): void {
 
 const SERVER_BUILT_IN_RESOURCE_COUNT = 3; // postgres://help, postgres://audit, postgres://metrics
 
-function runInfoCommand(options: InfoOptions): void {
+async function runInfoCommand(options: InfoOptions): Promise<void> {
+  const { PostgresAdapter } = await import("../adapters/postgresql/index.js");
   const adapter = new PostgresAdapter();
   const tools = adapter.getToolDefinitions();
   const resources = adapter.getResourceDefinitions();

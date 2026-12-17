@@ -125,7 +125,8 @@ export function handlePrometheusMetrics(
   isHead = false,
 ): number {
   const body = metrics.toPrometheus();
-  const byteLength = Buffer.byteLength(body, "utf8");
+  const bodyBuf = Buffer.from(body, "utf8");
+  const byteLength = bodyBuf.length;
   res.writeHead(200, {
     "Content-Type": PROMETHEUS_CONTENT_TYPE,
     "Content-Length": String(byteLength),
@@ -134,7 +135,7 @@ export function handlePrometheusMetrics(
   if (isHead) {
     res.end();
   } else {
-    res.end(body);
+    res.end(bodyBuf);
   }
   return byteLength;
 }

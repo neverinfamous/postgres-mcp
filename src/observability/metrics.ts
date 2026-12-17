@@ -126,7 +126,7 @@ export class MetricsRegistry {
     }
     try {
       this.systemDb.saveMetricsSnapshot(
-        this.getToolSnapshot(),
+        this.getToolSnapshot(true),
         this.getResourceSnapshot(),
         this.getCacheSnapshot(),
       );
@@ -298,9 +298,10 @@ export class MetricsRegistry {
     this.httpErrors.record(statusCode);
   }
 
-  getToolSnapshot(): Map<string, MetricSummary> {
+  getToolSnapshot(activeOnly = false): Map<string, MetricSummary> {
     const snapshot = new Map<string, MetricSummary>();
     for (const [name, metric] of this.tools.entries()) {
+      if (activeOnly && metric.calls === 0) continue;
       snapshot.set(name, metric.getSummary());
     }
     return snapshot;
@@ -323,7 +324,9 @@ export class MetricsRegistry {
     const stats = this.poolStatsProvider();
     if (stats === null) return null;
     const utilizationRatio =
-      stats.total > 0 ? Number((stats.active / stats.total).toFixed(4)) : 0;
+      stats.total > 0
+        ? Math.round((stats.active / stats.total) * 10_000) / 10_000
+        : 0;
     return {
       total: stats.total,
       active: stats.active,

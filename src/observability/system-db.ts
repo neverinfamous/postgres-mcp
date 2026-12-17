@@ -229,7 +229,6 @@ export class SystemDb {
       )
       SELECT a.* FROM top_ids
       CROSS JOIN audit_logs a ON a.id = top_ids.id
-      ORDER BY a.timestamp DESC, a.id DESC
     `;
     const rows: unknown[] = this.prepareCached(dataSql).all(
       ...params,

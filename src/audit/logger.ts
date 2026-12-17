@@ -317,13 +317,16 @@ export class AuditLogger {
     }
 
     try {
-      await this.assertNotSymlink(this.config.logPath);
+      const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+      if (noFollowFlag === 0) {
+        await this.assertNotSymlink(this.config.logPath);
+      }
       // Open directly — avoids TOCTOU race between stat() and open()
       let fh: Awaited<ReturnType<typeof open>>;
       try {
         fh = await open(
           this.config.logPath,
-          fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0),
+          fsConstants.O_RDONLY | noFollowFlag,
         );
       } catch {
         // File does not exist yet

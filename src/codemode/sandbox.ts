@@ -31,14 +31,30 @@ export class CodeModeSandbox {
   private warmEnvPromise: Promise<WarmIsolateEnv | null> | null = null;
   private prewarmTimer: ReturnType<typeof setImmediate> | null = null;
 
-  private constructor(options: Required<SandboxOptions>) {
+  private constructor(options: Required<SandboxOptions>, deferPrewarm = false) {
     this.options = options;
-    this.warmEnvPromise = prewarmIsolateEnv(ivm, this.options.memoryLimitMb);
+    if (deferPrewarm) {
+      this.prewarmTimer = setImmediate(() => {
+        this.prewarmTimer = null;
+        if (!this.disposed && this.warmEnvPromise === null) {
+          this.warmEnvPromise = prewarmIsolateEnv(
+            ivm,
+            this.options.memoryLimitMb,
+          );
+        }
+      });
+      this.prewarmTimer.unref();
+    } else {
+      this.warmEnvPromise = prewarmIsolateEnv(ivm, this.options.memoryLimitMb);
+    }
   }
 
-  static create(options?: SandboxOptions): CodeModeSandbox {
+  static create(
+    options?: SandboxOptions,
+    deferPrewarm = false,
+  ): CodeModeSandbox {
     const opts = { ...DEFAULT_SANDBOX_OPTIONS, ...options };
-    return new CodeModeSandbox(opts);
+    return new CodeModeSandbox(opts, deferPrewarm);
   }
 
   async execute(
@@ -161,7 +177,7 @@ export class SandboxPool {
     );
 
     for (let i = 0; i < this.options.minInstances; i++) {
-      const sandbox = CodeModeSandbox.create(this.sandboxOptions);
+      const sandbox = CodeModeSandbox.create(this.sandboxOptions, i > 0);
       this.available.push(sandbox);
     }
 

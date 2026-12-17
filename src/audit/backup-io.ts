@@ -18,7 +18,6 @@ import {
 import { join } from "node:path";
 import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
 import { promisify } from "node:util";
-import { runSequential } from "../utils/async-helpers.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import {
   DEFAULT_MAX_DATA_SIZE_BYTES,
@@ -156,23 +155,36 @@ export async function pruneExpiredSnapshots(
   );
   fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
 
-  let deleted = 0;
   const now = Date.now();
   const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+  const toDelete: string[] = [];
 
-  await runSequential(fileInfos, async (info) => {
+  for (const info of fileInfos) {
     const age = now - info.mtime.getTime();
     const overAge = age > maxAgeMs;
-    const overCount = fileInfos.length - deleted > maxCount;
+    const remaining = fileInfos.length - toDelete.length;
+    const overCount = remaining > maxCount;
     if (overAge || overCount) {
-      try {
-        await unlink(info.path);
-        deleted++;
-      } catch {
-        // Skip undeletable files
-      }
+      toDelete.push(info.path);
     }
-  });
+  }
+
+  let deleted = 0;
+  let nextIdx = 0;
+  const worker = async (): Promise<void> => {
+    const p = toDelete[nextIdx++];
+    if (p === undefined) return;
+    try {
+      await unlink(p);
+      deleted++;
+    } catch {
+      // Skip undeletable files
+    }
+    await worker();
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(8, toDelete.length) }, () => worker()),
+  );
 
   if (deleted > 0) {
     process.stderr.write(

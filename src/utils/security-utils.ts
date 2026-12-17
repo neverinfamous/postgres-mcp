@@ -104,10 +104,11 @@ function assertValidIoPathSyntax(
 }
 
 function resolveIterativeRealpath(resolved: string): string {
+  const fsRoot = pathParse(resolved).root;
   let currentDir = resolved;
   let existingRealPath = "";
 
-  while (currentDir !== pathParse(currentDir).root) {
+  while (currentDir !== fsRoot) {
     try {
       existingRealPath = resolveRealpath(currentDir);
       break;

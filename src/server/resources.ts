@@ -48,6 +48,10 @@ const helpDirectoryCache = new WeakMap<
   ReadonlySet<string>,
   CachedHelpDirectory
 >();
+const helpGroupCache = new WeakMap<
+  ReadonlySet<string>,
+  Map<string, string>
+>();
 
 function enforceReadAuth(uri: string, connectedDb?: string): void {
   const authCtx = getAuthContext();
@@ -127,6 +131,18 @@ function buildHelpGroupPayload(
     );
   }
 
+  let groupMap = helpGroupCache.get(enabledTools);
+  const cachedText = groupMap?.get(group);
+  if (cachedText !== undefined) {
+    return {
+      contents: [
+        { uri: uri.href, mimeType: "application/json", text: cachedText },
+      ],
+      ttlMs: HELP_TTL_MS,
+      cacheScope: "public" as const,
+    };
+  }
+
   const formattedTools = formatGroupToolsForHelp(
     group,
     adapter.getToolDefinitions(),
@@ -151,6 +167,12 @@ function buildHelpGroupPayload(
     tools: formattedTools,
     helpContent: content,
   });
+
+  if (groupMap === undefined) {
+    groupMap = new Map<string, string>();
+    helpGroupCache.set(enabledTools, groupMap);
+  }
+  groupMap.set(group, text);
 
   return {
     contents: [{ uri: uri.href, mimeType: "application/json", text }],

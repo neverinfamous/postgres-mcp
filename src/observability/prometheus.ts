@@ -347,18 +347,6 @@ function appendHttpAndRuntimeMetrics(
   lines.push("# TYPE postgres_mcp_http_tx_bytes_total counter");
   lines.push(`postgres_mcp_http_tx_bytes_total ${String(traffic.txBytes)}`);
 
-  const info = registry.getServerInfoSnapshot();
-  const infoLabels =
-    `{version="${escapePromLabel(info.version)}",` +
-    `adapter="${escapePromLabel(info.adapter)}",` +
-    `node_version="${escapePromLabel(info.nodeVersion)}",` +
-    `platform="${escapePromLabel(info.platform)}"}`;
-  lines.push(
-    "# HELP postgres_mcp_server_info Static server build and runtime metadata",
-  );
-  lines.push("# TYPE postgres_mcp_server_info gauge");
-  lines.push(`postgres_mcp_server_info${infoLabels} 1`);
-
   const mem = process.memoryUsage();
   const activeHandles = hasActiveHandlesApi(process)
     ? process._getActiveHandles().length
@@ -396,6 +384,17 @@ export function formatPrometheusStaticPrefix(registry: MetricsRegistry): string 
   appendToolMetrics(lines, registry);
   appendResourceMetrics(lines, registry);
   appendCacheMetrics(lines, registry);
+  const info = registry.getServerInfoSnapshot();
+  const infoLabels =
+    `{version="${escapePromLabel(info.version)}",` +
+    `adapter="${escapePromLabel(info.adapter)}",` +
+    `node_version="${escapePromLabel(info.nodeVersion)}",` +
+    `platform="${escapePromLabel(info.platform)}"}`;
+  lines.push(
+    "# HELP postgres_mcp_server_info Static server build and runtime metadata",
+  );
+  lines.push("# TYPE postgres_mcp_server_info gauge");
+  lines.push(`postgres_mcp_server_info${infoLabels} 1`);
   return lines.join("\n");
 }
 

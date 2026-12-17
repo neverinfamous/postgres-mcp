@@ -96,29 +96,52 @@ function scanQuotedSequence(
   startQuoteIdx: number,
   quote: "'" | '"',
   allowBackslashEscape: boolean,
-): { content: string; nextIndex: number } {
+): { content: string; nextIndex: number; hasNonAscii: boolean } {
+  const start = startQuoteIdx + 1;
+  let i = start;
+  let lastClean = start;
   let content = "";
-  let i = startQuoteIdx + 1;
+  let hasNonAscii = false;
+
   while (i < sql.length) {
+    const code = sql.charCodeAt(i);
+    if (code > 0x7f) {
+      hasNonAscii = true;
+    }
     const ch = sql[i] ?? "";
     if (allowBackslashEscape && ch === "\\") {
       const escaped = sql[i + 1];
       if (escaped === undefined) {
         throw new ValidationError("Unterminated escape string literal in SQL");
       }
+      if (escaped.charCodeAt(0) > 0x7f) {
+        hasNonAscii = true;
+      }
+      if (i > lastClean) {
+        content += sql.slice(lastClean, i);
+      }
       content += escaped;
       i += 2;
+      lastClean = i;
       continue;
     }
     if (ch === quote) {
       if (sql[i + 1] === quote) {
+        if (i > lastClean) {
+          content += sql.slice(lastClean, i);
+        }
         content += quote;
         i += 2;
+        lastClean = i;
         continue;
       }
-      return { content, nextIndex: i + 1 };
+      const tail = i > lastClean ? sql.slice(lastClean, i) : "";
+      return {
+        content: content.length === 0 ? tail : content + tail,
+        nextIndex: i + 1,
+        hasNonAscii,
+      };
     }
-    content += ch;
     i++;
   }
   throw new ValidationError(
@@ -248,7 +271,9 @@ function tryScanLiteralOrIdent(
   }
   if (ch === "'" || ch === '"') {
     const scanned = scanQuotedSequence(sql, i, ch, false);
-    const norm = scanned.content.normalize("NFC");
+    const norm = scanned.hasNonAscii
+      ? scanned.content.normalize("NFC")
+      : scanned.content;
     if (ch === '"' && norm.length === 0) {
       throw new ValidationError("Empty quoted identifier is not allowed");
     }
@@ -279,15 +304,14 @@ function skipCommentOrThrow(
     if (forbidComments) {
       throw new ValidationError("contains SQL line comment");
     }
-    const commentBody = sql.slice(i + 2);
-    const nlIdx = commentBody.indexOf("\n");
-    const lineRest = nlIdx === -1 ? commentBody : commentBody.slice(0, nlIdx);
+    const nlIdx = sql.indexOf("\n", i + 2);
+    const lineRest = nlIdx === -1 ? sql.slice(i + 2) : sql.slice(i + 2, nlIdx);
     if (hasPrecedingTokens && lineRest.trim() === "") {
       throw new ValidationError(
         "Query contains potentially dangerous patterns: trailing line comment",
       );
     }
-    return nlIdx === -1 ? sql.length : i + 2 + nlIdx + 1;
+    return nlIdx === -1 ? sql.length : nlIdx + 1;
   }
   if (forbidComments) {
     throw new ValidationError("contains SQL block comment");
