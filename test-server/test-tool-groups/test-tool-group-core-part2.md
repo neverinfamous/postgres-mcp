@@ -292,7 +292,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Code mode (`pg_execute_code`) deterministic items:**
 
-53. `pg_execute_code({code: "return await pg.core.help()"})` → verify lists ~20 core methods
+53. `pg_execute_code({code: "return await pg.core.help()"})` → verify lists 24 core methods
 54. `pg_execute_code({code: "return await pg.count('test_products')"})` → verify works via top-level alias
 55. `pg_execute_code({code: "return await pg.exists('test_products', 'id = 1')"})` → verify positional args work
 56. `pg_execute_code({code: "return await pg.core.readQuery({sql: 'SELECT 1 AS n'})"})` → verify `{rows: [{n: 1}]}`
