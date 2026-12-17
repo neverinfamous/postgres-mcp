@@ -17,8 +17,6 @@
         "-e",
         "POSTGRES_DATABASE",
         "-e",
-        "POSTGRES_URL",
-        "-e",
         "POSTGRES_TOOL_FILTER",
         "-e",
         "LOG_LEVEL",
@@ -36,6 +34,8 @@
         "AUDIT_REDACT",
         "-e",
         "ALLOWED_IO_ROOTS",
+        "-e",
+        "CODE_MODE_MAX_RESULT_SIZE",
         "writenotenow/postgres-mcp:latest",
         "--tool-filter",
         "codemode",
@@ -48,7 +48,6 @@
         "POSTGRES_USER": "your_username",
         "POSTGRES_PASSWORD": "your_password",
         "POSTGRES_DATABASE": "your_database",
-        "POSTGRES_URL": "postgres://user:pass@host.docker.internal:5432/db",
         "POSTGRES_TOOL_FILTER": "",
         "LOG_LEVEL": "info",
         "MCP_AUTH_TOKEN": "",
@@ -59,6 +58,39 @@
         "AUDIT_REDACT": "false",
         "ALLOWED_IO_ROOTS": "/tmp/postgres-logs",
         "CODE_MODE_MAX_RESULT_SIZE": "102400"
+      }
+    },
+    "postgres-mcp-ecosystem": {
+      "command": "docker",
+      "args": [
+        "run",
+        "--rm",
+        "-i",
+        "-e",
+        "POSTGRES_URL",
+        "-e",
+        "PGBOUNCER_URL",
+        "-e",
+        "PATRONI_URL",
+        "-e",
+        "PATRONI_ALLOW_PRIVATE_IPS",
+        "-e",
+        "PGBACKREST_STANZA",
+        "-e",
+        "ALLOWED_IO_ROOTS",
+        "writenotenow/postgres-mcp:latest",
+        "--tool-filter",
+        "codemode",
+        "--audit-log",
+        "/tmp/postgres-logs/audit.jsonl"
+      ],
+      "env": {
+        "POSTGRES_URL": "postgresql://postgres:your_password@host.docker.internal:5432/postgres",
+        "PGBOUNCER_URL": "postgresql://postgres:your_password@host.docker.internal:6432/pgbouncer",
+        "PATRONI_URL": "https://patroni-1.internal:8008",
+        "PATRONI_ALLOW_PRIVATE_IPS": "true",
+        "PGBACKREST_STANZA": "main",
+        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs"
       }
     }
   }

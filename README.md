@@ -508,6 +508,26 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `PGBACKREST_TIMEOUT_MS`      | `60000`      | pgBackRest CLI timeout (ms, `1000–600000`)                                         | `--pgbackrest-timeout`           |
 | `ALLOW_PGBACKREST_RESTORE`   | `false`      | Permit live `pg_backrest_restore` (requires `confirm: true` + `ALLOWED_IO_ROOTS`)  | `--allow-pgbackrest-restore`     |
 
+Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `--tool-filter codemode` (or use `--tool-filter ecosystem` for the 39 direct HA/ecosystem tools):
+
+```json
+{
+  "mcpServers": {
+    "postgres-mcp": {
+      "command": "node",
+      "args": ["/path/to/postgres-mcp/dist/cli.js", "--transport", "stdio", "--tool-filter", "codemode"],
+      "env": {
+        "POSTGRES_URL": "postgresql://postgres:your_password@127.0.0.1:5432/postgres",
+        "PGBOUNCER_URL": "postgresql://postgres:your_password@127.0.0.1:6432/pgbouncer",
+        "PATRONI_URL": "https://patroni-1.internal:8008",
+        "PATRONI_ALLOW_PRIVATE_IPS": "true",
+        "PGBACKREST_STANZA": "main"
+      }
+    }
+  }
+}
+```
+
 > **Aliases:** `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` (and `HOST` for `MCP_HOST`) are also supported.
 
 > **Pool Tuning for IAM Auth:** For cloud-managed databases with IAM authentication (e.g., AWS RDS, Google Cloud SQL), use `--pool-max` to control pool size.
