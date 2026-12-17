@@ -229,7 +229,11 @@ export function createSetupCitextPrompt(): PromptDefinition {
       const useCase = args["useCase"] ?? "email";
       const title = useCase.charAt(0).toUpperCase() + useCase.slice(1);
       const example =
-        CITEXT_USE_CASES[useCase] ?? CITEXT_USE_CASES["domains"] ?? "";
+        (Object.hasOwn(CITEXT_USE_CASES, useCase)
+          ? CITEXT_USE_CASES[useCase]
+          : undefined) ??
+        CITEXT_USE_CASES["domains"] ??
+        "";
 
       return Promise.resolve(
         `# citext Setup Guide - ${title}s\n\n${CITEXT_INTRO}\n${example}\n${CITEXT_FOOTER}`,

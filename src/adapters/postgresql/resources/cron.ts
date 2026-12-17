@@ -8,6 +8,10 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 
 interface CronJob {
   jobid: number;
@@ -40,6 +44,7 @@ interface CronResourceData {
     lastFailure: string;
     failureCount: number;
   }[];
+  untrustedCommandDigest?: string;
   recommendations: string[];
 }
 
@@ -65,8 +70,8 @@ async function fetchCronJobs(adapter: PostgresAdapter): Promise<CronJob[]> {
   return jobsResult.rows.map((row) => ({
     jobid: Number(row["jobid"]),
     jobname: typeof row["jobname"] === "string" ? row["jobname"] : null,
-    schedule: toStr(row["schedule"]),
-    command: toStr(row["command"]),
+    schedule: sanitizeLogText(toStr(row["schedule"])),
+    command: sanitizeLogText(toStr(row["command"])),
     nodename: toStr(row["nodename"]),
     nodeport: Number(row["nodeport"]),
     database: toStr(row["database"]),
@@ -141,8 +146,8 @@ async function fetchFailedJobs(
   );
   return (failedResult.rows ?? []).map((row) => ({
     jobid: Number(row["jobid"]),
-    command: toStr(row["command"]).substring(0, 100),
-    lastFailure: toStr(row["return_message"]),
+    command: sanitizeLogText(toStr(row["command"]).substring(0, 100)),
+    lastFailure: sanitizeLogText(toStr(row["return_message"])),
     failureCount: Number(row["failure_count"]),
   }));
 }
@@ -157,6 +162,17 @@ async function populateCronData(
   result.recentRuns = await fetchRecentRunStats(adapter);
   await attachLastRuns(adapter, result.jobs);
   result.failedJobs = await fetchFailedJobs(adapter);
+
+  const untrustedCommands = [
+    ...result.jobs.map((j) => j.command),
+    ...result.failedJobs.flatMap((f) => [f.command, f.lastFailure]),
+  ].filter((s) => s !== "");
+  if (untrustedCommands.length > 0) {
+    result.untrustedCommandDigest = fenceUntrustedContent(
+      untrustedCommands.join("\n"),
+      4096,
+    );
+  }
 
   if (result.jobCount === 0) {
     result.recommendations.push(

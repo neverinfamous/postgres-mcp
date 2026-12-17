@@ -1363,3 +1363,71 @@ describe("pg_migration optional table branch", () => {
     expect(result).not.toContain("**Table:**");
   });
 });
+
+describe("ecosystem, restore, docstore, filtered tool index, and prototype safety", () => {
+  let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
+  let prompts: ReturnType<typeof getPostgresPrompts>;
+  let mockContext: ReturnType<typeof createMockRequestContext>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAdapter = createMockPostgresAdapter();
+    (
+      mockAdapter.getToolDefinitions as ReturnType<typeof vi.fn>
+    ).mockReturnValue([
+      { name: "pg_read_query", description: "Read", group: "core" },
+      { name: "pg_write_query", description: "Write", group: "core" },
+    ]);
+    mockAdapter.getEnabledToolNames.mockReturnValue(new Set(["pg_read_query"]));
+    prompts = getPostgresPrompts(mockAdapter as unknown as PostgresAdapter);
+    mockContext = createMockRequestContext();
+  });
+
+  it("should render ecosystem, replication, safe-restore, and docstore prompts", async () => {
+    const targets = [
+      "pg_setup_replication",
+      "pg_setup_pgbouncer",
+      "pg_setup_patroni",
+      "pg_setup_pgbackrest",
+      "pg_safe_restore_workflow",
+      "pg_setup_docstore",
+    ];
+    for (const name of targets) {
+      const prompt = prompts.find((p) => p.name === name);
+      expect(prompt).toBeDefined();
+      const result = (await prompt!.handler({}, mockContext)) as string;
+      expect(result.length).toBeGreaterThan(50);
+    }
+  });
+
+  it("should filter pg_tool_index by adapter.getEnabledToolNames()", async () => {
+    const prompt = prompts.find((p) => p.name === "pg_tool_index")!;
+    const result = (await prompt.handler({}, mockContext)) as string;
+    expect(result).toContain("pg_read_query");
+    expect(result).not.toContain("pg_write_query");
+  });
+
+  it("should not crash or leak Object.prototype properties on prototype keys", async () => {
+    const protoKeys = ["toString", "constructor", "valueOf"];
+    const targetPrompts = [
+      { name: "pg_extension_setup", argKey: "extensionName" },
+      { name: "pg_backup_strategy", argKey: "backupType" },
+      { name: "pg_setup_citext", argKey: "useCase" },
+      { name: "pg_setup_ltree", argKey: "useCase" },
+      { name: "pg_setup_pgcron", argKey: "useCase" },
+      { name: "pg_setup_pgcrypto", argKey: "useCase" },
+      { name: "pg_setup_postgis", argKey: "useCase" },
+    ];
+    for (const { name, argKey } of targetPrompts) {
+      const prompt = prompts.find((p) => p.name === name)!;
+      for (const key of protoKeys) {
+        const result = (await prompt.handler(
+          { [argKey]: key },
+          mockContext,
+        )) as string;
+        expect(result).not.toContain("[native code]");
+        expect(result).not.toContain("undefined");
+      }
+    }
+  });
+});

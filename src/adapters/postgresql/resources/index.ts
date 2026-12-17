@@ -43,7 +43,7 @@ import { createDocstoreResource } from "./docstore.js";
 /**
  * Get all PostgreSQL resources (22 total)
  *
- * Core (7):
+ * Core (6):
  * - postgres://schema - Full database schema
  * - postgres://tables - Table listing with metadata
  * - postgres://settings - PostgreSQL configuration
@@ -71,6 +71,9 @@ import { createDocstoreResource } from "./docstore.js";
  *
  * Utility (1):
  * - postgres://insights - Business insights memo from pg_append_insight
+ *
+ * Data (1):
+ * - postgres://docstore - JSONB document-collection inventory and stats
  *
  */
 export function getPostgresResources(

@@ -301,7 +301,11 @@ export function createSetupPgcryptoPrompt(): PromptDefinition {
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(" ");
       const section =
-        PGCRYPTO_USE_CASES[useCase] ?? PGCRYPTO_USE_CASES["hmac"] ?? "";
+        (Object.hasOwn(PGCRYPTO_USE_CASES, useCase)
+          ? PGCRYPTO_USE_CASES[useCase]
+          : undefined) ??
+        PGCRYPTO_USE_CASES["hmac"] ??
+        "";
 
       return Promise.resolve(
         `# pgcrypto Setup Guide - ${title}\n\n${PGCRYPTO_INTRO}\n${section}\n${PGCRYPTO_FOOTER}`,

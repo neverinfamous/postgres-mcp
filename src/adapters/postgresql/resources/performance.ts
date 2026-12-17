@@ -8,8 +8,13 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type {
   ResourceDefinition,
   RequestContext,
+  QueryResult,
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 
 const SLOW_QUERY_THRESHOLD_MS = 1000;
 const HIGH_COST_THRESHOLD_MS = 5000;
@@ -47,10 +52,47 @@ async function buildNoQueryData(
   };
 }
 
-async function fetchPerformanceMetrics(
-  adapter: PostgresAdapter,
-): Promise<Record<string, unknown>> {
-  const topQueries = await adapter.executeQuery(`
+function sanitizeQueryPreviewRows(
+  rows: Record<string, unknown>[] | undefined,
+): Record<string, unknown>[] {
+  return (rows ?? []).map((row) => ({
+    ...row,
+    ...(typeof row["query_preview"] === "string"
+      ? { query_preview: sanitizeLogText(row["query_preview"]) }
+      : {}),
+  }));
+}
+
+function buildPerformanceRecommendations(
+  slowCount: number,
+  highCostCount: number,
+): string[] {
+  const recommendations = [
+    "Use pg_explain_analyze for detailed query analysis",
+    "Consider pg_query_plan_compare for optimization testing",
+  ];
+  if (slowCount > 0) {
+    recommendations.unshift(
+      `${String(slowCount)} queries with mean time > ${String(SLOW_QUERY_THRESHOLD_MS)}ms detected. Consider adding indexes or query optimization.`,
+    );
+  }
+  if (highCostCount > 0) {
+    recommendations.unshift(
+      `${String(highCostCount)} high-cost queries detected (total time > ${String(HIGH_COST_THRESHOLD_MS)}ms).`,
+    );
+  }
+  return recommendations;
+}
+
+async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
+  topQueries: QueryResult;
+  slowQueries: QueryResult;
+  highCostQueries: QueryResult;
+  summary: QueryResult;
+}> {
+  const [topQueries, slowQueries, highCostQueries, summary] = await Promise.all(
+    [
+      adapter.executeQuery(`
         SELECT LEFT(query, 200) as query_preview, calls,
                round(total_exec_time::numeric, 2) as total_time_ms,
                round(mean_exec_time::numeric, 2) as mean_time_ms,
@@ -62,9 +104,8 @@ async function fetchPerformanceMetrics(
           AND calls > 0
         ORDER BY total_exec_time DESC
         LIMIT 20
-    `);
-
-  const slowQueries = await adapter.executeQuery(`
+      `),
+      adapter.executeQuery(`
         SELECT LEFT(query, 200) as query_preview, calls,
                round(mean_exec_time::numeric, 2) as mean_time_ms,
                round(total_exec_time::numeric, 2) as total_time_ms
@@ -74,9 +115,8 @@ async function fetchPerformanceMetrics(
           AND mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
         ORDER BY mean_exec_time DESC
         LIMIT 10
-    `);
-
-  const highCostQueries = await adapter.executeQuery(`
+      `),
+      adapter.executeQuery(`
         SELECT LEFT(query, 200) as query_preview, calls,
                round(total_exec_time::numeric, 2) as total_time_ms,
                round(mean_exec_time::numeric, 2) as mean_time_ms
@@ -86,46 +126,58 @@ async function fetchPerformanceMetrics(
           AND total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}
         ORDER BY total_exec_time DESC
         LIMIT 10
-    `);
-
-  const summary = await adapter.executeQuery(`
+      `),
+      adapter.executeQuery(`
         SELECT COUNT(*) as total_queries, SUM(calls) as total_calls,
                round(SUM(total_exec_time)::numeric, 2) as total_time_ms,
                round(AVG(mean_exec_time)::numeric, 2) as avg_time_ms
         FROM pg_stat_statements
         WHERE userid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
           AND calls > 0
-    `);
-
-  const recommendations = [
-    "Use pg_explain_analyze for detailed query analysis",
-    "Consider pg_query_plan_compare for optimization testing",
-  ];
-  const slowCount = slowQueries.rows?.length ?? 0;
-  const highCostCount = highCostQueries.rows?.length ?? 0;
-
-  if (slowCount > 0) {
-    recommendations.unshift(
-      `${String(slowCount)} queries with mean time > ${String(SLOW_QUERY_THRESHOLD_MS)}ms detected. Consider adding indexes or query optimization.`,
-    );
-  }
-  if (highCostCount > 0) {
-    recommendations.unshift(
-      `${String(highCostCount)} high-cost queries detected (total time > ${String(HIGH_COST_THRESHOLD_MS)}ms).`,
-    );
-  }
-
-  const noQueryData = await buildNoQueryData(
-    adapter,
-    (topQueries.rows?.length ?? 0) > 0,
+      `),
+    ],
   );
+  return { topQueries, slowQueries, highCostQueries, summary };
+}
+
+async function fetchPerformanceMetrics(
+  adapter: PostgresAdapter,
+): Promise<Record<string, unknown>> {
+  const { topQueries, slowQueries, highCostQueries, summary } =
+    await queryPerformanceStats(adapter);
+
+  const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows);
+  const sanitizedSlow = sanitizeQueryPreviewRows(slowQueries.rows);
+  const sanitizedHighCost = sanitizeQueryPreviewRows(highCostQueries.rows);
+
+  const untrustedQueries = [
+    ...sanitizedTop,
+    ...sanitizedSlow,
+    ...sanitizedHighCost,
+  ]
+    .map((r) => r["query_preview"])
+    .filter((q): q is string => typeof q === "string" && q !== "");
+
+  const recommendations = buildPerformanceRecommendations(
+    sanitizedSlow.length,
+    sanitizedHighCost.length,
+  );
+  const noQueryData = await buildNoQueryData(adapter, sanitizedTop.length > 0);
 
   return {
     extensionStatus: "installed",
     summary: summary.rows?.[0] ?? {},
-    topQueries: topQueries.rows ?? [],
-    slowQueries: slowQueries.rows ?? [],
-    highCostQueries: highCostQueries.rows ?? [],
+    topQueries: sanitizedTop,
+    slowQueries: sanitizedSlow,
+    highCostQueries: sanitizedHighCost,
+    ...(untrustedQueries.length > 0
+      ? {
+          untrustedQueryDigest: fenceUntrustedContent(
+            untrustedQueries.join("\n"),
+            4096,
+          ),
+        }
+      : {}),
     thresholds: {
       slowQueryMs: SLOW_QUERY_THRESHOLD_MS,
       highCostMs: HIGH_COST_THRESHOLD_MS,

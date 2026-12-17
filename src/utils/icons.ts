@@ -306,3 +306,47 @@ export function getAllCategoryIcons(): Record<ToolGroup, ToolIcon[]> {
     codemode: createCategoryIcon("codemode"),
   };
 }
+
+const RESOURCE_URI_GROUP_MAP: Readonly<Record<string, ToolGroup>> = {
+  "postgres://schema": "schema",
+  "postgres://tables": "schema",
+  "postgres://settings": "admin",
+  "postgres://stats": "stats",
+  "postgres://activity": "monitoring",
+  "postgres://pool": "monitoring",
+  "postgres://capabilities": "core",
+  "postgres://performance": "performance",
+  "postgres://health": "monitoring",
+  "postgres://extensions": "admin",
+  "postgres://indexes": "schema",
+  "postgres://replication": "replication",
+  "postgres://vacuum": "admin",
+  "postgres://locks": "monitoring",
+  "postgres://cron": "cron",
+  "postgres://partman": "partman",
+  "postgres://kcache": "kcache",
+  "postgres://vector": "vector",
+  "postgres://postgis": "postgis",
+  "postgres://crypto": "pgcrypto",
+  "postgres://insights": "core",
+  "postgres://docstore": "docstore",
+  "postgres://help": "core",
+  "postgres://audit": "security",
+  "postgres://metrics": "monitoring",
+};
+
+/**
+ * Get central SVG icon metadata for a static or templated `postgres://` resource URI.
+ */
+export function getResourceIcons(uri: string): ToolIcon[] {
+  if (uri.startsWith("postgres://table/")) {
+    return createCategoryIcon("schema");
+  }
+  if (uri.startsWith("postgres://help/")) {
+    return createCategoryIcon("core");
+  }
+  const group = Object.hasOwn(RESOURCE_URI_GROUP_MAP, uri)
+    ? RESOURCE_URI_GROUP_MAP[uri]
+    : undefined;
+  return createCategoryIcon(group ?? "core");
+}

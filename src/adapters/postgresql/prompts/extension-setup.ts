@@ -236,12 +236,17 @@ export function createExtensionSetupPrompt(): PromptDefinition {
       const extensionName = /^[a-zA-Z0-9_-]{1,63}$/.test(rawExt)
         ? rawExt
         : "pg_stat_statements";
-      const info = extensionInfo[extensionName] ?? {
-        purpose: "PostgreSQL extension",
-        useCases: ["Database operations"],
-      };
+      const info =
+        (Object.hasOwn(extensionInfo, extensionName)
+          ? extensionInfo[extensionName]
+          : undefined) ?? {
+          purpose: "PostgreSQL extension",
+          useCases: ["Database operations"],
+        };
       const configSection =
-        EXTENSION_CONFIG_SECTIONS[extensionName] ?? EXTENSION_DEFAULT_CONFIG;
+        (Object.hasOwn(EXTENSION_CONFIG_SECTIONS, extensionName)
+          ? EXTENSION_CONFIG_SECTIONS[extensionName]
+          : undefined) ?? EXTENSION_DEFAULT_CONFIG;
 
       return Promise.resolve(`# Extension Setup Guide - ${extensionName}
 

@@ -471,6 +471,15 @@ export class PostgresAdapter extends DatabaseAdapter {
   setBackupManager(manager: BackupManager): void {
     this.backupManager = manager;
     this.cachedToolDefinitions = null;
+    this.cachedPromptDefinitions = null;
+  }
+
+  override setToolFilterPolicy(
+    enabledTools: ReadonlySet<string>,
+    forceReadonly = false,
+  ): void {
+    super.setToolFilterPolicy(enabledTools, forceReadonly);
+    this.cachedPromptDefinitions = null;
   }
 
   setEcosystemConfig(config: EcosystemConfig | undefined): void {

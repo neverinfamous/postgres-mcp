@@ -8,6 +8,10 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 
 interface KcacheResourceData {
   extensionInstalled: boolean;
@@ -42,6 +46,7 @@ interface KcacheResourceData {
     ioBound: string;
     balanced: string;
   };
+  untrustedQueryDigest?: string;
   recommendations: string[];
 }
 
@@ -144,7 +149,7 @@ async function fetchTopCpuQueries(
      LIMIT 5`,
   );
   return (cpuResult.rows ?? []).map((row) => ({
-    queryPreview: toStr(row["query"]),
+    queryPreview: sanitizeLogText(toStr(row["query"])),
     calls: Number(row["calls"] ?? 0),
     cpuTimeSeconds: Number(row["cpu_time"] ?? 0),
     cpuPerCall: Number(row["cpu_per_call"] ?? 0),
@@ -167,7 +172,7 @@ async function fetchTopIoQueries(
      LIMIT 5`,
   );
   return (ioResult.rows ?? []).map((row) => ({
-    queryPreview: toStr(row["query"]),
+    queryPreview: sanitizeLogText(toStr(row["query"])),
     calls: Number(row["calls"] ?? 0),
     readsBytes: Number(row["reads"] ?? 0),
     writesBytes: Number(row["writes"] ?? 0),
@@ -309,6 +314,16 @@ export function createKcacheResource(
         );
         populateKcacheRecommendations(result);
         result.classificationThresholds = CLASSIFICATION_THRESHOLDS;
+        const untrustedQueries = [
+          ...result.topCpuQueries.map((q) => q.queryPreview),
+          ...result.topIoQueries.map((q) => q.queryPreview),
+        ].filter((s) => s !== "");
+        if (untrustedQueries.length > 0) {
+          result.untrustedQueryDigest = fenceUntrustedContent(
+            untrustedQueries.join("\n"),
+            4096,
+          );
+        }
       } catch {
         result.recommendations.push(
           "Error querying pg_stat_kcache data. Check permissions on pg_stat_kcache() function.",

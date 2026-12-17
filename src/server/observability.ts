@@ -23,6 +23,7 @@ import { SystemDb, metrics } from "../observability/index.js";
 import { JsonlDeltaLoader } from "../observability/jsonl-loader.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
+import { getResourceIcons } from "../utils/icons.js";
 import { stringifyWithTokenEstimate } from "./help-formatters.js";
 
 export function createSnapshotAdapter(
@@ -131,6 +132,7 @@ export function registerMetricsResource(
       description:
         "In-memory and persisted telemetry summary: per-tool calls, errors by category, p50/p95/p99 latency, input/output token estimates, resource read volumes, and HTTP traffic",
       mimeType: "application/json",
+      icons: getResourceIcons("postgres://metrics"),
       annotations: { audience: ["user", "assistant"], priority: 0.7 },
       cacheHint: { ttlMs: 0, cacheScope: "private" },
     },

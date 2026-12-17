@@ -1,0 +1,189 @@
+/**
+ * postgres-mcp - Prompt & Resource Registry Unit Tests
+ *
+ * Covers strict prompt argsSchema, prototype-key filtering, error sanitization,
+ * OAuth read scope enforcement, and _meta.tokenEstimate injection on resources.
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  InMemoryTransport,
+  McpServer,
+  ProtocolError,
+} from "@modelcontextprotocol/server";
+import { Client } from "@modelcontextprotocol/client";
+import {
+  registerSinglePrompt,
+  registerSingleResource,
+} from "../mcp-registry.js";
+import { createMockPostgresAdapter } from "../../__tests__/mocks/index.js";
+import type { DatabaseAdapter } from "../database-adapter.js";
+import { runWithAuthContext } from "../../auth/auth-context.js";
+import type { PromptDefinition, ResourceDefinition } from "../../types/index.js";
+
+describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
+  let adapter: DatabaseAdapter;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    const mock = createMockPostgresAdapter();
+    adapter = {
+      ...mock,
+      createContext: vi.fn(() => ({
+        timestamp: new Date(),
+        requestId: "test-req",
+      })),
+      getConnectedDatabaseName: vi.fn(() => "postgres"),
+    } as unknown as DatabaseAdapter;
+  });
+
+  async function withClientServer(
+    setup: (server: McpServer) => void,
+    fn: (client: Client) => Promise<void>,
+  ): Promise<void> {
+    const server = new McpServer({ name: "test", version: "1.0.0" });
+    setup(server);
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await server.connect(st);
+    await client.connect(ct);
+    try {
+      await fn(client);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  }
+
+  it("rejects unknown prompt arguments via .strict() and filters prototype keys", async () => {
+    const handler = vi.fn().mockResolvedValue("ok");
+    const prompt: PromptDefinition = {
+      name: "test_strict_prompt",
+      description: "Strict test prompt",
+      arguments: [{ name: "topic", description: "Topic", required: false }],
+      handler,
+    };
+
+    await withClientServer(
+      (server) => registerSinglePrompt(adapter, server, prompt),
+      async (client) => {
+        await expect(
+          client.getPrompt({
+            name: "test_strict_prompt",
+            arguments: { topic: "pg", extraUnknown: "bad" },
+          }),
+        ).rejects.toThrow();
+
+        const res = await client.getPrompt({
+          name: "test_strict_prompt",
+          arguments: { topic: "pg" },
+        });
+        expect(res.messages[0]?.role).toBe("user");
+      },
+    );
+  });
+
+  it("enforces MAX_PROMPT_ARG_CHARS (16384) and sanitizes unexpected prompt handler errors", async () => {
+    const prompt: PromptDefinition = {
+      name: "test_err_prompt",
+      description: "Error test prompt",
+      arguments: [{ name: "topic", description: "Topic", required: true }],
+      handler: () => {
+        throw new Error("boom\x00\x1b[31m");
+      },
+    };
+
+    await withClientServer(
+      (server) => registerSinglePrompt(adapter, server, prompt),
+      async (client) => {
+        await expect(
+          client.getPrompt({
+            name: "test_err_prompt",
+            arguments: { topic: "x".repeat(16_385) },
+          }),
+        ).rejects.toThrow();
+
+        await expect(
+          client.getPrompt({
+            name: "test_err_prompt",
+            arguments: { topic: "ok" },
+          }),
+        ).rejects.toThrow(/Prompt execution failed: boom/);
+      },
+    );
+  });
+
+  it("enforces prompt read scope when auth context lacks read", async () => {
+    const prompt: PromptDefinition = {
+      name: "test_auth_prompt",
+      description: "Auth test prompt",
+      handler: () => Promise.resolve("ok"),
+    };
+
+    await withClientServer(
+      (server) => registerSinglePrompt(adapter, server, prompt),
+      async (client) => {
+        await runWithAuthContext(
+          { authenticated: true, scopes: [], claims: { sub: "u1" } },
+          async () => {
+            await expect(
+              client.getPrompt({ name: "test_auth_prompt" }),
+            ).rejects.toThrow(/Forbidden/);
+          },
+        );
+      },
+    );
+  });
+
+  it("injects _meta.tokenEstimate on JSON resources and sanitizes resource handler errors", async () => {
+    const okResource: ResourceDefinition = {
+      uri: "postgres://ok",
+      name: "OK",
+      description: "OK resource",
+      mimeType: "application/json",
+      handler: () => Promise.resolve({ hello: "world" }),
+    };
+    const errResource: ResourceDefinition = {
+      uri: "postgres://err",
+      name: "Err",
+      description: "Err resource",
+      mimeType: "application/json",
+      handler: () => {
+        throw new Error("db_fail\x00secret");
+      },
+    };
+    const protoResource: ResourceDefinition = {
+      uri: "postgres://proto",
+      name: "Proto",
+      description: "Proto resource",
+      mimeType: "application/json",
+      handler: () => {
+        throw new ProtocolError(-32002, "Missing item");
+      },
+    };
+
+    await withClientServer(
+      (server) => {
+        registerSingleResource(adapter, server, okResource);
+        registerSingleResource(adapter, server, errResource);
+        registerSingleResource(adapter, server, protoResource);
+      },
+      async (client) => {
+        const okRes = await client.readResource({ uri: "postgres://ok" });
+        const parsed = JSON.parse(
+          (okRes.contents[0] as { text: string }).text,
+        ) as { hello: string; _meta?: { tokenEstimate: number } };
+        expect(parsed.hello).toBe("world");
+        expect(parsed._meta?.tokenEstimate).toBeGreaterThan(0);
+
+        await expect(
+          client.readResource({ uri: "postgres://err" }),
+        ).rejects.toThrow(/Resource read failed: db_fail/);
+
+        await expect(
+          client.readResource({ uri: "postgres://proto" }),
+        ).rejects.toThrow(/Missing item/);
+      },
+    );
+  });
+});

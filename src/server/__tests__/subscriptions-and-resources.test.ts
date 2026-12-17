@@ -342,12 +342,14 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     const mgr = new SubscriptionManager(server, { debounceMs: 0 });
     mgr.registerSessionServer("s1", server);
 
-    const timer = startHealthSubscriptionPoller(adapter, mgr, 1000);
+    const stopPoller = startHealthSubscriptionPoller(adapter, mgr, 1000);
     try {
+      expect(vi.getTimerCount()).toBe(0);
       await vi.advanceTimersByTimeAsync(1000);
       expect(healthSpy).not.toHaveBeenCalled();
 
       mgr.subscribe("postgres://health", "s1");
+      expect(vi.getTimerCount()).toBe(1);
       await vi.advanceTimersByTimeAsync(1000);
       expect(healthSpy).toHaveBeenCalledTimes(1);
       expect(sendSpy).not.toHaveBeenCalled();
@@ -363,8 +365,11 @@ describe("SubscriptionManager Optimization & Hardening", () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(sendSpy).toHaveBeenCalledTimes(1);
       expect(sendSpy).toHaveBeenCalledWith({ uri: "postgres://health" });
+
+      mgr.unsubscribe("postgres://health", "s1");
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
-      clearInterval(timer);
+      stopPoller();
       mgr.dispose();
     }
   });
@@ -486,6 +491,64 @@ describe("enforceHttpRpcScopeGuard", () => {
             params: { uri: "skill://postgres/SKILL.md" },
           },
           ok.res,
+        ),
+      ).toBe(true);
+      expect(
+        enforceHttpRpcScopeGuard(
+          {
+            method: "resources/read",
+            params: { uri: "postgres://nonexistent" },
+          },
+          ok.res,
+        ),
+      ).toBe(true);
+
+      const deniedAudit = createMockRes();
+      expect(
+        enforceHttpRpcScopeGuard(
+          {
+            method: "resources/read",
+            params: { uri: "postgres://audit" },
+          },
+          deniedAudit.res,
+        ),
+      ).toBe(false);
+      expect(deniedAudit.getStatus()).toBe(403);
+    });
+
+    const noScopeCtx = {
+      authenticated: true,
+      scopes: [],
+      claims: { sub: "u1" },
+    };
+    runWithAuthContext(noScopeCtx, () => {
+      const deniedUnmatched = createMockRes();
+      expect(
+        enforceHttpRpcScopeGuard(
+          {
+            method: "resources/read",
+            params: { uri: "postgres://nonexistent" },
+          },
+          deniedUnmatched.res,
+        ),
+      ).toBe(false);
+      expect(deniedUnmatched.getStatus()).toBe(403);
+    });
+
+    const granularTableCtx = {
+      authenticated: true,
+      scopes: ["read", "table:public.users"],
+      claims: { sub: "u1" },
+    };
+    runWithAuthContext(granularTableCtx, () => {
+      const okTable = createMockRes();
+      expect(
+        enforceHttpRpcScopeGuard(
+          {
+            method: "resources/read",
+            params: { uri: "postgres://table/users" },
+          },
+          okTable.res,
         ),
       ).toBe(true);
     });

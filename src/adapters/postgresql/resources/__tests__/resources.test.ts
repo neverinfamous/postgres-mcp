@@ -31,6 +31,8 @@ import { createPerformanceResource } from "../performance.js";
 import { createSchemaResource } from "../schema.js";
 import { createSettingsResource } from "../settings.js";
 import { createTablesResource } from "../tables.js";
+import { createInsightsResource } from "../insights.js";
+import { createDocstoreResource } from "../docstore.js";
 
 describe("Health Resource", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
@@ -6160,5 +6162,120 @@ describe("Replication Resource — uncovered branches", () => {
 
     // numeric non-null non-string non-object → JSON.stringify
     expect(result.replicationDelay).toBe("12345");
+  });
+});
+
+describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
+  let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
+  let mockContext: ReturnType<typeof createMockRequestContext>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAdapter = createMockPostgresAdapter();
+    mockContext = createMockRequestContext();
+  });
+
+  it("should render postgres://insights as pull-only text/plain memo", async () => {
+    const resource = createInsightsResource();
+    expect(resource.uri).toBe("postgres://insights");
+    expect(resource.mimeType).toBe("text/plain");
+    expect(resource.cacheScope).toBe("private");
+    expect(resource.ttlMs).toBe(0);
+    const result = await resource.handler("postgres://insights", mockContext);
+    expect(typeof result).toBe("string");
+  });
+
+  it("should render postgres://docstore with collection inventory", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          name: "docs",
+          estimated_rows: 10,
+          size_bytes: 8192,
+        },
+      ],
+    });
+    const resource = createDocstoreResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    expect(resource.uri).toBe("postgres://docstore");
+    const result = (await resource.handler(
+      "postgres://docstore",
+      mockContext,
+    )) as { collectionCount: number };
+    expect(result.collectionCount).toBe(1);
+  });
+
+  it("should expose all 29 tool categories in postgres://capabilities", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ version: "PostgreSQL 17.0" }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const resource = createCapabilitiesResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://capabilities",
+      mockContext,
+    )) as { toolCategories: Record<string, unknown> };
+    expect(Object.keys(result.toolCategories)).toHaveLength(29);
+  });
+
+  it("should sanitize and nonce-fence untrusted query text in performance and locks", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [{ query_preview: "SELECT 1\x00\x07", calls: 5 }],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ total_queries: 1, total_calls: 5 }] });
+    const perf = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const perfRes = (await perf.handler(
+      "postgres://performance",
+      mockContext,
+    )) as {
+      topQueries: { query_preview: string }[];
+      untrustedQueryDigest?: string;
+    };
+    expect(perfRes.topQueries[0]?.query_preview).not.toContain("\x00");
+    expect(perfRes.untrustedQueryDigest).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            locktype: "relation",
+            mode: "AccessShareLock",
+            granted: true,
+            pid: 123,
+            usename: "postgres",
+            application_name: "app",
+            client_addr: "127.0.0.1",
+            state: "active",
+            wait_event_type: "",
+            wait_event: "",
+            relation: "t",
+            query_preview: "SELECT 2\x1b[31m",
+            query_duration_seconds: 1,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] });
+    const locks = createLocksResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const lockRes = (await locks.handler("postgres://locks", mockContext)) as {
+      lockDetails: { query_preview: string }[];
+      untrustedQueryDigest?: string;
+    };
+    expect(lockRes.lockDetails[0]?.query_preview).not.toContain("\x1b");
+    expect(lockRes.untrustedQueryDigest).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
   });
 });

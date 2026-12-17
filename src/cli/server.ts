@@ -320,23 +320,23 @@ function initHttpSubscriptionLifecycle(
   stateless: boolean,
 ): {
   sharedSubscriptionManager: SubscriptionManager;
-  healthInterval: NodeJS.Timeout | null;
+  stopHealthPoller: (() => void) | null;
 } {
   const sharedSubscriptionManager = new SubscriptionManager();
   if (stateless) {
     return {
       sharedSubscriptionManager,
-      healthInterval: null,
+      stopHealthPoller: null,
     };
   }
   adapter.setSchemaChangeListener((event) => {
     void sharedSubscriptionManager.notifySchemaSubscribers(event);
   });
-  const healthInterval = startHealthSubscriptionPoller(
+  const stopHealthPoller = startHealthSubscriptionPoller(
     adapter,
     sharedSubscriptionManager,
   );
-  return { sharedSubscriptionManager, healthInterval };
+  return { sharedSubscriptionManager, stopHealthPoller };
 }
 
 function initHttpFilterAndInstructions(
@@ -404,7 +404,7 @@ export async function startHttpServer(
     initHttpFilterAndInstructions(adapter, toolFilter);
   preRegisterAdapterCatalog(adapter);
   const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
-  const { sharedSubscriptionManager, healthInterval } =
+  const { sharedSubscriptionManager, stopHealthPoller } =
     initHttpSubscriptionLifecycle(adapter, stateless);
 
   const activeSessionServers = new Set<PostgresMcpServer>();
@@ -430,7 +430,7 @@ export async function startHttpServer(
     backupManager,
     systemDb,
     systemDbInitPromise,
-    healthInterval,
+    stopHealthPoller,
     sharedSubscriptionManager,
   });
 

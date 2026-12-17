@@ -372,7 +372,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 
 ## Prompts (`src/adapters/postgresql/prompts/`)
 
-21 prompt definitions:
+25 prompt definitions:
 
 <!-- BEGIN: PROMPTS -->
 | Prompt | Description |
@@ -454,7 +454,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `postgres://help`         | `server-instructions/overview.md` + `gotchas.md` | Gotchas, aliases, Code Mode API — always available     |
 | `postgres://help/{group}` | `server-instructions/{group}.md`                 | Per-group tool reference — filtered by `--tool-filter` |
 
-21 group-specific help resources. Only groups enabled by `--tool-filter` are registered. The `core` and `codemode` tools are covered by the global `postgres://help` resource.
+29 group-specific help resources. Only groups enabled by `--tool-filter` are registered. The `core` and `codemode` tools are covered by the global `postgres://help` resource.
 
 ---
 
@@ -504,7 +504,7 @@ throw new ExtensionNotAvailableError("pgvector");
 
 | What                               | Where                                  | Notes                                                                                                                                                                                                   |
 | ---------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Server instructions (agent prompt) | `src/constants/server-instructions.ts` | Generated: static slim `INSTRUCTIONS` + `CODE_MODE_INSTRUCTIONS` + `buildServerInstructions(enabledTools)` + `HELP_CONTENT` map. Source: `server-instructions/*.md` (27 files) |
+| Server instructions (agent prompt) | `src/constants/server-instructions.ts` | Generated: static slim `INSTRUCTIONS` + `CODE_MODE_INSTRUCTIONS` + `buildServerInstructions(enabledTools)` + `HELP_CONTENT` map. Source: `server-instructions/*.md` (31 files) |
 | Tool group arrays                  | `src/filtering/tool-constants.ts`      | `TOOL_GROUPS` map                                                                                                                                                                                       |
 | Tool filter logic                  | `src/filtering/tool-filter.ts`         | `ToolFilter` class, `getEnabledGroups()` utility                                                                                                                                                        |
 | Connection pool                    | `src/pool/connection-pool.ts`          | pg-native pool wrapper                                                                                                                                                                                  |
@@ -556,8 +556,8 @@ throw new ExtensionNotAvailableError("pgvector");
 | `test-server/README.md`                    | Agent testing orchestration doc                                                                                         |
 | `test-server/test-database.sql`            | Core seed DDL+DML (18 baseline `test_*` tables)                                                                         |
 | `test-server/reset-database.ps1`           | Reset Docker container DB from seed data                                                                                |
-| `test-server/Tool-Reference.md`            | Complete 284-tool inventory with descriptions                                                                           |
-| `test-server/test-tool-groups/`            | Per-group deterministic direct MCP tool call checklists (25 groups)                                                     |
+| `test-server/Tool-Reference.md`            | Complete 320-tool inventory with descriptions                                                                           |
+| `test-server/test-tool-groups/`            | Per-group deterministic direct MCP tool call checklists (29 groups)                                                     |
 | `test-server/test-tool-groups-codemode/`   | Code Mode execution mappings for the standard groups                                                                    |
 | `test-server/test-advanced/`               | Advanced stress tests (boundary, edge cases, cross-group optimization)                                                  |
 | `test-server/test-resources.md`            | Resource testing plan                                                                                                   |

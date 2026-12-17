@@ -1,7 +1,7 @@
 ---
 name: opentelemetry
 metadata:
-  version: "1.2.0"
+  version: "1.2.1"
   tags: "agent-skill"
 compatibility: "Node >=22.15 (OTel JS SDK 3.0 / @opentelemetry/sdk-node 0.302+) / runtime-agnostic (@opentelemetry/api 1.10+)"
 description: |
@@ -59,7 +59,7 @@ tracer.startActiveSpan('database.query', (span) => {
 
 - **RED Metrics**: Focus on Rate (requests/sec), Errors (error rate), and Duration (latency distribution).
 - **Histograms over Summaries**: Use Histograms for latency measurements to allow accurate percentile aggregations across distributed instances.
-- **OTLP Cumulative Monotonic Sum Invariant**: Only export `aggregationTemporality: CUMULATIVE` with `isMonotonic: true` for values that strictly increase over the process lifetime. Snapshots of active resources that drop when connections close (such as open MySQL Router connection byte totals) must be emitted as `gauge` (or accumulated monotonically across closed connections), never as monotonic cumulative sums.
+- **OTLP Cumulative Monotonic Sum Invariant**: Only export `aggregationTemporality: CUMULATIVE` with `isMonotonic: true` for values that strictly increase over the process lifetime. Snapshots of active resources that drop when connections close (such as open connection byte totals) must be emitted as `gauge` (or accumulated monotonically across closed connections), never as monotonic cumulative sums.
 - **Prometheus 0.0.4 `/metrics` Hygiene**: Serve `Content-Type: text/plain; version=0.0.4; charset=utf-8`, escape `\`, `"`, and `\n` in label values, never emit `# HELP`/`# TYPE` headers with zero sample lines, and protect non-loopback `/metrics` listeners with `ALLOWED_HOSTS` / loopback Host validation or fail-closed bearer/OAuth authentication so scrape endpoints are never exposed unauthenticated.
 - **Label Cardinality**: Normalize dynamic identifiers (session IDs, URI `?query` strings, `#fragments`) before using them as metric label values.
 
@@ -68,7 +68,7 @@ tracer.startActiveSpan('database.query', (span) => {
 - **OTLP Exporters**: Always export telemetry using the OpenTelemetry Protocol (OTLP) via gRPC or HTTP to an OpenTelemetry Collector, rather than exporting directly to backend vendors (Datadog, Honeycomb) from the application.
 - **Data Transport**: Standardize on OTLP (`gRPC`/`HTTP`); note that the OpenTelemetry Arrow Protocol (OTAP Phase 2 Rust Dataflow Engine) is currently **Incubating** and not yet a GA replacement for OTLP.
 - **Batching**: Use batch span processors (`BatchSpanProcessor`) in production to minimize performance overhead. Only use `SimpleSpanProcessor` for local debugging.
-- **WSL2 Collector & Host Scrape Reachability**: For Windows host-to-WSL2 OTLP exports (e.g., `:4318`), use `localhost` forwarding and remove stale Windows `netsh interface portproxy` rules if localhost stops forwarding. Conversely, use `WINDOWS_HOST_IP` (derived dynamically from the WSL default gateway) so **WSL2 Docker containers** (`host.docker.internal:${WINDOWS_HOST_IP}`) can scrape or reach listeners running on the Windows host.
+- **Container Collector & Host Scrape Reachability**: Standardize OTLP collector endpoints via explicit hostnames/ports (e.g., `localhost:4318` or `host.docker.internal`) and dynamic gateway resolution so containerized exporters and host collectors can scrape and forward telemetry reliably.
 
 ## 5. Cloudflare Workers Integration
 
@@ -84,12 +84,10 @@ tracer.startActiveSpan('database.query', (span) => {
 ## 7. Security Gates
 
 - **PII / Secrets Scrubbing**: Ensure sensitive PII, API keys, and secrets are scrubbed before logging attributes to spans or metrics. Never include passwords or tokens in trace attributes.
-- **Audit Logging**: Configure each server's explicit audit log variable cleanly when separating live audit writes from metrics read-back (e.g., `AUDIT_LOG_PATH` + `--audit-log` in `mysql-mcp-exporter`, or `AUDIT_LOG` / `--audit-log` in MCP servers).
+- **Audit Logging**: Configure each server's explicit audit log variable cleanly when separating live audit writes from metrics read-back (e.g., `AUDIT_LOG` / `--audit-log` or `AUDIT_LOG_PATH` in MCP servers and telemetry exporters).
 
 ## 8. Related Skills
 
 - **`datadog`**: OpenMetrics v2 scraping (`openmetrics_endpoint`, `timeout: 10`, `.count` counter translation), OTLP HTTP `:4318` ingestion, and `pup` CLI telemetry validation.
-- **`mysql-mcp-infrastructure`**: Exporter Compose deployment, `ALLOWED_HOSTS`, `AUDIT_LOG_PATH`, and `mysql-router-telemetry` OTLP sidecar configuration.
-- **`mysql-router`** & **`proxysql`**: Router REST API endpoints polled for OTLP telemetry and proxy connection-pool health.
-- **`docker`** & **`wsl`**: Native WSL2 container networking (`host.docker.internal`, loopback relays) and Compose v5 deployment standards.
+- **`docker`**: Containerized exporter Compose deployment, `ALLOWED_HOSTS`, `AUDIT_LOG_PATH`, and OTLP sidecar networking (`host.docker.internal`).
 

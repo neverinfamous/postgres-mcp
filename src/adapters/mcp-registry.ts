@@ -7,6 +7,7 @@ import {
 import { ZodType } from "zod";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { getResourceIcons } from "../utils/icons.js";
 import { isRecord } from "../utils/type-guards.js";
 import { estimateTokens } from "../utils/tokens.js";
 import { metrics } from "../observability/index.js";
@@ -333,6 +334,50 @@ export function registerAdapterResources(
   );
 }
 
+async function invokeResourceSafely(
+  adapter: DatabaseAdapter,
+  resource: ResourceDefinition,
+  uriStr: string,
+): Promise<string> {
+  const authCtx = getAuthContext();
+  if (authCtx?.authenticated) {
+    try {
+      authorizeResourceRead(
+        authCtx,
+        uriStr,
+        adapter.getConnectedDatabaseName(),
+      );
+    } catch (err: unknown) {
+      if (isOAuthError(err)) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `Forbidden: ${sanitizeLogText(err.message)}`,
+        );
+      }
+      throw err;
+    }
+  }
+  const context = adapter.createContext();
+  let result: unknown;
+  try {
+    result = await resource.handler(uriStr, context);
+  } catch (err: unknown) {
+    if (err instanceof ProtocolError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ProtocolError(
+      ProtocolErrorCode.InternalError,
+      `Resource read failed: ${sanitizeLogText(msg)}`,
+    );
+  }
+  return typeof result === "string"
+    ? result
+    : isRecord(result)
+      ? serializeWithTokenEstimate(result, true)
+      : JSON.stringify(result, null, 2);
+}
+
 export function registerSingleResource(
   adapter: DatabaseAdapter,
   server: McpServer,
@@ -351,33 +396,13 @@ export function registerSingleResource(
     {
       description: resource.description,
       mimeType: resource.mimeType ?? "application/json",
+      icons: getResourceIcons(resource.uri),
       ...(resource.annotations && { annotations: resource.annotations }),
       cacheHint,
     },
     async (uri: URL) => {
       const uriStr = uri.toString();
-      const authCtx = getAuthContext();
-      if (authCtx?.authenticated) {
-        try {
-          authorizeResourceRead(
-            authCtx,
-            uriStr,
-            adapter.getConnectedDatabaseName(),
-          );
-        } catch (err: unknown) {
-          if (isOAuthError(err)) {
-            throw new ProtocolError(
-              ProtocolErrorCode.InvalidRequest,
-              `Forbidden: ${sanitizeLogText(err.message)}`,
-            );
-          }
-          throw err;
-        }
-      }
-      const context = adapter.createContext();
-      const result = await resource.handler(uriStr, context);
-      const text =
-        typeof result === "string" ? result : JSON.stringify(result, null, 2);
+      const text = await invokeResourceSafely(adapter, resource, uriStr);
       metrics.recordResourceRead(
         normalizeResourceMetricUri(uriStr),
         Buffer.byteLength(text, "utf8"),

@@ -22,7 +22,7 @@ export interface HttpShutdownDeps {
   backupManager: BackupManager | null;
   systemDb: SystemDb | null;
   systemDbInitPromise: Promise<void> | null;
-  healthInterval: NodeJS.Timeout | null;
+  stopHealthPoller: (() => void) | null;
   sharedSubscriptionManager: SubscriptionManager;
 }
 
@@ -80,8 +80,8 @@ export function registerHttpSignalShutdown(
     shuttingDown = true;
     logger.info("Shutting down...");
 
-    if (deps.healthInterval !== null) {
-      clearInterval(deps.healthInterval);
+    if (deps.stopHealthPoller !== null) {
+      deps.stopHealthPoller();
     }
     deps.adapter.setSchemaChangeListener(null);
     deps.sharedSubscriptionManager.dispose();

@@ -30,6 +30,7 @@ import {
 } from "../utils/log-sanitizer.js";
 import { isRecord } from "../utils/type-guards.js";
 import { logger } from "../utils/logger.js";
+import { getResourceIcons } from "../utils/icons.js";
 import { metrics } from "../observability/index.js";
 import {
   GROUP_DESCRIPTIONS,
@@ -172,6 +173,7 @@ export function registerHelpResources(
       description:
         "Filter-aware directory of enabled tool groups, tools, and postgres://help/{group} URIs",
       mimeType: "application/json",
+      icons: getResourceIcons("postgres://help"),
       annotations: { audience: ["assistant"], priority: 0.9 },
       cacheHint: { ttlMs: HELP_TTL_MS, cacheScope: "public" },
     },
@@ -198,6 +200,7 @@ export function registerHelpResources(
       description:
         "Detailed parameter summaries and Markdown usage reference for a tool group or 'gotchas'",
       mimeType: "application/json",
+      icons: getResourceIcons("postgres://help/{group}"),
       annotations: { audience: ["assistant"], priority: 0.8 },
       cacheHint: { ttlMs: HELP_TTL_MS, cacheScope: "public" },
     },
@@ -313,7 +316,9 @@ async function readDynamicTablePayload(
       {
         uri: uri.href,
         mimeType: "application/json",
-        text: JSON.stringify(payload, null, 2),
+        text: isRecord(payload)
+          ? stringifyWithTokenEstimate(payload)
+          : JSON.stringify(payload, null, 2),
       },
     ],
     ttlMs: TABLE_SCHEMA_TTL_MS,
@@ -338,6 +343,7 @@ export function registerDynamicTableResource(
       description:
         "Detailed column, primary-key, index, and constraint schema for a specific table (table or schema.table)",
       mimeType: "application/json",
+      icons: getResourceIcons("postgres://table/{name}"),
       annotations: { audience: ["user", "assistant"], priority: 0.8 },
       cacheHint: { ttlMs: TABLE_SCHEMA_TTL_MS, cacheScope: "private" },
     },
@@ -385,6 +391,38 @@ function buildAuditResourceSummary(
   };
 }
 
+async function readAuditPayload(
+  auditLogger: AuditLogger | null,
+  backupMgr: BackupManager | null,
+): Promise<string> {
+  if (!auditLogger) {
+    return stringifyWithTokenEstimate({
+      entries: [],
+      message:
+        "Audit logging not enabled. Start with --audit-log <path> to enable.",
+    });
+  }
+  try {
+    const entries = await auditLogger.recent();
+    const backups = backupMgr ? await backupMgr.getStats() : undefined;
+    return stringifyWithTokenEstimate({
+      summary: buildAuditResourceSummary(entries),
+      entries,
+      total: entries.length,
+      ...(backups && { backups }),
+    });
+  } catch (err: unknown) {
+    if (err instanceof ProtocolError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ProtocolError(
+      ProtocolErrorCode.InternalError,
+      `Audit log read failed: ${sanitizeLogText(msg)}`,
+    );
+  }
+}
+
 export function registerAuditResource(
   server: McpServer,
   adapter: DatabaseAdapter,
@@ -399,47 +437,17 @@ export function registerAuditResource(
       description:
         "Audit trail with token estimates — all tool invocations with user identity, timing, outcome, and per-call token consumption",
       mimeType: "application/json",
+      icons: getResourceIcons("postgres://audit"),
       annotations: { audience: ["user", "assistant"], priority: 0.7 },
       cacheHint: { ttlMs: 0, cacheScope: "private" },
     },
     async () => {
       enforceReadAuth("postgres://audit", adapter.getConnectedDatabaseName());
-      if (!auditLogger) {
-        const emptyText = JSON.stringify({
-          entries: [],
-          message:
-            "Audit logging not enabled. Start with --audit-log <path> to enable.",
-        });
-        metrics.recordResourceRead(
-          "postgres://audit",
-          Buffer.byteLength(emptyText, "utf8"),
-        );
-        return {
-          contents: [
-            {
-              uri: "postgres://audit",
-              mimeType: "application/json",
-              text: emptyText,
-            },
-          ],
-          ttlMs: 0,
-          cacheScope: "private" as const,
-        };
-      }
-
-      const entries = await auditLogger.recent();
-      const backups = backupMgr ? await backupMgr.getStats() : undefined;
-      const text = JSON.stringify({
-        summary: buildAuditResourceSummary(entries),
-        entries,
-        total: entries.length,
-        ...(backups && { backups }),
-      });
+      const text = await readAuditPayload(auditLogger, backupMgr);
       metrics.recordResourceRead(
         "postgres://audit",
         Buffer.byteLength(text, "utf8"),
       );
-
       return {
         contents: [
           {

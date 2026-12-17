@@ -114,7 +114,7 @@ export class PostgresMcpServer {
   private skillsAttached = false;
   private ownsAuditLifecycle = false;
   private ownsSubscriptionLifecycle = false;
-  private healthInterval: NodeJS.Timeout | null = null;
+  private stopHealthPoller: (() => void) | null = null;
   private readonly quietRegistration: boolean;
   private stopped = false;
   public readonly subscriptionManager: SubscriptionManager;
@@ -198,7 +198,7 @@ export class PostgresMcpServer {
         this.adapter.setSchemaChangeListener((event) => {
           void mgr.notifySchemaSubscribers(event);
         });
-        this.healthInterval = startHealthSubscriptionPoller(this.adapter, mgr);
+        this.stopHealthPoller = startHealthSubscriptionPoller(this.adapter, mgr);
       }
     }
     if (!stateless) {
@@ -351,9 +351,9 @@ export class PostgresMcpServer {
       logger.info("Stopping MCP Server...");
     }
 
-    if (this.healthInterval !== null) {
-      clearInterval(this.healthInterval);
-      this.healthInterval = null;
+    if (this.stopHealthPoller !== null) {
+      this.stopHealthPoller();
+      this.stopHealthPoller = null;
     }
 
     try {

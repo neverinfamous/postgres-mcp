@@ -79,14 +79,19 @@ function checkSingleRpcMessage(
   if (method === "resources/read" || method === "resources/directory/read") {
     const params = isRecord(msg["params"]) ? msg["params"] : undefined;
     const uri = typeof params?.["uri"] === "string" ? params["uri"] : "";
-    if (uri.startsWith("skill://")) {
-      try {
-        authorizeResourceRead(authCtx, uri);
-        return true;
-      } catch (err: unknown) {
-        writeOAuthForbidden(res, err);
+    if (uri.startsWith("postgres://table/")) {
+      if (!hasScope(authCtx.scopes, SCOPES.READ)) {
+        writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));
         return false;
       }
+      return true;
+    }
+    try {
+      authorizeResourceRead(authCtx, uri);
+      return true;
+    } catch (err: unknown) {
+      writeOAuthForbidden(res, err);
+      return false;
     }
   }
 

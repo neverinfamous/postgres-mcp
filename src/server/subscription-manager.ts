@@ -59,6 +59,9 @@ export class SubscriptionManager {
   private pendingSchemaTargets: Map<string, DdlTableTarget> | "all" | null =
     null;
   private debounceTimer: NodeJS.Timeout | null = null;
+  private readonly subscriptionChangeListeners = new Set<
+    (uri: string, hasSubscribers: boolean) => void
+  >();
 
   constructor(
     primaryServer: McpServer | null = null,
@@ -166,6 +169,9 @@ export class SubscriptionManager {
     }
     uris.add(uri);
     this.totalSubscriptions++;
+    if (sessions.size === 1) {
+      this.emitSubscriptionChange(uri, true);
+    }
     logger.debug(`Session ${sessionId} subscribed to ${uri}`, {
       module: "RESOURCES",
     });
@@ -180,6 +186,7 @@ export class SubscriptionManager {
     if (this.totalSubscriptions > 0) this.totalSubscriptions--;
     if (sessions.size === 0) {
       this.subscriptions.delete(uri);
+      this.emitSubscriptionChange(uri, false);
     }
 
     const uris = this.sessionToUris.get(sessionId);
@@ -206,6 +213,7 @@ export class SubscriptionManager {
         if (this.totalSubscriptions > 0) this.totalSubscriptions--;
         if (sessions.size === 0) {
           this.subscriptions.delete(uri);
+          this.emitSubscriptionChange(uri, false);
         }
       }
     }
@@ -359,12 +367,32 @@ export class SubscriptionManager {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
     }
+    const activeUris = Array.from(this.subscriptions.keys());
     this.pendingSchemaTargets = null;
     this.subscriptions.clear();
     this.sessionToUris.clear();
     this.sessionServers.clear();
     this.serverToSessions.clear();
     this.totalSubscriptions = 0;
+    for (const uri of activeUris) {
+      this.emitSubscriptionChange(uri, false);
+    }
+    this.subscriptionChangeListeners.clear();
+  }
+
+  public onSubscriptionChange(
+    listener: (uri: string, hasSubscribers: boolean) => void,
+  ): () => void {
+    this.subscriptionChangeListeners.add(listener);
+    return () => {
+      this.subscriptionChangeListeners.delete(listener);
+    };
+  }
+
+  private emitSubscriptionChange(uri: string, hasSubscribers: boolean): void {
+    for (const listener of this.subscriptionChangeListeners) {
+      listener(uri, hasSubscribers);
+    }
   }
 
   public hasSubscribers(uri: string): boolean {

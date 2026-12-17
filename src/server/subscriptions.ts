@@ -168,13 +168,22 @@ export function startHealthSubscriptionPoller(
   adapter: DatabaseAdapter,
   subscriptionManager: SubscriptionManager,
   intervalMs = 60_000,
-): NodeJS.Timeout {
+): () => void {
   let lastFingerprint: string | null = null;
   let inFlight = false;
+  let timer: NodeJS.Timeout | null = null;
 
-  const timer = setInterval(() => {
+  const stopTimer = (): void => {
+    if (timer !== null) {
+      clearInterval(timer);
+      timer = null;
+    }
+    lastFingerprint = null;
+  };
+
+  const pollOnce = (): void => {
     if (!subscriptionManager.hasSubscribers("postgres://health")) {
-      lastFingerprint = null;
+      stopTimer();
       return;
     }
     if (inFlight) return;
@@ -207,8 +216,31 @@ export function startHealthSubscriptionPoller(
         inFlight = false;
       }
     })();
-  }, intervalMs);
+  };
 
-  timer.unref();
-  return timer;
+  const startTimer = (): void => {
+    if (timer !== null) return;
+    timer = setInterval(pollOnce, intervalMs);
+    timer.unref();
+  };
+
+  if (subscriptionManager.hasSubscribers("postgres://health")) {
+    startTimer();
+  }
+
+  const unsubscribeListener = subscriptionManager.onSubscriptionChange(
+    (uri, hasSubscribers) => {
+      if (uri !== "postgres://health") return;
+      if (hasSubscribers) {
+        startTimer();
+      } else {
+        stopTimer();
+      }
+    },
+  );
+
+  return () => {
+    unsubscribeListener();
+    stopTimer();
+  };
 }

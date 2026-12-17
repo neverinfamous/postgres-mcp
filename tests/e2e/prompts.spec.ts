@@ -390,4 +390,18 @@ test.describe("E2E Prompt Reads (via MCP SDK Client)", () => {
     const listResponse = await client.listPrompts();
     expect(listResponse.prompts.length).toBe(25);
   });
+
+  test("should get ecosystem and replication setup prompts", async () => {
+    for (const name of [
+      "pg_setup_replication",
+      "pg_setup_pgbouncer",
+      "pg_setup_patroni",
+      "pg_setup_pgbackrest",
+    ]) {
+      const response = await client.getPrompt({ name, arguments: {} });
+      expect(response.messages.length).toBeGreaterThan(0);
+      const text = (response.messages[0].content as { text: string }).text;
+      expect(text.length).toBeGreaterThan(50);
+    }
+  });
 });

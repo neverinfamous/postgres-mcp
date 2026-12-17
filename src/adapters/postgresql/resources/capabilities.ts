@@ -137,6 +137,66 @@ const TOOL_CATEGORIES: Record<string, ToolCategory> = {
       "pg_attach_partition",
     ],
   },
+  Cron: {
+    count: TOOL_GROUPS.cron.length,
+    description: "pg_cron scheduled job creation, alteration, and run history",
+    examples: ["pg_cron_schedule", "pg_cron_list_jobs", "pg_cron_job_run_details"],
+  },
+  Partman: {
+    count: TOOL_GROUPS.partman.length,
+    description: "pg_partman automated partition management and retention",
+    examples: ["pg_partman_create_parent", "pg_partman_run_maintenance", "pg_partman_show_partitions"],
+  },
+  Kcache: {
+    count: TOOL_GROUPS.kcache.length,
+    description: "pg_stat_kcache OS-level CPU and disk I/O query profiling",
+    examples: ["pg_kcache_query_stats", "pg_kcache_top_cpu", "pg_kcache_top_io"],
+  },
+  Citext: {
+    count: TOOL_GROUPS.citext.length,
+    description: "Case-insensitive text (citext) extension and column helpers",
+    examples: ["pg_citext_create_extension", "pg_citext_convert_column", "pg_citext_list_columns"],
+  },
+  Ltree: {
+    count: TOOL_GROUPS.ltree.length,
+    description: "Hierarchical label-tree (ltree) path queries and GiST indexing",
+    examples: ["pg_ltree_query", "pg_ltree_subpath", "pg_ltree_lca"],
+  },
+  Pgcrypto: {
+    count: TOOL_GROUPS.pgcrypto.length,
+    description: "pgcrypto hashing, HMAC, UUID generation, and encryption",
+    examples: ["pg_pgcrypto_hash", "pg_pgcrypto_hmac", "pg_pgcrypto_gen_random_uuid"],
+  },
+  Roles: {
+    count: TOOL_GROUPS.roles.length,
+    description: "PostgreSQL roles, memberships, grants, and RLS policies",
+    examples: ["pg_list_roles", "pg_create_role", "pg_grant_privileges"],
+  },
+  Security: {
+    count: TOOL_GROUPS.security.length,
+    description: "SSL/TLS posture, password encryption audit, and privilege checks",
+    examples: ["pg_audit_ssl_config", "pg_audit_password_encryption", "pg_audit_privileges"],
+  },
+  Introspection: {
+    count: TOOL_GROUPS.introspection.length,
+    description: "Foreign-key dependency graphs, cascade simulation, and risk",
+    examples: ["pg_dependency_graph", "pg_topological_sort", "pg_cascade_simulator"],
+  },
+  Migration: {
+    count: TOOL_GROUPS.migration.length,
+    description: "Schema migration tracking, recording, and rollback history",
+    examples: ["pg_migration_init", "pg_migration_record", "pg_migration_status"],
+  },
+  Docstore: {
+    count: TOOL_GROUPS.docstore.length,
+    description: "JSONB document-collection CRUD, indexing, and schema validation",
+    examples: ["pg_docstore_create_collection", "pg_docstore_insert", "pg_docstore_find"],
+  },
+  CodeMode: {
+    count: TOOL_GROUPS.codemode.length,
+    description: "Sandboxed JavaScript execution via isolated-vm V8 isolate",
+    examples: ["pg_execute_code"],
+  },
 };
 
 function buildCriticalExtensions(
@@ -261,7 +321,7 @@ export function createCapabilitiesResource(
         totalResources:
           typeof adapter.getResourceDefinitions === "function"
             ? adapter.getResourceDefinitions().length
-            : 23,
+            : 22,
         totalPrompts:
           typeof adapter.getPromptDefinitions === "function"
             ? (adapter.getPromptDefinitions()?.length ?? 25)

@@ -11,6 +11,10 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { asBoolean, asNumber, asString } from "../../../utils/type-guards.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 
 interface LockWarning {
   severity: "HIGH" | "MEDIUM" | "INFO";
@@ -47,7 +51,7 @@ function mapLockRow(row: Record<string, unknown>): LockRow {
     wait_event_type: asString(row["wait_event_type"]),
     wait_event: asString(row["wait_event"]),
     relation: asString(row["relation"]),
-    query_preview: asString(row["query_preview"]),
+    query_preview: sanitizeLogText(asString(row["query_preview"])),
     query_duration_seconds: asNumber(row["query_duration_seconds"]),
   };
 }
@@ -138,12 +142,24 @@ export function createLocksResource(
           ? `No locks detected. ${String(activeSessions)} active sessions. Empty result is normal when queries complete quickly.`
           : `${String(locks.length)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
 
+      const untrustedQueries = locks
+        .map((l) => l.query_preview)
+        .filter((q) => q !== "");
+
       return {
         totalLocks: locks.length,
         activeLocks: activeLocks.length,
         blockingLocks: blockingLocks.length,
         activeSessions,
         lockDetails: locks,
+        ...(untrustedQueries.length > 0
+          ? {
+              untrustedQueryDigest: fenceUntrustedContent(
+                untrustedQueries.join("\n"),
+                4096,
+              ),
+            }
+          : {}),
         warnings,
         summary,
       };

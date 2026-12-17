@@ -174,7 +174,11 @@ export function createSetupPostgisPrompt(): PromptDefinition {
           ? "Geography for global mapping"
           : "Geometry for local analysis";
       const example =
-        POSTGIS_USE_CASES[useCase] ?? POSTGIS_USE_CASES["routing"] ?? "";
+        (Object.hasOwn(POSTGIS_USE_CASES, useCase)
+          ? POSTGIS_USE_CASES[useCase]
+          : undefined) ??
+        POSTGIS_USE_CASES["routing"] ??
+        "";
 
       return Promise.resolve(`# PostGIS Setup Guide - ${title}
 

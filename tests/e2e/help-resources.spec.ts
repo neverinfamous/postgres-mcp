@@ -6,10 +6,10 @@
  *
  * Tests:
  * - postgres://help (root gotchas + code mode)
- * - postgres://help/{group} for all 22 tool groups
+ * - postgres://help/{group} for all 29 tool groups
  * - Content structure and non-empty responses
  *
- * The test server runs with --tool-filter +all, so all 22 help
+ * The test server runs with --tool-filter +all, so all 29 help
  * resources should be registered.
  *
  * Ported from db-mcp/tests/e2e/help-resources.spec.ts — adapted for postgres-mcp.
@@ -24,7 +24,10 @@ const HELP_GROUPS = [
   "admin",
   "backup",
   "citext",
+  "codemode",
+  "core",
   "cron",
+  "docstore",
   "introspection",
   "jsonb",
   "kcache",
@@ -33,10 +36,16 @@ const HELP_GROUPS = [
   "monitoring",
   "partitioning",
   "partman",
+  "patroni",
   "performance",
+  "pgbackrest",
+  "pgbouncer",
   "pgcrypto",
   "postgis",
+  "replication",
+  "roles",
   "schema",
+  "security",
   "stats",
   "text",
   "transactions",

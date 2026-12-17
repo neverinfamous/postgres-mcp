@@ -48,7 +48,7 @@ function buildPromptArgsSchema(
           .optional()
           .describe(arg.description);
   }
-  const built = z.object(shape);
+  const built = z.strictObject(shape);
   promptArgsSchemaCache.set(prompt, built);
   return built;
 }
@@ -127,6 +127,33 @@ export function registerAdapterPrompts(
   );
 }
 
+async function invokePromptSafely(
+  prompt: PromptDefinition,
+  args: Record<string, string>,
+  adapter: DatabaseAdapter,
+): Promise<{
+  messages: {
+    role: "user";
+    content: { type: "text"; text: string };
+  }[];
+}> {
+  enforcePromptScope();
+  const context = adapter.createContext();
+  try {
+    const result = await prompt.handler(args, context);
+    return formatPromptResult(result);
+  } catch (err: unknown) {
+    if (err instanceof ProtocolError) {
+      throw err;
+    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ProtocolError(
+      ProtocolErrorCode.InternalError,
+      `Prompt execution failed: ${sanitizeLogText(msg)}`,
+    );
+  }
+}
+
 export function registerSinglePrompt(
   adapter: DatabaseAdapter,
   server: McpServer,
@@ -137,15 +164,8 @@ export function registerSinglePrompt(
     server.registerPrompt(
       prompt.name,
       { description: prompt.description, argsSchema },
-      async (providedArgs) => {
-        enforcePromptScope();
-        const context = adapter.createContext();
-        const result = await prompt.handler(
-          normalizePromptArgs(providedArgs),
-          context,
-        );
-        return formatPromptResult(result);
-      },
+      async (providedArgs) =>
+        invokePromptSafely(prompt, normalizePromptArgs(providedArgs), adapter),
     );
     return;
   }
@@ -153,11 +173,6 @@ export function registerSinglePrompt(
   server.registerPrompt(
     prompt.name,
     { description: prompt.description },
-    async () => {
-      enforcePromptScope();
-      const context = adapter.createContext();
-      const result = await prompt.handler(createNullProtoArgs(), context);
-      return formatPromptResult(result);
-    },
+    async () => invokePromptSafely(prompt, createNullProtoArgs(), adapter),
   );
 }
