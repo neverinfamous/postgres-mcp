@@ -180,7 +180,7 @@ export const QueryAnomaliesInput = z.preprocess(
   defaultToEmpty,
   z.object({
     threshold: z.preprocess(coerceNumber, z.number().optional()),
-    minCalls: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    minCalls: z.preprocess(coerceNumber, z.number().optional()),
     limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
