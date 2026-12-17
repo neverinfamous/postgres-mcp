@@ -33,9 +33,9 @@
 | ------------------- | ---- | --------------------------------------------------------------- | ---------------------------------------------------- | ------------------------- |
 | `test_products`     | 15   | id, name, price                                                 | —                                                    | Core, Stats               |
 | `test_orders`       | 20   | product_id FK→products, status                                  | —                                                    | Core, Stats, Transactions |
-| `test_jsonb_docs`   | 3    | id                                                              | **metadata, settings, tags** (JSONB)                 | JSONB (19 tools)          |
+| `test_jsonb_docs`   | 3    | id                                                              | **metadata, settings, tags** (JSONB)                 | JSONB (20 tools)          |
 | `test_articles`     | 3    | title, body, **search_vector**                                  | TSVECTOR + GIN index                                 | Text (13 tools)           |
-| `test_measurements` | 500  | sensor_id (INT 1-6), temperature, humidity, pressure            | —                                                    | Stats (8 tools)           |
+| `test_measurements` | 500  | sensor_id (INT 1-6), temperature, humidity, pressure            | —                                                    | Stats (19 tools)          |
 | `test_embeddings`   | 50   | content, category, **embedding**                                | vector(384) + HNSW index                             | Vector (16 tools)         |
 | `test_locations`    | 5    | name, **location**                                              | GEOMETRY POINT SRID 4326 + GIST                      | PostGIS (15 tools)        |
 | `test_users`        | 3    | **username, email**                                             | CITEXT                                               | Citext (6 tools)          |
