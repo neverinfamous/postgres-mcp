@@ -7,6 +7,7 @@
 import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import { stringifyWithTokenEstimate } from "../../../server/help-formatters.js";
 import { toStr } from "../../../utils/query-helpers.js";
 
 interface CryptoResourceData {
@@ -228,7 +229,7 @@ export function createCryptoResource(
         result.recommendations.push(
           "pgcrypto extension is not installed. Use pg_pgcrypto_create_extension to enable cryptographic functions.",
         );
-        return JSON.stringify(result, null, 2);
+        return stringifyWithTokenEstimate(result);
       }
 
       result.extensionInstalled = true;
@@ -248,7 +249,7 @@ export function createCryptoResource(
         );
       }
 
-      return JSON.stringify(result, null, 2);
+      return stringifyWithTokenEstimate(result);
     },
   };
 }

@@ -7,6 +7,7 @@
 import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import { stringifyWithTokenEstimate } from "../../../server/help-formatters.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
   fenceUntrustedContent,
@@ -230,7 +231,7 @@ export function createCronResource(
           "4. Run: CREATE EXTENSION pg_cron;",
           "Note: pg_cron requires superuser privileges and a PostgreSQL restart to enable.",
         );
-        return JSON.stringify(result, null, 2);
+        return stringifyWithTokenEstimate(result);
       }
 
       result.extensionInstalled = true;
@@ -246,7 +247,7 @@ export function createCronResource(
         );
       }
 
-      return JSON.stringify(result, null, 2);
+      return stringifyWithTokenEstimate(result);
     },
   };
 }

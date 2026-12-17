@@ -454,7 +454,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `postgres://help`         | `server-instructions/overview.md` + `gotchas.md` | Gotchas, aliases, Code Mode API — always available     |
 | `postgres://help/{group}` | `server-instructions/{group}.md`                 | Per-group tool reference — filtered by `--tool-filter` |
 
-29 group-specific help resources. Only groups enabled by `--tool-filter` are registered. The `core` and `codemode` tools are covered by the global `postgres://help` resource.
+29 group-specific help topics served via the `postgres://help/{group}` `ResourceTemplate` (plus `gotchas`). Only groups enabled by `--tool-filter` are accessible; `core` and `codemode` are also covered by `postgres://help/{group}` alongside the global `postgres://help` directory.
 
 ---
 

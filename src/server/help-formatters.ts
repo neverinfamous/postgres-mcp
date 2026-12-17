@@ -14,9 +14,7 @@ import {
 } from "./schema-extractor.js";
 import { toolNameToMethodName } from "../codemode/api/group-api.js";
 
-export function stringifyWithTokenEstimate(
-  payload: Record<string, unknown>,
-): string {
+export function stringifyWithTokenEstimate(payload: object): string {
   const initial = JSON.stringify(
     { ...payload, _meta: { tokenEstimate: 0 } },
     null,

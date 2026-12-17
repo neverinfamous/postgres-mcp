@@ -7,6 +7,7 @@
 import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import { stringifyWithTokenEstimate } from "../../../server/help-formatters.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import { runSequential } from "../../../utils/async-helpers.js";
@@ -209,7 +210,7 @@ export function createPartmanResource(
         result.recommendations.push(
           "pg_partman extension is not installed. Use pg_partman_create_extension to enable automated partition management.",
         );
-        return JSON.stringify(result, null, 2);
+        return stringifyWithTokenEstimate(result);
       }
 
       result.extensionInstalled = true;
@@ -244,7 +245,7 @@ export function createPartmanResource(
         );
       }
 
-      return JSON.stringify(result, null, 2);
+      return stringifyWithTokenEstimate(result);
     },
   };
 }

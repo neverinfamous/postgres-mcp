@@ -7,6 +7,7 @@
 import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import { stringifyWithTokenEstimate } from "../../../server/help-formatters.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
 
@@ -267,7 +268,7 @@ export function createVectorResource(
         result.recommendations.push(
           "pgvector extension is not installed. Use pg_vector_create_extension to enable vector similarity search.",
         );
-        return JSON.stringify(result, null, 2);
+        return stringifyWithTokenEstimate(result);
       }
 
       result.extensionInstalled = true;
@@ -302,7 +303,7 @@ export function createVectorResource(
         );
       }
 
-      return JSON.stringify(result, null, 2);
+      return stringifyWithTokenEstimate(result);
     },
   };
 }
