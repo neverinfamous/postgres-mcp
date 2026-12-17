@@ -116,7 +116,7 @@ export const IndexStatsSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -139,7 +139,7 @@ export const TableStatsSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -157,7 +157,7 @@ export const VacuumStatsSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     table: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -178,9 +178,9 @@ export const StatStatementsSchemaBase = z.object({
 export const StatStatementsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
     orderBy: z.string().optional(),
-    truncateQuery: z.preprocess(coerceNumber, z.number().optional()),
+    truncateQuery: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -203,8 +203,8 @@ export const StatActivitySchema = z.preprocess(
   defaultToEmpty,
   z.object({
     includeIdle: z.boolean().optional(),
-    truncateQuery: z.preprocess(coerceNumber, z.number().optional()),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    truncateQuery: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -224,8 +224,8 @@ export const QueryPlanStatsSchemaBase = z.object({
 export const QueryPlanStatsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    limit: z.preprocess(coerceNumber, z.number().optional()),
-    truncateQuery: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    truncateQuery: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -244,7 +244,7 @@ export const LocksSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     showBlocked: z.boolean().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -265,7 +265,7 @@ export const BloatCheckSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -286,7 +286,7 @@ export const DiagnoseInputSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    topN: z.preprocess(coerceNumber, z.number().optional()),
+    topN: z.preprocess(coerceNumber, z.number().int().min(1).optional()),
   }),
 );
 
@@ -305,9 +305,9 @@ export const SeqScanTablesSchemaBase = z.object({
 export const SeqScanTablesSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    minScans: z.preprocess(coerceNumber, z.number().optional()),
+    minScans: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 

@@ -53,7 +53,9 @@ function appendViewExcludeConditions(
 ): void {
   const normalizedExclude = exclude.flatMap((s: unknown) => {
     const str = String(s);
-    const alias = VIEW_EXTENSION_ALIASES[str];
+    const alias = Object.hasOwn(VIEW_EXTENSION_ALIASES, str)
+      ? VIEW_EXTENSION_ALIASES[str]
+      : undefined;
     return alias !== undefined ? [str, alias] : [str];
   });
   const excludePlaceholders = normalizedExclude.map((s: string) => {

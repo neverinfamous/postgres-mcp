@@ -76,7 +76,7 @@ export const UnusedIndexesSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     minSize: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
     summary: z.boolean().optional(),
   }),
 );
@@ -96,7 +96,7 @@ export const DuplicateIndexesSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 
@@ -180,8 +180,8 @@ export const QueryAnomaliesInput = z.preprocess(
   defaultToEmpty,
   z.object({
     threshold: z.preprocess(coerceNumber, z.number().optional()),
-    minCalls: z.preprocess(coerceNumber, z.number().optional()),
-    limit: z.preprocess(coerceNumber, z.number().optional()),
+    minCalls: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
   }),
 );
 

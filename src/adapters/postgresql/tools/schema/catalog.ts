@@ -109,7 +109,9 @@ function appendExcludeConditions(
 ): void {
   // Expand well-known aliases (e.g. "pgvector" -> ["pgvector", "vector"])
   const normalizedExclude = exclude.flatMap((s) => {
-    const alias = EXTENSION_ALIASES[s];
+    const alias = Object.hasOwn(EXTENSION_ALIASES, s)
+      ? EXTENSION_ALIASES[s]
+      : undefined;
     return alias !== undefined ? [s, alias] : [s];
   });
   const excludePlaceholders = normalizedExclude.map((s) => {
