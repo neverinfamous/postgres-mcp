@@ -414,6 +414,22 @@ export function createDumpTableTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
+async function validateDumpTargets(
+  adapter: PostgresAdapter,
+  schema: string | undefined,
+  table: string | undefined,
+): Promise<void> {
+  if (schema !== undefined) validateIdentifier(schema);
+  const t = table !== undefined ? parseDumpTarget(table, schema) : null;
+  if (t !== null) { validateIdentifier(t.schemaName); validateIdentifier(t.tableName); }
+  const [schemaRes, tableRes] = await Promise.all([
+    schema !== undefined ? adapter.executeQuery("SELECT 1 FROM pg_namespace WHERE nspname = $1", [schema]) : Promise.resolve(null),
+    t !== null ? adapter.executeQuery("SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2", [t.tableName, t.schemaName]) : Promise.resolve(null),
+  ]);
+  if (schema !== undefined && schemaRes?.rows?.length === 0) throw new Error(`Schema "${schema}" does not exist`);
+  if (t !== null && (tableRes?.rows === undefined || tableRes.rows.length === 0)) throw new Error(`relation "${t.tableName}" does not exist`);
+}
+
 export function createDumpSchemaTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_dump_schema",
@@ -426,31 +442,7 @@ export function createDumpSchemaTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { table, schema, filename } = DumpSchemaSchema.parse(params);
-
-        if (schema) {
-          validateIdentifier(schema);
-          const schemaResult = await adapter.executeQuery(
-            "SELECT 1 FROM pg_namespace WHERE nspname = $1",
-            [schema],
-          );
-          if (schemaResult.rows?.length === 0) {
-            throw new Error(`Schema "${schema}" does not exist`);
-          }
-        }
-
-        if (table) {
-          const { schemaName: schemaNamePart, tableName: tableNamePart } =
-            parseDumpTarget(table, schema);
-          validateIdentifier(schemaNamePart);
-          validateIdentifier(tableNamePart);
-          const tableExists = await adapter.executeQuery(
-            "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2",
-            [tableNamePart, schemaNamePart],
-          );
-          if (tableExists.rows === undefined || tableExists.rows.length === 0) {
-            throw new Error(`relation "${tableNamePart}" does not exist`);
-          }
-        }
+        await validateDumpTargets(adapter, schema, table);
 
         let command = "pg_dump --format=custom --verbose";
         if (schema) {

@@ -126,8 +126,10 @@ async function handleStatsCorrelation(
 
     const col1 = column1 ?? "";
     const col2 = column2 ?? "";
-    await validateNumericColumn(adapter, table, col1, schemaName);
-    await validateNumericColumn(adapter, table, col2, schemaName);
+    await Promise.all([
+      validateNumericColumn(adapter, table, col1, schemaName),
+      validateNumericColumn(adapter, table, col2, schemaName),
+    ]);
 
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);
@@ -287,8 +289,10 @@ async function handleStatsRegression(
 
     const xCol = xColumn ?? "";
     const yCol = yColumn ?? "";
-    await validateNumericColumn(adapter, table, xCol, schemaName);
-    await validateNumericColumn(adapter, table, yCol, schemaName);
+    await Promise.all([
+      validateNumericColumn(adapter, table, xCol, schemaName),
+      validateNumericColumn(adapter, table, yCol, schemaName),
+    ]);
 
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);

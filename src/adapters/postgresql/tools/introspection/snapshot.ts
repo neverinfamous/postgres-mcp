@@ -139,14 +139,18 @@ function fetchSnapshotCoreObjects(
     ctx.includeAll || ctx.sections.has(section) ? adapter.executeQuery(sql, ctx.qp) : null;
 
   return Promise.all([
-    query("tables", `SELECT n.nspname AS schema, c.relname AS name,
+    query("tables", `WITH top_tables AS (
+      SELECT c.oid, n.nspname AS schema, c.relname AS name, c.relkind, c.reltuples
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('r', 'p') ${ctx.compact ? "AND c.relispartition = false" : ""}
+        ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, c.relname ${ctx.limitClause}
+    )
+    SELECT c.schema, c.name,
       CASE c.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned_table' END AS type,
       obj_description(c.oid, 'pg_class') AS comment${rowSizeFields}${columnsSubquery}
-     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
-     WHERE c.relkind IN ('r', 'p') ${ctx.compact ? "AND c.relispartition = false" : ""}
-       ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, c.relname ${ctx.limitClause}`),
+    FROM top_tables c
+    ${ctx.compact ? "" : "LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid"}`),
     query("views", `SELECT n.nspname AS schema, c.relname AS name,
       CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END AS type,
       ${ctx.compact ? "NULL::text" : "pg_get_viewdef(c.oid, true)"} AS definition
@@ -154,17 +158,21 @@ function fetchSnapshotCoreObjects(
      WHERE c.relkind IN ('v', 'm')
        ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
      ORDER BY n.nspname, c.relname ${ctx.limitClause}`),
-    query("indexes", `SELECT i.relname AS name, t.relname AS table_name, n.nspname AS schema,
-      am.amname AS type, ix.indisunique AS is_unique,
-      ${ctx.compact ? "NULL::text" : "pg_get_indexdef(ix.indexrelid)"} AS definition,
-      pg_relation_size(i.oid) AS size_bytes
-     FROM pg_index ix JOIN pg_class t ON t.oid = ix.indrelid
-     JOIN pg_class i ON i.oid = ix.indexrelid
-     JOIN pg_namespace n ON n.oid = t.relnamespace
-     JOIN pg_am am ON am.oid = i.relam
-     WHERE ${sysFilter} ${partFilter}
-       ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, t.relname, i.relname ${ctx.limitClause}`),
+    query("indexes", `WITH top_indexes AS (
+      SELECT i.oid AS index_oid, ix.indexrelid, i.relname AS name, t.relname AS table_name,
+        n.nspname AS schema, am.amname AS type, ix.indisunique AS is_unique
+      FROM pg_index ix JOIN pg_class t ON t.oid = ix.indrelid
+      JOIN pg_class i ON i.oid = ix.indexrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      JOIN pg_am am ON am.oid = i.relam
+      WHERE ${sysFilter} ${partFilter}
+        ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, t.relname, i.relname ${ctx.limitClause}
+    )
+    SELECT name, table_name, schema, type, is_unique,
+      ${ctx.compact ? "NULL::text" : "pg_get_indexdef(indexrelid)"} AS definition,
+      pg_relation_size(index_oid) AS size_bytes
+    FROM top_indexes`),
     query("constraints", `SELECT c.conname AS name, t.relname AS table_name, n.nspname AS schema,
       CASE c.contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key'
         WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' END AS type,

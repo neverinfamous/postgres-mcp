@@ -42,28 +42,31 @@ export async function validatePerformanceTableExists(
   // Only validate when a specific table or schema is requested
   if (!table && !schema) return;
 
+  const targetSchema = schema ?? "public";
+  const [schemaResult, tableResult] = await Promise.all([
+    schema
+      ? adapter.executeQuery(
+          `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
+          [schema],
+        )
+      : Promise.resolve(null),
+    table
+      ? adapter.executeQuery(
+          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+          [targetSchema, table],
+        )
+      : Promise.resolve(null),
+  ]);
+
   // Check schema existence first for granular error messages
-  if (schema) {
-    const schemaResult = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-      [schema],
-    );
-    if (!schemaResult.rows || schemaResult.rows.length === 0) {
-      throw new ValidationError(`Schema "${schema}" does not exist`);
-    }
+  if (schema !== undefined && schema !== "" && schemaResult && (!schemaResult.rows || schemaResult.rows.length === 0)) {
+    throw new ValidationError(`Schema "${schema}" does not exist`);
   }
 
   // Check table existence within the schema
-  if (table) {
-    const targetSchema = schema ?? "public";
-    const tableResult = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-      [targetSchema, table],
+  if (table !== undefined && table !== "" && tableResult && (!tableResult.rows || tableResult.rows.length === 0)) {
+    throw new ValidationError(
+      `Table "${targetSchema}.${table}" does not exist`,
     );
-    if (!tableResult.rows || tableResult.rows.length === 0) {
-      throw new ValidationError(
-        `Table "${targetSchema}.${table}" does not exist`,
-      );
-    }
   }
 }

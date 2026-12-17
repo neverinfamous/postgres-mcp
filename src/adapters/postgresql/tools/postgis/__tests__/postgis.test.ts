@@ -329,6 +329,11 @@ describe("Handler Execution", () => {
               transformed_geojson: "{}",
               output_srid: 3857,
             },
+            {
+              id: 2,
+              transformed_geojson: "{}",
+              output_srid: 3857,
+            },
           ],
         })
         .mockResolvedValueOnce({
@@ -365,6 +370,11 @@ describe("Handler Execution", () => {
           rows: [
             {
               id: 1,
+              transformed_geojson: "{}",
+              output_srid: 3857,
+            },
+            {
+              id: 2,
               transformed_geojson: "{}",
               output_srid: 3857,
             },
@@ -416,6 +426,11 @@ describe("Handler Execution", () => {
           rows: [
             {
               id: 1,
+              transformed_geojson: "{}",
+              output_srid: 3857,
+            },
+            {
+              id: 2,
               transformed_geojson: "{}",
               output_srid: 3857,
             },
@@ -1016,8 +1031,6 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
   });
 
   it("pg_geo_cluster with dbscan should return noise hints when noise > 50%", async () => {
-    mockAdapter.executeQuery
-      // Cluster query
     mockAdapter.executeQuery
       // Combined clusters + summary query
       .mockResolvedValueOnce({

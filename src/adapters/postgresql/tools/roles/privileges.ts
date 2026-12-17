@@ -74,17 +74,32 @@ export function createRoleGrantsTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
-        const memberResult = await adapter.executeQuery(
-          `SELECT
-            r.rolname AS role,
-            m.admin_option AS "adminOption"
-          FROM pg_auth_members m
-          JOIN pg_roles r ON r.oid = m.roleid
-          JOIN pg_roles u ON u.oid = m.member
-          WHERE u.rolname = $1
-          ORDER BY r.rolname`,
-          [parsed.role],
-        );
+        const [memberResult, grantsResult] = await Promise.all([
+          adapter.executeQuery(
+            `SELECT
+              r.rolname AS role,
+              m.admin_option AS "adminOption"
+            FROM pg_auth_members m
+            JOIN pg_roles r ON r.oid = m.roleid
+            JOIN pg_roles u ON u.oid = m.member
+            WHERE u.rolname = $1
+            ORDER BY r.rolname`,
+            [parsed.role],
+          ),
+          includeTableGrants
+            ? adapter.executeQuery(
+                `SELECT
+                  table_schema,
+                  table_name,
+                  privilege_type,
+                  is_grantable
+                FROM information_schema.role_table_grants
+                WHERE grantee = $1
+                ORDER BY table_schema, table_name, privilege_type`,
+                [parsed.role],
+              )
+            : Promise.resolve(null),
+        ]);
 
         const memberOf = (memberResult.rows ?? []).map(
           (row: Record<string, unknown>) => ({
@@ -93,21 +108,8 @@ export function createRoleGrantsTool(adapter: PostgresAdapter): ToolDefinition {
           }),
         );
 
-        let tableGrants: Record<string, unknown>[] | undefined;
-        if (includeTableGrants) {
-          const grantsResult = await adapter.executeQuery(
-            `SELECT
-              table_schema,
-              table_name,
-              privilege_type,
-              is_grantable
-            FROM information_schema.role_table_grants
-            WHERE grantee = $1
-            ORDER BY table_schema, table_name, privilege_type`,
-            [parsed.role],
-          );
-          tableGrants = grantsResult.rows ?? [];
-        }
+        const tableGrants =
+          grantsResult !== null ? (grantsResult.rows ?? []) : undefined;
 
         return {
           success: true,
@@ -263,7 +265,10 @@ export function createRoleAssignTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        const roleExistsVal = await roleExists(adapter, parsed.role);
+        const [roleExistsVal, userExistsVal] = await Promise.all([
+          roleExists(adapter, parsed.role),
+          roleExists(adapter, parsed.user),
+        ]);
         if (!roleExistsVal) {
           return {
             ...formatHandlerErrorResponse(
@@ -275,7 +280,6 @@ export function createRoleAssignTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
-        const userExistsVal = await roleExists(adapter, parsed.user);
         if (!userExistsVal) {
           return {
             ...formatHandlerErrorResponse(

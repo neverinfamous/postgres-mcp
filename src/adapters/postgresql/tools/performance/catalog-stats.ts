@@ -75,12 +75,17 @@ async function handleIndexStats(
     await validatePerformanceTableExists(adapter, table, schema);
 
     const result = await adapter.executeQuery(
-      `SELECT schemaname, relname as table_name, indexrelname as index_name,
-              idx_scan as scans, idx_tup_read as tuples_read, idx_tup_fetch as tuples_fetched,
-              pg_size_pretty(pg_relation_size(indexrelid)) as size
-       FROM pg_stat_user_indexes
-       WHERE ${whereClause}
-       ORDER BY idx_scan DESC LIMIT ${String(limit)}`,
+      `WITH top_indexes AS (
+        SELECT schemaname, relname as table_name, indexrelname as index_name,
+               idx_scan as scans, idx_tup_read as tuples_read, idx_tup_fetch as tuples_fetched,
+               indexrelid
+        FROM pg_stat_user_indexes
+        WHERE ${whereClause}
+        ORDER BY idx_scan DESC LIMIT ${String(limit)}
+      )
+      SELECT schemaname, table_name, index_name, scans, tuples_read, tuples_fetched,
+             pg_size_pretty(pg_relation_size(indexrelid)) as size
+      FROM top_indexes`,
       queryParams,
     );
     const indexes = (result.rows ?? []).map((row: Record<string, unknown>) => ({

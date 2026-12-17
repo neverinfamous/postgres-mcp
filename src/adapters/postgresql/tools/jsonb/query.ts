@@ -170,7 +170,7 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
           const whereClause = parsed.where
             ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
             : "";
-          const sql = `SELECT DISTINCT jsonb_object_keys(${sanitizeIdentifier(column)}) as key FROM ${qualifiedTable}${whereClause}`;
+          const sql = `SELECT DISTINCT jsonb_object_keys(${sanitizeIdentifier(column)}) as key FROM ${qualifiedTable}${whereClause} LIMIT 1000`;
           const result = await adapter.executeQuery(sql);
           keys = (result.rows ?? []).map((r) => asString(r["key"]));
         }
@@ -262,7 +262,7 @@ export function createJsonbTypeofTool(
           const pathExpr = pathArray !== undefined ? ` #> $1` : "";
           const quotedCol = sanitizeIdentifier(column);
           // Include column IS NULL check to disambiguate NULL column vs null path result
-          const sql = `SELECT jsonb_typeof(${quotedCol}${pathExpr}) as type, (${quotedCol} IS NULL) as column_null FROM ${qualifiedTable}${whereClause}`;
+          const sql = `SELECT jsonb_typeof(${quotedCol}${pathExpr}) as type, (${quotedCol} IS NULL) as column_null FROM ${qualifiedTable}${whereClause} LIMIT 1000`;
           const queryParams = pathArray ? [pathArray] : [];
           const result = await adapter.executeQuery(sql, queryParams);
           types = (result.rows ?? []).map((r) => asNullableString(r["type"]));

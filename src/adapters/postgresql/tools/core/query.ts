@@ -87,12 +87,9 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = ReadQuerySchema.parse(params);
         // [BOUNDARY]: pg_read_query must lexically reject non-read/multi-statement SQL before dispatching to executeReadOnlyPoolQuery or tx.
-        classifySqlForRead(parsed.sql);
-        const pagination = preparePaginatedReadSql(
-          parsed.sql,
-          parsed.limit,
-          parsed.cursor,
-        );
+        const tokens = tokenizePgSql(parsed.sql);
+        classifySqlForRead(parsed.sql, { tokens });
+        const pagination = preparePaginatedReadSql(parsed.sql, parsed.limit, parsed.cursor, tokens);
         const execOut = await executeReadSqlWithOptionalTx(
           adapter,
           pagination.effectiveSql,

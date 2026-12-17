@@ -72,8 +72,11 @@ function collectTopLevelWords(tokens: readonly PgToken[]): string[] {
  * Returns true when `sql` is a top-level `SELECT`/`WITH ... SELECT`/`TABLE`/`VALUES`
  * query without an existing top-level `LIMIT`, `FETCH`, `OFFSET`, or `FOR UPDATE` clause.
  */
-export function canInjectSqlPagination(sql: string): boolean {
-  const tokens = tokenizePgSql(sql);
+export function canInjectSqlPagination(
+  sql: string,
+  preTokenized?: readonly PgToken[],
+): boolean {
+  const tokens = preTokenized ?? tokenizePgSql(sql);
   if (tokens.length === 0) return false;
   const topWords = collectTopLevelWords(tokens);
   const first = topWords[0];
@@ -114,6 +117,7 @@ export function preparePaginatedReadSql(
   sql: string,
   limit: number | undefined,
   cursor: string | undefined,
+  preTokenized?: readonly PgToken[],
 ): PreparedReadPagination {
   if (limit === undefined && cursor === undefined) {
     return {
@@ -136,7 +140,7 @@ export function preparePaginatedReadSql(
   const offset = cursor !== undefined ? decodeOffsetCursor(cursor) : 0;
   const pageSize = limit ?? DEFAULT_CURSOR_PAGE_SIZE;
 
-  if (canInjectSqlPagination(sql)) {
+  if (canInjectSqlPagination(sql, preTokenized)) {
     const baseSql = stripTrailingSemicolons(sql);
     const offsetSql = offset > 0 ? ` OFFSET ${String(offset)}` : "";
     return {

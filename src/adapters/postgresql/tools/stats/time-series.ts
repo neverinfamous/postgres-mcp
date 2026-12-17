@@ -90,45 +90,41 @@ async function validateTimeSeriesColumns(
   validateIdentifier(table);
   validateIdentifier(timeColumn);
   validateIdentifier(valueColumn);
-  const tableCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-    [schemaName, table],
-  );
+  const [tableCheckResult, colTypesResult] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, table],
+    ),
+    adapter.executeQuery(
+      `SELECT column_name, data_type
+       FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = $2 AND column_name = ANY($3)`,
+      [schemaName, table, [timeColumn, valueColumn]],
+    ),
+  ]);
   if (tableCheckResult.rows?.length === 0) {
     throw new ValidationError(`Table "${schemaName}.${table}" does not exist`);
   }
 
-  const typeCheckQuery = `
-    SELECT data_type
-    FROM information_schema.columns
-    WHERE table_schema = $1 AND table_name = $2 AND column_name = $3
-  `;
-  const typeResult = await adapter.executeQuery(typeCheckQuery, [
-    schemaName,
-    table,
-    timeColumn,
-  ]);
-  const typeRow = typeResult.rows?.[0];
-  if (!typeRow) {
+  const colTypeMap = new Map<string, string>();
+  for (const row of colTypesResult.rows ?? []) {
+    colTypeMap.set(asString(row["column_name"]), asString(row["data_type"]));
+  }
+
+  const timeType = colTypeMap.get(timeColumn);
+  if (timeType === undefined) {
     throw new ValidationError(`Column "${timeColumn}" does not exist`);
   }
-  const timeType = asString(typeRow["data_type"]);
   if (!VALID_TIME_TYPES.includes(timeType)) {
     throw new ValidationError(
       `Column "${timeColumn}" is type "${timeType}" but must be a timestamp or date type for time series analysis`,
     );
   }
 
-  const valueTypeResult = await adapter.executeQuery(typeCheckQuery, [
-    schemaName,
-    table,
-    valueColumn,
-  ]);
-  const valueTypeRow = valueTypeResult.rows?.[0];
-  if (!valueTypeRow) {
+  const valueType = colTypeMap.get(valueColumn);
+  if (valueType === undefined) {
     throw new ValidationError(`Column "${valueColumn}" does not exist`);
   }
-  const valueType = asString(valueTypeRow["data_type"]);
   if (!TIME_SERIES_NUMERIC_TYPES.includes(valueType)) {
     throw new ValidationError(
       `Column "${valueColumn}" is type "${valueType}" but must be a numeric type for time series aggregation`,
@@ -187,22 +183,36 @@ async function handleGroupedTimeSeries(
     ctx.queryParams !== undefined && ctx.queryParams.length > 0
       ? [ctx.queryParams]
       : [];
-  const groupCountResult = await ctx.adapter.executeQuery(
-    `SELECT COUNT(DISTINCT "${groupBy}") + CASE WHEN COUNT(*) > COUNT("${groupBy}") THEN 1 ELSE 0 END as total_groups FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}`,
-    ...queryArg,
-  );
-  const totalGroupCount = Number(
-    groupCountResult.rows?.[0]?.["total_groups"] ?? 0,
-  );
   const result = await ctx.adapter.executeQuery(
-    `SELECT "${groupBy}" as group_key, DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket, ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value, COUNT(*) as count FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause} GROUP BY "${groupBy}", DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") ORDER BY "${groupBy}", time_bucket DESC`,
+    `WITH bucketed AS (
+      SELECT "${groupBy}" as group_key,
+             DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket,
+             ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value,
+             COUNT(*) as count
+      FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
+      GROUP BY "${groupBy}", DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}")
+    ),
+    ranked AS (
+      SELECT *,
+             DENSE_RANK() OVER (ORDER BY group_key) AS _grank,
+             ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY time_bucket DESC) AS _brank,
+             (DENSE_RANK() OVER (ORDER BY group_key) + DENSE_RANK() OVER (ORDER BY group_key DESC) - 1) AS total_groups
+      FROM bucketed
+    )
+    SELECT group_key, time_bucket, value, count, total_groups
+    FROM ranked
+    WHERE _grank <= ${String(effectiveGroupLimit)} AND _brank <= ${String(ctx.effectiveLimit)}
+    ORDER BY group_key, time_bucket DESC`,
     ...queryArg,
   );
+  const rows = result.rows ?? [];
   const groups = buildTimeSeriesGroups(
-    result.rows ?? [],
+    rows,
     effectiveGroupLimit,
     ctx.effectiveLimit,
   );
+  const totalGroupCount =
+    rows.length > 0 ? Number(rows[0]?.["total_groups"] ?? groups.length) : 0;
   const groupsTruncated = totalGroupCount > effectiveGroupLimit;
   return {
     success: true,
@@ -228,20 +238,17 @@ async function handleUngroupedTimeSeries(
     ctx.queryParams !== undefined && ctx.queryParams.length > 0
       ? [ctx.queryParams]
       : [];
-  let totalCount: number | undefined;
-  if (usingDefaultLimit) {
-    const countResult = await ctx.adapter.executeQuery(
-      `SELECT COUNT(DISTINCT DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}")) as total_buckets FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}`,
-      ...queryArg,
-    );
-    const countRow = countResult.rows?.[0];
-    totalCount = countRow ? Number(countRow["total_buckets"]) : undefined;
-  }
+  const countSelect = usingDefaultLimit ? ", COUNT(*) OVER () as total_buckets" : "";
   const result = await ctx.adapter.executeQuery(
-    `SELECT DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket, ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value, COUNT(*) as count FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause} GROUP BY DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") ORDER BY time_bucket DESC LIMIT ${String(ctx.effectiveLimit)}`,
+    `SELECT DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket, ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value, COUNT(*) as count${countSelect} FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause} GROUP BY DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") ORDER BY time_bucket DESC LIMIT ${String(ctx.effectiveLimit)}`,
     ...queryArg,
   );
-  const buckets = (result.rows ?? []).map((row) => mapTimeSeriesBucket(row));
+  const rows = result.rows ?? [];
+  const totalCount =
+    usingDefaultLimit && rows.length > 0 && rows[0]?.["total_buckets"] !== undefined
+      ? Number(rows[0]["total_buckets"])
+      : undefined;
+  const buckets = rows.map((row) => mapTimeSeriesBucket(row));
   return {
     success: true,
     table: `${ctx.schemaName}.${ctx.table}`,

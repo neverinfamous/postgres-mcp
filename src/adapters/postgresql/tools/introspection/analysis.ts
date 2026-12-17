@@ -160,8 +160,10 @@ async function handleConstraintAnalysis(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = ConstraintAnalysisSchema.parse(params);
-    await checkSchemaExists(adapter, parsed.schema);
-    await checkTableExists(adapter, parsed.table, parsed.schema);
+    await Promise.all([
+      checkSchemaExists(adapter, parsed.schema),
+      checkTableExists(adapter, parsed.table, parsed.schema),
+    ]);
 
     const runAll = !parsed.checks || parsed.checks.length === 0;
     const checks = new Set(parsed.checks ?? []);

@@ -181,9 +181,8 @@ export function createUnusedIndexesTool(
 function buildDuplicateIndexesCte(schemaFilter: string): string {
   return `WITH index_cols AS (
     SELECT n.nspname as schemaname, t.relname as tablename, i.relname as indexname,
-           array_agg(a.attname ORDER BY k.n) as columns,
-           pg_relation_size(i.oid) as size_bytes,
-           pg_size_pretty(pg_relation_size(i.oid)) as size
+           i.oid as index_oid,
+           array_agg(a.attname ORDER BY k.n) as columns
     FROM pg_class t
     JOIN pg_namespace n ON t.relnamespace = n.oid
     JOIN pg_index idx ON t.oid = idx.indrelid
@@ -230,18 +229,26 @@ async function handleDuplicateIndexes(
           OR b.columns[1:array_length(a.columns, 1)] = a.columns)`;
 
     const result = await adapter.executeQuery(
-      `${cte}
-       SELECT a.schemaname, a.tablename,
-              a.indexname as index1, a.columns as index1_columns, a.size as index1_size,
-              b.indexname as index2, b.columns as index2_columns, b.size as index2_size,
-              CASE
-                WHEN a.columns = b.columns THEN 'EXACT_DUPLICATE'
-                WHEN a.columns[1:array_length(b.columns, 1)] = b.columns THEN 'OVERLAPPING'
-                ELSE 'SUBSET'
-              END as duplicate_type
-       ${joinCond}
-       ORDER BY a.schemaname, a.tablename, a.size_bytes DESC
-       ${limit !== null ? `LIMIT ${String(limit)}` : ""}`,
+      `${cte},
+       top_dups AS (
+         SELECT a.schemaname, a.tablename,
+                a.indexname as index1, a.columns as index1_columns, a.index_oid as index1_oid,
+                b.indexname as index2, b.columns as index2_columns, b.index_oid as index2_oid,
+                pg_relation_size(a.index_oid) as index1_size_bytes,
+                CASE
+                  WHEN a.columns = b.columns THEN 'EXACT_DUPLICATE'
+                  WHEN a.columns[1:array_length(b.columns, 1)] = b.columns THEN 'OVERLAPPING'
+                  ELSE 'SUBSET'
+                END as duplicate_type
+         ${joinCond}
+         ORDER BY a.schemaname, a.tablename, index1_size_bytes DESC
+         ${limit !== null ? `LIMIT ${String(limit)}` : ""}
+       )
+       SELECT schemaname, tablename,
+              index1, index1_columns, pg_size_pretty(index1_size_bytes) as index1_size,
+              index2, index2_columns, pg_size_pretty(pg_relation_size(index2_oid)) as index2_size,
+              duplicate_type
+       FROM top_dups`,
       queryParams,
     );
     const duplicates = result.rows ?? [];

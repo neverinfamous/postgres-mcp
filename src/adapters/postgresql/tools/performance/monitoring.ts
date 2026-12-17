@@ -125,14 +125,19 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         const limit =
           rawLimit === undefined ? 20 : rawLimit === 0 ? null : rawLimit;
 
-        const sql = `SELECT schemaname, relname as table_name,
-                        n_live_tup as live_tuples, n_dead_tup as dead_tuples,
-                        CASE WHEN n_live_tup > 0 THEN round((100.0 * n_dead_tup / n_live_tup)::numeric, 2) ELSE 0 END as dead_pct,
-                        pg_size_pretty(pg_table_size(relid)) as table_size
+        const sql = `WITH top_bloat AS (
+                        SELECT schemaname, relname as table_name,
+                               n_live_tup as live_tuples, n_dead_tup as dead_tuples,
+                               CASE WHEN n_live_tup > 0 THEN round((100.0 * n_dead_tup / n_live_tup)::numeric, 2) ELSE 0 END as dead_pct,
+                               relid
                         FROM pg_stat_user_tables
                         WHERE ${whereClause}
                         ORDER BY n_dead_tup DESC
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}
+                      )
+                      SELECT schemaname, table_name, live_tuples, dead_tuples, dead_pct,
+                             pg_size_pretty(pg_table_size(relid)) as table_size
+                      FROM top_bloat`;
 
         const result = await adapter.executeQuery(sql, queryParams);
         // Coerce numeric fields to JavaScript numbers

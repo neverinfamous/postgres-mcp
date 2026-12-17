@@ -77,20 +77,21 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         const schemaName = schema ?? "public";
 
         // Validate table/schema exists before querying indexes
-        const schemaCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-          [schemaName],
-        );
+        const [schemaCheck, tableCheck] = await Promise.all([
+          adapter.executeQuery(
+            `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
+            [schemaName],
+          ),
+          adapter.executeQuery(
+            `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+            [schemaName, table],
+          ),
+        ]);
         if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
           throw new Error(
             `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
           );
         }
-
-        const tableCheck = await adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-          [schemaName, table],
-        );
         if (!tableCheck.rows || tableCheck.rows.length === 0) {
           throw new Error(
             `Table '${schemaName}.${table}' not found. Use pg_list_tables to see available tables.`,

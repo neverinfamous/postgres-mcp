@@ -38,41 +38,37 @@ async function handleSslStatus(
   try {
     SSLStatusSchema.parse(params);
 
-    const sslSettingResult = await adapter.executeQuery(
-      `SELECT current_setting('ssl', true) as ssl_enabled`,
-    );
-    const sslEnabled = sslSettingResult.rows?.[0]?.["ssl_enabled"] === "on";
-
     try {
-      const sslResult = await adapter.executeQuery(`
-        SELECT
-          s.pid,
-          s.ssl,
-          s.version,
-          s.cipher,
-          s.client_dn
-        FROM pg_stat_ssl s
-        JOIN pg_stat_activity a ON s.pid = a.pid
-        WHERE a.state IS NOT NULL
-        ORDER BY s.ssl DESC, s.pid
-        LIMIT 50
-      `);
+      const [sslResult, configResult] = await Promise.all([
+        adapter.executeQuery(`
+          SELECT
+            s.pid,
+            s.ssl,
+            s.version,
+            s.cipher,
+            s.client_dn
+          FROM pg_stat_ssl s
+          JOIN pg_stat_activity a ON s.pid = a.pid
+          WHERE a.state IS NOT NULL
+          ORDER BY s.ssl DESC, s.pid
+          LIMIT 50
+        `),
+        adapter.executeQuery(`
+          SELECT name, setting
+          FROM pg_settings
+          WHERE name IN (
+            'ssl', 'ssl_ca_file', 'ssl_cert_file', 'ssl_key_file',
+            'ssl_crl_file', 'ssl_ciphers', 'ssl_min_protocol_version',
+            'ssl_max_protocol_version'
+          )
+          ORDER BY name
+        `),
+      ]);
 
       const connections = sslResult.rows ?? [];
       const sslCount = connections.filter(
         (r: Record<string, unknown>) => r["ssl"] === true,
       ).length;
-
-      const configResult = await adapter.executeQuery(`
-        SELECT name, setting
-        FROM pg_settings
-        WHERE name IN (
-          'ssl', 'ssl_ca_file', 'ssl_cert_file', 'ssl_key_file',
-          'ssl_crl_file', 'ssl_ciphers', 'ssl_min_protocol_version',
-          'ssl_max_protocol_version'
-        )
-        ORDER BY name
-      `);
 
       const configuration: Record<string, unknown> = Object.fromEntries(
         (configResult.rows ?? []).map((r: Record<string, unknown>) => [
@@ -80,6 +76,7 @@ async function handleSslStatus(
           r["setting"],
         ]),
       );
+      const sslEnabled = configuration["ssl"] === "on";
 
       return {
         success: true,
@@ -90,6 +87,10 @@ async function handleSslStatus(
         sslConnectionCount: sslCount,
       };
     } catch {
+      const sslSettingResult = await adapter.executeQuery(
+        `SELECT current_setting('ssl', true) as ssl_enabled`,
+      );
+      const sslEnabled = sslSettingResult.rows?.[0]?.["ssl_enabled"] === "on";
       return {
         success: true,
         sslEnabled,
@@ -139,16 +140,21 @@ async function handleEncryptionStatus(
   try {
     EncryptionStatusSchema.parse(params);
 
-    const settingsResult = await adapter.executeQuery(`
-      SELECT name, setting
-      FROM pg_settings
-      WHERE name IN (
-        'ssl', 'password_encryption',
-        'ssl_ca_file', 'ssl_cert_file', 'ssl_key_file', 'ssl_crl_file',
-        'ssl_ciphers', 'ssl_min_protocol_version', 'ssl_max_protocol_version'
-      )
-      ORDER BY name
-    `);
+    const [settingsResult, pgcryptoResult] = await Promise.all([
+      adapter.executeQuery(`
+        SELECT name, setting
+        FROM pg_settings
+        WHERE name IN (
+          'ssl', 'password_encryption',
+          'ssl_ca_file', 'ssl_cert_file', 'ssl_key_file', 'ssl_crl_file',
+          'ssl_ciphers', 'ssl_min_protocol_version', 'ssl_max_protocol_version'
+        )
+        ORDER BY name
+      `),
+      adapter
+        .executeQuery(`SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'`)
+        .catch(() => null),
+    ]);
 
     const settings: Record<string, unknown> = Object.fromEntries(
       (settingsResult.rows ?? []).map((r: Record<string, unknown>) => [
@@ -169,15 +175,7 @@ async function handleEncryptionStatus(
       ssl_crl_file: asString(settings["ssl_crl_file"]),
     };
 
-    let pgcryptoAvailable = false;
-    try {
-      const pgcryptoResult = await adapter.executeQuery(
-        `SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'`,
-      );
-      pgcryptoAvailable = (pgcryptoResult.rows?.length ?? 0) > 0;
-    } catch {
-      // Extension catalog not accessible
-    }
+    const pgcryptoAvailable = (pgcryptoResult?.rows?.length ?? 0) > 0;
 
     return {
       success: true,

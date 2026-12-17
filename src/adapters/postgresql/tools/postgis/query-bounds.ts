@@ -121,32 +121,35 @@ async function handleIntersection(
     const effectiveLimit = parsed.limit ?? 10;
     const limitClause =
       effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit)}` : "";
+    const fetchLimitClause =
+      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
     const result = await adapter.executeQuery(
       `SELECT ${selectCols}
        FROM ${qualifiedTable}
        WHERE ST_Intersects(${columnName}, ${geomExpr})
-       ${limitClause}`,
+       ${fetchLimitClause}`,
       [parsed.geometry],
     );
+    const rawRows = result.rows ?? [];
+    const hasMore = effectiveLimit > 0 && rawRows.length > effectiveLimit;
+    const intersecting = hasMore ? rawRows.slice(0, effectiveLimit) : rawRows;
 
     const response: Record<string, unknown> = {
       success: true,
-      intersecting: result.rows,
-      count: result.rows?.length ?? 0,
+      intersecting,
+      count: intersecting.length,
       sridUsed: srid ?? "none (explicit SRID in geometry or GeoJSON)",
     };
 
-    if (effectiveLimit > 0) {
+    if (hasMore) {
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as cnt FROM ${qualifiedTable} WHERE ST_Intersects(${columnName}, ${geomExpr})`,
         [parsed.geometry],
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-      if (totalCount > effectiveLimit) {
-        response["truncated"] = true;
-        response["totalCount"] = totalCount;
-        response["limit"] = effectiveLimit;
-      }
+      response["truncated"] = true;
+      response["totalCount"] = totalCount;
+      response["limit"] = effectiveLimit;
     }
     return response;
   } catch (error: unknown) {
@@ -240,31 +243,34 @@ async function handleBoundingBox(
       effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit)}` : "";
     const boundsArgs = [actualMinLng, actualMinLat, actualMaxLng, actualMaxLat];
 
+    const fetchLimitClause =
+      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
     const result = await adapter.executeQuery(
       `SELECT ${selectCols}, ST_AsText(${columnName}) as geometry_text
        FROM ${qualifiedTable}
        WHERE ${columnName} && ST_MakeEnvelope($1, $2, $3, $4, 4326)
-       ${limitClause}`,
+       ${fetchLimitClause}`,
       boundsArgs,
     );
+    const rawRows = result.rows ?? [];
+    const hasMore = effectiveLimit > 0 && rawRows.length > effectiveLimit;
+    const rows = hasMore ? rawRows.slice(0, effectiveLimit) : rawRows;
 
     const response: Record<string, unknown> = {
       success: true,
-      rows: result.rows,
-      count: result.rows?.length ?? 0,
+      rows,
+      count: rows.length,
     };
 
-    if (effectiveLimit > 0) {
+    if (hasMore) {
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as cnt FROM ${qualifiedTable} WHERE ${columnName} && ST_MakeEnvelope($1, $2, $3, $4, 4326)`,
         boundsArgs,
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-      if (totalCount > effectiveLimit) {
-        response["truncated"] = true;
-        response["totalCount"] = totalCount;
-        response["limit"] = effectiveLimit;
-      }
+      response["truncated"] = true;
+      response["totalCount"] = totalCount;
+      response["limit"] = effectiveLimit;
     }
     if (corrections.length > 0) {
       response["note"] = `Auto-corrected: ${corrections.join(", ")}`;

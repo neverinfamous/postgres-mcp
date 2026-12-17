@@ -223,33 +223,31 @@ async function fetchSequenceDetails(
   name: string,
 ): Promise<Record<string, unknown>> {
   let out: Record<string, unknown> = {};
-  const metaResult = await adapter.executeQuery(
-    `SELECT s.seqstart as start_value, s.seqmin as min_value, s.seqmax as max_value,
-            s.seqincrement as increment, s.seqcycle as cycle, s.seqcache as cache,
-            pg_get_userbyid(c.relowner) as owner
-     FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid
-     JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE n.nspname = $1 AND c.relname = $2`,
-    [schemaName, name],
-  );
-  if (metaResult.rows && metaResult.rows.length > 0) out = { ...out, ...metaResult.rows[0] };
-  try {
-    const qualifiedSeq = sanitizeTableName(name, schemaName);
-    const valueResult = await adapter.executeQuery(
+  const qualifiedSeq = sanitizeTableName(name, schemaName);
+  const [metaResult, valueResult] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT s.seqstart as start_value, s.seqmin as min_value, s.seqmax as max_value,
+              s.seqincrement as increment, s.seqcycle as cycle, s.seqcache as cache,
+              pg_get_userbyid(c.relowner) as owner
+       FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid
+       JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relname = $2`,
+      [schemaName, name],
+    ),
+    adapter.executeQuery(
       `SELECT last_value, is_called FROM ${qualifiedSeq}`,
-    );
-    const seqRow = valueResult.rows?.[0];
-    if (seqRow) {
-      const lastValue = asNumber(seqRow["last_value"]);
-      const isCalled = asBoolean(seqRow["is_called"]);
-      out["last_value"] = lastValue;
-      out["is_called"] = isCalled;
-      out["current_value"] = isCalled
-        ? lastValue
-        : `${String(lastValue)} (not yet used, next call returns this value)`;
-    }
-  } catch {
-    // Sequence might not be accessible, skip current value
+    ).catch(() => null),
+  ]);
+  if (metaResult.rows && metaResult.rows.length > 0) out = { ...out, ...metaResult.rows[0] };
+  const seqRow = valueResult?.rows?.[0];
+  if (seqRow) {
+    const lastValue = asNumber(seqRow["last_value"]);
+    const isCalled = asBoolean(seqRow["is_called"]);
+    out["last_value"] = lastValue;
+    out["is_called"] = isCalled;
+    out["current_value"] = isCalled
+      ? lastValue
+      : `${String(lastValue)} (not yet used, next call returns this value)`;
   }
   return out;
 }

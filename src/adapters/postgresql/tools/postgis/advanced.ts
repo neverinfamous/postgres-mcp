@@ -173,28 +173,31 @@ async function handleGeoTransform(
     const transformExpr = `ST_AsGeoJSON(ST_Transform(ST_SetSRID(${columnName}, ${String(fromSrid)}), ${String(parsed.toSrid)})) as transformed_geojson, ${String(parsed.toSrid)} as output_srid`;
     const selectCols =
       nonGeomCols.length > 0 ? `${nonGeomCols}, ${transformExpr}` : transformExpr;
-    const sql = `SELECT ${selectCols} FROM ${qualifiedTable} ${whereClause} ${limitClause}`;
+    const fetchLimitClause =
+      effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
+    const sql = `SELECT ${selectCols} FROM ${qualifiedTable} ${whereClause} ${fetchLimitClause}`;
     const result = await adapter.executeQuery(sql);
+    const rawRows = result.rows ?? [];
+    const hasMore = effectiveLimit > 0 && rawRows.length > effectiveLimit;
+    const rows = hasMore ? rawRows.slice(0, effectiveLimit) : rawRows;
 
     const response: Record<string, unknown> = {
       success: true,
-      rows: result.rows,
-      count: result.rows?.length ?? 0,
+      rows,
+      count: rows.length,
       fromSrid,
       toSrid: parsed.toSrid,
       ...(parsed.fromSrid === 0 && { autoDetectedSrid: true }),
     };
 
-    if (effectiveLimit > 0) {
+    if (hasMore) {
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as cnt FROM ${qualifiedTable} ${whereClause}`,
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-      if (totalCount > effectiveLimit) {
-        response["truncated"] = true;
-        response["totalCount"] = totalCount;
-        response["limit"] = effectiveLimit;
-      }
+      response["truncated"] = true;
+      response["totalCount"] = totalCount;
+      response["limit"] = effectiveLimit;
     }
 
     return response;

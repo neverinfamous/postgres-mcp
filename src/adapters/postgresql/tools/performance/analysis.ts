@@ -341,19 +341,24 @@ async function handleIndexRecommendations(
       schemaName,
     );
 
-    const sql = `SELECT schemaname, relname as table_name,
-                        seq_scan, idx_scan,
-                        n_live_tup as row_count,
-                        pg_size_pretty(pg_table_size(relid)) as size,
-                        CASE
-                            WHEN idx_scan = 0 AND seq_scan > 100 THEN 'HIGH - No index usage, many seq scans'
-                            WHEN idx_scan > 0 AND seq_scan > idx_scan * 10 THEN 'MEDIUM - Seq scans dominate'
-                            ELSE 'LOW - Good index usage'
-                        END as recommendation
+    const sql = `WITH top_tables AS (
+                        SELECT schemaname, relname as table_name,
+                               seq_scan, idx_scan,
+                               n_live_tup as row_count,
+                               relid
                         FROM pg_stat_user_tables
                         WHERE seq_scan > 50 ${schemaClause} ${tableClause}
                         ORDER BY seq_scan DESC
-                        LIMIT 20`;
+                        LIMIT 20
+                      )
+                      SELECT schemaname, table_name, seq_scan, idx_scan, row_count,
+                             pg_size_pretty(pg_table_size(relid)) as size,
+                             CASE
+                                 WHEN idx_scan = 0 AND seq_scan > 100 THEN 'HIGH - No index usage, many seq scans'
+                                 WHEN idx_scan > 0 AND seq_scan > idx_scan * 10 THEN 'MEDIUM - Seq scans dominate'
+                                 ELSE 'LOW - Good index usage'
+                             END as recommendation
+                      FROM top_tables`;
 
     const result = await adapter.executeQuery(sql, statsParams);
     const recommendations = (result.rows ?? []).map(

@@ -232,12 +232,14 @@ async function handleListTriggers(
     );
     const resolvedSchema = schemaName ?? "public";
 
-    if (schemaName !== undefined && schemaName !== "") {
-      await assertSchemaExists(adapter, schemaName);
-    }
-    if (tableName !== undefined && tableName !== "") {
-      await assertTableExists(adapter, resolvedSchema, tableName);
-    }
+    await Promise.all([
+      schemaName !== undefined && schemaName !== ""
+        ? assertSchemaExists(adapter, schemaName)
+        : Promise.resolve(),
+      tableName !== undefined && tableName !== ""
+        ? assertTableExists(adapter, resolvedSchema, tableName)
+        : Promise.resolve(),
+    ]);
 
     const queryParams: unknown[] = [];
     let whereClause = "n.nspname NOT IN ('pg_catalog', 'information_schema')";
@@ -361,12 +363,14 @@ async function handleListConstraints(
     const { schema, table } = splitSchemaTable(parsed.table, parsed.schema);
     const schemaName = schema ?? "public";
 
-    if (schema !== undefined && schema !== "") {
-      await assertSchemaExists(adapter, schema);
-    }
-    if (table !== undefined && table !== "") {
-      await assertTableExists(adapter, schemaName, table);
-    }
+    await Promise.all([
+      schema !== undefined && schema !== ""
+        ? assertSchemaExists(adapter, schema)
+        : Promise.resolve(),
+      table !== undefined && table !== ""
+        ? assertTableExists(adapter, schemaName, table)
+        : Promise.resolve(),
+    ]);
 
     const queryParams: unknown[] = [];
     const whereClause = buildConstraintWhereClause(

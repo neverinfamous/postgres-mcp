@@ -208,26 +208,20 @@ export function createStatsDistinctTool(
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
-          SELECT DISTINCT "${column}" AS value
+          SELECT "${column}" AS value,
+                 COUNT(*) OVER () AS total_distinct
           FROM ${schemaPrefix}"${table}"
           ${whereClause}
+          GROUP BY "${column}"
           ORDER BY "${column}"
           LIMIT ${String(finalLimit)}
         `;
 
         const result = await adapter.executeQuery(sql);
-        const values = (result.rows ?? []).map((row) => row["value"]);
-
-        let distinctCount = values.length;
-        if (values.length === finalLimit) {
-          const countSql = `
-            SELECT COUNT(DISTINCT "${column}") AS cnt
-            FROM ${schemaPrefix}"${table}"
-            ${whereClause}
-          `;
-          const countResult = await adapter.executeQuery(countSql);
-          distinctCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-        }
+        const rows = result.rows ?? [];
+        const values = rows.map((row) => row["value"]);
+        const distinctCount =
+          rows.length > 0 ? Number(rows[0]?.["total_distinct"] ?? rows.length) : 0;
 
         return {
           success: true,
@@ -279,7 +273,8 @@ export function createStatsFrequencyTool(
           SELECT
             "${column}" AS value,
             COUNT(*) AS count,
-            ROUND(COUNT(*)::numeric * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage
+            ROUND(COUNT(*)::numeric * 100.0 / SUM(COUNT(*)) OVER(), 2) AS percentage,
+            COUNT(*) OVER () AS total_distinct
           FROM ${schemaPrefix}"${table}"
           ${whereClause}
           GROUP BY "${column}"
@@ -288,20 +283,15 @@ export function createStatsFrequencyTool(
         `;
 
         const result = await adapter.executeQuery(sql);
-        const distribution = (result.rows ?? []).map((row) => ({
+        const rows = result.rows ?? [];
+        const distribution = rows.map((row) => ({
           value: row["value"],
           count: Number(row["count"]),
           percentage: Number(row["percentage"]),
         }));
 
-        // Get total distinct count
-        const countSql = `
-          SELECT COUNT(DISTINCT "${column}") AS cnt
-          FROM ${schemaPrefix}"${table}"
-          ${whereClause}
-        `;
-        const countResult = await adapter.executeQuery(countSql);
-        const distinctValues = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
+        const distinctValues =
+          rows.length > 0 ? Number(rows[0]?.["total_distinct"] ?? rows.length) : 0;
 
         return {
           success: true,
