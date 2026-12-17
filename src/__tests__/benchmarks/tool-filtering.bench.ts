@@ -6,7 +6,7 @@
  * Run: npm run bench
  */
 
-import { describe, bench, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 import {
   parseToolFilter,
   getAllToolNames,
@@ -37,45 +37,50 @@ vi.mock("../../utils/logger.js", () => ({
 // 1. Filter Parsing
 // ---------------------------------------------------------------------------
 describe("parseToolFilter()", () => {
-  bench(
-    "no filter (all tools)",
-    () => {
-      parseToolFilter(undefined);
-    },
-    { iterations: 2000, warmupIterations: 20 },
-  );
+  test("no filter (all tools)", async ({ bench }) => {
+    await bench(
+      "no filter (all tools)",
+      () => {
+        parseToolFilter(undefined);
+      },
+    ).run({ iterations: 2000, warmupIterations: 20 });
+  });
 
-  bench(
-    'simple shortcut ("starter")',
-    () => {
-      parseToolFilter("starter");
-    },
-    { iterations: 2000, warmupIterations: 20 },
-  );
+  test('simple shortcut ("starter")', async ({ bench }) => {
+    await bench(
+      'simple shortcut ("starter")',
+      () => {
+        parseToolFilter("starter");
+      },
+    ).run({ iterations: 2000, warmupIterations: 20 });
+  });
 
-  bench(
-    "complex filter expression",
-    () => {
-      parseToolFilter("starter,+text,+vector,-pg_drop_table,-pg_truncate");
-    },
-    { iterations: 2000, warmupIterations: 20 },
-  );
+  test("complex filter expression", async ({ bench }) => {
+    await bench(
+      "complex filter expression",
+      () => {
+        parseToolFilter("starter,+text,+vector,-pg_drop_table,-pg_truncate");
+      },
+    ).run({ iterations: 2000, warmupIterations: 20 });
+  });
 
-  bench(
-    'codemode-only filter ("codemode")',
-    () => {
-      parseToolFilter("codemode");
-    },
-    { iterations: 2000, warmupIterations: 20 },
-  );
+  test('codemode-only filter ("codemode")', async ({ bench }) => {
+    await bench(
+      'codemode-only filter ("codemode")',
+      () => {
+        parseToolFilter("codemode");
+      },
+    ).run({ iterations: 2000, warmupIterations: 20 });
+  });
 
-  bench(
-    "exclusion-mode filter (-vector,-postgis,...)",
-    () => {
-      parseToolFilter("-vector,-postgis,-cron,-partman,-kcache,-ltree");
-    },
-    { iterations: 2000, warmupIterations: 20 },
-  );
+  test("exclusion-mode filter (-vector,-postgis,...)", async ({ bench }) => {
+    await bench(
+      "exclusion-mode filter (-vector,-postgis,...)",
+      () => {
+        parseToolFilter("-vector,-postgis,-cron,-partman,-kcache,-ltree");
+      },
+    ).run({ iterations: 2000, warmupIterations: 20 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -85,36 +90,39 @@ describe("Lookup Operations", () => {
   // Prime caches before benchmarks
   getAllToolNames();
 
-  bench(
-    "getAllToolNames() (cached)",
-    () => {
-      getAllToolNames();
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("getAllToolNames() (cached)", async ({ bench }) => {
+    await bench(
+      "getAllToolNames() (cached)",
+      () => {
+        getAllToolNames();
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "getAllToolNames() (cold, fresh parse)",
-    () => {
-      // Parse from scratch to simulate cold path
-      parseToolFilter(undefined);
-    },
-    { iterations: 500, warmupIterations: 10 },
-  );
+  test("getAllToolNames() (cold, fresh parse)", async ({ bench }) => {
+    await bench(
+      "getAllToolNames() (cold, fresh parse)",
+      () => {
+        // Parse from scratch to simulate cold path
+        parseToolFilter(undefined);
+      },
+    ).run({ iterations: 500, warmupIterations: 10 });
+  });
 
   // Prime the cache
   getToolGroup("pg_read_query");
 
-  bench(
-    "getToolGroup() x4 lookups",
-    () => {
-      getToolGroup("pg_read_query");
-      getToolGroup("pg_jsonb_extract");
-      getToolGroup("pg_vector_search");
-      getToolGroup("pg_execute_code");
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("getToolGroup() x4 lookups", async ({ bench }) => {
+    await bench(
+      "getToolGroup() x4 lookups",
+      () => {
+        getToolGroup("pg_read_query");
+        getToolGroup("pg_jsonb_extract");
+        getToolGroup("pg_vector_search");
+        getToolGroup("pg_execute_code");
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -123,23 +131,25 @@ describe("Lookup Operations", () => {
 describe("Filter Summary", () => {
   const config = parseToolFilter("starter");
 
-  bench(
-    "getFilterSummary() for starter",
-    () => {
-      getFilterSummary(config);
-    },
-    { iterations: 1000, warmupIterations: 10 },
-  );
+  test("getFilterSummary() for starter", async ({ bench }) => {
+    await bench(
+      "getFilterSummary() for starter",
+      () => {
+        getFilterSummary(config);
+      },
+    ).run({ iterations: 1000, warmupIterations: 10 });
+  });
 
-  bench(
-    "getToolGroupInfo() catalog (inline)",
-    () => {
-      Object.entries(TOOL_GROUPS).map(([group, tools]) => ({
-        group: group as ToolGroup,
-        count: tools.length,
-        tools,
-      }));
-    },
-    { iterations: 2000, warmupIterations: 20 },
-  );
+  test("getToolGroupInfo() catalog (inline)", async ({ bench }) => {
+    await bench(
+      "getToolGroupInfo() catalog (inline)",
+      () => {
+        Object.entries(TOOL_GROUPS).map(([group, tools]) => ({
+          group: group as ToolGroup,
+          count: tools.length,
+          tools,
+        }));
+      },
+    ).run({ iterations: 2000, warmupIterations: 20 });
+  });
 });

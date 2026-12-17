@@ -7,7 +7,7 @@
  * Run: npm run bench
  */
 
-import { describe, bench, beforeEach, afterEach, vi } from "vitest";
+import { describe, test, beforeEach, afterEach, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
 // Mock pg.Pool
@@ -102,57 +102,62 @@ describe("Connection Pool Benchmarks", () => {
   // -------------------------------------------------------------------------
   // 1. getStats() — called on every query, must be sub-microsecond
   // -------------------------------------------------------------------------
-  bench(
-    "getStats() overhead",
-    () => {
-      pool.getStats();
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("getStats() overhead", async ({ bench }) => {
+    await bench(
+      "getStats() overhead",
+      () => {
+        pool.getStats();
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
   // -------------------------------------------------------------------------
   // 2. query() wrapper overhead — isolate pool.query from real pg
   // -------------------------------------------------------------------------
-  bench(
-    "query() framework overhead",
-    async () => {
-      await pool.query("SELECT 1");
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("query() framework overhead", async ({ bench }) => {
+    await bench(
+      "query() framework overhead",
+      async () => {
+        await pool.query("SELECT 1");
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
   // -------------------------------------------------------------------------
   // 3. getConnection() + releaseConnection() round trip
   // -------------------------------------------------------------------------
-  bench(
-    "getConnection/releaseConnection round trip",
-    async () => {
-      const client = await pool.getConnection();
-      pool.releaseConnection(client);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("getConnection/releaseConnection round trip", async ({ bench }) => {
+    await bench(
+      "getConnection/releaseConnection round trip",
+      async () => {
+        const client = await pool.getConnection();
+        pool.releaseConnection(client);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
   // -------------------------------------------------------------------------
   // 4. checkHealth() overhead (includes a mocked SELECT query)
   // -------------------------------------------------------------------------
-  bench(
-    "checkHealth() overhead",
-    async () => {
-      await pool.checkHealth();
-    },
-    { iterations: 2000, warmupIterations: 30 },
-  );
+  test("checkHealth() overhead", async ({ bench }) => {
+    await bench(
+      "checkHealth() overhead",
+      async () => {
+        await pool.checkHealth();
+      },
+    ).run({ iterations: 2000, warmupIterations: 30 });
+  });
 
   // -------------------------------------------------------------------------
   // 5. isInitialized() / isClosing() — micro-operations used in guards
   // -------------------------------------------------------------------------
-  bench(
-    "isInitialized + isClosing guards",
-    () => {
-      pool.isInitialized();
-      pool.isClosing();
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("isInitialized + isClosing guards", async ({ bench }) => {
+    await bench(
+      "isInitialized + isClosing guards",
+      () => {
+        pool.isInitialized();
+        pool.isClosing();
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });

@@ -7,7 +7,7 @@
  * Run: npm run bench
  */
 
-import { describe, bench, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 import {
   extractBearerToken,
   requireScope,
@@ -60,74 +60,86 @@ describe("Token Extraction", () => {
   const validHeader =
     "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiYXVkIjoicG9zdGdyZXMtbWNwLWNsaWVudCIsImlzcyI6Imh0dHA6Ly9sb2NhbGhvc3Q6ODA4MC9yZWFsbXMvcG9zdGdyZXMtbWNwIiwic2NvcGUiOiJyZWFkIHdyaXRlIGFkbWluIn0.signature";
 
-  bench(
-    "extractBearerToken(valid)",
-    () => {
-      extractBearerToken(validHeader);
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("extractBearerToken(valid)", async ({ bench }) => {
+    await bench(
+      "extractBearerToken(valid)",
+      () => {
+        extractBearerToken(validHeader);
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    "extractBearerToken(undefined)",
-    () => {
-      extractBearerToken(undefined);
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("extractBearerToken(undefined)", async ({ bench }) => {
+    await bench(
+      "extractBearerToken(undefined)",
+      () => {
+        extractBearerToken(undefined);
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    "extractBearerToken(Basic — malformed)",
-    () => {
-      extractBearerToken("Basic dXNlcjpwYXNz");
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("extractBearerToken(Basic — malformed)", async ({ bench }) => {
+    await bench(
+      "extractBearerToken(Basic — malformed)",
+      () => {
+        extractBearerToken("Basic dXNlcjpwYXNz");
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 2. Scope Checking
 // ---------------------------------------------------------------------------
 describe("Scope Checking", () => {
-  bench(
-    'hasScope("read")',
-    () => {
-      hasScope(validContext.scopes, "read");
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test('hasScope("read")', async ({ bench }) => {
+    await bench(
+      'hasScope("read")',
+      () => {
+        hasScope(validContext.scopes, "read");
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    'hasAnyScope(["admin","full"])',
-    () => {
-      hasAnyScope(validContext.scopes, ["admin", "full"]);
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test('hasAnyScope(["admin","full"])', async ({ bench }) => {
+    await bench(
+      'hasAnyScope(["admin","full"])',
+      () => {
+        hasAnyScope(validContext.scopes, ["admin", "full"]);
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    'requireScope("read") success path',
-    () => {
-      requireScope(validContext, "read");
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test('requireScope("read") success path', async ({ bench }) => {
+    await bench(
+      'requireScope("read") success path',
+      () => {
+        requireScope(validContext, "read");
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    'requireToolScope(["read"])',
-    () => {
-      requireToolScope(validContext, ["read"]);
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test('requireToolScope(["read"])', async ({ bench }) => {
+    await bench(
+      'requireToolScope(["read"])',
+      () => {
+        requireToolScope(validContext, ["read"]);
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    "requireAnyScope(pattern-based scopes)",
-    () => {
-      requireAnyScope(validContext, ["db:mydb", "table:public:users", "admin"]);
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("requireAnyScope(pattern-based scopes)", async ({ bench }) => {
+    await bench(
+      "requireAnyScope(pattern-based scopes)",
+      () => {
+        requireAnyScope(validContext, [
+          "db:mydb",
+          "table:public:users",
+          "admin",
+        ]);
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -141,63 +153,68 @@ describe("Error Formatting", () => {
     new Error("Generic error"),
   ];
 
-  bench(
-    "formatOAuthError() x4 error types",
-    () => {
-      for (const err of errors) formatOAuthError(err);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("formatOAuthError() x4 error types", async ({ bench }) => {
+    await bench(
+      "formatOAuthError() x4 error types",
+      () => {
+        for (const err of errors) formatOAuthError(err);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 4. Rate Limiting
 // ---------------------------------------------------------------------------
 describe("HTTP Rate Limiting", () => {
-  bench(
-    "rate limit check (single IP)",
-    () => {
-      const rateLimitMap = new Map<
-        string,
-        { count: number; resetTime: number }
-      >();
-      const windowMs = 60000;
-      const now = Date.now();
-      const existing = rateLimitMap.get("192.168.1.1");
-      if (!existing || now >= existing.resetTime) {
-        rateLimitMap.set("192.168.1.1", {
-          count: 1,
-          resetTime: now + windowMs,
-        });
-      } else {
-        existing.count++;
-      }
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("rate limit check (single IP)", async ({ bench }) => {
+    await bench(
+      "rate limit check (single IP)",
+      () => {
+        const rateLimitMap = new Map<
+          string,
+          { count: number; resetTime: number }
+        >();
+        const windowMs = 60000;
+        const now = Date.now();
+        const existing = rateLimitMap.get("192.168.1.1");
+        if (!existing || now >= existing.resetTime) {
+          rateLimitMap.set("192.168.1.1", {
+            count: 1,
+            resetTime: now + windowMs,
+          });
+        } else {
+          existing.count++;
+        }
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    "rate limit check (100 unique IPs, random access)",
-    () => {
-      const rateLimitMap = new Map<
-        string,
-        { count: number; resetTime: number }
-      >();
-      const windowMs = 60000;
-      const maxRequests = 100;
-      const now = Date.now();
-      for (let i = 0; i < 100; i++) {
-        rateLimitMap.set(`192.168.1.${String(i)}`, {
-          count: 1,
-          resetTime: now + windowMs,
-        });
-      }
-      const ip = `192.168.1.${String(Math.floor(Math.random() * 100))}`;
-      const entry = rateLimitMap.get(ip);
-      if (entry && entry.count < maxRequests) {
-        entry.count++;
-      }
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("rate limit check (100 unique IPs, random access)", async ({
+    bench,
+  }) => {
+    await bench(
+      "rate limit check (100 unique IPs, random access)",
+      () => {
+        const rateLimitMap = new Map<
+          string,
+          { count: number; resetTime: number }
+        >();
+        const windowMs = 60000;
+        const maxRequests = 100;
+        const now = Date.now();
+        for (let i = 0; i < 100; i++) {
+          rateLimitMap.set(`192.168.1.${String(i)}`, {
+            count: 1,
+            resetTime: now + windowMs,
+          });
+        }
+        const ip = `192.168.1.${String(Math.floor(Math.random() * 100))}`;
+        const entry = rateLimitMap.get(ip);
+        if (entry && entry.count < maxRequests) {
+          entry.count++;
+        }
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });

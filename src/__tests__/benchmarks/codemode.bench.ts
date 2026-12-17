@@ -7,7 +7,7 @@
  * Run: npm run bench
  */
 
-import { describe, bench, beforeEach, afterEach, vi } from "vitest";
+import { describe, test, beforeEach, afterEach, vi } from "vitest";
 import { CodeModeSandbox, SandboxPool } from "../../codemode/sandbox.js";
 import { CodeModeSecurityManager } from "../../codemode/security.js";
 
@@ -32,42 +32,45 @@ vi.mock("../../utils/logger.js", () => ({
 // 1. Sandbox Creation
 // ---------------------------------------------------------------------------
 describe("Sandbox Creation", () => {
-  bench(
-    "CodeModeSandbox.create() cold start",
-    () => {
-      const sandbox = CodeModeSandbox.create();
-      sandbox.dispose();
-    },
-    { iterations: 200, warmupIterations: 5 },
-  );
+  test("CodeModeSandbox.create() cold start", async ({ bench }) => {
+    await bench(
+      "CodeModeSandbox.create() cold start",
+      () => {
+        const sandbox = CodeModeSandbox.create();
+        sandbox.dispose();
+      },
+    ).run({ iterations: 200, warmupIterations: 5 });
+  });
 
-  bench(
-    "sandbox dispose() (idempotent)",
-    () => {
-      const sandbox = CodeModeSandbox.create();
-      sandbox.dispose();
-      sandbox.dispose(); // Idempotent call
-    },
-    { iterations: 200, warmupIterations: 5 },
-  );
+  test("sandbox dispose() (idempotent)", async ({ bench }) => {
+    await bench(
+      "sandbox dispose() (idempotent)",
+      () => {
+        const sandbox = CodeModeSandbox.create();
+        sandbox.dispose();
+        sandbox.dispose(); // Idempotent call
+      },
+    ).run({ iterations: 200, warmupIterations: 5 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 2. Sandbox Pool Lifecycle
 // ---------------------------------------------------------------------------
 describe("SandboxPool Lifecycle", () => {
-  bench(
-    "pool initialization (minInstances=2)",
-    () => {
-      const pool = new SandboxPool(
-        { minInstances: 2, maxInstances: 10, idleTimeoutMs: 60000 },
-        { timeoutMs: 30000, memoryLimitMb: 128, cpuLimitMs: 10000 },
-      );
-      pool.initialize();
-      pool.dispose();
-    },
-    { iterations: 100, warmupIterations: 3 },
-  );
+  test("pool initialization (minInstances=2)", async ({ bench }) => {
+    await bench(
+      "pool initialization (minInstances=2)",
+      () => {
+        const pool = new SandboxPool(
+          { minInstances: 2, maxInstances: 10, idleTimeoutMs: 60000 },
+          { timeoutMs: 30000, memoryLimitMb: 128, cpuLimitMs: 10000 },
+        );
+        pool.initialize();
+        pool.dispose();
+      },
+    ).run({ iterations: 100, warmupIterations: 3 });
+  });
 
   let sandboxPool: SandboxPool;
 
@@ -84,22 +87,24 @@ describe("SandboxPool Lifecycle", () => {
       sandboxPool?.dispose();
     });
 
-    bench(
-      "acquire/release round trip",
-      () => {
-        const sandbox = sandboxPool.acquire();
-        sandboxPool.release(sandbox);
-      },
-      { iterations: 1000, warmupIterations: 10 },
-    );
+    test("acquire/release round trip", async ({ bench }) => {
+      await bench(
+        "acquire/release round trip",
+        () => {
+          const sandbox = sandboxPool.acquire();
+          sandboxPool.release(sandbox);
+        },
+      ).run({ iterations: 1000, warmupIterations: 10 });
+    });
 
-    bench(
-      "getStats() overhead",
-      () => {
-        sandboxPool.getStats();
-      },
-      { iterations: 5000, warmupIterations: 20 },
-    );
+    test("getStats() overhead", async ({ bench }) => {
+      await bench(
+        "getStats() overhead",
+        () => {
+          sandboxPool.getStats();
+        },
+      ).run({ iterations: 5000, warmupIterations: 20 });
+    });
   });
 });
 
@@ -117,66 +122,69 @@ describe("Sandbox Execution", () => {
     sandbox?.dispose();
   });
 
-  bench(
-    'trivial code execution ("return 42")',
-    async () => {
-      await sandbox.execute("return 42;", {});
-    },
-    { iterations: 100, warmupIterations: 10, time: 5000 },
-  );
+  test('trivial code execution ("return 42")', async ({ bench }) => {
+    await bench(
+      'trivial code execution ("return 42")',
+      async () => {
+        await sandbox.execute("return 42;", {});
+      },
+    ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
+  });
 
-  bench(
-    "execution with 20-group API bindings",
-    async () => {
-      const apiBindings: Record<string, Record<string, () => unknown>> = {};
-      const groupNames = [
-        "core",
-        "transactions",
-        "jsonb",
-        "text",
-        "performance",
-        "admin",
-        "monitoring",
-        "backup",
-        "schema",
-        "partitioning",
-        "stats",
-        "vector",
-        "postgis",
-        "cron",
-        "partman",
-        "kcache",
-        "citext",
-        "ltree",
-        "pgcrypto",
-        "codemode",
-      ];
-      for (const group of groupNames) {
-        apiBindings[group] = {
-          readQuery: () => ({ rows: [], rowCount: 0 }),
-          writeQuery: () => ({ rowsAffected: 0 }),
-          help: () => [],
-        };
-      }
-      await sandbox.execute(
-        "const result = pg.core.readQuery(); return result;",
-        apiBindings,
-      );
-    },
-    { iterations: 100, warmupIterations: 10, time: 5000 },
-  );
+  test("execution with 20-group API bindings", async ({ bench }) => {
+    await bench(
+      "execution with 20-group API bindings",
+      async () => {
+        const apiBindings: Record<string, Record<string, () => unknown>> = {};
+        const groupNames = [
+          "core",
+          "transactions",
+          "jsonb",
+          "text",
+          "performance",
+          "admin",
+          "monitoring",
+          "backup",
+          "schema",
+          "partitioning",
+          "stats",
+          "vector",
+          "postgis",
+          "cron",
+          "partman",
+          "kcache",
+          "citext",
+          "ltree",
+          "pgcrypto",
+          "codemode",
+        ];
+        for (const group of groupNames) {
+          apiBindings[group] = {
+            readQuery: () => ({ rows: [], rowCount: 0 }),
+            writeQuery: () => ({ rowsAffected: 0 }),
+            help: () => [],
+          };
+        }
+        await sandbox.execute(
+          "const result = pg.core.readQuery(); return result;",
+          apiBindings,
+        );
+      },
+    ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
+  });
 
-  bench(
-    "console output capture",
-    async () => {
-      await sandbox.execute(
-        'console.log("test output"); console.warn("warning");',
-        {},
-      );
-      sandbox.clearConsoleOutput();
-    },
-    { iterations: 100, warmupIterations: 10, time: 5000 },
-  );
+  test("console output capture", async ({ bench }) => {
+    await bench(
+      "console output capture",
+      async () => {
+        await sandbox.execute(
+          'console.log("test output"); console.warn("warning");',
+          {},
+        );
+        sandbox.clearConsoleOutput();
+      },
+    ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -185,69 +193,75 @@ describe("Sandbox Execution", () => {
 describe("Security Validation", () => {
   const security = new CodeModeSecurityManager();
 
-  bench(
-    "validateCode() safe short code (50 chars)",
-    () => {
-      security.validateCode(
-        'const result = await pg.core.readQuery("SELECT 1");',
-      );
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
-
-  bench(
-    "validateCode() safe large code (10KB)",
-    () => {
-      const lines: string[] = [];
-      for (let i = 0; i < 200; i++) {
-        lines.push(
-          `const result${String(i)} = await pg.core.readQuery("SELECT * FROM table${String(i)} LIMIT 10");`,
+  test("validateCode() safe short code (50 chars)", async ({ bench }) => {
+    await bench(
+      "validateCode() safe short code (50 chars)",
+      () => {
+        security.validateCode(
+          'const result = await pg.core.readQuery("SELECT 1");',
         );
-      }
-      security.validateCode(lines.join("\n"));
-    },
-    { iterations: 1000, warmupIterations: 10 },
-  );
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "validateCode() blocked code (early rejection)",
-    () => {
-      security.validateCode('require("fs").readFileSync("/etc/passwd")');
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("validateCode() safe large code (10KB)", async ({ bench }) => {
+    await bench(
+      "validateCode() safe large code (10KB)",
+      () => {
+        const lines: string[] = [];
+        for (let i = 0; i < 200; i++) {
+          lines.push(
+            `const result${String(i)} = await pg.core.readQuery("SELECT * FROM table${String(i)} LIMIT 10");`,
+          );
+        }
+        security.validateCode(lines.join("\n"));
+      },
+    ).run({ iterations: 1000, warmupIterations: 10 });
+  });
 
-  bench(
-    "checkRateLimit() throughput",
-    () => {
-      const secManager = new CodeModeSecurityManager({
-        maxExecutionsPerMinute: 10000,
-      });
-      secManager.checkRateLimit("client-1");
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("validateCode() blocked code (early rejection)", async ({ bench }) => {
+    await bench(
+      "validateCode() blocked code (early rejection)",
+      () => {
+        security.validateCode('require("fs").readFileSync("/etc/passwd")');
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "sanitizeResult() small payload",
-    () => {
-      security.sanitizeResult({ users: [{ id: 1, name: "test" }] });
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("checkRateLimit() throughput", async ({ bench }) => {
+    await bench(
+      "checkRateLimit() throughput",
+      () => {
+        const secManager = new CodeModeSecurityManager({
+          maxExecutionsPerMinute: 10000,
+        });
+        secManager.checkRateLimit("client-1");
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "sanitizeResult() medium payload (100 rows)",
-    () => {
-      const medium = {
-        data: Array.from({ length: 100 }, (_, i) => ({
-          id: i,
-          name: `user_${String(i)}`,
-          email: `user${String(i)}@example.com`,
-        })),
-      };
-      security.sanitizeResult(medium);
-    },
-    { iterations: 1000, warmupIterations: 10 },
-  );
+  test("sanitizeResult() small payload", async ({ bench }) => {
+    await bench(
+      "sanitizeResult() small payload",
+      () => {
+        security.sanitizeResult({ users: [{ id: 1, name: "test" }] });
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
+
+  test("sanitizeResult() medium payload (100 rows)", async ({ bench }) => {
+    await bench(
+      "sanitizeResult() medium payload (100 rows)",
+      () => {
+        const medium = {
+          data: Array.from({ length: 100 }, (_, i) => ({
+            id: i,
+            name: `user_${String(i)}`,
+            email: `user${String(i)}@example.com`,
+          })),
+        };
+        security.sanitizeResult(medium);
+      },
+    ).run({ iterations: 1000, warmupIterations: 10 });
+  });
 });

@@ -8,7 +8,7 @@
  * Run: npm run bench
  */
 
-import { describe, bench, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 import { z } from "zod";
 import {
   ReadQuerySchema,
@@ -104,140 +104,167 @@ const largeBatchRows = Array.from({ length: 100 }, (_, i) => ({
 // 1. Simple Schema Parsing
 // ---------------------------------------------------------------------------
 describe("Simple Schema Parsing", () => {
-  bench(
-    "ReadQuerySchema.parse(simple)",
-    () => {
-      ReadQuerySchema.parse(simpleReadPayload);
-    },
-    { iterations: 5000, warmupIterations: 100 },
-  );
+  test("ReadQuerySchema.parse(simple)", async ({ bench }) => {
+    await bench(
+      "ReadQuerySchema.parse(simple)",
+      () => {
+        ReadQuerySchema.parse(simpleReadPayload);
+      },
+    ).run({ iterations: 5000, warmupIterations: 100 });
+  });
 
-  bench(
-    "ReadQuerySchema.parse(aliased — query + txId)",
-    () => {
-      ReadQuerySchema.parse(aliasedReadPayload);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("ReadQuerySchema.parse(aliased — query + txId)", async ({ bench }) => {
+    await bench(
+      "ReadQuerySchema.parse(aliased — query + txId)",
+      () => {
+        ReadQuerySchema.parse(aliasedReadPayload);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "WriteQuerySchema.parse(simple)",
-    () => {
-      WriteQuerySchema.parse(simpleWritePayload);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("WriteQuerySchema.parse(simple)", async ({ bench }) => {
+    await bench(
+      "WriteQuerySchema.parse(simple)",
+      () => {
+        WriteQuerySchema.parse(simpleWritePayload);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "ListTablesSchema.parse(undefined → defaultToEmpty)",
-    () => {
-      ListTablesSchema.parse(undefined);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("ListTablesSchema.parse(undefined → defaultToEmpty)", async ({
+    bench,
+  }) => {
+    await bench(
+      "ListTablesSchema.parse(undefined → defaultToEmpty)",
+      () => {
+        ListTablesSchema.parse(undefined);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "BeginTransactionSchema.parse(shorthand)",
-    () => {
-      BeginTransactionSchema.parse({ isolationLevel: "rr" });
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("BeginTransactionSchema.parse(shorthand)", async ({ bench }) => {
+    await bench(
+      "BeginTransactionSchema.parse(shorthand)",
+      () => {
+        BeginTransactionSchema.parse({ isolationLevel: "rr" });
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 2. Complex Schema Parsing (transforms + preprocess)
 // ---------------------------------------------------------------------------
 describe("Complex Schema Parsing", () => {
-  bench(
-    "DescribeTableSchema.parse(alias)",
-    () => {
-      DescribeTableSchema.parse(describePayload);
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("DescribeTableSchema.parse(alias)", async ({ bench }) => {
+    await bench(
+      "DescribeTableSchema.parse(alias)",
+      () => {
+        DescribeTableSchema.parse(describePayload);
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 
-  bench(
-    "DescribeTableSchema.parse(schema.table split)",
-    () => {
-      DescribeTableSchema.parse(describeSchemaPayload);
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("DescribeTableSchema.parse(schema.table split)", async ({ bench }) => {
+    await bench(
+      "DescribeTableSchema.parse(schema.table split)",
+      () => {
+        DescribeTableSchema.parse(describeSchemaPayload);
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 
-  bench(
-    "CreateTableSchema.parse(6 columns + FK + defaults)",
-    () => {
-      CreateTableSchema.parse(createTablePayload);
-    },
-    { iterations: 1000, warmupIterations: 50 },
-  );
+  test("CreateTableSchema.parse(6 columns + FK + defaults)", async ({
+    bench,
+  }) => {
+    await bench(
+      "CreateTableSchema.parse(6 columns + FK + defaults)",
+      () => {
+        CreateTableSchema.parse(createTablePayload);
+      },
+    ).run({ iterations: 1000, warmupIterations: 50 });
+  });
 
-  bench(
-    "CreateIndexSchema.parse(with auto-name generation)",
-    () => {
-      CreateIndexSchema.parse(createIndexPayload);
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("CreateIndexSchema.parse(with auto-name generation)", async ({
+    bench,
+  }) => {
+    await bench(
+      "CreateIndexSchema.parse(with auto-name generation)",
+      () => {
+        CreateIndexSchema.parse(createIndexPayload);
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 
-  bench(
-    "TransactionExecuteSchema.parse(3 statements)",
-    () => {
-      TransactionExecuteSchema.parse(transactionExecutePayload);
-    },
-    { iterations: 2000, warmupIterations: 50 },
-  );
+  test("TransactionExecuteSchema.parse(3 statements)", async ({ bench }) => {
+    await bench(
+      "TransactionExecuteSchema.parse(3 statements)",
+      () => {
+        TransactionExecuteSchema.parse(transactionExecutePayload);
+      },
+    ).run({ iterations: 2000, warmupIterations: 50 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 3. Large Payload Parsing
 // ---------------------------------------------------------------------------
 describe("Large Payload Parsing", () => {
-  bench(
-    "TransactionExecuteSchema.parse(100 statements)",
-    () => {
-      TransactionExecuteSchema.parse({ statements: largeBatchRows });
-    },
-    { iterations: 200, warmupIterations: 20 },
-  );
+  test("TransactionExecuteSchema.parse(100 statements)", async ({ bench }) => {
+    await bench(
+      "TransactionExecuteSchema.parse(100 statements)",
+      () => {
+        TransactionExecuteSchema.parse({ statements: largeBatchRows });
+      },
+    ).run({ iterations: 200, warmupIterations: 20 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 4. Validation Failure (Rejection Speed)
 // ---------------------------------------------------------------------------
 describe("Validation Failure Paths", () => {
-  bench(
-    "ReadQuerySchema.parse(missing sql — safeParse)",
-    () => {
-      ReadQuerySchema.safeParse({});
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("ReadQuerySchema.parse(missing sql — safeParse)", async ({ bench }) => {
+    await bench(
+      "ReadQuerySchema.parse(missing sql — safeParse)",
+      () => {
+        ReadQuerySchema.safeParse({});
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "CreateTableSchema.parse(empty columns — safeParse)",
-    () => {
-      CreateTableSchema.safeParse({ table: "test", columns: [] });
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("CreateTableSchema.parse(empty columns — safeParse)", async ({
+    bench,
+  }) => {
+    await bench(
+      "CreateTableSchema.parse(empty columns — safeParse)",
+      () => {
+        CreateTableSchema.safeParse({ table: "test", columns: [] });
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 
-  bench(
-    "CreateIndexSchema.parse(missing all required — safeParse)",
-    () => {
-      CreateIndexSchema.safeParse({});
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("CreateIndexSchema.parse(missing all required — safeParse)", async ({
+    bench,
+  }) => {
+    await bench(
+      "CreateIndexSchema.parse(missing all required — safeParse)",
+      () => {
+        CreateIndexSchema.safeParse({});
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 
-  bench(
-    "WriteQuerySchema.parse(wrong param types — safeParse)",
-    () => {
-      WriteQuerySchema.safeParse({ sql: 123, params: "not-an-array" });
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("WriteQuerySchema.parse(wrong param types — safeParse)", async ({
+    bench,
+  }) => {
+    await bench(
+      "WriteQuerySchema.parse(wrong param types — safeParse)",
+      () => {
+        WriteQuerySchema.safeParse({ sql: 123, params: "not-an-array" });
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -246,46 +273,52 @@ describe("Validation Failure Paths", () => {
 describe("JSON Schema Conversion", () => {
   // zodToJsonSchema is used at tool registration time, not per-call
   // but its speed affects server startup time
-  bench(
-    "ReadQuerySchemaBase → zodToJsonSchema",
-    () => {
-      // Simulate what registration does: convert Zod schema to JSON Schema
-      // This is the MCP-visible schema (Base variant)
-      const shape = ReadQuerySchemaBase.shape;
-      const keys = Object.keys(shape);
-      // Build a minimal JSON Schema representation
-      const properties: Record<string, { type: string; description?: string }> =
-        {};
-      for (const key of keys) {
-        properties[key] = { type: "string" };
-      }
-      void JSON.stringify({
-        type: "object",
-        properties,
-        required: [],
-      });
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("ReadQuerySchemaBase → zodToJsonSchema", async ({ bench }) => {
+    await bench(
+      "ReadQuerySchemaBase → zodToJsonSchema",
+      () => {
+        // Simulate what registration does: convert Zod schema to JSON Schema
+        // This is the MCP-visible schema (Base variant)
+        const shape = ReadQuerySchemaBase.shape;
+        const keys = Object.keys(shape);
+        // Build a minimal JSON Schema representation
+        const properties: Record<
+          string,
+          { type: string; description?: string }
+        > = {};
+        for (const key of keys) {
+          properties[key] = { type: "string" };
+        }
+        void JSON.stringify({
+          type: "object",
+          properties,
+          required: [],
+        });
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "CreateTableSchemaBase → zodToJsonSchema",
-    () => {
-      const shape = CreateTableSchemaBase.shape;
-      const keys = Object.keys(shape);
-      const properties: Record<string, { type: string; description?: string }> =
-        {};
-      for (const key of keys) {
-        properties[key] = { type: "string" };
-      }
-      void JSON.stringify({
-        type: "object",
-        properties,
-        required: [],
-      });
-    },
-    { iterations: 3000, warmupIterations: 30 },
-  );
+  test("CreateTableSchemaBase → zodToJsonSchema", async ({ bench }) => {
+    await bench(
+      "CreateTableSchemaBase → zodToJsonSchema",
+      () => {
+        const shape = CreateTableSchemaBase.shape;
+        const keys = Object.keys(shape);
+        const properties: Record<
+          string,
+          { type: string; description?: string }
+        > = {};
+        for (const key of keys) {
+          properties[key] = { type: "string" };
+        }
+        void JSON.stringify({
+          type: "object",
+          properties,
+          required: [],
+        });
+      },
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -301,25 +334,27 @@ describe("Raw Zod Overhead Baseline", () => {
     e: z.object({ f: z.string(), g: z.number() }).optional(),
   });
 
-  bench(
-    "trivial z.object({x: z.number()}).parse()",
-    () => {
-      trivialSchema.parse({ x: 42 });
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("trivial z.object({x: z.number()}).parse()", async ({ bench }) => {
+    await bench(
+      "trivial z.object({x: z.number()}).parse()",
+      () => {
+        trivialSchema.parse({ x: 42 });
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 
-  bench(
-    "medium schema (5 fields, nested object)",
-    () => {
-      mediumSchema.parse({
-        a: "hello",
-        b: 42,
-        c: true,
-        d: ["a", "b"],
-        e: { f: "nested", g: 1 },
-      });
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+  test("medium schema (5 fields, nested object)", async ({ bench }) => {
+    await bench(
+      "medium schema (5 fields, nested object)",
+      () => {
+        mediumSchema.parse({
+          a: "hello",
+          b: 42,
+          c: true,
+          d: ["a", "b"],
+          e: { f: "nested", g: 1 },
+        });
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 });

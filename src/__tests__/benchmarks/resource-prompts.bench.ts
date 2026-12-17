@@ -7,7 +7,7 @@
  * Run: npm run bench
  */
 
-import { describe, bench, vi } from "vitest";
+import { describe, test, vi } from "vitest";
 
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
@@ -59,92 +59,98 @@ describe("Resource URI Matching", () => {
     resourceMap.set(template.uriTemplate, template);
   }
 
-  bench(
-    "Map.get() single URI match",
-    () => {
-      resourceMap.get("postgres://schema");
-    },
-    { iterations: 50000, warmupIterations: 500 },
-  );
+  test("Map.get() single URI match", async ({ bench }) => {
+    await bench(
+      "Map.get() single URI match",
+      () => {
+        resourceMap.get("postgres://schema");
+      },
+    ).run({ iterations: 50000, warmupIterations: 500 });
+  });
 
-  bench(
-    "Map.get() miss (unknown URI)",
-    () => {
-      resourceMap.get("postgres://nonexistent");
-    },
-    { iterations: 50000, warmupIterations: 500 },
-  );
+  test("Map.get() miss (unknown URI)", async ({ bench }) => {
+    await bench(
+      "Map.get() miss (unknown URI)",
+      () => {
+        resourceMap.get("postgres://nonexistent");
+      },
+    ).run({ iterations: 50000, warmupIterations: 500 });
+  });
 
-  bench(
-    "scan all resource templates (Array.find())",
-    () => {
-      const targetUri = "postgres://postgis";
-      resourceTemplates.find((t) => t.uriTemplate === targetUri);
-    },
-    { iterations: 30000, warmupIterations: 300 },
-  );
+  test("scan all resource templates (Array.find())", async ({ bench }) => {
+    await bench(
+      "scan all resource templates (Array.find())",
+      () => {
+        const targetUri = "postgres://postgis";
+        resourceTemplates.find((t) => t.uriTemplate === targetUri);
+      },
+    ).run({ iterations: 30000, warmupIterations: 300 });
+  });
 
-  bench(
-    "list all resources (Array.map → URIs)",
-    () => {
-      const uris = resourceTemplates.map((t) => t.uriTemplate);
-      void uris.length;
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+  test("list all resources (Array.map → URIs)", async ({ bench }) => {
+    await bench(
+      "list all resources (Array.map → URIs)",
+      () => {
+        const uris = resourceTemplates.map((t) => t.uriTemplate);
+        void uris.length;
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });
 
 // ---------------------------------------------------------------------------
 // 3. Prompt Message Assembly
 // ---------------------------------------------------------------------------
 describe("Prompt Message Assembly", () => {
-  bench(
-    "build prompt messages array (3 messages)",
-    () => {
-      const messages = [
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: "How do I set up vector search in PostgreSQL?",
+  test("build prompt messages array (3 messages)", async ({ bench }) => {
+    await bench(
+      "build prompt messages array (3 messages)",
+      () => {
+        const messages = [
+          {
+            role: "user" as const,
+            content: {
+              type: "text" as const,
+              text: "How do I set up vector search in PostgreSQL?",
+            },
           },
-        },
-        {
-          role: "assistant" as const,
-          content: {
-            type: "text" as const,
-            text: "To set up vector search, first install pgvector...",
+          {
+            role: "assistant" as const,
+            content: {
+              type: "text" as const,
+              text: "To set up vector search, first install pgvector...",
+            },
           },
-        },
-        {
-          role: "user" as const,
-          content: {
-            type: "text" as const,
-            text: "What about indexing?",
+          {
+            role: "user" as const,
+            content: {
+              type: "text" as const,
+              text: "What about indexing?",
+            },
           },
-        },
-      ];
-      void JSON.stringify(messages);
-    },
-    { iterations: 5000, warmupIterations: 50 },
-  );
+        ];
+        void JSON.stringify(messages);
+      },
+    ).run({ iterations: 5000, warmupIterations: 50 });
+  });
 
-  bench(
-    "prompt argument schema parse (simple)",
-    () => {
-      // Simulate what prompt handlers do: validate arguments
-      const args: Record<string, string | undefined> = {
-        topic: "vector search",
-        extension: "pgvector",
-      };
-      const validated: Record<string, string> = {};
-      for (const [key, value] of Object.entries(args)) {
-        if (typeof value === "string" && value.length > 0) {
-          validated[key] = value;
+  test("prompt argument schema parse (simple)", async ({ bench }) => {
+    await bench(
+      "prompt argument schema parse (simple)",
+      () => {
+        // Simulate what prompt handlers do: validate arguments
+        const args: Record<string, string | undefined> = {
+          topic: "vector search",
+          extension: "pgvector",
+        };
+        const validated: Record<string, string> = {};
+        for (const [key, value] of Object.entries(args)) {
+          if (typeof value === "string" && value.length > 0) {
+            validated[key] = value;
+          }
         }
-      }
-      void validated;
-    },
-    { iterations: 10000, warmupIterations: 100 },
-  );
+        void validated;
+      },
+    ).run({ iterations: 10000, warmupIterations: 100 });
+  });
 });
