@@ -129,8 +129,9 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: WalStatusOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         const recResult = await adapter.executeQuery(
           `SELECT pg_is_in_recovery() AS is_replica`,
         );
@@ -191,8 +192,9 @@ export function createWalReceiverTool(adapter: PostgresAdapter): ToolDefinition 
     outputSchema: WalReceiverOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         const [recRes, recvRes] = await Promise.all([
           adapter.executeQuery(`SELECT pg_is_in_recovery() AS in_recovery`),
           adapter.executeQuery(`

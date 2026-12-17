@@ -53,8 +53,9 @@ export function createReplicationStatusTool(
     outputSchema: ReplicationStatusOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         const recoveryResult = await adapter.executeQuery(
           `SELECT pg_is_in_recovery() as is_replica`,
         );
@@ -102,8 +103,9 @@ export function createRecoveryStatusTool(
     outputSchema: RecoveryStatusOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         const sql = `SELECT pg_is_in_recovery() as in_recovery,
                           CASE WHEN pg_is_in_recovery()
                               THEN pg_last_xact_replay_timestamp()
