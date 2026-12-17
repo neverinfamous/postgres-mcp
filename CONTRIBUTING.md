@@ -209,7 +209,7 @@ Use the centralized logger with structured payloads. Include: `module`, `operati
 
 ## 🔧 Adding or Modifying Tools
 
-postgres-mcp organizes 284 tools across 25 tool groups: `core`, `schema`, `introspection`, `migration`, `monitoring`, `performance`, `stats`, `text`, `jsonb`, `docstore`, `vector`, `admin`, `security`, `roles`, `transactions`, `partitioning`, `backup`, `codemode`, and PostgreSQL extensions (`postgis`, `ltree`, `citext`, `pgcrypto`, `partman`, `cron`, `kcache`). When adding a new tool:
+postgres-mcp organizes 320 tools across 29 tool groups: `core`, `schema`, `introspection`, `migration`, `monitoring`, `replication`, `performance`, `stats`, `text`, `jsonb`, `docstore`, `vector`, `admin`, `security`, `roles`, `transactions`, `partitioning`, `backup`, `codemode`, opt-in ecosystem integrations (`pgbouncer`, `patroni`, `pgbackrest`), and PostgreSQL extensions (`postgis`, `ltree`, `citext`, `pgcrypto`, `partman`, `cron`, `kcache`). When adding a new tool:
 
 1. **Define the tool input and output schemas** using Zod in the appropriate group under `src/adapters/postgresql/schemas/`
 2. **Implement the handler** in the corresponding adapter directory under `src/adapters/postgresql/tools/` and register the tool in `TOOL_GROUPS` (`src/filtering/tool-constants.ts`)
@@ -217,7 +217,7 @@ postgres-mcp organizes 284 tools across 25 tool groups: `core`, `schema`, `intro
 4. **Write meaningful Vitest tests** and update E2E spec files if making systemic changes
 5. **Add the tool to the group's help resource** (the markdown file under `src/constants/server-instructions/`), then run `pnpm run generate:instructions` and `pnpm run generate:code-map`
 6. **Verify OAuth Scope** — ensure the new tool aligns with its group's defined OAuth 2.1 scope (`read`, `write`, or `admin`)
-7. **Update `UNRELEASED.md`** with your change (see [Changelog](#-changelog) below)
+7. **Document your change** in commit trailers / release notes (see [Changelog](#-changelog) below)
 
 ## 🐛 Bug Reports
 
@@ -252,7 +252,7 @@ Use our [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md).
 - [ ] **Test** your changes (`pnpm run check && pnpm test`)
 - [ ] **Update documentation** if you changed APIs or behavior
 - [ ] **Add examples** for new features
-- [ ] **Update `UNRELEASED.md`** with your change
+- [ ] **Document your change** in your PR description / commit trailers
 - [ ] **Check** that existing functionality still works
 
 ### PR Description Should Include
@@ -281,7 +281,7 @@ All checks must pass before merge. Security steps **hard-fail on fixable issues*
 
 ## 📄 Changelog
 
-Log all changes in **[`UNRELEASED.md`](UNRELEASED.md)** at the project root using [Keep a Changelog](https://keepachangelog.com/) format. Use the appropriate header:
+Summarize user-visible changes in your PR description and [Conventional Commit](https://www.conventionalcommits.org/) history (`History-Entry` / `History-Category` trailers) for Keep a Changelog aggregation in **[`CHANGELOG.md`](CHANGELOG.md)**:
 
 - `### Added` — new features or tools
 - `### Changed` — changes to existing functionality
@@ -289,7 +289,7 @@ Log all changes in **[`UNRELEASED.md`](UNRELEASED.md)** at the project root usin
 - `### Removed` — removed features
 - `### Security` — vulnerability fixes
 
-> **Do not edit `CHANGELOG.md` directly** — it is assembled automatically during the release process.
+> **Do not edit `CHANGELOG.md` directly** during feature PRs — release notes are assembled automatically during the release process.
 
 ## 🎯 Development Tips
 
@@ -325,7 +325,7 @@ src/
 
 | Script                           | Purpose                                                       |
 | -------------------------------- | ------------------------------------------------------------- |
-| `pnpm run build`                 | Production build via tsc                                      |
+| `pnpm run build`                 | Production build via tsup + tsgo                              |
 | `pnpm run dev`                   | Watch mode (incremental builds)                               |
 | `pnpm run check`                 | **Quality gate** — lint + typecheck (run before PRs)          |
 | `pnpm run lint`                  | ESLint over `src/` and `scripts/`                             |

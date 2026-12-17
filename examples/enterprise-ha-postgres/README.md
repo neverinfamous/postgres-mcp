@@ -3,7 +3,7 @@
 PostgreSQL 18.7 Primary (`127.0.0.1:5432`) + Hot-Standby Streaming Replica (`127.0.0.1:5433`) + PgBouncer Connection Pooler (`127.0.0.1:6432`) + `postgres-mcp-exporter` (`127.0.0.1:3004`) + Datadog Agent (`7.86.1`).
 
 ## Features
-- Native PostgreSQL 18 streaming replication with `replication` tool group (`pg_replication_status`, `pg_replication_lag`, `pg_replication_slots`, `pg_wal_status`, `pg_wal_receiver`, `pg_logical_replication`)
+- Native PostgreSQL 18 streaming replication with `replication` tool group (`pg_replication_status`, `pg_recovery_status`, `pg_replication_lag`, `pg_replication_slots`, `pg_wal_status`, `pg_wal_receiver`, `pg_logical_replication`)
 - PgBouncer transaction pooler wired to `postgres-mcp` via `--pgbouncer` (`pgbouncer` tool group) and Datadog Autodiscovery v2 (`pgbouncer` check)
 - Optional opt-in Patroni (`--patroni-url` / `PATRONI_URL`) and pgBackRest (`--pgbackrest-stanza` / `PGBACKREST_STANZA`) environment hooks; import `examples/dashboards/datadog-ha-ecosystem.json` for full HA & ecosystem telemetry.
 

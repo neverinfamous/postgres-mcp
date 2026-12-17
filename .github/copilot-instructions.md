@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-postgres-mcp is a TypeScript MCP (Model Context Protocol) server for high-performance PostgreSQL database integration. It offers **278 tools** across **25 groups**, **24 resources**, and **21 prompts** — with Code Mode (sandboxed JS execution), HTTP/SSE transport, OAuth 2.1, Tool Filtering, Audit/Token Logging, and extension support for pgvector, PostGIS, pg_cron, pgcrypto, and more.
+postgres-mcp is a TypeScript MCP (Model Context Protocol) server for high-performance PostgreSQL database integration. It offers **320 tools** across **29 groups**, **25 static resources** (+ 2 `ResourceTemplate`s and 3 bundled SEP-2640 skills), and **25 prompts** — with `isolated-vm` Code Mode (sandboxed JS execution), stdio & Streamable HTTP transport (MCP 2025-11-25), OAuth 2.1, Tool Filtering, Audit/Token Logging, opt-in ecosystem integrations (PgBouncer, Patroni, pgBackRest), and extension support for pgvector, PostGIS, pg_cron, pgcrypto, and more.
 
 **Stack**: TypeScript, Vitest, Playwright (E2E), Zod schemas, pg (PostgreSQL driver), Commander (CLI).
 
@@ -70,9 +70,10 @@ src/
 ├── codemode/                   # Sandboxed JS execution engine
 ├── constants/                  # Server instructions, config
 ├── filtering/                  # Tool filtering (groups, meta-groups)
+├── observability/              # MetricsRegistry, Prometheus /metrics, and SystemDb SQLite sidecar
 ├── pool/                       # Connection pool management
-├── server/                     # MCP server setup and registration
-├── transports/                 # HTTP/SSE transport layer
+├── server/                     # MCP server setup, bundled skills, templates, and subscriptions
+├── transports/                 # stdio and Streamable HTTP transport layer + RPC scope guard
 ├── types/                      # Type definitions + barrel exports
 └── utils/                      # Logger, error helpers, utilities
 ```

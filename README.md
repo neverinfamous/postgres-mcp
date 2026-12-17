@@ -32,10 +32,10 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows ac
 | **320 Token-Optimized Tools**              | Calibrated content-type-aware token estimation (`/3` JSON, `/3.5` SQL, `/4` text), `pg_read_query` cursor pagination & MCP progress streaming, FTS sanitization with optional `includeFacets`, 4 optimistic concurrency (OCC) tools, and opt-in `pgbouncer` / `patroni` / `pgbackrest` ecosystem groups.     |
 | **OAuth 2.1 + Granular Control**           | Authenticate via OAuth 2.1 (DNS-pinned SSRF guard + JWKS validation) and enforce fine-grained `read`, `write`, `admin`, `full`, `db:*`, `schema:*`, and `table:*:*` scopes across tools, Code Mode RPCs, resources, and prompts.             |
 | **Audit Trails, `SystemDb` & Snapshots**   | JSONL audit logging backed by a `SystemDb` SQLite sidecar (`pg_audit_search`), pre-mutation DDL/data snapshots, and semantic schema/volume drift diffs before safe restore.                                                                  |
-| **25 Resources, 2 Templates & 3 Skills**   | Real-time database meta-awareness via 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 21 prompts. |
+| **25 Resources, 2 Templates & 3 Skills**   | Real-time database meta-awareness via 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 25 prompts. |
 | **Introspection & Migrations**             | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication.                                                                     |
 | **8+ Extension Ecosystems**                | Strictly typed first-class tools for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**.                                                                        |
-| **Smart Tool Filtering & Meta-Groups**     | Select from 12 workload meta-groups (all `<= 70` tools), `readonly` (168 read-scoped tools), or custom +/- rules across 25 tool groups to stay cleanly within IDE tool limits.                                                               |
+| **Smart Tool Filtering & Meta-Groups**     | Select from 13 workload meta-groups (all `<= 70` tools), `readonly` (192 read-scoped tools), or custom +/- rules across 29 tool groups to stay cleanly within IDE tool limits. |
 | **Enterprise Infrastructure & Telemetry**  | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and opt-in OpenTelemetry.      |
 
 ## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc)
@@ -125,7 +125,7 @@ node dist/cli.js --transport stdio --postgres postgres://user:password@localhost
 
 ## Code Mode: Maximum Efficiency
 
-Code Mode (`pg_execute_code`) dramatically reduces token usage (70–90%) and is included automatically in all 12 workload meta-groups and blacklist filters.
+Code Mode (`pg_execute_code`) dramatically reduces token usage (70–90%) and is included automatically in all 13 workload meta-groups and blacklist filters.
 
 Code executes inside a **hardware-isolated, single-use V8 C++ isolate (`isolated-vm`)** pre-validated by an **Acorn strict-mode AST gate**. All `pg.*` API calls cross the isolate boundary as JSON-serialized RPC payloads and execute on the host against the active tool filter and OAuth 2.1 principal context. This provides:
 
@@ -215,16 +215,16 @@ Run `pnpm run bench` to execute the performance benchmark suite (10 files, 93+ s
 | Supabase           | `db.xxxx.supabase.co`                            |
 | Neon               | `ep-xxx.us-east-1.aws.neon.tech`                 |
 
-### 🛠️ Tool Filtering
+## 🛠️ Tool Filtering
 
 > [!IMPORTANT]
-> All **12 workload meta-groups** and **blacklist filters** (e.g., `-vector,-postgis`) include **Code Mode** (`pg_execute_code`) automatically. **Raw group whitelists** (e.g., `--tool-filter core`) do **not** auto-inject `codemode` — append `,codemode` explicitly (`--tool-filter core,codemode`) when combining raw group whitelists with Code Mode. To exclude Code Mode from a meta-group or blacklist filter, append `-codemode` (e.g., `--tool-filter starter,-codemode`).
+> All **13 workload meta-groups** and **blacklist filters** (e.g., `-vector,-postgis`) include **Code Mode** (`pg_execute_code`) automatically. **Raw group whitelists** (e.g., `--tool-filter core`) do **not** auto-inject `codemode` — append `,codemode` explicitly (`--tool-filter core,codemode`) when combining raw group whitelists with Code Mode. To exclude Code Mode from a meta-group or blacklist filter, append `-codemode` (e.g., `--tool-filter starter,-codemode`).
 
 > **💡 Code Mode** (`--tool-filter codemode`) exposes `pg_execute_code` inside a single-use `isolated-vm` V8 isolate sandbox with up to 90% token savings (note: inner `pg.*` calls respect the active `--tool-filter`). Requires the `admin` (or `full`) OAuth scope when OAuth 2.1 is enabled.
 
 **📖 [See Full Tool Filtering Guide →](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering)**
 
-### Workload Meta-Groups (12 Shortcuts, All `<= 70` Tools) & Built-in Presets
+### Workload Meta-Groups (13 Shortcuts, All `<= 70` Tools) & Built-in Presets
 
 | Meta-Group / Preset | Tools | Included Groups / Scope                                                |
 | ------------------- | ----- | ---------------------------------------------------------------------- |
@@ -241,7 +241,7 @@ Run `pnpm run bench` to execute the performance benchmark suite (10 files, 93+ s
 | `dba-schema`        | 59    | `core, schema, introspection, migration, partman, codemode`            |
 | `extensions`        | 62    | `vector, postgis, kcache, citext, ltree, pgcrypto, codemode`           |
 | `ecosystem`         | 39    | `pgbouncer, patroni, pgbackrest, replication, codemode`                |
-| `readonly`          | 190   | Built-in preset: all read-scoped tools across every group              |
+| `readonly`          | 192   | Built-in preset: all read-scoped tools across every group              |
 | `all`               | 320   | Built-in preset: all 320 tools across all 29 groups                    |
 
 ### What Can You Filter?
@@ -424,6 +424,8 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 > [!NOTE]
 > **Per-tool scope enforcement:** Scopes are enforced at the tool level — each tool group maps to a required scope (`read`, `write`, or `admin`). When OAuth is enabled, every tool invocation checks the calling token's scopes before execution. When OAuth is not configured, scope checks are skipped entirely.
 
+For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oauth-enabled` or `--auth-token`:
+
 > [!WARNING]
 > **HTTP without authentication:** Loopback `--transport http` (`127.0.0.1`) runs without authentication if neither OAuth nor `--auth-token` is set, whereas non-loopback binds (`0.0.0.0`) fail closed unless `--oauth-enabled`, `--auth-token`, or `--allow-unauthenticated-network` is provided. Always enable authentication for network HTTP deployments. See [SECURITY.md](SECURITY.md) for details.
 
@@ -479,6 +481,33 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 | `AUDIT_LOG_MAX_SIZE`               | `10485760`  | Max log file size before rotation (bytes). Keeps up to 5 files.                             | `--audit-log-max-size`             |
 | `CODE_MODE_MAX_RESULT_SIZE`        | `102400`    | Max Code Mode serialized result payload in bytes (cap: 50MB)                                | —                                  |
 
+**Opt-In Ecosystem Integrations (PgBouncer, Patroni, pgBackRest):**
+
+| Variable                     | Default      | Description                                                                        | CLI Flag                         |
+| ---------------------------- | ------------ | ---------------------------------------------------------------------------------- | -------------------------------- |
+| `PGBOUNCER_URL`              | —            | PgBouncer admin connection URL (virtual `pgbouncer` DB)                            | `--pgbouncer`                    |
+| `PGBOUNCER_HOST`             | —            | PgBouncer admin host (enables `pgbouncer` group when set)                          | `--pgbouncer-host`               |
+| `PGBOUNCER_PORT`             | `6432`       | PgBouncer port                                                                     | `--pgbouncer-port`               |
+| `PGBOUNCER_USER`             | `pgbouncer`  | PgBouncer admin username                                                           | `--pgbouncer-user`               |
+| `PGBOUNCER_PASSWORD`         | —            | PgBouncer admin password                                                           | `--pgbouncer-password`           |
+| `PGBOUNCER_DATABASE`         | `pgbouncer`  | PgBouncer virtual admin database name                                              | `--pgbouncer-database`           |
+| `PGBOUNCER_SSL`              | `false`      | Enable TLS (`rejectUnauthorized: true`) for PgBouncer                              | `--pgbouncer-ssl`                |
+| `PGBOUNCER_TIMEOUT_MS`       | `5000`       | PgBouncer connect/query timeout (ms, `1000–60000`)                                 | `--pgbouncer-timeout`            |
+| `PATRONI_URL` / `PATRONI_URLS` | —          | Single or comma-separated Patroni REST API base URLs                               | `--patroni-url` / `--patroni-urls` |
+| `PATRONI_AUTH_TOKEN`         | —            | Patroni REST API Bearer token                                                      | `--patroni-auth-token`           |
+| `PATRONI_USERNAME` / `PATRONI_PASSWORD` | — | Patroni HTTP Basic credentials                                                     | `--patroni-username` / `--patroni-password` |
+| `PATRONI_TLS_CA_FILE` / `CERT_FILE` / `KEY_FILE` | — | mTLS PEM files (read at startup via `O_NOFOLLOW`)                         | `--patroni-tls-ca` / `cert` / `key` |
+| `PATRONI_ALLOW_HTTP`         | `false`      | Allow plaintext HTTP for non-loopback Patroni endpoints                            | `--patroni-allow-http`           |
+| `PATRONI_ALLOW_PRIVATE_IPS`  | `false`      | Allow RFC1918/ULA cluster IPs (metadata/link-local always blocked)                 | `--patroni-allow-private-ips`    |
+| `PATRONI_TIMEOUT_MS`         | `10000`      | Patroni HTTP request timeout (ms, `1000–60000`)                                    | `--patroni-timeout`              |
+| `PGBACKREST_PATH`            | `pgbackrest` | Path to pgBackRest binary (`shell: false`)                                         | `--pgbackrest-path`              |
+| `PGBACKREST_CONFIG`          | —            | Path to `pgbackrest.conf`                                                          | `--pgbackrest-config`            |
+| `PGBACKREST_STANZA`          | —            | Default pgBackRest stanza name                                                     | `--pgbackrest-stanza`            |
+| `PGBACKREST_REPO_PATH`       | —            | Repository path override (`--repo1-path`)                                          | `--pgbackrest-repo-path`         |
+| `PGBACKREST_DOCKER_CONTAINER`| —            | Optional container name for Docker/WSL2 `pgbackrest` exec bridge                   | `--pgbackrest-docker-container`  |
+| `PGBACKREST_TIMEOUT_MS`      | `60000`      | pgBackRest CLI timeout (ms, `1000–600000`)                                         | `--pgbackrest-timeout`           |
+| `ALLOW_PGBACKREST_RESTORE`   | `false`      | Permit live `pg_backrest_restore` (requires `confirm: true` + `ALLOWED_IO_ROOTS`)  | `--allow-pgbackrest-restore`     |
+
 > **Aliases:** `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` (and `HOST` for `MCP_HOST`) are also supported.
 
 > **Pool Tuning for IAM Auth:** For cloud-managed databases with IAM authentication (e.g., AWS RDS, Google Cloud SQL), use `--pool-max` to control pool size.
@@ -520,6 +549,7 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 | `--oauth-clock-tolerance <seconds>`    | Clock tolerance in seconds (default: `60`)                                                                                                        |
 | `--trust-proxy`                        | Trust reverse proxy headers                                                                                                                       |
 | `--audit-log <path>`                   | Enable JSONL audit trail + `SystemDb` sidecar (`stderr` for container logs)                                                                       |
+| `--audit-read-path <path>`             | Override read-only JSONL audit tail path (Split-Path `:ro` exporter mounts)                                                                       |
 | `--audit-redact`                       | Omit tool arguments from audit entries                                                                                                            |
 | `--audit-backup`                       | Enable pre-mutation DDL snapshots                                                                                                                 |
 | `--audit-backup-data`                  | Include sample data rows in snapshots                                                                                                             |
@@ -533,7 +563,7 @@ The server exposes metadata at `/.well-known/oauth-protected-resource`.
 
 Prompts provide step-by-step guidance for complex database tasks. Instead of figuring out which tools to use and in what order, simply invoke a prompt and follow its workflow — great for learning PostgreSQL best practices or automating repetitive DBA tasks.
 
-This server includes **21 intelligent prompts** for guided workflows:
+This server includes **25 intelligent prompts** for guided workflows:
 
 | Prompt                     | Description                                        | Required Groups               |
 | -------------------------- | -------------------------------------------------- | ----------------------------- |
@@ -558,6 +588,10 @@ This server includes **21 intelligent prompts** for guided workflows:
 | `pg_setup_pgcrypto`        | Complete pgcrypto setup for cryptographic funcs    | core, pgcrypto                |
 | `pg_safe_restore_workflow` | 6-step safe restore playbook with `restoreAs`      | backup                        |
 | `pg_setup_docstore`        | Complete docstore setup for document collections   | core, docstore                |
+| `pg_setup_replication`     | Streaming & logical replication inspection guide   | core, replication             |
+| `pg_setup_pgbouncer`       | Opt-in PgBouncer admin console configuration guide | core, pgbouncer               |
+| `pg_setup_patroni`         | Opt-in Patroni HA REST API configuration guide     | core, patroni                 |
+| `pg_setup_pgbackrest`      | Opt-in pgBackRest CLI backup & PITR setup guide    | core, pgbackrest              |
 
 ## 📦 Resources, Templates & Bundled Skills
 
@@ -588,7 +622,7 @@ This server provides **25 static `postgres://` resources**, **2 `ResourceTemplat
 | PostGIS               | `postgres://postgis`      | PostGIS spatial columns and index status                           |
 | Crypto                | `postgres://crypto`       | pgcrypto availability and security recommendations                 |
 | Docstore              | `postgres://docstore`     | JSONB document collection overview                                 |
-| Insights              | `postgres://insights`     | AI-appended business insights and observations (subscribable)      |
+| Insights              | `postgres://insights`     | AI-appended business insights (per-principal, pull-only)           |
 | Help Index            | `postgres://help`         | Filter-aware directory of enabled tool groups and workflow topics  |
 | Audit                 | `postgres://audit`        | Audit trail with token summary and top tools (`admin` OAuth scope) |
 | Metrics               | `postgres://metrics`      | In-process `MetricsRegistry` counters, latencies, and pool stats   |
@@ -596,7 +630,7 @@ This server provides **25 static `postgres://` resources**, **2 `ResourceTemplat
 | Table DDL (Template)  | `postgres://table/{name}` | `ResourceTemplate`: single-table schema (`schema.table`, subscribable) |
 | Bundled Skills (3)    | `skill://{name}/SKILL.md` | SEP-2640 agent skills: `postgres`, `opentelemetry`, `datadog`      |
 
-> **Subscriptions (`resources/subscribe`):** Clients can subscribe to `postgres://health`, `postgres://schema`, `postgres://tables`, `postgres://table/{name}`, and `postgres://insights` (`resources/unsubscribe` to stop) for `notifications/resources/updated` change events.
+> **Subscriptions (`resources/subscribe`):** Clients can subscribe to `postgres://health`, `postgres://schema`, `postgres://tables`, and `postgres://table/{name}` (`resources/unsubscribe` to stop) for `notifications/resources/updated` change events. (`postgres://insights` is strictly pull-only and per-principal isolated.)
 
 ## 🔧 Extension Support
 

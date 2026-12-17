@@ -30,10 +30,10 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step operations a
 | **320 Token-Optimized Tools** | Calibrated content-type-aware token estimation (`/3` JSON, `/3.5` SQL, `/4` text), `pg_read_query` cursor pagination & MCP progress streaming, FTS sanitization with `includeFacets`, 4 OCC versioning tools, and opt-in `pgbouncer` / `patroni` / `pgbackrest` ecosystem groups. |
 | **OAuth 2.1 + Granular Control** | Authenticate via OAuth 2.1 (DNS-pinned SSRF guard + JWKS validation) and enforce `read`, `write`, `admin`, `full`, `db:*`, `schema:*`, and `table:*:*` scopes across tools, Code Mode RPCs, resources, and prompts. |
 | **Audit Trails, `SystemDb` & Snapshots** | JSONL audit logging backed by a `SystemDb` SQLite sidecar (`pg_audit_search`), pre-mutation DDL/data snapshots, and semantic schema/volume drift diffs before safe restore. |
-| **25 Resources, 2 Templates & 3 Skills** | 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 21 prompts. |
+| **25 Resources, 2 Templates & 3 Skills** | 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 25 prompts. |
 | **Introspection & Migrations** | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication. |
 | **8+ Extension Ecosystems** | First-class typed API support for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**. |
-| **Smart Tool Filtering & Meta-Groups** | Choose from 12 workload meta-groups (all `<= 70` tools), `readonly` (168 read-scoped tools), or custom +/- rules across 25 tool groups to stay within IDE tool limits. |
+| **Smart Tool Filtering & Meta-Groups** | Choose from 13 workload meta-groups (all `<= 70` tools), `readonly` (192 read-scoped tools), or custom +/- rules across 29 tool groups to stay within IDE tool limits. |
 | **Enterprise Infrastructure & Telemetry** | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and OpenTelemetry. |
 
 ## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc)
@@ -68,7 +68,7 @@ Real-time database meta-awareness, runtime telemetry, and SEP-2640 bundled skill
 
 **[Full resources list →](https://github.com/neverinfamous/postgres-mcp#-resources-templates--bundled-skills)**
 
-### MCP Prompts (21)
+### MCP Prompts (25)
 
 Guided workflows for complex operations:
 
@@ -194,6 +194,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `MCP_METRICS_EXPORT` | — | Expose Prometheus `/metrics` endpoint (`prometheus` or `true`) |
 | `MCP_METRICS_PORT` | `9464` | Standalone Prometheus `/metrics` port in `stdio` mode (binds to `MCP_HOST`) |
 | `AUDIT_LOG_PATH` | — | Audit log file path (`stderr` for container logs; creates `<path>.sqlite` `SystemDb`) |
+| `AUDIT_READ_PATH` | — | Separate read-only JSONL audit path for Split-Path exporter delta ingestion |
 | `AUDIT_REDACT` | `false` | Omit tool arguments from audit entries |
 | `AUDIT_BACKUP` | `false` | Enable pre-mutation DDL snapshots |
 | `AUDIT_BACKUP_DATA` | `false` | Include sample data rows in snapshots |
@@ -207,6 +208,8 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 > **Aliases:** `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` (and `HOST` for `MCP_HOST`) are also supported.
 
 > **Config Files & Diagnostics:** Mount a YAML (`.yaml`/`.yml`) or JSON (`.json`) configuration file and pass `--config /etc/postgres-mcp/config.yaml` (or `-e MCP_CONFIG_FILE=/etc/postgres-mcp/config.yaml`). Run `docker run --rm writenotenow/postgres-mcp:latest --dump-config` to print the effective secret-redacted configuration as JSON and exit.
+
+> **Opt-In Ecosystem Integrations:** `PGBOUNCER_*` (`PGBOUNCER_URL`/`HOST`/`PORT`/`USER`/`PASSWORD`/`DATABASE`/`SSL`/`TIMEOUT_MS`), `PATRONI_*` (`PATRONI_URL`/`URLS`/`AUTH_TOKEN`/`TLS_*_FILE`/`ALLOW_HTTP`/`ALLOW_PRIVATE_IPS`/`TIMEOUT_MS`), and `PGBACKREST_*` (`PGBACKREST_PATH`/`CONFIG`/`STANZA`/`REPO_PATH`/`DOCKER_CONTAINER`/`TIMEOUT_MS`, `ALLOW_PGBACKREST_RESTORE`) are disabled by default — see the [Configuration Reference](https://github.com/neverinfamous/postgres-mcp#configuration).
 
 ### OAuth 2.1 Scopes
 
@@ -222,13 +225,13 @@ When `OAUTH_ENABLED=true`, tool calls, Code Mode `pg.*` RPCs, resources, and pro
 
 ### 🛠️ Tool Filtering
 
-> **Note:** All **12 workload meta-groups** and **blacklist filters** (e.g., `-vector,-postgis`) include **Code Mode** (`pg_execute_code`) automatically. **Raw group whitelists** (e.g., `--tool-filter core`) do **not** auto-inject `codemode` — add `,codemode` explicitly (`--tool-filter core,codemode`) if needed, or append `-codemode` to exclude it from a meta-group.
+> **Note:** All **13 workload meta-groups** and **blacklist filters** (e.g., `-vector,-postgis`) include **Code Mode** (`pg_execute_code`) automatically. **Raw group whitelists** (e.g., `--tool-filter core`) do **not** auto-inject `codemode` — add `,codemode` explicitly (`--tool-filter core,codemode`) if needed, or append `-codemode` to exclude it from a meta-group.
 
 > **Note:** Code Mode (`--tool-filter codemode`) exposes `pg_execute_code` inside a single-use `isolated-vm` V8 isolate sandbox with up to 90% token savings (requires `admin` or `full` OAuth scope when OAuth 2.1 is enabled).
 
 **📖 [See Full Tool Filtering Guide →](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering)**
 
-### Workload Meta-Groups (12 Shortcuts, All `<= 70` Tools) & Presets
+### Workload Meta-Groups (13 Shortcuts, All `<= 70` Tools) & Presets
 
 | Meta-Group / Preset | Tools | Included Groups / Scope |
 | --- | --- | --- |
@@ -245,7 +248,7 @@ When `OAUTH_ENABLED=true`, tool calls, Code Mode `pg.*` RPCs, resources, and pro
 | `dba-schema` | 59 | `core, schema, introspection, migration, partman, codemode` |
 | `extensions` | 62 | `vector, postgis, kcache, citext, ltree, pgcrypto, codemode` |
 | `ecosystem` | 39 | `pgbouncer, patroni, pgbackrest, replication, codemode` |
-| `readonly` | 190 | Built-in preset: all read-scoped tools across every group |
+| `readonly` | 192 | Built-in preset: all read-scoped tools across every group |
 | `all` | 320 | Built-in preset: all 320 tools across all 29 groups |
 
 ### What Can You Filter?

@@ -35,7 +35,7 @@ postgres-mcp/
 ├── .github/ (17 files)                           # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
 ├── examples/                                     # Runnable local deployment templates
 │   ├── basic-postgres-datadog/ (3 files)         # Single-node PostgreSQL, exporter, and Datadog Agent Compose stack
-│   ├── dashboards/ (5 files)                     # Portable Datadog JSON dashboard templates for postgres-mcp
+│   ├── dashboards/ (6 files)                     # Portable Datadog JSON dashboard templates for postgres-mcp
 │   ├── enterprise-ha-postgres/ (4 files)         # Primary/hot-standby PostgreSQL HA replication and Datadog stack
 │   ├── full-observability-ecosystem/ (11 files)  # Full Prometheus, Grafana, Loki, Alloy, and Datadog observability stack
 │   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.3 OAuth 2.1 Compose stack and realm export
@@ -55,12 +55,12 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (28 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (321 files)                     # PostgreSQL adapter, 25 tool groups, extensions, and schemas
+│   ├── adapters/ (352 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (10 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
-│   ├── cli/ (13 files)                           # CLI argument parsing, subcommands, audit options, and server starters
+│   ├── cli/ (14 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
 │   ├── codemode/ (27 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
-│   ├── constants/ (31 files)                     # Compiled and markdown server instructions and defaults
+│   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (12 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
@@ -71,10 +71,10 @@ postgres-mcp/
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
-│   ├── infrastructure/ (10 files)                # Test database container & environment setup
-│   ├── test-advanced/ (31 files)                 # Second-pass stress and edge-case test prompts
-│   ├── test-tool-groups/ (31 files)              # Direct tool-group deterministic checklists
-│   ├── test-tool-groups-codemode/ (31 files)     # Code Mode deterministic tool-group checklists
+│   ├── infrastructure/ (11 files)                # Test database container & environment setup
+│   ├── test-advanced/ (35 files)                 # Second-pass stress and edge-case test prompts
+│   ├── test-tool-groups/ (35 files)              # Direct tool-group deterministic checklists
+│   ├── test-tool-groups-codemode/ (35 files)     # Code Mode deterministic tool-group checklists
 │   ├── code-map.md                               # Architecture and handler-to-tool code map
 │   ├── README.md                                 # Agent testing protocol and Postgres connection guide
 │   ├── reset-database.ps1                        # PowerShell script to reset Docker PostgreSQL test DB
