@@ -76,7 +76,7 @@ async function handleTrigramSimilarity(
       });
     }
     const limitVal = resolveMatchLimit(parsed.limit);
-    const limitClause = buildLimitClause(limitVal);
+    const limitClause = buildLimitClause(limitVal + 1);
 
     const resolvedTable = parsed.table ?? parsed.tableName;
     if (!resolvedTable) {
@@ -101,12 +101,13 @@ async function handleTrigramSimilarity(
                         ORDER BY similarity DESC${limitClause}`;
 
     const result = await adapter.executeQuery(sql, [parsed.value]);
-    const count = result.rows?.length ?? 0;
-    const truncated = count === limitVal;
+    const allRows = result.rows ?? [];
+    const truncated = allRows.length > limitVal;
+    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {
       success: true,
-      rows: result.rows,
-      count,
+      rows,
+      count: rows.length,
       ...(truncated
         ? {
             truncated: true,
@@ -166,7 +167,7 @@ async function handleFuzzyMatch(
     const maxDist =
       parsed.maxDistance === undefined ? 3 : isNaN(rawMaxDist) ? 3 : rawMaxDist;
     const limitVal = resolveMatchLimit(parsed.limit);
-    const limitClause = buildLimitClause(limitVal);
+    const limitClause = buildLimitClause(limitVal + 1);
 
     const resolvedTable = parsed.table ?? parsed.tableName;
     if (!resolvedTable) {
@@ -197,12 +198,13 @@ async function handleFuzzyMatch(
     }
 
     const result = await adapter.executeQuery(sql, [parsed.value]);
-    const count = result.rows?.length ?? 0;
-    const truncated = count === limitVal;
+    const allRows = result.rows ?? [];
+    const truncated = allRows.length > limitVal;
+    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {
       success: true,
-      rows: result.rows,
-      count,
+      rows,
+      count: rows.length,
       ...(truncated
         ? {
             truncated: true,
@@ -260,16 +262,17 @@ async function handleRegexpMatch(
       ? ` AND (${sanitizeWhereClause(parsed.where)})`
       : "";
     const limitVal = resolveMatchLimit(parsed.limit);
-    const limitClause = buildLimitClause(limitVal);
+    const limitClause = buildLimitClause(limitVal + 1);
 
     const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
     const result = await adapter.executeQuery(sql, [parsed.pattern]);
-    const count = result.rows?.length ?? 0;
-    const truncated = count === limitVal;
+    const allRows = result.rows ?? [];
+    const truncated = allRows.length > limitVal;
+    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {
       success: true,
-      rows: result.rows,
-      count,
+      rows,
+      count: rows.length,
       ...(truncated
         ? {
             truncated: true,

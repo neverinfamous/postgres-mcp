@@ -90,16 +90,17 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
           }
           limitVal = safeLimit;
         }
-        const limitClause = buildLimitClause(limitVal);
+        const limitClause = buildLimitClause(limitVal + 1);
 
         const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
         const result = await adapter.executeQuery(sql, [parsed.pattern]);
-        const count = result.rows?.length ?? 0;
-        const truncated = limitVal !== null && count === limitVal;
+        const allRows = result.rows ?? [];
+        const truncated = allRows.length > limitVal;
+        const rows = truncated ? allRows.slice(0, limitVal) : allRows;
         return {
           success: true,
-          rows: result.rows,
-          count,
+          rows,
+          count: rows.length,
           ...(truncated
             ? {
                 truncated: true,
