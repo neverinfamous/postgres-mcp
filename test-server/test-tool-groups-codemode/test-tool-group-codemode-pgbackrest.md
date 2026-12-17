@@ -3,7 +3,8 @@
 Execute all checks in a single `pg_execute_code` script using `pg.pgbackrest.*` (shorthand aliases `version`, `info`, `check`, `verify`, `archiveStatus`, `backup`, `expire`, `stanzaCreate`, `stanzaUpgrade`, `restore`).
 
 1. Unconfigured fail-closed check: `pg.pgbackrest.info()` → `{ success: false, code: "PGBACKREST_NOT_CONFIGURED" }`
-2. Configured read checks: `version()`, `info()`, `check()`, `verify()`, `archiveStatus()`
-3. Dry-run restore default: `pg.pgbackrest.restore({})` → `{ dryRun: true, executed: false, command: [...] }`
-4. 🔴 Live restore without `--allow-pgbackrest-restore`: `pg.pgbackrest.restore({ dryRun: false, confirm: true })` → `{ success: false, code: "PGBACKREST_RESTORE_DISABLED" }`
-5. 🔴 Option injection check: `pg.pgbackrest.info({ stanza: "--config=/etc/passwd" })` → structured error `{ success: false }`
+2. Configured read checks: `version()`, `info()`, `check()`, `verify()`, `archiveStatus()` and verify `metrics.tokenEstimate`
+3. Configured write/admin checks: `pg.pgbackrest.backup({ type: "incr" })`, `pg.pgbackrest.expire()`, `pg.pgbackrest.stanzaCreate()`, `pg.pgbackrest.stanzaUpgrade()` → structured response (or `PGBACKREST_*` error)
+4. Dry-run restore default: `pg.pgbackrest.restore({})` → `{ dryRun: true, executed: false, command: [...] }`
+5. 🔴 Live restore without `--allow-pgbackrest-restore`: `pg.pgbackrest.restore({ dryRun: false, confirm: true })` → `{ success: false, error, code: "PGBACKREST_RESTORE_DISABLED", category, recoverable }`
+6. 🔴 Option injection check: `pg.pgbackrest.info({ stanza: "--config=/etc/passwd" })` → structured error `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (and `{}` defaults cleanly)

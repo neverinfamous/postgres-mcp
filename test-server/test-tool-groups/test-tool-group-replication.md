@@ -20,4 +20,5 @@
 5. `pg_wal_status({})` → verify `{inRecovery, wal, archiver, settings}`
 6. `pg_wal_receiver({})` → verify `{active: boolean, receiver}` and zero plaintext passwords in `conninfo`
 7. `pg_logical_replication({})` → verify `{publications, subscriptions, publicationCount, subscriptionCount}` and redacted `subconninfo`
-8. 🔴 `pg_replication_slots({slotType: "invalid"})` → verify structured handler error `{success: false}`
+8. 🔴 `pg_replication_slots({slotType: "invalid"})` → verify structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+9. 🔴 `pg_replication_lag({limit: -1})` → verify structured handler error `{success: false, error, code, category, recoverable}` (Zod bounds check; `{}` defaults cleanly on optional tools)

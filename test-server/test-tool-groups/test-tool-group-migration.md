@@ -5,7 +5,7 @@
 - Execute **EVERY** numbered stress test below using direct MCP tool calls, **NOT** codemode.
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests.
-- Do not put temp files in root; Use C:\Users\chris\Desktop\postgres-mcp\tmp
+- Do not put temp files in root; Use ./tmp
 
 ## Reporting Format
 

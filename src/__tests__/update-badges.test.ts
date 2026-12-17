@@ -94,7 +94,7 @@ describe("update-badges script helpers", () => {
       );
       const siblingA = path.join(
         parentDir,
-        "adamic",
+        "a-helper",
         ".agents",
         "scripts",
         "commit.ts",

@@ -84,7 +84,6 @@ export function collectHelpDirectoryGroups(
   for (const tool of allTools) {
     if (!enabledTools.has(tool.name)) continue;
     const toolGroup = getToolGroup(tool.name) ?? "core";
-    if (toolGroup === "codemode") continue;
 
     const entry = (groups[toolGroup] ??= { tools: [], allReadOnly: true });
     entry.tools.push(tool.name);

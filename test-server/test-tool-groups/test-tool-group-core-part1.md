@@ -5,7 +5,7 @@
 - Execute **EVERY** numbered stress test below using direct MCP tool calls, **NOT** codemode.
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests.
-- Do not put temp files in root; Use C:\Users\chris\Desktop\postgres-mcp\tmp
+- Do not put temp files in root; Use ./tmp
 
 ## Reporting Format
 
@@ -229,7 +229,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
 
 ### core Group-Specific Testing
 
-core Tool Group (20 tools +1 for code mode):
+core Tool Group (24 tools +1 for code mode):
 
 1. 'pg_read_query'
 2. 'pg_write_query'
@@ -241,7 +241,11 @@ core Tool Group (20 tools +1 for code mode):
 8. 'pg_create_index'
 9. 'pg_drop_index'
 10. 'pg_list_objects'
-11. 'pg_execute_code' (codemode, auto-added)
+11. 'pg_enable_versioning'
+12. 'pg_disable_versioning'
+13. 'pg_check_version'
+14. 'pg_conditional_update'
+15. 'pg_execute_code' (codemode, auto-added)
 
 All tools implement P154 structured error handling for nonexistent tables/schemas. The 5 convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) use explicit pre-checks and serve as canonical P154 verification targets. Test with `test_products` and `test_orders`.
 
@@ -297,3 +301,11 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 55. `pg_execute_code({code: "return await pg.exists('test_products', 'id = 1')"})` → verify positional args work
 56. `pg_execute_code({code: "return await pg.core.readQuery({sql: 'SELECT 1 AS n'})"})` → verify `{rows: [{n: 1}]}`
 57. `pg_execute_code({code: "return await pg.readQuery({sql: 'SELECT * FROM nonexistent_xyz'})"})` → verify error is returned (not thrown), contains `{success: false}` or error object
+
+**Optimistic Concurrency Control (OCC) tools:**
+
+58. `pg_enable_versioning({table: "temp_occ"})` (after creating `temp_occ(id INT PRIMARY KEY, name TEXT)`) → `{success: true}` (adds `_version` column/trigger)
+59. `pg_check_version({table: "temp_occ", id: 1})` → returns current version metadata
+60. `pg_conditional_update({table: "temp_occ", id: 1, expectedVersion: 1, data: {name: "updated"}})` → `{success: true, version: 2}`
+61. 🔴 `pg_conditional_update({table: "temp_occ", id: 1, expectedVersion: 1, data: {name: "stale"}})` → `{success: false, error: "...", code: "...", category: "...", recoverable: true}` (version conflict)
+62. `pg_disable_versioning({table: "temp_occ"})` → `{success: true}` (then `DROP TABLE temp_occ`)

@@ -6,12 +6,12 @@
 
 | File                                         | Size        | Purpose                                                                                                                                                                                                     | When to Read                                                                                       |
 | -------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `test-tools.md`                              | 17 KB       | **Entry-point protocol** — schema reference, P154 error patterns, Split Schema verification, structured error docs, cleanup rules. Open the corresponding group checklist from `test-tool-groups/`.         | Always read first (Step 1 says read `src/constants/server-instructions.md`, Step 2 is the testing) |
-| `test-tool-groups/*.md`                      | ~24 KB ea   | Per-group **deterministic checklists** for all 25 tool groups. Each section has numbered items with exact inputs/outputs, 🔴 error path items, alias tests, and create→use→drop lifecycles.                 | When running a specific tool group                                                                 |
-| `test-advanced/test-tools-advanced-[1-4].md` | 14-31 KB ea | **Second-pass stress tests (4 Parts)** — 8 categories: boundary values, state pollution, alias matrix, error quality, concurrency/transactions, extension edge cases, payload truncation, code mode parity. | After basic checklist passes                                                                       |
+| `test-tool-groups/*.md`                      | ~24 KB ea   | Per-group **deterministic checklists** (`34` files) across all 29 tool groups. Each section has numbered items with exact inputs/outputs, 🔴 error path items, alias tests, and create→use→drop lifecycles.                 | When running a specific tool group                                                                 |
+| `test-tool-groups-codemode/*.md`             | ~16 KB ea   | Per-group **Code Mode checklists** (`34` files) executed exclusively via `pg_execute_code` (`pg.<group>.*`).                                                                                                              | When testing Code Mode parity                                                                      |
+| `test-advanced/*.md`                         | 14-31 KB ea | **Second-pass stress tests (`34` files)** — 8 categories: boundary values, state pollution, alias matrix, error quality, concurrency/transactions, extension edge cases, payload truncation, code mode parity.            | After basic checklist passes                                                                       |
 | `test-preflight.md`                          | ~2KB        | **Pre-flight check** — validates slim instructions, help resources, data resources, and tool-filter alignment in 5 steps                                                                                    | Before any test pass                                                                               |
 | `test-resources.sql`                         | 10 KB       | Seed SQL for resource-specific test data (`resource_test_job` cron, vacuum stats, etc.)                                                                                                                     | Run before resource testing                                                                        |
-| `tool-reference.md`                          | 31 KB       | **Complete Tool Reference** — Detailed list of all 278 tools mapped to their specific tool groups.                                                                                                          | Reference                                                                                          |
+| `Tool-Reference.md`                          | 31 KB       | **Complete Tool Reference** — Detailed list of all 320 tools mapped to their specific tool groups.                                                                                                          | Reference                                                                                          |
 | [`code-map.md`](code-map.md)                 | ~16KB       | **Source Code Map** — Directory tree, handler→tool mapping, type/schema locations, error hierarchy, constants, architecture patterns.                                                                       | When debugging source code or making changes                                                       |
 | `test-database.sql`                          | 9 KB        | Core seed SQL for all `test_*` tables                                                                                                                                                                       | Reference only — reset script uses this                                                            |
 | `reset-database.ps1`                         | 15 KB       | PowerShell script to reset Docker container DB from seed data. Handles `_mcp_migrations`, partman cleanup, cron jobs.                                                                                       | After migration/partman testing or data pollution                                                  |
@@ -54,21 +54,21 @@
 
 **Indexes:** `idx_orders_status`, `idx_orders_date`, `idx_articles_fts` (GIN), `idx_locations_geo` (GIST), `idx_categories_path` (GIST), HNSW on `test_embeddings.embedding`.
 
-## Tool Groups (25 groups, 278 tools)
+## Tool Groups (29 groups, 320 tools)
 
 | Group         | Tools | Key Test Data                                                                                   |
 | ------------- | ----- | ----------------------------------------------------------------------------------------------- |
-| core          | 20+1  | `test_products`, `test_orders`                                                                  |
-| transactions  | 7+1   | temp tables                                                                                     |
-| jsonb         | 19+1  | `test_jsonb_docs` (nested paths, arrays), `test_events.payload`                                 |
+| core          | 24+1  | `test_products`, `test_orders`                                                                  |
+| transactions  | 8+1   | temp tables                                                                                     |
+| jsonb         | 20+1  | `test_jsonb_docs` (nested paths, arrays), `test_events.payload`                                 |
 | text          | 13+1  | `test_articles` (FTS, GIN index)                                                                |
 | performance   | 24+1  | system catalogs                                                                                 |
-| admin         | 10+1  | `test_products` (vacuum/analyze targets)                                                        |
-| monitoring    | 11+1  | system catalogs                                                                                 |
-| backup        | 9+1   | `test_products` (dump targets)                                                                  |
+| admin         | 13+1  | `test_products` (vacuum/analyze targets), `pg_server_config`, `pg_audit_search`                 |
+| monitoring    | 9+1   | system catalogs                                                                                 |
+| backup        | 12+1  | `test_products` (dump targets)                                                                  |
 | schema        | 12+1  | `test_schema`, views, sequences, constraints                                                    |
 | partitioning  | 6+1   | `test_events` (4 quarterly partitions)                                                          |
-| stats         | 8+1   | `test_measurements` (500 rows, 6 sensors)                                                       |
+| stats         | 19+1  | `test_measurements` (500 rows, 6 sensors)                                                       |
 | vector        | 16+1  | `test_embeddings` (384-dim, HNSW, 5 categories)                                                 |
 | postgis       | 15+1  | `test_locations` (5 cities: NYC, LA, Chicago, London, Tokyo)                                    |
 | cron          | 8+1   | schedule/unschedule lifecycle                                                                   |
@@ -82,6 +82,11 @@
 | migration     | 6+1   | Migration tracking, SHA-256 dedup, rollback, history/status                                     |
 | roles         | 12+1  | `pg_roles` catalog, role CRUD, privileges, RLS policies                                         |
 | docstore      | 9+1   | `test_documents` (JSONB document CRUD, collection management, indexes)                          |
+| replication   | 7+1   | `pg_stat_replication`, `pg_stat_wal_receiver`, replication slots, publications/subscriptions    |
+| pgbouncer     | 11+1  | Opt-in PgBouncer admin console (`SHOW POOLS/STATS/CLIENTS/SERVERS/DATABASES/LISTS/CONFIG`)     |
+| patroni       | 10+1  | Opt-in Patroni REST API (`status`, `cluster`, `health`, `config`, `history`, `switchover`)      |
+| pgbackrest    | 10+1  | Opt-in pgBackRest CLI (`version`, `info`, `check`, `verify`, `backup`, `restore`)               |
+| codemode      | 1     | `pg_execute_code` (`isolated-vm` V8 isolate sandbox)                                            |
 
 ## Conventions & Protocols
 
@@ -104,9 +109,9 @@
 ## Agent Workflow
 
 1. Read `postgres://help` resource (via MCP — critical gotchas, aliases, Code Mode API) and relevant group help (`postgres://help/{group}`).
-2. Read `test-tools.md` for protocol, schema, and error pattern details.
-3. Open target group from `test-tool-groups/test-tool-group-[name].md`.
+2. Read `test-preflight.md` and `Tool-Reference.md` for pre-flight checks and tool inventory.
+3. Open target group from `test-tool-groups/test-tool-group-[name].md` (or `test-tool-groups-codemode/`).
 4. Run checklist + explicit 🔴 error path and alias tests.
 5. Clean up temp tables (`DROP TABLE IF EXISTS`).
 6. Report findings returning proper handler errors (`{success: false, error: "..."}`).
-7. (Optional) Run stress tests sequentially from `test-advanced/test-tools-advanced-[1-4].md`.
+7. (Optional) Run stress tests sequentially from `test-advanced/test-tools-advanced-[name].md`.

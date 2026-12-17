@@ -10,6 +10,7 @@
 #### Deterministic Checklist
 1. Without pgBackRest config: `pg_backrest_info({})` → `{success: false, code: "PGBACKREST_NOT_CONFIGURED"}`
 2. With config: `pg_backrest_version({})`, `pg_backrest_info({})`, `pg_backrest_check({})`, `pg_backrest_verify({})`, `pg_backrest_archive_status({})`
-3. `pg_backrest_restore({})` → defaults to `{dryRun: true, executed: false, command: [...]}`
-4. 🔴 `pg_backrest_restore({dryRun: false, confirm: true})` without `--allow-pgbackrest-restore` → `{success: false, code: "PGBACKREST_RESTORE_DISABLED"}`
-5. 🔴 `pg_backrest_info({stanza: "--config=/etc/passwd"})` → structured validation error `{success: false}`
+3. `pg_backrest_backup({type: "incr"})`, `pg_backrest_expire({})`, `pg_backrest_stanza_create({})`, `pg_backrest_stanza_upgrade({})` → verify structured response (or `PGBACKREST_*` error)
+4. `pg_backrest_restore({})` → defaults to `{dryRun: true, executed: false, command: [...]}`
+5. 🔴 `pg_backrest_restore({dryRun: false, confirm: true})` without `--allow-pgbackrest-restore` → `{success: false, error, code: "PGBACKREST_RESTORE_DISABLED", category, recoverable}`
+6. 🔴 `pg_backrest_info({stanza: "--config=/etc/passwd"})` → structured validation error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (and `{}` defaults cleanly on optional tools)

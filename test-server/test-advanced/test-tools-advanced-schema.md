@@ -50,7 +50,7 @@ Indexes: `idx_orders_status`, `idx_orders_date`, `idx_articles_fts` (GIN), `idx_
 5. Report all failures, broken contracts, or deviations from defined standards (e.g., P154 object-existence, Split Schema validation leaks, or unoptimized payloads). Do NOT report or implement subjective "improvement opportunities" beyond these objective criteria. If the tool group meets all standards perfectly, state that 0 changes are required and stop.
 6. Do not mention what already works well or issues well documented in ServerInstructions and runtime hints which are already optimal
 7. **Error path testing**: For **every** tool, test at least **two** invalid inputs: (a) a domain error (nonexistent table, invalid column, bad parameter value) and (b) a **Zod validation error** (call the tool with `{}` empty params if it has required parameters, or pass the wrong type). Both must return a **structured handler error** (`{success: false, error: "..."}`) — NOT a raw MCP error frame. See the "Structured Error Response Pattern" section below for how to distinguish the two. This is the most common deficiency found across tool groups.
-8. **Advanced Strict Coverage Matrix**: You must create a markdown table tracking your progress in your `task.md` in C:\Users\chris\Desktop\postgres-mcp\tmp. For EVERY tool in the advanced test categories, you must explicitly track completions. Do not proceed to the final summary until every check is marked with a ✅.
+8. **Advanced Strict Coverage Matrix**: You must create a markdown table tracking your progress in your `task.md` in ./tmp. For EVERY tool in the advanced test categories, you must explicitly track completions. Do not proceed to the final summary until every check is marked with a ✅.
 9. **Scripting Efficiency**: You should bundle multiple tool checks into a single `pg_execute_code` call to save LLM context window tokens. Use conditional checks to aggregate errors and return a `failures` array.
 10. **Pacing**: Test up to an entire tool group in a single script if feasible, but limit scripts to ~10-15 steps to remain manageable. Report the aggregated results, update your matrix, and move to the next group.
 11. **Deterministic checklist first**: Complete ALL items in the Deterministic Checklist below using Code Mode before moving to the Strict Coverage Matrix exploration.
@@ -224,11 +224,17 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 1. pg_create_schema
 2. pg_drop_schema
-3. pg_create_view
-4. pg_drop_view
-5. pg_create_sequence
-6. pg_drop_sequence
-7. pg_execute_code (auto-added)
+3. pg_list_schemas
+4. pg_create_view
+5. pg_drop_view
+6. pg_list_views
+7. pg_create_sequence
+8. pg_drop_sequence
+9. pg_list_sequences
+10. pg_list_functions
+11. pg_list_triggers
+12. pg_list_constraints
+13. pg_execute_code (auto-added)
 
 ### Category 1: Boundary Values & Empty States
 
@@ -259,7 +265,7 @@ Create `stress_schema_cascade_test`. Create `table_1` inside it. Create `stress_
 ### Category 5: Large Payload & Truncation Verification
 
 **5.1 Sequence Metadata Payloads**
-If sequences exist across many tables, generating lists can swell. 16. Code Mode script to dynamically generate 50 sequences inside `stress_schema_mass`. 17. Introspect sequences using `pg_list_sequences`. Ensure response is cleanly token-estimated and `totalCount` correctly identifies exact counts if truncated limits apply.
+If sequences exist across many tables, generating lists can swell. 16. Code Mode script to dynamically generate 50 sequences inside `stress_schema_mass`. 17. Introspect with `pg_list_sequences`, `pg_list_schemas`, `pg_list_views`, `pg_list_functions`, `pg_list_triggers`, and `pg_list_constraints`. Ensure responses are cleanly token-estimated and `totalCount` / `truncated` limits apply cleanly.
 
 ### Category 6: Code Mode Parity
 

@@ -4,5 +4,6 @@ Execute all checks in a single `pg_execute_code` script using `pg.pgbouncer.*` (
 
 1. Unconfigured fail-closed check: `pg.pgbouncer.pools()` → `{ success: false, code: "PGBOUNCER_NOT_CONFIGURED" }`
 2. Configured read checks: `pools()`, `stats({ mode: "totals" })`, `clients({ limit: 10 })`, `servers({ limit: 10 })`, `databases()`, `lists()`, `config()` (verify `auth_file` / `auth_query` redacted)
-3. Configured admin check: `pg.pgbouncer.reload()` → `{ success: true, command: "RELOAD" }`
-4. 🔴 `pg.pgbouncer.pause({ database: "bad; SHUTDOWN" })` → structured error `{ success: false }`
+3. Configured admin checks: `pg.pgbouncer.reload()`, `pg.pgbouncer.pause()`, `pg.pgbouncer.resume()`, `pg.pgbouncer.reconnect()` → `{ success: true, command: "..." }` and verify `metrics.tokenEstimate`
+4. 🔴 `pg.pgbouncer.pause({ database: "bad; SHUTDOWN" })` → structured error `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+5. 🔴 `pg.pgbouncer.clients({ limit: "abc" })` → structured error `{ success: false, error, code, category, recoverable }` (Zod validation; `{}` defaults cleanly)

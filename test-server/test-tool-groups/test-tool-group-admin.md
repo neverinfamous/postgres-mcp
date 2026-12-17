@@ -5,7 +5,7 @@
 - Execute **EVERY** numbered stress test below using direct MCP tool calls, **NOT** codemode.
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests.
-- Do not put temp files in root; Use C:\Users\chris\Desktop\postgres-mcp\tmp
+- Do not put temp files in root; Use ./tmp
 
 ## Reporting Format
 
@@ -229,7 +229,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
 
 ### admin Group-Specific Testing
 
-admin Tool Group (11 tools +1 code mode):
+admin Tool Group (13 tools +1 code mode):
 
 1. 'pg_vacuum'
 2. 'pg_vacuum_analyze'
@@ -242,7 +242,9 @@ admin Tool Group (11 tools +1 code mode):
 9. 'pg_reset_stats'
 10. 'pg_cluster'
 11. 'pg_append_insight'
-12. 'pg_execute_code' (codemode, auto-added)
+12. 'pg_server_config'
+13. 'pg_audit_search'
+14. 'pg_execute_code' (codemode, auto-added)
 
 > **Instructions**: Execute every numbered checklist item with the exact inputs shown using DIRECT TOOL CALLS ONLY. Skip any items specifically testing `pg_execute_code` or Code Mode Parity. Compare responses against the expected results. Report any deviation. These are the minimum-bar tests that must pass every run — freeform testing comes after.
 
@@ -274,3 +276,7 @@ admin Tool Group (11 tools +1 code mode):
 19. 🔴 `pg_cluster({})` → verify structured P154 error response or valid defaults
 20. `pg_vacuum_analyze()` → verify happy path expected behavior
 21. 🔴 `pg_vacuum_analyze({})` → verify structured P154 error response or valid defaults
+22. `pg_server_config({category: "all"})` → verify structured server configuration summary
+23. 🔴 `pg_server_config({category: "invalid_category"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+24. `pg_audit_search({limit: 10})` → verify structured audit log search results
+25. 🔴 `pg_audit_search({limit: -1})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

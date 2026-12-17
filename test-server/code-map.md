@@ -33,10 +33,15 @@ src/
 │
 ├── cli/
 │   ├── args.ts                     # Standalone argument parser (unit test helper)
+│   ├── args-tables.ts              # CLI option tables & metadata
 │   ├── audit-options.ts            # CLI audit flag definitions and AuditConfig builder
 │   ├── commands.ts                 # Discovery subcommands (list-tools, info)
 │   ├── config.ts                   # DB/OAuth config builders + strict int/boolean parsers
+│   ├── config-dump.ts              # Redacted --dump-config serializer
+│   ├── config-file.ts              # --config JSON loader
+│   ├── ecosystem-options.ts        # PgBouncer, Patroni, pgBackRest CLI option builders
 │   ├── server.ts                   # stdio/HTTP server starters
+│   ├── shutdown.ts                 # Graceful HTTP/stdio shutdown handler
 │   └── index.ts                    # Barrel
 │
 ├── server/
@@ -218,6 +223,7 @@ Each handler file registers tools with `group` labels.
 |                   | `core/convenience.ts`                | 2     | `pg_upsert`, `pg_batch_insert`                                                                                                                                                                                                   |
 |                   | `core/health.ts`                     | 3     | `pg_analyze_db_health`, `pg_analyze_workload_indexes`, `pg_analyze_query_indexes`                                                                                                                                                |
 |                   | `core/utility.ts`                    | 3     | `pg_count`, `pg_exists`, `pg_truncate`                                                                                                                                                                                           |
+|                   | `core/versioning.ts`                 | 4     | `pg_enable_versioning`, `pg_disable_versioning`, `pg_check_version`, `pg_conditional_update`                                                                                                                                     |
 |                   | `core/error-helpers.ts`              | —     | Shared `formatHandlerError()` orchestrator (~4KB)                                                                                                                                                                                |
 |                   | `core/error-parser.ts`               | —     | PG error code→message parser (~14KB)                                                                                                                                                                                             |
 |                   | `core/schemas/input.ts`              | —     | Zod input schemas for core tools                                                                                                                                                                                                 |
@@ -257,7 +263,7 @@ Each handler file registers tools with `group` labels.
 |                   | `performance/connection-analysis.ts` | 1     | `pg_detect_connection_spike`                                                                                                                                                                                                     |
 |                   | `performance/compare.ts`             | 1     | `pg_query_plan_compare`                                                                                                                                                                                                          |
 |                   | `performance/anomaly-detection.ts`   | 2     | `pg_detect_query_anomalies`, `pg_detect_bloat_risk`                                                                                                                                                                              |
-| **monitoring**    | `monitoring/basic.ts`                | 8     | `pg_database_size`, `pg_table_sizes`, `pg_connection_stats`, `pg_replication_status`, `pg_server_version`, `pg_show_settings`, `pg_uptime`, `pg_recovery_status`                                                                 |
+| **monitoring**    | `monitoring/basic.ts`                | 6     | `pg_database_size`, `pg_table_sizes`, `pg_connection_stats`, `pg_server_version`, `pg_show_settings`, `pg_uptime`                                                                                                                |
 |                   | `monitoring/capacity-planning.ts`    | 1     | `pg_capacity_planning`                                                                                                                                                                                                           |
 |                   | `monitoring/resource-usage.ts`       | 1     | `pg_system_health`                                                                                                                                                                                                               |
 |                   | `monitoring/alert-thresholds.ts`     | 1     | `pg_alert_threshold_set`                                                                                                                                                                                                         |
@@ -265,6 +271,8 @@ Each handler file registers tools with `group` labels.
 |                   | `admin/backend-tools.ts`             | 3     | `pg_terminate_backend`, `pg_cancel_backend`, `pg_reindex`                                                                                                                                                                        |
 |                   | `admin/config-tools.ts`              | 4     | `pg_reload_conf`, `pg_set_config`, `pg_reset_stats`, `pg_cluster`                                                                                                                                                                |
 |                   | `admin/insights.ts`                  | 1     | `pg_append_insight`                                                                                                                                                                                                              |
+|                   | `admin/server-config.ts`             | 1     | `pg_server_config`                                                                                                                                                                                                               |
+|                   | `admin/audit-search.ts`              | 1     | `pg_audit_search`                                                                                                                                                                                                                |
 | **backup**        | `backup/dump.ts`                     | 2     | `pg_dump_table`, `pg_dump_schema`                                                                                                                                                                                                |
 |                   | `backup/copy.ts`                     | 2     | `pg_copy_export`, `pg_copy_import`                                                                                                                                                                                               |
 |                   | `backup/planning.ts`                 | 5     | `pg_create_backup_plan`, `pg_restore_command`, `pg_backup_physical`, `pg_restore_validate`, `pg_backup_schedule_optimize`                                                                                                        |
@@ -319,6 +327,10 @@ Each handler file registers tools with `group` labels.
 |                   | `docstore/documents.ts`              | 4     | `pg_doc_find`, `pg_doc_add`, `pg_doc_modify`, `pg_doc_remove`                                                                                                                                                                    |
 |                   | `docstore/indexes.ts`                | 1     | `pg_doc_create_index`                                                                                                                                                                                                            |
 |                   | `docstore/helpers.ts`                | —     | Shared docstore helpers (identifier regex, filter parser, collection existence checks, table ref escaping)                                                                                                                       |
+| **replication**   | `replication/{status,logical}.ts`    | 7     | `pg_replication_status`, `pg_recovery_status`, `pg_replication_lag`, `pg_replication_slots`, `pg_wal_status`, `pg_wal_receiver`, `pg_logical_replication`                                                                        |
+| **pgbouncer**     | `pgbouncer/{read,write}-tools.ts`    | 11    | `pg_bouncer_pools/stats/clients/servers/databases/lists/config`, `pg_bouncer_reload/pause/resume/reconnect`                                                                                                                      |
+| **patroni**       | `patroni/{read,write}-tools.ts`      | 10    | `pg_patroni_status/cluster/health/config/history`, `pg_patroni_switchover/failover/reinitialize/pause/resume`                                                                                                                    |
+| **pgbackrest**    | `pgbackrest/{read,write}-tools.ts`   | 10    | `pg_backrest_version/info/check/verify/archive_status`, `pg_backrest_backup/expire/stanza_create/stanza_upgrade/restore`                                                                                                         |
 
 ---
 
@@ -536,7 +548,7 @@ throw new ExtensionNotAvailableError("pgvector");
 | **Barrel Re-exports** | Import from `./module/index.js` (with `.js` extension for ESM).                                                                                                                                                                                                                                                                         |
 | **Input Coercion**    | All numeric input fields use `z.preprocess(coerceNumber, z.number().optional())` for safe validation at parse time. Zero `z.coerce.number()` remaining — fully migrated across 29 source files (15 schema + 14 handler).                                                                                                                |
 | **Token Estimates**   | Every tool response includes `_meta.tokenEstimate` in `content[].text` (~4 bytes/token heuristic). `structuredContent` stays schema-pure. Injected in `database-adapter.ts` `registerTool()`. Code Mode adds `metrics.tokenEstimate` for sandbox result size.                                                                           |
-| **Audit Subsystem**   | Read/write logging (`--audit-reads`), JSONL trails with session token estimates, error redaction, and `.tar.gz` backup snapshots with metrics. Injects Code Mode audit coverage.                                                                                                                                                        |
+| **Audit Subsystem**   | Read/write logging (`--audit-reads`), JSONL trails with session token estimates, error redaction, and `.snapshot.json.gz` backup snapshots with metrics. Injects Code Mode audit coverage.                                                                                                                                           |
 | **Auth & Security**   | Transport-agnostic OAuth 2.1 mapping, per-tool scopes (`read`, `write`, `admin`), DNS rebinding protection (`validateHostHeader()`), Slowloris DoS protection (configurable timeouts), and `/health` bypass for rate limiting.                                                                                                          |
 
 ---
@@ -560,8 +572,7 @@ throw new ExtensionNotAvailableError("pgvector");
 | `test-server/test-tool-groups/`            | Per-group deterministic direct MCP tool call checklists (29 groups)                                                     |
 | `test-server/test-tool-groups-codemode/`   | Code Mode execution mappings for the standard groups                                                                    |
 | `test-server/test-advanced/`               | Advanced stress tests (boundary, edge cases, cross-group optimization)                                                  |
-| `test-server/test-resources.md`            | Resource testing plan                                                                                                   |
-| `test-server/test-prompts.md`              | Prompt testing plan                                                                                                     |
+| `test-server/test-resources.sql`           | Seed SQL for resource-specific test data                                                                                |
 | `test-server/test-preflight.md`            | Pre-test environment validation                                                                                         |
 | `src/__tests__/`                           | Vitest unit tests (top-level + per-module `__tests__/`)                                                                 |
 | `tests/e2e/`                               | Playwright E2E suite (53 spec files)                                                                                    |

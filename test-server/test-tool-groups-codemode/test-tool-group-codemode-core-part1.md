@@ -54,7 +54,7 @@ Indexes: `idx_orders_status`, `idx_orders_date`, `idx_articles_fts` (GIN), `idx_
 5. Report all failures, broken contracts, or deviations from defined standards (e.g., P154 object-existence, Split Schema validation leaks, or unoptimized payloads). Do NOT report or implement subjective "improvement opportunities" beyond these objective criteria. If the tool group meets all standards perfectly, state that 0 changes are required and stop
 6. Do not mention what already works well or issues well documented in ServerInstructions and runtime hints which are already optimal
 7. **Error path testing**: For **every** tool, test at least **two** invalid inputs: (a) a domain error (nonexistent table, invalid column, bad parameter value) and (b) a **Zod validation error** (call the tool with `{}` empty params if it has required parameters, or pass the wrong type). Both must return a **structured handler error** (`{success: false, error: "..."}`) — NOT a raw MCP error frame. See the "Structured Error Response Pattern" section below for how to distinguish the two. This is the most common deficiency found across tool groups.
-8. **Code Mode Strict Coverage Matrix**: You must create a markdown table tracking your progress in your `task.md` in C:\Users\chris\Desktop\postgres-mcp\tmp. For EVERY tool in the group, you must explicitly log: Code Mode (Happy Path) and Code Mode (Domain Error). Do not proceed to the final summary until every cell in this matrix is marked with a ✅.
+8. **Code Mode Strict Coverage Matrix**: You must create a markdown table tracking your progress in your `task.md` in ./tmp. For EVERY tool in the group, you must explicitly log: Code Mode (Happy Path) and Code Mode (Domain Error). Do not proceed to the final summary until every cell in this matrix is marked with a ✅.
 9. **Scripting Efficiency**: You should bundle multiple tool checks into a single `pg_execute_code` call to save LLM context window tokens. Use conditional checks to aggregate errors and return a `failures` array.
 10. **Pacing**: Test up to an entire tool group in a single script if feasible, but limit scripts to ~10-15 steps to remain manageable. Report the aggregated results, update your matrix, and move to the next group.
 11. **Deterministic checklist first**: Complete ALL items in the Deterministic Checklist below using Code Mode before moving to the Strict Coverage Matrix exploration.
@@ -224,7 +224,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
 
 ### core Group-Specific Testing
 
-core Tool Group (20 tools +1 for code mode):
+core Tool Group (24 tools +1 for code mode):
 
 1. 'pg_read_query'
 2. 'pg_write_query'
@@ -236,7 +236,11 @@ core Tool Group (20 tools +1 for code mode):
 8. 'pg_create_index'
 9. 'pg_drop_index'
 10. 'pg_list_objects'
-11. 'pg_execute_code' (codemode, auto-added)
+11. 'pg_enable_versioning'
+12. 'pg_disable_versioning'
+13. 'pg_check_version'
+14. 'pg_conditional_update'
+15. 'pg_execute_code' (codemode, auto-added)
 
 All tools implement P154 structured error handling for nonexistent tables/schemas. The 5 convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) use explicit pre-checks and serve as canonical P154 verification targets. Test with `test_products` and `test_orders`.
 
@@ -288,6 +292,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Code mode (`pg_execute_code`) deterministic items:**
 
-30. `pg_execute_code({code: "return await pg.core.help()"})` → verify lists ~20 core methods
+30. `pg_execute_code({code: "return await pg.core.help()"})` → verify lists 24 core methods
 31. `pg_execute_code({code: "return await pg.core.readQuery({sql: 'SELECT 1 AS n'})"})` → verify `{rows: [{n: 1}]}`
 32. `pg_execute_code({code: "return await pg.readQuery({sql: 'SELECT * FROM nonexistent_xyz'})"})` → verify error is returned (not thrown), contains `{success: false}` or error object
+33. `pg.core.enableVersioning` / `pg.core.checkVersion` / `pg.core.conditionalUpdate` / `pg.core.disableVersioning` on `temp_occ` (create → enable → check → update → conflict 🔴 `{success: false}` → disable → drop)

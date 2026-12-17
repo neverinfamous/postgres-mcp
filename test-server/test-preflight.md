@@ -44,7 +44,7 @@ Based on steps 1-4, answer:
 
 | #   | Check                                                      | Result   |
 | --- | ---------------------------------------------------------- | -------- |
-| 1   | Instructions are slim (<1000 chars), not monolithic        | ✅ or ❌ |
+| 1   | Instructions are slim (<2000 chars; <2600 with Code Mode), not monolithic | ✅ or ❌ |
 | 2   | Instructions reference help resources (`postgres://help`)  | ✅ or ❌ |
 | 3   | Main help resource is readable                             | ✅ or ❌ |
 | 4   | Group-specific help resource is readable                   | ✅ or ❌ |

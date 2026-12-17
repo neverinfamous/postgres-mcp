@@ -80,7 +80,6 @@ export const METHOD_ALIASES: Record<string, Record<string, string>> = {
     config: "showSettings",
     alerts: "alertThresholdSet",
     thresholds: "alertThresholdSet",
-    systemHealth: "systemHealth",
     resourceUsageAnalyze: "systemHealth",
   },
   replication: {
