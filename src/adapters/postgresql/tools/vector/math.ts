@@ -43,7 +43,6 @@ export function createVectorDistanceTool(
       try {
         const parsed = DistanceSchemaBase.parse(params ?? {});
 
-        // Validate required params
         if (!parsed.vector1 || !parsed.vector2) {
           return {
             success: false,

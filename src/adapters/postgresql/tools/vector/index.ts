@@ -8,7 +8,6 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Import from sub-modules
 import {
   createVectorExtensionTool,
   createVectorAddColumnTool,

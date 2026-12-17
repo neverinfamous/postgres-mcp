@@ -12,7 +12,6 @@ import type {
   ToolDefinition,
 } from "../../../types/index.js";
 
-// Import modular prompts
 import { createDatabaseHealthCheckPrompt } from "./health.js";
 import { createBackupStrategyPrompt } from "./backup.js";
 import { createIndexTuningPrompt } from "./index-tuning.js";

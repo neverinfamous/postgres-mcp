@@ -75,7 +75,6 @@ export function createJsonbObjectTool(
     icons: getToolIcons("jsonb", readOnly("JSONB Object")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Parse the input
         const parsed = JsonbObjectSchema.parse(params);
 
         // Mode 1: parallel arrays (keys + values)
