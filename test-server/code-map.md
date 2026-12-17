@@ -81,6 +81,8 @@ src/
 │   ├── logger.ts                   # AuditLogger — async-buffered JSONL writer, recent() tail reader
 │   ├── interceptor.ts              # createAuditInterceptor() — wraps tool dispatch for write/admin logging + pre-mutation snapshots
 │   ├── backup-manager.ts           # BackupManager — gzip-compressed async snapshot capture, retention, stats, flush()
+│   ├── backup-capture.ts           # Pre-mutation schema/data snapshot capture helpers
+│   ├── backup-io.ts                # Snapshot file I/O, compression, and SNAPSHOT_EXT helpers
 │   └── index.ts                    # Barrel
 │
 ├── utils/
