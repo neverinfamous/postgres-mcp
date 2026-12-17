@@ -224,7 +224,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
 
 ### core Group-Specific Testing
 
-core Tool Group (20 tools +1 for code mode):
+core Tool Group (24 tools +1 for code mode):
 
 11. 'pg_object_details'
 12. 'pg_list_extensions'

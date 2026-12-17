@@ -60,3 +60,4 @@ Never proceed to the final step until every tool in a given group has both colum
 26. `pgbouncer`
 27. `patroni`
 28. `pgbackrest`
+29. `codemode` (`pg_execute_code` — execution sandbox for all 28 groups above)
