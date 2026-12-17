@@ -1,8 +1,8 @@
 /**
  * PostgreSQL MCP Prompts
  *
- * AI-powered prompts for query building, schema design, and optimization.
- * 21 prompts total.
+ * AI-powered prompts for query building, schema design, optimization, and HA/ecosystem setup.
+ * 25 prompts total.
  */
 
 import type { PostgresAdapter } from "../postgres-adapter.js";
@@ -27,6 +27,10 @@ import { createSetupLtreePrompt } from "./ltree.js";
 import { createSetupPgcryptoPrompt } from "./pgcrypto.js";
 import { createSafeRestoreWorkflowPrompt } from "./safe-restore.js";
 import { createSetupDocstorePrompt } from "./docstore.js";
+import { createSetupReplicationPrompt } from "./setup-replication.js";
+import { createSetupPgBouncerPrompt } from "./setup-pgbouncer.js";
+import { createSetupPatroniPrompt } from "./setup-patroni.js";
+import { createSetupPgBackRestPrompt } from "./setup-pgbackrest.js";
 
 /**
  * Get all PostgreSQL prompts
@@ -68,6 +72,11 @@ export function getPostgresPrompts(
     createSafeRestoreWorkflowPrompt(),
     // Document Store
     createSetupDocstorePrompt(),
+    // Replication & Ecosystem (`E1`)
+    createSetupReplicationPrompt(),
+    createSetupPgBouncerPrompt(),
+    createSetupPatroniPrompt(),
+    createSetupPgBackRestPrompt(),
   ];
 }
 

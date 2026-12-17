@@ -1,0 +1,250 @@
+/**
+ * PostgreSQL Replication Tools — Replication Slots, WAL Status & WAL Receiver
+ *
+ * 3 tools: pg_replication_slots, pg_wal_status, pg_wal_receiver.
+ */
+
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import type {
+  ToolDefinition,
+  RequestContext,
+} from "../../../../types/index.js";
+import { z } from "zod";
+import { readOnly } from "../../../../utils/annotations.js";
+import { getToolIcons } from "../../../../utils/icons.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { asNumber, asString } from "../../../../utils/type-guards.js";
+import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  ReplicationSlotsSchemaBase,
+  ReplicationSlotsSchema,
+  ReplicationSlotsOutputSchema,
+  WalStatusOutputSchema,
+  WalReceiverOutputSchema,
+} from "../../schemas/index.js";
+
+const EMPTY_STRICT_SCHEMA = z.object({}).strict();
+
+// =============================================================================
+// pg_replication_slots
+// =============================================================================
+
+function sanitizeSlotRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...row,
+    ...(typeof row["slot_name"] === "string"
+      ? { slot_name: sanitizeLogText(row["slot_name"]) }
+      : {}),
+    ...(typeof row["plugin"] === "string"
+      ? { plugin: sanitizeLogText(row["plugin"]) }
+      : {}),
+    ...(typeof row["database"] === "string"
+      ? { database: sanitizeLogText(row["database"]) }
+      : {}),
+    ...(row["retained_wal_bytes"] != null
+      ? { retained_wal_bytes: asNumber(row["retained_wal_bytes"]) }
+      : {}),
+  };
+}
+
+export function createReplicationSlotsTool(
+  adapter: PostgresAdapter,
+): ToolDefinition {
+  const annotations = readOnly("Replication Slots");
+  return {
+    name: "pg_replication_slots",
+    description:
+      "Inspect physical and logical replication slots, active status, wal_status, and retained WAL bytes.",
+    group: "replication",
+    inputSchema: ReplicationSlotsSchemaBase,
+    outputSchema: ReplicationSlotsOutputSchema,
+    annotations,
+    icons: getToolIcons("replication", annotations),
+    handler: async (params: unknown, _context: RequestContext) => {
+      try {
+        const { slotType, activeOnly, limit } = ReplicationSlotsSchema.parse(params);
+        const clauses: string[] = [];
+        const queryParams: unknown[] = [];
+        if (slotType !== undefined) {
+          queryParams.push(slotType);
+          clauses.push(`slot_type = $${String(queryParams.length)}`);
+        }
+        if (activeOnly === true) {
+          clauses.push("active = true");
+        }
+        const whereSql = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+        const effLimit = limit ?? 50;
+        const sql = `
+          SELECT
+            slot_name,
+            plugin,
+            slot_type,
+            database,
+            temporary,
+            active,
+            active_pid,
+            restart_lsn::text AS restart_lsn,
+            confirmed_flush_lsn::text AS confirmed_flush_lsn,
+            wal_status,
+            safe_wal_size,
+            CASE
+              WHEN NOT pg_is_in_recovery() AND restart_lsn IS NOT NULL
+              THEN pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)
+              ELSE NULL
+            END AS retained_wal_bytes
+          FROM pg_replication_slots
+          ${whereSql}
+          ORDER BY active DESC, slot_name ASC
+          LIMIT ${String(effLimit)}
+        `;
+        const res = await adapter.executeQuery(sql, queryParams);
+        const slots: Record<string, unknown>[] = (res.rows ?? []).map(sanitizeSlotRow);
+        const activeCount = slots.filter((s) => s["active"] === true).length;
+        return {
+          success: true,
+          slots,
+          count: slots.length,
+          activeCount,
+          inactiveCount: slots.length - activeCount,
+        };
+      } catch (err) {
+        return formatHandlerErrorResponse(err, { tool: "pg_replication_slots" });
+      }
+    },
+  };
+}
+
+// =============================================================================
+// pg_wal_status
+// =============================================================================
+
+export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
+  const annotations = readOnly("WAL Status");
+  return {
+    name: "pg_wal_status",
+    description:
+      "Get current WAL LSN, active WAL segment file, pg_stat_wal counters, and pg_stat_archiver health.",
+    group: "replication",
+    inputSchema: EMPTY_STRICT_SCHEMA,
+    outputSchema: WalStatusOutputSchema,
+    annotations,
+    icons: getToolIcons("replication", annotations),
+    handler: async (_params: unknown, _context: RequestContext) => {
+      try {
+        const recResult = await adapter.executeQuery(
+          `SELECT pg_is_in_recovery() AS is_replica`,
+        );
+        const isReplica = recResult.rows?.[0]?.["is_replica"] === true;
+
+        const lsnQuery = isReplica
+          ? `SELECT pg_last_wal_receive_lsn()::text AS current_lsn, NULL::text AS current_wal_file`
+          : `SELECT pg_current_wal_lsn()::text AS current_lsn, pg_walfile_name(pg_current_wal_lsn()) AS current_wal_file`;
+
+        const [lsnRes, walRes, archiverRes] = await Promise.allSettled([
+          adapter.executeQuery(lsnQuery),
+          adapter.executeQuery(`SELECT * FROM pg_stat_wal`),
+          adapter.executeQuery(`SELECT * FROM pg_stat_archiver`),
+        ]);
+
+        if (lsnRes.status === "rejected") {
+          throw lsnRes.reason;
+        }
+        const lsnRow = lsnRes.value.rows?.[0];
+        const walRow =
+          walRes.status === "fulfilled" ? walRes.value.rows?.[0] ?? null : null;
+        const archiverRow =
+          archiverRes.status === "fulfilled"
+            ? archiverRes.value.rows?.[0] ?? null
+            : null;
+
+        return {
+          success: true,
+          role: isReplica ? "replica" : "primary",
+          currentLsn:
+            lsnRow?.["current_lsn"] != null ? asString(lsnRow["current_lsn"]) : null,
+          currentWalFile:
+            lsnRow?.["current_wal_file"] != null
+              ? asString(lsnRow["current_wal_file"])
+              : null,
+          walStats: walRow,
+          archiverStats: archiverRow,
+        };
+      } catch (err) {
+        return formatHandlerErrorResponse(err, { tool: "pg_wal_status" });
+      }
+    },
+  };
+}
+
+// =============================================================================
+// pg_wal_receiver
+// =============================================================================
+
+export function createWalReceiverTool(adapter: PostgresAdapter): ToolDefinition {
+  const annotations = readOnly("WAL Receiver Status");
+  return {
+    name: "pg_wal_receiver",
+    description:
+      "Inspect upstream streaming replication WAL receiver state on a hot standby (credentials redacted).",
+    group: "replication",
+    inputSchema: EMPTY_STRICT_SCHEMA,
+    outputSchema: WalReceiverOutputSchema,
+    annotations,
+    icons: getToolIcons("replication", annotations),
+    handler: async (_params: unknown, _context: RequestContext) => {
+      try {
+        const [recRes, recvRes] = await Promise.all([
+          adapter.executeQuery(`SELECT pg_is_in_recovery() AS in_recovery`),
+          adapter.executeQuery(`
+            SELECT
+              pid,
+              status,
+              receive_start_lsn::text AS receive_start_lsn,
+              receive_start_tli,
+              written_lsn::text AS written_lsn,
+              flushed_lsn::text AS flushed_lsn,
+              received_tli,
+              last_msg_send_time,
+              last_msg_receipt_time,
+              latest_end_lsn::text AS latest_end_lsn,
+              latest_end_time,
+              slot_name,
+              sender_host,
+              sender_port,
+              conninfo
+            FROM pg_stat_wal_receiver
+          `),
+        ]);
+        const inRecovery = recRes.rows?.[0]?.["in_recovery"] === true;
+        const rawRow = recvRes.rows?.[0];
+        if (!rawRow) {
+          return {
+            success: true,
+            inRecovery,
+            configured: false,
+            receiver: null,
+          };
+        }
+        const sanitized: Record<string, unknown> = { ...rawRow };
+        // [BOUNDARY]: Always redact upstream credentials from pg_stat_wal_receiver.conninfo.
+        if (typeof sanitized["conninfo"] === "string") {
+          sanitized["conninfo"] = sanitizeLogText(sanitized["conninfo"]);
+        }
+        if (typeof sanitized["slot_name"] === "string") {
+          sanitized["slot_name"] = sanitizeLogText(sanitized["slot_name"]);
+        }
+        if (typeof sanitized["sender_host"] === "string") {
+          sanitized["sender_host"] = sanitizeLogText(sanitized["sender_host"]);
+        }
+        return {
+          success: true,
+          inRecovery,
+          configured: true,
+          receiver: sanitized,
+        };
+      } catch (err) {
+        return formatHandlerErrorResponse(err, { tool: "pg_wal_receiver" });
+      }
+    },
+  };
+}

@@ -1449,8 +1449,6 @@ describe("createSandboxBindings — full group coverage", () => {
         "pg_server_version",
         "pg_uptime",
         "pg_show_settings",
-        "pg_recovery_status",
-        "pg_replication_status",
         "pg_capacity_planning",
         "pg_system_health",
         "pg_alert_threshold_set",
@@ -1458,6 +1456,44 @@ describe("createSandboxBindings — full group coverage", () => {
         name,
         description: name,
         group: "monitoring" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      // Replication group
+      ...[
+        "pg_recovery_status",
+        "pg_replication_status",
+        "pg_replication_lag",
+        "pg_replication_slots",
+        "pg_wal_status",
+        "pg_wal_receiver",
+        "pg_logical_replication",
+      ].map((name) => ({
+        name,
+        description: name,
+        group: "replication" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      // Ecosystem groups (pgbouncer, patroni, pgbackrest)
+      ...["pg_bouncer_pools", "pg_bouncer_stats"].map((name) => ({
+        name,
+        description: name,
+        group: "pgbouncer" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      ...["pg_patroni_status", "pg_patroni_cluster"].map((name) => ({
+        name,
+        description: name,
+        group: "patroni" as ToolGroup,
+        inputSchema: {},
+        handler,
+      })),
+      ...["pg_backrest_info", "pg_backrest_check"].map((name) => ({
+        name,
+        description: name,
+        group: "pgbackrest" as ToolGroup,
         inputSchema: {},
         handler,
       })),
@@ -1664,7 +1700,7 @@ describe("createSandboxBindings — full group coverage", () => {
     const api = createPgApi(adapter);
     const bindings = api.createSandboxBindings();
 
-    // All 20 group namespaces should exist
+    // All group namespaces should exist (including replication + ecosystem)
     const expectedGroups = [
       "core",
       "transactions",
@@ -1673,6 +1709,10 @@ describe("createSandboxBindings — full group coverage", () => {
       "performance",
       "admin",
       "monitoring",
+      "replication",
+      "pgbouncer",
+      "patroni",
+      "pgbackrest",
       "backup",
       "schema",
       "vector",
@@ -1690,6 +1730,13 @@ describe("createSandboxBindings — full group coverage", () => {
     for (const group of expectedGroups) {
       expect(bindings).toHaveProperty(group);
     }
+    // Backward-compatible monitoring aliases delegating to replication
+    expect(
+      (bindings.monitoring as Record<string, unknown>).replicationStatus,
+    ).toBeTypeOf("function");
+    expect(
+      (bindings.monitoring as Record<string, unknown>).recoveryStatus,
+    ).toBeTypeOf("function");
 
     // Top-level hybridSearch alias (vector)
     expect(bindings).toHaveProperty("hybridSearch");

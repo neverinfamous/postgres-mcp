@@ -19,9 +19,9 @@
 
 **PostgreSQL MCP Server** binding the Model Context Protocol to a secure PostgreSQL backend.
 
-Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows across all **284 tools** inside a hardware-isolated, single-use **`isolated-vm`** V8 C++ isolate validated by an Acorn strict-mode AST gate, reducing AI token overhead by up to 90%. Also includes schema introspection, migration tracking, optimistic concurrency control (OCC), cursor pagination & MCP progress streaming, FTS query sanitization & facets, smart tool filtering (12 workload meta-groups + `readonly` preset), deterministic error handling, connection pooling, Streamable HTTP transport (`MCP 2025-11-25`), OAuth 2.1 authentication, `ALLOWED_IO_ROOTS` filesystem sandboxing, `SystemDb` SQLite audit search (`pg_audit_search`), `postgres://metrics` + Prometheus `/metrics`, opt-in OpenTelemetry, YAML/JSON `--config` files (`--dump-config`), SEP-2640 bundled skills (`skill://`), and extension support for citext, ltree, pgcrypto, pg_cron, pg_partman, pg_stat_kcache, pgvector, PostGIS, and HypoPG.
+Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows across all **320 tools** inside a hardware-isolated, single-use **`isolated-vm`** V8 C++ isolate validated by an Acorn strict-mode AST gate, reducing AI token overhead by up to 90%. Also includes schema introspection, migration tracking, optimistic concurrency control (OCC), cursor pagination & MCP progress streaming, FTS query sanitization & facets, smart tool filtering (13 workload meta-groups + `readonly` preset), dedicated `replication` + opt-in `pgbouncer` / `patroni` / `pgbackrest` ecosystem groups, deterministic error handling, connection pooling, Streamable HTTP transport (`MCP 2025-11-25`), OAuth 2.1 authentication, `ALLOWED_IO_ROOTS` filesystem sandboxing, `SystemDb` SQLite audit search (`pg_audit_search`), `postgres://metrics` + Prometheus `/metrics`, opt-in OpenTelemetry, YAML/JSON `--config` files (`--dump-config`), SEP-2640 bundled skills (`skill://`), and extension support for citext, ltree, pgcrypto, pg_cron, pg_partman, pg_stat_kcache, pgvector, PostGIS, and HypoPG.
 
-**284 Specialized Tools** · **25 Static Resources + 2 ResourceTemplates** · **3 Bundled Skills** · **21 AI-Powered Prompts**
+**320 Specialized Tools** · **25 Static Resources + 2 ResourceTemplates** · **3 Bundled Skills** · **25 AI-Powered Prompts**
 
 ## 🎯 What Sets Us Apart
 
@@ -29,7 +29,7 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows ac
 | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Code Mode (`isolated-vm` V8 Isolate)**   | **Massive Token Savings:** Execute multi-step JavaScript against the typed `pg.*` SDK inside a single-use C++ V8 isolate (`isolated-vm`) with Acorn AST validation—cutting multi-turn tool overhead by up to 90%.                            |
 | **Deterministic Error Handling**           | Intercepts and translates raw PostgreSQL exceptions into structured, typed error payloads with actionable remediation hints so agents recover deterministically without guessing.                                                             |
-| **284 Token-Optimized Tools**              | Calibrated content-type-aware token estimation (`/3` JSON, `/3.5` SQL, `/4` text), `pg_read_query` cursor pagination & MCP progress streaming, FTS sanitization with optional `includeFacets`, and 4 optimistic concurrency (OCC) tools.     |
+| **320 Token-Optimized Tools**              | Calibrated content-type-aware token estimation (`/3` JSON, `/3.5` SQL, `/4` text), `pg_read_query` cursor pagination & MCP progress streaming, FTS sanitization with optional `includeFacets`, 4 optimistic concurrency (OCC) tools, and opt-in `pgbouncer` / `patroni` / `pgbackrest` ecosystem groups.     |
 | **OAuth 2.1 + Granular Control**           | Authenticate via OAuth 2.1 (DNS-pinned SSRF guard + JWKS validation) and enforce fine-grained `read`, `write`, `admin`, `full`, `db:*`, `schema:*`, and `table:*:*` scopes across tools, Code Mode RPCs, resources, and prompts.             |
 | **Audit Trails, `SystemDb` & Snapshots**   | JSONL audit logging backed by a `SystemDb` SQLite sidecar (`pg_audit_search`), pre-mutation DDL/data snapshots, and semantic schema/volume drift diffs before safe restore.                                                                  |
 | **25 Resources, 2 Templates & 3 Skills**   | Real-time database meta-awareness via 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 21 prompts. |
@@ -235,13 +235,14 @@ Run `pnpm run bench` to execute the performance benchmark suite (10 files, 93+ s
 | `ai-data`           | 67    | `core, jsonb, docstore, text, codemode`                                |
 | `ai-vector`         | 54    | `core, vector, text, codemode`                                         |
 | `ai-spatial`        | 48    | `core, postgis, transactions, codemode`                                |
-| `dba-monitor`       | 67    | `core, monitoring, performance, kcache, codemode`                      |
+| `dba-monitor`       | 65    | `core, monitoring, performance, kcache, codemode`                      |
 | `dba-manage`        | 64    | `core, admin, backup, partitioning, cron, codemode`                    |
 | `dba-secure`        | 55    | `core, security, roles, pgcrypto, codemode`                            |
 | `dba-schema`        | 59    | `core, schema, introspection, migration, partman, codemode`            |
 | `extensions`        | 62    | `vector, postgis, kcache, citext, ltree, pgcrypto, codemode`           |
-| `readonly`          | 168   | Built-in preset: all read-scoped tools across every group              |
-| `all`               | 284   | Built-in preset: all 284 tools across all 25 groups                    |
+| `ecosystem`         | 39    | `pgbouncer, patroni, pgbackrest, replication, codemode`                |
+| `readonly`          | 190   | Built-in preset: all read-scoped tools across every group              |
+| `all`               | 320   | Built-in preset: all 320 tools across all 29 groups                    |
 
 ### What Can You Filter?
 
@@ -255,7 +256,7 @@ The `--tool-filter` argument accepts **presets**, **meta-groups**, **raw groups*
 | Group + Tool   | `core,+pg_stat_statements`     | Extend a group                                    |
 | Group - Tool   | `starter,-pg_drop_table`       | Remove specific tools                             |
 
-### Tool Groups (25 Available — 284 Tools Total)
+### Tool Groups (29 Available — 320 Tools Total)
 
 | Group           | Tools | Description                                                                              |
 | --------------- | ----- | ---------------------------------------------------------------------------------------- |
@@ -266,7 +267,8 @@ The `--tool-filter` argument accepts **presets**, **meta-groups**, **raw groups*
 | `text`          | 13    | Full-text search (sanitized, paginated, optional `includeFacets`), trigram, fuzzy match  |
 | `performance`   | 24    | EXPLAIN, query analysis, HypoPG recommendations, diagnostics, anomaly detection          |
 | `admin`         | 13    | VACUUM, ANALYZE, REINDEX, insights, `pg_server_config`, `pg_audit_search` (`SystemDb`)   |
-| `monitoring`    | 11    | Database sizes, connections, replication, capacity planning, `pg_system_health`          |
+| `monitoring`    | 9     | Database sizes, connections, settings, capacity planning, `pg_system_health`             |
+| `replication`   | 7     | Physical & logical replication status, lag, slots, WAL, and WAL receiver                 |
 | `backup`        | 12    | pg_dump, COPY, restore validation, pre-mutation audit snapshots & semantic diffs         |
 | `schema`        | 12    | Schemas, views, sequences, functions, triggers, constraints                              |
 | `introspection` | 6     | Dependency graphs, topological sort, cascade simulation, schema snapshots, risk checks   |
@@ -284,6 +286,9 @@ The `--tool-filter` argument accepts **presets**, **meta-groups**, **raw groups*
 | `security`      | 9     | Security auditing, SSL/TLS, `pg_hba` firewall rules, PII masking, privilege analysis     |
 | `roles`         | 12    | Role lifecycle, privileges, memberships, isolated `SET LOCAL ROLE`, RLS policies         |
 | `docstore`      | 9     | JSONB document collections (NoSQL-style CRUD and expression indexing)                    |
+| `pgbouncer`     | 11    | Opt-in PgBouncer admin console inspection & graceful pool control (`RELOAD`/`PAUSE`)     |
+| `patroni`       | 10    | Opt-in Patroni HA REST API status, health, switchover, failover & maintenance mode       |
+| `pgbackrest`    | 10    | Opt-in pgBackRest CLI backup inventory, check, verify, expire & guarded PITR restore     |
 
 ### Syntax Reference
 

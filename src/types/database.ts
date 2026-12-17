@@ -271,3 +271,54 @@ export interface DdlTableTarget {
 export interface SchemaChangeEvent {
   readonly targets: readonly DdlTableTarget[] | "all";
 }
+
+/**
+ * Opt-in PgBouncer admin console connection configuration (`E1`)
+ */
+export interface PgBouncerConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly user: string;
+  readonly password?: string;
+  readonly database: string;
+  readonly ssl?: boolean;
+  readonly timeoutMs: number;
+}
+
+/**
+ * Opt-in Patroni HA REST API configuration (`E1`)
+ */
+export interface PatroniConfig {
+  readonly urls: readonly string[];
+  readonly authToken?: string;
+  readonly username?: string;
+  readonly password?: string;
+  readonly tlsCa?: string;
+  readonly tlsCert?: string;
+  readonly tlsKey?: string;
+  readonly allowHttp: boolean;
+  readonly allowPrivateIps: boolean;
+  readonly timeoutMs: number;
+}
+
+/**
+ * Opt-in pgBackRest CLI configuration (`E1`)
+ */
+export interface PgBackRestConfig {
+  readonly binPath: string;
+  readonly configPath?: string;
+  readonly stanza?: string;
+  readonly repoPath?: string;
+  readonly dockerContainer?: string;
+  readonly timeoutMs: number;
+  readonly allowRestore: boolean;
+}
+
+/**
+ * Combined opt-in PostgreSQL ecosystem integration configuration (`E1`)
+ */
+export interface EcosystemConfig {
+  readonly pgbouncer?: PgBouncerConfig;
+  readonly patroni?: PatroniConfig;
+  readonly pgbackrest?: PgBackRestConfig;
+}

@@ -11,6 +11,7 @@
 
 import { HELP_CONTENT_PART_1 } from './server-instructions-data-1.js';
 import { HELP_CONTENT_PART_2 } from './server-instructions-data-2.js';
+import { HELP_CONTENT_PART_3 } from './server-instructions-data-3.js';
 
 /**
  * Static slim instructions — sent during session initialization.
@@ -80,4 +81,5 @@ export function buildServerInstructions(enabledTools: ReadonlySet<string>): stri
 export const HELP_CONTENT: ReadonlyMap<string, string> = new Map([
   ...HELP_CONTENT_PART_1,
   ...HELP_CONTENT_PART_2,
+  ...HELP_CONTENT_PART_3,
 ]);

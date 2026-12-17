@@ -1,0 +1,126 @@
+/**
+ * postgres-mcp - PgBouncer Admin Console Schemas (`pgbouncer` group)
+ *
+ * Dual input/output Zod schemas for PgBouncer inspection and control tools.
+ */
+
+import { z } from "zod";
+import { coerceNumber } from "../../../utils/query-helpers.js";
+import { ErrorResponseFields } from "./error-response-fields.js";
+
+const PGBOUNCER_DB_RE = /^[a-zA-Z0-9_$-]{1,63}$/;
+
+// =============================================================================
+// Input Schemas
+// =============================================================================
+
+export const PgBouncerEmptySchemaBase = z.object({}).strict();
+
+export const PgBouncerStatsSchemaBase = z
+  .object({
+    mode: z
+      .enum(["all", "totals", "averages"])
+      .optional()
+      .describe("Stats view: all (SHOW STATS), totals (SHOW STATS_TOTALS), or averages (SHOW STATS_AVERAGES)"),
+  })
+  .strict();
+
+export const PgBouncerStatsSchema = z.preprocess(
+  (val) => val ?? {},
+  PgBouncerStatsSchemaBase,
+);
+
+export const PgBouncerClientsSchemaBase = z
+  .object({
+    database: z.string().max(63).optional().describe("Filter clients by database name"),
+    user: z.string().max(63).optional().describe("Filter clients by username"),
+    state: z.string().max(32).optional().describe("Filter clients by state (active, waiting, etc.)"),
+    limit: z.number().optional().describe("Maximum clients to return (default: 50, max: 200)"),
+  })
+  .strict();
+
+export const PgBouncerClientsSchema = z.preprocess(
+  (val) => val ?? {},
+  z
+    .object({
+      database: z.string().max(63).optional(),
+      user: z.string().max(63).optional(),
+      state: z.string().max(32).optional(),
+      limit: z.preprocess(coerceNumber, z.number().int().min(1).max(200).optional()),
+    })
+    .strict(),
+);
+
+export const PgBouncerServersSchemaBase = z
+  .object({
+    database: z.string().max(63).optional().describe("Filter servers by database name"),
+    state: z.string().max(32).optional().describe("Filter servers by state (active, idle, used, etc.)"),
+    limit: z.number().optional().describe("Maximum servers to return (default: 50, max: 200)"),
+  })
+  .strict();
+
+export const PgBouncerServersSchema = z.preprocess(
+  (val) => val ?? {},
+  z
+    .object({
+      database: z.string().max(63).optional(),
+      state: z.string().max(32).optional(),
+      limit: z.preprocess(coerceNumber, z.number().int().min(1).max(200).optional()),
+    })
+    .strict(),
+);
+
+export const PgBouncerConfigSchemaBase = z
+  .object({
+    pattern: z.string().max(64).optional().describe("Case-insensitive substring filter on config key"),
+  })
+  .strict();
+
+export const PgBouncerConfigSchema = z.preprocess(
+  (val) => val ?? {},
+  PgBouncerConfigSchemaBase,
+);
+
+export const PgBouncerDatabaseTargetSchemaBase = z
+  .object({
+    database: z
+      .string()
+      .regex(PGBOUNCER_DB_RE, "Database name must match /^[a-zA-Z0-9_$-]{1,63}$/")
+      .optional()
+      .describe("Optional target database name (omitting applies to all pools)"),
+  })
+  .strict();
+
+export const PgBouncerDatabaseTargetSchema = z.preprocess(
+  (val) => val ?? {},
+  PgBouncerDatabaseTargetSchemaBase,
+);
+
+// =============================================================================
+// Output Schemas
+// =============================================================================
+
+export const PgBouncerRowsOutputSchema = z
+  .object({
+    rows: z.array(z.record(z.string(), z.unknown())).optional(),
+    count: z.number().optional(),
+    totalCount: z.number().optional(),
+    truncated: z.boolean().optional(),
+  })
+  .extend(ErrorResponseFields.shape);
+
+export const PgBouncerListsOutputSchema = z
+  .object({
+    version: z.string().nullable().optional(),
+    lists: z.array(z.record(z.string(), z.unknown())).optional(),
+    memory: z.array(z.record(z.string(), z.unknown())).optional(),
+  })
+  .extend(ErrorResponseFields.shape);
+
+export const PgBouncerCommandOutputSchema = z
+  .object({
+    command: z.string().optional(),
+    database: z.string().nullable().optional(),
+    message: z.string().optional(),
+  })
+  .extend(ErrorResponseFields.shape);

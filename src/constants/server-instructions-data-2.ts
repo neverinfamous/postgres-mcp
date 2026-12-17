@@ -7,6 +7,23 @@
  */
 
 export const HELP_CONTENT_PART_2: readonly (readonly [string, string])[] = [
+  ["patroni", `# Patroni HA Tools (Opt-In)
+
+Code Mode: \`pg.patroni.*\` — \`status()\`, \`cluster()\`, \`health()\`, \`config()\`, \`history()\`, \`switchover()\`, \`failover()\`, \`reinitialize()\`, \`pause()\`, \`resume()\`.
+
+Requires opt-in configuration (\`--patroni-url <url>\` / \`PATRONI_URL\` or \`--patroni-urls\` / \`PATRONI_URLS\`). All calls use DNS-pinned SSRF protection (cloud metadata IPs unconditionally blocked; \`3xx\` redirects rejected; optional \`memberIndex\` selects from operator-configured URLs only).
+
+- **Read-Only (\`read\` scope)**:
+  - \`status({ memberIndex? })\` (\`pg_patroni_status\`): \`GET /patroni\` node role, state, timeline, and LSN.
+  - \`cluster({ memberIndex? })\` (\`pg_patroni_cluster\`): \`GET /cluster\` full member topology and leader.
+  - \`health({ check?, memberIndex? })\` (\`pg_patroni_health\`): Probes \`/health\`, \`/primary\`, \`/replica\`, \`/readiness\`, or \`/liveness\` (interprets HTTP \`200\`/\`503\` as structured health).
+  - \`config({ memberIndex? })\` (\`pg_patroni_config\`): \`GET /config\` with authentication/password sections redacted.
+  - \`history({ memberIndex? })\` (\`pg_patroni_history\`): \`GET /history\` timeline switchover/failover history.
+- **HA Control (\`admin\` scope, blocked in \`readonly\`)**:
+  - \`switchover({ leader, candidate?, scheduledAt?, memberIndex? })\` (\`pg_patroni_switchover\`): Planned leader switchover (\`POST /switchover\`).
+  - \`failover({ candidate, confirm: true, memberIndex? })\` (\`pg_patroni_failover\`): Emergency failover (\`POST /failover\`, requires \`confirm: true\`).
+  - \`reinitialize({ force?, confirm: true, memberIndex? })\` (\`pg_patroni_reinitialize\`): Destructive replica re-clone (\`POST /reinitialize\`, requires \`confirm: true\`).
+  - \`pause({ memberIndex? })\` / \`resume({ memberIndex? })\` (\`pg_patroni_pause\` / \`pg_patroni_resume\`): Toggle maintenance mode (\`PATCH /config { pause }\`).`],
   ["performance", `# Performance Tools
 
 Core (24 methods): \`explain()\`, \`explainAnalyze()\`, \`explainBuffers()\`, \`indexStats()\`, \`tableStats()\`, \`statStatements()\`, \`statActivity()\`, \`locks()\`, \`bloatCheck()\`, \`cacheHitRatio()\`, \`seqScanTables()\`, \`indexRecommendations()\`, \`queryPlanCompare()\`, \`baseline()\`, \`connectionPoolOptimize()\`, \`partitionStrategySuggest()\`, \`unusedIndexes()\`, \`duplicateIndexes()\`, \`vacuumStats()\`, \`queryPlanStats()\`, \`diagnoseDatabasePerformance()\`, \`detectQueryAnomalies()\`, \`detectBloatRisk()\`, \`detectConnectionSpike()\`
@@ -43,6 +60,42 @@ Aliases: \`cacheStats\`→\`cacheHitRatio\`, \`queryStats\`→\`statStatements\`
 ⚠️ **Extension Dependency**: \`diagnoseDatabasePerformance\` uses \`pg_stat_activity\` (not \`pg_stat_statements\`) for slow query detection — it runs correctly even when \`pg_stat_statements\` is unavailable. \`statStatements\` and \`queryPlanStats\` require the \`pg_stat_statements\` extension and return a structured \`QUERY_ERROR\` if it is not installed.
 
 **Top-Level Aliases**: \`pg.explain()\`, \`pg.explainAnalyze()\`, \`pg.cacheHitRatio()\`, \`pg.indexStats()\`, \`pg.tableStats()\`, \`pg.indexRecommendations()\`, \`pg.bloatCheck()\`, \`pg.vacuumStats()\`, \`pg.unusedIndexes()\`, \`pg.duplicateIndexes()\`, \`pg.seqScanTables()\`, \`pg.diagnoseDatabasePerformance()\`, \`pg.detectQueryAnomalies()\`, \`pg.detectBloatRisk()\`, \`pg.detectConnectionSpike()\``],
+  ["pgbackrest", `# pgBackRest Tools (Opt-In)
+
+Code Mode: \`pg.pgbackrest.*\` — \`version()\`, \`info()\`, \`check()\`, \`verify()\`, \`archiveStatus()\`, \`backup()\`, \`expire()\`, \`stanzaCreate()\`, \`stanzaUpgrade()\`, \`restore()\`.
+
+Requires opt-in configuration (\`--pgbackrest-stanza\` / \`PGBACKREST_STANZA\`, \`--pgbackrest-config\` / \`PGBACKREST_CONFIG\`, or \`--pgbackrest-path\` / \`PGBACKREST_PATH\`). Executes via \`spawn\` (\`shell: false\`, minimal env allowlist, 5 MiB output cap).
+
+- **Read-Only (\`read\` scope)**:
+  - \`version()\` (\`pg_backrest_version\`): Binary version check.
+  - \`info({ stanza?, set? })\` (\`pg_backrest_info\`): \`info --output=json\` backup inventory & WAL archive range.
+  - \`check({ stanza? })\` (\`pg_backrest_check\`): Validate stanza & WAL archiving pipeline.
+  - \`verify({ stanza?, set? })\` (\`pg_backrest_verify\`): Verify repository backup/WAL checksums.
+  - \`archiveStatus({ stanza? })\` (\`pg_backrest_archive_status\`): Correlate pgBackRest archive range + latest backup with PG \`pg_stat_archiver\`.
+- **Lifecycle & Guarded PITR Restore (\`admin\` scope, blocked in \`readonly\`)**:
+  - \`backup({ stanza?, type?: "full"|"diff"|"incr" })\` (\`pg_backrest_backup\`): Execute physical backup.
+  - \`expire({ stanza?, dryRun? })\` (\`pg_backrest_expire\`): Apply retention expiration.
+  - \`stanzaCreate({ stanza? })\` / \`stanzaUpgrade({ stanza? })\`: Initialize or upgrade stanza metadata.
+  - \`restore({ stanza?, set?, targetType?, target?, targetAction?, targetPath?, delta?, dryRun?, confirm? })\` (\`pg_backrest_restore\`): Defaults to \`dryRun: true\` (plan only). Live restore (\`dryRun: false\`) requires \`--allow-pgbackrest-restore\`, \`confirm: true\`, and \`targetPath\` inside \`ALLOWED_IO_ROOTS\`.`],
+  ["pgbouncer", `# PgBouncer Tools (Opt-In)
+
+Code Mode: \`pg.pgbouncer.*\` — \`pools()\`, \`stats()\`, \`clients()\`, \`servers()\`, \`databases()\`, \`lists()\`, \`config()\`, \`reload()\`, \`pause()\`, \`resume()\`, \`reconnect()\`.
+
+Requires opt-in configuration (\`--pgbouncer <url>\` / \`PGBOUNCER_URL\` or \`--pgbouncer-host\` / \`PGBOUNCER_HOST\`). Returns \`PGBOUNCER_NOT_CONFIGURED\` when unconfigured.
+
+- **Read-Only (\`read\` scope)**:
+  - \`pools()\` (\`pg_bouncer_pools\`): \`SHOW POOLS\` (\`cl_active\`, \`cl_waiting\`, \`sv_active\`, \`sv_idle\`, \`maxwait\`).
+  - \`stats({ mode?: "all"|"totals"|"averages" })\` (\`pg_bouncer_stats\`): Throughput & query/transaction wait stats.
+  - \`clients({ database?, user?, state?, limit? })\` (\`pg_bouncer_clients\`): Connected clients (default limit 50, max 200).
+  - \`servers({ database?, state?, limit? })\` (\`pg_bouncer_servers\`): Backend PostgreSQL connections.
+  - \`databases()\` (\`pg_bouncer_databases\`): Configured pools, sizes, and paused/disabled state.
+  - \`lists()\` (\`pg_bouncer_lists\`): Combined \`SHOW LISTS\`, \`SHOW MEM\`, and \`SHOW VERSION\`.
+  - \`config({ pattern? })\` (\`pg_bouncer_config\`): Active settings with auth/password/key values redacted.
+- **Admin Control (\`admin\` scope, blocked in \`readonly\`)**:
+  - \`reload()\` (\`pg_bouncer_reload\`): \`RELOAD\` config from disk.
+  - \`pause({ database? })\` (\`pg_bouncer_pause\`): Gracefully pause a pool or all pools.
+  - \`resume({ database? })\` (\`pg_bouncer_resume\`): Resume paused pool(s).
+  - \`reconnect({ database? })\` (\`pg_bouncer_reconnect\`): Gracefully cycle backend server connections.`],
   ["pgcrypto", `# pgcrypto Tools
 
 Core: \`createExtension()\`, \`hash()\`, \`hmac()\`, \`encrypt()\`, \`decrypt()\`, \`genRandomUuid()\`, \`genRandomBytes()\`, \`genSalt()\`, \`crypt()\`
@@ -95,6 +148,20 @@ Core: \`createExtension()\`, \`hash()\`, \`hmac()\`, \`encrypt()\`, \`decrypt()\
 - \`pg_geo_index_optimize\`: Analyze spatial indexes. Without \`table\` param, analyzes all spatial indexes. Returns structured error (\`TABLE_NOT_FOUND\`) if specified table has no spatial columns or indexes
 
 **Code Mode Aliases:** \`pg.postgis.addColumn()\` → \`geometryColumn\`, \`pg.postgis.indexOptimize()\` → \`geoIndexOptimize\`, \`pg.postgis.geoCluster()\` → \`pg_geo_cluster\`, \`pg.postgis.geoTransform()\` → \`pg_geo_transform\`. Note: \`pg.{group}.help()\` returns \`{methods, methodAliases, examples}\``],
+  ["replication", `# Replication Tools
+
+Code Mode: \`pg.replication.*\` — \`status()\`, \`recoveryStatus()\`, \`lag()\`, \`slots()\`, \`walStatus()\`, \`walReceiver()\`, \`logicalReplication()\` (all 7 tools are read-only, OAuth \`read\` scope).
+
+- \`status()\` (\`pg_replication_status\`): Primary \`pg_stat_replication\` standbys or replica receive/replay LSN and replay lag.
+- \`recoveryStatus()\` (\`pg_recovery_status\`): \`pg_is_in_recovery()\` and \`last_replay_timestamp\`.
+- \`lag({ applicationName? })\` (\`pg_replication_lag\`): Byte lag (\`pg_wal_lsn_diff\`) and duration lag (\`write_lag\`, \`flush_lag\`, \`replay_lag\`) per standby or local replica.
+- \`slots({ slotType?, activeOnly?, limit? })\` (\`pg_replication_slots\`): Physical/logical replication slots, active status, \`wal_status\`, \`safe_wal_size\`, and \`retained_wal_bytes\`.
+- \`walStatus()\` (\`pg_wal_status\`): Current/received WAL LSN, active WAL segment file, \`pg_stat_wal\`, and \`pg_stat_archiver\`.
+- \`walReceiver()\` (\`pg_wal_receiver\`): Replica \`pg_stat_wal_receiver\` upstream connection diagnostics (\`conninfo\` credentials redacted).
+- \`logicalReplication({ includeTables?, limit? })\` (\`pg_logical_replication\`): \`pg_publication\`, \`pg_publication_tables\`, \`pg_subscription\` (\`subconninfo\` redacted), and \`pg_stat_subscription\` workers.
+
+Aliases: \`replicationStatus\`→\`status\`, \`replicationLag\`→\`lag\`, \`replicationSlots\`→\`slots\`, \`logical\`→\`logicalReplication\`.
+Top-Level Aliases: \`pg.replicationStatus()\`, \`pg.recoveryStatus()\`, \`pg.replicationLag()\`, \`pg.replicationSlots()\`, \`pg.walStatus()\`, \`pg.walReceiver()\`, \`pg.logicalReplication()\`.`],
   ["roles", `# Role Management Tools
 
 PostgreSQL role CRUD, privilege management, membership, session control, and row-level security.
@@ -301,69 +368,4 @@ Defaults: \`threshold\`=0.3 (use 0.1-0.2 for partial), \`maxDistance\`=3 (use 5+
 - 📍 **Table vs Standalone**: \`normalize\`, \`sentiment\`, \`toVector\`, \`toQuery\`, \`searchConfig\` are standalone (text input only). For phonetic matching: use \`pg_fuzzy_match\` with \`method: 'soundex'|'metaphone'\` (direct MCP), or \`pg.text.soundex()\`/\`pg.text.metaphone()\` (Code Mode convenience wrappers that call fuzzyMatch internally).
 
 **Top-Level Aliases**: \`pg.textSearch()\`, \`pg.textRank()\`, \`pg.textHeadline()\`, \`pg.textNormalize()\`, \`pg.textSentiment()\`, \`pg.textToVector()\`, \`pg.textToQuery()\`, \`pg.textSearchConfig()\`, \`pg.textTrigramSimilarity()\`, \`pg.textFuzzyMatch()\`, \`pg.textLikeSearch()\`, \`pg.textRegexpMatch()\`, \`pg.textCreateFtsIndex()\``],
-  ["transactions", `# Transactions
-
-Core: \`begin()\`, \`status()\`, \`commit()\`, \`rollback()\`, \`savepoint()\`, \`rollbackTo()\`, \`release()\`, \`execute()\`
-
-**Transaction Lifecycle:**
-
-- \`pg_transaction_begin\`: Start new transaction. Supports optional \`isolationLevel\` (alias: \`isolation_level\`) and \`read_only\` (alias: \`readOnly\`) parameters. Returns \`{transactionId, isolationLevel, read_only, message}\`. Use \`transactionId\` for subsequent operations
-- \`pg_transaction_status\`: Check transaction state without modifying it. Returns \`{status, transactionId, active, message}\`. \`status\` is \`"active"\` (ready), \`"aborted"\` (needs rollback), or \`"not_found"\` (already ended). Read-only — does not alter transaction state. \`transactionId\`/\`tx\`/\`txId\` aliases
-- \`pg_transaction_commit\`: Commit transaction, making all changes permanent. \`transactionId\`/\`tx\`/\`txId\` aliases
-- \`pg_transaction_rollback\`: Rollback transaction, discarding all changes. \`transactionId\`/\`tx\`/\`txId\` aliases
-
-**Savepoints:**
-
-- \`pg_transaction_savepoint\`: Create savepoint within transaction. \`name\`/\`savepoint\` + \`transactionId\`/\`tx\`/\`txId\`
-- \`pg_transaction_rollback_to\`: Rollback to savepoint, restoring database state to when the savepoint was created. ⚠️ Undoes ALL work (data changes AND savepoints) created after the target savepoint
-- \`pg_transaction_release\`: Release savepoint, keeping all changes since it was created. ⚠️ Once released, you can no longer rollback to this savepoint. \`name\`/\`savepoint\` aliases
-
-**Atomic Execution:**
-
-- \`pg_transaction_execute\`: Execute multiple statements atomically. Two modes:
-  - **Auto-commit**: Without \`transactionId\`—auto-commits on success, auto-rollbacks on any error
-  - **Join existing**: With \`transactionId\`/\`tx\`/\`txId\`—no auto-commit, caller controls via commit/rollback
-- \`statements\`: Array of \`{sql: "...", params?: [...]}\` objects. ⚠️ Each object MUST have \`sql\` key
-- \`isolationLevel\`/\`isolation_level\`: Optional isolation level for new transactions ('READ UNCOMMITTED', 'READ COMMITTED', 'REPEATABLE READ', 'SERIALIZABLE')
-- \`read_only\`/\`readOnly\`: Optional boolean. If true, protects against mutating writes natively using Postgres boundary constraints
-- Supports SELECT statements inside \`statements\`—results include \`rows\` in the response for mixed read/write workflows
-
-**Aborted Transaction State:**
-
-- ⚠️ If any statement in a transaction fails, PostgreSQL puts the transaction into an **aborted state**
-- In aborted state, only \`ROLLBACK\` or \`ROLLBACK TO SAVEPOINT\` commands are accepted—all other commands will error
-- Use \`pg_transaction_rollback\` to end the transaction, or \`pg_transaction_rollback_to\` to recover to a savepoint
-- \`pg_transaction_commit\` on an aborted transaction will detect the state and report it (not silently rollback)
-
-**Response Structures:**
-
-- \`begin\`: \`{success, transactionId, isolationLevel: 'READ COMMITTED', read_only, message}\`
-- \`status\`: \`{success, status: 'active'|'aborted'|'not_found', transactionId, active, message}\`
-- \`commit/rollback\`: \`{success, transactionId, message}\`
-- \`savepoint/release/rollbackTo\`: \`{success, transactionId, savepoint, message}\`
-- \`execute\`: \`{success, statementsExecuted, results: [{sql, rowsAffected, rowCount, rows?}], transactionId?, autoRolledBack?, statementsTotal?, failedStatement?}\`
-
-**Discovery**: \`pg.transactions.help()\` returns \`{methods, methodAliases, examples}\``],
-  ["vector", `# Vector Tools
-
-⚠️ **Large Vectors**: Direct MCP tool calls may truncate vectors >256 dimensions due to JSON-RPC message size limits. For vectors ≥256 dimensions (e.g., OpenAI 1536-dim, local 384-dim), use Code Mode: \`await pg.vector.search({table, column, vector, limit})\`
-
-📦 **Token Starvation Warning**: Reading full 384+ dimension vectors back out of the DB directly into the agent context (e.g. \`await pg.core.readQuery({ ... })\`) consumes upwards of **1,000+ tokens per vector payload**. Keep embeddings isolated inside Code Mode variables, only returning scalar results (e.g. identifiers and distances) or strictly limiting the number of vectors fetched.
-
-- \`pg_vector_create_extension\`: Quickly enable the \`vector\` extension in the target schema (defaults to \`public\`).
-- \`pg_vector_add_column\`: Add a vector column with a specified number of dimensions. Accepts parameter aliases (\`tableName\`, \`col\`). Returns \`{success, table, column, dimensions, ifNotExists}\` (with \`alreadyExists\` when applicable).
-- \`pg_vector_search\`: Supports \`schema.table\` format (auto-parsed). Returns \`{success, results: [...], count, metric}\`. Use \`select: ["id", "name"]\` to include identifying columns. Without select, only returns distance. \`filter\` = \`where\`. ⚠️ Vectors read from DB are strings—parse before passing: \`vec.replace(/^\\[|\\]$/g, '').split(',').map(Number)\`
-- \`pg_vector_insert\`: Supports \`schema.table\` format (auto-parsed). Use \`updateExisting\` + \`conflictColumn\` + \`conflictValue\` for UPDATE mode. \`additionalColumns\` is applied in both INSERT and UPDATE modes
-- \`pg_vector_batch_insert\`: \`vectors\` expects \`[{vector: [...], data?: {...}}]\` objects, not raw arrays
-- \`pg_vector_normalize\`: Returns \`{success, normalized: [...], magnitude: N}\`. Note: \`magnitude\` is the **original** vector length (not 1)
-- \`pg_vector_aggregate\`: Supports \`schema.table\` format (auto-parsed). ⛔ Validates column is vector type. Returns \`{success, average_vector: {preview, dimensions, truncated}, count}\` or \`{success, groups: [{group_key, average_vector, count}]}\` with groupBy. ⚠️ \`groupBy\` only supports simple column names (not expressions)
-- \`pg_vector_dimension_reduce\`: Direct mode returns \`{success, reduced: [...], originalDimensions, targetDimensions}\`. Table mode uses default limit 20 (max 100) and returns \`{success, rows: [{id, original_dimensions, reduced}], processedCount, summarized}\`. Default \`summarize: true\` in table mode returns compact \`{preview, dimensions, truncated}\` format. Use \`summarize: false\` for full vectors
-- \`pg_vector_distance\`: Calculate distance between two vectors. \`metric\`: 'l2' (default), 'cosine', 'inner_product'. Returns \`{success, distance, metric}\`
-- \`pg_vector_cluster\`: \`clusters\` = \`k\`. Returns centroids with \`{preview, dimensions, truncated}\` format for large vectors (>10 dims)—use \`pg_vector_distance\` to assign rows
-- \`pg_vector_create_index\`: Use \`type\` (or alias \`method\`) with values 'ivfflat' or 'hnsw'. IVFFlat: \`lists\` param. HNSW: \`m\`, \`efConstruction\` params. Supports explicit index naming via \`indexName\` (alias \`name\`). Includes strict idempotency support with \`ifNotExists: true\`.
-- \`pg_vector_performance\`: Auto-generates testVector from first row if omitted. Returns \`testVectorSource: 'auto-generated from first row'|'user-provided'\`
-- \`pg_vector_validate\`: Returns \`{valid: bool, vectorDimensions}\`. Empty vector \`[]\` returns \`{valid: true, vectorDimensions: 0}\`
-- ⛔ \`pg_vector_embed\`: Demo only (hash-based). Use OpenAI/Cohere for production.
-- \`pg_hybrid_search\`: Supports \`schema.table\` format (auto-parsed). Combines vector similarity and full-text search with weighted scoring. ⚠️ Text query param is \`textQuery\` (aliases: \`queryText\`, \`query\`). \`textColumn\` auto-detects type: uses tsvector columns directly, wraps text columns with \`to_tsvector()\`. Code mode alias: \`pg.hybridSearch()\` → \`pg.vector.hybridSearch()\`
-- 📝 **Error Handling & Validation**: Vector tools return structured validation errors (\`{success: false, error: "..."}\`) for dimension mismatches. Zod validation has been strictly enforced to eliminate internal framework refine leaks (no \`_truncated\` exposure in outputs). Token clamping on vector size uses strict payload \`limit\` parameters.`],
 ];

@@ -2,7 +2,8 @@
  * postgres-mcp - IPv4 & IPv6 CIDR Validation Helpers
  *
  * Detects loopback, private, reserved, NAT64, IPv4-compatible, IPv4-mapped,
- * IPv4-translated, Teredo, 6to4, and documentation IP ranges for SSRF prevention.
+ * IPv4-translated, discard-only (`0100::/64`), Teredo, 6to4, ISATAP, and
+ * documentation IP ranges for SSRF prevention.
  */
 
 import { isIP } from "node:net";
@@ -14,14 +15,21 @@ export function stripIpv6Brackets(hostname: string): string {
     : hostname;
 }
 
-/** Check whether an IP string is a local loopback IPv4 or IPv6 address. */
+/** Check whether an IP string is a local loopback IPv4 (`127.0.0.0/8`) or IPv6 (`::1`, `::ffff:127.0.0.0/104`) address. */
 export function isLoopbackIp(ip: string): boolean {
   const clean = stripIpv6Brackets(ip).toLowerCase();
-  if (clean === "::1") return true;
-  if (clean.startsWith("::ffff:")) {
-    return isLoopbackIp(clean.slice(7));
+  const v4 = parseIpv4Octets(clean);
+  if (v4) return v4[0] === 127;
+  const groups = parseIpv6Groups(clean);
+  if (!groups) return false;
+  const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] =
+    groups;
+  const prefix4Zero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
+  if (prefix4Zero && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1) return true;
+  if (prefix4Zero && g4 === 0 && g5 === 0xffff) {
+    return (g6 >> 8) === 127;
   }
-  return /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(clean);
+  return false;
 }
 
 /** Check whether a hostname represents a local loopback host. */
@@ -104,27 +112,29 @@ function parseIpv6Groups(ip: string): number[] | null {
   return [...left, ...new Array<number>(missing).fill(0), ...right];
 }
 
+// [INVARIANT]: Block all IPv6 transition/embedded prefixes so SSRF checks cannot
+// be bypassed via NAT64, 6to4, Teredo, ISATAP, or IPv4-compatible/translated forms.
 function isEmbeddedOrTransitionIpv6(groups: number[]): boolean {
   const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] =
     groups;
   const prefix4Zero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
-  if (prefix4Zero && g4 === 0 && g5 === 0) return true;
-  if (prefix4Zero && g4 === 0 && g5 === 0xffff) {
+  if (prefix4Zero && g4 === 0 && g5 === 0) return true; // ::/96 (unspecified, ::1, IPv4-compatible)
+  if (prefix4Zero && g4 === 0 && g5 === 0xffff) { // ::ffff:0:0/96 (IPv4-mapped)
     const mappedV4 = `${String(g6 >> 8)}.${String(g6 & 0xff)}.${String(g7 >> 8)}.${String(g7 & 0xff)}`;
     return isPrivateIpv4(mappedV4);
   }
-  if (prefix4Zero && g4 === 0xffff && g5 === 0) return true;
-  if (
+  if (prefix4Zero && g4 === 0xffff && g5 === 0) return true; // ::ffff:0:0:0/96 (IPv4-translated)
+  if ( // 64:ff9b::/96 & 64:ff9b:1::/48 (NAT64)
     g0 === 0x0064 &&
     g1 === 0xff9b &&
     ((g2 === 0 && g3 === 0 && g4 === 0 && g5 === 0) || g2 === 0x0001)
   ) {
     return true;
   }
-  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true;
-  if (g0 === 0x2001 && (g1 === 0x0000 || g1 === 0x0db8)) return true;
-  if (g0 === 0x2002) return true;
-  if ((g4 === 0x0000 || g4 === 0x0200) && g5 === 0x5efe) return true;
+  if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // 0100::/64 (discard-only)
+  if (g0 === 0x2001 && (g1 === 0x0000 || g1 === 0x0db8)) return true; // Teredo & documentation
+  if (g0 === 0x2002) return true; // 2002::/16 (6to4)
+  if ((g4 === 0x0000 || g4 === 0x0200) && g5 === 0x5efe) return true; // ISATAP
   return false;
 }
 
@@ -162,4 +172,76 @@ export function validateIpLiteral(
     return true;
   }
   return !isPrivateOrReservedIp(host);
+}
+
+/**
+ * [BOUNDARY]: Explicitly matches ONLY RFC1918 (`10/8`, `172.16/12`, `192.168/16`),
+ * IPv6 ULA (`fc00::/7`), and IPv4-mapped RFC1918 addresses for opt-in private
+ * cluster endpoints (excludes CGNAT `100.64/10`, metadata, link-local, and
+ * transition prefixes).
+ */
+export function isPrivateClusterIp(ip: string): boolean {
+  const clean = stripIpv6Brackets(ip).toLowerCase();
+  const version = isIP(clean);
+  if (version === 4) {
+    const octets = parseIpv4Octets(clean);
+    if (!octets) return false;
+    const [a, b] = octets;
+    return (
+      a === 10 ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168)
+    );
+  }
+  if (version === 6) {
+    const groups = parseIpv6Groups(clean);
+    if (!groups) return false;
+    const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] =
+      groups;
+    const prefix4Zero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
+    if (prefix4Zero && g4 === 0 && g5 === 0xffff) {
+      const mappedV4 = `${String(g6 >> 8)}.${String(g6 & 0xff)}.${String(g7 >> 8)}.${String(g7 & 0xff)}`;
+      return isPrivateClusterIp(mappedV4);
+    }
+    return (g0 & 0xfe00) === 0xfc00;
+  }
+  return false;
+}
+
+/**
+ * [BOUNDARY]: Fail-closed blocklist of unconditionally disallowed IPs even when
+ * operator-configured private cluster networks are permitted: unspecified
+ * (`0.0.0.0/8`, `::`), cloud metadata/link-local (`169.254.0.0/16`, `fe80::/10`),
+ * multicast/reserved/broadcast (`224.0.0.0/3`, `ff00::/8`), IPv4-mapped IPv6
+ * equivalents, and IPv6 transition/embedded prefixes (NAT64, 6to4, Teredo,
+ * ISATAP, IPv4-compatible/translated). Malformed inputs return `true`.
+ */
+export function isAlwaysBlockedIp(ip: string): boolean {
+  const clean = stripIpv6Brackets(ip).toLowerCase();
+  const version = isIP(clean);
+  if (version === 4) {
+    const octets = parseIpv4Octets(clean);
+    if (!octets) return true;
+    const [a, b] = octets;
+    return a === 0 || (a === 169 && b === 254) || a >= 224;
+  }
+  if (version === 6) {
+    const groups = parseIpv6Groups(clean);
+    if (!groups) return true;
+    const [g0 = 0, g1 = 0, g2 = 0, g3 = 0, g4 = 0, g5 = 0, g6 = 0, g7 = 0] =
+      groups;
+    const prefix4Zero = g0 === 0 && g1 === 0 && g2 === 0 && g3 === 0;
+    if (prefix4Zero && g4 === 0 && g5 === 0 && g6 === 0 && g7 === 1) {
+      return false; // ::1 loopback handled separately
+    }
+    if (prefix4Zero && g4 === 0 && g5 === 0xffff) {
+      const mappedV4 = `${String(g6 >> 8)}.${String(g6 & 0xff)}.${String(g7 >> 8)}.${String(g7 & 0xff)}`;
+      return isAlwaysBlockedIp(mappedV4);
+    }
+    if (isEmbeddedOrTransitionIpv6(groups)) return true;
+    if ((g0 & 0xffc0) === 0xfe80) return true;
+    if ((g0 & 0xff00) === 0xff00) return true;
+    return false;
+  }
+  return true;
 }

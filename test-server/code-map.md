@@ -13,7 +13,7 @@
 
 | Change Trigger | Coupled In-Repo Surfaces That Break If Missed | Required Regenerator / Verification Gate |
 | :--- | :--- | :--- |
-| **Add, rename, or remove an MCP tool or group** | `src/filtering/tool-constants.ts` (`TOOL_GROUPS`, `META_GROUPS` `<= 70` cap), `src/utils/{annotations,icons}.ts` (`openWorldHint`, `idempotentHint`, `sensitiveHint` across all `284` tools), `src/auth/scope-map.ts` (monotonic scope floor), `src/codemode/api/{maps,aliases,group-api}.ts`, flat `src/constants/server-instructions/*.md` (compiles to chunked `server-instructions{,-data-1,-data-2}.ts`), capitalized `test-server/Tool-Reference.md` & hand-maintained `test-server/test-{tool-groups,tool-groups-codemode,advanced}/*.md` | `pnpm run generate:instructions` → `pnpm run generate:code-map` → `tests/e2e/zod-sweep.spec.ts`, `src/auth/__tests__/scope-map.test.ts` |
+| **Add, rename, or remove an MCP tool or group** | `src/filtering/tool-constants.ts` (`TOOL_GROUPS`, `META_GROUPS` `<= 70` cap), `src/utils/{annotations,icons}.ts` (`openWorldHint`, `idempotentHint`, `sensitiveHint` across all `320` tools), `src/auth/scope-map.ts` (monotonic scope floor), `src/codemode/api/{maps,aliases,group-api}.ts`, flat `src/constants/server-instructions/*.md` (compiles to chunked `server-instructions{,-data-1,-data-2}.ts`), capitalized `test-server/Tool-Reference.md` & hand-maintained `test-server/test-{tool-groups,tool-groups-codemode,advanced}/*.md` | `pnpm run generate:instructions` → `pnpm run generate:code-map` → `tests/e2e/zod-sweep.spec.ts`, `src/auth/__tests__/scope-map.test.ts` |
 | **Modify input/output schemas or parameter aliases** | Pair MCP-visible `*SchemaBase` (or `*SchemaBase.partial()` when parameter aliases exist across `roles/*`, `stats/*`, `security.ts`, `postgis/advanced.ts`) with strict handler-parsed `XxxSchema` (`z.preprocess` / `.transform()`) and `ErrorFieldsMixin.shape` output schemas; preserve `exceedsMaxToolInputElements(args, 25_000)` in `src/adapters/mcp-registry.ts` (no SDK `createToolError` monkey-patch) | `tests/e2e/zod-sweep.spec.ts`, targeted schema/tool Vitest suites |
 | **Touch `src/codemode/` or `scripts/*.ts`** | `isolated-vm@7.0.2` + `acorn` (`src/codemode/{sandbox-ivm*,ast-validator,readonly-context,progress-context}.ts`, `"isolate"`-only `sandbox-factory.ts` rejecting `vm`/`worker`, `MAX_RPC_CALLS = 200` / `2 MiB` / `16` concurrent / `enforceReadonly()`); `scripts/*.ts` execute under plain `node` native TS type-stripping (no `tsx` devDep; Vitest uses `unplugin-swc` with `pool: "forks"`) | `node scripts/run-checks.ts typecheck`, `src/codemode/__tests__/` |
 | **Add or modify MCP prompts or resources** | Zero-arg `argsSchema` omission vs WeakMap-cached null-proto `z.object` (`src/adapters/mcp-prompt-registry.ts`), both server-level `McpServerOptions.cacheHints` (`src/server/sdk-options.ts`) and per-resource `cacheScope ?? "private"` (`src/adapters/mcp-registry.ts`), pull-only non-subscribable `[iss, sub, client_id]` `postgres://insights`, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing | `pnpm run generate:code-map` → `tests/e2e/resources.spec.ts`, `tests/e2e/resources-extended.spec.ts`, `tests/e2e/help-resources.spec.ts` |
@@ -64,7 +64,7 @@ src/
 │
 ├── constants/
 │   ├── server-instructions.ts      # Generated: static slim INSTRUCTIONS, CODE_MODE_INSTRUCTIONS, buildServerInstructions(), HELP_CONTENT
-│   └── server-instructions/        # Source .md files for overview + help resources (27 files: overview, gotchas, core, codemode, jsonb, etc.)
+│   └── server-instructions/        # Source .md files for overview + help resources (31 files: overview, gotchas, core, codemode, replication, pgbouncer, patroni, pgbackrest, etc.)
 │
 ├── filtering/
 │   ├── tool-constants.ts           # TOOL_GROUPS arrays, group→tools map
@@ -187,12 +187,16 @@ Each handler file registers tools with `group` labels.
 | **kcache** | `pg_kcache_create_extension`, `pg_kcache_query_stats`, `pg_kcache_top_cpu`, `pg_kcache_top_io`, `pg_kcache_database_stats`, `pg_kcache_resource_analysis`, `pg_kcache_reset` |
 | **ltree** | `pg_ltree_create_extension`, `pg_ltree_query`, `pg_ltree_subpath`, `pg_ltree_lca`, `pg_ltree_match`, `pg_ltree_list_columns`, `pg_ltree_convert_column`, `pg_ltree_create_index` |
 | **migration** | `pg_migration_init`, `pg_migration_record`, `pg_migration_apply`, `pg_migration_rollback`, `pg_migration_history`, `pg_migration_status` |
-| **monitoring** | `pg_database_size`, `pg_table_sizes`, `pg_connection_stats`, `pg_replication_status`, `pg_server_version`, `pg_show_settings`, `pg_uptime`, `pg_recovery_status`, `pg_capacity_planning`, `pg_system_health`, `pg_alert_threshold_set` |
+| **monitoring** | `pg_database_size`, `pg_table_sizes`, `pg_connection_stats`, `pg_server_version`, `pg_show_settings`, `pg_uptime`, `pg_capacity_planning`, `pg_system_health`, `pg_alert_threshold_set` |
 | **partitioning** | `pg_list_partitions`, `pg_create_partition`, `pg_attach_partition`, `pg_detach_partition`, `pg_partition_info`, `pg_create_partitioned_table` |
 | **partman** | `pg_partman_create_extension`, `pg_partman_create_parent`, `pg_partman_run_maintenance`, `pg_partman_show_partitions`, `pg_partman_show_config`, `pg_partman_check_default`, `pg_partman_partition_data`, `pg_partman_set_retention`, `pg_partman_undo_partition`, `pg_partman_analyze_partition_health` |
+| **patroni** | `pg_patroni_status`, `pg_patroni_cluster`, `pg_patroni_health`, `pg_patroni_config`, `pg_patroni_history`, `pg_patroni_switchover`, `pg_patroni_failover`, `pg_patroni_reinitialize`, `pg_patroni_pause`, `pg_patroni_resume` |
 | **performance** | `pg_explain`, `pg_explain_analyze`, `pg_explain_buffers`, `pg_index_stats`, `pg_table_stats`, `pg_stat_statements`, `pg_stat_activity`, `pg_locks`, `pg_bloat_check`, `pg_cache_hit_ratio`, `pg_seq_scan_tables`, `pg_index_recommendations`, `pg_query_plan_compare`, `pg_performance_baseline`, `pg_connection_pool_optimize`, `pg_partition_strategy_suggest`, `pg_unused_indexes`, `pg_duplicate_indexes`, `pg_vacuum_stats`, `pg_query_plan_stats`, `pg_diagnose_database_performance`, `pg_detect_query_anomalies`, `pg_detect_bloat_risk`, `pg_detect_connection_spike` |
+| **pgbackrest** | `pg_backrest_version`, `pg_backrest_info`, `pg_backrest_check`, `pg_backrest_verify`, `pg_backrest_archive_status`, `pg_backrest_backup`, `pg_backrest_expire`, `pg_backrest_stanza_create`, `pg_backrest_stanza_upgrade`, `pg_backrest_restore` |
+| **pgbouncer** | `pg_bouncer_pools`, `pg_bouncer_stats`, `pg_bouncer_clients`, `pg_bouncer_servers`, `pg_bouncer_databases`, `pg_bouncer_lists`, `pg_bouncer_config`, `pg_bouncer_reload`, `pg_bouncer_pause`, `pg_bouncer_resume`, `pg_bouncer_reconnect` |
 | **pgcrypto** | `pg_pgcrypto_create_extension`, `pg_pgcrypto_hash`, `pg_pgcrypto_hmac`, `pg_pgcrypto_encrypt`, `pg_pgcrypto_decrypt`, `pg_pgcrypto_gen_random_uuid`, `pg_pgcrypto_gen_random_bytes`, `pg_pgcrypto_gen_salt`, `pg_pgcrypto_crypt` |
 | **postgis** | `pg_postgis_create_extension`, `pg_geometry_column`, `pg_point_in_polygon`, `pg_distance`, `pg_buffer`, `pg_intersection`, `pg_bounding_box`, `pg_spatial_index`, `pg_geocode`, `pg_geo_transform`, `pg_geo_index_optimize`, `pg_geo_cluster`, `pg_geometry_buffer`, `pg_geometry_intersection`, `pg_geometry_transform` |
+| **replication** | `pg_replication_status`, `pg_recovery_status`, `pg_replication_lag`, `pg_replication_slots`, `pg_wal_status`, `pg_wal_receiver`, `pg_logical_replication` |
 | **roles** | `pg_role_list`, `pg_role_create`, `pg_role_drop`, `pg_role_attributes`, `pg_role_grants`, `pg_role_grant`, `pg_role_assign`, `pg_role_revoke`, `pg_user_roles`, `pg_role_set`, `pg_role_rls_enable`, `pg_role_rls_policies` |
 | **schema** | `pg_list_schemas`, `pg_create_schema`, `pg_drop_schema`, `pg_list_sequences`, `pg_create_sequence`, `pg_drop_sequence`, `pg_list_views`, `pg_create_view`, `pg_drop_view`, `pg_list_functions`, `pg_list_triggers`, `pg_list_constraints` |
 | **security** | `pg_security_audit`, `pg_security_firewall_status`, `pg_security_firewall_rules`, `pg_security_mask_data`, `pg_security_user_privileges`, `pg_security_sensitive_tables`, `pg_security_ssl_status`, `pg_security_encryption_status`, `pg_security_password_validate` |
@@ -389,10 +393,14 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `pg_setup_kcache` | Complete guide for setting up OS-level CPU and I/O performance monitoring with pg_stat_kcache. |
 | `pg_setup_ltree` | Complete guide for setting up hierarchical tree-structured data with ltree for categories, org charts, and file paths. |
 | `pg_setup_partman` | Complete guide for setting up automated partition lifecycle management with pg_partman including time-based and serial partitioning. |
+| `pg_setup_patroni` | Complete guide for configuring Patroni PostgreSQL HA clusters and connecting postgres-mcp to the Patroni REST API securely. |
+| `pg_setup_pgbackrest` | Complete guide for configuring pgBackRest physical backups, WAL archiving, verification, and guarded PITR restores with postgres-mcp. |
+| `pg_setup_pgbouncer` | Complete guide for configuring PgBouncer connection pooling and connecting postgres-mcp to the virtual pgbouncer admin console. |
 | `pg_setup_pgcron` | Complete guide for setting up job scheduling with pg_cron including cron syntax, common patterns, and monitoring. |
 | `pg_setup_pgcrypto` | Complete guide for setting up cryptographic functions with pgcrypto including hashing, encryption, and secure password storage. |
 | `pg_setup_pgvector` | Complete guide for setting up semantic search with pgvector including table design, indexing, and queries. |
 | `pg_setup_postgis` | Complete guide for setting up geospatial operations with PostGIS including spatial types, indexing, and queries. |
+| `pg_setup_replication` | Complete guide for configuring PostgreSQL 18 streaming and logical replication with slots, lag monitoring, and WAL archiving. |
 | `pg_tool_index` | Get a compact index of all available PostgreSQL tools for discovery. |
 <!-- END: PROMPTS -->
 

@@ -20,6 +20,7 @@ import { z } from "zod";
 import { ConfigurationError } from "../types/index.js";
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";
 import type { CliAuditOptions } from "./audit-options.js";
+import type { CliEcosystemOptions } from "./ecosystem-options.js";
 
 export { buildRedactedConfigDump } from "./config-dump.js";
 
@@ -91,13 +92,40 @@ export const ConfigFileSchema = z
     auditBackupMaxAge: z.number().int().min(1).optional(),
     auditBackupMaxCount: z.number().int().min(1).optional(),
     auditBackupMaxDataSize: z.number().int().min(1).optional(),
+    pgbouncer: z.string().min(1).optional(),
+    pgbouncerHost: z.string().min(1).optional(),
+    pgbouncerPort: z.number().int().min(1).max(65535).optional(),
+    pgbouncerUser: z.string().min(1).optional(),
+    pgbouncerPassword: z.string().optional(),
+    pgbouncerDatabase: z.string().min(1).optional(),
+    pgbouncerSsl: z.boolean().optional(),
+    pgbouncerTimeout: z.number().int().min(1000).max(60000).optional(),
+    patroniUrl: z.string().min(1).optional(),
+    patroniUrls: z.union([z.string(), z.array(z.string().min(1))]).optional(),
+    patroniAuthToken: z.string().min(1).optional(),
+    patroniUsername: z.string().min(1).optional(),
+    patroniPassword: z.string().optional(),
+    patroniTlsCa: z.string().min(1).optional(),
+    patroniTlsCert: z.string().min(1).optional(),
+    patroniTlsKey: z.string().min(1).optional(),
+    patroniAllowHttp: z.boolean().optional(),
+    patroniAllowPrivateIps: z.boolean().optional(),
+    patroniTimeout: z.number().int().min(1000).max(60000).optional(),
+    pgbackrestPath: z.string().min(1).optional(),
+    pgbackrestConfig: z.string().min(1).optional(),
+    pgbackrestStanza: z.string().min(1).optional(),
+    pgbackrestRepoPath: z.string().min(1).optional(),
+    pgbackrestDockerContainer: z.string().min(1).optional(),
+    pgbackrestTimeout: z.number().int().min(1000).max(600000).optional(),
+    allowPgbackrestRestore: z.boolean().optional(),
   })
   .strict();
 
 export type ValidatedConfigFile = z.infer<typeof ConfigFileSchema>;
 const CONFIG_FILE_KEYS = ConfigFileSchema.keyof().options;
 
-export interface MergeableCliOptions extends CliAuditOptions {
+export interface MergeableCliOptions
+  extends CliAuditOptions, CliEcosystemOptions {
   config?: string;
   dumpConfig?: boolean;
   postgres?: string;
@@ -175,6 +203,32 @@ const OPTION_ENV_OVERRIDES: Readonly<
   auditBackupMaxAge: ["AUDIT_BACKUP_MAX_AGE"],
   auditBackupMaxCount: ["AUDIT_BACKUP_MAX_COUNT"],
   auditBackupMaxDataSize: ["AUDIT_BACKUP_MAX_DATA_SIZE"],
+  pgbouncer: ["PGBOUNCER_URL"],
+  pgbouncerHost: ["PGBOUNCER_HOST"],
+  pgbouncerPort: ["PGBOUNCER_PORT"],
+  pgbouncerUser: ["PGBOUNCER_USER"],
+  pgbouncerPassword: ["PGBOUNCER_PASSWORD"],
+  pgbouncerDatabase: ["PGBOUNCER_DATABASE"],
+  pgbouncerSsl: ["PGBOUNCER_SSL"],
+  pgbouncerTimeout: ["PGBOUNCER_TIMEOUT_MS"],
+  patroniUrl: ["PATRONI_URL", "PATRONI_URLS"],
+  patroniUrls: ["PATRONI_URLS", "PATRONI_URL"],
+  patroniAuthToken: ["PATRONI_AUTH_TOKEN"],
+  patroniUsername: ["PATRONI_USERNAME"],
+  patroniPassword: ["PATRONI_PASSWORD"],
+  patroniTlsCa: ["PATRONI_TLS_CA_FILE"],
+  patroniTlsCert: ["PATRONI_TLS_CERT_FILE"],
+  patroniTlsKey: ["PATRONI_TLS_KEY_FILE"],
+  patroniAllowHttp: ["PATRONI_ALLOW_HTTP"],
+  patroniAllowPrivateIps: ["PATRONI_ALLOW_PRIVATE_IPS"],
+  patroniTimeout: ["PATRONI_TIMEOUT_MS"],
+  pgbackrestPath: ["PGBACKREST_PATH"],
+  pgbackrestConfig: ["PGBACKREST_CONFIG"],
+  pgbackrestStanza: ["PGBACKREST_STANZA"],
+  pgbackrestRepoPath: ["PGBACKREST_REPO_PATH"],
+  pgbackrestDockerContainer: ["PGBACKREST_DOCKER_CONTAINER"],
+  pgbackrestTimeout: ["PGBACKREST_TIMEOUT_MS"],
+  allowPgbackrestRestore: ["ALLOW_PGBACKREST_RESTORE"],
 };
 
 function mapConfigReadError(err: unknown, trimmed: string): never {
@@ -201,6 +255,11 @@ function mapConfigReadError(err: unknown, trimmed: string): never {
   );
 }
 
+/**
+ * [BOUNDARY]: Reads a `.yaml`/`.yml`/`.json` config file via `O_NOFOLLOW`
+ * (+ Windows `lstatSync` symlink pre-check), 1 MiB size cap, and YAML
+ * `maxAliasCount: 50` billion-laughs guard.
+ */
 export function loadConfigFile(configPath: string): ValidatedConfigFile {
   const trimmed = configPath.trim();
   if (trimmed === "" || trimmed.includes("\x00")) {
@@ -266,14 +325,29 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
   return validated.data;
 }
 
+const PGBOUNCER_CONNECTION_FILE_KEYS = new Set<keyof ValidatedConfigFile>([
+  "pgbouncerHost",
+  "pgbouncerPort",
+  "pgbouncerUser",
+  "pgbouncerPassword",
+  "pgbouncerDatabase",
+  "pgbouncerSsl",
+]);
+
 function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
 ): boolean {
-  // POSTGRES_URL overrides every individual connection key from the config file as well.
+  // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file.
   if (
     DB_CONNECTION_FILE_KEYS.has(key) &&
     (env["POSTGRES_URL"] ?? "").trim() !== ""
+  ) {
+    return true;
+  }
+  if (
+    PGBOUNCER_CONNECTION_FILE_KEYS.has(key) &&
+    (env["PGBOUNCER_URL"] ?? "").trim() !== ""
   ) {
     return true;
   }
@@ -290,7 +364,9 @@ function normalizeFileValueForCli(
   val: unknown,
 ): unknown {
   if (
-    (key === "allowedIoRoots" || key === "allowedHosts") &&
+    (key === "allowedIoRoots" ||
+      key === "allowedHosts" ||
+      key === "patroniUrls") &&
     Array.isArray(val)
   ) {
     return (val as readonly string[]).join(",");

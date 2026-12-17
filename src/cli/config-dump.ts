@@ -7,6 +7,7 @@
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { buildAuditConfigFromOptions } from "./audit-options.js";
+import { buildRedactedEcosystemDump } from "./ecosystem-options.js";
 import type { MergeableCliOptions } from "./config-file.js";
 import {
   buildDatabaseConfig,
@@ -79,7 +80,7 @@ function buildRedactedServerDump(
       9464,
     ),
     allowedHosts: parseAllowedHostsList(
-      options.allowedHosts ?? env["MCP_ALLOWED_HOSTS"],
+      options.allowedHosts ?? env["MCP_ALLOWED_HOSTS"] ?? env["ALLOWED_HOSTS"],
     ),
     allowedIoRoots:
       parseAllowedIoRoots(options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"]) ??
@@ -210,5 +211,6 @@ export function buildRedactedConfigDump(
           maxSizeBytes: null,
           backup: null,
         },
+    ecosystem: buildRedactedEcosystemDump(options, env),
   };
 }

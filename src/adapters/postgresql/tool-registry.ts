@@ -31,6 +31,10 @@ import { getMigrationTools } from "./tools/migration/index.js";
 import { getSecurityTools } from "./tools/security/index.js";
 import { getRoleTools } from "./tools/roles/index.js";
 import { getDocStoreTools } from "./tools/docstore/index.js";
+import { getReplicationTools } from "./tools/replication/index.js";
+import { getPgBouncerTools } from "./tools/pgbouncer/index.js";
+import { getPatroniTools } from "./tools/patroni/index.js";
+import { getPgBackRestTools } from "./tools/pgbackrest/index.js";
 import { getCodeModeTools } from "./tools/codemode/index.js";
 import { getPostgresResources } from "./resources/index.js";
 import { getPostgresPrompts } from "./prompts/index.js";
@@ -62,6 +66,10 @@ export function getSupportedPostgresToolGroups(): ToolGroup[] {
     "security",
     "roles",
     "docstore",
+    "replication",
+    "pgbouncer",
+    "patroni",
+    "pgbackrest",
     "codemode",
   ];
 }
@@ -95,6 +103,10 @@ export function buildPostgresToolDefinitions(
     ...getSecurityTools(adapter),
     ...getRoleTools(adapter),
     ...getDocStoreTools(adapter),
+    ...getReplicationTools(adapter),
+    ...getPgBouncerTools(adapter),
+    ...getPatroniTools(adapter),
+    ...getPgBackRestTools(adapter),
     ...getCodeModeTools(adapter),
   ];
   registerToolScopeMetadata(tools);

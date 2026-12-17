@@ -1,0 +1,9 @@
+# postgres-mcp Code Mode Testing: [pgbackrest]
+
+Execute all checks in a single `pg_execute_code` script using `pg.pgbackrest.*` (shorthand aliases `version`, `info`, `check`, `verify`, `archiveStatus`, `backup`, `expire`, `stanzaCreate`, `stanzaUpgrade`, `restore`).
+
+1. Unconfigured fail-closed check: `pg.pgbackrest.info()` → `{ success: false, code: "PGBACKREST_NOT_CONFIGURED" }`
+2. Configured read checks: `version()`, `info()`, `check()`, `verify()`, `archiveStatus()`
+3. Dry-run restore default: `pg.pgbackrest.restore({})` → `{ dryRun: true, executed: false, command: [...] }`
+4. 🔴 Live restore without `--allow-pgbackrest-restore`: `pg.pgbackrest.restore({ dryRun: false, confirm: true })` → `{ success: false, code: "PGBACKREST_RESTORE_DISABLED" }`
+5. 🔴 Option injection check: `pg.pgbackrest.info({ stanza: "--config=/etc/passwd" })` → structured error `{ success: false }`

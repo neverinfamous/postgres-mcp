@@ -34,6 +34,7 @@ import type {
   ToolGroup,
   DdlTableTarget,
   SchemaChangeEvent,
+  EcosystemConfig,
 } from "../../types/index.js";
 
 function mergeTransactionDdlTargets(
@@ -90,6 +91,7 @@ import {
   buildPostgresResourceDefinitions,
   buildPostgresPromptDefinitions,
 } from "./tool-registry.js";
+import { closePgBouncerPool } from "./tools/pgbouncer/index.js";
 import type { BackupManager } from "../../audit/backup-manager.js";
 
 export class PostgresAdapter extends DatabaseAdapter {
@@ -101,6 +103,7 @@ export class PostgresAdapter extends DatabaseAdapter {
   private activeTransactions = new Map<string, TransactionRecord>();
   private txReaperTimer: NodeJS.Timeout | null = null;
   private backupManager: BackupManager | null = null;
+  private ecosystemConfig: EcosystemConfig | undefined;
   private connectedDatabaseName = "postgres";
   private cachedToolDefinitions: ToolDefinition[] | null = null;
   private metadataCache: MetadataCache = new Map();
@@ -174,6 +177,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       clearInterval(this.txReaperTimer);
       this.txReaperTimer = null;
     }
+    await closePgBouncerPool(this);
     if (!this.connected || !this.pool) {
       return;
     }
@@ -447,12 +451,17 @@ export class PostgresAdapter extends DatabaseAdapter {
     return this.cachedToolDefinitions;
   }
 
+  private cachedResourceDefinitions: ResourceDefinition[] | null = null;
+  private cachedPromptDefinitions: PromptDefinition[] | null = null;
+
   getResourceDefinitions(): ResourceDefinition[] {
-    return buildPostgresResourceDefinitions(this);
+    this.cachedResourceDefinitions ??= buildPostgresResourceDefinitions(this);
+    return this.cachedResourceDefinitions;
   }
 
   getPromptDefinitions(): PromptDefinition[] {
-    return buildPostgresPromptDefinitions(this);
+    this.cachedPromptDefinitions ??= buildPostgresPromptDefinitions(this);
+    return this.cachedPromptDefinitions;
   }
 
   getPool(): ConnectionPool | null {
@@ -462,5 +471,13 @@ export class PostgresAdapter extends DatabaseAdapter {
   setBackupManager(manager: BackupManager): void {
     this.backupManager = manager;
     this.cachedToolDefinitions = null;
+  }
+
+  setEcosystemConfig(config: EcosystemConfig | undefined): void {
+    this.ecosystemConfig = config;
+  }
+
+  getEcosystemConfig(): EcosystemConfig | undefined {
+    return this.ecosystemConfig;
   }
 }

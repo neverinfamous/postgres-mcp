@@ -136,3 +136,24 @@ export function admin(title: string): ToolAnnotations {
 export function adminIdempotent(title: string): ToolAnnotations {
   return { title, ...ADMIN_IDEMPOTENT };
 }
+
+/**
+ * Create read-only annotations for external network APIs (`openWorldHint: true`)
+ */
+export function readOnlyOpenWorld(title: string): ToolAnnotations {
+  return { title, ...READ_ONLY, openWorldHint: true };
+}
+
+/**
+ * Create destructive admin annotations for external network APIs (`openWorldHint: true`)
+ */
+export function destructiveOpenWorld(title: string): ToolAnnotations {
+  return { title, ...DESTRUCTIVE, openWorldHint: true, sensitiveHint: true };
+}
+
+/**
+ * Create idempotent admin annotations for external network APIs (`openWorldHint: true`)
+ */
+export function adminIdempotentOpenWorld(title: string): ToolAnnotations {
+  return { title, ...ADMIN_IDEMPOTENT, openWorldHint: true };
+}

@@ -31,7 +31,7 @@ function groupSum(...groups: string[]): number {
 }
 
 describe("TOOL_GROUPS", () => {
-  it("should contain all 25 tool groups", () => {
+  it("should contain all 29 tool groups", () => {
     const expectedGroups = [
       "core",
       "transactions",
@@ -40,6 +40,10 @@ describe("TOOL_GROUPS", () => {
       "performance",
       "admin",
       "monitoring",
+      "replication",
+      "pgbouncer",
+      "patroni",
+      "pgbackrest",
       "backup",
       "schema",
       "vector",
@@ -60,7 +64,7 @@ describe("TOOL_GROUPS", () => {
       "docstore",
     ];
 
-    expect(Object.keys(TOOL_GROUPS)).toHaveLength(25);
+    expect(Object.keys(TOOL_GROUPS)).toHaveLength(29);
     for (const group of expectedGroups) {
       expect(TOOL_GROUPS).toHaveProperty(group);
     }

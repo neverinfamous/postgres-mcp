@@ -107,6 +107,12 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
   // Document Store (read base, write overrides for mutations)
   docstore: SCOPES.READ,
 
+  // Replication & Ecosystem integrations (read base, admin overrides for mutations)
+  replication: SCOPES.READ,
+  pgbouncer: SCOPES.READ,
+  patroni: SCOPES.READ,
+  pgbackrest: SCOPES.READ,
+
   // Code Mode (requires admin - can execute arbitrary operations)
   codemode: SCOPES.ADMIN,
 };
@@ -208,6 +214,26 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_doc_modify: SCOPES.WRITE,
   pg_doc_remove: SCOPES.ADMIN,
   pg_doc_create_index: SCOPES.WRITE,
+
+  // PgBouncer group — admin control commands
+  pg_bouncer_reload: SCOPES.ADMIN,
+  pg_bouncer_pause: SCOPES.ADMIN,
+  pg_bouncer_resume: SCOPES.ADMIN,
+  pg_bouncer_reconnect: SCOPES.ADMIN,
+
+  // Patroni group — HA cluster control commands
+  pg_patroni_switchover: SCOPES.ADMIN,
+  pg_patroni_failover: SCOPES.ADMIN,
+  pg_patroni_reinitialize: SCOPES.ADMIN,
+  pg_patroni_pause: SCOPES.ADMIN,
+  pg_patroni_resume: SCOPES.ADMIN,
+
+  // pgBackRest group — backup lifecycle & PITR restore
+  pg_backrest_backup: SCOPES.ADMIN,
+  pg_backrest_expire: SCOPES.ADMIN,
+  pg_backrest_stanza_create: SCOPES.ADMIN,
+  pg_backrest_stanza_upgrade: SCOPES.ADMIN,
+  pg_backrest_restore: SCOPES.ADMIN,
 };
 
 // =============================================================================

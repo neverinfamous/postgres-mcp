@@ -11,6 +11,8 @@ import type {
 } from "../../../types/index.js";
 import { ASSISTANT_FOCUSED } from "../../../utils/resource-annotations.js";
 import { asString } from "../../../utils/type-guards.js";
+import { VERSION } from "../../../utils/version.js";
+import { TOOL_GROUPS } from "../../../filtering/tool-constants.js";
 
 interface ExtensionStatus {
   installed: boolean;
@@ -35,61 +37,85 @@ interface CapabilityRecommendation {
 
 const TOOL_CATEGORIES: Record<string, ToolCategory> = {
   Core: {
-    count: 13,
-    description: "CRUD, schema, tables, indexes, health analysis",
-    examples: ["pg_query", "pg_insert", "pg_create_table"],
+    count: TOOL_GROUPS.core.length,
+    description: "CRUD, schema, tables, indexes, OCC, health analysis",
+    examples: ["pg_read_query", "pg_write_query", "pg_create_table"],
   },
   Transactions: {
-    count: 7,
+    count: TOOL_GROUPS.transactions.length,
     description: "BEGIN, COMMIT, ROLLBACK, savepoints",
-    examples: ["pg_begin", "pg_commit", "pg_savepoint"],
+    examples: ["pg_transaction_begin", "pg_transaction_commit", "pg_transaction_savepoint"],
   },
   JSONB: {
-    count: 19,
+    count: TOOL_GROUPS.jsonb.length,
     description: "jsonb_set, jsonb_extract, path queries, merge, diff",
-    examples: ["pg_jsonb_get", "pg_jsonb_set", "pg_jsonb_merge"],
+    examples: ["pg_jsonb_extract", "pg_jsonb_set", "pg_jsonb_merge"],
   },
   Text: {
-    count: 11,
+    count: TOOL_GROUPS.text.length,
     description: "Full-text search, trigram, fuzzy matching",
-    examples: ["pg_fts_search", "pg_trigram_search", "pg_fuzzy_match"],
+    examples: ["pg_text_search", "pg_trigram_similarity", "pg_fuzzy_match"],
   },
   Stats: {
-    count: 8,
+    count: TOOL_GROUPS.stats.length,
     description: "Descriptive stats, percentiles, correlation, regression",
-    examples: ["pg_stats_summary", "pg_percentile", "pg_correlation"],
+    examples: ["pg_stats_descriptive", "pg_stats_percentiles", "pg_stats_correlation"],
   },
   Performance: {
-    count: 16,
+    count: TOOL_GROUPS.performance.length,
     description: "EXPLAIN ANALYZE, plan compare, baseline",
-    examples: ["pg_explain_analyze", "pg_plan_compare", "pg_query_baseline"],
+    examples: ["pg_explain_analyze", "pg_query_plan_compare", "pg_performance_baseline"],
   },
   Admin: {
-    count: 10,
+    count: TOOL_GROUPS.admin.length,
     description: "VACUUM, ANALYZE, REINDEX, configuration",
     examples: ["pg_vacuum", "pg_analyze", "pg_reindex"],
   },
   Monitoring: {
-    count: 11,
-    description: "Database sizes, connections, replication",
+    count: TOOL_GROUPS.monitoring.length,
+    description: "Database sizes, connections, settings, health, capacity planning",
     examples: [
       "pg_database_size",
-      "pg_active_connections",
-      "pg_replication_status",
+      "pg_connection_stats",
+      "pg_system_health",
     ],
   },
+  Replication: {
+    count: TOOL_GROUPS.replication.length,
+    description: "Physical/logical replication status, lag, slots, WAL, receiver",
+    examples: [
+      "pg_replication_status",
+      "pg_replication_lag",
+      "pg_replication_slots",
+    ],
+  },
+  PgBouncer: {
+    count: TOOL_GROUPS.pgbouncer.length,
+    description: "Opt-in PgBouncer connection pooler admin inspection & control",
+    examples: ["pg_bouncer_pools", "pg_bouncer_stats", "pg_bouncer_reload"],
+  },
+  Patroni: {
+    count: TOOL_GROUPS.patroni.length,
+    description: "Opt-in Patroni HA cluster REST API status, health & failover",
+    examples: ["pg_patroni_status", "pg_patroni_cluster", "pg_patroni_health"],
+  },
+  pgBackRest: {
+    count: TOOL_GROUPS.pgbackrest.length,
+    description: "Opt-in pgBackRest backup inventory, verify & guarded PITR restore",
+    examples: ["pg_backrest_info", "pg_backrest_check", "pg_backrest_restore"],
+  },
   Backup: {
-    count: 9,
+    count: TOOL_GROUPS.backup.length,
     description: "pg_dump, COPY, physical backup, restore validation",
     examples: ["pg_dump_schema", "pg_copy_export", "pg_restore_command"],
   },
   Schema: {
-    count: 10,
+    count: TOOL_GROUPS.schema.length,
     description: "Schemas, sequences, views, functions, triggers",
     examples: ["pg_create_schema", "pg_create_view", "pg_list_functions"],
   },
   Vector: {
-    count: 14,
+    count: TOOL_GROUPS.vector.length,
     description: "pgvector - similarity search, clustering",
     examples: [
       "pg_vector_search",
@@ -98,12 +124,12 @@ const TOOL_CATEGORIES: Record<string, ToolCategory> = {
     ],
   },
   PostGIS: {
-    count: 12,
+    count: TOOL_GROUPS.postgis.length,
     description: "Geospatial operations, spatial indexes",
     examples: ["pg_distance", "pg_intersection", "pg_spatial_index"],
   },
   Partitioning: {
-    count: 6,
+    count: TOOL_GROUPS.partitioning.length,
     description: "Range/list/hash partitioning management",
     examples: [
       "pg_create_partitioned_table",
@@ -124,7 +150,11 @@ function buildCriticalExtensions(
         "Essential for identifying slow queries, optimization opportunities, and workload analysis. Without it, performance tuning is guesswork.",
       installNote:
         "CREATE EXTENSION pg_stat_statements; -- Also add to shared_preload_libraries in postgresql.conf and restart",
-      requiredFor: ["pg_top_queries", "pg_slow_queries", "pg_query_stats"],
+      requiredFor: [
+        "pg_stat_statements",
+        "pg_analyze_workload_indexes",
+        "pg_detect_query_anomalies",
+      ],
     },
     hypopg: {
       installed: installedNames.includes("hypopg"),
@@ -198,14 +228,15 @@ export function createCapabilitiesResource(
     ttlMs: 300_000,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const versionResult = await adapter.executeQuery("SELECT version()");
-      const pgVersion = versionResult.rows?.[0]?.["version"] ?? "Unknown";
-
-      const extResult = await adapter.executeQuery(`
+      const [versionResult, extResult] = await Promise.all([
+        adapter.executeQuery("SELECT version()"),
+        adapter.executeQuery(`
                 SELECT extname, extversion
                 FROM pg_extension
                 ORDER BY extname
-            `);
+            `),
+      ]);
+      const pgVersion = versionResult.rows?.[0]?.["version"] ?? "Unknown";
       const extensions = extResult.rows ?? [];
       const installedNames = extensions.map((e: Record<string, unknown>) =>
         asString(e["extname"]),
@@ -217,13 +248,30 @@ export function createCapabilitiesResource(
         installedNames.includes("hypopg"),
       );
 
+      const eco = adapter.getEcosystemConfig?.();
+      const totalTools = Object.values(TOOL_GROUPS).reduce(
+        (sum, list) => sum + list.length,
+        0,
+      );
+
       return {
-        serverVersion: "0.3.0",
+        serverVersion: VERSION,
         postgresqlVersion: pgVersion,
-        totalTools: 269,
-        totalResources: 23,
-        totalPrompts: 20,
+        totalTools,
+        totalResources:
+          typeof adapter.getResourceDefinitions === "function"
+            ? adapter.getResourceDefinitions().length
+            : 23,
+        totalPrompts:
+          typeof adapter.getPromptDefinitions === "function"
+            ? (adapter.getPromptDefinitions()?.length ?? 25)
+            : 25,
         toolCategories: TOOL_CATEGORIES,
+        ecosystemConfigured: {
+          pgbouncer: Boolean(eco?.pgbouncer),
+          patroni: Boolean(eco?.patroni),
+          pgbackrest: Boolean(eco?.pgbackrest),
+        },
         installedExtensions: extensions,
         criticalExtensions,
         recommendations,

@@ -109,6 +109,17 @@ services:
                   {"name": "max_slot_retained_wal_bytes", "type": "gauge"}
                 ],
                 "tags": ["custom_query:pg_health_ext"]
+              },
+              {
+                "metric_prefix": "postgresql.archiver_ext",
+                "query": "SELECT archived_count, failed_count, COALESCE(EXTRACT(EPOCH FROM (now() - last_archived_time)), 0), (SELECT COUNT(*) FROM pg_stat_replication) FROM pg_stat_archiver",
+                "columns": [
+                  {"name": "archived_count", "type": "monotonic_count"},
+                  {"name": "failed_count", "type": "monotonic_count"},
+                  {"name": "seconds_since_last_archive", "type": "gauge"},
+                  {"name": "connected_replicas", "type": "gauge"}
+                ],
+                "tags": ["custom_query:pg_archiver_ext"]
               }
             ]
           }
@@ -179,6 +190,55 @@ services:
           }
         ]
       com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.25.1-p0
+    container_name: postgres-pgbouncer
+    profiles: ["ecosystem"]
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:6432:6432"
+    environment:
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 20
+      ADMIN_USERS: postgres
+      STATS_USERS: postgres,datadog
+      AUTH_TYPE: scram-sha-256
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U postgres -d pgbouncer || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    labels:
+      tags.datadoghq.com/env: development
+      tags.datadoghq.com/service: pgbouncer
+      tags.datadoghq.com/version: 1.0.0
+      com.datadoghq.ad.check_names: '["pgbouncer"]'
+      com.datadoghq.ad.init_configs: '[{}]'
+      com.datadoghq.ad.instances: |-
+        [
+          {
+            "host": "%%host%%",
+            "port": 6432,
+            "username": "postgres",
+            "password": "${POSTGRES_PASSWORD:-postgres}",
+            "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-wsl2}",
+            "tags": ["service:pgbouncer", "env:development"]
+          }
+        ]
+      com.datadoghq.ad.logs: '[{"source":"pgbouncer","service":"pgbouncer"}]'
 
 volumes:
   postgres-data-v2:

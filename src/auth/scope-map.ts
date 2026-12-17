@@ -33,7 +33,7 @@ export function computeAnnotationScopeFloor(
   let floor: StandardScope = SCOPES.READ;
   if (tool.annotations?.destructiveHint === true) {
     floor = maxStandardScope(floor, SCOPES.ADMIN);
-  } else if (tool.annotations?.readOnlyHint === false) {
+  } else if (tool.annotations?.readOnlyHint !== true) {
     floor = maxStandardScope(floor, SCOPES.WRITE);
   }
   if (tool.requiredScopes) {

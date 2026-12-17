@@ -1,6 +1,6 @@
 # Tool Reference
 
-Complete reference of all **284 tools** organized by their 25 tool groups. Workload meta-groups and blacklist filters automatically include Code Mode (`pg_execute_code`) for token-efficient operations (add `,codemode` explicitly when whitelisting raw groups).
+Complete reference of all **320 tools** organized by their 29 tool groups. Workload meta-groups and blacklist filters automatically include Code Mode (`pg_execute_code`) for token-efficient operations (add `,codemode` explicitly when whitelisting raw groups).
 
 > Use [Tool Filtering](Tool-Filtering) to select the groups you need. See [Code Mode](Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
 
@@ -8,7 +8,7 @@ Complete reference of all **284 tools** organized by their 25 tool groups. Workl
 
 ## codemode (1 tool)
 
-Sandboxed JavaScript execution that exposes all 25 tool groups through the `pg.*` API.
+Sandboxed JavaScript execution that exposes all 29 tool groups through the `pg.*` API.
 
 | Tool              | Description                                                                                                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -172,23 +172,95 @@ Database maintenance — vacuum, analyze, reindex, runtime MCP server configurat
 
 ---
 
-## monitoring (11 tools + Code Mode)
+## monitoring (9 tools + Code Mode)
 
-Real-time database monitoring — sizes, connections, replication, capacity, and alerting.
+Real-time database monitoring — sizes, connections, settings, capacity, and alerting.
 
 | Tool                        | Description                                                                                                                                                  |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `pg_database_size`          | Get the size of a database.                                                                                                                                  |
 | `pg_table_sizes`            | Get sizes of all tables with indexes and total.                                                                                                              |
 | `pg_connection_stats`       | Get connection statistics by database and state.                                                                                                             |
-| `pg_replication_status`     | Check replication status and lag.                                                                                                                            |
 | `pg_server_version`         | Get PostgreSQL server version information.                                                                                                                   |
 | `pg_show_settings`          | Show current PostgreSQL configuration settings. Filter by name pattern or exact setting name.                                                                |
 | `pg_uptime`                 | Get server uptime and startup time.                                                                                                                          |
-| `pg_recovery_status`        | Check if server is in recovery mode (replica).                                                                                                               |
 | `pg_capacity_planning`      | Analyze database growth trends and provide capacity planning forecasts. Growth estimates are based on `pg_stat_user_tables` counters since last stats reset. |
 | `pg_system_health`          | Analyze current system health and resource usage including CPU, memory, and I/O patterns.                                                                    |
 | `pg_alert_threshold_set`    | Get recommended alert thresholds for monitoring key database metrics. Informational only — does not configure alerts in PostgreSQL itself.                   |
+
+---
+
+## replication (7 tools + Code Mode)
+
+PostgreSQL streaming replication, recovery state, lag metrics, replication slots, WAL/archiver status, WAL receiver, and logical replication.
+
+| Tool                      | Description                                                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `pg_replication_status`   | Check replication status and lag (primary replicas or replica recovery lag).                                 |
+| `pg_recovery_status`      | Check if server is in recovery mode (replica) and last WAL replay timestamp.                                 |
+| `pg_replication_lag`      | Detailed byte and time lag per replica (primary) or replay lag (replica).                                    |
+| `pg_replication_slots`    | Inspect physical and logical replication slots with retained WAL size and active state.                      |
+| `pg_wal_status`           | Inspect current WAL LSN/file, `pg_stat_archiver` counters, and WAL configuration settings.                   |
+| `pg_wal_receiver`         | Inspect standby WAL receiver state from `pg_stat_wal_receiver` with credential-redacted `conninfo`.          |
+| `pg_logical_replication`  | List logical publications and subscriptions with credential-redacted `subconninfo`.                          |
+
+---
+
+## pgbouncer (11 tools + Code Mode)
+
+Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + guarded `RELOAD`/`PAUSE`/`RESUME`/`RECONNECT`). Requires `--pgbouncer` / `PGBOUNCER_URL`.
+
+| Tool                    | Description                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------- |
+| `pg_bouncer_pools`      | Show active/waiting client and server pool counts (`SHOW POOLS`).                       |
+| `pg_bouncer_stats`      | Show per-database query, transaction, and traffic stats (`SHOW STATS`).                 |
+| `pg_bouncer_clients`    | List connected PgBouncer client sessions (`SHOW CLIENTS`).                              |
+| `pg_bouncer_servers`    | List backend PostgreSQL server connections (`SHOW SERVERS`).                            |
+| `pg_bouncer_databases`  | List configured PgBouncer databases and pool sizes (`SHOW DATABASES`).                  |
+| `pg_bouncer_lists`      | Show PgBouncer internal lists, memory, and version (`SHOW LISTS`/`MEM`/`VERSION`).      |
+| `pg_bouncer_config`     | Show active PgBouncer configuration with sensitive keys redacted (`SHOW CONFIG`).       |
+| `pg_bouncer_reload`     | Reload PgBouncer configuration (`RELOAD`, admin scope).                                 |
+| `pg_bouncer_pause`      | Pause client queries for a database or all databases (`PAUSE`, admin scope).            |
+| `pg_bouncer_resume`     | Resume paused client queries (`RESUME`, admin scope).                                   |
+| `pg_bouncer_reconnect`  | Reconnect backend server connections (`RECONNECT`, admin scope).                        |
+
+---
+
+## patroni (10 tools + Code Mode)
+
+Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS config, and guarded switchover/failover/reinitialize/pause/resume/reload). Requires `--patroni-url` / `PATRONI_URL`.
+
+| Tool                       | Description                                                                                  |
+| -------------------------- | -------------------------------------------------------------------------------------------- |
+| `pg_patroni_status`        | Get local Patroni node status (`GET /patroni`).                                              |
+| `pg_patroni_cluster`       | List cluster members, roles, timelines, and lag (`GET /cluster`).                            |
+| `pg_patroni_health`        | Evaluate Patroni health endpoints (`/health`, `/primary`, `/replica`, `/read-only`, `/sync`). |
+| `pg_patroni_config`        | Fetch dynamic DCS cluster configuration with secrets redacted (`GET /config`).               |
+| `pg_patroni_history`       | Retrieve Patroni failover timeline history (`GET /history`).                                 |
+| `pg_patroni_switchover`    | Perform a planned leader switchover (`POST /switchover`, admin scope).                       |
+| `pg_patroni_failover`      | Force an emergency failover (`POST /failover`, requires `confirm: true`, admin scope).       |
+| `pg_patroni_reinitialize`  | Reinitialize a lagging/diverged replica (`POST /reinitialize`, requires `confirm: true`).    |
+| `pg_patroni_pause`         | Enable Patroni maintenance mode (`PATCH /config`, `pause: true`, admin scope).               |
+| `pg_patroni_resume`        | Resume Patroni automatic failover (`PATCH /config`, `pause: false`, admin scope).            |
+
+---
+
+## pgbackrest (10 tools + Code Mode)
+
+Opt-in pgBackRest backup & recovery CLI tools (stanza info, integrity verification, backup/expire/stanza lifecycle, and triple-gated PITR restore). Requires `--pgbackrest-stanza` / `PGBACKREST_STANZA`.
+
+| Tool                        | Description                                                                                             |
+| --------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `pg_backrest_info`          | Return parsed JSON stanza, archive, and backup metadata (`pgbackrest --output=json info`).              |
+| `pg_backrest_check`         | Validate PostgreSQL and archive configuration for a stanza (`pgbackrest check`).                        |
+| `pg_backrest_verify`        | Verify repository backup and WAL archive checksums (`pgbackrest verify`).                               |
+| `pg_backrest_version`       | Report installed pgBackRest CLI version (`pgbackrest version`).                                         |
+| `pg_backrest_archive_status`| Inspect pgBackRest WAL archive status and retention summary (`pgbackrest --output=json info`).          |
+| `pg_backrest_backup`        | Execute a `full`, `diff`, or `incr` pgBackRest backup (admin scope).                                    |
+| `pg_backrest_expire`        | Run backup retention expiration (`pgbackrest expire`, admin scope).                                     |
+| `pg_backrest_restore`       | Plan (`dryRun: true` default) or execute triple-gated PITR restore (`--allow-pgbackrest-restore`).      |
+| `pg_backrest_stanza_create` | Initialize a new pgBackRest stanza (`stanza-create`, admin scope).                                      |
+| `pg_backrest_stanza_upgrade`| Upgrade an existing stanza after major PG upgrade (`stanza-upgrade`, admin scope).                      |
 
 ---
 

@@ -10,10 +10,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
 export const MANAGED_DASHBOARDS = [
-  { envVar: "DD_DASHBOARD_ID_TOOL_PERFORMANCE", file: "datadog-tool-performance.json" },
-  { envVar: "DD_DASHBOARD_ID_AI_EFFICIENCY", file: "datadog-ai-efficiency.json" },
-  { envVar: "DD_DASHBOARD_ID_POSTGRESQL", file: "datadog-postgresql.json" },
-  { envVar: "DD_DASHBOARD_ID_LOGS", file: "datadog-logs.json" },
+  { envVar: "DD_DASHBOARD_ID_TOOL_PERFORMANCE", file: "datadog-tool-performance.json", optional: false },
+  { envVar: "DD_DASHBOARD_ID_AI_EFFICIENCY", file: "datadog-ai-efficiency.json", optional: false },
+  { envVar: "DD_DASHBOARD_ID_POSTGRESQL", file: "datadog-postgresql.json", optional: false },
+  { envVar: "DD_DASHBOARD_ID_LOGS", file: "datadog-logs.json", optional: false },
+  { envVar: "DD_DASHBOARD_ID_HA_ECOSYSTEM", file: "datadog-ha-ecosystem.json", optional: true },
 ];
 
 export const JQ_STRIP_METADATA =
@@ -22,12 +23,13 @@ export const JQ_STRIP_METADATA =
 const DASHBOARD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export function resolveDashboardIds(env = process.env) {
-  const missing = MANAGED_DASHBOARDS.filter((d) => !(env[d.envVar]?.trim()));
+  const missing = MANAGED_DASHBOARDS.filter((d) => !d.optional && !(env[d.envVar]?.trim()));
   if (missing.length > 0) {
     throw new Error(`Set env vars: ${missing.map((m) => m.envVar).join(", ")}`);
   }
+  const active = MANAGED_DASHBOARDS.filter((d) => Boolean(env[d.envVar]?.trim()));
   const seen = new Set();
-  return MANAGED_DASHBOARDS.map((d) => {
+  return active.map((d) => {
     const id = env[d.envVar].trim();
     if (!DASHBOARD_ID_RE.test(id)) {
       throw new Error(`Invalid dashboard ID in ${d.envVar}: must match /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/`);

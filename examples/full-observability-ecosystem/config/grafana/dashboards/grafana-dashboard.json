@@ -84,6 +84,26 @@
         { "expr": "nodejs_heap_size_total_bytes", "legendFormat": "Heap Total" },
         { "expr": "nodejs_rss_bytes", "legendFormat": "RSS" }
       ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Ecosystem & Replication Tool Calls (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "sum by (tool) (increase(postgres_mcp_tool_calls_total{tool=~\"pg_(bouncer|patroni|backrest|replication|wal|recovery|logical).*\"}[5m]))", "legendFormat": "{{tool}}" }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Ecosystem & Replication Error Rate (%)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 4 },
+      "targets": [
+        { "expr": "(sum(postgres_mcp_tool_errors_total{tool=~\"pg_(bouncer|patroni|backrest|replication|wal|recovery|logical).*\"}) / clamp_min(sum(postgres_mcp_tool_calls_total{tool=~\"pg_(bouncer|patroni|backrest|replication|wal|recovery|logical).*\"}), 1e-9)) * 100" }
+      ]
     }
   ]
 }

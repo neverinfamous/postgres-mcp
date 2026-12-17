@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Code Mode API
  *
- * Main API class exposing all 24 tool groups organized for the
+ * Main API class exposing all 28 tool groups organized for the
  * sandboxed code execution environment.
  */
 
@@ -53,6 +53,13 @@ export class PgApi {
   readonly security: Record<string, (...args: unknown[]) => Promise<unknown>>;
   readonly roles: Record<string, (...args: unknown[]) => Promise<unknown>>;
   readonly docstore: Record<string, (...args: unknown[]) => Promise<unknown>>;
+  readonly replication: Record<
+    string,
+    (...args: unknown[]) => Promise<unknown>
+  >;
+  readonly pgbouncer: Record<string, (...args: unknown[]) => Promise<unknown>>;
+  readonly patroni: Record<string, (...args: unknown[]) => Promise<unknown>>;
+  readonly pgbackrest: Record<string, (...args: unknown[]) => Promise<unknown>>;
 
   private readonly toolsByGroup: Map<string, ToolDefinition[]>;
 
@@ -110,6 +117,19 @@ export class PgApi {
     this.security = mk("security");
     this.roles = mk("roles");
     this.docstore = mk("docstore");
+    this.replication = mk("replication");
+    this.pgbouncer = mk("pgbouncer");
+    this.patroni = mk("patroni");
+    this.pgbackrest = mk("pgbackrest");
+
+    // [COMPAT]: Preserve legacy pg.monitoring.{replicationStatus,recoveryStatus}
+    // delegation wrappers when the moved replication tools are enabled.
+    if (this.replication["status"] !== undefined) {
+      this.monitoring["replicationStatus"] = this.replication["status"];
+    }
+    if (this.replication["recoveryStatus"] !== undefined) {
+      this.monitoring["recoveryStatus"] = this.replication["recoveryStatus"];
+    }
   }
 
   /**
@@ -201,6 +221,10 @@ export class PgApi {
       "security",
       "roles",
       "docstore",
+      "replication",
+      "pgbouncer",
+      "patroni",
+      "pgbackrest",
     ] as const;
 
     for (const groupName of groupNames) {

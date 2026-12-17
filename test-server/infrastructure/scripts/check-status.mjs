@@ -63,7 +63,16 @@ if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
   allOk = false;
 }
 
-// 4. Shared datadog-unified checks (if running)
+// 4. Optional ecosystem profile container (pgbouncer)
+const pgbStatus = runDocker(["inspect", "--format", "{{.State.Status}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", "postgres-pgbouncer"]);
+if (pgbStatus) {
+  const [state, health] = pgbStatus.split("|");
+  const ok = state === "running" && (health === "healthy" || health === "none");
+  console.log(`${ok ? "✅" : "⚠️"} ${"postgres-pgbouncer".padEnd(24)} : ${state} (health: ${health})`);
+  if (!ok) allOk = false;
+}
+
+// 5. Shared datadog-unified checks (if running)
 const ddRunning = runDocker(["inspect", "--format", "{{.State.Status}}", "datadog-unified"]);
 if (ddRunning === "running") {
   const ddOut = runDocker(["exec", "datadog-unified", "agent", "status"]);
@@ -71,6 +80,10 @@ if (ddRunning === "running") {
   const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp/m.test(ddOut));
   console.log(`${hasPg ? "✅" : "⚠️"} datadog-unified postgres : ${hasPg ? "discovered" : "not found"}`);
   console.log(`${hasOm ? "✅" : "⚠️"} datadog-unified openmet  : ${hasOm ? "discovered" : "not found"}`);
+  if (pgbStatus) {
+    const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:/m.test(ddOut));
+    console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
+  }
   if (!hasPg || !hasOm) allOk = false;
 } else {
   console.log("ℹ️  datadog-unified          : offline (skipping shared Datadog check verification)");

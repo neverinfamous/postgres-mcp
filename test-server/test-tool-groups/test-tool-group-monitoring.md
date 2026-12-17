@@ -229,20 +229,18 @@ DROP TABLE IF EXISTS temp_my_test_table;
 
 ### monitoring Group-Specific Testing
 
-monitoring group (11 tools +1 for code mode)
+monitoring group (9 tools +1 for code mode)
 
 1. 'pg_database_size'
 2. 'pg_table_sizes'
 3. 'pg_connection_stats'
-4. 'pg_replication_status'
-5. 'pg_server_version'
-6. 'pg_show_settings'
-7. 'pg_uptime'
-8. 'pg_recovery_status'
-9. 'pg_capacity_planning'
-10. 'pg_resource_usage_analyze'
-11. 'pg_alert_threshold_set'
-12. 'pg_execute_code' (codemode, auto-added)
+4. 'pg_server_version'
+5. 'pg_show_settings'
+6. 'pg_uptime'
+7. 'pg_capacity_planning'
+8. 'pg_system_health'
+9. 'pg_alert_threshold_set'
+10. 'pg_execute_code' (codemode, auto-added)
 
 > **Instructions**: Execute every numbered checklist item with the exact inputs shown using DIRECT TOOL CALLS ONLY. Skip any items specifically testing `pg_execute_code` or Code Mode Parity. Compare responses against the expected results. Report any deviation. These are the minimum-bar tests that must pass every run — freeform testing comes after.
 
@@ -252,15 +250,11 @@ monitoring group (11 tools +1 for code mode)
 4. `pg_server_version()` → verify `{version: "X.Y", version_num: N}`
 5. `pg_uptime()` → verify `{uptime: {days, hours, minutes, seconds}}`
 6. `pg_show_settings({setting: "max_connections"})` → verify exact match returned
-7. `pg_recovery_status()` → verify `{in_recovery: boolean}`
-8. `pg_alert_threshold_set({metric: "connection_usage"})` → verify thresholds returned
-9. `pg_alert_threshold_set({metric: "invalid_metric_xyz"})` → `{success: false}` structured error
-10. 🔴 `pg_table_sizes({})` → verify returns handler error or valid defaults (not MCP error)
-11. 🔴 `pg_table_sizes({limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
-
-12. `pg_replication_status()` → verify happy path expected behavior
-13. 🔴 `pg_replication_status({})` → verify structured P154 error response or valid defaults
-14. `pg_capacity_planning()` → verify happy path expected behavior
-15. 🔴 `pg_capacity_planning({})` → verify structured P154 error response or valid defaults
-16. `pg_resource_usage_analyze()` → verify happy path expected behavior
-17. 🔴 `pg_resource_usage_analyze({})` → verify structured P154 error response or valid defaults
+7. `pg_alert_threshold_set({metric: "connection_usage"})` → verify thresholds returned
+8. `pg_alert_threshold_set({metric: "invalid_metric_xyz"})` → `{success: false}` structured error
+9. 🔴 `pg_table_sizes({})` → verify returns handler error or valid defaults (not MCP error)
+10. 🔴 `pg_table_sizes({limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
+11. `pg_capacity_planning()` → verify happy path expected behavior
+12. 🔴 `pg_capacity_planning({})` → verify structured P154 error response or valid defaults
+13. `pg_system_health()` → verify happy path expected behavior
+14. 🔴 `pg_system_health({})` → verify structured P154 error response or valid defaults

@@ -1,5 +1,5 @@
 /**
- * postgres-mcp - Code Mode Top-Level Aliases (Monitoring, Extensions & Docstore Part 2)
+ * postgres-mcp - Code Mode Top-Level Aliases (Monitoring, Replication, Backup, Ecosystem & Extensions Part 2)
  */
 
 import type { TopLevelAlias } from "./aliases-part1.js";
@@ -12,13 +12,19 @@ export const TOP_LEVEL_ALIASES_PART_2: readonly TopLevelAlias[] = [
   { group: "monitoring", bindingName: "serverVersion", methodName: "serverVersion" },
   { group: "monitoring", bindingName: "uptime", methodName: "uptime" },
   { group: "monitoring", bindingName: "showSettings", methodName: "showSettings" },
-  { group: "monitoring", bindingName: "recoveryStatus", methodName: "recoveryStatus" },
-  { group: "monitoring", bindingName: "replicationStatus", methodName: "replicationStatus" },
   { group: "monitoring", bindingName: "capacityPlanning", methodName: "capacityPlanning" },
   { group: "monitoring", bindingName: "resourceUsageAnalyze", methodName: "resourceUsageAnalyze" },
   { group: "monitoring", bindingName: "systemHealth", methodName: "resourceUsageAnalyze" },
   { group: "monitoring", bindingName: "alertThresholdSet", methodName: "alertThresholdSet" },
   { group: "monitoring", bindingName: "activeConnections", methodName: "connectionStats" },
+  // replication
+  { group: "replication", bindingName: "recoveryStatus", methodName: "recoveryStatus" },
+  { group: "replication", bindingName: "replicationStatus", methodName: "status" },
+  { group: "replication", bindingName: "replicationLag", methodName: "lag" },
+  { group: "replication", bindingName: "replicationSlots", methodName: "slots" },
+  { group: "replication", bindingName: "walStatus", methodName: "walStatus" },
+  { group: "replication", bindingName: "walReceiver", methodName: "walReceiver" },
+  { group: "replication", bindingName: "logicalReplication", methodName: "logicalReplication" },
   // backup
   { group: "backup", bindingName: "dumpTable", methodName: "dumpTable" },
   { group: "backup", bindingName: "dumpSchema", methodName: "dumpSchema" },
@@ -98,4 +104,14 @@ export const TOP_LEVEL_ALIASES_PART_2: readonly TopLevelAlias[] = [
   { group: "docstore", bindingName: "docModify", methodName: "modify" },
   { group: "docstore", bindingName: "docRemove", methodName: "remove" },
   { group: "docstore", bindingName: "docCreateIndex", methodName: "createIndex" },
+  // pgbouncer
+  { group: "pgbouncer", bindingName: "bouncerPools", methodName: "bouncerPools" },
+  { group: "pgbouncer", bindingName: "bouncerStats", methodName: "bouncerStats" },
+  // patroni
+  { group: "patroni", bindingName: "patroniStatus", methodName: "status" },
+  { group: "patroni", bindingName: "patroniCluster", methodName: "cluster" },
+  { group: "patroni", bindingName: "patroniHealth", methodName: "health" },
+  // pgbackrest
+  { group: "pgbackrest", bindingName: "backrestInfo", methodName: "backrestInfo" },
+  { group: "pgbackrest", bindingName: "backrestCheck", methodName: "backrestCheck" },
 ];

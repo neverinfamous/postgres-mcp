@@ -21,6 +21,10 @@ export type {
   TableInfo,
   DdlTableTarget,
   SchemaChangeEvent,
+  PgBouncerConfig,
+  PatroniConfig,
+  PgBackRestConfig,
+  EcosystemConfig,
 } from "./database.js";
 
 // Schema metadata types

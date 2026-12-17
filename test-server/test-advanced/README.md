@@ -11,7 +11,7 @@ This directory contains the "Second-Pass" advanced tests for the `postgres-mcp` 
 
 ## Execution Parts
 
-The original monolithic advanced stress testing suite was split into 31 granular parts to preserve agent attention spans and prevent LLM context window exhaustion. Each file strictly tests one major domain or cross-domain group.
+The original monolithic advanced stress testing suite was split into 35 granular parts to preserve agent attention spans and prevent LLM context window exhaustion. Each file strictly tests one major domain or cross-domain group.
 
 | File                                       | Primary Focus | Key Validations                                                                                       |
 | ------------------------------------------ | ------------- | ----------------------------------------------------------------------------------------------------- |
@@ -45,6 +45,10 @@ The original monolithic advanced stress testing suite was split into 31 granular
 | `test-tools-advanced-security.md`          | Security      | Boundary audit limits, idempotency, data masking matrices, SQL injection resilience, payload bounds.  |
 | `test-tools-advanced-roles.md`             | Roles         | Duplicate role idempotency, full RBAC pipeline, RLS toggle, SQL injection resilience, payload bounds. |
 | `test-tools-advanced-docstore.md`          | Docstore      | JSONB collection boundaries, lifecycle pipelines, filter operator matrices, payload bounds.           |
+| `test-tools-advanced-replication.md`       | Replication   | Streaming/logical replication lag, slot retention, WAL archiver, credential redaction.                |
+| `test-tools-advanced-pgbouncer.md`         | PgBouncer     | Opt-in fail-closed bounds, Simple Query admin console, config redaction, readonly barriers.           |
+| `test-tools-advanced-patroni.md`           | Patroni       | Opt-in SSRF/DNS-pinned REST bounds, HTTP 503 health parsing, `confirm: true` guards, DCS redaction.   |
+| `test-tools-advanced-pgbackrest.md`        | pgBackRest    | Opt-in subprocess allowlist bounds, stanza validation, dry-run default & triple-gated PITR restore.   |
 
 ## Agent Execution Protocol
 

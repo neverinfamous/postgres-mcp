@@ -1,0 +1,216 @@
+{
+  "title": "PostgreSQL HA & Ecosystem Telemetry (PgBouncer, Patroni, pgBackRest, Replication)",
+  "description": "Portable HA and ecosystem observability for postgres-mcp: PgBouncer pools and wait times, Patroni cluster health and timelines, replication lag and WAL archiver status, ecosystem MCP tool latency/errors, and container error logs.",
+  "layout_type": "ordered",
+  "reflow_type": "fixed",
+  "notify_list": [],
+  "template_variables": [
+    {
+      "name": "scope",
+      "default": "*",
+      "available_values": []
+    }
+  ],
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "## HA & Ecosystem Health Overview (PgBouncer · Patroni · Replication · WAL Archiver)",
+        "background_color": "vivid_blue",
+        "font_size": "18",
+        "text_align": "left",
+        "vertical_align": "center",
+        "has_padding": true
+      },
+      "layout": { "x": 0, "y": 0, "width": 12, "height": 1 }
+    },
+    {
+      "definition": {
+        "title": "PgBouncer Health",
+        "type": "check_status",
+        "check": "pgbouncer.can_connect",
+        "group": "*",
+        "grouping": "cluster",
+        "tags": []
+      },
+      "layout": { "x": 0, "y": 1, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Patroni REST API",
+        "type": "check_status",
+        "check": "http.can_connect",
+        "group": "*",
+        "grouping": "cluster",
+        "tags": ["service:patroni"]
+      },
+      "layout": { "x": 3, "y": 1, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "Connected Replicas",
+        "type": "query_value",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "replicas" }],
+            "queries": [
+              { "data_source": "metrics", "name": "replicas", "aggregator": "max", "query": "max:postgresql.archiver_ext.connected_replicas{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 1, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "WAL Archive Failures",
+        "type": "query_value",
+        "autoscale": true,
+        "precision": 0,
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "formula": "failed" }],
+            "queries": [
+              { "data_source": "metrics", "name": "failed", "aggregator": "sum", "query": "sum:postgresql.archiver_ext.failed_count{$scope}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 9, "y": 1, "width": 3, "height": 2 }
+    },
+    {
+      "definition": {
+        "title": "PgBouncer Client & Server Pool Connections",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Clients Active", "formula": "cl_active" },
+              { "alias": "Clients Waiting", "formula": "cl_waiting" },
+              { "alias": "Servers Active", "formula": "sv_active" },
+              { "alias": "Servers Idle", "formula": "sv_idle" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "cl_active", "query": "sum:pgbouncer.pools.cl_active{$scope}" },
+              { "data_source": "metrics", "name": "cl_waiting", "query": "sum:pgbouncer.pools.cl_waiting{$scope}" },
+              { "data_source": "metrics", "name": "sv_active", "query": "sum:pgbouncer.pools.sv_active{$scope}" },
+              { "data_source": "metrics", "name": "sv_idle", "query": "sum:pgbouncer.pools.sv_idle{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 3, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "PgBouncer Max Wait (s) & Query Rate",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Max Wait (s)", "formula": "wait" },
+              { "alias": "Queries/s", "formula": "qps" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "wait", "query": "max:pgbouncer.pools.maxwait{$scope}" },
+              { "data_source": "metrics", "name": "qps", "query": "sum:pgbouncer.stats.queries_per_second{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 3, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Patroni Leader, Timeline & XLog Replay",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Primary Nodes", "formula": "primary" },
+              { "alias": "Running Nodes", "formula": "running" },
+              { "alias": "Timeline", "formula": "tli" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "primary", "query": "sum:patroni.patroni_primary{$scope}" },
+              { "data_source": "metrics", "name": "running", "query": "sum:patroni.patroni_postgres_running{$scope}" },
+              { "data_source": "metrics", "name": "tli", "query": "max:patroni.patroni_timeline{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 6, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Ecosystem & Replication MCP Tool Calls",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "bars",
+            "formulas": [
+              { "alias": "Calls", "formula": "calls" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "calls", "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{tool:pg_bouncer_* OR tool:pg_patroni_* OR tool:pg_backrest_* OR tool:pg_replication_* OR tool:pg_wal_* OR tool:pg_recovery_status OR tool:pg_logical_replication} by {tool}.as_count()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 6, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Ecosystem & Replication MCP Tool P95 Latency (ms)",
+        "type": "query_table",
+        "has_search_bar": "never",
+        "requests": [
+          {
+            "response_format": "scalar",
+            "formulas": [{ "cell_display_mode": "bar", "formula": "top(p95, 15, 'mean', 'desc')" }],
+            "queries": [
+              { "data_source": "metrics", "name": "p95", "aggregator": "avg", "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{tool:pg_bouncer_* OR tool:pg_patroni_* OR tool:pg_backrest_* OR tool:pg_replication_* OR tool:pg_wal_* OR tool:pg_recovery_status OR tool:pg_logical_replication} by {tool}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 9, "width": 6, "height": 4 }
+    },
+    {
+      "definition": {
+        "title": "Ecosystem & HA Error Logs (PgBouncer / Patroni / pgBackRest / PG)",
+        "type": "list_stream",
+        "requests": [
+          {
+            "response_format": "event_list",
+            "query": {
+              "data_source": "logs_stream",
+              "query_string": "source:(pgbouncer OR patroni OR pgbackrest OR postgresql) status:(error OR warn OR critical)"
+            },
+            "columns": [
+              { "field": "status_line", "width": "auto" },
+              { "field": "timestamp", "width": "auto" },
+              { "field": "content", "width": "auto" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 9, "width": 6, "height": 4 }
+    }
+  ]
+}

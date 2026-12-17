@@ -21,7 +21,6 @@ import {
   ServerVersionOutputSchema,
   ShowSettingsOutputSchema,
   UptimeOutputSchema,
-  RecoveryStatusOutputSchema,
 } from "../../schemas/index.js";
 
 // =============================================================================
@@ -176,37 +175,6 @@ export function createUptimeTool(adapter: PostgresAdapter): ToolDefinition {
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_uptime" });
-      }
-    },
-  };
-}
-
-// =============================================================================
-// pg_recovery_status
-// =============================================================================
-
-export function createRecoveryStatusTool(
-  adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_recovery_status",
-    description: "Check if server is in recovery mode (replica).",
-    group: "monitoring",
-    inputSchema: z.object({}).strict(),
-    outputSchema: RecoveryStatusOutputSchema,
-    annotations: readOnly("Recovery Status"),
-    icons: getToolIcons("monitoring", readOnly("Recovery Status")),
-    handler: async (_params: unknown, _context: RequestContext) => {
-      try {
-        const sql = `SELECT pg_is_in_recovery() as in_recovery,
-                          CASE WHEN pg_is_in_recovery()
-                              THEN pg_last_xact_replay_timestamp()
-                              ELSE NULL
-                          END as last_replay_timestamp`;
-        const result = await adapter.executeQuery(sql);
-        return { success: true, ...result.rows?.[0] };
-      } catch (err) {
-        return formatHandlerErrorResponse(err, { tool: "pg_recovery_status" });
       }
     },
   };

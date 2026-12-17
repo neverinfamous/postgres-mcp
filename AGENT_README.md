@@ -1,6 +1,6 @@
 # Agent Quick Reference: postgres-mcp
 
-> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.5.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering & meta-groups across 25 tool groups (284 tools), `isolated-vm` V8 isolate Code Mode, OAuth 2.1, `ALLOWED_IO_ROOTS` filesystem sandboxing, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, `MetricsRegistry` (`postgres://metrics` + Prometheus `/metrics`), `SystemDb` SQLite sidecar (`pg_audit_search`), opt-in OpenTelemetry, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`).
+> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.5.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering & meta-groups across 29 tool groups (320 tools), `isolated-vm` V8 isolate Code Mode, OAuth 2.1, `ALLOWED_IO_ROOTS` filesystem sandboxing, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, `MetricsRegistry` (`postgres://metrics` + Prometheus `/metrics`), `SystemDb` SQLite sidecar (`pg_audit_search`), opt-in OpenTelemetry, opt-in ecosystem integrations (`PgBouncer`, `Patroni`, `pgBackRest`), dedicated `replication` group, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`).
 
 ## Key Commands (`pnpm`)
 
@@ -81,7 +81,7 @@ postgres-mcp/
 │   ├── test-database.sql                         # Core seed SQL for test_* tables
 │   ├── test-preflight.md                         # Pre-flight slim instructions and resource validation
 │   ├── test-resources.sql                        # Seed SQL for resource test data
-│   └── Tool-Reference.md                         # Complete reference of 284 MCP tools by group
+│   └── Tool-Reference.md                         # Complete reference of 320 MCP tools by group
 ├── tests/                                        # Integration and Playwright E2E test suites
 │   ├── e2e/ (57 files)                           # Playwright MCP protocol, auth, and HTTP transport specs
 │   └── README.md                                 # Test suite organization and execution guide

@@ -252,6 +252,50 @@
     },
     {
       "definition": {
+        "title": "WAL Archiver Throughput & Failures",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "bars",
+            "formulas": [
+              { "alias": "WAL Archived/s", "formula": "archived" },
+              { "alias": "Archive Failures/s", "formula": "failed" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "archived", "query": "sum:postgresql.archiver_ext.archived_count{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "failed", "query": "sum:postgresql.archiver_ext.failed_count{$scope}.as_rate()" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 0, "y": 13, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
+        "title": "Replication Lag & Retained Slot WAL (bytes)",
+        "type": "timeseries",
+        "show_legend": true,
+        "requests": [
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "formulas": [
+              { "alias": "Replication Delay (s)", "formula": "delay" },
+              { "alias": "Max Slot Retained WAL (bytes)", "formula": "wal" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "delay", "query": "max:postgresql.replication_delay{$scope}" },
+              { "data_source": "metrics", "name": "wal", "query": "max:postgresql.health_ext.max_slot_retained_wal_bytes{$scope}" }
+            ]
+          }
+        ]
+      },
+      "layout": { "x": 6, "y": 13, "width": 6, "height": 3 }
+    },
+    {
+      "definition": {
         "title": "PostgreSQL Server Error & Warning Logs",
         "type": "list_stream",
         "requests": [
@@ -269,7 +313,7 @@
           }
         ]
       },
-      "layout": { "x": 0, "y": 13, "width": 12, "height": 4 }
+      "layout": { "x": 0, "y": 16, "width": 12, "height": 4 }
     }
   ]
 }

@@ -1,8 +1,8 @@
 /**
  * PostgreSQL Monitoring Tools
  *
- * Database health, sizes, connections, and replication status.
- * 11 tools total.
+ * Database health, sizes, connections, settings, and capacity planning.
+ * 9 tools total (replication tools moved to `replication` group).
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -13,11 +13,9 @@ import {
   createDatabaseSizeTool,
   createTableSizesTool,
   createConnectionStatsTool,
-  createReplicationStatusTool,
   createServerVersionTool,
   createShowSettingsTool,
   createUptimeTool,
-  createRecoveryStatusTool,
 } from "./basic.js";
 
 // Advanced analysis tools
@@ -33,11 +31,9 @@ export function getMonitoringTools(adapter: PostgresAdapter): ToolDefinition[] {
     createDatabaseSizeTool(adapter),
     createTableSizesTool(adapter),
     createConnectionStatsTool(adapter),
-    createReplicationStatusTool(adapter),
     createServerVersionTool(adapter),
     createShowSettingsTool(adapter),
     createUptimeTool(adapter),
-    createRecoveryStatusTool(adapter),
     createCapacityPlanningTool(adapter),
     createSystemHealthTool(adapter),
     createAlertThresholdSetTool(adapter),
@@ -49,11 +45,9 @@ export {
   createDatabaseSizeTool,
   createTableSizesTool,
   createConnectionStatsTool,
-  createReplicationStatusTool,
   createServerVersionTool,
   createShowSettingsTool,
   createUptimeTool,
-  createRecoveryStatusTool,
   createCapacityPlanningTool,
   createSystemHealthTool,
   createAlertThresholdSetTool,

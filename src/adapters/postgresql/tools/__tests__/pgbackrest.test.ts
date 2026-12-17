@@ -1,0 +1,186 @@
+/**
+ * postgres-mcp - pgBackRest CLI Tools Unit Tests
+ *
+ * Tests all 10 pgBackRest tools, strict stanza/set/PITR validation,
+ * unconfigured fail-closed errors, triple-gated pg_backrest_restore,
+ * and readonly barrier enforcement.
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { getPgBackRestTools } from "../pgbackrest/index.js";
+import { setPgBackRestExecutorForTesting } from "../pgbackrest/exec.js";
+import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import {
+  createMockPostgresAdapter,
+  createMockRequestContext,
+} from "../../../../__tests__/mocks/index.js";
+
+function createConfiguredAdapter(allowRestore = false) {
+  const mock = createMockPostgresAdapter();
+  (mock as Record<string, unknown>).getEcosystemConfig = vi.fn(() => ({
+    pgbackrest: {
+      binPath: "pgbackrest",
+      stanza: "main",
+      timeoutMs: 30_000,
+      allowRestore,
+    },
+  }));
+  return mock as unknown as PostgresAdapter;
+}
+
+describe("pgBackRest tools", () => {
+  let adapter: PostgresAdapter;
+  let tools: ReturnType<typeof getPgBackRestTools>;
+  let ctx: ReturnType<typeof createMockRequestContext>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    adapter = createConfiguredAdapter(false);
+    tools = getPgBackRestTools(adapter);
+    ctx = createMockRequestContext();
+  });
+
+  afterEach(() => {
+    setPgBackRestExecutorForTesting(null);
+  });
+
+  const findTool = (name: string) => {
+    const tool = tools.find((t) => t.name === name);
+    if (!tool) throw new Error(`Tool ${name} not found`);
+    return tool;
+  };
+
+  it("registers 10 pgbackrest tools with accurate annotations", () => {
+    expect(tools).toHaveLength(10);
+    expect(findTool("pg_backrest_info").annotations?.readOnlyHint).toBe(true);
+    expect(findTool("pg_backrest_check").annotations?.readOnlyHint).toBe(true);
+    expect(findTool("pg_backrest_verify").annotations?.readOnlyHint).toBe(true);
+    expect(findTool("pg_backrest_version").annotations?.readOnlyHint).toBe(true);
+    expect(findTool("pg_backrest_restore").annotations?.destructiveHint).toBe(
+      true,
+    );
+    expect(findTool("pg_backrest_expire").annotations?.destructiveHint).toBe(
+      true,
+    );
+  });
+
+  it("fails closed with PGBACKREST_NOT_CONFIGURED when unconfigured", async () => {
+    const unconfigured = createMockPostgresAdapter() as unknown as PostgresAdapter;
+    const info = getPgBackRestTools(unconfigured).find(
+      (t) => t.name === "pg_backrest_info",
+    )!;
+    const res = (await info.handler({}, ctx)) as {
+      success: boolean;
+      code?: string;
+    };
+    expect(res.success).toBe(false);
+    expect(res.code).toBe("PGBACKREST_NOT_CONFIGURED");
+  });
+
+  it("rejects option-injection stanza names", async () => {
+    const mockExec = vi.fn();
+    setPgBackRestExecutorForTesting(mockExec);
+    const res = (await findTool("pg_backrest_info").handler(
+      { stanza: "--config=/etc/passwd" },
+      ctx,
+    )) as { success: boolean };
+    expect(res.success).toBe(false);
+    expect(mockExec).not.toHaveBeenCalled();
+  });
+
+  it("parses JSON output in pg_backrest_info", async () => {
+    setPgBackRestExecutorForTesting(async (_cfg, args) => {
+      expect(args).toEqual(["info", "--output=json", "--stanza=main"]);
+      return {
+        stdout: JSON.stringify([{ name: "main", backup: [] }]),
+        stderr: "",
+        exitCode: 0,
+      };
+    });
+    const res = (await findTool("pg_backrest_info").handler({}, ctx)) as {
+      stanzas: { name: string }[];
+      count: number;
+    };
+    expect(res.count).toBe(1);
+    expect(res.stanzas[0]?.name).toBe("main");
+  });
+
+  it("executes pg_backrest_backup with explicit type and blocks under readonly context", async () => {
+    const mockExec = vi.fn().mockResolvedValue({
+      stdout: "backup completed",
+      stderr: "",
+      exitCode: 0,
+    });
+    setPgBackRestExecutorForTesting(mockExec);
+
+    const res = (await findTool("pg_backrest_backup").handler(
+      { type: "diff" },
+      ctx,
+    )) as { success: boolean; command: string };
+    expect(res.success).toBe(true);
+    expect(res.command).toBe("backup --type=diff");
+    expect(mockExec).toHaveBeenCalledWith(
+      expect.anything(),
+      ["--stanza=main", "--type=diff", "backup"],
+    );
+
+    const readonlyBlocked = (await runInReadonlyContext(true, () =>
+      findTool("pg_backrest_backup").handler({ type: "incr" }, ctx),
+    )) as { success: boolean; error: string };
+    expect(readonlyBlocked.success).toBe(false);
+    expect(readonlyBlocked.error).toMatch(/readonly/i);
+  });
+
+  it("defaults pg_backrest_restore to dryRun: true without executing CLI", async () => {
+    const mockExec = vi.fn();
+    setPgBackRestExecutorForTesting(mockExec);
+
+    const res = (await findTool("pg_backrest_restore").handler({}, ctx)) as {
+      dryRun: boolean;
+      command: string;
+      plannedArgs: string[];
+    };
+    expect(res.dryRun).toBe(true);
+    expect(res.command).toBe("restore");
+    expect(res.plannedArgs).toContain("restore");
+    expect(mockExec).not.toHaveBeenCalled();
+  });
+
+  it("blocks live pg_backrest_restore unless allowRestore flag AND confirm: true are set", async () => {
+    const mockExec = vi.fn();
+    setPgBackRestExecutorForTesting(mockExec);
+
+    // Gate 1: allowRestore is false
+    const deniedFlag = (await findTool("pg_backrest_restore").handler(
+      { dryRun: false, confirm: true },
+      ctx,
+    )) as { success: boolean; error?: string };
+    expect(deniedFlag.success).toBe(false);
+    expect(deniedFlag.error).toMatch(/allow-pgbackrest-restore/i);
+
+    // Gate 2: allowRestore is true, confirm omitted
+    const restoreAdapter = createConfiguredAdapter(true);
+    const restoreTools = getPgBackRestTools(restoreAdapter);
+    const restoreTool = restoreTools.find(
+      (t) => t.name === "pg_backrest_restore",
+    )!;
+    const deniedConfirm = (await restoreTool.handler(
+      { dryRun: false },
+      ctx,
+    )) as { success: boolean };
+    expect(deniedConfirm.success).toBe(false);
+    expect(mockExec).not.toHaveBeenCalled();
+  });
+
+  it("runs pg_backrest_version without requiring a stanza", async () => {
+    setPgBackRestExecutorForTesting(async (_cfg, args) => {
+      expect(args).toEqual(["version"]);
+      return { stdout: "pgBackRest 2.54.2\n", stderr: "", exitCode: 0 };
+    });
+    const res = (await findTool("pg_backrest_version").handler({}, ctx)) as {
+      version: string;
+    };
+    expect(res.version).toBe("2.54.2");
+  });
+});

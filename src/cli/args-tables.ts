@@ -20,6 +20,32 @@ export interface ArgAccumulator {
   pgDatabase?: string | undefined;
   pgSsl: boolean;
   poolMax?: number | undefined;
+  pgbouncer?: string | undefined;
+  pgbouncerHost?: string | undefined;
+  pgbouncerPort?: number | undefined;
+  pgbouncerUser?: string | undefined;
+  pgbouncerPassword?: string | undefined;
+  pgbouncerDatabase?: string | undefined;
+  pgbouncerSsl: boolean;
+  pgbouncerTimeout?: number | undefined;
+  patroniUrl?: string | undefined;
+  patroniUrls?: string | undefined;
+  patroniAuthToken?: string | undefined;
+  patroniUsername?: string | undefined;
+  patroniPassword?: string | undefined;
+  patroniTlsCa?: string | undefined;
+  patroniTlsCert?: string | undefined;
+  patroniTlsKey?: string | undefined;
+  patroniAllowHttp: boolean;
+  patroniAllowPrivateIps: boolean;
+  patroniTimeout?: number | undefined;
+  pgbackrestPath?: string | undefined;
+  pgbackrestConfig?: string | undefined;
+  pgbackrestStanza?: string | undefined;
+  pgbackrestRepoPath?: string | undefined;
+  pgbackrestDockerContainer?: string | undefined;
+  pgbackrestTimeout?: number | undefined;
+  allowPgbackrestRestore: boolean;
 }
 
 export const STRING_RESULT_FLAGS: ReadonlyMap<
@@ -51,6 +77,24 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
   | "oauthIssuer"
   | "oauthAudience"
   | "oauthJwksUri"
+  | "pgbouncer"
+  | "pgbouncerHost"
+  | "pgbouncerUser"
+  | "pgbouncerPassword"
+  | "pgbouncerDatabase"
+  | "patroniUrl"
+  | "patroniUrls"
+  | "patroniAuthToken"
+  | "patroniUsername"
+  | "patroniPassword"
+  | "patroniTlsCa"
+  | "patroniTlsCert"
+  | "patroniTlsKey"
+  | "pgbackrestPath"
+  | "pgbackrestConfig"
+  | "pgbackrestStanza"
+  | "pgbackrestRepoPath"
+  | "pgbackrestDockerContainer"
 > = new Map([
   ["--postgres", "pgConnectionString"],
   ["--host", "pgHost"],
@@ -60,15 +104,43 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
   ["--oauth-issuer", "oauthIssuer"],
   ["--oauth-audience", "oauthAudience"],
   ["--oauth-jwks-uri", "oauthJwksUri"],
+  ["--pgbouncer", "pgbouncer"],
+  ["--pgbouncer-host", "pgbouncerHost"],
+  ["--pgbouncer-user", "pgbouncerUser"],
+  ["--pgbouncer-password", "pgbouncerPassword"],
+  ["--pgbouncer-database", "pgbouncerDatabase"],
+  ["--patroni-url", "patroniUrl"],
+  ["--patroni-urls", "patroniUrls"],
+  ["--patroni-auth-token", "patroniAuthToken"],
+  ["--patroni-username", "patroniUsername"],
+  ["--patroni-password", "patroniPassword"],
+  ["--patroni-tls-ca", "patroniTlsCa"],
+  ["--patroni-tls-cert", "patroniTlsCert"],
+  ["--patroni-tls-key", "patroniTlsKey"],
+  ["--pgbackrest-path", "pgbackrestPath"],
+  ["--pgbackrest-config", "pgbackrestConfig"],
+  ["--pgbackrest-stanza", "pgbackrestStanza"],
+  ["--pgbackrest-repo-path", "pgbackrestRepoPath"],
+  ["--pgbackrest-docker-container", "pgbackrestDockerContainer"],
 ]);
 
 export const INT_ACC_FLAGS: ReadonlyMap<
   string,
-  "pgPort" | "poolMax" | "oauthClockTolerance"
+  | "pgPort"
+  | "poolMax"
+  | "oauthClockTolerance"
+  | "pgbouncerPort"
+  | "pgbouncerTimeout"
+  | "patroniTimeout"
+  | "pgbackrestTimeout"
 > = new Map([
   ["--pg-port", "pgPort"],
   ["--pool-max", "poolMax"],
   ["--oauth-clock-tolerance", "oauthClockTolerance"],
+  ["--pgbouncer-port", "pgbouncerPort"],
+  ["--pgbouncer-timeout", "pgbouncerTimeout"],
+  ["--patroni-timeout", "patroniTimeout"],
+  ["--pgbackrest-timeout", "pgbackrestTimeout"],
 ]);
 
 export function printVersion(): void {

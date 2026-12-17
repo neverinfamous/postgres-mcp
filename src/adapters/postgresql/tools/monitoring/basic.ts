@@ -10,7 +10,6 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -25,15 +24,17 @@ import {
   DatabaseSizeOutputSchema,
   TableSizesOutputSchema,
   ConnectionStatsOutputSchema,
-  ReplicationStatusOutputSchema,
 } from "../../schemas/index.js";
 
 export {
   createServerVersionTool,
   createShowSettingsTool,
   createUptimeTool,
-  createRecoveryStatusTool,
 } from "./server-info.js";
+export {
+  createReplicationStatusTool,
+  createRecoveryStatusTool,
+} from "../replication/status.js";
 
 // =============================================================================
 // pg_database_size
@@ -261,50 +262,6 @@ export function createConnectionStatsTool(
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_connection_stats" });
-      }
-    },
-  };
-}
-
-// =============================================================================
-// pg_replication_status
-// =============================================================================
-
-export function createReplicationStatusTool(
-  adapter: PostgresAdapter,
-): ToolDefinition {
-  return {
-    name: "pg_replication_status",
-    description: "Check replication status and lag.",
-    group: "monitoring",
-    inputSchema: z.object({}).strict(),
-    outputSchema: ReplicationStatusOutputSchema,
-    annotations: readOnly("Replication Status"),
-    icons: getToolIcons("monitoring", readOnly("Replication Status")),
-    handler: async (_params: unknown, _context: RequestContext) => {
-      try {
-        const recoveryResult = await adapter.executeQuery(
-          `SELECT pg_is_in_recovery() as is_replica`,
-        );
-        const isReplica = recoveryResult.rows?.[0]?.["is_replica"];
-
-        if (isReplica === true) {
-          const sql = `SELECT
-                              now() - pg_last_xact_replay_timestamp() as replay_lag,
-                              pg_last_wal_receive_lsn() as receive_lsn,
-                              pg_last_wal_replay_lsn() as replay_lsn`;
-          const result = await adapter.executeQuery(sql);
-          return { success: true, role: "replica", ...result.rows?.[0] };
-        }
-        const sql = `SELECT client_addr, state, sent_lsn, write_lsn, flush_lsn, replay_lsn,
-                            now() - backend_start as connection_duration
-                            FROM pg_stat_replication`;
-        const result = await adapter.executeQuery(sql);
-        return { success: true, role: "primary", replicas: result.rows };
-      } catch (err) {
-        return formatHandlerErrorResponse(err, {
-          tool: "pg_replication_status",
-        });
       }
     },
   };

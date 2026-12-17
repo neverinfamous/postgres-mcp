@@ -1,0 +1,16 @@
+# postgres-mcp Tool Group Testing: [patroni]
+
+**ESSENTIAL INSTRUCTIONS**: Execute every numbered test using direct MCP tool calls (**NOT** Code Mode). Requires opt-in `--patroni-url` / `PATRONI_URL` (verify `PATRONI_NOT_CONFIGURED` when unset).
+
+### patroni Group-Specific Testing (10 tools + 1 codemode)
+
+1. `pg_patroni_status` | 2. `pg_patroni_cluster` | 3. `pg_patroni_health` | 4. `pg_patroni_config` | 5. `pg_patroni_history`
+6. `pg_patroni_switchover` | 7. `pg_patroni_failover` | 8. `pg_patroni_reinitialize` | 9. `pg_patroni_pause` | 10. `pg_patroni_resume`
+
+#### Deterministic Checklist
+1. Without `--patroni-url`: `pg_patroni_status({})` → `{success: false, code: "PATRONI_NOT_CONFIGURED"}`
+2. With `--patroni-url`: `pg_patroni_status({})`, `pg_patroni_cluster({})`, `pg_patroni_health({check: "primary"})` (200 or 503 parsed cleanly), `pg_patroni_history({})`
+3. `pg_patroni_config({})` → verify `authentication`/`superuser`/`replication`/`password` keys are `[REDACTED]`
+4. 🔴 `pg_patroni_failover({candidate: "node2"})` (missing `confirm: true`) → structured handler error `{success: false}`
+5. 🔴 `pg_patroni_reinitialize({member: "node2"})` (missing `confirm: true`) → structured handler error `{success: false}`
+6. 🔴 `pg_patroni_switchover({})` → structured handler error `{success: false}`

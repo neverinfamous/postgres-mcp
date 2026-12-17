@@ -23,8 +23,8 @@ describe("getMonitoringTools", () => {
     tools = getMonitoringTools(adapter);
   });
 
-  it("should return 11 monitoring tools", () => {
-    expect(tools).toHaveLength(11);
+  it("should return 9 monitoring tools", () => {
+    expect(tools).toHaveLength(9);
   });
 
   it("should have all expected tool names", () => {
@@ -32,11 +32,9 @@ describe("getMonitoringTools", () => {
     expect(toolNames).toContain("pg_database_size");
     expect(toolNames).toContain("pg_table_sizes");
     expect(toolNames).toContain("pg_connection_stats");
-    expect(toolNames).toContain("pg_replication_status");
     expect(toolNames).toContain("pg_server_version");
     expect(toolNames).toContain("pg_show_settings");
     expect(toolNames).toContain("pg_uptime");
-    expect(toolNames).toContain("pg_recovery_status");
     expect(toolNames).toContain("pg_capacity_planning");
     expect(toolNames).toContain("pg_system_health");
     expect(toolNames).toContain("pg_alert_threshold_set");
@@ -69,11 +67,9 @@ describe("Tool Annotations", () => {
       "pg_database_size",
       "pg_table_sizes",
       "pg_connection_stats",
-      "pg_replication_status",
       "pg_server_version",
       "pg_show_settings",
       "pg_uptime",
-      "pg_recovery_status",
       "pg_capacity_planning",
       "pg_system_health",
     ];
@@ -380,140 +376,6 @@ describe("pg_uptime", () => {
     mockAdapter.executeQuery.mockRejectedValueOnce(pgError);
 
     const tool = tools.find((t) => t.name === "pg_uptime")!;
-    const result = (await tool.handler({}, mockContext)) as {
-      success: boolean;
-      error: string;
-    };
-
-    expect(result.success).toBe(false);
-    expect(result.error).toContain("connection refused");
-  });
-});
-
-describe("pg_replication_status", () => {
-  let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
-  let tools: ReturnType<typeof getMonitoringTools>;
-  let mockContext: ReturnType<typeof createMockRequestContext>;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockAdapter = createMockPostgresAdapter();
-    tools = getMonitoringTools(mockAdapter as unknown as PostgresAdapter);
-    mockContext = createMockRequestContext();
-  });
-
-  it("should detect primary role with replicas", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ is_replica: false }] })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            client_addr: "192.168.1.100",
-            state: "streaming",
-            sent_lsn: "0/3000000",
-          },
-        ],
-      });
-
-    const tool = tools.find((t) => t.name === "pg_replication_status")!;
-    const result = (await tool.handler({}, mockContext)) as {
-      role: string;
-      replicas: unknown[];
-    };
-
-    expect(result.role).toBe("primary");
-    expect(result.replicas).toHaveLength(1);
-  });
-
-  it("should detect replica role with lag info", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ is_replica: true }] })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            replay_lag: "00:00:05",
-            receive_lsn: "0/3000000",
-            replay_lsn: "0/2800000",
-          },
-        ],
-      });
-
-    const tool = tools.find((t) => t.name === "pg_replication_status")!;
-    const result = (await tool.handler({}, mockContext)) as {
-      role: string;
-      replay_lag: string;
-    };
-
-    expect(result.role).toBe("replica");
-    expect(result).toHaveProperty("replay_lag");
-  });
-
-  it("should return structured error on query failure", async () => {
-    const pgError = new Error("connection refused") as Error & {
-      code: string;
-    };
-    pgError.code = "08001";
-    mockAdapter.executeQuery.mockRejectedValueOnce(pgError);
-
-    const tool = tools.find((t) => t.name === "pg_replication_status")!;
-    const result = (await tool.handler({}, mockContext)) as {
-      success: boolean;
-      error: string;
-    };
-
-    expect(result.success).toBe(false);
-    expect(result.error).toContain("connection refused");
-  });
-});
-
-describe("pg_recovery_status", () => {
-  let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
-  let tools: ReturnType<typeof getMonitoringTools>;
-  let mockContext: ReturnType<typeof createMockRequestContext>;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockAdapter = createMockPostgresAdapter();
-    tools = getMonitoringTools(mockAdapter as unknown as PostgresAdapter);
-    mockContext = createMockRequestContext();
-  });
-
-  it("should detect primary mode (not in recovery)", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ in_recovery: false, last_replay_timestamp: null }],
-    });
-
-    const tool = tools.find((t) => t.name === "pg_recovery_status")!;
-    const result = (await tool.handler({}, mockContext)) as {
-      in_recovery: boolean;
-    };
-
-    expect(result.in_recovery).toBe(false);
-  });
-
-  it("should detect replica mode (in recovery)", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
-        { in_recovery: true, last_replay_timestamp: "2024-01-01T12:00:00Z" },
-      ],
-    });
-
-    const tool = tools.find((t) => t.name === "pg_recovery_status")!;
-    const result = (await tool.handler({}, mockContext)) as {
-      in_recovery: boolean;
-    };
-
-    expect(result.in_recovery).toBe(true);
-  });
-
-  it("should return structured error on query failure", async () => {
-    const pgError = new Error("connection refused") as Error & {
-      code: string;
-    };
-    pgError.code = "08001";
-    mockAdapter.executeQuery.mockRejectedValueOnce(pgError);
-
-    const tool = tools.find((t) => t.name === "pg_recovery_status")!;
     const result = (await tool.handler({}, mockContext)) as {
       success: boolean;
       error: string;
@@ -1853,38 +1715,12 @@ describe("monitoring/basic.ts — uncovered branches", () => {
     expect(result.success).toBe(false);
   });
 
-  // basic.ts L512-516: pg_recovery_status DB error
-  it("pg_recovery_status should return error on DB failure", async () => {
-    mockAdapter.executeQuery.mockRejectedValueOnce(
-      new Error("connection refused"),
-    );
-    const tool = findTool("pg_recovery_status");
-    const result = (await tool.handler({}, mockContext)) as {
-      success: boolean;
-      error: string;
-    };
-    expect(result.success).toBe(false);
-  });
-
   // basic.ts L251-255: pg_connection_stats DB error
   it("pg_connection_stats should return error on DB failure", async () => {
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("connection refused"),
     );
     const tool = findTool("pg_connection_stats");
-    const result = (await tool.handler({}, mockContext)) as {
-      success: boolean;
-      error: string;
-    };
-    expect(result.success).toBe(false);
-  });
-
-  // basic.ts L297-300: pg_replication_status DB error
-  it("pg_replication_status should return error on DB failure", async () => {
-    mockAdapter.executeQuery.mockRejectedValueOnce(
-      new Error("connection refused"),
-    );
-    const tool = findTool("pg_replication_status");
     const result = (await tool.handler({}, mockContext)) as {
       success: boolean;
       error: string;

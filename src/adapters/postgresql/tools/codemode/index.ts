@@ -26,11 +26,12 @@ import { estimatePayloadTokens } from "../../../../utils/tokens.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { ErrorResponseFields } from "../../schemas/error-response-fields.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { EXECUTE_CODE_DESCRIPTION } from "./description.js";
 
 /**
- * Preprocess `pg_execute_code` parameters to resolve `readOnly` and `read_only`
- * aliases with fail-safe OR semantics (`true` wins; non-boolean values preserved
- * so strict `z.boolean()` rejects them with `VALIDATION_ERROR`).
+ * [BOUNDARY]: Preprocess `pg_execute_code` parameters to resolve `readOnly` and
+ * `read_only` aliases with fail-safe OR semantics (`true` wins; non-boolean
+ * values preserved so strict `z.boolean()` rejects them with `VALIDATION_ERROR`).
  */
 function preprocessPgExecuteCodeParams(input: unknown): unknown {
   if (!isRecord(input)) {
@@ -293,40 +294,6 @@ async function handleExecuteCode(
   };
 }
 
-const EXECUTE_CODE_DESCRIPTION = `Execute TypeScript/JavaScript code in a sandboxed environment with access to all PostgreSQL tools via the pg.* API.
-
-Available API groups:
-- pg.core: readQuery, writeQuery, listTables, describeTable, createTable, createIndex, etc. (18 methods)
-- pg.transactions: begin, commit, rollback, savepoint, execute (7 methods)
-- pg.jsonb: extract, set, insert, delete, contains, pathQuery (19 methods)
-- pg.text: search, fuzzy, headline, rank (11 methods)
-- pg.performance: explain, tableStats, indexStats (16 methods)
-- pg.admin: vacuum, analyze, reindex (10 methods)
-- pg.monitoring: databaseSize, tableSizes, connectionStats (11 methods)
-- pg.backup: dumpTable, dumpSchema, copyExport, copyImport, createBackupPlan, restoreCommand, physical, restoreValidate, scheduleOptimize (9 methods)
-- pg.schema: createSchema, createView, createSequence (13 methods)
-- pg.vector: search, createIndex, embed (14 methods)
-- pg.postgis: distance, buffer, pointInPolygon (15 methods)
-- pg.partitioning: createPartition, listPartitions (6 methods)
-- pg.stats: descriptive, percentiles, correlation (8 methods)
-- pg.cron: schedule, unschedule, listJobs (8 methods)
-- pg.partman: createParent, runMaintenance (10 methods)
-- pg.kcache: queryStats, reset (7 methods)
-- pg.citext: convertColumn, listColumns (6 methods)
-- pg.ltree: query, subpath, lca (8 methods)
-- pg.pgcrypto: hash, encrypt, decrypt (9 methods)
-
-Example:
-\`\`\`javascript
-const tables = await pg.core.listTables();
-const results = [];
-for (const t of tables.tables) {
-    const count = await pg.core.readQuery({sql: \`SELECT COUNT(*) as n FROM \${t.name}\`});
-    results.push({ table: t.name, rows: count.rows[0].n });
-}
-return results;
-\`\`\``;
-
 export function createExecuteCodeTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -370,9 +337,11 @@ function createReadonlyBlocker(qualifiedName: string): () => never {
 }
 
 /**
- * Enforce readonly mode fail-closed across canonical methods, all `METHOD_ALIASES`,
- * synthetic write bridges (`performance.analyzeTable`), all `TOP_LEVEL_ALIASES`,
- * and any remaining function references matching an unguarded write handler.
+ * [BOUNDARY]: Enforce readonly mode fail-closed across canonical methods, all
+ * `METHOD_ALIASES`, synthetic write/execution bridges (`performance.analyzeTable`,
+ * `performance.explainAnalyze`, `performance.explainBuffers`,
+ * `performance.queryPlanCompare`), all `TOP_LEVEL_ALIASES`, and any remaining
+ * function references matching an unguarded write handler.
  */
 export function enforceReadonly(
   bindings: Record<string, unknown>,

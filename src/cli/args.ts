@@ -8,10 +8,12 @@
 import type {
   TransportType,
   DatabaseConfig,
+  EcosystemConfig,
   OAuthConfig,
 } from "../types/index.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { parseStrictEnvBoolean, resolveEnvPostgresUrl } from "./config.js";
+import { buildEcosystemConfig } from "./ecosystem-options.js";
 import {
   INT_ACC_FLAGS,
   INT_RESULT_FLAGS,
@@ -35,6 +37,7 @@ export interface ParsedArgs {
   metricsExport?: boolean | "prometheus";
   metricsPort?: number;
   database?: DatabaseConfig;
+  ecosystem?: EcosystemConfig;
   oauth?: OAuthConfig;
   toolFilter?: string;
   logLevel?:
@@ -235,6 +238,18 @@ function processBooleanFlag(
     case "--dump-config":
       result.dumpConfig = true;
       return true;
+    case "--pgbouncer-ssl":
+      acc.pgbouncerSsl = true;
+      return true;
+    case "--patroni-allow-http":
+      acc.patroniAllowHttp = true;
+      return true;
+    case "--patroni-allow-private-ips":
+      acc.patroniAllowPrivateIps = true;
+      return true;
+    case "--allow-pgbackrest-restore":
+      acc.allowPgbackrestRestore = true;
+      return true;
     default:
       return false;
   }
@@ -328,6 +343,42 @@ function applyEnvFallbacks(result: ParsedArgs, acc: ArgAccumulator): void {
   const oauth = buildOAuthFromEnv(acc);
   if (oauth) result.oauth = oauth;
 
+  const ecosystem = buildEcosystemConfig(
+    {
+      ...(acc.pgbouncer !== undefined ? { pgbouncer: acc.pgbouncer } : {}),
+      ...(acc.pgbouncerHost !== undefined ? { pgbouncerHost: acc.pgbouncerHost } : {}),
+      ...(acc.pgbouncerPort !== undefined ? { pgbouncerPort: acc.pgbouncerPort } : {}),
+      ...(acc.pgbouncerUser !== undefined ? { pgbouncerUser: acc.pgbouncerUser } : {}),
+      ...(acc.pgbouncerPassword !== undefined ? { pgbouncerPassword: acc.pgbouncerPassword } : {}),
+      ...(acc.pgbouncerDatabase !== undefined ? { pgbouncerDatabase: acc.pgbouncerDatabase } : {}),
+      ...(acc.pgbouncerSsl ? { pgbouncerSsl: true } : {}),
+      ...(acc.pgbouncerTimeout !== undefined ? { pgbouncerTimeout: acc.pgbouncerTimeout } : {}),
+      ...(acc.patroniUrl !== undefined ? { patroniUrl: acc.patroniUrl } : {}),
+      ...(acc.patroniUrls !== undefined ? { patroniUrls: acc.patroniUrls } : {}),
+      ...(acc.patroniAuthToken !== undefined ? { patroniAuthToken: acc.patroniAuthToken } : {}),
+      ...(acc.patroniUsername !== undefined ? { patroniUsername: acc.patroniUsername } : {}),
+      ...(acc.patroniPassword !== undefined ? { patroniPassword: acc.patroniPassword } : {}),
+      ...(acc.patroniTlsCa !== undefined ? { patroniTlsCa: acc.patroniTlsCa } : {}),
+      ...(acc.patroniTlsCert !== undefined ? { patroniTlsCert: acc.patroniTlsCert } : {}),
+      ...(acc.patroniTlsKey !== undefined ? { patroniTlsKey: acc.patroniTlsKey } : {}),
+      ...(acc.patroniAllowHttp ? { patroniAllowHttp: true } : {}),
+      ...(acc.patroniAllowPrivateIps ? { patroniAllowPrivateIps: true } : {}),
+      ...(acc.patroniTimeout !== undefined ? { patroniTimeout: acc.patroniTimeout } : {}),
+      ...(acc.pgbackrestPath !== undefined ? { pgbackrestPath: acc.pgbackrestPath } : {}),
+      ...(acc.pgbackrestConfig !== undefined ? { pgbackrestConfig: acc.pgbackrestConfig } : {}),
+      ...(acc.pgbackrestStanza !== undefined ? { pgbackrestStanza: acc.pgbackrestStanza } : {}),
+      ...(acc.pgbackrestRepoPath !== undefined ? { pgbackrestRepoPath: acc.pgbackrestRepoPath } : {}),
+      ...(acc.pgbackrestDockerContainer !== undefined ? { pgbackrestDockerContainer: acc.pgbackrestDockerContainer } : {}),
+      ...(acc.pgbackrestTimeout !== undefined ? { pgbackrestTimeout: acc.pgbackrestTimeout } : {}),
+      ...(acc.allowPgbackrestRestore ? { allowPgbackrestRestore: true } : {}),
+    },
+    process.env,
+    false,
+  );
+  if (ecosystem.pgbouncer || ecosystem.patroni || ecosystem.pgbackrest) {
+    result.ecosystem = ecosystem;
+  }
+
   if (result.allowedIoRoots === undefined) {
     const envRoots = parseAllowedIoRoots(process.env["ALLOWED_IO_ROOTS"]);
     if (envRoots !== undefined) result.allowedIoRoots = envRoots;
@@ -344,7 +395,14 @@ function applyEnvFallbacks(result: ParsedArgs, acc: ArgAccumulator): void {
 
 export function parseArgs(argv: string[] = process.argv.slice(2)): ParsedArgs {
   const result: ParsedArgs = { transport: "stdio", shouldExit: false };
-  const acc: ArgAccumulator = { oauthEnabled: false, pgSsl: false };
+  const acc: ArgAccumulator = {
+    oauthEnabled: false,
+    pgSsl: false,
+    pgbouncerSsl: false,
+    patroniAllowHttp: false,
+    patroniAllowPrivateIps: false,
+    allowPgbackrestRestore: false,
+  };
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];

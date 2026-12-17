@@ -32,12 +32,17 @@ import {
   type CliAuditOptions,
 } from "./cli/audit-options.js";
 import {
+  buildEcosystemConfig,
+  registerEcosystemCliOptions,
+  type CliEcosystemOptions,
+} from "./cli/ecosystem-options.js";
+import {
   buildRedactedConfigDump,
   resolveCliOptionsWithConfigFile,
 } from "./cli/config-file.js";
 import { registerCliSubcommands } from "./cli/commands.js";
 
-interface CliOptions extends CliAuditOptions {
+interface CliOptions extends CliAuditOptions, CliEcosystemOptions {
   config?: string;
   dumpConfig?: boolean;
   postgres?: string;
@@ -241,7 +246,9 @@ async function runStartAction(
   try {
     applyStartupLogAndEnv(options);
     const dbConfig = buildDatabaseConfig(options);
+    const ecosystemConfig = buildEcosystemConfig(options);
     const oauthConfig = await buildOAuthConfig(options);
+    adapter.setEcosystemConfig(ecosystemConfig);
     await adapter.connect(dbConfig);
 
     const toolFilter =
@@ -428,7 +435,10 @@ program
     "Enable HSTS header for HTTP transport (use when behind HTTPS, env: MCP_ENABLE_HSTS)",
   );
 
-registerAuditCliOptions(program, makeCommanderIntParser).action(runStartAction);
+registerEcosystemCliOptions(
+  registerAuditCliOptions(program, makeCommanderIntParser),
+  makeCommanderIntParser,
+).action(runStartAction);
 registerCliSubcommands(program);
 
 program.parse();

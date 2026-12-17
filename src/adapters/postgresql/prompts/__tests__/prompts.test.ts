@@ -38,8 +38,8 @@ describe("getPostgresPrompts", () => {
     prompts = getPostgresPrompts(mockAdapter as unknown as PostgresAdapter);
   });
 
-  it("should return 21 prompts", () => {
-    expect(prompts).toHaveLength(21);
+  it("should return 25 prompts", () => {
+    expect(prompts).toHaveLength(25);
   });
 
   it("should have all expected prompt names", () => {
@@ -68,6 +68,10 @@ describe("getPostgresPrompts", () => {
     expect(promptNames).toContain("pg_setup_kcache");
     expect(promptNames).toContain("pg_setup_citext");
     expect(promptNames).toContain("pg_setup_ltree");
+    expect(promptNames).toContain("pg_setup_replication");
+    expect(promptNames).toContain("pg_setup_pgbouncer");
+    expect(promptNames).toContain("pg_setup_patroni");
+    expect(promptNames).toContain("pg_setup_pgbackrest");
     expect(promptNames).toContain("pg_setup_pgcrypto");
 
     // Audit & restore prompts

@@ -32,6 +32,10 @@ export type ToolGroup =
   | "roles" // Role management, grants, membership, RLS
   | "security" // Security auditing, SSL, privileges, data protection
   | "docstore" // Document Store - JSONB document collections
+  | "replication" // Physical & logical replication, WAL, and slots
+  | "pgbouncer" // PgBouncer connection pooler admin console
+  | "patroni" // Patroni HA cluster REST API
+  | "pgbackrest" // pgBackRest physical backup & PITR CLI
   | "codemode"; // Code Mode - sandboxed code execution
 
 /**
@@ -49,7 +53,8 @@ export type MetaGroup =
   | "dba-manage"
   | "dba-secure"
   | "dba-schema"
-  | "extensions";
+  | "extensions"
+  | "ecosystem";
 
 /**
  * Tool filter rule

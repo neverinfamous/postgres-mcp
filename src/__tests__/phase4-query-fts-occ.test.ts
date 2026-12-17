@@ -285,13 +285,19 @@ describe("Phase 4: Cursor Pagination, Streaming, FTS Sanitization/Facets & OCC T
     });
   });
 
-  describe("A7: Optimistic Concurrency Control (OCC) tools & 284-tool inventory", () => {
-    it("registers 284 total tools across 25 groups, keeps all META_GROUPS <= 70, and sets OCC scopes", () => {
+  describe("A7: Optimistic Concurrency Control (OCC) tools & 320-tool inventory", () => {
+    it("registers 320 total tools across 29 groups, keeps all META_GROUPS <= 70, and sets OCC scopes", () => {
       const adapter = new PostgresAdapter();
       const defs = adapter.getToolDefinitions();
-      expect(defs).toHaveLength(284);
+      expect(defs).toHaveLength(320);
+      expect(Object.keys(TOOL_GROUPS)).toHaveLength(29);
       expect(TOOL_GROUPS.core).toHaveLength(24);
       expect(TOOL_GROUPS.admin).toHaveLength(13);
+      expect(TOOL_GROUPS.monitoring).toHaveLength(9);
+      expect(TOOL_GROUPS.replication).toHaveLength(7);
+      expect(TOOL_GROUPS.pgbouncer).toHaveLength(11);
+      expect(TOOL_GROUPS.patroni).toHaveLength(10);
+      expect(TOOL_GROUPS.pgbackrest).toHaveLength(10);
 
       // Populate dynamic scope map and verify OCC OAuth scopes
       const fakeServer = { registerTool: vi.fn() };
