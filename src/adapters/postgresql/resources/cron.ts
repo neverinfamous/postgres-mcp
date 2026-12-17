@@ -157,12 +157,22 @@ async function populateCronData(
   adapter: PostgresAdapter,
   result: CronResourceData,
 ): Promise<void> {
-  result.jobs = await fetchCronJobs(adapter);
+  const [jobs, recentRuns, failedJobs, historyCheck] = await Promise.all([
+    fetchCronJobs(adapter),
+    fetchRecentRunStats(adapter),
+    fetchFailedJobs(adapter),
+    adapter.executeQuery(
+      `SELECT COUNT(*)::int as old_count
+       FROM cron.job_run_details
+       WHERE start_time < NOW() - INTERVAL '30 days'`,
+    ),
+  ]);
+  result.jobs = jobs;
   result.jobCount = result.jobs.length;
   result.activeJobCount = result.jobs.filter((j) => j.active).length;
-  result.recentRuns = await fetchRecentRunStats(adapter);
+  result.recentRuns = recentRuns;
   await attachLastRuns(adapter, result.jobs);
-  result.failedJobs = await fetchFailedJobs(adapter);
+  result.failedJobs = failedJobs;
 
   const untrustedCommands = [
     ...result.jobs.map((j) => j.command),
@@ -191,11 +201,6 @@ async function populateCronData(
       `${String(inactiveJobs.length)} jobs are inactive. Consider removing them with pg_cron_unschedule.`,
     );
   }
-  const historyCheck = await adapter.executeQuery(
-    `SELECT COUNT(*)::int as old_count
-     FROM cron.job_run_details
-     WHERE start_time < NOW() - INTERVAL '30 days'`,
-  );
   const oldCount = Number(historyCheck.rows?.[0]?.["old_count"] ?? 0);
   if (oldCount > 1000) {
     result.recommendations.push(

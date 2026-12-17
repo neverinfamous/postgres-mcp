@@ -244,12 +244,10 @@ async function analyzeQueryIndexRecommendations(
 ): Promise<Record<string, unknown>> {
   // Reject multi-statement stacked queries (`; DROP ...`) and `COPY ... PROGRAM`
   classifySqlForWrite(sqlStr);
-  const hypopgAvailable = await checkHypoPG(adapter);
-  const baselineResult = await runReadOnlyExplain(
-    adapter,
-    `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-    queryParams,
-  );
+  const [hypopgAvailable, baselineResult] = await Promise.all([
+    checkHypoPG(adapter),
+    runReadOnlyExplain(adapter, `EXPLAIN (FORMAT JSON) ${sqlStr}`, queryParams),
+  ]);
   const baselinePlan = extractPlanRoot(baselineResult.rows?.[0]);
   const baselineCost = extractCost(baselinePlan);
   const candidates = extractSeqScanCandidates(baselinePlan);

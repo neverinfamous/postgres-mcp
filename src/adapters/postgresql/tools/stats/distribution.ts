@@ -15,7 +15,6 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
-import { runSequential } from "../../../../utils/async-helpers.js";
 import { validateNumericColumn } from "./math-utils.js";
 import {
   StatsDistributionSchemaBase,
@@ -145,6 +144,88 @@ async function generateDistributionHistogram(
   }));
 }
 
+async function fetchGroupedMoments(
+  ctx: DistributionQueryContext,
+  groupBy: string,
+  effectiveGroupLimit: number,
+  paramPrefix: readonly unknown[][],
+): Promise<Record<string, unknown>[]> {
+  const momentsSql = `
+    WITH top_groups AS (
+      SELECT "${groupBy}" as group_key, COUNT(*) OVER () as total_group_count
+      FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
+      GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
+    ),
+    stats AS (
+      SELECT t."${groupBy}" as group_key, tg.total_group_count,
+             MIN(t."${ctx.column}") as min_val, MAX(t."${ctx.column}") as max_val,
+             AVG(t."${ctx.column}") as mean_val, STDDEV_POP(t."${ctx.column}") as stddev_val,
+             COUNT(t."${ctx.column}") as n
+      FROM ${ctx.schemaPrefix}"${ctx.table}" t
+      JOIN top_groups tg ON t."${groupBy}" IS NOT DISTINCT FROM tg.group_key
+      ${ctx.whereClause}
+      GROUP BY t."${groupBy}", tg.total_group_count
+    )
+    SELECT s.group_key, s.total_group_count, s.min_val, s.max_val,
+      CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN (SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 3)) / s.n)::numeric(10,6) ELSE NULL END as skewness,
+      CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN ((SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4)) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
+    FROM ${ctx.schemaPrefix}"${ctx.table}" t
+    JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
+    ${ctx.whereClause}
+    GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.mean_val, s.stddev_val, s.n
+    ORDER BY s.group_key
+  `;
+  const momentsResult = await ctx.adapter.executeQuery(momentsSql, ...paramPrefix);
+  return (momentsResult.rows ?? []).filter(
+    (r) => r["min_val"] != null && r["max_val"] != null,
+  );
+}
+
+async function fetchGroupedHistograms(
+  ctx: DistributionQueryContext,
+  groupBy: string,
+  effectiveGroupLimit: number,
+  paramPrefix: readonly unknown[][],
+): Promise<Map<string, HistogramBucket[]>> {
+  const histSql = `
+    WITH top_groups AS (
+      SELECT "${groupBy}" as group_key FROM ${ctx.schemaPrefix}"${ctx.table}"
+      ${ctx.whereClause} GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
+    ),
+    bounds AS (
+      SELECT t."${groupBy}" as group_key, MIN(t."${ctx.column}") as min_val, MAX(t."${ctx.column}") as max_val
+      FROM ${ctx.schemaPrefix}"${ctx.table}" t
+      JOIN top_groups tg ON t."${groupBy}" IS NOT DISTINCT FROM tg.group_key
+      ${ctx.whereClause} GROUP BY t."${groupBy}"
+    )
+    SELECT b.group_key,
+      WIDTH_BUCKET(t."${ctx.column}", b.min_val, b.max_val + 0.0001, ${String(ctx.numBuckets)}) as bucket,
+      COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max
+    FROM ${ctx.schemaPrefix}"${ctx.table}" t
+    JOIN bounds b ON t."${groupBy}" IS NOT DISTINCT FROM b.group_key
+    ${ctx.whereClause}
+    GROUP BY b.group_key, WIDTH_BUCKET(t."${ctx.column}", b.min_val, b.max_val + 0.0001, ${String(ctx.numBuckets)})
+    ORDER BY b.group_key, bucket
+  `;
+  const histResult = await ctx.adapter.executeQuery(histSql, ...paramPrefix);
+  const map = new Map<string, HistogramBucket[]>();
+  for (const row of histResult.rows ?? []) {
+    const keyStr = JSON.stringify(row["group_key"] ?? null);
+    let list = map.get(keyStr);
+    if (list === undefined) {
+      list = [];
+      map.set(keyStr, list);
+    }
+    list.push({
+      bucket: Number(row["bucket"]),
+      frequency: Number(row["frequency"]),
+      rangeMin: Number(row["bucket_min"]),
+      rangeMax: Number(row["bucket_max"]),
+    });
+  }
+  return map;
+}
+
 async function handleGroupedDistribution(
   ctx: DistributionQueryContext,
   schemaName: string,
@@ -163,50 +244,37 @@ async function handleGroupedDistribution(
   );
   const userProvidedGroupLimit = groupLimit !== undefined;
 
-  const groupsQuery = `
-    SELECT DISTINCT "${groupBy}" as group_key
-    FROM ${ctx.schemaPrefix}"${ctx.table}"
-    ${ctx.whereClause}
-    ORDER BY "${groupBy}"
-  `;
-  const groupsResult = await ctx.adapter.executeQuery(
-    groupsQuery,
-    ...(ctx.queryParams !== undefined && ctx.queryParams.length > 0
+  const paramPrefix =
+    ctx.queryParams !== undefined && ctx.queryParams.length > 0
       ? [ctx.queryParams]
-      : []),
+      : [];
+  const momentRows = await fetchGroupedMoments(
+    ctx,
+    groupBy,
+    effectiveGroupLimit,
+    paramPrefix,
   );
-  const allGroupKeys = (groupsResult.rows ?? []).map((r) => r["group_key"]);
-  const totalGroupCount = allGroupKeys.length;
-  const groupKeys = allGroupKeys.slice(0, effectiveGroupLimit);
-
-  const groupParamIdx = (ctx.queryParams?.length ?? 0) + 1;
-  const groupFilter = `"${groupBy}" IS NOT DISTINCT FROM $${String(groupParamIdx)}`;
-
-  const maybeGroups = await runSequential(groupKeys, async (groupKey) => {
-    const moments = await computeDistributionMoments(ctx, groupFilter, [
-      groupKey,
-    ]);
-    if (moments === null) return null;
-    const { minVal, maxVal, skewness, kurtosis } = moments;
-    const bucketWidth =
-      Math.round(((maxVal - minVal) / ctx.numBuckets) * 1e6) / 1e6;
-    const histogram = await generateDistributionHistogram(
-      ctx,
-      minVal,
-      maxVal,
-      groupFilter,
-      [groupKey],
-    );
+  const totalGroupCount =
+    momentRows.length > 0
+      ? Number(momentRows[0]?.["total_group_count"] ?? momentRows.length)
+      : 0;
+  const histogramsByGroup =
+    momentRows.length > 0
+      ? await fetchGroupedHistograms(ctx, groupBy, effectiveGroupLimit, paramPrefix)
+      : new Map<string, HistogramBucket[]>();
+  const groups = momentRows.map((row) => {
+    const groupKey = row["group_key"];
+    const minVal = Number(row["min_val"]);
+    const maxVal = Number(row["max_val"]);
     return {
       groupKey,
       range: { min: minVal, max: maxVal },
-      bucketWidth,
-      skewness,
-      kurtosis,
-      histogram,
+      bucketWidth: Math.round(((maxVal - minVal) / ctx.numBuckets) * 1e6) / 1e6,
+      skewness: row["skewness"] !== null ? Number(row["skewness"]) : null,
+      kurtosis: row["kurtosis"] !== null ? Number(row["kurtosis"]) : null,
+      histogram: histogramsByGroup.get(JSON.stringify(groupKey ?? null)) ?? [],
     };
   });
-  const groups = maybeGroups.filter((g) => g !== null);
 
   const response: Record<string, unknown> = {
     success: true,

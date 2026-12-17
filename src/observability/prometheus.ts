@@ -87,7 +87,7 @@ function collectSingleToolSeries(
     summary.calls > 0 ? Math.round(summary.inputTokens / summary.calls) : 0;
   const tokensPerCall =
     summary.calls > 0 ? Math.round(summary.outputTokens / summary.calls) : 0;
-  const durationSeconds = Number((summary.totalDurationMs / 1000).toFixed(6));
+  const durationSeconds = Math.round(summary.totalDurationMs * 1000) / 1e6;
 
   families.calls.push(
     `postgres_mcp_tool_calls_total${labels} ${String(summary.calls)}`,
@@ -131,67 +131,79 @@ function collectSingleToolSeries(
   );
 }
 
-function buildToolMetricSections(
-  families: ToolMetricFamilies,
-): [string, string, string[]][] {
-  return [
-    [
-      "postgres_mcp_tool_calls_total",
-      "counter Total tool calls",
-      families.calls,
-    ],
-    [
-      "postgres_mcp_tool_errors_total",
-      "counter Total tool errors",
-      families.errors,
-    ],
-    [
-      "postgres_mcp_tool_duration_seconds_total",
-      "counter Cumulative tool execution duration in seconds",
-      families.durationSeconds,
-    ],
-    [
-      "postgres_mcp_tool_tokens_total",
-      "counter Total tokens estimated (input + output combined)",
-      families.tokens,
-    ],
-    [
-      "postgres_mcp_tool_latency_ms_p50",
-      "gauge P50 Latency (ms)",
-      families.p50,
-    ],
-    [
-      "postgres_mcp_tool_latency_ms_p95",
-      "gauge P95 Latency (ms)",
-      families.p95,
-    ],
-    [
-      "postgres_mcp_tool_latency_ms_p99",
-      "gauge P99 Latency (ms)",
-      families.p99,
-    ],
-    [
-      "gen_ai_usage_prompt_tokens_total",
-      "counter Approximate input token count (gen_ai semantic convention)",
-      families.inputTokens,
-    ],
-    [
-      "gen_ai_usage_completion_tokens_total",
-      "counter Approximate output token count (gen_ai semantic convention)",
-      families.outputTokens,
-    ],
-    [
-      "gen_ai_usage_prompt_tokens_per_call",
-      "gauge Average input tokens per call (derived gauge)",
-      families.promptTokensPerCall,
-    ],
-    [
-      "gen_ai_usage_completion_tokens_per_call",
-      "gauge Average output tokens per call (derived gauge)",
-      families.tokensPerCall,
-    ],
-  ];
-}
+const TOOL_METRIC_SECTIONS: readonly {
+  metric: string;
+  type: "counter" | "gauge";
+  help: string;
+  key: Exclude<keyof ToolMetricFamilies, "errorCategories">;
+}[] = [
+  {
+    metric: "postgres_mcp_tool_calls_total",
+    type: "counter",
+    help: "Total tool calls",
+    key: "calls",
+  },
+  {
+    metric: "postgres_mcp_tool_errors_total",
+    type: "counter",
+    help: "Total tool errors",
+    key: "errors",
+  },
+  {
+    metric: "postgres_mcp_tool_duration_seconds_total",
+    type: "counter",
+    help: "Cumulative tool execution duration in seconds",
+    key: "durationSeconds",
+  },
+  {
+    metric: "postgres_mcp_tool_tokens_total",
+    type: "counter",
+    help: "Total tokens estimated (input + output combined)",
+    key: "tokens",
+  },
+  {
+    metric: "postgres_mcp_tool_latency_ms_p50",
+    type: "gauge",
+    help: "P50 Latency (ms)",
+    key: "p50",
+  },
+  {
+    metric: "postgres_mcp_tool_latency_ms_p95",
+    type: "gauge",
+    help: "P95 Latency (ms)",
+    key: "p95",
+  },
+  {
+    metric: "postgres_mcp_tool_latency_ms_p99",
+    type: "gauge",
+    help: "P99 Latency (ms)",
+    key: "p99",
+  },
+  {
+    metric: "gen_ai_usage_prompt_tokens_total",
+    type: "counter",
+    help: "Approximate input token count (gen_ai semantic convention)",
+    key: "inputTokens",
+  },
+  {
+    metric: "gen_ai_usage_completion_tokens_total",
+    type: "counter",
+    help: "Approximate output token count (gen_ai semantic convention)",
+    key: "outputTokens",
+  },
+  {
+    metric: "gen_ai_usage_prompt_tokens_per_call",
+    type: "gauge",
+    help: "Average input tokens per call (derived gauge)",
+    key: "promptTokensPerCall",
+  },
+  {
+    metric: "gen_ai_usage_completion_tokens_per_call",
+    type: "gauge",
+    help: "Average output tokens per call (derived gauge)",
+    key: "tokensPerCall",
+  },
+];
 
 function appendToolMetrics(lines: string[], registry: MetricsRegistry): void {
   const toolSnapshot = registry.getToolSnapshot();
@@ -215,13 +227,10 @@ function appendToolMetrics(lines: string[], registry: MetricsRegistry): void {
   }
   if (families.calls.length === 0) return;
 
-  for (const [metric, spec, rows] of buildToolMetricSections(families)) {
-    const spaceIdx = spec.indexOf(" ");
-    const metricType = spec.slice(0, spaceIdx);
-    const help = spec.slice(spaceIdx + 1);
-    lines.push(`# HELP ${metric} ${help}`);
-    lines.push(`# TYPE ${metric} ${metricType}`);
-    lines.push(...rows);
+  for (const sec of TOOL_METRIC_SECTIONS) {
+    lines.push(`# HELP ${sec.metric} ${sec.help}`);
+    lines.push(`# TYPE ${sec.metric} ${sec.type}`);
+    lines.push(...families[sec.key]);
   }
 
   if (families.errorCategories.length > 0) {

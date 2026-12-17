@@ -277,24 +277,24 @@ export function createVectorResource(
         typeof extVersion === "string" ? extVersion : null;
 
       try {
-        result.vectorColumns = await fetchVectorColumns(adapter);
-        result.columnCount = result.vectorColumns.length;
+        const [vectorColumns, indexes] = await Promise.all([
+          fetchVectorColumns(adapter),
+          fetchVectorIndexes(adapter),
+        ]);
+        result.vectorColumns = vectorColumns;
+        result.columnCount = vectorColumns.length;
 
-        result.indexes = await fetchVectorIndexes(adapter);
-        result.indexCount = result.indexes.length;
-        result.hnswIndexCount = result.indexes.filter(
+        result.indexes = indexes;
+        result.indexCount = indexes.length;
+        result.hnswIndexCount = indexes.filter(
           (i) => i.indexType === "hnsw",
         ).length;
-        result.ivfflatIndexCount = result.indexes.filter(
+        result.ivfflatIndexCount = indexes.filter(
           (i) => i.indexType === "ivfflat",
         ).length;
 
         const { unindexedColumns, smallTableCount } =
-          await findUnindexedVectorColumns(
-            adapter,
-            result.vectorColumns,
-            result.indexes,
-          );
+          await findUnindexedVectorColumns(adapter, vectorColumns, indexes);
         result.unindexedColumns = unindexedColumns;
         populateVectorRecommendations(result, smallTableCount);
       } catch {

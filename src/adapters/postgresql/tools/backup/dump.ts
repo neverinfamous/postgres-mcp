@@ -300,6 +300,23 @@ async function appendTableData(
   return inserts;
 }
 
+async function fetchOwnedSequencesDdl(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  tableName: string,
+): Promise<string> {
+  const res = await adapter.executeQuery(
+    `SELECT s.relname as seq_name FROM pg_class s
+     JOIN pg_depend d ON d.objid = s.oid JOIN pg_class t ON d.refobjid = t.oid
+     JOIN pg_namespace n ON t.relnamespace = n.oid
+     WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
+    [tableName, schemaName],
+  );
+  return (res.rows ?? [])
+    .map((r) => `CREATE SEQUENCE IF NOT EXISTS ${sanitizeTableName(String(r["seq_name"]), schemaName)};\n`)
+    .join("");
+}
+
 async function handleDumpTable(
   adapter: PostgresAdapter,
   params: unknown,
@@ -327,24 +344,13 @@ async function handleDumpTable(
   }
 
   const isPartitionedTable = relkind === "p";
-  const partitionClause = isPartitionedTable
-    ? await fetchPartitionClause(adapter, schemaName, tableName)
-    : "";
-
-  const ownedSeqsResult = await adapter.executeQuery(
-    `SELECT s.relname as seq_name
-     FROM pg_class s
-     JOIN pg_depend d ON d.objid = s.oid
-     JOIN pg_class t ON d.refobjid = t.oid
-     JOIN pg_namespace n ON t.relnamespace = n.oid
-     WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
-    [tableName, schemaName],
-  );
-  const sequenceDdls = (ownedSeqsResult.rows ?? [])
-    .map((r) => `CREATE SEQUENCE IF NOT EXISTS ${sanitizeTableName(String(r["seq_name"]), schemaName)};\n`)
-    .join("");
-
-  const tableInfo = await adapter.describeTable(tableName, schemaName);
+  const [partitionClause, sequenceDdls, tableInfo] = await Promise.all([
+    isPartitionedTable
+      ? fetchPartitionClause(adapter, schemaName, tableName)
+      : Promise.resolve(""),
+    fetchOwnedSequencesDdl(adapter, schemaName, tableName),
+    adapter.describeTable(tableName, schemaName),
+  ]);
   const columns =
     tableInfo.columns
       ?.map((col) => {

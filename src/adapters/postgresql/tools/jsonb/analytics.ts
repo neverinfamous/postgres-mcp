@@ -177,19 +177,6 @@ export function createJsonbIndexSuggestTool(
   };
 }
 
-async function collectSecurityIssues(
-  adapter: PostgresAdapter,
-  type: string,
-  sql: string,
-): Promise<{ type: string; key: string; count: number }[]> {
-  const result = await adapter.executeQuery(sql);
-  return (result.rows ?? []).map((row) => ({
-    type,
-    key: asString(row["key"]),
-    count: asNumber(row["count"]),
-  }));
-}
-
 async function handleJsonbSecurityScan(
   adapter: PostgresAdapter,
   params: unknown,
@@ -199,29 +186,34 @@ async function handleJsonbSecurityScan(
     const { tableName, columnName, sample, whereClause } =
       await prepareJsonbAnalyticsTarget(adapter, parsed, 100);
 
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as count FROM (SELECT * FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
-    );
-    const actualRowsScanned = asNumber(countResult.rows?.[0]?.["count"]);
+    const sampleCte = `WITH sample_rows AS (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}),
+      kv AS (SELECT key, value FROM sample_rows, jsonb_each_text(${columnName}))`;
+    const combinedSql = `${sampleCte}
+      SELECT 'sensitive_key' AS issue_type, key, COUNT(*) AS count FROM kv
+      WHERE lower(key) IN ('password', 'secret', 'token', 'api_key', 'apikey', 'auth', 'credential', 'ssn', 'credit_card', 'cvv')
+      GROUP BY key
+      UNION ALL
+      SELECT 'sql_injection_pattern' AS issue_type, key, COUNT(*) AS count FROM kv
+      WHERE value ~* '(\\ySELECT\\s+.+\\yFROM\\y|\\yINSERT\\s+INTO\\y|\\yUPDATE\\s+.+\\ySET\\y|\\yDELETE\\s+FROM\\y|\\yDROP\\s+(TABLE|DATABASE|INDEX)\\y|\\yUNION\\s+(ALL\\s+)?SELECT\\y|--\\s*$|;\\s*(SELECT|INSERT|UPDATE|DELETE))'
+      GROUP BY key
+      UNION ALL
+      SELECT 'xss_pattern' AS issue_type, key, COUNT(*) AS count FROM kv
+      WHERE value ~* '(<script|javascript:|on(click|load|error|mouseover)\\s*=|<iframe|<object|<embed|<svg[^>]+on|<img[^>]+onerror)'
+      GROUP BY key`;
 
-    const baseFrom = `FROM (SELECT * FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t, jsonb_each_text(${columnName})`;
-    const issues = [
-      ...(await collectSecurityIssues(
-        adapter,
-        "sensitive_key",
-        `SELECT key, COUNT(*) as count ${baseFrom} WHERE lower(key) IN ('password', 'secret', 'token', 'api_key', 'apikey', 'auth', 'credential', 'ssn', 'credit_card', 'cvv') GROUP BY key`,
-      )),
-      ...(await collectSecurityIssues(
-        adapter,
-        "sql_injection_pattern",
-        `SELECT key, COUNT(*) as count ${baseFrom} WHERE value ~* '(\\ySELECT\\s+.+\\yFROM\\y|\\yINSERT\\s+INTO\\y|\\yUPDATE\\s+.+\\ySET\\y|\\yDELETE\\s+FROM\\y|\\yDROP\\s+(TABLE|DATABASE|INDEX)\\y|\\yUNION\\s+(ALL\\s+)?SELECT\\y|--\\s*$|;\\s*(SELECT|INSERT|UPDATE|DELETE))' GROUP BY key`,
-      )),
-      ...(await collectSecurityIssues(
-        adapter,
-        "xss_pattern",
-        `SELECT key, COUNT(*) as count ${baseFrom} WHERE value ~* '(<script|javascript:|on(click|load|error|mouseover)\\s*=|<iframe|<object|<embed|<svg[^>]+on|<img[^>]+onerror)' GROUP BY key`,
-      )),
-    ];
+    const [countResult, secResult] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
+      ),
+      adapter.executeQuery(combinedSql),
+    ]);
+    const actualRowsScanned = asNumber(countResult.rows?.[0]?.["count"]);
+    const issues = (secResult.rows ?? []).map((row) => ({
+      type: asNullableString(row["issue_type"]) ?? "unknown",
+      key: asNullableString(row["key"]) ?? "unknown",
+      count: asNumber(row["count"]),
+      severity: "high",
+    }));
 
     const response: Record<string, unknown> = {
       success: true,
@@ -306,22 +298,6 @@ async function handleJsonbStats(
     const { tableName, columnName, sample, whereClause } =
       await prepareJsonbAnalyticsTarget(adapter, parsed, 1000);
 
-    const basicResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as total_rows, COUNT(${columnName}) as non_null_count,
-              AVG(length(${columnName}::text))::int as avg_size_bytes,
-              MAX(length(${columnName}::text)) as max_size_bytes
-       FROM (SELECT * FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
-    );
-    const basics = basicResult.rows?.[0];
-    const basicsNormalized = basics
-      ? {
-          total_rows: asNumber(basics["total_rows"]),
-          non_null_count: asNumber(basics["non_null_count"]),
-          avg_size_bytes: asNumber(basics["avg_size_bytes"]),
-          max_size_bytes: asNumber(basics["max_size_bytes"]),
-        }
-      : undefined;
-
     const rawKeyLimit =
       typeof parsed.topKeysLimit === "number"
         ? parsed.topKeysLimit
@@ -331,20 +307,37 @@ async function handleJsonbStats(
     if (!Number.isInteger(rawKeyLimit) || rawKeyLimit < 1) {
       throw new ValidationError("topKeysLimit must be a positive integer");
     }
-    const topKeys = await queryTopJsonbKeys(
-      adapter,
-      tableName,
-      columnName,
-      whereClause,
-      sample,
-      rawKeyLimit,
-    );
 
-    const typeResult = await adapter.executeQuery(
-      `SELECT jsonb_typeof(${columnName}) as type, COUNT(*) as count
-       FROM (SELECT * FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t
-       GROUP BY jsonb_typeof(${columnName})`,
-    );
+    const [basicResult, topKeys, typeResult] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT COUNT(*) as total_rows, COUNT(${columnName}) as non_null_count,
+                AVG(length(${columnName}::text))::int as avg_size_bytes,
+                MAX(length(${columnName}::text)) as max_size_bytes
+         FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
+      ),
+      queryTopJsonbKeys(
+        adapter,
+        tableName,
+        columnName,
+        whereClause,
+        sample,
+        rawKeyLimit,
+      ),
+      adapter.executeQuery(
+        `SELECT jsonb_typeof(${columnName}) as type, COUNT(*) as count
+         FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t
+         GROUP BY jsonb_typeof(${columnName})`,
+      ),
+    ]);
+    const basics = basicResult.rows?.[0];
+    const basicsNormalized = basics
+      ? {
+          total_rows: asNumber(basics["total_rows"]),
+          non_null_count: asNumber(basics["non_null_count"]),
+          avg_size_bytes: asNumber(basics["avg_size_bytes"]),
+          max_size_bytes: asNumber(basics["max_size_bytes"]),
+        }
+      : undefined;
     const typeDistribution = (typeResult.rows ?? []).map((row) => ({
       type: asNullableString(row["type"]),
       count: asNumber(row["count"]),

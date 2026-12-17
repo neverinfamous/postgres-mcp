@@ -13,7 +13,7 @@ import {
   type ISandboxPool,
 } from "../../../../codemode/index.js";
 import { CodeModeSecurityManager } from "../../../../codemode/security.js";
-import { createPgApi } from "../../../../codemode/api/index.js";
+import { getOrBuildSandboxBindings } from "./bindings-cache.js";
 import { toolNameToMethodName } from "../../../../codemode/api/group-api.js";
 import { METHOD_ALIASES } from "../../../../codemode/api/maps.js";
 import { TOP_LEVEL_ALIASES } from "../../../../codemode/api/aliases.js";
@@ -236,21 +236,14 @@ async function handleExecuteCode(
     };
   }
 
-  const pgApi = createPgApi(adapter);
-  const bindings = pgApi.createSandboxBindings();
-
   const isReadonlyExec =
     readonly === true ||
     (typeof adapter.isCodeModeForcedReadonly === "function" &&
       adapter.isCodeModeForcedReadonly());
-  if (isReadonlyExec) {
-    enforceReadonly(bindings, adapter);
-  }
-
-  const totalMethods = Object.values(bindings).reduce(
-    (sum: number, group) =>
-      isRecord(group) ? sum + Object.keys(group).length : sum,
-    0,
+  const { bindings, totalMethods } = getOrBuildSandboxBindings(
+    adapter,
+    isReadonlyExec,
+    enforceReadonly,
   );
   if (totalMethods === 0) {
     return {
@@ -276,15 +269,23 @@ async function handleExecuteCode(
     );
   }
 
+  let tokenEstimate: number;
   if (result.success && result.result !== undefined) {
-    result.result = security.sanitizeResult(result.result);
+    const sanitized = security.sanitizeResult(result.result, result.resultBytes);
+    const wasTruncated =
+      sanitized !== result.result && isRecord(sanitized) && sanitized["truncated"] === true;
+    result.result = sanitized;
+    tokenEstimate =
+      !wasTruncated && result.resultBytes !== undefined
+        ? Math.ceil(result.resultBytes / 3)
+        : estimatePayloadTokens(result.result ?? null);
+  } else {
+    tokenEstimate = estimatePayloadTokens(result.result ?? null);
   }
-
-  const tokenEstimate = estimatePayloadTokens(result.result ?? null);
   security.auditLog(
     security.createExecutionRecord(code, result, isReadonlyExec, clientId),
   );
-  const { stack: _stack, ...publicResult } = result;
+  const { stack: _stack, resultBytes: _resultBytes, ...publicResult } = result;
   return {
     ...publicResult,
     metrics: { ...result.metrics, tokenEstimate },

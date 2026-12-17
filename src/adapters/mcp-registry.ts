@@ -68,10 +68,11 @@ export function exceedsMaxToolInputElements(
     }
 
     if (!isRecord(current)) continue;
-    const values = Object.values(current);
-    count += values.length;
-    if (count > maxElements) return true;
-    for (const val of values) {
+    for (const key in current) {
+      if (!Object.hasOwn(current, key)) continue;
+      count++;
+      if (count > maxElements) return true;
+      const val = current[key];
       if (val !== null && typeof val === "object") {
         stack.push(val);
       }
@@ -185,9 +186,13 @@ function serializeWithTokenEstimate(
     ? JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } }, null, 2)
     : JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } });
   const tokenEstimate = estimateTokens(placeholderJson, "json");
-  return pretty
-    ? JSON.stringify({ ...payload, _meta: { tokenEstimate } }, null, 2)
-    : JSON.stringify({ ...payload, _meta: { tokenEstimate } });
+  const needle = pretty ? '"tokenEstimate": 0' : '"tokenEstimate":0';
+  const idx = placeholderJson.lastIndexOf(needle);
+  if (idx === -1) return placeholderJson;
+  const replacement = pretty
+    ? `"tokenEstimate": ${String(tokenEstimate)}`
+    : `"tokenEstimate":${String(tokenEstimate)}`;
+  return `${placeholderJson.slice(0, idx)}${replacement}${placeholderJson.slice(idx + needle.length)}`;
 }
 
 function formatStructuredToolResult(result: unknown): {

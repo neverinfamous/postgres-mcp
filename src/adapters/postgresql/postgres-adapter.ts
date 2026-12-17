@@ -385,34 +385,31 @@ export class PostgresAdapter extends DatabaseAdapter {
     }
   }
 
-  private get cacheHelpers(): CacheHelpers {
-    return {
-      getCached: (key: string) => getCached(this.metadataCache, key, this.cacheTtlMs),
-      setCache: (key: string, data: unknown) => {
-        setCache(this.metadataCache, key, data);
-      },
-    };
+  private readonly cachedHelpers: CacheHelpers = {
+    getCached: (key: string) => getCached(this.metadataCache, key, this.cacheTtlMs),
+    setCache: (key: string, data: unknown) => {
+      setCache(this.metadataCache, key, data);
+    },
+  };
+
+  isTableCached(tableName: string, schemaName = "public"): boolean {
+    return getCached(this.metadataCache, `table:${schemaName}:${tableName}`, this.cacheTtlMs) !== undefined;
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    return getSchemaInfo((sql, params) => this.executeQuery(sql, params), this.cacheHelpers);
+    return getSchemaInfo((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
   }
 
   async getAllIndexes(): Promise<IndexInfo[]> {
-    return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cacheHelpers);
+    return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
   }
 
   async listTables(): Promise<TableInfo[]> {
-    return queryListTables((sql, params) => this.executeQuery(sql, params), this.cacheHelpers);
+    return queryListTables((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
   }
 
   async describeTable(tableName: string, schemaName = "public"): Promise<TableInfo> {
-    return queryDescribeTable(
-      (sql, params) => this.executeQuery(sql, params),
-      this.cacheHelpers,
-      tableName,
-      schemaName,
-    );
+    return queryDescribeTable((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, tableName, schemaName);
   }
 
   async listSchemas(): Promise<string[]> {

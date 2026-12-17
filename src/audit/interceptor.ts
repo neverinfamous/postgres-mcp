@@ -29,7 +29,6 @@ import {
 import {
   estimateJsonTokens,
   estimatePayloadTokens,
-  estimateTokens,
 } from "../utils/tokens.js";
 import { metrics } from "../observability/index.js";
 import {
@@ -79,10 +78,7 @@ function computeTokenEstimate(result: unknown): number | undefined {
   if (result === undefined) return undefined;
   try {
     if (isRecord(result)) {
-      return estimateTokens(
-        JSON.stringify({ ...result, _meta: { tokenEstimate: 0 } }),
-        "json",
-      );
+      return estimateJsonTokens({ ...result, _meta: { tokenEstimate: 0 } });
     }
     return estimatePayloadTokens(result);
   } catch {

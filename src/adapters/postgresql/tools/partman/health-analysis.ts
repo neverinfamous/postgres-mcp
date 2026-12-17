@@ -10,7 +10,6 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
-import { runSequential } from "../../../../utils/async-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { ValidationError } from "../../../../types/index.js";
@@ -37,53 +36,66 @@ interface PartitionHealthCheck {
   hasDataInDefault: boolean;
 }
 
-async function checkDefaultPartitionData(
-  adapter: PostgresAdapter,
-  parentTable: string,
-): Promise<{ hasDefaultPartition: boolean; hasDataInDefault: boolean }> {
-  const defaultCheckResult = await adapter.executeQuery(
-    `
-      SELECT c.relname as default_partition, pn.nspname as default_schema
-      FROM pg_inherits i
-      JOIN pg_class c ON c.oid = i.inhrelid
-      JOIN pg_class p ON p.oid = i.inhparent
-      JOIN pg_namespace pn ON pn.oid = p.relnamespace
-      WHERE (pn.nspname || '.' || p.relname) = $1
-        AND c.relname LIKE '%_default'
-    `,
-    [parentTable],
-  );
-
-  const hasDefaultPartition = (defaultCheckResult.rows?.length ?? 0) > 0;
-  let hasDataInDefault = false;
-
-  if (hasDefaultPartition) {
-    const defSchema = asString(
-      defaultCheckResult.rows?.[0]?.["default_schema"],
-    );
-    const defTable = asString(
-      defaultCheckResult.rows?.[0]?.["default_partition"],
-    );
-    try {
-      const countResult = await adapter.executeQuery(
-        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${quoteCatalogIdentifier(defSchema)}.${quoteCatalogIdentifier(defTable)} LIMIT 1) t`,
-      );
-      hasDataInDefault = Number(countResult.rows?.[0]?.["count"] ?? 0) > 0;
-    } catch {
-      // Default partition might not be accessible
-    }
-  }
-
-  return { hasDefaultPartition, hasDataInDefault };
+interface BatchedPartitionMeta {
+  exists: boolean;
+  partitionCount: number;
+  defaultSchema: string | null;
+  defaultTable: string | null;
 }
 
-async function analyzeSinglePartitionSet(
+async function fetchBatchedPartitionMeta(
   adapter: PostgresAdapter,
-  partmanSchema: string,
+  parentTables: readonly string[],
+): Promise<Map<string, BatchedPartitionMeta>> {
+  const map = new Map<string, BatchedPartitionMeta>();
+  if (parentTables.length === 0) return map;
+  const res = await adapter.executeQuery(
+    `SELECT
+       p.parent_table,
+       (to_regclass(p.parent_table) IS NOT NULL) AS exists,
+       COALESCE((
+         SELECT COUNT(*)::int FROM pg_inherits
+         WHERE inhparent = to_regclass(p.parent_table)
+       ), 0) AS partition_count,
+       def.default_schema,
+       def.default_partition
+     FROM unnest($1::text[]) AS p(parent_table)
+     LEFT JOIN LATERAL (
+       SELECT pn.nspname AS default_schema, c.relname AS default_partition
+       FROM pg_inherits i
+       JOIN pg_class c ON c.oid = i.inhrelid
+       JOIN pg_namespace pn ON pn.oid = c.relnamespace
+       WHERE i.inhparent = to_regclass(p.parent_table)
+         AND c.relname LIKE '%_default'
+       LIMIT 1
+     ) def ON TRUE`,
+    [parentTables],
+  );
+  for (const row of res.rows ?? []) {
+    const parent = asString(row["parent_table"]);
+    map.set(parent, {
+      exists: Boolean(row["exists"]),
+      partitionCount: Number(row["partition_count"] ?? 0),
+      defaultSchema:
+        typeof row["default_schema"] === "string"
+          ? row["default_schema"]
+          : null,
+      defaultTable:
+        typeof row["default_partition"] === "string"
+          ? row["default_partition"]
+          : null,
+    });
+  }
+  return map;
+}
+
+async function buildPartitionHealthFromMeta(
+  adapter: PostgresAdapter,
   config: Record<string, unknown>,
+  meta: BatchedPartitionMeta | undefined,
 ): Promise<PartitionHealthCheck> {
   const parentTable = asString(config["parent_table"]);
-  if (!(await checkTableExists(adapter, parentTable))) {
+  if (meta?.exists !== true) {
     return {
       parentTable,
       issues: ["Orphaned configuration - parent table no longer exists"],
@@ -97,46 +109,37 @@ async function analyzeSinglePartitionSet(
     };
   }
 
-  let partitionCount: number;
-  try {
-    const partCountResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as count FROM ${partmanSchema}.show_partitions(p_parent_table := $1)`,
-      [parentTable],
-    );
-    partitionCount = Number(partCountResult.rows?.[0]?.["count"] ?? 0);
-  } catch (e: unknown) {
-    const errorMsg = e instanceof Error ? e.message : "Unknown error";
-    return {
-      parentTable,
-      issues: [`Failed to query partitions: ${errorMsg}`],
-      warnings: [],
-      recommendations: [
-        "Check that the table exists and is partitioned",
-        "Verify pg_partman configuration with pg_partman_show_config",
-        "If table was dropped, remove orphaned config from part_config",
-      ],
-      partitionCount: 0,
-      hasDefaultPartition: false,
-      hasDataInDefault: false,
-    };
-  }
-
   const issues: string[] = [];
   const warnings: string[] = [];
   const recommendations: string[] = [];
   const premake = asNumber(config["premake"], 4);
 
-  if (partitionCount < premake) {
+  if (meta.partitionCount < premake) {
     warnings.push(
-      `Only ${String(partitionCount)} partitions exist, premake is set to ${String(premake)}`,
+      `Only ${String(meta.partitionCount)} partitions exist, premake is set to ${String(premake)}`,
     );
     recommendations.push(
       "Run pg_partman_run_maintenance to create premake partitions",
     );
   }
 
-  const { hasDefaultPartition, hasDataInDefault } =
-    await checkDefaultPartitionData(adapter, parentTable);
+  const hasDefaultPartition =
+    meta.defaultSchema !== null && meta.defaultTable !== null;
+  let hasDataInDefault = false;
+  if (
+    hasDefaultPartition &&
+    meta.defaultSchema !== null &&
+    meta.defaultTable !== null
+  ) {
+    try {
+      const countResult = await adapter.executeQuery(
+        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${quoteCatalogIdentifier(meta.defaultSchema)}.${quoteCatalogIdentifier(meta.defaultTable)} LIMIT 1) t`,
+      );
+      hasDataInDefault = Number(countResult.rows?.[0]?.["count"] ?? 0) > 0;
+    } catch {
+      // Default partition might not be accessible
+    }
+  }
   if (hasDataInDefault) {
     issues.push("Data found in default partition");
     recommendations.push(
@@ -156,7 +159,7 @@ async function analyzeSinglePartitionSet(
     issues,
     warnings,
     recommendations,
-    partitionCount,
+    partitionCount: meta.partitionCount,
     hasDefaultPartition,
     hasDataInDefault,
   };
@@ -249,8 +252,16 @@ async function handleAnalyzeHealth(
     }
   }
 
-  const healthChecks = await runSequential(configs, (config) =>
-    analyzeSinglePartitionSet(adapter, partmanSchema, config),
+  const parentTables = configs.map((c) => asString(c["parent_table"]));
+  const metaMap = await fetchBatchedPartitionMeta(adapter, parentTables);
+  const healthChecks = await Promise.all(
+    configs.map((config) =>
+      buildPartitionHealthFromMeta(
+        adapter,
+        config,
+        metaMap.get(asString(config["parent_table"])),
+      ),
+    ),
   );
   const totalIssues = healthChecks.reduce((sum, h) => sum + h.issues.length, 0);
   const totalWarnings = healthChecks.reduce(

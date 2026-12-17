@@ -33,7 +33,7 @@ function safeAssignRecord(
   target: Record<string, unknown>,
   source: Record<string, unknown>,
 ): Record<string, unknown> {
-  for (const key of Object.keys(source)) {
+  for (const key in source) {
     if (!FORBIDDEN_OPTION_KEYS.has(key) && Object.hasOwn(source, key)) {
       target[key] = source[key];
     }

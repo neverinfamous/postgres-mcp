@@ -257,7 +257,7 @@ describe("PostGIS Tools", () => {
       );
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("<= 1000"),
+        expect.stringContaining("ST_DWithin"),
         expect.anything(),
       );
     });
@@ -279,14 +279,13 @@ describe("PostGIS Tools", () => {
         mockContext,
       );
 
-      // Verify CTE structure is used
+      // Verify CTE structure and SARGable ST_DWithin pushdown
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("WITH distances AS"),
+        expect.stringContaining("WITH top_rows AS"),
         expect.anything(),
       );
-      // Verify filtering uses computed distance_meters column
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-        expect.stringContaining("WHERE distance_meters <="),
+        expect.stringContaining("ST_DWithin("),
         expect.anything(),
       );
     });
@@ -955,14 +954,16 @@ describe("PostGIS Tools", () => {
         mockAdapter.executeQuery.mockResolvedValueOnce({
           rows: [{ column_name: "id" }],
         }); // colQuery
-        mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ id: 1 }] }); // actual query
+        mockAdapter.executeQuery.mockResolvedValueOnce({
+          rows: [{ id: 1 }, { id: 2 }],
+        }); // limit + 1 rows -> truncated
         mockAdapter.executeQuery.mockResolvedValueOnce({
           rows: [{ cnt: 100 }],
         }); // count query
 
         const tool = findTool("pg_buffer");
         const result = (await tool!.handler(
-          { table: "t", column: "c", distance: 10, limit: 10 },
+          { table: "t", column: "c", distance: 10, limit: 1 },
           mockContext,
         )) as any;
         expect(result.truncated).toBe(true);

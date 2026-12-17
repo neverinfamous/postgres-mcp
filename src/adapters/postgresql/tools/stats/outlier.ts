@@ -119,7 +119,7 @@ async function detectZScoreOutliers(
   adapter: PostgresAdapter,
   parts: QueryParts,
   threshold: number,
-  limit: number,
+  _limit: number,
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
   const { table, column, schemaPrefix, whereClause } = parts;
@@ -163,24 +163,26 @@ async function detectZScoreOutliers(
   const lowerBound = mean - threshold * stdDev;
   const upperBound = mean + threshold * stdDev;
 
-  // Find outliers — values outside threshold standard deviations
+  // Find outliers — SARGable range predicate outside [lowerBound, upperBound]
   const outlierSql = `
-    SELECT "${column}" AS value, ctid::text
+    SELECT "${column}" AS value, ctid::text, COUNT(*) OVER () AS total_outliers
     FROM ${schemaPrefix}"${table}"
     ${whereClause ? whereClause + " AND" : "WHERE"}
-      ABS(("${column}" - ${String(mean)}) / ${String(stdDev)}) > ${String(threshold)}
+      ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
     ORDER BY ABS("${column}" - ${String(mean)}) DESC
-    LIMIT ${String(limit)}
+    LIMIT ${String(maxOutliers)}
   `;
 
   const outlierResult = await adapter.executeQuery(outlierSql);
-  const allOutliers = (outlierResult.rows ?? []).map((row) => ({
+  const rawRows = outlierResult.rows ?? [];
+  const totalOutliers =
+    rawRows.length > 0 ? Number(rawRows[0]?.["total_outliers"] ?? rawRows.length) : 0;
+  const outliers = rawRows.map((row) => ({
     value: Number(row["value"]),
     ctid: asString(row["ctid"]),
   }));
 
-  const truncated = allOutliers.length > maxOutliers;
-  const outliers = truncated ? allOutliers.slice(0, maxOutliers) : allOutliers;
+  const truncated = totalOutliers > maxOutliers;
 
   const response: Record<string, unknown> = {
     success: true,
@@ -193,7 +195,7 @@ async function detectZScoreOutliers(
 
   if (truncated) {
     response["truncated"] = true;
-    response["totalOutliers"] = allOutliers.length;
+    response["totalOutliers"] = totalOutliers;
   }
 
   return response;

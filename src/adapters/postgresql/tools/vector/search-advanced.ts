@@ -262,6 +262,10 @@ function buildHybridSearchSql(
   limitVal: number,
 ): string {
   const quotedVecCol = sanitizeIdentifier(vectorColumn);
+  const outerCols = selectCols
+    .split(", ")
+    .map((c) => (c.includes(".") ? c : `t.${c}`))
+    .join(", ");
   return `
     WITH vector_scores AS (
       SELECT ctid, 1 - (${quotedVecCol} <=> '${vectorStr}'::vector) as vector_score
@@ -274,19 +278,29 @@ function buildHybridSearchSql(
       SELECT ctid, ts_rank(${textExpr}, plainto_tsquery($1)) as text_score
       FROM ${tableName}
       WHERE ${textExpr} @@ plainto_tsquery($1)
+      ORDER BY text_score DESC
+      LIMIT ${String(limitVal * 3)}
+    ),
+    top_ctids AS (
+      SELECT
+        COALESCE(v.ctid, ts.ctid) as ctid,
+        COALESCE(v.vector_score, 0) * ${String(vectorWeight)} +
+        COALESCE(ts.text_score, 0) * ${String(textWeight)} as combined_score,
+        COALESCE(v.vector_score, 0) as vector_score,
+        COALESCE(ts.text_score, 0) as text_score
+      FROM vector_scores v
+      FULL OUTER JOIN text_scores ts ON v.ctid = ts.ctid
+      ORDER BY combined_score DESC
+      LIMIT ${String(limitVal)}
     )
     SELECT
-      ${selectCols},
-      COALESCE(v.vector_score, 0) * ${String(vectorWeight)} +
-      COALESCE(ts.text_score, 0) * ${String(textWeight)} as combined_score,
-      COALESCE(v.vector_score, 0) as vector_score,
-      COALESCE(ts.text_score, 0) as text_score
-    FROM ${tableName} t
-    LEFT JOIN vector_scores v ON t.ctid = v.ctid
-    LEFT JOIN text_scores ts ON t.ctid = ts.ctid
-    WHERE v.ctid IS NOT NULL OR ts.ctid IS NOT NULL
-    ORDER BY combined_score DESC
-    LIMIT ${String(limitVal)}
+      ${outerCols},
+      c.combined_score,
+      c.vector_score,
+      c.text_score
+    FROM top_ctids c
+    JOIN ${tableName} t ON t.ctid = c.ctid
+    ORDER BY c.combined_score DESC
   `;
 }
 

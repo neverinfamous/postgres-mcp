@@ -136,21 +136,32 @@ export class BackupManager {
     try {
       await this.ensureDirectory();
       const files = await readdir(this.snapshotDir);
-      const results: (SnapshotMetadata | null)[] = await Promise.all(
-        files
-          .filter(isSnapshotFilename)
-          .map(async (file): Promise<SnapshotMetadata | null> => {
-            try {
-              const parsed = await readDecompressedSnapshotFile(
-                this.snapshotDir,
-                file,
-                this.allowedIoRoots,
-              );
-              return parsed ? { ...parsed.metadata, filename: file } : null;
-            } catch {
-              return null;
-            }
-          }),
+      const snapshotFiles = files.filter(isSnapshotFilename);
+      const results = new Array<SnapshotMetadata | null>(
+        snapshotFiles.length,
+      ).fill(null);
+      let nextIdx = 0;
+      const workerCount = Math.min(8, snapshotFiles.length);
+      const runWorker = async (): Promise<void> => {
+        if (nextIdx >= snapshotFiles.length) return;
+        const idx = nextIdx++;
+        const file = snapshotFiles[idx];
+        if (file !== undefined) {
+          try {
+            const parsed = await readDecompressedSnapshotFile(
+              this.snapshotDir,
+              file,
+              this.allowedIoRoots,
+            );
+            results[idx] = parsed ? { ...parsed.metadata, filename: file } : null;
+          } catch {
+            results[idx] = null;
+          }
+        }
+        await runWorker();
+      };
+      await Promise.all(
+        Array.from({ length: workerCount }, () => runWorker()),
       );
       const snapshots = results.filter(
         (s): s is SnapshotMetadata => s !== null,
@@ -232,12 +243,10 @@ export class BackupManager {
       }
     }
 
-    const ddl = await buildTableDdl(tableName, schemaName, adapter);
-    const { rowCount, totalSizeBytes } = await captureVolumeMetadata(
-      tableName,
-      schemaName,
-      adapter,
-    );
+    const [ddl, { rowCount, totalSizeBytes }] = await Promise.all([
+      buildTableDdl(tableName, schemaName, adapter),
+      captureVolumeMetadata(tableName, schemaName, adapter),
+    ]);
     const { data, dataSkipped, dataSkippedReason } = await captureTableData(
       tableName,
       schemaName,
@@ -280,17 +289,19 @@ export class BackupManager {
   ): Promise<string | undefined> {
     let ddl = `-- Pre-drop snapshot of schema "${schema}"\n`;
     try {
-      const tables = await adapter.executeQuery(
-        `SELECT tablename FROM pg_tables WHERE schemaname = $1`,
-        [schema],
-      );
+      const [tables, views] = await Promise.all([
+        adapter.executeQuery(
+          `SELECT tablename FROM pg_tables WHERE schemaname = $1`,
+          [schema],
+        ),
+        adapter.executeQuery(
+          `SELECT viewname FROM pg_views WHERE schemaname = $1`,
+          [schema],
+        ),
+      ]);
       if (tables.rows) {
         ddl += `-- Tables: ${tables.rows.map((r) => String(r["tablename"])).join(", ")}\n`;
       }
-      const views = await adapter.executeQuery(
-        `SELECT viewname FROM pg_views WHERE schemaname = $1`,
-        [schema],
-      );
       if (views.rows) {
         ddl += `-- Views: ${views.rows.map((r) => String(r["viewname"])).join(", ")}\n`;
       }

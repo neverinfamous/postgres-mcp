@@ -50,6 +50,20 @@ function findLastExpressionOffset(code: string): number | null {
 }
 
 /**
+ * Prepend `return ` at a precomputed AST offset (used by `validateAstAndExtractOffset`
+ * to avoid a duplicate `acorn.parse()` pass).
+ */
+export function applyAutoReturnAtOffset(
+  code: string,
+  offset: number | null,
+): string {
+  if (offset === null || code.trimEnd() === "") {
+    return code;
+  }
+  return `${code.slice(0, offset)}return ${code.slice(offset)}`;
+}
+
+/**
  * Prepend `return ` to the final top-level `ExpressionStatement` in `code`.
  * Leaves `code` untouched when the last statement is non-expression control flow
  * or when syntax errors are present (so `validateAstOrError` surfaces the syntax error).
@@ -58,8 +72,5 @@ export function transformAutoReturn(code: string): string {
   const trimmed = code.trimEnd();
   if (trimmed === "") return code;
   const offset = findLastExpressionOffset(code);
-  if (offset === null) {
-    return code;
-  }
-  return `${code.slice(0, offset)}return ${code.slice(offset)}`;
+  return applyAutoReturnAtOffset(code, offset);
 }

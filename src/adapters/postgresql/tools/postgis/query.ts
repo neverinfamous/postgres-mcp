@@ -70,7 +70,7 @@ async function handlePointInPolygon(
 
     const effectiveLimit = limit ?? 10;
     const limitClause =
-      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit)}` : "";
+      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit + 1)}` : "";
     const result = await adapter.executeQuery(
       `SELECT ${selectCols}
        FROM ${tableName}
@@ -79,23 +79,24 @@ async function handlePointInPolygon(
       [point.lng, point.lat],
     );
 
+    const allRows = result.rows ?? [];
+    const isTruncated = effectiveLimit > 0 && allRows.length > effectiveLimit;
+    const rows = isTruncated ? allRows.slice(0, effectiveLimit) : allRows;
     const response: Record<string, unknown> = {
       success: true,
-      containingPolygons: result.rows,
-      count: result.rows?.length ?? 0,
+      containingPolygons: rows,
+      count: rows.length,
     };
 
-    if (effectiveLimit > 0) {
+    if (isTruncated) {
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as cnt FROM ${tableName} WHERE ST_Contains(${columnName}, ST_SetSRID(ST_MakePoint($1, $2), 4326))`,
         [point.lng, point.lat],
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-      if (totalCount > effectiveLimit) {
-        response["truncated"] = true;
-        response["totalCount"] = totalCount;
-        response["limit"] = effectiveLimit;
-      }
+      response["truncated"] = true;
+      response["totalCount"] = totalCount;
+      response["limit"] = effectiveLimit;
     }
 
     if (!isPolygonType && geomType !== undefined) {
@@ -197,19 +198,30 @@ async function handleDistance(
     }
 
     const limitVal = limit ?? 10;
-    const distanceFilter =
+    const pointExpr = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography`;
+    const dwithinWhere =
       maxDistance !== undefined && maxDistance > 0
-        ? `WHERE distance_meters <= ${String(maxDistance)}`
+        ? `WHERE ST_DWithin(${columnName}::geography, ${pointExpr}, ${String(maxDistance)})`
         : "";
     const nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
-    const distExpr = `ST_AsText(${columnName}) as geometry_text, ST_Distance(${columnName}::geography, ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography) as distance_meters`;
-    const selectCols =
-      nonGeomCols.length > 0 ? `${nonGeomCols}, ${distExpr}` : distExpr;
+    const outerCols =
+      nonGeomCols.length > 0
+        ? `${nonGeomCols}, ST_AsText(${columnName}) as geometry_text, distance_meters`
+        : `ST_AsText(${columnName}) as geometry_text, distance_meters`;
+    const innerCols =
+      nonGeomCols.length > 0
+        ? `${nonGeomCols}, ${columnName}, ST_Distance(${columnName}::geography, ${pointExpr}) as distance_meters`
+        : `${columnName}, ST_Distance(${columnName}::geography, ${pointExpr}) as distance_meters`;
 
     const result = await adapter.executeQuery(
-      `WITH distances AS (SELECT ${selectCols} FROM ${tableName})
-       SELECT * FROM distances ${distanceFilter}
-       ORDER BY distance_meters LIMIT ${String(limitVal)}`,
+      `WITH top_rows AS (
+         SELECT ${innerCols}
+         FROM ${tableName}
+         ${dwithinWhere}
+         ORDER BY ${columnName}::geography <-> ${pointExpr}
+         LIMIT ${String(limitVal)}
+       )
+       SELECT ${outerCols} FROM top_rows ORDER BY distance_meters`,
       [point.lng, point.lat],
     );
     return {
@@ -273,25 +285,26 @@ async function handleBuffer(
         ? `${nonGeomCols}, ST_AsGeoJSON(${bufferExpr}) as buffer_geojson`
         : `ST_AsGeoJSON(${bufferExpr}) as buffer_geojson`;
     const limitClause =
-      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit)}` : "";
+      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit + 1)}` : "";
     const result = await adapter.executeQuery(
       `SELECT ${selectCols} FROM ${qualifiedTable}${whereClause}${limitClause}`,
       [parsed.distance],
     );
+    const allRows = result.rows ?? [];
+    const isTruncated = effectiveLimit > 0 && allRows.length > effectiveLimit;
+    const rows = isTruncated ? allRows.slice(0, effectiveLimit) : allRows;
     const response: Record<string, unknown> = {
       success: true,
-      rows: result.rows,
+      rows,
     };
-    if (effectiveLimit > 0) {
+    if (isTruncated) {
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as cnt FROM ${qualifiedTable}${whereClause}`,
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
-      if (totalCount > effectiveLimit) {
-        response["truncated"] = true;
-        response["totalCount"] = totalCount;
-        response["limit"] = effectiveLimit;
-      }
+      response["truncated"] = true;
+      response["totalCount"] = totalCount;
+      response["limit"] = effectiveLimit;
     }
     if (effectiveSimplify > 0) {
       response["simplified"] = true;

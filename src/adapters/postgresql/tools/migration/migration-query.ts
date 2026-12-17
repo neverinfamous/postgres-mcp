@@ -290,25 +290,26 @@ async function handleMigrationHistory(
   const whereClause =
     conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-  const countResult = await adapter.executeQuery(
-    `SELECT COUNT(*)::int AS count FROM ${qualifiedTable} ${whereClause}`,
-    values.length > 0 ? values : undefined,
-  );
-  const countRow = (countResult.rows ?? [])[0];
-  const total = asNullableNumber(countRow?.["count"]) ?? 0;
-
   const limitIdx = String(paramIdx);
   paramIdx++;
   const offsetIdx = String(paramIdx);
-  const dataResult = await adapter.executeQuery(
-    `SELECT id, version, description, applied_at, applied_by,
-          migration_hash, source_system, rollback_sql IS NOT NULL AS has_rollback, status, error_information
-   FROM ${qualifiedTable}
-   ${whereClause}
-   ORDER BY applied_at DESC
-   LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
-    [...values, limit, offset],
-  );
+  const [countResult, dataResult] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT COUNT(*)::int AS count FROM ${qualifiedTable} ${whereClause}`,
+      values.length > 0 ? values : undefined,
+    ),
+    adapter.executeQuery(
+      `SELECT id, version, description, applied_at, applied_by,
+            migration_hash, source_system, rollback_sql IS NOT NULL AS has_rollback, status, error_information
+     FROM ${qualifiedTable}
+     ${whereClause}
+     ORDER BY applied_at DESC
+     LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
+      [...values, limit, offset],
+    ),
+  ]);
+  const countRow = (countResult.rows ?? [])[0];
+  const total = asNullableNumber(countRow?.["count"]) ?? 0;
 
   const records = (dataResult.rows ?? []).map(formatRecord);
   return { success: true, records, total, limit, offset };
@@ -348,29 +349,29 @@ async function fetchMigrationStatusSummary(
   adapter: PostgresAdapter,
   qualifiedTable: string,
 ): Promise<Record<string, unknown>> {
-  const statsResult = await adapter.executeQuery(
-    `SELECT
-      COUNT(*)::int AS total,
-      COUNT(*) FILTER (WHERE status = 'applied')::int AS applied,
-      COUNT(*) FILTER (WHERE status = 'recorded')::int AS recorded,
-      COUNT(*) FILTER (WHERE status = 'rolled_back')::int AS rolled_back,
-      COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
-    FROM ${qualifiedTable}`,
-  );
+  const [statsResult, latestResult, systemsResult] = await Promise.all([
+    adapter.executeQuery(
+      `SELECT
+        COUNT(*)::int AS total,
+        COUNT(*) FILTER (WHERE status = 'applied')::int AS applied,
+        COUNT(*) FILTER (WHERE status = 'recorded')::int AS recorded,
+        COUNT(*) FILTER (WHERE status = 'rolled_back')::int AS rolled_back,
+        COUNT(*) FILTER (WHERE status = 'failed')::int AS failed
+      FROM ${qualifiedTable}`,
+    ),
+    adapter.executeQuery(
+      `SELECT version, applied_at FROM ${qualifiedTable}
+       WHERE status = 'applied'
+       ORDER BY applied_at DESC LIMIT 1`,
+    ),
+    adapter.executeQuery(
+      `SELECT DISTINCT source_system FROM ${qualifiedTable}
+       WHERE source_system IS NOT NULL
+       ORDER BY source_system`,
+    ),
+  ]);
   const statsRow = (statsResult.rows ?? [])[0] ?? {};
-
-  const latestResult = await adapter.executeQuery(
-    `SELECT version, applied_at FROM ${qualifiedTable}
-     WHERE status = 'applied'
-     ORDER BY applied_at DESC LIMIT 1`,
-  );
   const latestRow = (latestResult.rows ?? [])[0];
-
-  const systemsResult = await adapter.executeQuery(
-    `SELECT DISTINCT source_system FROM ${qualifiedTable}
-     WHERE source_system IS NOT NULL
-     ORDER BY source_system`,
-  );
   const sourceSystems = (systemsResult.rows ?? []).map((r) =>
     asString(r["source_system"]),
   );

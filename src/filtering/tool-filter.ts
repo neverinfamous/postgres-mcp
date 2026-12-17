@@ -107,7 +107,13 @@ export function isMetaGroup(name: string): name is MetaGroup {
   return Object.hasOwn(META_GROUPS, name);
 }
 
-function getReadonlyPresetTools(): string[] {
+let cachedReadonlyPresetTools: readonly string[] | null = null;
+let cachedAllToolSet: ReadonlySet<string> | null = null;
+
+function getReadonlyPresetTools(): readonly string[] {
+  if (cachedReadonlyPresetTools !== null) {
+    return cachedReadonlyPresetTools;
+  }
   const readonlyTools: string[] = [];
   for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
     if (!isToolGroup(group)) continue;
@@ -119,6 +125,7 @@ function getReadonlyPresetTools(): string[] {
       }
     }
   }
+  cachedReadonlyPresetTools = readonlyTools;
   return readonlyTools;
 }
 
@@ -215,11 +222,11 @@ export function parseToolFilter(
   filterString: string | undefined,
 ): ToolFilterConfig {
   const allTools = getAllToolNames();
-  const allToolSet = new Set<string>(allTools);
-  const enabledTools = new Set<string>(allTools);
+  cachedAllToolSet ??= new Set<string>(allTools);
+  const allToolSet = cachedAllToolSet;
 
   if (!filterString || filterString.trim() === "") {
-    return { raw: "", rules: [], enabledTools };
+    return { raw: "", rules: [], enabledTools: new Set<string>(allTools) };
   }
 
   const rules: ToolFilterConfig["rules"] = [];
@@ -230,13 +237,17 @@ export function parseToolFilter(
 
   const firstPart = parts[0];
   if (!firstPart) {
-    return { raw: filterString, rules: [], enabledTools };
+    return {
+      raw: filterString,
+      rules: [],
+      enabledTools: new Set<string>(allTools),
+    };
   }
 
   const startsWithExclude = firstPart.startsWith("-");
-  if (!startsWithExclude) {
-    enabledTools.clear();
-  }
+  const enabledTools = startsWithExclude
+    ? new Set<string>(allTools)
+    : new Set<string>();
 
   let forceReadonlyCodeMode = false;
   for (const part of parts) {

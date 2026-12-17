@@ -96,15 +96,17 @@ export function loadLatestMetricsSnapshotFromDb(
   // subsequent syncFromDb() watermark polling never replays hydrated rows.
   return db.transaction(() => {
     const toolRows: unknown[] = prepareCached(`
-      SELECT tool, calls, errors, total_duration_ms, p50, p95, p99,
-             input_tokens, output_tokens, categories_json
-      FROM metrics_snapshots
-      WHERE id IN (SELECT MAX(id) FROM metrics_snapshots GROUP BY tool)
+      SELECT m.tool, m.calls, m.errors, m.total_duration_ms, m.p50, m.p95, m.p99,
+             m.input_tokens, m.output_tokens, m.categories_json
+      FROM metrics_snapshots m
+      INNER JOIN (SELECT tool, MAX(id) AS max_id FROM metrics_snapshots GROUP BY tool) latest
+        ON m.id = latest.max_id
     `).all();
     const resRows: unknown[] = prepareCached(`
-      SELECT uri, reads, read_bytes
-      FROM resource_metrics_snapshots
-      WHERE id IN (SELECT MAX(id) FROM resource_metrics_snapshots GROUP BY uri)
+      SELECT r.uri, r.reads, r.read_bytes
+      FROM resource_metrics_snapshots r
+      INNER JOIN (SELECT uri, MAX(id) AS max_id FROM resource_metrics_snapshots GROUP BY uri) latest
+        ON r.id = latest.max_id
     `).all();
     const cacheRow: unknown = prepareCached(`
       SELECT hits, misses, items, evictions

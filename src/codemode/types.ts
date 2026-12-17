@@ -76,6 +76,8 @@ export interface SandboxResult {
   success: boolean;
   /** Return value from the code (if successful) */
   result?: unknown;
+  /** Serialized UTF-8 byte length from the isolate envelope (if available) */
+  resultBytes?: number | undefined;
   /** Error message (if failed) */
   error?: string | undefined;
   /** Stack trace (if failed) */

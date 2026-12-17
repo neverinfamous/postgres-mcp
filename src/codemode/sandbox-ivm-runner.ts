@@ -3,7 +3,7 @@
  */
 
 import type ivm from "isolated-vm";
-import { transformAutoReturn } from "./auto-return.js";
+import { applyAutoReturnAtOffset, transformAutoReturn } from "./auto-return.js";
 import { isRecord } from "../utils/type-guards.js";
 import { SANDBOX_SNAPSHOT_CODE } from "./sandbox-ivm-bootstrap.js";
 
@@ -128,7 +128,12 @@ export function releaseIsolateResources(
 export function buildIsolateWrappedCode(
   code: string,
   maxResultSize: number,
+  autoReturnOffset?: number | null,
 ): string {
+  const transformed =
+    autoReturnOffset !== undefined
+      ? applyAutoReturnAtOffset(code, autoReturnOffset)
+      : transformAutoReturn(code);
   return `"use strict";
 (async () => {
   "use strict";
@@ -142,7 +147,7 @@ export function buildIsolateWrappedCode(
   try {
     const __sandbox_result = await (async () => {
       "use strict";
-      ${transformAutoReturn(code)}
+      ${transformed}
     })();
     return __finalize(__sandbox_result, ${String(maxResultSize)});
   } catch (e) {

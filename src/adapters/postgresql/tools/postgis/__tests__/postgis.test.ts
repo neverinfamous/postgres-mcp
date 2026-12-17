@@ -261,6 +261,12 @@ describe("Handler Execution", () => {
               geometry_text: "POINT(1 1)",
               buffer_geojson: "{}",
             },
+            {
+              id: 3,
+              name: "C",
+              geometry_text: "POINT(2 2)",
+              buffer_geojson: "{}",
+            },
           ],
         })
         .mockResolvedValueOnce({
@@ -1012,12 +1018,20 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
   it("pg_geo_cluster with dbscan should return noise hints when noise > 50%", async () => {
     mockAdapter.executeQuery
       // Cluster query
+    mockAdapter.executeQuery
+      // Combined clusters + summary query
       .mockResolvedValueOnce({
-        rows: [{ cluster_id: 0, point_count: 2, centroid: "{}", hull: "{}" }],
-      })
-      // Summary query shows 80% noise
-      .mockResolvedValueOnce({
-        rows: [{ num_clusters: 1, noise_points: 8, total_points: 10 }],
+        rows: [
+          {
+            num_clusters: 1,
+            noise_points: 8,
+            total_points: 10,
+            cluster_id: 0,
+            point_count: 2,
+            centroid: "{}",
+            hull: "{}",
+          },
+        ],
       });
 
     const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
@@ -1038,10 +1052,17 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
   it("pg_geo_cluster with dbscan should hint when all points form single cluster", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
-        rows: [{ cluster_id: 0, point_count: 100, centroid: "{}", hull: "{}" }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ num_clusters: 1, noise_points: 0, total_points: 100 }],
+        rows: [
+          {
+            num_clusters: 1,
+            noise_points: 0,
+            total_points: 100,
+            cluster_id: 0,
+            point_count: 100,
+            centroid: "{}",
+            hull: "{}",
+          },
+        ],
       });
 
     const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
@@ -1059,9 +1080,18 @@ describe("PostGIS Advanced Tool Edge Cases", () => {
 
   it("pg_geo_cluster with dbscan should hint when no clusters formed", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
-        rows: [{ num_clusters: 0, noise_points: 5, total_points: 5 }],
+        rows: [
+          {
+            num_clusters: 0,
+            noise_points: 5,
+            total_points: 5,
+            cluster_id: null,
+            point_count: null,
+            centroid: null,
+            hull: null,
+          },
+        ],
       });
 
     const tool = tools.find((t) => t.name === "pg_geo_cluster")!;

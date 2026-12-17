@@ -12,6 +12,7 @@ import { QueryError } from "../types/index.js";
 import { classifySqlForRead } from "../utils/pg-sql-classifier.js";
 
 const readonlyStorage = new AsyncLocalStorage<boolean>();
+const EMPTY_SQL_RE = /^[\s;]*$/;
 
 export function runInReadonlyContext<T>(
   readonly: boolean,
@@ -40,7 +41,7 @@ export function isReadOnlyPostgresStatement(sql: string): boolean {
   if (typeof sql !== "string") {
     return false;
   }
-  if (sql.replace(/[\s;]+/g, "") === "") {
+  if (EMPTY_SQL_RE.test(sql)) {
     return true;
   }
   try {

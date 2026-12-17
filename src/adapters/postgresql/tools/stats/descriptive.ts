@@ -200,7 +200,7 @@ async function handleStatsDescriptive(
         STDDEV("${column}")::numeric as stddev,
         VARIANCE("${column}")::numeric as variance,
         SUM("${column}")::numeric as sum,
-        (SELECT MODE() WITHIN GROUP (ORDER BY "${column}") FROM ${schemaPrefix}"${table}" ${whereClause}) as mode
+        MODE() WITHIN GROUP (ORDER BY "${column}") as mode
       FROM ${schemaPrefix}"${table}"
       ${whereClause}
     `;

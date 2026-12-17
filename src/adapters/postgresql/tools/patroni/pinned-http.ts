@@ -173,6 +173,34 @@ function attachBoundedResponseHandler(
   });
 }
 
+const patroniTlsAgentCache = new Map<string, https.Agent>();
+
+function getOrCreatePatroniTlsAgent(
+  ca: string | Buffer | undefined,
+  cert: string | Buffer | undefined,
+  key: string | Buffer | undefined,
+): https.Agent {
+  const keyStr = `${typeof ca === "string" ? ca : (ca?.toString("hex") ?? "")}\0${typeof cert === "string" ? cert : (cert?.toString("hex") ?? "")}\0${typeof key === "string" ? key : (key?.toString("hex") ?? "")}`;
+  let agent = patroniTlsAgentCache.get(keyStr);
+  if (agent === undefined) {
+    if (patroniTlsAgentCache.size >= 16) {
+      const oldestKey = patroniTlsAgentCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        patroniTlsAgentCache.get(oldestKey)?.destroy();
+        patroniTlsAgentCache.delete(oldestKey);
+      }
+    }
+    agent = new https.Agent({
+      keepAlive: true,
+      ...(ca !== undefined ? { ca } : {}),
+      ...(cert !== undefined ? { cert } : {}),
+      ...(key !== undefined ? { key } : {}),
+    });
+    patroniTlsAgentCache.set(keyStr, agent);
+  }
+  return agent;
+}
+
 function buildPinnedRequestOptions(
   opts: PatroniHttpRequestOptions,
   url: URL,
@@ -190,6 +218,11 @@ function buildPinnedRequestOptions(
     headers["Content-Type"] = "application/json";
     headers["Content-Length"] = String(bodyBuf.byteLength);
   }
+  const hasCustomTls =
+    isHttps &&
+    (opts.tlsCa !== undefined ||
+      opts.tlsCert !== undefined ||
+      opts.tlsKey !== undefined);
   const reqOpts: https.RequestOptions = {
     hostname: host,
     port: url.port ? Number(url.port) : isHttps ? 443 : 80,
@@ -198,9 +231,9 @@ function buildPinnedRequestOptions(
     headers,
     lookup: createPinnedLookup(address, family),
     ...(isHttps && isIP(host) === 0 ? { servername: host } : {}),
-    ...(isHttps && opts.tlsCa !== undefined ? { ca: opts.tlsCa } : {}),
-    ...(isHttps && opts.tlsCert !== undefined ? { cert: opts.tlsCert } : {}),
-    ...(isHttps && opts.tlsKey !== undefined ? { key: opts.tlsKey } : {}),
+    ...(hasCustomTls
+      ? { agent: getOrCreatePatroniTlsAgent(opts.tlsCa, opts.tlsCert, opts.tlsKey) }
+      : {}),
   };
   return { isHttps, reqOpts };
 }

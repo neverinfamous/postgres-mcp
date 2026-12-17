@@ -125,6 +125,13 @@ export function createDescribeTableTool(
         const { table, schema } = DescribeTableSchema.parse(params);
         const schemaName = schema ?? "public";
 
+        if (
+          typeof adapter.isTableCached === "function" &&
+          adapter.isTableCached(table, schemaName)
+        ) {
+          return await adapter.describeTable(table, schemaName);
+        }
+
         // Check object type first to give better error messages for non-tables
         const typeCheck = await adapter.executeQuery(
           `

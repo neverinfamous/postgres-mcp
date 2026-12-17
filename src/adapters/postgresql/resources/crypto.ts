@@ -83,27 +83,25 @@ function createEmptyCryptoData(): CryptoResourceData {
 async function fetchUuidInfo(
   adapter: PostgresAdapter,
 ): Promise<CryptoResourceData["uuid"]> {
-  let genRandomUuidAvailable: boolean;
-  try {
-    await adapter.executeQuery(`SELECT gen_random_uuid()`);
-    genRandomUuidAvailable = true;
-  } catch {
-    genRandomUuidAvailable = false;
-  }
-
-  const uuidResult = await adapter.executeQuery(
-    `SELECT n.nspname as schema_name, c.relname as table_name,
-            a.attname as column_name, d.adbin IS NOT NULL as has_default
-     FROM pg_attribute a
-     JOIN pg_class c ON a.attrelid = c.oid
-     JOIN pg_namespace n ON c.relnamespace = n.oid
-     JOIN pg_type t ON a.atttypid = t.oid
-     LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
-     WHERE t.typname = 'uuid'
-       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-       AND a.attnum > 0 AND NOT a.attisdropped
-     ORDER BY n.nspname, c.relname, a.attname`,
-  );
+  const [genRandomUuidAvailable, uuidResult] = await Promise.all([
+    adapter
+      .executeQuery(`SELECT gen_random_uuid()`)
+      .then(() => true)
+      .catch(() => false),
+    adapter.executeQuery(
+      `SELECT n.nspname as schema_name, c.relname as table_name,
+              a.attname as column_name, d.adbin IS NOT NULL as has_default
+       FROM pg_attribute a
+       JOIN pg_class c ON a.attrelid = c.oid
+       JOIN pg_namespace n ON c.relnamespace = n.oid
+       JOIN pg_type t ON a.atttypid = t.oid
+       LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+       WHERE t.typname = 'uuid'
+         AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+         AND a.attnum > 0 AND NOT a.attisdropped
+       ORDER BY n.nspname, c.relname, a.attname`,
+    ),
+  ]);
 
   const uuidColumns = (uuidResult.rows ?? []).map((row) => ({
     schema: toStr(row["schema_name"]),
@@ -239,9 +237,14 @@ export function createCryptoResource(
       result.availableAlgorithms = AVAILABLE_ALGORITHMS;
 
       try {
-        result.uuid = await fetchUuidInfo(adapter);
-        result.passwordHashing = await fetchPasswordHashingInfo(adapter);
-        result.encryptedColumns = await fetchEncryptedColumns(adapter);
+        const [uuid, passwordHashing, encryptedColumns] = await Promise.all([
+          fetchUuidInfo(adapter),
+          fetchPasswordHashingInfo(adapter),
+          fetchEncryptedColumns(adapter),
+        ]);
+        result.uuid = uuid;
+        result.passwordHashing = passwordHashing;
+        result.encryptedColumns = encryptedColumns;
         populateCryptoRecommendations(result);
       } catch {
         result.recommendations.push(

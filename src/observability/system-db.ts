@@ -68,6 +68,8 @@ export class SystemDb {
   private pruneSliceTimer: ReturnType<typeof setImmediate> | null = null;
   private pruneInFlight = false;
   private readonly stmtCache = new Map<string, Statement>();
+  private insertAuditBatchTx: ((entries: readonly AuditEntry[]) => void) | null =
+    null;
 
   constructor(config: SystemDbConfig) {
     this.config = config;
@@ -144,6 +146,7 @@ export class SystemDb {
     }
     this.pruneInFlight = false;
     this.stmtCache.clear();
+    this.insertAuditBatchTx = null;
     if (this.db) {
       try {
         this.db.pragma("optimize");
@@ -158,35 +161,40 @@ export class SystemDb {
   insertAuditBatch(entries: readonly AuditEntry[]): void {
     const db = this.getDb();
     if (entries.length === 0) return;
-    const stmt = this.prepareCached(`
-      INSERT INTO audit_logs (
-        timestamp, requestId, tool, caller, category, scope, user, scopesJson,
-        durationMs, success, inputTokens, tokenEstimate, error, errorCategory, argsJson, backupPath
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const tx = db.transaction((batch: readonly AuditEntry[]) => {
-      for (const e of batch) {
-        stmt.run(
-          e.timestamp,
-          e.requestId,
-          e.tool,
-          e.caller ?? null,
-          e.category,
-          e.scope,
-          e.user ?? null,
-          e.scopes ? JSON.stringify(e.scopes) : null,
-          e.durationMs,
-          e.success ? 1 : 0,
-          e.inputTokens ?? null,
-          e.tokenEstimate ?? null,
-          e.error ?? null,
-          e.errorCategory ?? null,
-          e.args ? JSON.stringify(e.args) : null,
-          e.backup ?? null,
-        );
-      }
-    });
-    tx.immediate(entries);
+    if (!this.insertAuditBatchTx) {
+      const stmt = this.prepareCached(`
+        INSERT INTO audit_logs (
+          timestamp, requestId, tool, caller, category, scope, user, scopesJson,
+          durationMs, success, inputTokens, tokenEstimate, error, errorCategory, argsJson, backupPath
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      const tx = db.transaction((batch: readonly AuditEntry[]) => {
+        for (const e of batch) {
+          stmt.run(
+            e.timestamp,
+            e.requestId,
+            e.tool,
+            e.caller ?? null,
+            e.category,
+            e.scope,
+            e.user ?? null,
+            e.scopes ? JSON.stringify(e.scopes) : null,
+            e.durationMs,
+            e.success ? 1 : 0,
+            e.inputTokens ?? null,
+            e.tokenEstimate ?? null,
+            e.error ?? null,
+            e.errorCategory ?? null,
+            e.args ? JSON.stringify(e.args) : null,
+            e.backup ?? null,
+          );
+        }
+      });
+      this.insertAuditBatchTx = (batch) => {
+        tx.immediate(batch);
+      };
+    }
+    this.insertAuditBatchTx(entries);
   }
 
   queryRecentAuditLogs(limit: number): AuditEntry[] {
@@ -336,13 +344,21 @@ export class SystemDb {
       }
       try {
         if (currentCutoffId === undefined) {
-          const cutoff: unknown = this.prepareCached(
-            `SELECT id FROM ${target.table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
-          ).get(target.limit);
-          currentCutoffId =
-            isRecord(cutoff) && typeof cutoff["id"] === "number"
-              ? cutoff["id"]
-              : null;
+          const countRow: unknown = this.prepareCached(
+            `SELECT COUNT(*) AS c FROM ${target.table}`,
+          ).get();
+          const rowCount = isRecord(countRow) ? asNumber(countRow["c"]) : 0;
+          if (rowCount <= target.limit) {
+            currentCutoffId = null;
+          } else {
+            const cutoff: unknown = this.prepareCached(
+              `SELECT id FROM ${target.table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
+            ).get(target.limit);
+            currentCutoffId =
+              isRecord(cutoff) && typeof cutoff["id"] === "number"
+                ? cutoff["id"]
+                : null;
+          }
         }
         if (currentCutoffId === null) {
           idx += 1;
@@ -385,6 +401,7 @@ export class SystemDb {
 
   private closeQuietly(): void {
     this.stmtCache.clear();
+    this.insertAuditBatchTx = null;
     if (this.db) {
       try {
         this.db.close();

@@ -58,7 +58,11 @@ export async function getSchemaInfo(
   executeQuery: QueryExecutor,
   cache: CacheHelpers,
 ): Promise<SchemaInfo> {
-  const tables = await queryListTables(executeQuery, cache);
+  // Performance optimization: fetch tables and all indexes concurrently in two queries instead of N+1
+  const [tables, indexes] = await Promise.all([
+    queryListTables(executeQuery, cache),
+    queryAllIndexes(executeQuery, cache),
+  ]);
   const views = tables.filter((t) => t.type === "view");
   const materializedViews = tables.filter(
     (t) => t.type === "materialized_view",
@@ -66,9 +70,6 @@ export async function getSchemaInfo(
   const realTables = tables.filter(
     (t) => t.type === "table" || t.type === "partitioned_table",
   );
-
-  // Performance optimization: fetch all indexes in a single query instead of N+1
-  const indexes = await queryAllIndexes(executeQuery, cache);
 
   return {
     tables: realTables,

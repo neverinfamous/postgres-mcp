@@ -213,7 +213,10 @@ export function registerHelpResources(
         variables,
       );
       const text = payload.contents[0]?.text ?? "";
-      metrics.recordResourceRead(uri.href, Buffer.byteLength(text, "utf8"));
+      metrics.recordResourceRead(
+        "postgres://help/{group}",
+        Buffer.byteLength(text, "utf8"),
+      );
       return payload;
     },
   );
@@ -350,7 +353,10 @@ export function registerDynamicTableResource(
     async (uri: URL, variables: Variables) => {
       const payload = await readDynamicTablePayload(adapter, uri, variables);
       const text = payload.contents[0]?.text ?? "";
-      metrics.recordResourceRead(uri.href, Buffer.byteLength(text, "utf8"));
+      metrics.recordResourceRead(
+        "postgres://table/{name}",
+        Buffer.byteLength(text, "utf8"),
+      );
       return payload;
     },
   );

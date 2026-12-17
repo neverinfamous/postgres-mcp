@@ -302,10 +302,29 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       }
       return v;
     };
+    const hasSpecialArg = (val, depth) => {
+      if (depth > 8 || val === null) return false;
+      const t = typeof val;
+      if (t === "bigint") return true;
+      if (t !== "object") return false;
+      if (val instanceof Error || (val instanceof Uint8Array && !(NativeBuf && val instanceof NativeBuf))) return true;
+      if (Array.isArray(val)) {
+        for (let i = 0; i < val.length; i++) {
+          if (hasSpecialArg(val[i], depth + 1)) return true;
+        }
+        return false;
+      }
+      for (const k in val) {
+        if (Object.hasOwn(val, k) && hasSpecialArg(val[k], depth + 1)) return true;
+      }
+      return false;
+    };
     const serializeRpcArgs = (args) => {
       let safeStr;
       try {
-        safeStr = nativeJsonStringify(args, fastRpcArgReplacer);
+        safeStr = hasSpecialArg(args, 0)
+          ? nativeJsonStringify(args, fastRpcArgReplacer)
+          : nativeJsonStringify(args);
       } catch {
         safeStr = globalThis.__safe_stringify(args, false);
       }

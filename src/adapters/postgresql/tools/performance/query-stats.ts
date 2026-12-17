@@ -160,7 +160,13 @@ export function createStatActivityTool(
                         ORDER BY query_start
                         ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
 
-        const result = await adapter.executeQuery(sql);
+        const [result, bgResult] = await Promise.all([
+          adapter.executeQuery(sql),
+          adapter.executeQuery(
+            `SELECT COUNT(*)::int as count FROM pg_stat_activity
+           WHERE pid != pg_backend_pid() AND backend_type != 'client backend'`,
+          ),
+        ]);
 
         const connections = (result.rows ?? []).map(
           (row: Record<string, unknown>) => {
@@ -177,12 +183,6 @@ export function createStatActivityTool(
                 truncateLen !== null && query.length > truncateLen,
             };
           },
-        );
-
-        // Count background workers for metadata
-        const bgResult = await adapter.executeQuery(
-          `SELECT COUNT(*)::int as count FROM pg_stat_activity
-         WHERE pid != pg_backend_pid() AND backend_type != 'client backend'`,
         );
         const bgCount = asNumber(bgResult.rows?.[0]?.["count"]);
 

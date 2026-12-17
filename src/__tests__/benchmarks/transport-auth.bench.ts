@@ -32,6 +32,7 @@ import {
   type RateLimitEntry,
 } from "../../transports/http/security.js";
 import { enforceHttpRpcScopeGuard } from "../../transports/http/rpc-scope-guard.js";
+import { runWithAuthContext } from "../../auth/auth-context.js";
 import type { AuthenticatedContext } from "../../auth/middleware.js";
 
 // Suppress logger output
@@ -249,10 +250,22 @@ describe("HTTP Security & RPC Scope Guard", () => {
     }).run({ iterations: 10000, warmupIterations: 100 });
   });
 
+  const benchAuthCtx: AuthenticatedContext = {
+    authenticated: true,
+    scopes: ["read", "write", "admin"],
+    claims: { sub: "bench-user", scopes: ["read", "write", "admin"], exp: 0, iat: 0 },
+  };
+
   test("enforceHttpRpcScopeGuard(single + 8-item batch)", async ({ bench }) => {
-    await bench("enforceHttpRpcScopeGuard(single + 8-item batch)", () => {
-      enforceHttpRpcScopeGuard(singleRpc, stubRes);
-      enforceHttpRpcScopeGuard(batchRpc, stubRes);
-    }).run({ iterations: 5000, warmupIterations: 50 });
+    await runWithAuthContext(benchAuthCtx, async () => {
+      await bench("enforceHttpRpcScopeGuard(single + 8-item batch)", () => {
+        if (!enforceHttpRpcScopeGuard(singleRpc, stubRes)) {
+          throw new Error("Expected singleRpc guard to pass");
+        }
+        if (!enforceHttpRpcScopeGuard(batchRpc, stubRes)) {
+          throw new Error("Expected batchRpc guard to pass");
+        }
+      }).run({ iterations: 5000, warmupIterations: 50 });
+    });
   });
 });

@@ -16,7 +16,7 @@ import type {
   PersistedToolMetricRow,
 } from "./types.js";
 
-export const CURRENT_SYSTEM_DB_SCHEMA_VERSION = 2;
+export const CURRENT_SYSTEM_DB_SCHEMA_VERSION = 3;
 
 export const SYSTEM_DB_PRUNE_TARGETS: readonly {
   table: string;
@@ -183,7 +183,8 @@ export function initializeSystemDbSchema(db: Database): void {
       CREATE INDEX IF NOT EXISTS idx_audit_logs_tool_ts_id ON audit_logs(tool, timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_logs_cat_ts_id ON audit_logs(category, timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_logs_succ_ts_id ON audit_logs(success, timestamp DESC, id DESC);
-      CREATE INDEX IF NOT EXISTS idx_audit_logs_request_id ON audit_logs(requestId);
+      DROP INDEX IF EXISTS idx_audit_logs_request_id;
+      CREATE INDEX IF NOT EXISTS idx_audit_logs_request_id_ts_id ON audit_logs(requestId, timestamp DESC, id DESC);
 
       CREATE TABLE IF NOT EXISTS metrics_snapshots (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

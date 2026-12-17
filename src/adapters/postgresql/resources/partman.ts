@@ -10,7 +10,6 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
-import { runSequential } from "../../../utils/async-helpers.js";
 
 interface PartitionConfig {
   parent_table: string;
@@ -84,63 +83,62 @@ async function fetchPartitionConfigs(
   }));
 }
 
-async function collectPartitionSetInfo(
+async function collectAllPartitionSetInfo(
   adapter: PostgresAdapter,
-  config: PartitionConfig,
+  partitionSets: readonly PartitionConfig[],
   result: PartmanResourceData,
 ): Promise<void> {
+  if (partitionSets.length === 0) return;
+  const parentTables = partitionSets.map((c) => c.parent_table);
   try {
     const infoResult = await adapter.executeQuery(
-      `SELECT COUNT(*)::int as partition_count,
-              pg_size_pretty(SUM(pg_total_relation_size(inhrelid))) as total_size
-       FROM pg_inherits
-       WHERE inhparent = $1::regclass`,
-      [config.parent_table],
+      `SELECT
+         p.parent_table,
+         (SELECT COUNT(*)::int FROM pg_inherits WHERE inhparent = to_regclass(p.parent_table)) as partition_count,
+         (SELECT pg_size_pretty(SUM(pg_total_relation_size(inhrelid))) FROM pg_inherits WHERE inhparent = to_regclass(p.parent_table)) as total_size,
+         EXISTS(
+           SELECT 1 FROM pg_partitioned_table pt
+           WHERE pt.partrelid = to_regclass(p.parent_table) AND pt.partdefid != 0
+         ) as has_default,
+         COALESCE((
+           SELECT n_live_tup::int FROM pg_stat_user_tables
+           WHERE schemaname || '.' || relname = p.parent_table || '_default'
+         ), 0) as default_rows
+       FROM unnest($1::text[]) AS p(parent_table)`,
+      [parentTables],
     );
-
-    const defaultCheck = await adapter.executeQuery(
-      `SELECT EXISTS(
-          SELECT 1 FROM pg_partitioned_table pt
-          JOIN pg_class c ON pt.partrelid = c.oid
-          WHERE c.relname = split_part($1, '.', 2)
-            AND pt.partdefid != 0
-       ) as has_default,
-       COALESCE((
-          SELECT n_live_tup::int FROM pg_stat_user_tables
-          WHERE schemaname || '.' || relname = $1 || '_default'
-       ), 0) as default_rows`,
-      [config.parent_table],
-    );
-
-    const partitionCount = Number(
-      infoResult.rows?.[0]?.["partition_count"] ?? 0,
-    );
-    const totalSizeVal = infoResult.rows?.[0]?.["total_size"];
-    const totalSize =
-      typeof totalSizeVal === "string" ? totalSizeVal : "0 bytes";
-    const hasDefault = Boolean(defaultCheck.rows?.[0]?.["has_default"]);
-    const defaultRows = Number(defaultCheck.rows?.[0]?.["default_rows"] ?? 0);
-
-    result.partitionInfo.push({
-      parent_table: config.parent_table,
-      partition_count: partitionCount,
-      total_size: totalSize,
-      has_default: hasDefault,
-      default_rows: defaultRows,
-    });
-
-    if (defaultRows > 0) {
-      result.healthIssues.push({
-        table: config.parent_table,
-        issue: `Default partition contains ${String(defaultRows)} rows. Use pg_partman_partition_data to move to child partitions.`,
-        severity: defaultRows > 10000 ? "critical" : "warning",
-      });
+    const infoByParent = new Map<string, Record<string, unknown>>();
+    for (const row of infoResult.rows ?? []) {
+      infoByParent.set(toStr(row["parent_table"]), row);
     }
-
-    if (config.retention === null && partitionCount > 12) {
-      result.recommendations.push(
-        `${config.parent_table}: No retention policy configured (${String(partitionCount)} partitions). Consider pg_partman_set_retention for cleanup, or ignore if unlimited retention is intended.`,
-      );
+    for (const config of partitionSets) {
+      const row = infoByParent.get(config.parent_table);
+      if (!row) continue;
+      const partitionCount = Number(row["partition_count"] ?? 0);
+      const totalSizeVal = row["total_size"];
+      const totalSize =
+        typeof totalSizeVal === "string" ? totalSizeVal : "0 bytes";
+      const hasDefault = Boolean(row["has_default"]);
+      const defaultRows = Number(row["default_rows"] ?? 0);
+      result.partitionInfo.push({
+        parent_table: config.parent_table,
+        partition_count: partitionCount,
+        total_size: totalSize,
+        has_default: hasDefault,
+        default_rows: defaultRows,
+      });
+      if (defaultRows > 0) {
+        result.healthIssues.push({
+          table: config.parent_table,
+          issue: `Default partition contains ${String(defaultRows)} rows. Use pg_partman_partition_data to move to child partitions.`,
+          severity: defaultRows > 10000 ? "critical" : "warning",
+        });
+      }
+      if (config.retention === null && partitionCount > 12) {
+        result.recommendations.push(
+          `${config.parent_table}: No retention policy configured (${String(partitionCount)} partitions). Consider pg_partman_set_retention for cleanup, or ignore if unlimited retention is intended.`,
+        );
+      }
     }
   } catch {
     // Individual table error, continue
@@ -228,17 +226,16 @@ export function createPartmanResource(
           partmanSchema,
         );
         result.partitionSetCount = result.partitionSets.length;
-        await runSequential(result.partitionSets, (config) =>
-          collectPartitionSetInfo(adapter, config, result),
-        );
+        await Promise.allSettled([
+          collectAllPartitionSetInfo(adapter, result.partitionSets, result),
+          checkMaintenanceScheduling(adapter, result),
+        ]);
 
         if (result.partitionSetCount === 0) {
           result.recommendations.push(
             "No partition sets configured. Use pg_partman_create_parent to create managed partitions.",
           );
         }
-
-        await checkMaintenanceScheduling(adapter, result);
       } catch {
         result.recommendations.push(
           "Error querying pg_partman data. Check permissions on partman schema tables.",

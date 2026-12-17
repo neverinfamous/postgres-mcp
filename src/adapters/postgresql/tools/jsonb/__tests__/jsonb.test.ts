@@ -266,8 +266,10 @@ describe("Handler Execution", () => {
 
     it("should return medium risk level when 1-2 issues found", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ key: "password", count: 5 }] }) // sensitive key found
-        .mockResolvedValueOnce({ rows: [] }); // no injection patterns
+        .mockResolvedValueOnce({ rows: [{ count: 10 }] })
+        .mockResolvedValueOnce({
+          rows: [{ issue_type: "sensitive_key", key: "password", count: 5 }],
+        });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_security_scan")!;
       const result = (await tool.handler(
@@ -284,14 +286,15 @@ describe("Handler Execution", () => {
 
     it("should return high risk level when 3+ issues found", async () => {
       mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ count: 10 }] })
         .mockResolvedValueOnce({
           rows: [
-            { key: "password", count: 5 },
-            { key: "api_key", count: 3 },
-            { key: "secret", count: 2 },
+            { issue_type: "sensitive_key", key: "password", count: 5 },
+            { issue_type: "sensitive_key", key: "api_key", count: 3 },
+            { issue_type: "sensitive_key", key: "secret", count: 2 },
+            { issue_type: "sql_injection_pattern", key: "query_input", count: 1 },
           ],
-        })
-        .mockResolvedValueOnce({ rows: [{ key: "query_input", count: 1 }] }); // injection pattern
+        });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_security_scan")!;
       const result = (await tool.handler(

@@ -117,14 +117,19 @@ async function handleUnusedIndexes(
     }
 
     const result = await adapter.executeQuery(
-      `SELECT schemaname, relname as table_name, indexrelname as index_name,
-              idx_scan as scans, idx_tup_read as tuples_read,
-              pg_size_pretty(pg_relation_size(indexrelid)) as size,
-              pg_relation_size(indexrelid) as size_bytes
-       FROM pg_stat_user_indexes
-       WHERE ${whereClause} ${minSizeFilter}
-       ORDER BY pg_relation_size(indexrelid) DESC
-       ${limit !== null ? `LIMIT ${String(limit)}` : ""}`,
+      `WITH ranked AS (
+         SELECT schemaname, relname as table_name, indexrelname as index_name,
+                idx_scan as scans, idx_tup_read as tuples_read,
+                pg_relation_size(indexrelid) as size_bytes
+         FROM pg_stat_user_indexes
+         WHERE ${whereClause} ${minSizeFilter}
+         ORDER BY size_bytes DESC
+         ${limit !== null ? `LIMIT ${String(limit)}` : ""}
+       )
+       SELECT schemaname, table_name, index_name, scans, tuples_read,
+              pg_size_pretty(size_bytes) as size, size_bytes
+       FROM ranked
+       ORDER BY size_bytes DESC`,
       queryParams,
     );
     const unusedIndexes = (result.rows ?? []).map(

@@ -266,9 +266,9 @@ function validateReadTokenStream(
  */
 export function classifySqlForRead(
   sql: string,
-  options?: { allowExplainAnalyze?: boolean },
+  options?: { allowExplainAnalyze?: boolean; tokens?: readonly PgToken[] },
 ): void {
-  const tokens = stripTrailingSemicolons(tokenizePgSql(sql));
+  const tokens = stripTrailingSemicolons(options?.tokens ?? tokenizePgSql(sql));
   validateReadTokenStream(tokens, options?.allowExplainAnalyze === true);
 }
 
@@ -279,9 +279,13 @@ export function classifySqlForRead(
  */
 export function classifySqlForWrite(
   sql: string,
-  options?: { restrictToDml?: boolean; allowCopyProgram?: boolean },
+  options?: {
+    restrictToDml?: boolean;
+    allowCopyProgram?: boolean;
+    tokens?: readonly PgToken[];
+  },
 ): void {
-  const tokens = stripTrailingSemicolons(tokenizePgSql(sql));
+  const tokens = stripTrailingSemicolons(options?.tokens ?? tokenizePgSql(sql));
   const allowProgram = options?.allowCopyProgram ?? isCopyProgramAllowed();
   if (!allowProgram && hasCopyProgram(tokens)) {
     throw new ValidationError(

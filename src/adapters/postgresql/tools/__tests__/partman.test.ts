@@ -714,20 +714,18 @@ describe("pg_partman_show_partitions", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
     });
-    // Mock COUNT query for pagination
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 2 }],
-    });
-    // Mock show_partitions result
+    // Mock show_partitions result (with _total_count)
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
           partition_schemaname: "public",
           partition_tablename: "events_p2024_01",
+          _total_count: 2,
         },
         {
           partition_schemaname: "public",
           partition_tablename: "events_p2024_02",
+          _total_count: 2,
         },
       ],
     });
@@ -740,7 +738,7 @@ describe("pg_partman_show_partitions", () => {
       mockContext,
     )) as { partitions: unknown[]; count: number; parentTable: string };
 
-    const callArg = mockAdapter.executeQuery.mock.calls[4]?.[0] as string;
+    const callArg = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
     expect(callArg).toContain("show_partitions");
     expect(callArg).toContain("p_parent_table := 'public.events'");
     expect(result.partitions).toHaveLength(2);
@@ -761,10 +759,6 @@ describe("pg_partman_show_partitions", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
     });
-    // Mock COUNT query for pagination
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 0 }],
-    });
     // Mock show_partitions result
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -777,7 +771,7 @@ describe("pg_partman_show_partitions", () => {
       mockContext,
     );
 
-    const callArg = mockAdapter.executeQuery.mock.calls[4]?.[0] as string;
+    const callArg = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
     expect(callArg).toContain("p_include_default := true");
   });
 
@@ -792,9 +786,11 @@ describe("pg_partman_show_partitions", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 60 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array.from({ length: 50 }),
+      rows: Array.from({ length: 50 }, (_, idx) => ({
+        partition_tablename: `p${String(idx)}`,
+        _total_count: 60,
+      })),
     });
 
     const tool = tools.find((t) => t.name === "pg_partman_show_partitions")!;
@@ -819,9 +815,11 @@ describe("pg_partman_show_partitions", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
     });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 60 }] });
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array.from({ length: 60 }),
+      rows: Array.from({ length: 60 }, (_, idx) => ({
+        partition_tablename: `p${String(idx)}`,
+        _total_count: 60,
+      })),
     });
 
     const tool = tools.find((t) => t.name === "pg_partman_show_partitions")!;
@@ -861,10 +859,6 @@ describe("pg_partman_show_partitions", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
     });
-    // Mock COUNT query for pagination
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ total: 0 }],
-    });
     // Mock show_partitions result
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -877,7 +871,7 @@ describe("pg_partman_show_partitions", () => {
       mockContext,
     );
 
-    const callArg = mockAdapter.executeQuery.mock.calls[4]?.[0] as string;
+    const callArg = mockAdapter.executeQuery.mock.calls[3]?.[0] as string;
     expect(callArg).toContain("p_order := 'DESC'");
   });
 
@@ -1584,12 +1578,16 @@ describe("pg_partman_analyze_partition_health", () => {
       ],
     }); // configs
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
-    }); // parent exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 10 }] }); // partition count
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ default_partition: "d", default_schema: "public" }],
-    }); // default partition check
+      rows: [
+        {
+          parent_table: "public.events",
+          exists: true,
+          partition_count: 10,
+          default_schema: "public",
+          default_partition: "d",
+        },
+      ],
+    }); // batched meta
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 0 }] }); // data in default count
 
     const tool = tools.find(
@@ -1635,7 +1633,17 @@ describe("pg_partman_analyze_partition_health", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ parent_table: "public.events" }],
     }); // configs
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] }); // parent DOES NOT exist
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          exists: false,
+          partition_count: 0,
+          default_schema: null,
+          default_partition: null,
+        },
+      ],
+    }); // batched meta: parent DOES NOT exist
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -1660,21 +1668,17 @@ describe("pg_partman_analyze_partition_health", () => {
         },
       ],
     }); // configs
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
-    }); // parent exists
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("show_partitions failed"),
-    ); // partition count fails
+    ); // batched meta fails
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
     )!;
     const result = (await tool.handler({ limit: 1 }, mockContext)) as any;
 
-    expect(result.partitionSets[0].issues[0]).toContain(
-      "Failed to query partitions",
-    );
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("show_partitions failed");
   });
 
   it("should find data in default partition", async () => {
@@ -1692,12 +1696,16 @@ describe("pg_partman_analyze_partition_health", () => {
       ],
     }); // configs
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
-    }); // parent exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 10 }] }); // partition count
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ default_partition: "d", default_schema: "public" }],
-    }); // default partition check
+      rows: [
+        {
+          parent_table: "public.events",
+          exists: true,
+          partition_count: 10,
+          default_schema: "public",
+          default_partition: "d",
+        },
+      ],
+    }); // batched meta
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 1 }] }); // data in default count (hasData)
 
     const tool = tools.find(
@@ -2179,9 +2187,17 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check
-      .mockResolvedValueOnce({ rows: [{ count: 10 }] }) // partition count
-      .mockResolvedValueOnce({ rows: [] }); // default check (no default)
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            exists: true,
+            partition_count: 10,
+            default_schema: null,
+            default_partition: null,
+          },
+        ],
+      }); // batched meta
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -2221,13 +2237,17 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check
-      .mockResolvedValueOnce({ rows: [{ count: 10 }] }) // partition count
       .mockResolvedValueOnce({
         rows: [
-          { default_partition: "events_default", default_schema: "public" },
+          {
+            parent_table: "public.events",
+            exists: true,
+            partition_count: 10,
+            default_schema: "public",
+            default_partition: "events_default",
+          },
         ],
-      }) // default partition exists
+      }) // batched meta
       .mockResolvedValueOnce({ rows: [{ count: 1 }] }); // COUNT(*) - has data
 
     const tool = tools.find(
@@ -2269,9 +2289,17 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check
-      .mockResolvedValueOnce({ rows: [{ count: 10 }] }) // partition count satisfies premake
-      .mockResolvedValueOnce({ rows: [] }); // no default partition
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.logs",
+            exists: true,
+            partition_count: 10,
+            default_schema: null,
+            default_partition: null,
+          },
+        ],
+      }); // batched meta
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -2304,9 +2332,17 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check
-      .mockResolvedValueOnce({ rows: [{ count: 10 }] }) // partition count
-      .mockResolvedValueOnce({ rows: [] }); // no default
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            exists: true,
+            partition_count: 10,
+            default_schema: null,
+            default_partition: null,
+          },
+        ],
+      }); // batched meta
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -2336,9 +2372,17 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check
-      .mockResolvedValueOnce({ rows: [{ count: 3 }] }) // only 3 partitions
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            exists: true,
+            partition_count: 3,
+            default_schema: null,
+            default_partition: null,
+          },
+        ],
+      }); // batched meta
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -2371,9 +2415,17 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check
-      .mockResolvedValueOnce({ rows: [{ count: 10 }] }) // partition count
-      .mockResolvedValueOnce({ rows: [] }); // no default
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            exists: true,
+            partition_count: 10,
+            default_schema: null,
+            default_partition: null,
+          },
+        ],
+      }); // batched meta
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -2416,14 +2468,25 @@ describe("pg_partman_analyze_partition_health", () => {
           },
         ],
       })
-      // First partition set checks
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check for public.events
-      .mockResolvedValueOnce({ rows: [{ count: 10 }] }) // partition count
-      .mockResolvedValueOnce({ rows: [] }) // no default
-      // Second partition set checks
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // table exists check for public.logs
-      .mockResolvedValueOnce({ rows: [{ count: 30 }] }) // partition count
-      .mockResolvedValueOnce({ rows: [] }); // no default
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            exists: true,
+            partition_count: 10,
+            default_schema: "public",
+            default_partition: "events_default",
+          },
+          {
+            parent_table: "public.logs",
+            exists: true,
+            partition_count: 30,
+            default_schema: null,
+            default_partition: null,
+          },
+        ],
+      }) // batched meta
+      .mockResolvedValueOnce({ rows: [{ count: 0 }] }); // default data check for public.events
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -3135,8 +3198,18 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
         },
       ],
     });
-    // Table existence check → not found
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Batched meta: table exists = false
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          exists: false,
+          partition_count: 0,
+          default_schema: null,
+          default_partition: null,
+        },
+      ],
+    });
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -3179,16 +3252,15 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
         },
       ],
     });
-    // Table exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    // Partition count = 5
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 5 }] });
-    // Default partition exists
+    // Batched meta: table exists, partition count = 5, has default
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          default_partition: "events_default",
+          parent_table: "public.events",
+          exists: true,
+          partition_count: 5,
           default_schema: "public",
+          default_partition: "events_default",
         },
       ],
     });
@@ -3234,9 +3306,7 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
         },
       ],
     });
-    // Table exists
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
-    // show_partitions fails
+    // Batched meta fails
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("function show_partitions does not exist"),
     );
@@ -3245,11 +3315,11 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
       (t) => t.name === "pg_partman_analyze_partition_health",
     )!;
     const result = (await tool.handler({}, mockContext)) as {
-      partitionSets: { parentTable: string; issues: string[] }[];
+      success: boolean;
+      error: string;
     };
 
-    expect(result.partitionSets[0]!.issues).toContainEqual(
-      expect.stringContaining("Failed to query partitions"),
-    );
+    expect(result.success).toBe(false);
+    expect(result.error).toBeTruthy();
   });
 });

@@ -88,23 +88,24 @@ async function handleDetectQueryAnomalies(
       };
     }
 
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) AS total FROM pg_stat_statements WHERE calls >= ${String(minCalls)}`,
-    );
+    const [countResult, result] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT COUNT(*) AS total FROM pg_stat_statements WHERE calls >= ${String(minCalls)}`,
+      ),
+      adapter.executeQuery(`
+        SELECT LEFT(query, 200) AS query_preview, calls,
+               round(mean_exec_time::numeric, 3) AS mean_exec_time_ms,
+               round(stddev_exec_time::numeric, 3) AS stddev_exec_time_ms,
+               round((mean_exec_time / NULLIF(stddev_exec_time, 0))::numeric, 2) AS z_score,
+               round(total_exec_time::numeric, 2) AS total_exec_time_ms, rows
+        FROM pg_stat_statements
+        WHERE calls >= ${String(minCalls)}
+          AND stddev_exec_time > 0
+          AND mean_exec_time > (stddev_exec_time * ${String(threshold)})
+        ORDER BY (mean_exec_time / NULLIF(stddev_exec_time, 0)) DESC
+        LIMIT ${String(limit)}`),
+    ]);
     const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
-
-    const result = await adapter.executeQuery(`
-      SELECT LEFT(query, 200) AS query_preview, calls,
-             round(mean_exec_time::numeric, 3) AS mean_exec_time_ms,
-             round(stddev_exec_time::numeric, 3) AS stddev_exec_time_ms,
-             round((mean_exec_time / NULLIF(stddev_exec_time, 0))::numeric, 2) AS z_score,
-             round(total_exec_time::numeric, 2) AS total_exec_time_ms, rows
-      FROM pg_stat_statements
-      WHERE calls >= ${String(minCalls)}
-        AND stddev_exec_time > 0
-        AND mean_exec_time > (stddev_exec_time * ${String(threshold)})
-      ORDER BY (mean_exec_time / NULLIF(stddev_exec_time, 0)) DESC
-      LIMIT ${String(limit)}`);
 
     const anomalies = (result.rows ?? []).map((row: Record<string, unknown>) => ({
       queryPreview: toStr(row["query_preview"]), calls: toNum(row["calls"]),
@@ -259,19 +260,22 @@ async function handleDetectBloatRisk(
     }
 
     const result = await adapter.executeQuery(`
-      SELECT schemaname AS schema, relname AS table_name,
-             n_live_tup AS live_tuples, n_dead_tup AS dead_tuples,
-             CASE WHEN n_live_tup + n_dead_tup > 0
-               THEN round((100.0 * n_dead_tup / (n_live_tup + n_dead_tup))::numeric, 2)
-               ELSE 0 END AS dead_pct,
-             pg_size_pretty(pg_total_relation_size(schemaname || '.' || relname)) AS total_size,
-             pg_total_relation_size(schemaname || '.' || relname) AS total_bytes,
-             last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,
-             vacuum_count, autovacuum_count, autoanalyze_count,
-             EXTRACT(EPOCH FROM (now() - COALESCE(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum
-      FROM pg_stat_user_tables
-      WHERE n_live_tup >= ${String(minRows)} ${schemaFilter}
-      ORDER BY n_dead_tup DESC LIMIT 50`);
+      WITH top_bloat AS (
+        SELECT schemaname AS schema, relname AS table_name,
+               n_live_tup AS live_tuples, n_dead_tup AS dead_tuples,
+               CASE WHEN n_live_tup + n_dead_tup > 0
+                 THEN round((100.0 * n_dead_tup / (n_live_tup + n_dead_tup))::numeric, 2)
+                 ELSE 0 END AS dead_pct,
+               pg_total_relation_size(relid) AS total_bytes,
+               last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,
+               vacuum_count, autovacuum_count, autoanalyze_count,
+               EXTRACT(EPOCH FROM (now() - COALESCE(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum
+        FROM pg_stat_user_tables
+        WHERE n_live_tup >= ${String(minRows)} ${schemaFilter}
+        ORDER BY n_dead_tup DESC LIMIT 50
+      )
+      SELECT *, pg_size_pretty(total_bytes) AS total_size
+      FROM top_bloat`);
 
     const tables = (result.rows ?? [])
       .map((row) => scoreBloatRiskRow(row))

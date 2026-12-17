@@ -224,11 +224,17 @@ describe("Large Payload Parsing", () => {
 // 4. Validation Failure (Rejection Speed)
 // ---------------------------------------------------------------------------
 describe("Validation Failure Paths", () => {
+  const emptyObj = {};
+  const emptyColsPayload = { table: "test", columns: [] };
+  const wrongWriteParams = { sql: 123, params: "not-an-array" };
+
   test("ReadQuerySchema.parse(missing sql — safeParse)", async ({ bench }) => {
     await bench(
       "ReadQuerySchema.parse(missing sql — safeParse)",
       () => {
-        ReadQuerySchema.safeParse({});
+        if (ReadQuerySchema.safeParse(emptyObj).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
   });
@@ -239,7 +245,9 @@ describe("Validation Failure Paths", () => {
     await bench(
       "CreateTableSchema.parse(empty columns — safeParse)",
       () => {
-        CreateTableSchema.safeParse({ table: "test", columns: [] });
+        if (CreateTableSchema.safeParse(emptyColsPayload).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
   });
@@ -250,7 +258,9 @@ describe("Validation Failure Paths", () => {
     await bench(
       "CreateIndexSchema.parse(missing all required — safeParse)",
       () => {
-        CreateIndexSchema.safeParse({});
+        if (CreateIndexSchema.safeParse(emptyObj).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
   });
@@ -261,7 +271,9 @@ describe("Validation Failure Paths", () => {
     await bench(
       "WriteQuerySchema.parse(wrong param types — safeParse)",
       () => {
-        WriteQuerySchema.safeParse({ sql: 123, params: "not-an-array" });
+        if (WriteQuerySchema.safeParse(wrongWriteParams).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
   });

@@ -259,7 +259,11 @@ describe("FTS Config SQL Injection", () => {
 
   describe("pg_text_search config injection", () => {
     it("should accept valid config names", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({
+          rows: [{ column_name: "title" }, { column_name: "body" }],
+        })
+        .mockResolvedValueOnce({ rows: [] });
 
       const tool = textTools.find((t) => t.name === "pg_text_search")!;
       await tool.handler(
@@ -272,7 +276,7 @@ describe("FTS Config SQL Injection", () => {
         mockContext,
       );
 
-      const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
       expect(sql).toContain("to_tsvector('english'");
     });
 

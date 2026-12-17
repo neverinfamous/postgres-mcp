@@ -15,7 +15,6 @@ import type {
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
-import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   IDENTIFIER_RE,
   isValidSqlIdentifier,
@@ -210,15 +209,18 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const tableRef = escapeTableRef(collection, schema);
-        const results = await runSequential(documents, async (doc) => {
+        if (documents.length === 0) {
+          return { success: true, inserted: 0 };
+        }
+        const jsonDocs = documents.map((doc) => {
           doc["_id"] ??= crypto.randomUUID().replace(/-/g, "");
-          await adapter.executeQuery(
-            `INSERT INTO ${tableRef} (doc) VALUES ($1::jsonb)`,
-            [JSON.stringify(doc)],
-          );
-          return 1;
+          return JSON.stringify(doc);
         });
-        return { success: true, inserted: results.length };
+        await adapter.executeQuery(
+          `INSERT INTO ${tableRef} (doc) SELECT * FROM unnest($1::jsonb[])`,
+          [jsonDocs],
+        );
+        return { success: true, inserted: jsonDocs.length };
       } catch (err) {
         if (err instanceof ZodError) {
           return formatHandlerErrorResponse(err, { tool: "pg_doc_add" });

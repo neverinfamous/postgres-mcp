@@ -299,37 +299,35 @@ export function createPostgisResource(
         typeof extVersion === "string" ? extVersion : null;
 
       try {
-        try {
-          const versionResult = await adapter.executeQuery(
-            `SELECT PostGIS_Full_Version() as version`,
-          );
-          const fullVersion = versionResult.rows?.[0]?.["version"];
-          result.fullVersion =
-            typeof fullVersion === "string" ? fullVersion : null;
-        } catch {
-          // Function might not exist in older versions
-        }
+        const [versionRes, colRes, idxRes] = await Promise.all([
+          adapter
+            .executeQuery(`SELECT PostGIS_Full_Version() as version`)
+            .catch(() => null),
+          fetchSpatialColumns(adapter),
+          fetchSpatialIndexes(adapter),
+        ]);
+        const fullVersion = versionRes?.rows?.[0]?.["version"];
+        result.fullVersion =
+          typeof fullVersion === "string" ? fullVersion : null;
 
-        const { spatialColumns, geographyCount } =
-          await fetchSpatialColumns(adapter);
-        result.spatialColumns = spatialColumns;
-        result.geographyCount = geographyCount;
-        result.columnCount = spatialColumns.length;
-        result.geometryCount = result.columnCount - geographyCount;
+        result.spatialColumns = colRes.spatialColumns;
+        result.geographyCount = colRes.geographyCount;
+        result.columnCount = colRes.spatialColumns.length;
+        result.geometryCount = result.columnCount - colRes.geographyCount;
 
-        result.indexes = await fetchSpatialIndexes(adapter);
-        result.indexCount = result.indexes.length;
+        result.indexes = idxRes;
+        result.indexCount = idxRes.length;
 
         const { unindexedColumns, smallTableCount } =
           await findUnindexedSpatialColumns(
             adapter,
-            spatialColumns,
-            result.indexes,
+            colRes.spatialColumns,
+            idxRes,
           );
         result.unindexedColumns = unindexedColumns;
 
         const sridCounts = new Map<number, number>();
-        for (const col of spatialColumns) {
+        for (const col of colRes.spatialColumns) {
           sridCounts.set(col.srid, (sridCounts.get(col.srid) ?? 0) + 1);
         }
         result.sridDistribution = Array.from(sridCounts.entries())

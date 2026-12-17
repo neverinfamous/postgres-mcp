@@ -98,6 +98,12 @@ function parseTableAndSchema(arg0: unknown): {
   return { tableName, schemaName };
 }
 
+const DAY_DURATION_RE = /^(\d+)\s+days?\s+(.+)$/i;
+const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
+const PG_PREFIX_RE = /^pg_/;
+const HYPHEN_RE = /-/g;
+const SNAKE_CAMEL_RE = /_([a-z])/g;
+
 function registerLongRunningQueriesWrapper(
   api: Record<string, (...args: unknown[]) => Promise<unknown>>,
   statActivityFn: (...args: unknown[]) => Promise<unknown>,
@@ -124,9 +130,10 @@ function registerLongRunningQueriesWrapper(
     const longRunning = connections.filter((conn) => {
       const duration = conn["duration"];
       if (typeof duration !== "string") return false;
-      const dayMatch = /^(\d+)\s+days?\s+(.+)$/i.exec(duration.trim());
+      const trimmed = duration.trim();
+      const dayMatch = DAY_DURATION_RE.exec(trimmed);
       const days = dayMatch ? Number.parseInt(dayMatch[1] ?? "0", 10) : 0;
-      const timePart = dayMatch ? (dayMatch[2] ?? "") : duration.trim();
+      const timePart = dayMatch ? (dayMatch[2] ?? "") : trimmed;
       const parts = timePart.split(":");
       if (parts.length < 3) return false;
       const totalSeconds =
@@ -187,7 +194,6 @@ function registerPerformanceWrappers(
           'pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
       };
     }
-    const PG_IDENT_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
     if (
       !PG_IDENT_RE.test(schemaName) ||
       !PG_IDENT_RE.test(tableName) ||
@@ -298,12 +304,14 @@ export function toolNameToMethodName(
   toolName: string,
   groupName: string,
 ): string {
-  let name = toolName.replace(/^pg_/, "");
+  let name = toolName.replace(PG_PREFIX_RE, "");
 
-  const groupPrefix = groupName.replace(/-/g, "_") + "_";
+  const groupPrefix = groupName.replace(HYPHEN_RE, "_") + "_";
   if (name.startsWith(groupPrefix)) {
     name = name.substring(groupPrefix.length);
   }
 
-  return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+  return name.replace(SNAKE_CAMEL_RE, (_, letter: string) =>
+    letter.toUpperCase(),
+  );
 }

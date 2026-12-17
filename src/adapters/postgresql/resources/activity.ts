@@ -51,6 +51,7 @@ const ACTIVITY_QUERY = `
     FROM pg_stat_activity
     WHERE pid != pg_backend_pid()
     ORDER BY query_start NULLS LAST
+    LIMIT 100
 `;
 
 const STATE_COUNTS_QUERY = `
@@ -123,10 +124,13 @@ export function createActivityResource(
     ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const result = await adapter.executeQuery(ACTIVITY_QUERY);
-      const counts = await adapter.executeQuery(STATE_COUNTS_QUERY);
+      const [result, counts, blockingSummary] = await Promise.all([
+        adapter.executeQuery(ACTIVITY_QUERY),
+        adapter.executeQuery(STATE_COUNTS_QUERY),
+        fetchBlockingSummary(adapter),
+      ]);
       const { blockingRelationships, blockingCount, blockedCount } =
-        await fetchBlockingSummary(adapter);
+        blockingSummary;
 
       const rawRows = result.rows ?? [];
       const rows: Record<string, unknown>[] = rawRows.map(

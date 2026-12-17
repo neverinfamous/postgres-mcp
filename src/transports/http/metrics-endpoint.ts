@@ -71,7 +71,7 @@ export function attachHttpMetricsListener(
 
     const origEnd = res.end.bind(res);
     const wrappedEnd = (...args: unknown[]): ServerResponse => {
-      if (typeof args[0] !== "function") {
+      if (typeof args[0] !== "function" && res.getHeader?.("content-length") === undefined) {
         txBytes += measureChunkBytes(args[0], args[1]);
       }
       Reflect.apply(origEnd, res, args);

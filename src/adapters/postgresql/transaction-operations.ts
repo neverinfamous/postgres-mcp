@@ -213,13 +213,24 @@ export async function commitTransaction(
 
   try {
     try {
-      await client.query("SELECT 1");
-    } catch (probeError) {
-      const pgCode = getErrnoCode(probeError);
+      const commitRes = await client.query("COMMIT");
+      if (commitRes.command === "ROLLBACK") {
+        throw new TransactionError(
+          "Transaction is in an aborted state and cannot be committed. " +
+            "PostgreSQL has discarded all changes. " +
+            "A previous statement in this transaction failed, putting it into an error state. " +
+            "The transaction has been rolled back.",
+        );
+      }
+    } catch (commitError: unknown) {
+      if (commitError instanceof TransactionError) {
+        throw commitError;
+      }
+      const pgCode = getErrnoCode(commitError);
       if (
         pgCode === "25P02" ||
-        (probeError instanceof Error &&
-          /current transaction is aborted/i.test(probeError.message))
+        (commitError instanceof Error &&
+          /current transaction is aborted/i.test(commitError.message))
       ) {
         try {
           await client.query("ROLLBACK");
@@ -233,12 +244,6 @@ export async function commitTransaction(
             "The transaction has been rolled back.",
         );
       }
-    }
-
-    try {
-      await client.query("COMMIT");
-    } catch (commitError: unknown) {
-      const pgCode = getErrnoCode(commitError);
       if (pgCode === undefined) {
         destroyClient = true;
       }

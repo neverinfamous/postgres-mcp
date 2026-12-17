@@ -7,7 +7,7 @@
  */
 
 import { Command, InvalidArgumentError } from "commander";
-import { PostgresAdapter } from "./adapters/postgresql/index.js";
+import type { PostgresAdapter } from "./adapters/postgresql/index.js";
 import { parseToolFilter, getFilterSummary } from "./filtering/tool-filter.js";
 import { logger } from "./utils/logger.js";
 import type { TransportType } from "./types/index.js";
@@ -25,7 +25,7 @@ import {
   type CliLogLevel,
   type IntBounds,
 } from "./cli/config.js";
-import { startStdioServer, startHttpServer } from "./cli/server.js";
+// Lazily imported inside dispatchConfiguredTransport so --version/--help/--dump-config avoid loading server & transport graphs.
 import {
   buildAuditConfigFromOptions,
   registerAuditCliOptions,
@@ -170,6 +170,7 @@ async function dispatchConfiguredTransport(params: {
       : undefined);
 
   if (transport === "http") {
+    const { startHttpServer } = await import("./cli/server.js");
     if (
       !oauthConfig?.enabled &&
       !options.authToken &&
@@ -200,6 +201,7 @@ async function dispatchConfiguredTransport(params: {
     );
     return;
   }
+  const { startStdioServer } = await import("./cli/server.js");
   await startStdioServer(
     adapter,
     toolFilter,
@@ -241,6 +243,7 @@ async function runStartAction(
   const options = resolveStartupOptionsOrExit(rawOptions, command);
   if (options === null) return;
 
+  const { PostgresAdapter } = await import("./adapters/postgresql/index.js");
   const adapter = new PostgresAdapter();
 
   try {

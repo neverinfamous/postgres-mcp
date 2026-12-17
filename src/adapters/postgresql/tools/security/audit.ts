@@ -44,95 +44,77 @@ interface AuditFinding {
 // pg_security_audit
 // =============================================================================
 
-async function checkSslFinding(adapter: PostgresAdapter): Promise<AuditFinding> {
-  try {
-    const sslResult = await adapter.executeQuery(
-      `SELECT current_setting('ssl', true) as ssl_enabled`,
-    );
-    const sslEnabled = sslResult.rows?.[0]?.["ssl_enabled"] === "on";
-    return {
-      check: "SSL/TLS",
-      severity: sslEnabled ? "info" : "critical",
-      status: sslEnabled ? "pass" : "fail",
-      message: sslEnabled
-        ? "SSL is enabled"
-        : "SSL is not enabled — connections are unencrypted",
-      recommendation: sslEnabled
-        ? undefined
-        : "Enable SSL by setting ssl = on in postgresql.conf and configuring certificates",
-    };
-  } catch {
-    return {
-      check: "SSL/TLS",
-      severity: "warning",
-      status: "warn",
-      message: "Could not determine SSL status",
-    };
-  }
-}
-
-async function checkPasswordEncryptionFinding(
+async function checkSecurityGucFindings(
   adapter: PostgresAdapter,
-): Promise<AuditFinding> {
+): Promise<AuditFinding[]> {
   try {
-    const encResult = await adapter.executeQuery(
-      `SELECT current_setting('password_encryption', true) as method`,
-    );
-    const method = asString(encResult.rows?.[0]?.["method"], "unknown");
-    const isScram = method === "scram-sha-256";
-    return {
-      check: "Password Encryption",
-      severity: isScram ? "info" : "warning",
-      status: isScram ? "pass" : "warn",
-      message: `Password encryption method: ${method}`,
-      recommendation: isScram
-        ? undefined
-        : "Upgrade to scram-sha-256: ALTER SYSTEM SET password_encryption = 'scram-sha-256'",
-    };
-  } catch {
-    return {
-      check: "Password Encryption",
-      severity: "warning",
-      status: "warn",
-      message: "Could not determine password encryption method",
-    };
-  }
-}
-
-async function checkConnectionLoggingFinding(
-  adapter: PostgresAdapter,
-): Promise<AuditFinding | null> {
-  try {
-    const logResult = await adapter.executeQuery(`
+    const res = await adapter.executeQuery(`
       SELECT name, setting
       FROM pg_settings
-      WHERE name IN ('log_connections', 'log_disconnections')
+      WHERE name IN ('ssl', 'password_encryption', 'log_connections', 'log_disconnections')
     `);
-    const settings: Record<string, string> = Object.fromEntries(
-      (logResult.rows ?? []).map((r: Record<string, unknown>) => [
-        asString(r["name"]),
-        asString(r["setting"]),
-      ]),
-    );
+    const settings: Record<string, string> = {};
+    for (const r of res.rows ?? []) {
+      settings[asString(r["name"])] = asString(r["setting"]);
+    }
+    const sslEnabled = settings["ssl"] === "on";
+    const method = settings["password_encryption"] ?? "unknown";
+    const isScram = method === "scram-sha-256";
     const logConn = settings["log_connections"] === "on";
     const logDisconn = settings["log_disconnections"] === "on";
-    return {
-      check: "Connection Logging",
-      severity: logConn && logDisconn ? "info" : "warning",
-      status: logConn && logDisconn ? "pass" : "warn",
-      message: `log_connections: ${logConn ? "on" : "off"}, log_disconnections: ${logDisconn ? "on" : "off"}`,
-      recommendation:
-        logConn && logDisconn
+    return [
+      {
+        check: "SSL/TLS",
+        severity: sslEnabled ? "info" : "critical",
+        status: sslEnabled ? "pass" : "fail",
+        message: sslEnabled
+          ? "SSL is enabled"
+          : "SSL is not enabled — connections are unencrypted",
+        recommendation: sslEnabled
           ? undefined
-          : "Enable connection auditing: ALTER SYSTEM SET log_connections = on; ALTER SYSTEM SET log_disconnections = on",
-    };
+          : "Enable SSL by setting ssl = on in postgresql.conf and configuring certificates",
+      },
+      {
+        check: "Password Encryption",
+        severity: isScram ? "info" : "warning",
+        status: isScram ? "pass" : "warn",
+        message: `Password encryption method: ${method}`,
+        recommendation: isScram
+          ? undefined
+          : "Upgrade to scram-sha-256: ALTER SYSTEM SET password_encryption = 'scram-sha-256'",
+      },
+      {
+        check: "Connection Logging",
+        severity: logConn && logDisconn ? "info" : "warning",
+        status: logConn && logDisconn ? "pass" : "warn",
+        message: `log_connections: ${logConn ? "on" : "off"}, log_disconnections: ${logDisconn ? "on" : "off"}`,
+        recommendation:
+          logConn && logDisconn
+            ? undefined
+            : "Enable connection auditing: ALTER SYSTEM SET log_connections = on; ALTER SYSTEM SET log_disconnections = on",
+      },
+    ];
   } catch {
-    return {
-      check: "Connection Logging",
-      severity: "info",
-      status: "warn",
-      message: "Cannot check connection logging settings. Skipped.",
-    };
+    return [
+      {
+        check: "SSL/TLS",
+        severity: "warning",
+        status: "warn",
+        message: "Could not determine SSL status",
+      },
+      {
+        check: "Password Encryption",
+        severity: "warning",
+        status: "warn",
+        message: "Could not determine password encryption method",
+      },
+      {
+        check: "Connection Logging",
+        severity: "info",
+        status: "warn",
+        message: "Cannot check connection logging settings. Skipped.",
+      },
+    ];
   }
 }
 
@@ -256,18 +238,18 @@ async function handleSecurityAudit(
     const limit = parsed.limit ?? 20;
     const includeHba = parsed.includeHba ?? true;
 
-    const findings: AuditFinding[] = [
-      await checkSslFinding(adapter),
-      await checkPasswordEncryptionFinding(adapter),
-    ];
-    const logFinding = await checkConnectionLoggingFinding(adapter);
-    if (logFinding !== null) findings.push(logFinding);
-    const superFinding = await checkSuperuserFinding(adapter);
+    const [gucFindings, superFinding, noPwFinding, hbaFinding] =
+      await Promise.all([
+        checkSecurityGucFindings(adapter),
+        checkSuperuserFinding(adapter),
+        checkPasswordlessRolesFinding(adapter),
+        includeHba ? checkHbaTrustFinding(adapter) : Promise.resolve(null),
+      ]);
+
+    const findings: AuditFinding[] = [...gucFindings];
     if (superFinding !== null) findings.push(superFinding);
-    findings.push(await checkPasswordlessRolesFinding(adapter));
-    if (includeHba) {
-      findings.push(await checkHbaTrustFinding(adapter));
-    }
+    findings.push(noPwFinding);
+    if (hbaFinding !== null) findings.push(hbaFinding);
 
     const limitedFindings = findings.slice(0, limit);
     return {

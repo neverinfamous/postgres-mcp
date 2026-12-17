@@ -346,13 +346,48 @@ export function extractSqlRelations(sql: string): ExtractedSqlRelation[] {
   return relations;
 }
 
+const SESSION_DIRTYING_FN_PRE_RE = /set_config|pg_(?:try_)?advisory_lock/i;
+
 /**
  * Detect whether a SQL string may mutate session-level PostgreSQL connection state
  * (requiring `ROLLBACK` / `DISCARD ALL` before returning a `PoolClient` to the pool).
  */
-export function detectsSessionDirtyingSql(sql: string): boolean {
+export function detectsSessionDirtyingSql(
+  sql: string,
+  preTokenized?: readonly PgToken[],
+): boolean {
+  if (preTokenized === undefined && typeof sql === "string" && sql.length <= 8192) {
+    // Fast-path for simple ASCII-prefixed queries without session-dirtying functions or comments
+    let i = 0;
+    while (i < sql.length && sql.charCodeAt(i) <= 32) i++;
+    const firstCode = i < sql.length ? sql.charCodeAt(i) : 0;
+    if (
+      ((firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122)) &&
+      !sql.includes("\x00") &&
+      !SESSION_DIRTYING_FN_PRE_RE.test(sql)
+    ) {
+      let end = i + 1;
+      while (end < sql.length) {
+        const c = sql.charCodeAt(end);
+        if (
+          (c >= 65 && c <= 90) ||
+          (c >= 97 && c <= 122) ||
+          (c >= 48 && c <= 57) ||
+          c === 95
+        ) {
+          end++;
+        } else {
+          break;
+        }
+      }
+      const firstUpper = sql.slice(i, end).toUpperCase();
+      if (!SESSION_DIRTYING_VERBS.has(firstUpper) && !sql.includes(";")) {
+        return false;
+      }
+    }
+  }
   try {
-    const tokens = tokenizePgSql(sql);
+    const tokens = preTokenized ?? tokenizePgSql(sql);
     const first = tokens[0];
     if (first?.kind === "word" && SESSION_DIRTYING_VERBS.has(first.upper)) {
       return true;

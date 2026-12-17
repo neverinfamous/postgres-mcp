@@ -194,7 +194,7 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
           authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN),
         );
         // [BOUNDARY]: Non-admin OAuth tokens are restricted to DML-only statements; read-only transactions reject writes fail-closed.
-        classifySqlForWrite(parsedSql, { restrictToDml });
+        classifySqlForWrite(parsedSql, { restrictToDml, tokens });
 
         let result;
         if (transactionId !== undefined) {

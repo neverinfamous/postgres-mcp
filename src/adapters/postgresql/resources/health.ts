@@ -63,23 +63,13 @@ function buildCacheCheck(
   };
 }
 
-async function buildVacuumCheck(
-  adapter: PostgresAdapter,
+function buildVacuumCheck(
   vacuumRow: Record<string, unknown> | undefined,
-): Promise<HealthCheck> {
+): HealthCheck {
   const deadPct = Number(vacuumRow?.["dead_pct"] ?? 0);
-  let tablesNeedingAttention = 0;
-  try {
-    const perTableResult = await adapter.executeQuery(`
-            SELECT COUNT(*) as count
-            FROM pg_stat_user_tables
-            WHERE n_live_tup > 0 
-              AND (100.0 * n_dead_tup / n_live_tup) > 20
-        `);
-    tablesNeedingAttention = Number(perTableResult.rows?.[0]?.["count"] ?? 0);
-  } catch {
-    // Query failed, continue with aggregate check only
-  }
+  const tablesNeedingAttention = Number(
+    vacuumRow?.["tables_needing_attention"] ?? 0,
+  );
 
   const vacuumStatus =
     deadPct > 20 || tablesNeedingAttention > 0
@@ -163,6 +153,7 @@ async function runHealthQueries(adapter: PostgresAdapter): Promise<{
     `),
     adapter.executeQuery(`
       SELECT SUM(n_dead_tup) as total_dead, SUM(n_live_tup) as total_live,
+             COUNT(*) FILTER (WHERE n_live_tup > 0 AND (100.0 * n_dead_tup / n_live_tup) > 20) as tables_needing_attention,
              CASE WHEN SUM(n_live_tup) > 0
                THEN round(100.0 * SUM(n_dead_tup) / SUM(n_live_tup), 2)
                ELSE 0 END as dead_pct
@@ -205,7 +196,7 @@ export function createHealthResource(
       const checks: Record<string, HealthCheck> = {
         connections: buildConnectionCheck(q.connRow),
         cache: buildCacheCheck(q.cacheRow),
-        vacuum: await buildVacuumCheck(adapter, q.vacuumRow),
+        vacuum: buildVacuumCheck(q.vacuumRow),
         wraparound: buildWraparoundCheck(q.wraparoundRow),
         longQueries: buildLongQueryCheck(q.longQueryRow),
       };

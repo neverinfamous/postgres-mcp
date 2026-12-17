@@ -146,11 +146,13 @@ function computeLineDiff(
 ): { additions: string[]; removals: string[] } {
   const snapshotLines = snapshotDdl.split("\n");
   const currentLines = currentDdl.split("\n");
+  const snapshotSet = new Set(snapshotLines);
+  const currentSet = new Set(currentLines);
   const additions = currentLines
-    .filter((line) => !snapshotLines.includes(line))
+    .filter((line) => !snapshotSet.has(line))
     .map((line) => line.trim());
   const removals = snapshotLines
-    .filter((line) => !currentLines.includes(line))
+    .filter((line) => !currentSet.has(line))
     .map((line) => line.trim());
   return { additions, removals };
 }

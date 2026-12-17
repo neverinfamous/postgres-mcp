@@ -292,19 +292,9 @@ async function handleShowPartitions(
     );
   }
 
-  const countSql = `
-    SELECT COUNT(*) as total FROM ${partmanSchema}.show_partitions(
-      p_parent_table := '${safeParent}',
-      p_include_default := ${String(includeDefaultVal)},
-      p_order := '${orderDir}'
-    )
-  `;
-  const countResult = await adapter.executeQuery(countSql);
-  const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
-
   const applyLimit = limit > 0;
   let sql = `
-    SELECT * FROM ${partmanSchema}.show_partitions(
+    SELECT *, COUNT(*) OVER () AS _total_count FROM ${partmanSchema}.show_partitions(
       p_parent_table := '${safeParent}',
       p_include_default := ${String(includeDefaultVal)},
       p_order := '${orderDir}'
@@ -315,7 +305,10 @@ async function handleShowPartitions(
   }
 
   const result = await adapter.executeQuery(sql);
-  const partitions = result.rows ?? [];
+  const rawRows = result.rows ?? [];
+  const totalCount =
+    rawRows.length > 0 ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length) : 0;
+  const partitions = rawRows.map(({ _total_count: _tc, ...rest }) => rest);
   return {
     success: true,
     parentTable,
@@ -422,25 +415,23 @@ async function handleShowConfig(
   const limit = rawLimit;
   const applyLimit = limit > 0;
 
-  let sql = `SELECT ${columns.join(", ")} FROM ${partmanSchema}.part_config`;
+  const colList = columns.map((c) => `c.${c}`).join(", ");
+  let sql = `SELECT ${colList}, (to_regclass(c.parent_table) IS NULL) AS orphaned FROM ${partmanSchema}.part_config c`;
   const queryParams: unknown[] = [];
   if (parsed.parentTable !== undefined) {
-    sql += " WHERE parent_table = $1";
+    sql += " WHERE c.parent_table = $1";
     queryParams.push(parsed.parentTable);
   }
-  sql += " ORDER BY parent_table";
+  sql += " ORDER BY c.parent_table";
   if (applyLimit) {
     sql += ` LIMIT ${String(limit)}`;
   }
 
   const result = await adapter.executeQuery(sql, queryParams);
-  const configsWithStatus = await Promise.all(
-    (result.rows ?? []).map(async (config) => {
-      const parentTable = asString(config["parent_table"]);
-      const orphaned = !(await checkTableExists(adapter, parentTable));
-      return { ...config, orphaned };
-    }),
-  );
+  const configsWithStatus = (result.rows ?? []).map((config) => ({
+    ...config,
+    orphaned: Boolean(config["orphaned"]),
+  }));
 
   const orphanedCount = configsWithStatus.filter((c) => c.orphaned).length;
   if (parsed.parentTable !== undefined && configsWithStatus.length === 0) {

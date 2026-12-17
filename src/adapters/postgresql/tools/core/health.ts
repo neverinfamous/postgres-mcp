@@ -54,35 +54,58 @@ interface DbHealthReport {
   };
 }
 
-async function fetchBloatEstimate(
+interface UserTablesSummary {
+  tableStats?: Record<string, unknown>;
+  tablesNeedingVacuum?: number;
+  bloat?: DbHealthReport["bloat"];
+}
+
+async function fetchUserTablesSummary(
   adapter: PostgresAdapter,
-): Promise<DbHealthReport["bloat"] | undefined> {
-  const bloatQuery = `
+  includeVacuum: boolean,
+): Promise<UserTablesSummary> {
+  const summaryQuery = `
     SELECT
-        COALESCE(SUM(pg_relation_size(c.oid) * GREATEST(0, 1 - n_live_tup::float / NULLIF(reltuples, 0))), 0)::bigint as table_bloat_bytes,
-        COALESCE(SUM(pg_indexes_size(c.oid) * GREATEST(0, 1 - n_live_tup::float / NULLIF(reltuples, 0))), 0)::bigint as index_bloat_bytes,
-        COUNT(*) FILTER (WHERE n_dead_tup > 1000) as tables_with_bloat
+        COUNT(*) as table_count,
+        SUM(s.n_live_tup) as total_rows,
+        COUNT(*) FILTER (WHERE s.n_dead_tup > s.n_live_tup * 0.1 AND s.n_dead_tup > 1000) as tables_needing_vacuum,
+        COALESCE(SUM(pg_relation_size(c.oid) * GREATEST(0, 1 - s.n_live_tup::float / NULLIF(c.reltuples, 0))), 0)::bigint as table_bloat_bytes,
+        COALESCE(SUM(pg_indexes_size(c.oid) * GREATEST(0, 1 - s.n_live_tup::float / NULLIF(c.reltuples, 0))), 0)::bigint as index_bloat_bytes,
+        COUNT(*) FILTER (WHERE s.n_dead_tup > 1000) as tables_with_bloat
     FROM pg_stat_user_tables s
-    JOIN pg_class c ON c.relname = s.relname
-    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = s.schemaname
+    JOIN pg_class c ON c.oid = s.relid
   `;
   try {
-    const bloatResult = await adapter.executeQuery(bloatQuery);
-    const row = bloatResult.rows?.[0];
-    if (!isRecord(row)) return undefined;
+    const res = await adapter.executeQuery(summaryQuery);
+    const row = res.rows?.[0];
+    if (!isRecord(row)) return {};
     const tableBloat = asNumber(row["table_bloat_bytes"], 0);
     const indexBloat = asNumber(row["index_bloat_bytes"], 0);
     return {
-      tableBloatBytes: tableBloat,
-      indexBloatBytes: indexBloat,
-      totalBloatBytes: tableBloat + indexBloat,
-      tablesWithBloat: asNumber(row["tables_with_bloat"], 0),
+      tableStats: {
+        table_count: row["table_count"],
+        total_rows: row["total_rows"],
+      },
+      ...(includeVacuum
+        ? { tablesNeedingVacuum: asNumber(row["tables_needing_vacuum"], 0) }
+        : {}),
+      bloat: {
+        tableBloatBytes: tableBloat,
+        indexBloatBytes: indexBloat,
+        totalBloatBytes: tableBloat + indexBloat,
+        tablesWithBloat: asNumber(row["tables_with_bloat"], 0),
+      },
     };
   } catch (error: unknown) {
-    logger.warn("Bloat estimation unavailable", {
+    logger.warn("User table health summary unavailable; falling back", {
       error: error instanceof Error ? error.message : String(error),
     });
-    return undefined;
+    const statsResult = await adapter.executeQuery(`
+      SELECT COUNT(*) as table_count, SUM(n_live_tup) as total_rows
+      FROM pg_stat_user_tables
+    `);
+    const statsRow = statsResult.rows?.[0];
+    return isRecord(statsRow) ? { tableStats: statsRow } : {};
   }
 }
 
@@ -118,69 +141,58 @@ async function handleAnalyzeDbHealth(
     AnalyzeDbHealthSchema.parse(params);
   const health: DbHealthReport = {};
 
-  const cacheHitRatio = await fetchCacheHitRatio(adapter);
+  const [
+    cacheHitRatio,
+    dbMetaResult,
+    userTablesSummary,
+    unusedResult,
+    connResult,
+  ] = await Promise.all([
+    fetchCacheHitRatio(adapter),
+    adapter.executeQuery(
+      `SELECT pg_size_pretty(pg_database_size(current_database())) as size, pg_is_in_recovery() as is_replica`,
+    ),
+    fetchUserTablesSummary(adapter, includeVacuum !== false),
+    includeIndexes !== false
+      ? adapter.executeQuery(`
+          SELECT COUNT(*) as unused_count FROM pg_stat_user_indexes
+          WHERE idx_scan = 0 AND idx_tup_read = 0
+        `)
+      : Promise.resolve(null),
+    includeConnections !== false
+      ? adapter.executeQuery(`
+          SELECT
+              COUNT(*) as total,
+              COUNT(*) FILTER (WHERE state = 'active') as active,
+              COUNT(*) FILTER (WHERE state = 'idle') as idle,
+              COUNT(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction,
+              current_setting('max_connections')::int as max_connections
+          FROM pg_stat_activity WHERE backend_type = 'client backend'
+        `)
+      : Promise.resolve(null),
+  ]);
+
   if (cacheHitRatio !== undefined) health.cacheHitRatio = cacheHitRatio;
-
-  const sizeResult = await adapter.executeQuery(
-    `SELECT pg_size_pretty(pg_database_size(current_database())) as size`,
-  );
-  if (sizeResult.rows && sizeResult.rows.length > 0) {
-    health.databaseSize = asString(sizeResult.rows[0]?.["size"]);
+  const metaRow = dbMetaResult.rows?.[0];
+  if (metaRow) {
+    health.databaseSize = asString(metaRow["size"]);
+    health.isReplica = asBoolean(metaRow["is_replica"]);
   }
-
-  const statsResult = await adapter.executeQuery(`
-    SELECT COUNT(*) as table_count, SUM(n_live_tup) as total_rows
-    FROM pg_stat_user_tables
-  `);
-  const statsRow = statsResult.rows?.[0];
-  if (statsRow) health.tableStats = statsRow;
-
-  if (includeIndexes !== false) {
-    const unusedResult = await adapter.executeQuery(`
-      SELECT COUNT(*) as unused_count FROM pg_stat_user_indexes
-      WHERE idx_scan = 0 AND idx_tup_read = 0
-    `);
-    if (unusedResult.rows && unusedResult.rows.length > 0) {
-      health.unusedIndexes = asNumber(unusedResult.rows[0]?.["unused_count"]);
-    }
+  if (userTablesSummary.tableStats !== undefined) {
+    health.tableStats = userTablesSummary.tableStats;
   }
-
-  if (includeVacuum !== false) {
-    const vacuumResult = await adapter.executeQuery(`
-      SELECT COUNT(*) as tables_needing_vacuum FROM pg_stat_user_tables
-      WHERE n_dead_tup > n_live_tup * 0.1 AND n_dead_tup > 1000
-    `);
-    if (vacuumResult.rows && vacuumResult.rows.length > 0) {
-      health.tablesNeedingVacuum = asNumber(
-        vacuumResult.rows[0]?.["tables_needing_vacuum"],
-      );
-    }
+  if (userTablesSummary.tablesNeedingVacuum !== undefined) {
+    health.tablesNeedingVacuum = userTablesSummary.tablesNeedingVacuum;
   }
-
-  if (includeConnections !== false) {
-    const connResult = await adapter.executeQuery(`
-      SELECT
-          COUNT(*) as total,
-          COUNT(*) FILTER (WHERE state = 'active') as active,
-          COUNT(*) FILTER (WHERE state = 'idle') as idle,
-          COUNT(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction,
-          current_setting('max_connections')::int as max_connections
-      FROM pg_stat_activity WHERE backend_type = 'client backend'
-    `);
-    const connRow = connResult.rows?.[0];
-    if (connRow) {
-      health.connections = connRow;
-    }
+  if (userTablesSummary.bloat !== undefined) {
+    health.bloat = userTablesSummary.bloat;
   }
-
-  const bloat = await fetchBloatEstimate(adapter);
-  if (bloat !== undefined) health.bloat = bloat;
-
-  const replResult = await adapter.executeQuery(
-    `SELECT pg_is_in_recovery() as is_replica`,
-  );
-  if (replResult.rows && replResult.rows.length > 0) {
-    health.isReplica = asBoolean(replResult.rows[0]?.["is_replica"]);
+  if (unusedResult?.rows && unusedResult.rows.length > 0) {
+    health.unusedIndexes = asNumber(unusedResult.rows[0]?.["unused_count"]);
+  }
+  const connRow = connResult?.rows?.[0];
+  if (connRow) {
+    health.connections = connRow;
   }
 
   let score = 100;

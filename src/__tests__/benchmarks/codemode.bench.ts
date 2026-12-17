@@ -7,24 +7,26 @@
  * Run: pnpm run bench
  */
 
-import { describe, test, beforeEach, afterEach, vi } from "vitest";
+import { describe, test, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { CodeModeSandbox, SandboxPool } from "../../codemode/sandbox.js";
 import { CodeModeSecurityManager } from "../../codemode/security.js";
+
+const noop = (): void => undefined;
 
 // Suppress logger stderr output during benchmarks
 vi.mock("../../utils/logger.js", () => ({
   logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
+    debug: noop,
+    info: noop,
+    warn: noop,
+    warning: noop,
+    error: noop,
+    notice: noop,
+    critical: noop,
+    alert: noop,
+    emergency: noop,
+    setLevel: noop,
+    setMcpServer: noop,
   },
 }));
 
@@ -126,7 +128,8 @@ describe("Sandbox Execution", () => {
     await bench(
       'trivial code execution ("return 42")',
       async () => {
-        await sandbox.execute("return 42;", {});
+        const res = await sandbox.execute("return 42;", {});
+        if (!res.success) throw new Error(res.error ?? "sandbox execution failed");
       },
     ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
   });
@@ -164,10 +167,11 @@ describe("Sandbox Execution", () => {
 
   test("execution with 20-group API bindings", async ({ bench }) => {
     await bench("execution with 20-group API bindings", async () => {
-      await sandbox.execute(
-        "const result = pg.core.readQuery(); return result;",
+      const res = await sandbox.execute(
+        "const result = await pg.core.readQuery(); return result;",
         apiBindings,
       );
+      if (!res.success) throw new Error(res.error ?? "sandbox execution failed");
     }).run({ iterations: 100, warmupIterations: 10, time: 5000 });
   });
 
@@ -211,20 +215,43 @@ describe("Security Validation", () => {
     })),
   };
 
-  test("validateCode() safe short code (50 chars)", async ({ bench }) => {
+  const shortCodeFixtures = Array.from(
+    { length: 600 },
+    (_, i) => `const r${String(i)} = await pg.core.readQuery("SELECT ${String(i)}");`,
+  );
+  let shortIdx = 0;
+
+  afterAll(() => {
+    security.dispose();
+    secManager.dispose();
+  });
+
+  test("validateCode() safe short code (cold, cache-rotating)", async ({
+    bench,
+  }) => {
     await bench(
-      "validateCode() safe short code (50 chars)",
+      "validateCode() safe short code (cold, cache-rotating)",
       () => {
-        security.validateCode(
-          'const result = await pg.core.readQuery("SELECT 1");',
+        const res = security.validateCode(
+          shortCodeFixtures[shortIdx++ % shortCodeFixtures.length] ?? "",
         );
+        if (!res.valid) throw new Error("Expected valid code");
       },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+    ).run({ iterations: 1000, warmupIterations: 20 });
+  });
+
+  test("validateCode() safe short code (cache hit)", async ({ bench }) => {
+    const cachedShort = 'const result = await pg.core.readQuery("SELECT 1");';
+    await bench("validateCode() safe short code (cache hit)", () => {
+      const res = security.validateCode(cachedShort);
+      if (!res.valid) throw new Error("Expected valid code");
+    }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
   test("validateCode() safe large code (10KB)", async ({ bench }) => {
     await bench("validateCode() safe large code (10KB)", () => {
-      security.validateCode(largeCode);
+      const res = security.validateCode(largeCode);
+      if (!res.valid) throw new Error("Expected valid code");
     }).run({ iterations: 1000, warmupIterations: 10 });
   });
 
@@ -232,7 +259,10 @@ describe("Security Validation", () => {
     await bench(
       "validateCode() blocked code (early rejection)",
       () => {
-        security.validateCode('require("fs").readFileSync("/etc/passwd")');
+        const res = security.validateCode(
+          'require("fs").readFileSync("/etc/passwd")',
+        );
+        if (res.valid) throw new Error("Expected blocked code to fail");
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
   });

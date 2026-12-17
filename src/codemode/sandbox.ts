@@ -16,7 +16,7 @@ import {
   type PoolOptions,
   type SandboxResult,
 } from "./types.js";
-import { validateAstOrError } from "./ast-validator.js";
+import { validateAstAndExtractOffset } from "./ast-validator.js";
 import { executePgIsolate } from "./sandbox-ivm.js";
 import {
   disposeWarmIsolateEnv,
@@ -29,6 +29,7 @@ export class CodeModeSandbox {
   private disposed = false;
   private readonly logBuffer: string[] = [];
   private warmEnvPromise: Promise<WarmIsolateEnv | null> | null = null;
+  private prewarmTimer: ReturnType<typeof setImmediate> | null = null;
 
   private constructor(options: Required<SandboxOptions>) {
     this.options = options;
@@ -53,7 +54,8 @@ export class CodeModeSandbox {
       };
     }
 
-    const astError = validateAstOrError(code);
+    const { error: astError, autoReturnOffset } =
+      validateAstAndExtractOffset(code);
     if (astError !== null) {
       return astError;
     }
@@ -62,6 +64,10 @@ export class CodeModeSandbox {
       Math.max(1, timeoutMs ?? this.options.timeoutMs),
       DEFAULT_SANDBOX_OPTIONS.timeoutMs,
     );
+    if (this.prewarmTimer !== null) {
+      clearImmediate(this.prewarmTimer);
+      this.prewarmTimer = null;
+    }
     const currentWarmPromise = this.warmEnvPromise;
     this.warmEnvPromise = null;
 
@@ -73,17 +79,27 @@ export class CodeModeSandbox {
       memoryLimitMb: this.options.memoryLimitMb,
       cpuLimitMs: this.options.cpuLimitMs,
       warmEnvPromise: currentWarmPromise,
+      autoReturnOffset,
     });
 
     if (execRes.logs.length > 0) {
       this.logBuffer.push(...execRes.logs);
     }
 
-    if (!this.disposed) {
-      this.warmEnvPromise = prewarmIsolateEnv(ivm, this.options.memoryLimitMb);
+    if (!this.disposed && this.prewarmTimer === null) {
+      this.prewarmTimer = setImmediate(() => {
+        this.prewarmTimer = null;
+        if (!this.disposed && this.warmEnvPromise === null) {
+          this.warmEnvPromise = prewarmIsolateEnv(
+            ivm,
+            this.options.memoryLimitMb,
+          );
+        }
+      });
+      this.prewarmTimer.unref();
     }
 
-    const { logs: _logs, resultBytes: _bytes, ...sandboxResult } = execRes;
+    const { logs: _logs, ...sandboxResult } = execRes;
     return sandboxResult;
   }
 
@@ -103,6 +119,10 @@ export class CodeModeSandbox {
     if (this.disposed) return;
     this.disposed = true;
     this.logBuffer.length = 0;
+    if (this.prewarmTimer !== null) {
+      clearImmediate(this.prewarmTimer);
+      this.prewarmTimer = null;
+    }
     const pendingWarm = this.warmEnvPromise;
     this.warmEnvPromise = null;
     if (pendingWarm !== null) {
@@ -157,7 +177,7 @@ export class SandboxPool {
     }
 
     while (this.available.length > 0) {
-      const sandbox = this.available.pop();
+      const sandbox = this.available.shift();
       if (sandbox?.isHealthy()) {
         this.inUse.add(sandbox);
         return sandbox;

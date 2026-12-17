@@ -180,7 +180,9 @@ export class PostgresMcpServer {
     }
 
     this.initAuditSubsystem(config);
-    preRegisterAdapterCatalog(this.adapter);
+    if (config.precomputedFilter === undefined) {
+      preRegisterAdapterCatalog(this.adapter);
+    }
   }
 
   private initSubscriptionSubsystem(

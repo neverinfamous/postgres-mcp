@@ -15,7 +15,6 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
-import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   sanitizeIdentifier,
   sanitizeIdentifiers,
@@ -76,6 +75,30 @@ function buildFtsResponse(
 // pg_text_search
 // =============================================================================
 
+async function validateFtsColumns(
+  adapter: PostgresAdapter,
+  resolvedTable: string,
+  cols: readonly string[],
+  schema: string,
+  txId: string | undefined,
+): Promise<Record<string, unknown> | null> {
+  if (cols.length === 1 && cols[0] !== undefined) {
+    return checkTableAndColumn(adapter, resolvedTable, cols[0], schema, txId);
+  }
+  if (cols.length <= 1) return null;
+  const colCheck = await adapter.executeQuery(
+    `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = ANY($3)`,
+    [schema, resolvedTable, cols],
+  );
+  const foundCols = new Set(
+    (colCheck.rows ?? []).map((r) => String(r["column_name"])),
+  );
+  const missingCol = cols.find((c) => !foundCols.has(c));
+  return missingCol !== undefined
+    ? checkTableAndColumn(adapter, resolvedTable, missingCol, schema, txId)
+    : null;
+}
+
 async function handleTextSearch(
   adapter: PostgresAdapter,
   params: unknown,
@@ -95,17 +118,14 @@ async function handleTextSearch(
     const tableName = sanitizeTableName(resolvedTable, parsed.schema);
     const txId = getOptionalTxId(params);
 
-    const missingResults = await runSequential(cols, async (col) =>
-      checkTableAndColumn(
-        adapter,
-        resolvedTable,
-        col,
-        parsed.schema ?? "public",
-        txId,
-      ),
+    const missing = await validateFtsColumns(
+      adapter,
+      resolvedTable,
+      cols,
+      parsed.schema ?? "public",
+      txId,
     );
-    const missing = missingResults.find((item) => item !== null);
-    if (missing !== undefined && missing !== null) {
+    if (missing !== null) {
       return { success: false, ...missing };
     }
 

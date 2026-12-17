@@ -167,8 +167,9 @@ function assertJsonShapeBounds(value: unknown, depth = 0): void {
     }
     return;
   }
-  for (const val of Object.values(value)) {
-    assertJsonShapeBounds(val, depth + 1);
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    assertJsonShapeBounds(Reflect.get(value, key), depth + 1);
   }
 }
 

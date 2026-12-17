@@ -101,6 +101,7 @@ function scanNestedBlockCommentEnd(sql: string, start: number): number {
 export function redactPgSqlLiterals(sql: string): string {
   if (sql === "") return sql;
   let out = "";
+  let lastClean = 0;
   let i = 0;
 
   while (i < sql.length) {
@@ -109,21 +110,20 @@ export function redactPgSqlLiterals(sql: string): string {
 
     // Line comment: `-- ...` (mask body to prevent secrets hidden in comments)
     if (ch === "-" && next === "-") {
+      out += sql.slice(lastClean, i);
       const nlIdx = sql.indexOf("\n", i + 2);
-      if (nlIdx === -1) {
-        out += "-- [REDACTED]";
-        return out;
-      }
+      if (nlIdx === -1) return `${out}-- [REDACTED]`;
       out += "-- [REDACTED]\n";
       i = nlIdx + 1;
+      lastClean = i;
       continue;
     }
 
     // Nested PostgreSQL block comment: `/* ... */`
     if (ch === "/" && next === "*") {
-      const end = scanNestedBlockCommentEnd(sql, i);
-      out += "/*[REDACTED]*/";
-      i = end;
+      out += `${sql.slice(lastClean, i)}/*[REDACTED]*/`;
+      i = scanNestedBlockCommentEnd(sql, i);
+      lastClean = i;
       continue;
     }
 
@@ -131,20 +131,18 @@ export function redactPgSqlLiterals(sql: string): string {
     // fail closed on unterminated quotes so trailing literals/comments never leak.
     if (ch === '"') {
       const end = scanDoubleQuotedIdentEnd(sql, i);
-      if (end === -1) {
-        out += '"[REDACTED]"';
-        return out;
-      }
-      out += sql.slice(i, end);
+      if (end === -1) return `${out}${sql.slice(lastClean, i)}"[REDACTED]"`;
       i = end;
       continue;
     }
 
     // Unicode escape string literal `U&'...'` (preserve `U&"ident"`)
     if ((ch === "U" || ch === "u") && next === "&" && sql[i + 2] === "'") {
+      out += sql.slice(lastClean, i);
       const end = scanSingleQuotedEnd(sql, i + 2, false);
       out += "U&'***'";
       i = end;
+      lastClean = i;
       continue;
     }
 
@@ -154,17 +152,21 @@ export function redactPgSqlLiterals(sql: string): string {
       next === "'" &&
       (i === 0 || !isIdentStart(sql.charCodeAt(i - 1)))
     ) {
+      out += sql.slice(lastClean, i);
       const end = scanSingleQuotedEnd(sql, i + 1, ch === "E" || ch === "e");
       out += `${ch}'***'`;
       i = end;
+      lastClean = i;
       continue;
     }
 
     // Standard single-quoted string literal `'...'`
     if (ch === "'") {
+      out += sql.slice(lastClean, i);
       const end = scanSingleQuotedEnd(sql, i, false);
       out += "'***'";
       i = end;
+      lastClean = i;
       continue;
     }
 
@@ -172,16 +174,18 @@ export function redactPgSqlLiterals(sql: string): string {
     if (ch === "$") {
       const tag = tryMatchDollarTag(sql, i);
       if (tag !== null) {
+        out += sql.slice(lastClean, i);
         const closeIdx = sql.indexOf(tag, i + tag.length);
         out += `${tag}***${tag}`;
         i = closeIdx === -1 ? sql.length : closeIdx + tag.length;
+        lastClean = i;
         continue;
       }
     }
 
-    out += ch;
     i++;
   }
 
-  return out;
+  if (lastClean === 0) return sql;
+  return out + sql.slice(lastClean);
 }

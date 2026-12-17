@@ -10,11 +10,11 @@ import { createHash } from "node:crypto";
 import * as acorn from "acorn";
 import type { SandboxResult } from "./types.js";
 import { isRecord } from "../utils/type-guards.js";
-import { ValidationError } from "../types/index.js";
 
-// [INVARIANT]: Bounded LRU (MAX_AST_CACHE_SIZE = 500) caches only validated-safe script keys; never caches rejections.
-const astHashCache = new Set<string>();
+// [INVARIANT]: Bounded LRU (MAX_AST_CACHE_SIZE = 500) caches only validated-safe script keys -> auto-return offset; never caches rejections.
+const astHashCache = new Map<string, number | null>();
 const MAX_AST_CACHE_SIZE = 500;
+const WRAPPER_PREFIX = '"use strict";\nasync function __wrapper() {\n';
 
 const FORBIDDEN_IDENTIFIERS = new Set([
   "process",
@@ -166,9 +166,9 @@ function resolveStaticStringExpr(
 function checkObjectPatternProps(
   n: Record<string, unknown>,
   env: ReadonlyMap<string, string>,
-): void {
+): string | null {
   const properties = n["properties"];
-  if (!Array.isArray(properties)) return;
+  if (!Array.isArray(properties)) return null;
   for (const prop of properties) {
     if (!isRecord(prop) || prop["type"] !== "Property") continue;
     const key = prop["key"];
@@ -180,30 +180,27 @@ function checkObjectPatternProps(
           ? key["name"]
           : resolveStaticStringExpr(key, env);
       if (name !== null && isForbiddenPropName(name)) {
-        throw new ValidationError(`Property access to '${name}' is forbidden.`);
+        return `Property access to '${name}' is forbidden.`;
       }
       continue;
     }
     const resolved = resolveStaticStringExpr(key, env);
     if (resolved === null) {
-      throw new ValidationError(
-        "Dynamic computed property destructuring is forbidden in sandbox code.",
-      );
+      return "Dynamic computed property destructuring is forbidden in sandbox code.";
     }
     if (isForbiddenPropName(resolved)) {
-      throw new ValidationError(
-        `Property access to '${resolved}' is forbidden.`,
-      );
+      return `Property access to '${resolved}' is forbidden.`;
     }
   }
+  return null;
 }
 
 function checkMemberProperty(
   n: Record<string, unknown>,
   env: ReadonlyMap<string, string>,
-): void {
+): string | null {
   const prop = n["property"];
-  if (!isRecord(prop)) return;
+  if (!isRecord(prop)) return null;
   const computed = n["computed"] === true;
   if (
     !computed &&
@@ -211,17 +208,14 @@ function checkMemberProperty(
     typeof prop["name"] === "string" &&
     isForbiddenPropName(prop["name"])
   ) {
-    throw new ValidationError(
-      `Property access to '${prop["name"]}' is forbidden.`,
-    );
+    return `Property access to '${prop["name"]}' is forbidden.`;
   }
-  if (!computed) return;
+  if (!computed) return null;
   const staticProp = resolveStaticStringExpr(prop, env);
   if (staticProp !== null && isForbiddenPropName(staticProp)) {
-    throw new ValidationError(
-      `Property access to '${staticProp}' is forbidden.`,
-    );
+    return `Property access to '${staticProp}' is forbidden.`;
   }
+  return null;
 }
 
 function recordVarBinding(
@@ -284,7 +278,7 @@ function checkNodeViolations(
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
-): void {
+): string | null {
   if (
     nodeType === "WithStatement" ||
     nodeType === "ImportExpression" ||
@@ -296,7 +290,7 @@ function checkNodeViolations(
         : nodeType === "ImportExpression"
           ? "import()"
           : "import.meta";
-    throw new ValidationError(`'${label}' is forbidden in sandbox code.`);
+    return `'${label}' is forbidden in sandbox code.`;
   }
 
   if (nodeType === "VariableDeclaration") {
@@ -304,9 +298,11 @@ function checkNodeViolations(
   } else if (nodeType === "AssignmentExpression") {
     recordAssignmentBinding(node, env);
   } else if (nodeType === "MemberExpression") {
-    checkMemberProperty(node, env);
+    const err = checkMemberProperty(node, env);
+    if (err !== null) return err;
   } else if (nodeType === "ObjectPattern") {
-    checkObjectPatternProps(node, env);
+    const err = checkObjectPatternProps(node, env);
+    if (err !== null) return err;
   }
 
   const isNonComputedPropertyKey =
@@ -321,8 +317,9 @@ function checkNodeViolations(
     typeof node["name"] === "string" &&
     FORBIDDEN_IDENTIFIERS.has(node["name"])
   ) {
-    throw new ValidationError(`Access to '${node["name"]}' is forbidden.`);
+    return `Access to '${node["name"]}' is forbidden.`;
   }
+  return null;
 }
 
 function validateAstNode(
@@ -331,10 +328,10 @@ function validateAstNode(
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
-): void {
-  if (!isRecord(node)) return;
+): string | null {
+  if (!isRecord(node)) return null;
   const nodeType = typeof node["type"] === "string" ? node["type"] : "";
-  checkNodeViolations(
+  const violation = checkNodeViolations(
     node,
     nodeType,
     env,
@@ -342,6 +339,7 @@ function validateAstNode(
     parentKey,
     parentComputed,
   );
+  if (violation !== null) return violation;
 
   const ownComputed = node["computed"] === true;
   for (const key in node) {
@@ -357,14 +355,100 @@ function validateAstNode(
     if (typeof value !== "object" || value === null) continue;
     if (Array.isArray(value)) {
       for (const item of value) {
-        if (isRecord(item)) {
-          validateAstNode(item, env, nodeType, key, ownComputed);
-        }
+        if (!isRecord(item)) continue;
+        const err = validateAstNode(item, env, nodeType, key, ownComputed);
+        if (err !== null) return err;
       }
     } else if (isRecord(value)) {
-      validateAstNode(value, env, nodeType, key, ownComputed);
+      const err = validateAstNode(value, env, nodeType, key, ownComputed);
+      if (err !== null) return err;
     }
   }
+  return null;
+}
+
+function extractAutoReturnOffsetFromAst(
+  ast: unknown,
+  codeLength: number,
+): number | null {
+  if (!isRecord(ast) || !Array.isArray(ast["body"])) return null;
+  const fnDecl: unknown = ast["body"][1];
+  if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") return null;
+  const block: unknown = fnDecl["body"];
+  if (!isRecord(block) || !Array.isArray(block["body"])) return null;
+  const stmts: unknown[] = block["body"];
+  if (stmts.length === 0) return null;
+  const lastStmt: unknown = stmts[stmts.length - 1];
+  if (!isRecord(lastStmt) || lastStmt["type"] !== "ExpressionStatement") {
+    return null;
+  }
+  const start = lastStmt["start"];
+  if (typeof start !== "number") return null;
+  const localOffset = start - WRAPPER_PREFIX.length;
+  return localOffset >= 0 && localOffset < codeLength ? localOffset : null;
+}
+
+function buildValidationErrorResult(message: string): SandboxResult {
+  return {
+    success: false,
+    error: `Code validation failed: ${message}`,
+    metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+  };
+}
+
+/**
+ * Validate user code AST and extract the cached top-level auto-return offset
+ * in a single `acorn.parse()` pass.
+ */
+export function validateAstAndExtractOffset(code: string): {
+  error: SandboxResult | null;
+  autoReturnOffset: number | null;
+} {
+  if (code.includes("\x00")) {
+    return {
+      error: buildValidationErrorResult(
+        "Null bytes are not allowed in sandbox code.",
+      ),
+      autoReturnOffset: null,
+    };
+  }
+  const codeHash =
+    code.length <= 2048
+      ? code
+      : createHash("sha256").update(code, "utf8").digest("hex");
+  const cachedOffset = astHashCache.get(codeHash);
+  if (cachedOffset !== undefined) {
+    astHashCache.delete(codeHash);
+    astHashCache.set(codeHash, cachedOffset);
+    return { error: null, autoReturnOffset: cachedOffset };
+  }
+
+  let ast: unknown;
+  try {
+    ast = acorn.parse(`${WRAPPER_PREFIX}${code}\n}`, {
+      ecmaVersion: "latest",
+      sourceType: "script",
+    });
+  } catch (e: unknown) {
+    const message = e instanceof Error ? e.message : String(e);
+    return { error: buildValidationErrorResult(message), autoReturnOffset: null };
+  }
+
+  const violation = validateAstNode(ast, new Map<string, string>());
+  if (violation !== null) {
+    return {
+      error: buildValidationErrorResult(violation),
+      autoReturnOffset: null,
+    };
+  }
+
+  const autoReturnOffset = extractAutoReturnOffsetFromAst(ast, code.length);
+  if (astHashCache.size >= MAX_AST_CACHE_SIZE) {
+    const firstKey = astHashCache.keys().next().value;
+    if (firstKey !== undefined) astHashCache.delete(firstKey);
+  }
+  astHashCache.set(codeHash, autoReturnOffset);
+  return { error: null, autoReturnOffset };
 }
 
 /**
@@ -372,39 +456,5 @@ function validateAstNode(
  * Returns `null` if valid, or a `SandboxResult` error payload on failure.
  */
 export function validateAstOrError(code: string): SandboxResult | null {
-  try {
-    if (code.includes("\x00")) {
-      throw new ValidationError("Null bytes are not allowed in sandbox code.");
-    }
-    const codeHash =
-      code.length <= 2048
-        ? code
-        : createHash("sha256").update(code, "utf8").digest("hex");
-    if (astHashCache.has(codeHash)) {
-      astHashCache.delete(codeHash);
-      astHashCache.add(codeHash);
-      return null;
-    }
-
-    const wrappedCode = `"use strict";\nasync function __wrapper() {\n${code}\n}`;
-    const ast = acorn.parse(wrappedCode, {
-      ecmaVersion: "latest",
-      sourceType: "script",
-    });
-    validateAstNode(ast, new Map<string, string>());
-
-    if (astHashCache.size >= MAX_AST_CACHE_SIZE) {
-      const firstKey = astHashCache.values().next().value;
-      if (firstKey !== undefined) astHashCache.delete(firstKey);
-    }
-    astHashCache.add(codeHash);
-    return null;
-  } catch (e: unknown) {
-    const message = e instanceof Error ? e.message : String(e);
-    return {
-      success: false,
-      error: `Code validation failed: ${message}`,
-      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-    };
-  }
+  return validateAstAndExtractOffset(code).error;
 }

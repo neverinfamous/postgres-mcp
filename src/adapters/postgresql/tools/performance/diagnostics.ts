@@ -297,14 +297,20 @@ async function diagnoseTopTables(
 
   const [sizeResult, activityResult] = await Promise.all([
     adapter.executeQuery(`
-      SELECT schemaname AS schema, relname AS table,
-             pg_total_relation_size(schemaname || '.' || relname) AS total_bytes,
-             pg_size_pretty(pg_total_relation_size(schemaname || '.' || relname)) AS total_size,
-             n_live_tup AS estimated_rows
-      FROM pg_stat_user_tables
-      WHERE TRUE ${schemaFilter}
-      ORDER BY pg_total_relation_size(schemaname || '.' || relname) DESC
-      LIMIT ${String(topN)}
+      WITH top_tables AS (
+        SELECT schemaname AS schema, relname AS table,
+               pg_total_relation_size(relid) AS total_bytes,
+               n_live_tup AS estimated_rows
+        FROM pg_stat_user_tables
+        WHERE TRUE ${schemaFilter}
+        ORDER BY total_bytes DESC
+        LIMIT ${String(topN)}
+      )
+      SELECT schema, "table", total_bytes,
+             pg_size_pretty(total_bytes) AS total_size,
+             estimated_rows
+      FROM top_tables
+      ORDER BY total_bytes DESC
     `),
     adapter.executeQuery(`
       SELECT schemaname AS schema, relname AS table,

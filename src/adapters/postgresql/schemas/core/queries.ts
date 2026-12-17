@@ -328,18 +328,19 @@ function parseStringReference(
   return undefined;
 }
 
+const FUNCTION_CONVERSIONS: Record<string, string> = {
+  "now()": "CURRENT_TIMESTAMP",
+  "current_date()": "CURRENT_DATE",
+  "current_time()": "CURRENT_TIME",
+  "current_timestamp()": "CURRENT_TIMESTAMP",
+};
+
 function resolveColumnDefault(
   rawDefault: string | number | boolean | null | undefined,
 ): string | undefined {
   if (rawDefault === undefined || rawDefault === null) return undefined;
   const defaultValue = String(rawDefault);
-  const functionConversions: Record<string, string> = {
-    "now()": "CURRENT_TIMESTAMP",
-    "current_date()": "CURRENT_DATE",
-    "current_time()": "CURRENT_TIME",
-    "current_timestamp()": "CURRENT_TIMESTAMP",
-  };
-  const converted = functionConversions[defaultValue.toLowerCase().trim()];
+  const converted = FUNCTION_CONVERSIONS[defaultValue.toLowerCase().trim()];
   if (converted !== undefined) return converted;
   if (typeof rawDefault !== "string") return defaultValue;
   const trimmed = defaultValue.trim();

@@ -240,13 +240,18 @@ describe("Migration Schema Parsing", () => {
 // 4. Validation Failure Paths
 // ---------------------------------------------------------------------------
 describe("Validation Failure Paths (Introspection & Migration)", () => {
+  const missingVersion = { migrationSql: "CREATE TABLE test (id INT)" };
+  const missingSql = { version: "1.0.0" };
+  const emptyObj = {};
+  const wrongConstraint = { table: 123, checks: "not-an-array" };
+
   test("MigrationRecordSchema.safeParse(missing version)", async ({ bench }) => {
     await bench(
       "MigrationRecordSchema.safeParse(missing version)",
       () => {
-        MigrationRecordSchema.safeParse({
-          migrationSql: "CREATE TABLE test (id INT)",
-        });
+        if (MigrationRecordSchema.safeParse(missingVersion).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 50 });
   });
@@ -257,7 +262,9 @@ describe("Validation Failure Paths (Introspection & Migration)", () => {
     await bench(
       "MigrationRecordSchema.safeParse(missing migrationSql)",
       () => {
-        MigrationRecordSchema.safeParse({ version: "1.0.0" });
+        if (MigrationRecordSchema.safeParse(missingSql).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 50 });
   });
@@ -266,7 +273,9 @@ describe("Validation Failure Paths (Introspection & Migration)", () => {
     await bench(
       "MigrationApplySchema.safeParse(empty object)",
       () => {
-        MigrationApplySchema.safeParse({});
+        if (MigrationApplySchema.safeParse(emptyObj).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 50 });
   });
@@ -277,7 +286,9 @@ describe("Validation Failure Paths (Introspection & Migration)", () => {
     await bench(
       "CascadeSimulatorSchema.safeParse(wrong type — number)",
       () => {
-        CascadeSimulatorSchema.safeParse(42);
+        if (CascadeSimulatorSchema.safeParse(42).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 50 });
   });
@@ -286,7 +297,9 @@ describe("Validation Failure Paths (Introspection & Migration)", () => {
     await bench(
       "MigrationRisksSchema.safeParse(empty object)",
       () => {
-        MigrationRisksSchema.safeParse({});
+        if (MigrationRisksSchema.safeParse(emptyObj).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 50 });
   });
@@ -297,10 +310,9 @@ describe("Validation Failure Paths (Introspection & Migration)", () => {
     await bench(
       "ConstraintAnalysisSchema.safeParse(wrong param types)",
       () => {
-        ConstraintAnalysisSchema.safeParse({
-          table: 123,
-          checks: "not-an-array",
-        });
+        if (ConstraintAnalysisSchema.safeParse(wrongConstraint).success) {
+          throw new Error("Expected safeParse failure");
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 50 });
   });

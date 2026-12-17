@@ -95,9 +95,16 @@ export async function queueCompressedSnapshotWrite(
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(filePath, allowedIoRoots);
   }
+  content.metadata.sizeBytes = 0;
   const initialJson = JSON.stringify(content, null, 2);
-  content.metadata.sizeBytes = Buffer.byteLength(initialJson, "utf-8");
-  const finalJson = JSON.stringify(content, null, 2);
+  const sizeBytes = Buffer.byteLength(initialJson, "utf-8");
+  content.metadata.sizeBytes = sizeBytes;
+  const needle = '"sizeBytes": 0';
+  const idx = initialJson.indexOf(needle);
+  const finalJson =
+    idx !== -1
+      ? `${initialJson.slice(0, idx)}"sizeBytes": ${String(sizeBytes)}${initialJson.slice(idx + needle.length)}`
+      : JSON.stringify(content, null, 2);
 
   const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
   const tmpPath = `${filePath}.tmp`;

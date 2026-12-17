@@ -14,20 +14,22 @@ import { SystemDb } from "../../observability/system-db.js";
 import { estimateJsonTokens, estimateTokens } from "../../utils/tokens.js";
 import type { AuditEntry } from "../../audit/types.js";
 
+const noop = (): void => undefined;
+
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
   logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
+    debug: noop,
+    info: noop,
+    warn: noop,
+    warning: noop,
+    error: noop,
+    notice: noop,
+    critical: noop,
+    alert: noop,
+    emergency: noop,
+    setLevel: noop,
+    setMcpServer: noop,
   },
 }));
 
@@ -112,14 +114,16 @@ describe("SystemDb (:memory: Audit Sidecar)", () => {
     readDb = new SystemDb({ dbPath: ":memory:" });
     writeDb = new SystemDb({ dbPath: ":memory:" });
     await Promise.all([readDb.init(), writeDb.init()]);
-    const seedBatch = Array.from({ length: 200 }, (_, i) => ({
+    const seedBatch = Array.from({ length: 2000 }, (_, i) => ({
       ...sampleEntry,
+      timestamp: new Date(Date.UTC(2026, 11, 1, 0, 0, i)).toISOString(),
       requestId: `req-seed-${String(i)}`,
-      tool: i % 2 === 0 ? "pg_read_query" : "pg_write_query",
-      category: (i % 2 === 0 ? "read" : "write") as AuditEntry["category"],
-      scope: i % 2 === 0 ? "read" : "write",
+      tool: i % 10 < 9 ? "pg_read_query" : "pg_write_query",
+      category: (i % 10 < 9 ? "read" : "write") as AuditEntry["category"],
+      scope: i % 10 < 9 ? "read" : "write",
     }));
     readDb.insertAuditBatch(seedBatch);
+    readDb.getDb().exec("ANALYZE");
   });
 
   afterAll(() => {

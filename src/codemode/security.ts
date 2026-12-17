@@ -49,10 +49,14 @@ export class CodeModeSecurityManager {
       return { valid: false, errors };
     }
 
-    const byteLen = Buffer.byteLength(code, "utf8");
-    if (byteLen > this.config.maxCodeLength) {
+    const maxCodeLen = this.config.maxCodeLength;
+    if (
+      code.length > maxCodeLen ||
+      (code.length * 3 > maxCodeLen &&
+        Buffer.byteLength(code, "utf8") > maxCodeLen)
+    ) {
       errors.push(
-        `Code exceeds maximum length of ${String(this.config.maxCodeLength)} bytes`,
+        `Code exceeds maximum length of ${String(maxCodeLen)} bytes`,
       );
       return { valid: false, errors };
     }
@@ -127,14 +131,26 @@ export class CodeModeSecurityManager {
   /**
    * Sanitize and truncate result if too large (covers primitive strings, arrays, and objects)
    */
-  sanitizeResult(result: unknown): unknown {
+  sanitizeResult(result: unknown, knownBytes?: number): unknown {
     if (typeof result === "string") {
-      const byteSize = Buffer.byteLength(result, "utf8");
-      if (byteSize > this.config.maxResultSize) {
+      const maxResSize = this.config.maxResultSize;
+      const byteSize =
+        knownBytes ??
+        (result.length * 3 <= maxResSize
+          ? result.length * 3
+          : Buffer.byteLength(result, "utf8"));
+      if (
+        result.length > maxResSize ||
+        (byteSize > maxResSize &&
+          (knownBytes !== undefined ||
+            Buffer.byteLength(result, "utf8") > maxResSize))
+      ) {
+        const exactBytes =
+          knownBytes ?? Buffer.byteLength(result, "utf8");
         return {
           truncated: true,
-          originalSize: byteSize,
-          maxSize: this.config.maxResultSize,
+          originalSize: exactBytes,
+          maxSize: maxResSize,
           preview:
             redactInlineSecrets(
               result.slice(0, this.config.resultPreviewLength),
@@ -161,6 +177,10 @@ export class CodeModeSecurityManager {
               serialized.substring(0, this.config.resultPreviewLength),
             ) + `... (and ${String(result.length - 500)} more rows)`,
         };
+      }
+
+      if (knownBytes !== undefined && knownBytes <= this.config.maxResultSize) {
+        return result;
       }
 
       const serialized = JSON.stringify(result);

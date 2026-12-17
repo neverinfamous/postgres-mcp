@@ -272,14 +272,15 @@ export function createKcacheResource(
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyKcacheData();
-      const stmtCheck = await adapter.executeQuery(
-        `SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_statements'`,
-      );
+      const [stmtCheck, extCheck] = await Promise.all([
+        adapter.executeQuery(
+          `SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_statements'`,
+        ),
+        adapter.executeQuery(
+          `SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_kcache'`,
+        ),
+      ]);
       result.pgStatStatementsInstalled = (stmtCheck.rows?.length ?? 0) > 0;
-
-      const extCheck = await adapter.executeQuery(
-        `SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_kcache'`,
-      );
       if (!extCheck.rows || extCheck.rows.length === 0) {
         result.recommendations.push(
           "pg_stat_kcache extension is not installed. Use pg_kcache_create_extension to enable OS-level performance monitoring.",
@@ -306,13 +307,17 @@ export function createKcacheResource(
 
       try {
         const cols = await getKcacheColumnNames(adapter);
-        result.summary = await fetchKcacheSummary(adapter, cols);
-        result.topCpuQueries = await fetchTopCpuQueries(adapter, cols);
-        result.topIoQueries = await fetchTopIoQueries(adapter, cols);
-        result.resourceClassification = await fetchResourceClassification(
-          adapter,
-          cols,
-        );
+        const [summary, topCpuQueries, topIoQueries, resourceClassification] =
+          await Promise.all([
+            fetchKcacheSummary(adapter, cols),
+            fetchTopCpuQueries(adapter, cols),
+            fetchTopIoQueries(adapter, cols),
+            fetchResourceClassification(adapter, cols),
+          ]);
+        result.summary = summary;
+        result.topCpuQueries = topCpuQueries;
+        result.topIoQueries = topIoQueries;
+        result.resourceClassification = resourceClassification;
         populateKcacheRecommendations(result);
         result.classificationThresholds = CLASSIFICATION_THRESHOLDS;
         const untrustedQueries = [

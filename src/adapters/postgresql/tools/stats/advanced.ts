@@ -218,14 +218,16 @@ export function createStatsDistinctTool(
         const result = await adapter.executeQuery(sql);
         const values = (result.rows ?? []).map((row) => row["value"]);
 
-        // Get total distinct count
-        const countSql = `
-          SELECT COUNT(DISTINCT "${column}") AS cnt
-          FROM ${schemaPrefix}"${table}"
-          ${whereClause}
-        `;
-        const countResult = await adapter.executeQuery(countSql);
-        const distinctCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
+        let distinctCount = values.length;
+        if (values.length === finalLimit) {
+          const countSql = `
+            SELECT COUNT(DISTINCT "${column}") AS cnt
+            FROM ${schemaPrefix}"${table}"
+            ${whereClause}
+          `;
+          const countResult = await adapter.executeQuery(countSql);
+          distinctCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
+        }
 
         return {
           success: true,

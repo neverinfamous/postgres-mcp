@@ -51,6 +51,7 @@ export function stripUnsafeControlChars(
   preserveWhitespace = false,
 ): string {
   let out = "";
+  let lastClean = 0;
   for (let i = 0; i < input.length; i++) {
     const code = input.charCodeAt(i);
     if (code <= 0x1f) {
@@ -58,10 +59,10 @@ export function stripUnsafeControlChars(
         preserveWhitespace &&
         (code === 0x09 || code === 0x0a || code === 0x0d)
       ) {
-        out += input.charAt(i);
-      } else {
-        out += " ";
+        continue;
       }
+      out += input.slice(lastClean, i) + " ";
+      lastClean = i + 1;
       continue;
     }
     if (
@@ -72,12 +73,12 @@ export function stripUnsafeControlChars(
       (code >= 0x202a && code <= 0x202e) ||
       (code >= 0x2066 && code <= 0x2069)
     ) {
-      out += " ";
-      continue;
+      out += input.slice(lastClean, i) + " ";
+      lastClean = i + 1;
     }
-    out += input.charAt(i);
   }
-  return out;
+  if (lastClean === 0) return input;
+  return out + input.slice(lastClean);
 }
 
 /**
@@ -86,16 +87,21 @@ export function stripUnsafeControlChars(
  */
 export function redactInlineSecrets(text: string): string {
   if (text === "") return text;
-  const step1 = text.replace(
-    CRED_URI_RE,
-    (full: string, prefix: string, cred: string, suffix: string) => {
-      if (suffix.startsWith("@")) {
-        return `${prefix}[REDACTED]${suffix}`;
-      }
-      return CRED_PORT_RE.test(cred) ? full : `${prefix}[REDACTED]${suffix}`;
-    },
-  );
+  const step1 = text.includes("://")
+    ? text.replace(
+        CRED_URI_RE,
+        (full: string, prefix: string, cred: string, suffix: string) => {
+          if (suffix.startsWith("@")) {
+            return `${prefix}[REDACTED]${suffix}`;
+          }
+          return CRED_PORT_RE.test(cred) ? full : `${prefix}[REDACTED]${suffix}`;
+        },
+      )
+    : text;
   const step2 = step1.replace(AUTH_HEADER_RE, "$1 [REDACTED]");
+  if (!step2.includes("=") && !step2.includes(":")) {
+    return step2;
+  }
   return step2.replace(KV_SECRET_RE, "$1$2[REDACTED]");
 }
 

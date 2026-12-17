@@ -354,16 +354,22 @@ async function handleGeoCluster(
       adapter, method, qualifiedTable, parsed.table, parsed.column,
       whereClause, parsed.numClusters, parsed.eps, parsed.minPoints,
     );
-    const sql = `WITH clustered AS (SELECT *, ${clusterFunction} as cluster_id FROM ${qualifiedTable} ${whereClause})
-      SELECT cluster_id, COUNT(*) as point_count, ST_AsGeoJSON(ST_Centroid(ST_Collect(${quotedCol}))) as centroid,
-             ST_AsGeoJSON(ST_ConvexHull(ST_Collect(${quotedCol}))) as hull
-      FROM clustered WHERE cluster_id IS NOT NULL GROUP BY cluster_id ORDER BY point_count DESC ${limitClause}`;
-    const [clustersResult, summaryResult] = await Promise.all([
-      adapter.executeQuery(sql),
-      adapter.executeQuery(`WITH clustered AS (SELECT ${clusterFunction} as cluster_id FROM ${qualifiedTable} ${whereClause})
-        SELECT COUNT(DISTINCT cluster_id) as num_clusters, COUNT(*) FILTER (WHERE cluster_id IS NULL) as noise_points, COUNT(*) as total_points FROM clustered`),
-    ]);
-    const rawSummary = summaryResult.rows?.[0] ?? {};
+    const sql = `WITH clustered AS (SELECT ${quotedCol}, ${clusterFunction} as cluster_id FROM ${qualifiedTable} ${whereClause}),
+      cluster_rows AS (
+        SELECT cluster_id, COUNT(*) as point_count, ST_AsGeoJSON(ST_Centroid(ST_Collect(${quotedCol}))) as centroid,
+               ST_AsGeoJSON(ST_ConvexHull(ST_Collect(${quotedCol}))) as hull
+        FROM clustered WHERE cluster_id IS NOT NULL GROUP BY cluster_id ORDER BY point_count DESC ${limitClause}
+      ),
+      summary AS (
+        SELECT COUNT(DISTINCT cluster_id) as num_clusters, COUNT(*) FILTER (WHERE cluster_id IS NULL) as noise_points, COUNT(*) as total_points FROM clustered
+      )
+      SELECT s.num_clusters, s.noise_points, s.total_points, c.cluster_id, c.point_count, c.centroid, c.hull
+      FROM summary s LEFT JOIN cluster_rows c ON TRUE
+      ORDER BY c.point_count DESC NULLS LAST`;
+    const combinedResult = await adapter.executeQuery(sql);
+    const allRows = combinedResult.rows ?? [];
+    const rawSummary = allRows[0] ?? {};
+    const clusterRows = allRows.filter((row) => row["cluster_id"] !== null && row["cluster_id"] !== undefined);
     return buildGeoClusterResponse(
       method, parsed, effectiveLimit, effectiveNumClusters, warning,
       {
@@ -371,7 +377,7 @@ async function handleGeoCluster(
         noise_points: Number(rawSummary["noise_points"] ?? 0),
         total_points: Number(rawSummary["total_points"] ?? 0),
       },
-      (clustersResult.rows ?? []).map((row) => ({ ...row, point_count: Number(row["point_count"]) })),
+      clusterRows.map((row) => ({ ...row, point_count: Number(row["point_count"]) })),
     );
   } catch (error: unknown) {
     const table = isRecord(params) ? asOptionalString(params["table"]) : undefined;

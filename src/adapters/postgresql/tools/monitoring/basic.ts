@@ -146,15 +146,21 @@ async function handleTableSizes(
   let effectiveLimit = limit !== undefined && limit > 0 ? limit : 10;
   if (effectiveLimit > 100) effectiveLimit = 100;
 
-  const sql = `SELECT n.nspname as schema, c.relname as table_name,
-                  pg_size_pretty(pg_table_size(c.oid)) as table_size,
-                  pg_size_pretty(pg_indexes_size(c.oid)) as indexes_size,
-                  pg_size_pretty(pg_total_relation_size(c.oid)) as total_size,
-                  pg_total_relation_size(c.oid) as total_bytes
+  const sql = `WITH top_tables AS (
+                  SELECT c.oid, n.nspname as schema, c.relname as table_name,
+                         pg_total_relation_size(c.oid) as total_bytes
                   FROM pg_class c
                   LEFT JOIN pg_namespace n ON n.oid = c.relnamespace
                   ${whereClauseString}
-                  ORDER BY pg_total_relation_size(c.oid) DESC LIMIT ${String(effectiveLimit)}`;
+                  ORDER BY total_bytes DESC LIMIT ${String(effectiveLimit)}
+                )
+                SELECT schema, table_name,
+                       pg_size_pretty(pg_table_size(oid)) as table_size,
+                       pg_size_pretty(pg_indexes_size(oid)) as indexes_size,
+                       pg_size_pretty(total_bytes) as total_size,
+                       total_bytes
+                FROM top_tables
+                ORDER BY total_bytes DESC`;
 
   const result = await adapter.executeQuery(sql, queryParams);
   const tables = (result.rows ?? []).map((row) => ({
@@ -241,14 +247,15 @@ export function createConnectionStatsTool(
                           GROUP BY datname, state
                           ORDER BY datname, state`;
 
-        const result = await adapter.executeQuery(sql, queryParams);
-        const maxResult = await adapter.executeQuery(`SHOW max_connections`);
-        const maxConnections = maxResult.rows?.[0]?.["max_connections"];
-
         let totalQuery = `SELECT count(*) as total FROM pg_stat_activity`;
         if (database) totalQuery += ` WHERE datname = $1`;
 
-        const totalResult = await adapter.executeQuery(totalQuery, queryParams);
+        const [result, maxResult, totalResult] = await Promise.all([
+          adapter.executeQuery(sql, queryParams),
+          adapter.executeQuery(`SHOW max_connections`),
+          adapter.executeQuery(totalQuery, queryParams),
+        ]);
+        const maxConnections = maxResult.rows?.[0]?.["max_connections"];
         const byDatabaseAndState = (result.rows ?? []).map((row) => ({
           ...row,
           connections: asNumber(row["connections"]),

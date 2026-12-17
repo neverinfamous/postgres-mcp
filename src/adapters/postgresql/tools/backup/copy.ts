@@ -98,10 +98,14 @@ async function buildDelimitedExport(
     };
   }
 
+  let charCount = lines.reduce((sum, l) => sum + l.length + 1, 0);
   for (const row of result.rows) {
-    lines.push(
-      headers.map((h) => options.formatCell(row[h], options.delim)).join(options.delim),
-    );
+    const formatted = headers
+      .map((h) => options.formatCell(row[h], options.delim))
+      .join(options.delim);
+    lines.push(formatted);
+    charCount += formatted.length + 1;
+    if (charCount > 50000) break;
   }
 
   let dataStr = lines.join("\n");

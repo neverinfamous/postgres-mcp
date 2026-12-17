@@ -124,16 +124,12 @@ async function handleSetRetention(
   }
 
   const result = await adapter.executeQuery(
-    `UPDATE ${partmanSchema}.part_config SET ${updates.join(", ")} WHERE parent_table = $1`,
+    `UPDATE ${partmanSchema}.part_config SET ${updates.join(", ")} WHERE parent_table = $1 RETURNING partition_type`,
     updateParams,
   );
   await assertRetentionRowUpdated(adapter, result.rowsAffected, parentTable);
 
-  const configResult = await adapter.executeQuery(
-    `SELECT partition_type FROM ${partmanSchema}.part_config WHERE parent_table = $1`,
-    [parentTable],
-  );
-  const partitionTypeRaw = configResult.rows?.[0]?.["partition_type"];
+  const partitionTypeRaw = result.rows?.[0]?.["partition_type"];
   const partitionType =
     typeof partitionTypeRaw === "string" ? partitionTypeRaw : "range";
   const isIntegerBased =

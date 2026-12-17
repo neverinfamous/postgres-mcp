@@ -284,16 +284,10 @@ async function handleTopologicalSort(
     await checkSchemaExists(adapter, parsed.schema);
 
     const direction = parsed.direction ?? "create";
-    const fks = await fetchForeignKeys(
-      adapter,
-      parsed.schema,
-      parsed.excludeExtensionSchemas,
-    );
-    const tables = await fetchTableNodes(
-      adapter,
-      parsed.schema,
-      parsed.excludeExtensionSchemas,
-    );
+    const [fks, tables] = await Promise.all([
+      fetchForeignKeys(adapter, parsed.schema, parsed.excludeExtensionSchemas),
+      fetchTableNodes(adapter, parsed.schema, parsed.excludeExtensionSchemas),
+    ]);
 
     const { adjacency, allNodes, dependsOn, createAdj } = buildTopoStructures(
       tables,

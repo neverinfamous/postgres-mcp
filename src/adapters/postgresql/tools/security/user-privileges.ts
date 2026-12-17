@@ -14,105 +14,135 @@ import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
-import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   UserPrivilegesSchemaBase,
   UserPrivilegesSchema,
   UserPrivilegesOutputSchema,
 } from "../../schemas/index.js";
 
-async function fetchRoleMemberships(
+async function fetchRoleMembershipsBatch(
   adapter: PostgresAdapter,
-  roleName: string,
-): Promise<string[]> {
+  roleNames: readonly string[],
+): Promise<Map<string, string[]>> {
+  const map = new Map<string, string[]>();
+  if (roleNames.length === 0) return map;
   try {
     const memberResult = await adapter.executeQuery(
       `
-      SELECT b.rolname as granted_role
+      SELECT a.rolname as member_name, b.rolname as granted_role
       FROM pg_auth_members m
       JOIN pg_roles a ON m.member = a.oid
       JOIN pg_roles b ON m.roleid = b.oid
-      WHERE a.rolname = $1
-      ORDER BY b.rolname
+      WHERE a.rolname = ANY($1)
+      ORDER BY a.rolname, b.rolname
     `,
-      [roleName],
+      [roleNames],
     );
-    return (memberResult.rows ?? []).map((row: Record<string, unknown>) =>
-      asString(row["granted_role"]),
-    );
+    for (const row of memberResult.rows ?? []) {
+      const member = asString(row["member_name"]);
+      const granted = asString(row["granted_role"]);
+      let list = map.get(member);
+      if (list === undefined) {
+        list = [];
+        map.set(member, list);
+      }
+      list.push(granted);
+    }
   } catch (error: unknown) {
     logger.warn("Failed to fetch role memberships", {
-      roleName,
       error: error instanceof Error ? error.message : String(error),
     });
-    return [];
   }
+  return map;
 }
 
-async function fetchRoleGrantCount(
+async function fetchRoleGrantCountsBatch(
   adapter: PostgresAdapter,
-  roleName: string,
-): Promise<number> {
+  roleNames: readonly string[],
+): Promise<Map<string, number>> {
+  const map = new Map<string, number>();
+  if (roleNames.length === 0) return map;
   try {
     const grantsResult = await adapter.executeQuery(
       `
-      SELECT count(*) as cnt
+      SELECT grantee, count(*) as cnt
       FROM information_schema.role_table_grants
-      WHERE grantee = $1
+      WHERE grantee = ANY($1)
+      GROUP BY grantee
     `,
-      [roleName],
+      [roleNames],
     );
-    return Number(grantsResult.rows?.[0]?.["cnt"] ?? 0);
+    for (const row of grantsResult.rows ?? []) {
+      map.set(asString(row["grantee"]), Number(row["cnt"] ?? 0));
+    }
   } catch (error: unknown) {
-    logger.warn("Failed to fetch role grant count", {
-      roleName,
+    logger.warn("Failed to fetch role grant counts", {
       error: error instanceof Error ? error.message : String(error),
     });
-    return 0;
   }
+  return map;
 }
 
-async function fetchRoleTableGrants(
+async function fetchRoleTableGrantsBatch(
   adapter: PostgresAdapter,
-  roleName: string,
-): Promise<Record<string, unknown>[]> {
+  roleNames: readonly string[],
+): Promise<Map<string, Record<string, unknown>[]>> {
+  const map = new Map<string, Record<string, unknown>[]>();
+  if (roleNames.length === 0) return map;
   try {
     const grantsResult = await adapter.executeQuery(
       `
-      SELECT
-        table_schema as schema,
-        table_name,
-        privilege_type,
-        is_grantable
-      FROM information_schema.role_table_grants
-      WHERE grantee = $1
-      ORDER BY table_schema, table_name, privilege_type
-      LIMIT 100
+      WITH ranked AS (
+        SELECT
+          grantee,
+          table_schema as schema,
+          table_name,
+          privilege_type,
+          is_grantable,
+          ROW_NUMBER() OVER (PARTITION BY grantee ORDER BY table_schema, table_name, privilege_type) as rn
+        FROM information_schema.role_table_grants
+        WHERE grantee = ANY($1)
+      )
+      SELECT grantee, schema, table_name, privilege_type, is_grantable
+      FROM ranked
+      WHERE rn <= 100
+      ORDER BY grantee, schema, table_name, privilege_type
     `,
-      [roleName],
+      [roleNames],
     );
-    return grantsResult.rows ?? [];
+    for (const row of grantsResult.rows ?? []) {
+      const grantee = asString(row["grantee"]);
+      let list = map.get(grantee);
+      if (list === undefined) {
+        list = [];
+        map.set(grantee, list);
+      }
+      list.push({
+        schema: row["schema"],
+        table_name: row["table_name"],
+        privilege_type: row["privilege_type"],
+        is_grantable: row["is_grantable"],
+      });
+    }
   } catch (error: unknown) {
     logger.warn("Failed to fetch role table grants", {
-      roleName,
       error: error instanceof Error ? error.message : String(error),
     });
-    return [];
   }
+  return map;
 }
 
-async function buildRolePrivilegeEntry(
-  adapter: PostgresAdapter,
+function buildRolePrivilegeEntryFromBatch(
   roleRow: Record<string, unknown>,
   options: { includeRoles: boolean; summary: boolean; includeGrants: boolean },
-): Promise<Record<string, unknown>> {
+  membershipsMap: ReadonlyMap<string, string[]>,
+  grantCountsMap: ReadonlyMap<string, number>,
+  tableGrantsMap: ReadonlyMap<string, Record<string, unknown>[]>,
+): Record<string, unknown> {
   const roleName = asString(roleRow["role_name"]);
-  const memberOf = options.includeRoles
-    ? await fetchRoleMemberships(adapter, roleName)
-    : [];
+  const memberOf = options.includeRoles ? (membershipsMap.get(roleName) ?? []) : [];
 
   if (options.summary) {
-    const grantCount = await fetchRoleGrantCount(adapter, roleName);
     return {
       role: roleName,
       isSuperuser: roleRow["is_superuser"],
@@ -121,14 +151,10 @@ async function buildRolePrivilegeEntry(
       canCreateRole: roleRow["can_create_role"],
       isReplication: roleRow["is_replication"],
       bypassRls: roleRow["bypass_rls"],
-      grantCount,
+      grantCount: grantCountsMap.get(roleName) ?? 0,
       roleCount: memberOf.length,
     };
   }
-
-  const tableGrants = options.includeGrants
-    ? await fetchRoleTableGrants(adapter, roleName)
-    : [];
 
   return {
     role: roleName,
@@ -144,7 +170,9 @@ async function buildRolePrivilegeEntry(
       validUntil: roleRow["valid_until"],
     },
     memberOf,
-    ...(options.includeGrants ? { tableGrants } : {}),
+    ...(options.includeGrants
+      ? { tableGrants: tableGrantsMap.get(roleName) ?? [] }
+      : {}),
   };
 }
 
@@ -206,21 +234,39 @@ async function handleUserPrivileges(
     }
 
     const roleRows = await fetchRolesRows(adapter, user, resultLimit);
-    const userPrivileges = await runSequential(roleRows, (roleRow) =>
-      buildRolePrivilegeEntry(adapter, roleRow, {
-        includeRoles,
-        summary,
-        includeGrants,
-      }),
+    const roleNames = roleRows.map((r) => asString(r["role_name"]));
+    const [membershipsMap, grantCountsMap, tableGrantsMap, totalCountResult] =
+      await Promise.all([
+        includeRoles
+          ? fetchRoleMembershipsBatch(adapter, roleNames)
+          : Promise.resolve(new Map<string, string[]>()),
+        summary
+          ? fetchRoleGrantCountsBatch(adapter, roleNames)
+          : Promise.resolve(new Map<string, number>()),
+        !summary && includeGrants
+          ? fetchRoleTableGrantsBatch(adapter, roleNames)
+          : Promise.resolve(new Map<string, Record<string, unknown>[]>()),
+        !user
+          ? adapter.executeQuery(
+              `SELECT count(*) as cnt FROM pg_roles WHERE rolname NOT LIKE 'pg_%'`,
+            )
+          : Promise.resolve(null),
+      ]);
+
+    const userPrivileges = roleRows.map((roleRow) =>
+      buildRolePrivilegeEntryFromBatch(
+        roleRow,
+        { includeRoles, summary, includeGrants },
+        membershipsMap,
+        grantCountsMap,
+        tableGrantsMap,
+      ),
     );
 
-    let limited = false;
-    if (!user) {
-      const totalCountResult = await adapter.executeQuery(
-        `SELECT count(*) as cnt FROM pg_roles WHERE rolname NOT LIKE 'pg_%'`,
-      );
-      limited = Number(totalCountResult.rows?.[0]?.["cnt"] ?? 0) > resultLimit;
-    }
+    const limited =
+      !user &&
+      totalCountResult !== null &&
+      Number(totalCountResult.rows?.[0]?.["cnt"] ?? 0) > resultLimit;
 
     return {
       success: true,

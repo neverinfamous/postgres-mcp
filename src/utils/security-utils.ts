@@ -128,6 +128,33 @@ function resolveIterativeRealpath(resolved: string): string {
   return remainder ? join(existingRealPath, remainder) : existingRealPath;
 }
 
+const SAFE_ROOTS_TTL_MS = 5_000;
+const safeRootsCache = new Map<
+  string,
+  { readonly roots: readonly string[]; readonly expiresAt: number }
+>();
+
+function resolveSafeRoots(allowedRoots: readonly string[]): readonly string[] {
+  const key = allowedRoots.join("\0");
+  const now = Date.now();
+  const cached = safeRootsCache.get(key);
+  if (cached && cached.expiresAt > now) {
+    return cached.roots;
+  }
+  const roots = allowedRoots.map((root) => {
+    try {
+      return resolveRealpath(resolve(root));
+    } catch {
+      return resolve(root);
+    }
+  });
+  if (safeRootsCache.size >= 32) {
+    safeRootsCache.clear();
+  }
+  safeRootsCache.set(key, { roots, expiresAt: now + SAFE_ROOTS_TTL_MS });
+  return roots;
+}
+
 function assertWithinIoRoots(
   finalTargetPath: string,
   targetPath: string,
@@ -139,13 +166,7 @@ function assertWithinIoRoots(
     );
   }
 
-  const safeRoots = allowedRoots.map((root) => {
-    try {
-      return resolveRealpath(resolve(root));
-    } catch {
-      return resolve(root);
-    }
-  });
+  const safeRoots = resolveSafeRoots(allowedRoots);
 
   const matchingRels: string[] = [];
   for (const root of safeRoots) {

@@ -134,7 +134,7 @@ async function handleJsonbExtract(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = JsonbExtractSchema.parse(params);
-    const limit = coerceLimit(parsed.limit, undefined);
+    const limit = coerceLimit(parsed.limit, 100);
     const whereClause = parsed.where
       ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
       : "";

@@ -8,29 +8,36 @@
  * Run: pnpm run bench
  */
 
-import { describe, test, vi } from "vitest";
+import { afterAll, describe, test, vi } from "vitest";
 import type { ToolDefinition } from "../../types/index.js";
 import { exceedsMaxToolInputElements } from "../../adapters/mcp-registry.js";
 import { parsePostgresError } from "../../adapters/postgresql/tools/core/error-parser.js";
 import { createAuditInterceptor } from "../../audit/interceptor.js";
 import type { AuditLogger } from "../../audit/logger.js";
+import { metrics } from "../../observability/index.js";
+
+const noop = (): void => undefined;
 
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
   logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
+    debug: noop,
+    info: noop,
+    warn: noop,
+    warning: noop,
+    error: noop,
+    notice: noop,
+    critical: noop,
+    alert: noop,
+    emergency: noop,
+    setLevel: noop,
+    setMcpServer: noop,
   },
 }));
+
+afterAll(() => {
+  metrics.reset();
+});
 
 // ---------------------------------------------------------------------------
 // Simulated Tool Registry (Map-based lookup, same pattern as DatabaseAdapter)

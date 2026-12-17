@@ -674,10 +674,8 @@ describe("JSONB Tools", () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ count: 50 }] }) // Count query
         .mockResolvedValueOnce({
-          rows: [{ key: "password", count: 5 }],
-        })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] }); // XSS scan
+          rows: [{ issue_type: "sensitive_key", key: "password", count: 5 }],
+        });
 
       const tool = findTool("pg_jsonb_security_scan");
       const result = (await tool!.handler(
@@ -701,11 +699,11 @@ describe("JSONB Tools", () => {
     it("should detect SQL injection patterns", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ count: 100 }] }) // Count query
-        .mockResolvedValueOnce({ rows: [] })
         .mockResolvedValueOnce({
-          rows: [{ key: "comment", count: 2 }],
-        })
-        .mockResolvedValueOnce({ rows: [] }); // XSS scan
+          rows: [
+            { issue_type: "sql_injection_pattern", key: "comment", count: 2 },
+          ],
+        });
 
       const tool = findTool("pg_jsonb_security_scan");
       const result = (await tool!.handler(
@@ -724,9 +722,7 @@ describe("JSONB Tools", () => {
     it("should report low risk when no issues", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ count: 100 }] }) // Count query
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] })
-        .mockResolvedValueOnce({ rows: [] }); // XSS scan
+        .mockResolvedValueOnce({ rows: [] });
 
       const tool = findTool("pg_jsonb_security_scan");
       const result = (await tool!.handler(

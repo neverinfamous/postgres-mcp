@@ -74,7 +74,10 @@ const MAX_TRUNCATED_ERROR_CHARS = 2_048;
 
 function serializeAuditLine(entry: AuditEntry): string {
   const full = JSON.stringify(entry);
-  if (Buffer.byteLength(full, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
+  if (
+    full.length * 3 <= MAX_AUDIT_LINE_BYTES ||
+    Buffer.byteLength(full, "utf-8") <= MAX_AUDIT_LINE_BYTES
+  ) {
     return full;
   }
   const compactEntry: AuditEntry = {
@@ -82,7 +85,10 @@ function serializeAuditLine(entry: AuditEntry): string {
     ...(entry.args !== undefined ? { args: { _truncated: true } } : {}),
   };
   const compactLine = JSON.stringify(compactEntry);
-  if (Buffer.byteLength(compactLine, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
+  if (
+    compactLine.length * 3 <= MAX_AUDIT_LINE_BYTES ||
+    Buffer.byteLength(compactLine, "utf-8") <= MAX_AUDIT_LINE_BYTES
+  ) {
     return compactLine;
   }
   const truncatedError =
@@ -231,7 +237,12 @@ export class AuditLogger {
           process.stderr.write(lines.join("\n") + "\n");
         } else {
           await this.ensureDirectory();
-          await this.assertNotSymlink(this.config.logPath);
+          const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
+          if (!hasNoFollow) {
+            await this.assertNotSymlink(this.config.logPath);
+          } else if (this.allowedIoRoots !== undefined) {
+            assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
+          }
           const fh = await open(
             this.config.logPath,
             fsConstants.O_APPEND |
@@ -245,7 +256,6 @@ export class AuditLogger {
           } finally {
             await fh.close();
           }
-          await chmod(this.config.logPath, 0o600).catch(() => undefined);
           this.flushSqliteQueue();
         }
       } catch (err) {

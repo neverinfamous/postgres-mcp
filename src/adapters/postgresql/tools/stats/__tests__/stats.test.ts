@@ -2467,17 +2467,30 @@ describe("pg_stats_distribution groupBy", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock SELECT DISTINCT groups
+    // Mock set-based grouped moments (3 total groups, limited to 1)
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ group_key: "A" }, { group_key: "B" }, { group_key: "C" }],
+      rows: [
+        {
+          group_key: "A",
+          total_group_count: 3,
+          min_val: 0,
+          max_val: 100,
+          skewness: 0.5,
+          kurtosis: -0.2,
+        },
+      ],
     });
-    // Mock computeMoments for group A (only 1 due to groupLimit)
+    // Mock set-based grouped histogram
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ min_val: 0, max_val: 100, skewness: 0.5, kurtosis: -0.2 }],
-    });
-    // Mock histogram for group A
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ bucket: 1, frequency: 50, bucket_min: 0, bucket_max: 50 }],
+      rows: [
+        {
+          group_key: "A",
+          bucket: 1,
+          frequency: 50,
+          bucket_min: 0,
+          bucket_max: 50,
+        },
+      ],
     });
 
     const tool = tools.find((t) => t.name === "pg_stats_distribution")!;

@@ -1266,7 +1266,6 @@ describe("Cron Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
       .mockResolvedValueOnce({ rows: [] }) // no jobs
       .mockResolvedValueOnce({ rows: [] }) // runs summary
-      .mockResolvedValueOnce({ rows: [] }) // last run per job (new query)
       .mockResolvedValueOnce({ rows: [] }) // failed jobs
       .mockResolvedValueOnce({ rows: [{ old_count: 2000 }] }); // old history
 
@@ -1380,7 +1379,6 @@ describe("Cron Resource", () => {
           { status: "running", count: 2 }, // non-succeeded/failed status
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // last run per job (new query)
       .mockResolvedValueOnce({
         rows: [
           {
@@ -1391,7 +1389,8 @@ describe("Cron Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ old_count: 500 }] });
+      .mockResolvedValueOnce({ rows: [{ old_count: 500 }] })
+      .mockResolvedValueOnce({ rows: [] }); // last run per job
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2061,9 +2060,16 @@ describe("Partman Resource", () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ partition_count: 15, total_size: "2 GB" }],
+        rows: [
+          {
+            parent_table: "public.events",
+            partition_count: 15,
+            total_size: "2 GB",
+            has_default: true,
+            default_rows: 0,
+          },
+        ],
       })
-      .mockResolvedValueOnce({ rows: [{ has_default: true, default_rows: 0 }] })
       .mockResolvedValueOnce({ rows: [{ count: 1 }] }); // cron job exists
 
     const resource = createPartmanResource(
@@ -2101,10 +2107,15 @@ describe("Partman Resource", () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ partition_count: 5, total_size: "500 MB" }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ has_default: true, default_rows: 50000 }],
+        rows: [
+          {
+            parent_table: "public.logs",
+            partition_count: 5,
+            total_size: "500 MB",
+            has_default: true,
+            default_rows: 50000,
+          },
+        ],
       })
       .mockRejectedValueOnce(new Error("pg_cron not installed"));
 
@@ -2162,10 +2173,15 @@ describe("Partman Resource", () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ partition_count: 5, total_size: "500 MB" }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ has_default: true, default_rows: 5000 }],
+        rows: [
+          {
+            parent_table: "public.logs",
+            partition_count: 5,
+            total_size: "500 MB",
+            has_default: true,
+            default_rows: 5000,
+          },
+        ],
       }) // <= 10000 = warning
       .mockResolvedValueOnce({ rows: [{ count: 1 }] }); // cron job exists
 
@@ -2197,10 +2213,15 @@ describe("Partman Resource", () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ partition_count: 12, total_size: "2 GB" }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ has_default: false, default_rows: 0 }],
+        rows: [
+          {
+            parent_table: "public.events",
+            partition_count: 12,
+            total_size: "2 GB",
+            has_default: false,
+            default_rows: 0,
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [{ count: 1 }] }); // cron job exists
 
@@ -2326,9 +2347,8 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // geography_columns
       .mockResolvedValueOnce({
-        // spatial indexes
+        // spatial indexes (started in Promise.all alongside fetchSpatialColumns)
         rows: [
           {
             schema_name: "public",
@@ -2339,7 +2359,8 @@ describe("PostGIS Resource", () => {
             index_size: "10 MB",
           },
         ],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // geography_columns
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2439,6 +2460,7 @@ describe("PostGIS Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "3.4.0" }] })
       .mockResolvedValueOnce({ rows: [{ version: 'POSTGIS="3.4.0"' }] })
       .mockResolvedValueOnce({ rows: [] }) // no geometry columns
+      .mockResolvedValueOnce({ rows: [] }) // spatial indexes (Promise.all)
       .mockResolvedValueOnce({
         // geography columns
         rows: [
@@ -2452,8 +2474,7 @@ describe("PostGIS Resource", () => {
             row_count: 200,
           },
         ],
-      })
-      .mockResolvedValueOnce({ rows: [] });
+      });
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2512,8 +2533,8 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
-      .mockRejectedValueOnce(new Error("geography_columns does not exist")) // geography fails
-      .mockResolvedValueOnce({ rows: [] }); // indexes
+      .mockResolvedValueOnce({ rows: [] }) // no indexes (Promise.all)
+      .mockRejectedValueOnce(new Error("geography_columns does not exist")); // geography fails
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2556,7 +2577,6 @@ describe("PostGIS Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // no geography columns
       .mockResolvedValueOnce({
         rows: [
           {
@@ -2576,7 +2596,8 @@ describe("PostGIS Resource", () => {
             index_size: "2MB",
           },
         ],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // no geography columns
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -3508,9 +3529,8 @@ describe("pg_cron Resource (Branch Coverage)", () => {
           { status: "failed", count: 2 },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // last run per job (new query)
       .mockResolvedValueOnce({
-        // failed jobs (triggers lines 140-141)
+        // failed jobs
         rows: [
           {
             jobid: 1,
@@ -3520,7 +3540,8 @@ describe("pg_cron Resource (Branch Coverage)", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ old_count: 10 }] }); // history check
+      .mockResolvedValueOnce({ rows: [{ old_count: 10 }] })
+      .mockResolvedValueOnce({ rows: [] }); // last run per job
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -4510,12 +4531,16 @@ describe("Partman Resource (Coverage)", () => {
         ],
       })
       .mockResolvedValueOnce({
-        // partition count
-        rows: [{ partition_count: 12, total_size: "100 MB" }],
-      })
-      .mockResolvedValueOnce({
-        // default partition check
-        rows: [{ has_default: true, default_rows: 0 }],
+        // batched partition info
+        rows: [
+          {
+            parent_table: "public.events",
+            partition_count: 12,
+            total_size: "100 MB",
+            has_default: true,
+            default_rows: 0,
+          },
+        ],
       })
       .mockRejectedValueOnce(new Error('relation "cron.job" does not exist')); // pg_cron not installed
 
@@ -4725,9 +4750,8 @@ describe("PostGIS Resource (Coverage)", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // no geography columns
       .mockResolvedValueOnce({
-        // has index
+        // has index (Promise.all)
         rows: [
           {
             schema_name: "public",
@@ -4738,7 +4762,8 @@ describe("PostGIS Resource (Coverage)", () => {
             index_size: "1 MB",
           },
         ],
-      });
+      })
+      .mockResolvedValueOnce({ rows: [] }); // no geography columns
 
     const resource = createPostgisResource(
       mockAdapter as unknown as PostgresAdapter,

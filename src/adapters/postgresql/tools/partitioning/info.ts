@@ -286,16 +286,11 @@ async function fetchPartitionInfoDetails(
                     JOIN pg_partitioned_table pt ON c.oid = pt.partrelid
                     JOIN pg_namespace n ON c.relnamespace = n.oid
                     WHERE c.relname = $1 AND n.nspname = $2`;
-  const partInfo = await adapter.executeQuery(partInfoSql, [
-    resolvedTable,
-    schemaName,
-  ]);
-
   let partitionsSql = `SELECT
                     c.relname as partition_name,
                     pg_get_expr(c.relpartbound, c.oid) as bounds,
                     pg_table_size(c.oid) as size_bytes,
-                    GREATEST(0, (SELECT reltuples::bigint FROM pg_class WHERE oid = c.oid)) as approx_rows
+                    GREATEST(0, c.reltuples::bigint) as approx_rows
                     FROM pg_class c
                     JOIN pg_inherits i ON c.oid = i.inhrelid
                     WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass
@@ -304,21 +299,24 @@ async function fetchPartitionInfoDetails(
     partitionsSql += ` LIMIT ${String(limit + 1)}`;
   }
 
-  const partitionsResult = await adapter.executeQuery(partitionsSql, [
-    schemaName,
-    resolvedTable,
+  const [partInfo, partitionsResult] = await Promise.all([
+    adapter.executeQuery(partInfoSql, [resolvedTable, schemaName]),
+    adapter.executeQuery(partitionsSql, [schemaName, resolvedTable]),
   ]);
   const allRows = partitionsResult.rows ?? [];
   const truncated = limit > 0 && allRows.length > limit;
   const rowsToReturn = truncated ? allRows.slice(0, limit) : allRows;
 
-  const totalSizeSql = `SELECT COALESCE(SUM(pg_table_size(inhrelid)), 0) as total_bytes
-                        FROM pg_inherits WHERE inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass`;
-  const sizeResult = await adapter.executeQuery(totalSizeSql, [
-    schemaName,
-    resolvedTable,
-  ]);
-  const totalSizeBytes = Number(sizeResult.rows?.[0]?.["total_bytes"] ?? 0);
+  let totalSizeBytes: number;
+  if (truncated) {
+    const sizeResult = await adapter.executeQuery(
+      `SELECT COALESCE(SUM(pg_table_size(inhrelid)), 0) as total_bytes FROM pg_inherits WHERE inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass`,
+      [schemaName, resolvedTable],
+    );
+    totalSizeBytes = Number(sizeResult.rows?.[0]?.["total_bytes"] ?? 0);
+  } else {
+    totalSizeBytes = rowsToReturn.reduce((sum, row) => sum + Number(row["size_bytes"] ?? 0), 0);
+  }
 
   const partitions = rowsToReturn.map((row) => {
     const sizeBytes = Number(row["size_bytes"] ?? 0);

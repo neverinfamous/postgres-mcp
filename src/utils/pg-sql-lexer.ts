@@ -311,6 +311,27 @@ function skipCommentOrThrow(
   return pos;
 }
 
+function scanWordToken(
+  sql: string,
+  start: number,
+  firstCode: number,
+): { token: PgToken; nextIndex: number } {
+  let hasNonAscii = firstCode >= 0x80;
+  let end = start + 1;
+  while (end < sql.length) {
+    const c = sql.charCodeAt(end);
+    if (!isIdentPart(c)) break;
+    if (c >= 0x80) hasNonAscii = true;
+    end++;
+  }
+  const slice = sql.slice(start, end);
+  const raw = hasNonAscii ? slice.normalize("NFC") : slice;
+  return {
+    token: { kind: "word", raw, upper: raw.toUpperCase(), lower: raw.toLowerCase() },
+    nextIndex: end,
+  };
+}
+
 /**
  * Tokenize a PostgreSQL SQL string in a single linear pass.
  */
@@ -325,7 +346,7 @@ export function tokenizePgSql(
     throw new ValidationError("Null bytes are not allowed in SQL");
   }
   const maxBytes = options?.maxBytes ?? MAX_SQL_BYTES;
-  if (Buffer.byteLength(sql, "utf8") > maxBytes) {
+  if (sql.length > maxBytes || (sql.length * 3 > maxBytes && Buffer.byteLength(sql, "utf8") > maxBytes)) {
     throw new ValidationError(
       `SQL exceeds maximum allowed length of ${String(maxBytes)} bytes`,
     );
@@ -338,7 +359,7 @@ export function tokenizePgSql(
   while (i < sql.length) {
     const ch = sql[i] ?? "";
     const code = sql.charCodeAt(i);
-    if (code <= 32 || /\s/.test(ch)) {
+    if (code <= 32 || (code > 0x7f && /\s/.test(ch))) {
       i++;
       continue;
     }
@@ -354,16 +375,9 @@ export function tokenizePgSql(
       continue;
     }
     if (isIdentStart(code)) {
-      let end = i + 1;
-      while (end < sql.length && isIdentPart(sql.charCodeAt(end))) end++;
-      const raw = sql.slice(i, end).normalize("NFC");
-      tokens.push({
-        kind: "word",
-        raw,
-        upper: raw.toUpperCase(),
-        lower: raw.toLowerCase(),
-      });
-      i = end;
+      const word = scanWordToken(sql, i, code);
+      tokens.push(word.token);
+      i = word.nextIndex;
       continue;
     }
     if (ch === "(") {

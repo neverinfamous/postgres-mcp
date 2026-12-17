@@ -41,15 +41,16 @@ export function createSchemaResource(
     ttlMs: 300_000,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const schema = await adapter.getSchema();
-
-      // Get modification statistics to determine statsStale based on >10% modified
-      const statsResult = await adapter.executeQuery(`
+      const [schema, statsResult] = await Promise.all([
+        adapter.getSchema(),
+        // Get modification statistics to determine statsStale based on >10% modified
+        adapter.executeQuery(`
                 SELECT schemaname, relname, 
                        COALESCE(n_mod_since_analyze, 0) as n_mod_since_analyze,
                        COALESCE(n_live_tup, 0) as n_live_tup
                 FROM pg_stat_user_tables
-            `);
+            `),
+      ]);
       const statsMap = new Map<string, TableStatsModification>();
       for (const row of statsResult.rows ?? []) {
         const schemaname = toStr(row["schemaname"]);

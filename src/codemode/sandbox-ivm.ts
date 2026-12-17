@@ -81,9 +81,15 @@ function collectGroupMethods(
   return { methods, names };
 }
 
+const manifestCache = new WeakMap<Record<string, unknown>, CollectedManifest>();
+
 function collectDispatchManifest(
   apiBindings: Record<string, unknown>,
 ): CollectedManifest {
+  const cached = manifestCache.get(apiBindings);
+  if (cached !== undefined) {
+    return cached;
+  }
   const groupDispatch = new Map<string, Map<string, AnyBindingFn>>();
   const manifestGroups: Record<string, string[]> = {};
   const groupHelp: Record<string, string> = {};
@@ -109,7 +115,7 @@ function collectDispatchManifest(
     }
   }
 
-  return {
+  const collected: CollectedManifest = {
     groupDispatch,
     manifestJson: JSON.stringify({
       groups: manifestGroups,
@@ -118,6 +124,8 @@ function collectDispatchManifest(
       ...(topHelp !== undefined ? { topHelp } : {}),
     }),
   };
+  manifestCache.set(apiBindings, collected);
+  return collected;
 }
 
 function serializeRpcResponse(res: unknown): string {
@@ -285,6 +293,7 @@ export interface IsolateExecutionOptions {
   maxResultSize?: number;
   cpuLimitMs?: number;
   warmEnvPromise?: Promise<WarmIsolateEnv | null> | null;
+  autoReturnOffset?: number | null;
 }
 
 async function acquireIsolateEnv(
@@ -389,7 +398,11 @@ export async function executePgIsolate(
   const abortController = new AbortController();
   const startTime = performance.now();
   const { hasCpuLimit, cpuTimeoutMs } = resolveCpuTimeout(opts.effectiveTimeout, opts.cpuLimitMs);
-  const wrappedSource = buildIsolateWrappedCode(opts.code, maxResultSize);
+  const wrappedSource = buildIsolateWrappedCode(
+    opts.code,
+    maxResultSize,
+    opts.autoReturnOffset,
+  );
   let isolate: ivm.Isolate | undefined;
   let context: ivm.Context | undefined;
   let logRef: ivm.Reference<unknown> | undefined;

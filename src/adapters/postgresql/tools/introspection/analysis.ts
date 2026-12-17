@@ -190,16 +190,17 @@ async function handleConstraintAnalysis(
       tableWhere,
       schemaParams,
     };
-    const findings: ConstraintFinding[] = [];
+    const checkTasks: Promise<ConstraintFinding[]>[] = [];
     if (runAll || checks.has("missing_pk")) {
-      findings.push(...(await checkMissingPks(adapter, filter)));
+      checkTasks.push(checkMissingPks(adapter, filter));
     }
     if (runAll || checks.has("unindexed_fk")) {
-      findings.push(...(await checkUnindexedFks(adapter, filter)));
+      checkTasks.push(checkUnindexedFks(adapter, filter));
     }
     if (runAll || checks.has("missing_not_null")) {
-      findings.push(...(await checkMissingNotNull(adapter, filter)));
+      checkTasks.push(checkMissingNotNull(adapter, filter));
     }
+    const findings = (await Promise.all(checkTasks)).flat();
 
     const byType: Record<string, number> = {};
     const bySeverity: Record<string, number> = {};
