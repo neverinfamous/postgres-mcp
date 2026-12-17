@@ -135,7 +135,7 @@ All tools use the Split Schema pattern: a plain `z.object()` Base schema for MCP
 
 ## P154 Object Existence Verification
 
-All tools should return structured error responses for nonexistent tables/schemas (via `formatHandlerError`). The 5 core convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) implement explicit pre-checks and serve as canonical verification targets. Beyond those, **every tool group must have at least one nonexistent-table test in its checklist** — see the error-path items (marked 🔴) in each group's checklist in `test-group-tools.md`.
+All tools should return structured error responses for nonexistent tables/schemas (via `formatHandlerError`). The 5 core convenience tools (pg_count, pg_exists, pg_upsert, pg_batch_insert, pg_truncate) implement explicit pre-checks and serve as canonical verification targets. Beyond those, **every tool group must have at least one nonexistent-table test in its checklist** — see the error-path items (marked 🔴) in each group's checklist in this checklist.
 
 For each P154 test, verify that calling with a nonexistent table (e.g., `table: "nonexistent_table_xyz"`) returns a handler error like `{success: false, error: "Table \"public.nonexistent_table_xyz\" does not exist"}` rather than a raw MCP error. Also verify that a nonexistent schema (e.g., `table: "fake_schema.users"`) produces a similarly clear handler error.
 
@@ -206,7 +206,7 @@ DROP TABLE IF EXISTS temp_doc_test;
 ### Reporting Rules
 
 - Use ✅ only in inline notes during testing; omit from Final Summary
-- Do not mention what already works well or issues already documented in server-instructions.md and runtime hints
+- Do not mention what already works well or issues already documented in src/constants/server-instructions/*.md and runtime hints
 
 ### After Testing
 
@@ -216,7 +216,7 @@ DROP TABLE IF EXISTS temp_doc_test;
 4. **Read `code-map.md` before making changes and make all changes consistent with other tools.**
 5. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `server-instructions.md`
+   - `src/constants/server-instructions/*.md`
    - Test database (`test-database.sql`)
    - This prompt
 6. **User will handle validation**
