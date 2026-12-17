@@ -5,11 +5,15 @@
  * handler function invocation: tool lookup, error construction,
  * and progress notification overhead.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, vi } from "vitest";
 import type { ToolDefinition } from "../../types/index.js";
+import { exceedsMaxToolInputElements } from "../../adapters/mcp-registry.js";
+import { parsePostgresError } from "../../adapters/postgresql/tools/core/error-parser.js";
+import { createAuditInterceptor } from "../../audit/interceptor.js";
+import type { AuditLogger } from "../../audit/logger.js";
 
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
@@ -89,114 +93,122 @@ for (const name of toolNames) {
 // ---------------------------------------------------------------------------
 describe("Tool Lookup by Name", () => {
   test("Map.get() single — pg_read_query", async ({ bench }) => {
-    await bench(
-      "Map.get() single — pg_read_query",
-      () => {
-        handlerMap.get("pg_read_query");
-      },
-    ).run({ iterations: 50000, warmupIterations: 500 });
+    await bench("Map.get() single — pg_read_query", () => {
+      return handlerMap.get("pg_read_query");
+    }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test("Map.get() x28 tools (full registry scan)", async ({ bench }) => {
-    await bench(
-      "Map.get() x28 tools (full registry scan)",
-      () => {
-        for (const name of toolNames) {
-          handlerMap.get(name);
-        }
-      },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+    await bench("Map.get() x28 tools (full registry scan)", () => {
+      let last: (() => unknown) | undefined;
+      for (const name of toolNames) {
+        last = handlerMap.get(name);
+      }
+      return last;
+    }).run({ iterations: 10000, warmupIterations: 100 });
   });
 
   test("Map.has() unknown tool", async ({ bench }) => {
-    await bench(
-      "Map.has() unknown tool",
-      () => {
-        handlerMap.has("pg_nonexistent_tool");
-      },
-    ).run({ iterations: 50000, warmupIterations: 500 });
+    await bench("Map.has() unknown tool", () => {
+      return handlerMap.has("pg_nonexistent_tool");
+    }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test("toolRegistry.get() → definition access", async ({ bench }) => {
-    await bench(
-      "toolRegistry.get() → definition access",
-      () => {
-        const def = toolRegistry.get("pg_read_query");
-        if (def) {
-          void def.name;
-          void def.group;
-          void def.inputSchema;
-        }
-      },
-    ).run({ iterations: 30000, warmupIterations: 300 });
+    await bench("toolRegistry.get() → definition access", () => {
+      const def = toolRegistry.get("pg_read_query");
+      return def ? `${def.name}:${def.group}` : undefined;
+    }).run({ iterations: 30000, warmupIterations: 300 });
   });
 });
 
 // ---------------------------------------------------------------------------
-// 2. Error Response Construction (P154)
+// 2. Pre-Dispatch Input Bounds, PG Error Parser & Audit Interceptor
 // ---------------------------------------------------------------------------
-describe("Error Response Construction", () => {
-  test("P154 structured error (simple)", async ({ bench }) => {
-    await bench(
-      "P154 structured error (simple)",
-      () => {
-        const error = {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({
-                success: false,
-                error: "Table not found: nonexistent_table",
-                code: "OBJECT_NOT_FOUND",
-              }),
-            },
-          ],
-        };
-        void error;
-      },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
+  const flatArgs = { sql: "SELECT * FROM users WHERE id = $1", params: [1] };
+  const nested500Args = {
+    rows: Array.from({ length: 100 }, (_, i) => ({
+      id: i,
+      name: `row_${String(i)}`,
+      active: true,
+      tags: ["a", "b"],
+    })),
+  };
+  const overCapArgs = {
+    items: Array.from({ length: 25_010 }, (_, i) => i),
+  };
+
+  const pgUndefinedTableErr = Object.assign(
+    new Error('relation "missing_table" does not exist'),
+    { code: "42P01" },
+  );
+  const pgUniqueErr = Object.assign(
+    new Error('duplicate key value violates unique constraint "users_pkey"'),
+    { code: "23505" },
+  );
+  const genericErr = new Error("Generic failure");
+
+  const noopAuditLogger = {
+    config: { auditReads: false },
+    log: () => undefined,
+  } as unknown as AuditLogger;
+  const interceptor = createAuditInterceptor(noopAuditLogger);
+  const okResult = { rows: [{ id: 1 }], rowCount: 1 };
+
+  test("exceedsMaxToolInputElements(flat args)", async ({ bench }) => {
+    await bench("exceedsMaxToolInputElements(flat args)", () => {
+      exceedsMaxToolInputElements(flatArgs);
+    }).run({ iterations: 10000, warmupIterations: 100 });
   });
 
-  test("P154 structured error (with context)", async ({ bench }) => {
-    await bench(
-      "P154 structured error (with context)",
-      () => {
-        const error = {
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({
-                success: false,
-                error: "Failed to execute query",
-                code: "QUERY_EXECUTION_FAILED",
-                details: {
-                  sql: "SELECT * FROM missing_table",
-                  pgCode: "42P01",
-                  pgMessage: 'relation "missing_table" does not exist',
-                  hint: "Check the table name and schema",
-                },
-              }),
-            },
-          ],
-        };
-        void error;
-      },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+  test("exceedsMaxToolInputElements(nested 500 elements)", async ({
+    bench,
+  }) => {
+    await bench("exceedsMaxToolInputElements(nested 500 elements)", () => {
+      exceedsMaxToolInputElements(nested500Args);
+    }).run({ iterations: 3000, warmupIterations: 30 });
   });
 
-  test("Error.message extraction + stack flattening", async ({ bench }) => {
-    await bench(
-      "Error.message extraction + stack flattening",
-      () => {
+  test("exceedsMaxToolInputElements(over-25k early exit)", async ({
+    bench,
+  }) => {
+    await bench("exceedsMaxToolInputElements(over-25k early exit)", () => {
+      exceedsMaxToolInputElements(overCapArgs);
+    }).run({ iterations: 500, warmupIterations: 10 });
+  });
+
+  test("parsePostgresError(42P01, 23505, generic)", async ({ bench }) => {
+    await bench("parsePostgresError(42P01, 23505, generic)", () => {
+      for (const err of [pgUndefinedTableErr, pgUniqueErr, genericErr]) {
         try {
-          throw new Error("Test error for benchmarking");
-        } catch (error: unknown) {
-          const err = error as Error;
-          const flat = (err.stack ?? "").replace(/\n/g, " → ");
-          void flat;
+          parsePostgresError(err, { tool: "pg_read_query" });
+        } catch {
+          // Expected thrown structured error
         }
+      }
+    }).run({ iterations: 3000, warmupIterations: 30 });
+  });
+
+  test("AuditInterceptor.around(read tool, auditReads=false)", async ({
+    bench,
+  }) => {
+    await bench(
+      "AuditInterceptor.around(read tool, auditReads=false)",
+      async () => {
+        await interceptor.around("pg_read_query", flatArgs, "req-1", () =>
+          Promise.resolve(okResult),
+        );
       },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+    ).run({ iterations: 3000, warmupIterations: 30 });
+  });
+
+  test("AuditInterceptor.around(write tool, audited)", async ({ bench }) => {
+    await bench("AuditInterceptor.around(write tool, audited)", async () => {
+      await interceptor.around("pg_write_query", flatArgs, "req-2", () =>
+        Promise.resolve(okResult),
+      );
+    }).run({ iterations: 3000, warmupIterations: 30 });
   });
 });
 

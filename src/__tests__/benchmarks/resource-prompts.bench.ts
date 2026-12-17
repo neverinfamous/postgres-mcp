@@ -4,27 +4,10 @@
  * Measures resource URI matching, prompt generation, and the
  * overhead of compact tool index / discovery prompt assembly.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
-import { describe, test, vi } from "vitest";
-
-// Suppress logger output
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
-  },
-}));
+import { describe, test } from "vitest";
 
 // Resource URI templates (same pattern as postgres-mcp)
 const resourceTemplates = [
@@ -60,46 +43,37 @@ describe("Resource URI Matching", () => {
   }
 
   test("Map.get() single URI match", async ({ bench }) => {
-    await bench(
-      "Map.get() single URI match",
-      () => {
-        resourceMap.get("postgres://schema");
-      },
-    ).run({ iterations: 50000, warmupIterations: 500 });
+    await bench("Map.get() single URI match", () => {
+      return resourceMap.get("postgres://schema");
+    }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test("Map.get() miss (unknown URI)", async ({ bench }) => {
-    await bench(
-      "Map.get() miss (unknown URI)",
-      () => {
-        resourceMap.get("postgres://nonexistent");
-      },
-    ).run({ iterations: 50000, warmupIterations: 500 });
+    await bench("Map.get() miss (unknown URI)", () => {
+      return resourceMap.get("postgres://nonexistent");
+    }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test("scan all resource templates (Array.find())", async ({ bench }) => {
-    await bench(
-      "scan all resource templates (Array.find())",
-      () => {
-        const targetUri = "postgres://postgis";
-        resourceTemplates.find((t) => t.uriTemplate === targetUri);
-      },
-    ).run({ iterations: 30000, warmupIterations: 300 });
+    await bench("scan all resource templates (Array.find())", () => {
+      return resourceTemplates.find(
+        (t) => t.uriTemplate === "postgres://postgis",
+      );
+    }).run({ iterations: 30000, warmupIterations: 300 });
   });
 
   test("list all resources (Array.map → URIs)", async ({ bench }) => {
     await bench(
       "list all resources (Array.map → URIs)",
       () => {
-        const uris = resourceTemplates.map((t) => t.uriTemplate);
-        void uris.length;
+        return resourceTemplates.map((t) => t.uriTemplate);
       },
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
 });
 
 // ---------------------------------------------------------------------------
-// 3. Prompt Message Assembly
+// 2. Prompt Message Assembly
 // ---------------------------------------------------------------------------
 describe("Prompt Message Assembly", () => {
   test("build prompt messages array (3 messages)", async ({ bench }) => {

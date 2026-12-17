@@ -6,26 +6,26 @@
  * and high-frequency log call throughput.
  *
  * Note: Logger methods (sanitize*) are private, so we benchmark
- * through the public Logger API. We create a fresh Logger instance
- * and intercept console.error to measure overhead without I/O noise.
+ * through the public singleton `logger` API and intercept `console.error`
+ * to measure overhead without I/O noise.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
-import { describe, test, vi, beforeAll } from "vitest";
+import { describe, test, beforeAll } from "vitest";
+import { logger } from "../../utils/logger.js";
 
-// We need to NOT mock the logger here — we want to benchmark the real Logger.
-// Instead, suppress console.error output to avoid noise.
+// Suppress console.error output without retaining mock.calls arrays.
 const originalConsoleError = console.error;
+const originalLogLevel = logger.getLevel();
 beforeAll(() => {
-  console.error = vi.fn();
+  console.error = () => undefined;
+  logger.setLevel("info");
   return () => {
     console.error = originalConsoleError;
+    logger.setLevel(originalLogLevel);
   };
 });
-
-// Import the real logger
-import { logger } from "../../utils/logger.js";
 
 // ---------------------------------------------------------------------------
 // Test data
@@ -87,9 +87,6 @@ const nestedContext = {
 // 1. Log Call Overhead (includes all sanitization)
 // ---------------------------------------------------------------------------
 describe("Log Call Overhead", () => {
-  // Set to info level so debug calls are filtered pre-sanitization
-  logger.setLevel("info");
-
   test("logger.info(short message, no context)", async ({ bench }) => {
     await bench(
       "logger.info(short message, no context)",

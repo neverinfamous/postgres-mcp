@@ -4,7 +4,7 @@
  * Measures overhead of hot-path utilities: identifier sanitization,
  * WHERE clause validation, and SQL query validation.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, vi } from "vitest";
@@ -21,6 +21,13 @@ import {
   validateWhereClause,
   sanitizeWhereClause,
 } from "../../utils/where-clause.js";
+import { tokenizePgSql } from "../../utils/pg-sql-lexer.js";
+import {
+  classifySqlForRead,
+  classifySqlForWrite,
+} from "../../utils/pg-sql-classifier.js";
+import { redactPgSqlLiterals } from "../../utils/pg-sql-redactor.js";
+import { sanitizePgFtsQuery } from "../../adapters/postgresql/tools/text/fts-helpers.js";
 
 // Suppress logger output
 vi.mock("../../utils/logger.js", () => ({
@@ -38,38 +45,6 @@ vi.mock("../../utils/logger.js", () => ({
     setMcpServer: vi.fn(),
   },
 }));
-
-// ---------------------------------------------------------------------------
-// Inline SQL validation (replaces bench-helpers.ts)
-// ---------------------------------------------------------------------------
-const DANGEROUS_SQL_PATTERNS = [
-  /;\s*(DROP|DELETE|UPDATE|INSERT|CREATE|ALTER|TRUNCATE|GRANT|REVOKE)/i,
-  /--/,
-  /\/\*/,
-  /\bEXEC\b/i,
-  /\bEXECUTE\b\s/i,
-  /\bxp_\w+/i,
-  /\bUNION\s+(ALL\s+)?SELECT\b/i,
-  /\bINTO\s+(OUT|DUMP)FILE\b/i,
-  /\bLOAD_FILE\s*\(/i,
-];
-
-const READ_ONLY_PATTERN =
-  /^\s*(INSERT|UPDATE|DELETE|DROP|CREATE|ALTER|TRUNCATE|GRANT|REVOKE|MERGE)\b/i;
-
-function validateSql(sql: string, isReadOnly: boolean): void {
-  if (!sql || typeof sql !== "string") {
-    throw new Error("Query must be a non-empty string");
-  }
-  if (isReadOnly && READ_ONLY_PATTERN.test(sql)) {
-    throw new Error("Write operation not allowed in read-only mode");
-  }
-  for (const pattern of DANGEROUS_SQL_PATTERNS) {
-    if (pattern.test(sql)) {
-      throw new Error(`Potentially dangerous SQL pattern detected`);
-    }
-  }
-}
 
 // ---------------------------------------------------------------------------
 // 1. Identifier Sanitization
@@ -111,41 +86,39 @@ describe("Identifier Sanitization", () => {
     ).run({ iterations: 5000, warmupIterations: 50 });
   });
 
+  const columns10 = [
+    "id",
+    "name",
+    "email",
+    "created_at",
+    "updated_at",
+    "status",
+    "role",
+    "bio",
+    "avatar",
+    "score",
+  ];
+  const quotingIds = [
+    "users",
+    "UserProfile",
+    "_private",
+    "select",
+    "normal_table",
+    "create",
+  ];
+
   test("createColumnList(10 columns)", async ({ bench }) => {
-    await bench(
-      "createColumnList(10 columns)",
-      () => {
-        createColumnList([
-          "id",
-          "name",
-          "email",
-          "created_at",
-          "updated_at",
-          "status",
-          "role",
-          "bio",
-          "avatar",
-          "score",
-        ]);
-      },
-    ).run({ iterations: 3000, warmupIterations: 30 });
+    await bench("createColumnList(10 columns)", () => {
+      return createColumnList(columns10);
+    }).run({ iterations: 3000, warmupIterations: 30 });
   });
 
   test("needsQuoting() x6 identifiers", async ({ bench }) => {
-    await bench(
-      "needsQuoting() x6 identifiers",
-      () => {
-        const ids = [
-          "users",
-          "UserProfile",
-          "_private",
-          "select",
-          "normal_table",
-          "create",
-        ];
-        for (const id of ids) needsQuoting(id);
-      },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+    await bench("needsQuoting() x6 identifiers", () => {
+      let last = false;
+      for (const id of quotingIds) last = needsQuoting(id);
+      return last;
+    }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
   test("generateIndexName()", async ({ bench }) => {
@@ -206,45 +179,89 @@ describe("WHERE Clause Validation", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 3. SQL Query Validation
+// 3. SQL Lexer, Classifier & Redactor (Production Hot Paths)
 // ---------------------------------------------------------------------------
-describe("SQL Query Validation", () => {
-  test("validateQuery(simple SELECT)", async ({ bench }) => {
-    await bench(
-      "validateQuery(simple SELECT)",
-      () => {
-        validateSql("SELECT * FROM users WHERE id = $1", true);
-      },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+describe("SQL Lexer, Classifier & Redactor", () => {
+  const simpleSelect = "SELECT id, name, email FROM users WHERE id = $1";
+  const complexCte = `WITH recent AS (
+    SELECT user_id, COUNT(*) AS cnt
+    FROM orders
+    WHERE note = $tag$hello 'world'$tag$ AND created_at >= '2026-01-01'
+    GROUP BY user_id
+  )
+  SELECT u.id, u.name, r.cnt FROM users u JOIN recent r ON r.user_id = u.id ORDER BY r.cnt DESC LIMIT 50`;
+  const mutatingCte =
+    "WITH del AS (DELETE FROM temp_items RETURNING id) SELECT * FROM del";
+  const writeInsert =
+    "INSERT INTO users (name, email) VALUES ('Alice', 'alice@example.com') RETURNING id";
+  const literalSql =
+    "SELECT * FROM orders WHERE account_id = 42 AND status = 'paid' AND token = 'secret-abc'";
+
+  test("tokenizePgSql(simple SELECT)", async ({ bench }) => {
+    await bench("tokenizePgSql(simple SELECT)", () => {
+      tokenizePgSql(simpleSelect);
+    }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
-  test("validateQuery(complex SELECT, ~160 chars)", async ({ bench }) => {
-    await bench(
-      "validateQuery(complex SELECT, ~160 chars)",
-      () => {
-        validateSql(
-          "SELECT u.id, u.name, (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) as order_count FROM users u WHERE u.active = true ORDER BY u.created_at DESC LIMIT 50",
-          true,
-        );
-      },
-    ).run({ iterations: 3000, warmupIterations: 30 });
+  test("tokenizePgSql(CTE + dollar-quoted string)", async ({ bench }) => {
+    await bench("tokenizePgSql(CTE + dollar-quoted string)", () => {
+      tokenizePgSql(complexCte);
+    }).run({ iterations: 3000, warmupIterations: 30 });
   });
 
-  test("validateQuery(INSERT, write mode)", async ({ bench }) => {
+  test("classifySqlForRead(safe SELECT)", async ({ bench }) => {
+    await bench("classifySqlForRead(safe SELECT)", () => {
+      classifySqlForRead(simpleSelect);
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("classifySqlForRead(mutating CTE rejection)", async ({ bench }) => {
+    await bench("classifySqlForRead(mutating CTE rejection)", () => {
+      try {
+        classifySqlForRead(mutatingCte);
+      } catch {
+        // Expected rejection
+      }
+    }).run({ iterations: 3000, warmupIterations: 30 });
+  });
+
+  test("classifySqlForWrite(INSERT, restrictToDml)", async ({ bench }) => {
+    await bench("classifySqlForWrite(INSERT, restrictToDml)", () => {
+      classifySqlForWrite(writeInsert, { restrictToDml: true });
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("redactPgSqlLiterals(literals)", async ({ bench }) => {
+    await bench("redactPgSqlLiterals(literals)", () => {
+      redactPgSqlLiterals(literalSql);
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 4. Full-Text Search Query Sanitization
+// ---------------------------------------------------------------------------
+describe("FTS Query Sanitization", () => {
+  test("sanitizePgFtsQuery(clean query)", async ({ bench }) => {
+    await bench("sanitizePgFtsQuery(clean query)", () => {
+      sanitizePgFtsQuery("postgresql & vector | search");
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("sanitizePgFtsQuery(dangling operators + unclosed quotes)", async ({
+    bench,
+  }) => {
     await bench(
-      "validateQuery(INSERT, write mode)",
+      "sanitizePgFtsQuery(dangling operators + unclosed quotes)",
       () => {
-        validateSql(
-          "INSERT INTO users (name, email) VALUES ($1, $2) RETURNING id",
-          false,
-        );
+        sanitizePgFtsQuery('AND "postgresql (vector OR & | !');
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
   });
 });
 
 // ---------------------------------------------------------------------------
-// 4. Metadata Cache Operations
+// 5. Metadata Cache Operations
 // ---------------------------------------------------------------------------
 describe("Metadata Cache Operations", () => {
   const cache = new Map<string, { data: unknown; timestamp: number }>();

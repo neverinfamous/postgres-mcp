@@ -5,7 +5,7 @@
  * Covers simple schemas, complex schemas with transforms, alias
  * resolution, large payloads, and validation failure rejection speed.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, vi } from "vitest";
@@ -271,53 +271,18 @@ describe("Validation Failure Paths", () => {
 // 5. JSON Schema Conversion (Registration-time)
 // ---------------------------------------------------------------------------
 describe("JSON Schema Conversion", () => {
-  // zodToJsonSchema is used at tool registration time, not per-call
-  // but its speed affects server startup time
-  test("ReadQuerySchemaBase → zodToJsonSchema", async ({ bench }) => {
-    await bench(
-      "ReadQuerySchemaBase → zodToJsonSchema",
-      () => {
-        // Simulate what registration does: convert Zod schema to JSON Schema
-        // This is the MCP-visible schema (Base variant)
-        const shape = ReadQuerySchemaBase.shape;
-        const keys = Object.keys(shape);
-        // Build a minimal JSON Schema representation
-        const properties: Record<
-          string,
-          { type: string; description?: string }
-        > = {};
-        for (const key of keys) {
-          properties[key] = { type: "string" };
-        }
-        void JSON.stringify({
-          type: "object",
-          properties,
-          required: [],
-        });
-      },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+  // z.toJSONSchema() is used at tool registration time, not per-call,
+  // and its speed affects MCP server startup time.
+  test("z.toJSONSchema(ReadQuerySchemaBase)", async ({ bench }) => {
+    await bench("z.toJSONSchema(ReadQuerySchemaBase)", () => {
+      return z.toJSONSchema(ReadQuerySchemaBase);
+    }).run({ iterations: 2000, warmupIterations: 20 });
   });
 
-  test("CreateTableSchemaBase → zodToJsonSchema", async ({ bench }) => {
-    await bench(
-      "CreateTableSchemaBase → zodToJsonSchema",
-      () => {
-        const shape = CreateTableSchemaBase.shape;
-        const keys = Object.keys(shape);
-        const properties: Record<
-          string,
-          { type: string; description?: string }
-        > = {};
-        for (const key of keys) {
-          properties[key] = { type: "string" };
-        }
-        void JSON.stringify({
-          type: "object",
-          properties,
-          required: [],
-        });
-      },
-    ).run({ iterations: 3000, warmupIterations: 30 });
+  test("z.toJSONSchema(CreateTableSchemaBase)", async ({ bench }) => {
+    await bench("z.toJSONSchema(CreateTableSchemaBase)", () => {
+      return z.toJSONSchema(CreateTableSchemaBase);
+    }).run({ iterations: 1000, warmupIterations: 20 });
   });
 });
 

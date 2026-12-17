@@ -4,9 +4,10 @@
  * Measures request pipeline overhead, rate limiting, CORS/security headers,
  * and OAuth middleware functions.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, test, vi } from "vitest";
 import {
   extractBearerToken,
@@ -21,6 +22,16 @@ import {
   InsufficientScopeError,
 } from "../../auth/errors.js";
 import { hasScope, hasAnyScope } from "../../auth/scopes.js";
+import { getRequiredScope } from "../../auth/scope-map.js";
+import { isLoopbackIp, isPrivateOrReservedIp } from "../../auth/ip-cidr.js";
+import {
+  checkRateLimit,
+  getClientIp,
+  validateHostHeader,
+  verifyBearerTokenConstantTime,
+  type RateLimitEntry,
+} from "../../transports/http/security.js";
+import { enforceHttpRpcScopeGuard } from "../../transports/http/rpc-scope-guard.js";
 import type { AuthenticatedContext } from "../../auth/middleware.js";
 
 // Suppress logger output
@@ -164,57 +175,84 @@ describe("Error Formatting", () => {
 });
 
 // ---------------------------------------------------------------------------
-// 4. Rate Limiting
+// 4. HTTP Security, SSRF CIDR & Pre-SDK RPC Scope Guard
 // ---------------------------------------------------------------------------
-describe("HTTP Rate Limiting", () => {
-  test("rate limit check (single IP)", async ({ bench }) => {
-    await bench(
-      "rate limit check (single IP)",
-      () => {
-        const rateLimitMap = new Map<
-          string,
-          { count: number; resetTime: number }
-        >();
-        const windowMs = 60000;
-        const now = Date.now();
-        const existing = rateLimitMap.get("192.168.1.1");
-        if (!existing || now >= existing.resetTime) {
-          rateLimitMap.set("192.168.1.1", {
-            count: 1,
-            resetTime: now + windowMs,
-          });
-        } else {
-          existing.count++;
-        }
-      },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+describe("HTTP Security & RPC Scope Guard", () => {
+  const xffReq = {
+    headers: {
+      host: "127.0.0.1:3000",
+      "x-forwarded-for": "203.0.113.9, 198.51.100.42, 10.0.0.5",
+    },
+    socket: { remoteAddress: "127.0.0.1" },
+  } as unknown as IncomingMessage;
+
+  const stubRes = {
+    writeHead: () => stubRes,
+    end: () => stubRes,
+  } as unknown as ServerResponse;
+
+  const rateLimitMap = new Map<string, RateLimitEntry>();
+  const rateLimitConfig = {
+    port: 3000,
+    enableRateLimit: true,
+    rateLimitWindowMs: 60_000,
+    rateLimitMaxRequests: 1_000_000,
+    trustProxy: true,
+  };
+
+  const singleRpc = { jsonrpc: "2.0", id: 1, method: "tools/list" };
+  const batchRpc = Array.from({ length: 8 }, (_, i) => ({
+    jsonrpc: "2.0",
+    id: i + 1,
+    method: "tools/list",
+  }));
+
+  test("getClientIp(XFF right-to-left, trustProxy)", async ({ bench }) => {
+    await bench("getClientIp(XFF right-to-left, trustProxy)", () => {
+      getClientIp(xffReq, true);
+    }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
-  test("rate limit check (100 unique IPs, random access)", async ({
-    bench,
-  }) => {
-    await bench(
-      "rate limit check (100 unique IPs, random access)",
-      () => {
-        const rateLimitMap = new Map<
-          string,
-          { count: number; resetTime: number }
-        >();
-        const windowMs = 60000;
-        const maxRequests = 100;
-        const now = Date.now();
-        for (let i = 0; i < 100; i++) {
-          rateLimitMap.set(`192.168.1.${String(i)}`, {
-            count: 1,
-            resetTime: now + windowMs,
-          });
-        }
-        const ip = `192.168.1.${String(Math.floor(Math.random() * 100))}`;
-        const entry = rateLimitMap.get(ip);
-        if (entry && entry.count < maxRequests) {
-          entry.count++;
-        }
-      },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+  test("checkRateLimit(trusted proxy hit)", async ({ bench }) => {
+    await bench("checkRateLimit(trusted proxy hit)", () => {
+      checkRateLimit(xffReq, rateLimitConfig, rateLimitMap);
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("verifyBearerTokenConstantTime(match)", async ({ bench }) => {
+    await bench("verifyBearerTokenConstantTime(match)", () => {
+      verifyBearerTokenConstantTime(
+        "bench-token-fixture-value",
+        "bench-token-fixture-value",
+      );
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("validateHostHeader(127.0.0.1:3000)", async ({ bench }) => {
+    await bench("validateHostHeader(127.0.0.1:3000)", () => {
+      validateHostHeader(xffReq, stubRes);
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("isPrivateOrReservedIp + isLoopbackIp", async ({ bench }) => {
+    await bench("isPrivateOrReservedIp + isLoopbackIp", () => {
+      isPrivateOrReservedIp("10.20.30.40");
+      isPrivateOrReservedIp("203.0.113.9");
+      isLoopbackIp("::1");
+    }).run({ iterations: 5000, warmupIterations: 50 });
+  });
+
+  test("getRequiredScope(read + destructive tool)", async ({ bench }) => {
+    await bench("getRequiredScope(read + destructive tool)", () => {
+      getRequiredScope("pg_read_query");
+      getRequiredScope("pg_drop_table");
+    }).run({ iterations: 10000, warmupIterations: 100 });
+  });
+
+  test("enforceHttpRpcScopeGuard(single + 8-item batch)", async ({ bench }) => {
+    await bench("enforceHttpRpcScopeGuard(single + 8-item batch)", () => {
+      enforceHttpRpcScopeGuard(singleRpc, stubRes);
+      enforceHttpRpcScopeGuard(batchRpc, stubRes);
+    }).run({ iterations: 5000, warmupIterations: 50 });
   });
 });

@@ -1,10 +1,10 @@
 /**
  * postgres-mcp - Code Mode Sandbox Performance Benchmarks
  *
- * Measures VM context creation, sandbox pool lifecycle, security
+ * Measures isolated-vm V8 isolate creation, sandbox pool lifecycle, security
  * validation, and execution overhead using vitest bench (tinybench).
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, beforeEach, afterEach, vi } from "vitest";
@@ -48,7 +48,7 @@ describe("Sandbox Creation", () => {
       () => {
         const sandbox = CodeModeSandbox.create();
         sandbox.dispose();
-        sandbox.dispose(); // Idempotent call
+        sandbox.dispose();
       },
     ).run({ iterations: 200, warmupIterations: 5 });
   });
@@ -131,46 +131,44 @@ describe("Sandbox Execution", () => {
     ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
   });
 
+  const apiBindings: Record<string, Record<string, () => unknown>> = {};
+  const groupNames = [
+    "core",
+    "transactions",
+    "jsonb",
+    "text",
+    "performance",
+    "admin",
+    "monitoring",
+    "backup",
+    "schema",
+    "partitioning",
+    "stats",
+    "vector",
+    "postgis",
+    "cron",
+    "partman",
+    "kcache",
+    "citext",
+    "ltree",
+    "pgcrypto",
+    "codemode",
+  ];
+  for (const group of groupNames) {
+    apiBindings[group] = {
+      readQuery: () => ({ rows: [], rowCount: 0 }),
+      writeQuery: () => ({ rowsAffected: 0 }),
+      help: () => [],
+    };
+  }
+
   test("execution with 20-group API bindings", async ({ bench }) => {
-    await bench(
-      "execution with 20-group API bindings",
-      async () => {
-        const apiBindings: Record<string, Record<string, () => unknown>> = {};
-        const groupNames = [
-          "core",
-          "transactions",
-          "jsonb",
-          "text",
-          "performance",
-          "admin",
-          "monitoring",
-          "backup",
-          "schema",
-          "partitioning",
-          "stats",
-          "vector",
-          "postgis",
-          "cron",
-          "partman",
-          "kcache",
-          "citext",
-          "ltree",
-          "pgcrypto",
-          "codemode",
-        ];
-        for (const group of groupNames) {
-          apiBindings[group] = {
-            readQuery: () => ({ rows: [], rowCount: 0 }),
-            writeQuery: () => ({ rowsAffected: 0 }),
-            help: () => [],
-          };
-        }
-        await sandbox.execute(
-          "const result = pg.core.readQuery(); return result;",
-          apiBindings,
-        );
-      },
-    ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
+    await bench("execution with 20-group API bindings", async () => {
+      await sandbox.execute(
+        "const result = pg.core.readQuery(); return result;",
+        apiBindings,
+      );
+    }).run({ iterations: 100, warmupIterations: 10, time: 5000 });
   });
 
   test("console output capture", async ({ bench }) => {
@@ -193,6 +191,26 @@ describe("Sandbox Execution", () => {
 describe("Security Validation", () => {
   const security = new CodeModeSecurityManager();
 
+  const largeCodeLines: string[] = [];
+  for (let i = 0; i < 200; i++) {
+    largeCodeLines.push(
+      `const result${String(i)} = await pg.core.readQuery("SELECT * FROM table${String(i)} LIMIT 10");`,
+    );
+  }
+  const largeCode = largeCodeLines.join("\n");
+
+  const secManager = new CodeModeSecurityManager({
+    maxExecutionsPerMinute: Number.MAX_SAFE_INTEGER,
+  });
+
+  const mediumPayload = {
+    data: Array.from({ length: 100 }, (_, i) => ({
+      id: i,
+      name: `user_${String(i)}`,
+      email: `user${String(i)}@example.com`,
+    })),
+  };
+
   test("validateCode() safe short code (50 chars)", async ({ bench }) => {
     await bench(
       "validateCode() safe short code (50 chars)",
@@ -205,18 +223,9 @@ describe("Security Validation", () => {
   });
 
   test("validateCode() safe large code (10KB)", async ({ bench }) => {
-    await bench(
-      "validateCode() safe large code (10KB)",
-      () => {
-        const lines: string[] = [];
-        for (let i = 0; i < 200; i++) {
-          lines.push(
-            `const result${String(i)} = await pg.core.readQuery("SELECT * FROM table${String(i)} LIMIT 10");`,
-          );
-        }
-        security.validateCode(lines.join("\n"));
-      },
-    ).run({ iterations: 1000, warmupIterations: 10 });
+    await bench("validateCode() safe large code (10KB)", () => {
+      security.validateCode(largeCode);
+    }).run({ iterations: 1000, warmupIterations: 10 });
   });
 
   test("validateCode() blocked code (early rejection)", async ({ bench }) => {
@@ -229,15 +238,9 @@ describe("Security Validation", () => {
   });
 
   test("checkRateLimit() throughput", async ({ bench }) => {
-    await bench(
-      "checkRateLimit() throughput",
-      () => {
-        const secManager = new CodeModeSecurityManager({
-          maxExecutionsPerMinute: 10000,
-        });
-        secManager.checkRateLimit("client-1");
-      },
-    ).run({ iterations: 5000, warmupIterations: 50 });
+    await bench("checkRateLimit() throughput", () => {
+      secManager.checkRateLimit("client-1");
+    }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
   test("sanitizeResult() small payload", async ({ bench }) => {
@@ -250,18 +253,8 @@ describe("Security Validation", () => {
   });
 
   test("sanitizeResult() medium payload (100 rows)", async ({ bench }) => {
-    await bench(
-      "sanitizeResult() medium payload (100 rows)",
-      () => {
-        const medium = {
-          data: Array.from({ length: 100 }, (_, i) => ({
-            id: i,
-            name: `user_${String(i)}`,
-            email: `user${String(i)}@example.com`,
-          })),
-        };
-        security.sanitizeResult(medium);
-      },
-    ).run({ iterations: 1000, warmupIterations: 10 });
+    await bench("sanitizeResult() medium payload (100 rows)", () => {
+      security.sanitizeResult(mediumPayload);
+    }).run({ iterations: 1000, warmupIterations: 10 });
   });
 });

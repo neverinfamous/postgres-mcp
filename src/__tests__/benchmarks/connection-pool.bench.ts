@@ -4,7 +4,7 @@
  * Measures overhead of pool operations using mocked pg internals
  * to isolate framework cost from database latency.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, beforeEach, afterEach, vi } from "vitest";

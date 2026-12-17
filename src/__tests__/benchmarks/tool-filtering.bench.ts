@@ -3,7 +3,7 @@
  *
  * Measures filter parsing, tool registration, and definition caching.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, vi } from "vitest";
@@ -141,15 +141,12 @@ describe("Filter Summary", () => {
   });
 
   test("getToolGroupInfo() catalog (inline)", async ({ bench }) => {
-    await bench(
-      "getToolGroupInfo() catalog (inline)",
-      () => {
-        Object.entries(TOOL_GROUPS).map(([group, tools]) => ({
-          group: group as ToolGroup,
-          count: tools.length,
-          tools,
-        }));
-      },
-    ).run({ iterations: 2000, warmupIterations: 20 });
+    await bench("getToolGroupInfo() catalog (inline)", () => {
+      return Object.entries(TOOL_GROUPS).map(([group, tools]) => ({
+        group: group as ToolGroup,
+        count: tools.length,
+        tools,
+      }));
+    }).run({ iterations: 2000, warmupIterations: 20 });
   });
 });

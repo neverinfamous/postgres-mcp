@@ -129,6 +129,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: "benchmarks",
+          // [BOUNDARY]: isolate: true + maxWorkers: 1 + fileParallelism: false prevent vi.mock/isolated-vm/SystemDb contention;
+          // suppressExportGetterWarnings silences Vite SSR module-runner getter notices on barrel imports.
           isolate: true,
           pool: "forks",
           fileParallelism: false,

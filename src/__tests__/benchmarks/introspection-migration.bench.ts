@@ -5,7 +5,7 @@
  * covering z.preprocess transforms, alias resolution, coercion, and
  * validation failure rejection speed.
  *
- * Run: npm run bench
+ * Run: pnpm run bench
  */
 
 import { describe, test, vi } from "vitest";
