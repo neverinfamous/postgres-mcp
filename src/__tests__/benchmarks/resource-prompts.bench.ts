@@ -7,10 +7,29 @@
  * Run: pnpm run bench
  */
 
-import { describe, test } from "vitest";
+import { describe, test, vi } from "vitest";
 import { getPostgresResources } from "../../adapters/postgresql/resources/index.js";
 import { getPostgresPrompts } from "../../adapters/postgresql/prompts/index.js";
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
+
+const noop = (): void => undefined;
+
+// Suppress logger output
+vi.mock("../../utils/logger.js", () => ({
+  logger: {
+    debug: noop,
+    info: noop,
+    warn: noop,
+    warning: noop,
+    error: noop,
+    notice: noop,
+    critical: noop,
+    alert: noop,
+    emergency: noop,
+    setLevel: noop,
+    setMcpServer: noop,
+  },
+}));
 
 const stubAdapter = {
   executeQuery: () => Promise.resolve({ rows: [] }),

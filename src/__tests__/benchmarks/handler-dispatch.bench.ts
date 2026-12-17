@@ -14,11 +14,13 @@ import {
   exceedsMaxToolInputElements,
   serializeWithTokenEstimate,
 } from "../../adapters/mcp-registry.js";
+import { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";
 import { parsePostgresError } from "../../adapters/postgresql/tools/core/error-parser.js";
 import { createAuditInterceptor } from "../../audit/interceptor.js";
 import type { AuditLogger } from "../../audit/logger.js";
 import { getToolGroup } from "../../filtering/tool-filter.js";
 import { metrics } from "../../observability/index.js";
+import { extractJsonSchema } from "../../server/schema-extractor.js";
 import { stringifyWithTokenEstimate } from "../../utils/tokens.js";
 
 const noop = (): void => undefined;
@@ -45,60 +47,14 @@ afterAll(() => {
 });
 
 // ---------------------------------------------------------------------------
-// Simulated Tool Registry (Map-based lookup, same pattern as DatabaseAdapter)
+// Real PostgresAdapter Tool Registry
 // ---------------------------------------------------------------------------
-const toolRegistry = new Map<string, ToolDefinition>();
-const toolNames = [
-  "pg_read_query",
-  "pg_write_query",
-  "pg_list_tables",
-  "pg_describe_table",
-  "pg_create_table",
-  "pg_drop_table",
-  "pg_create_index",
-  "pg_get_indexes",
-  "pg_upsert",
-  "pg_count",
-  "pg_exists",
-  "pg_batch_insert",
-  "pg_truncate",
-  "pg_jsonb_extract",
-  "pg_jsonb_set",
-  "pg_jsonb_merge",
-  "pg_jsonb_array_append",
-  "pg_vec_search",
-  "pg_vec_upsert",
-  "pg_distance",
-  "pg_spatial_relate",
-  "pg_execute_code",
-  "pg_transaction_begin",
-  "pg_transaction_commit",
-  "pg_transaction_rollback",
-  "pg_explain_analyze",
-  "pg_stat_statements",
-  "pg_analyze_db_health",
-];
-
-for (const name of toolNames) {
-  toolRegistry.set(name, {
-    name,
-    description: `Tool ${name}`,
-    group: "core",
-    inputSchema: { type: "object", properties: {} },
-    handler: () =>
-      Promise.resolve({ content: [{ type: "text" as const, text: "ok" }] }),
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Simulated Handler Map (Map<string, Function>)
-// ---------------------------------------------------------------------------
-const handlerMap = new Map<string, () => unknown>();
-for (const name of toolNames) {
-  handlerMap.set(name, () => ({
-    content: [{ type: "text", text: JSON.stringify({ success: true }) }],
-  }));
-}
+const adapter = new PostgresAdapter();
+const allTools = adapter.getToolDefinitions();
+const realRegistry = new Map<string, ToolDefinition>(
+  allTools.map((def) => [def.name, def]),
+);
+const toolNames = allTools.slice(0, 28).map((def) => def.name);
 
 // ---------------------------------------------------------------------------
 // 1. Tool Lookup by Name
@@ -120,15 +76,15 @@ describe("Tool Lookup by Name", () => {
     }).run({ iterations: 10000, warmupIterations: 100 });
   });
 
-  test("Map.has() unknown tool", async ({ bench }) => {
-    await bench("Map.has() unknown tool", () => {
-      return handlerMap.has("pg_nonexistent_tool");
+  test("getToolGroup() unknown tool", async ({ bench }) => {
+    await bench("getToolGroup() unknown tool", () => {
+      return getToolGroup("pg_nonexistent_tool");
     }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
-  test("toolRegistry.get() → definition access", async ({ bench }) => {
-    await bench("toolRegistry.get() → definition access", () => {
-      const def = toolRegistry.get("pg_read_query");
+  test("realRegistry.get() → definition access", async ({ bench }) => {
+    await bench("realRegistry.get() → definition access", () => {
+      const def = realRegistry.get("pg_read_query");
       return def ? `${def.name}:${def.group}` : undefined;
     }).run({ iterations: 30000, warmupIterations: 300 });
   });
@@ -269,11 +225,11 @@ describe("Progress Notification Overhead", () => {
 describe("Handler Wrapper Pipeline", () => {
   const samplePayload = { success: true, rows: [{ id: 1, name: "alice" }], count: 1 };
 
-  test("lookup → handler → serializeWithTokenEstimate", async ({ bench }) => {
+  test("lookup → serializeWithTokenEstimate", async ({ bench }) => {
     await bench(
-      "lookup → handler → serializeWithTokenEstimate",
+      "lookup → serializeWithTokenEstimate",
       () => {
-        const def = toolRegistry.get("pg_read_query");
+        const def = realRegistry.get("pg_read_query");
         if (def) {
           void serializeWithTokenEstimate(samplePayload);
         }
@@ -281,18 +237,15 @@ describe("Handler Wrapper Pipeline", () => {
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
 
-  test("tool definition list generation (Array.from registry)", async ({
+  test("extractJsonSchema() across PostgresAdapter tools", async ({
     bench,
   }) => {
     await bench(
-      "tool definition list generation (Array.from registry)",
+      "extractJsonSchema() across PostgresAdapter tools",
       () => {
-        const definitions = Array.from(toolRegistry.values()).map((def) => ({
-          name: def.name,
-          description: def.description,
-          inputSchema: def.inputSchema,
-        }));
-        void definitions.length;
+        for (const def of allTools) {
+          void extractJsonSchema(def.inputSchema);
+        }
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
   });
