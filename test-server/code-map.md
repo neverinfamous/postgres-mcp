@@ -105,12 +105,15 @@ src/
 ├── pool/
 │   └── connection-pool.ts          # PostgreSQL connection pool manager (pg), initializationSql support
 │
-├── auth/                           # OAuth 2.1 implementation (12 files)
+├── auth/                           # OAuth 2.1 implementation (15 files)
 │   ├── helpers.ts                  # Shared auth utility helpers
+│   ├── ip-cidr.ts                  # IPv4/IPv6 CIDR matching for SSRF protection
+│   ├── outbound-fetch.ts           # DNS-pinned SSRF-safe HTTPS fetch for JWKS/discovery
 │   ├── transport-agnostic.ts       # Transport-agnostic auth (createAuthenticatedContext, validateAuth, formatOAuthError)
 │   ├── middleware.ts               # Express-style middleware (re-exports shared types from transport-agnostic.ts)
 │   ├── token-validator.ts          # JWT/JWKS token validation
 │   ├── scopes.ts                   # Scope parsing, enforcement
+│   ├── scope-enforcement.ts        # Request-level scope enforcement helpers
 │   ├── scope-map.ts                # Tool→scope mapping
 │   ├── auth-context.ts             # Request context builder (AsyncLocalStorage)
 │   ├── oauth-resource-server.ts    # RFC 9728 /.well-known/oauth-protected-resource
