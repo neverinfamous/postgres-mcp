@@ -71,7 +71,7 @@ postgres-mcp/
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
-│   ├── infrastructure/ (11 files)                # Test database container & environment setup
+│   ├── infrastructure/ (10 files)                # Test database container & environment setup
 │   ├── test-advanced/ (35 files)                 # Second-pass stress and edge-case test prompts
 │   ├── test-tool-groups/ (35 files)              # Direct tool-group deterministic checklists
 │   ├── test-tool-groups-codemode/ (35 files)     # Code Mode deterministic tool-group checklists
