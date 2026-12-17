@@ -219,6 +219,29 @@ describe("GHSA-wfqx-f3v9-7x63: Code Mode isolated-vm Sandbox & AST Boundary", ()
     expect(coreGroup?.["dropTable"]).toBeUndefined();
     expect(Object.keys(backupGroup ?? {})).toEqual(["help"]);
   });
+
+  it("exposes all pg.* groups when --tool-filter codemode enables only pg_execute_code", () => {
+    const adapter = new PostgresAdapter();
+    adapter.setToolFilterPolicy(new Set(["pg_execute_code"]));
+    const pgApi = createPgApi(adapter);
+    const bindings = pgApi.createSandboxBindings();
+
+    expect(
+      typeof (bindings["core"] as Record<string, unknown>)?.["readQuery"],
+    ).toBe("function");
+    expect(
+      typeof (bindings["replication"] as Record<string, unknown>)?.["status"],
+    ).toBe("function");
+    expect(
+      typeof (bindings["pgbouncer"] as Record<string, unknown>)?.["pools"],
+    ).toBe("function");
+    expect(
+      typeof (bindings["patroni"] as Record<string, unknown>)?.["status"],
+    ).toBe("function");
+    expect(
+      typeof (bindings["pgbackrest"] as Record<string, unknown>)?.["info"],
+    ).toBe("function");
+  });
 });
 
 describe("GHSA-xx2h-r34x-g8x3: Stats groupBy & 25-Group SQL/Fragment/Shell Hardening", () => {

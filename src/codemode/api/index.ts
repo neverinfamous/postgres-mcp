@@ -67,12 +67,21 @@ export class PgApi {
     adapter: PostgresAdapter,
     allowedTools?: ReadonlySet<string> | null,
   ) {
-    const effectiveAllowed =
+    const rawAllowed =
       allowedTools !== undefined
         ? allowedTools
         : typeof adapter.getEnabledToolNames === "function"
           ? adapter.getEnabledToolNames()
           : null;
+    // [INTENT]: `--tool-filter codemode` enables only `pg_execute_code` on the MCP
+    // surface as a 1-tool wrapper for all 319 underlying tools; selective filters
+    // (e.g. `core,codemode`, `readonly,+codemode`, `-admin`) still restrict `pg.*`.
+    const effectiveAllowed =
+      rawAllowed !== null &&
+      rawAllowed.size === 1 &&
+      rawAllowed.has("pg_execute_code")
+        ? null
+        : rawAllowed;
     const allTools = adapter
       .getToolDefinitions()
       .filter(
