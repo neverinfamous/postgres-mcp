@@ -205,7 +205,7 @@ services:
       start_period: 30s
 
   dozzle:
-    image: amir20/dozzle:v11.6.2
+    image: amir20/dozzle:v11.6.3
     container_name: pg-obs-dozzle
     restart: unless-stopped
     ports:
@@ -246,7 +246,7 @@ services:
       retries: 3
 
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.86.1
+    image: gcr.io/datadoghq/agent:7.86.2
     container_name: pg-obs-datadog
     restart: unless-stopped
     pid: host
