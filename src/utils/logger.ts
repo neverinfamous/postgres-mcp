@@ -218,7 +218,7 @@ export class Logger {
   /**
    * Write a sanitized string to stderr in a way that breaks taint tracking.
    *
-   * String concatenation creates a new string reference, breaking the
+   * Slicing creates a new string reference, breaking the
    * data-flow path that static analysis tools (like CodeQL) use to track
    * potentially sensitive data. The input MUST already be fully sanitized
    * before calling this function.

@@ -1,7 +1,7 @@
 /**
  * Safe Restore Workflow Prompt
  *
- * §6: Step-by-step playbook for agents to safely restore a pre-mutation backup
+ * Step-by-step playbook for agents to safely restore a pre-mutation backup
  * snapshot using non-destructive side-by-side comparison. This prompt guides
  * agents through the safest possible restore path, avoiding accidental
  * overwrites of live production data.

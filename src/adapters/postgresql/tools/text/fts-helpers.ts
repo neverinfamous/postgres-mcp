@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Text Tools — FTS Sanitization, Cursor Pagination & Facet Helpers (`Q1`, `Q2`, `Q4`)
+ * PostgreSQL Text Tools — FTS Sanitization, Cursor Pagination & Facet Helpers
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -104,7 +104,7 @@ function stripLeadingParens(token: string): { prefix: string; core: string; suff
 }
 
 /**
- * Sanitize user FTS query text (`Q4`):
+ * Sanitize user FTS query text:
  * - Strips null bytes and control characters
  * - Balances unclosed quotes and parentheses
  * - Removes leading/trailing/consecutive dangling boolean operators (`AND`, `OR`, `NOT`, `&`, `|`, `!`)

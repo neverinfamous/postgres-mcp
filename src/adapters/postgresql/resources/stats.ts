@@ -2,7 +2,6 @@
  * Statistics Resource
  *
  * Table and index statistics, cache hit ratios, and stale statistics detection.
- * Enhanced with stale statistics recommendations from legacy server.
  */
 
 import type { PostgresAdapter } from "../postgres-adapter.js";

@@ -171,13 +171,6 @@ function writeAuditEntry(p: LogInvocationParams): void {
   });
 }
 
-/**
- * Create an audit interceptor bound to the given logger.
- *
- * @param auditLogger  The JSONL audit logger
- * @param backupManager Optional backup manager for pre-mutation snapshots
- * @param queryAdapter  Optional query adapter for snapshot DDL capture
- */
 async function capturePreMutationSnapshotIfNeeded(
   shouldAudit: boolean,
   backupManager: BackupManager | undefined,
@@ -259,6 +252,13 @@ function recordOutcomeAndAudit(params: {
   });
 }
 
+/**
+ * Create an audit interceptor bound to the given logger.
+ *
+ * @param auditLogger  The JSONL audit logger
+ * @param backupManager Optional backup manager for pre-mutation snapshots
+ * @param queryAdapter  Optional query adapter for snapshot DDL capture
+ */
 export function createAuditInterceptor(
   auditLogger: AuditLogger,
   backupManager?: BackupManager,

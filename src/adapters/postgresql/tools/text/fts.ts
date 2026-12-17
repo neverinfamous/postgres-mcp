@@ -2,7 +2,7 @@
  * PostgreSQL Text Tools - Core Full-Text Search
  *
  * Core FTS tools: search, rank, headline, and index creation.
- * Supports query sanitization (`Q4`), cursor pagination (`Q1`), and match facets (`Q2`).
+ * Supports query sanitization, cursor pagination, and match facets.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

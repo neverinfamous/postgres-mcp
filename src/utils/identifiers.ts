@@ -168,8 +168,7 @@ export function validateIdentifier(name: string): void {
  *
  * This function:
  * 1. Validates the identifier against PostgreSQL naming rules
- * 2. Escapes any embedded double quotes
- * 3. Wraps the identifier in double quotes for safe interpolation
+ * 2. Wraps the identifier in double quotes for safe interpolation
  *
  * @param name - The identifier to sanitize
  * @returns The sanitized, double-quoted identifier
