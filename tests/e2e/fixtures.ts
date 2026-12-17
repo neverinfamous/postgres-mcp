@@ -55,28 +55,20 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
           `[Worker ${workerIndex}] Provisioning database ${dbName}...`,
         );
 
-        // Terminate active connections to allow drop
-        try {
-          runPsql(password, "postgres", [
-            "-t",
-            "-c",
-            `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';`,
-          ]);
-        } catch {
-          // Database may not exist yet
-        }
-
         runPsql(password, "postgres", [
           "-c",
-          `DROP DATABASE IF EXISTS ${dbName};`,
+          `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE);`,
+          "-c",
+          `CREATE DATABASE ${dbName};`,
         ]);
 
-        // Create fresh database
-        runPsql(password, "postgres", ["-c", `CREATE DATABASE ${dbName};`]);
-
         // Seed it from the container's /tmp/ artifacts
-        runPsql(password, dbName, ["-f", "/tmp/test-database.sql"]);
-        runPsql(password, dbName, ["-f", "/tmp/test-resources.sql"]);
+        runPsql(password, dbName, [
+          "-f",
+          "/tmp/test-database.sql",
+          "-f",
+          "/tmp/test-resources.sql",
+        ]);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
         console.error(
@@ -111,20 +103,15 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
 
         try {
           runPsql(password, "postgres", [
-            "-t",
             "-c",
-            `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${dbName}';`,
-          ]);
-          runPsql(password, "postgres", [
-            "-c",
-            `DROP DATABASE IF EXISTS ${dbName};`,
+            `DROP DATABASE IF EXISTS ${dbName} WITH (FORCE);`,
           ]);
         } catch {
           // Container may already be shutting down
         }
       }
     },
-    { scope: "worker", auto: true }, // Auto true ensures it starts eagerly when worker spawns
+    { scope: "worker", auto: true, timeout: 120_000 }, // Auto true ensures it starts eagerly when worker spawns
   ],
   baseURL: async ({ workerServer }, use) => {
     // Magically override Playwright's base URL for tests so it connects to the isolated server
