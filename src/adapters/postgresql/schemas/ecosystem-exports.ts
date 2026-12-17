@@ -1,5 +1,5 @@
 /**
- * postgres-mcp - Schema Re-exports: Replication & Ecosystem (`E1`)
+ * postgres-mcp - Schema Re-exports: Replication & Ecosystem
  */
 
 export {

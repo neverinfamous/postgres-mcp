@@ -321,7 +321,7 @@ export function createRoleDropTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        // P154: Check existence first
+        // Check existence first
         const exists = await roleExists(adapter, parsed.name);
         if (!exists) {
           if (ifExists) {

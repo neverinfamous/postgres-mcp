@@ -1,7 +1,5 @@
 /**
  * PostgreSQL PostGIS Extension Tools - Intersection & Bounding Box Queries
- *
- * Extracted from query.ts to keep both modules well under 500 lines.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

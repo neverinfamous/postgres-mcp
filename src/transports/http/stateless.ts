@@ -17,7 +17,7 @@ import type { HttpTransportConfig } from "./types.js";
  * Handle stateless HTTP requests on `/mcp`.
  *
  * Each request creates a fresh transport — no sessions, no SSE stream.
- * Only POST is supported; GET (SSE) and DELETE (terminate) return errors.
+ * Only POST is supported; GET (SSE) returns 405 and DELETE returns 204 (no-op).
  */
 export async function handleStatelessRequest(
   req: IncomingMessage,

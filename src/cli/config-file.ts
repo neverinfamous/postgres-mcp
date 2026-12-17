@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — YAML/JSON Configuration File Loader & Redacted Config Dump (`A2`, `A4`)
+ * postgres-mcp — YAML/JSON Configuration File Loader & Redacted Config Dump
  *
  * Implements `--config <path>` (`MCP_CONFIG_FILE`) with strict precedence:
  *   explicit CLI flags > environment variables > config file > defaults

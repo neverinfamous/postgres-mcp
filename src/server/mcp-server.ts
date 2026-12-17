@@ -53,9 +53,9 @@ export interface ServerConfig {
   stateless?: boolean | undefined;
   /** Enable MCP SDK v2.5.0 OpenTelemetry spans, metrics, and `_meta` trace propagation */
   openTelemetry?: boolean | undefined;
-  /** Allowed absolute filesystem roots for host file I/O (`S1`) */
+  /** Allowed absolute filesystem roots for host file I/O */
   allowedIoRoots?: readonly string[] | undefined;
-  /** Expose Prometheus `/metrics` exporter (`O3`: true | "prometheus") */
+  /** Expose Prometheus `/metrics` exporter (true | "prometheus") */
   metricsExport?: boolean | "prometheus" | undefined;
   /** Standalone Prometheus exporter port in stdio mode (default: 9464) */
   metricsPort?: number | undefined;

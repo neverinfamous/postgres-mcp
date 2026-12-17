@@ -1,8 +1,7 @@
 /**
- * PostgreSQL Admin Tools — Insights Schemas (`S10`)
+ * PostgreSQL Admin Tools — Insights Schemas
  *
- * Extracted from `schemas/admin.ts` to keep `admin.ts` safely below the
- * 500-line ceiling while enforcing the `4,000`-character SSoT bound.
+ * Enforces the `4,000`-character SSoT bound on `pg_append_insight` inputs.
  */
 
 import { z } from "zod";

@@ -2,7 +2,6 @@
  * PostgreSQL Performance Tools — Query Plan Comparison
  *
  * Side-by-side EXPLAIN plan comparison for SQL queries.
- * Extracted from analysis.ts for file size compliance.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

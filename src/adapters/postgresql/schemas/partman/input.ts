@@ -10,12 +10,6 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
 
 /**
- * Preprocess partman parameters to normalize common input patterns:
- * - table → parentTable (most common agent mistake)
- * - column → controlColumn (for createParent)
- * - Auto-prefix public. for parentTable when no schema specified
- */
-/**
  * Deprecated interval keywords that pg_partman no longer accepts.
  * Maps legacy keywords to their PostgreSQL interval equivalents.
  */
@@ -28,6 +22,12 @@ export const DEPRECATED_INTERVALS: Record<string, string> = {
   hourly: "1 hour",
 };
 
+/**
+ * Preprocess partman parameters to normalize common input patterns:
+ * - table → parentTable (most common agent mistake)
+ * - column → controlColumn (for createParent)
+ * - Auto-prefix public. for parentTable when no schema specified
+ */
 function preprocessPartmanParams(input: unknown): unknown {
   if (!isRecord(input)) {
     return input;

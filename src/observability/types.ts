@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Observability & Metrics Types (`O1`, `O2`, `O3`, `O6`)
+ * postgres-mcp — Observability & Metrics Types
  */
 
 import { ErrorCategory } from "../types/error-types.js";

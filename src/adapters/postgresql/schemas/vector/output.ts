@@ -1,12 +1,11 @@
-import { ErrorResponseFields } from "../error-response-fields.js";
 /**
  * postgres-mcp - pgvector Output Schemas
  *
  * Output validation schemas for MCP 2025-11-25 structured content compliance.
  */
 
+import { ErrorResponseFields } from "../error-response-fields.js";
 import { z } from "zod";
-// ============================================================================
 
 /**
  * Output schema for pg_vector_create_extension

@@ -2,7 +2,7 @@
  * PostgreSQL Transaction Tools
  *
  * Transaction management with savepoints and isolation levels.
- * 7 tools total.
+ * 8 tools total.
  */
 
 import { type z } from "zod";

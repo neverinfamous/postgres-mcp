@@ -296,15 +296,12 @@ export function toolNameToMethodName(
   toolName: string,
   groupName: string,
 ): string {
-  // Remove pg_ prefix
   let name = toolName.replace(/^pg_/, "");
 
-  // Remove group prefix if present
   const groupPrefix = groupName.replace(/-/g, "_") + "_";
   if (name.startsWith(groupPrefix)) {
     name = name.substring(groupPrefix.length);
   }
 
-  // Convert snake_case to camelCase
   return name.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
 }

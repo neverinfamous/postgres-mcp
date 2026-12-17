@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — Secret-Redacted Effective Configuration Dump (`--dump-config`)
  *
- * Extracted from config-file.ts to keep modules below the 500-line ceiling.
+ * Secret-redacted effective configuration assembly for `--dump-config`.
  */
 
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";

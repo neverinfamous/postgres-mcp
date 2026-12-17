@@ -413,7 +413,7 @@ export class AuditLogger {
   }
 
   /**
-   * Search and paginate audit trail entries (`O4`).
+   * Search and paginate audit trail entries.
    * Queries `SystemDb` SQLite sidecar when ready; falls back to filtering recent JSONL entries.
    */
   async search(filters: AuditSearchFilters): Promise<{

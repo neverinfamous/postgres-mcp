@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - HTTP Transport Security Utilities
  *
- * Standalone security functions extracted from the HttpTransport class.
+ * Standalone HTTP transport security functions.
  * These handle security headers, CORS headers, rate limiting, DNS rebinding
  * protection, and body parsing.
  */
@@ -382,7 +382,7 @@ export function isPublicPath(
 }
 
 // =============================================================================
-// Body Parsing (Extracted to ./body-and-bind.ts)
+// Body Parsing Re-exports
 // =============================================================================
 
 export {

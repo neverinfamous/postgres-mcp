@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Per-Principal Bounded Insights Manager (`S10`)
+ * postgres-mcp — Per-Principal Bounded Insights Manager
  *
  * [INTENT]: Stores session-scoped business insights in memory for
  * `pg_append_insight` and `postgres://insights`.

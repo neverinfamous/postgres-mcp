@@ -1,7 +1,5 @@
 /**
  * PostgreSQL Partitioning Tools - Create Partitioned Table
- *
- * Extracted from management.ts to keep files under the 500-line ceiling.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

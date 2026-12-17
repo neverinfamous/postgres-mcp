@@ -28,7 +28,6 @@ export const CitextCreateExtensionSchema = z.preprocess(
 /**
  * Base schema for MCP visibility - shows parameters with optional types for framework passthrough.
  */
-
 export const CitextCompareSchemaBase = z.object({
   value1: z.string().optional().describe("First value to compare"),
   value2: z.string().optional().describe("Second value to compare"),

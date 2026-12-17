@@ -1,5 +1,5 @@
 /**
- * postgres-mcp - CLI Ecosystem Configuration Builder & Option Wiring (`E1`)
+ * postgres-mcp - CLI Ecosystem Configuration Builder & Option Wiring
  *
  * Opt-in configuration builders for PgBouncer, Patroni, and pgBackRest.
  * [INVARIANT]: Never connects at startup and never assumes hardcoded default

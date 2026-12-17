@@ -40,7 +40,7 @@ export interface HttpTransportConfig {
   /** Port to listen on */
   port: number;
 
-  /** Host to bind to (default: localhost) */
+  /** Host to bind to (default: 127.0.0.1) */
   host?: string;
 
   /** OAuth resource server (optional) */
@@ -106,7 +106,8 @@ export interface HttpTransportConfig {
 
   /**
    * Trust proxy headers for client IP extraction (default: false)
-   * When enabled, uses the leftmost IP from X-Forwarded-For for rate limiting.
+   * When enabled, walks X-Forwarded-For right-to-left and selects the rightmost
+   * non-private/non-reserved IP (falling back to rightmost) to prevent spoofing.
    * Only enable when running behind a trusted reverse proxy.
    */
   trustProxy?: boolean;
@@ -133,7 +134,7 @@ export interface HttpTransportConfig {
   allowUnauthenticatedNetwork?: boolean | undefined;
 
   /**
-   * Expose Prometheus `/metrics` endpoint on this HTTP transport (`O3`)
+   * Expose Prometheus `/metrics` endpoint on this HTTP transport
    */
   enableMetrics?: boolean | undefined;
 }

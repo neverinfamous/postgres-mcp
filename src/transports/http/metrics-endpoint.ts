@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Prometheus `/metrics` HTTP Endpoint & Standalone Exporter (`O3`)
+ * postgres-mcp — Prometheus `/metrics` HTTP Endpoint & Standalone Exporter
  *
  * Serves Prometheus v0.0.4 text exposition on `/metrics` for both Streamable HTTP
  * (`--metrics-export prometheus`) and standalone `stdio` deployments (`--metrics-port`).

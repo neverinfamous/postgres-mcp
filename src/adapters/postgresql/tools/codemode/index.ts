@@ -80,7 +80,6 @@ function preprocessPgExecuteCodeParams(input: unknown): unknown {
   return out;
 }
 
-// Schema for pg_execute_code input
 export const ExecuteCodeSchemaBase = z
   .object({
     code: z
@@ -146,7 +145,6 @@ export const ExecuteCodeSchema = z
     error: "code is required",
   });
 
-// Schema for pg_execute_code output
 export const ExecuteCodeOutputSchema = z
   .object({
     success: z.boolean().describe("Whether the code executed successfully"),

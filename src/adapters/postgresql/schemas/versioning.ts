@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Optimistic Concurrency Control (OCC) Tool Schemas (`A7`)
+ * postgres-mcp — Optimistic Concurrency Control (OCC) Tool Schemas
  *
  * Dual schemas (`*SchemaBase`, `*Schema`, `*OutputSchema`) for:
  * - `pg_enable_versioning`

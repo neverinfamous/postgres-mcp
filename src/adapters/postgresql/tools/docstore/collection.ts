@@ -158,7 +158,7 @@ export function createCreateCollectionTool(
           });
         }
 
-        // P154: Pre-check existence
+        // Pre-check existence
         if (ifNotExists) {
           const check = await checkCollectionExists(adapter, name, schema);
           if (check.exists) {
@@ -243,7 +243,7 @@ export function createDropCollectionTool(
           });
         }
 
-        // P154: Schema existence check
+        // Schema existence check
         if (schema) {
           const schemaCheck = await adapter.executeQuery(
             "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",

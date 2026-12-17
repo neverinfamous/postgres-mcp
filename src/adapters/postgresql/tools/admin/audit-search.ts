@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Admin Tools — Structured Audit Log Search (`O4`)
+ * PostgreSQL Admin Tools — Structured Audit Log Search
  *
  * Queries `SystemDb` SQLite `audit_logs` (or falls back to JSONL tail filtering)
  * with pagination and wildcard-safe filtering.

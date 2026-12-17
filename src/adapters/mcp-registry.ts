@@ -39,6 +39,7 @@ export {
 
 export const MAX_TOOL_INPUT_ELEMENTS = 25_000;
 
+// [BOUNDARY]: Pre-dispatch DoS bound (25,000 elements) with cycle-safe traversal before Zod parsing.
 export function exceedsMaxToolInputElements(
   input: unknown,
   maxElements = MAX_TOOL_INPUT_ELEMENTS,

@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — Snapshot Filesystem I/O Helpers
  *
- * Extracted from backup-manager.ts to keep modules below the 500-line ceiling
- * while enforcing symlink-free, `ALLOWED_IO_ROOTS`-bounded snapshot storage.
+ * Symlink-free, `ALLOWED_IO_ROOTS`-bounded snapshot storage I/O.
  */
 
 import {

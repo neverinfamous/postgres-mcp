@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Prometheus Text Exposition Formatter (`O3`)
+ * postgres-mcp — Prometheus Text Exposition Formatter
  *
  * Renders `postgres_mcp_*`, `gen_ai_usage_*`, and `nodejs_*` metric families
  * in Prometheus v0.0.4 text format.

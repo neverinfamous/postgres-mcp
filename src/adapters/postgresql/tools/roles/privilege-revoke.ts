@@ -1,7 +1,5 @@
 /**
  * PostgreSQL Role Management - Revoke & Shared Privilege Helpers
- *
- * Extracted from privileges.ts to keep both modules well under 500 lines.
  */
 
 import { ZodError } from "zod";

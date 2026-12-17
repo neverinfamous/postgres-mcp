@@ -1,7 +1,8 @@
 /**
- * postgres-mcp - Schema Re-exports: Core & Transactions
+ * postgres-mcp - Schema Re-exports: Core & DBA Modules
  *
- * Core tool schemas and transaction schemas.
+ * Re-exports schemas for core, performance, admin, monitoring, backup,
+ * schema-mgmt, stats, introspection, migration, security, roles, and docstore.
  */
 
 // Core tool schemas (queries, tables, indexes, transactions)

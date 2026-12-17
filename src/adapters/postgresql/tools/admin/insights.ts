@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Admin Tools — Business Insights (`pg_append_insight`, `S10`)
+ * PostgreSQL Admin Tools — Business Insights (`pg_append_insight`)
  *
  * [INTENT]: Appends a sanitized, bounded insight to the active principal's
  * in-memory insights buffer (exposed via `postgres://insights`).

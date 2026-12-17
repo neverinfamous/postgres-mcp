@@ -4,8 +4,7 @@
  * Maps raw PostgreSQL error codes and messages to structured,
  * high-signal error messages with actionable guidance.
  *
- * Split from error-helpers.ts for modularity; rule families live in
- * ./error-parser-rules.ts.
+ * Rule families live in ./error-parser-rules.ts.
  */
 
 import type { ErrorContext } from "../../../../types/error-types.js";

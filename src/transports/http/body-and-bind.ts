@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — HTTP Bind Safety, Content-Type, URL & Body Parsing
  *
- * Extracted from `security.ts` and `server.ts` to keep transport modules
- * cohesive and well below the 500-line ceiling.
+ * Bind-safety assertions, content-type validation, and depth-capped JSON body reading.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";

@@ -1,7 +1,5 @@
 /**
  * PostgreSQL Backup Tools - Restore Validation & Schedule Optimization
- *
- * Extracted from planning.ts to keep modules under the 500-line ceiling.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

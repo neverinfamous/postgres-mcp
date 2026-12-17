@@ -31,6 +31,8 @@ import {
   type WarmIsolateEnv,
 } from "./sandbox-ivm-runner.js";
 
+// [INVARIANT]: MAX_RPC_ARGS_BYTES (2 MiB) and log limits must stay synchronized
+// with their in-isolate mirrors in `sandbox-ivm-polyfills.ts` and `sandbox-ivm-bootstrap.ts`.
 const MAX_RPC_CALLS = 200;
 const MAX_RPC_ARGS_BYTES = 2 * 1024 * 1024;
 const MAX_CONCURRENT_RPCS = 16;
@@ -148,6 +150,8 @@ function createDispatchReference(
   groupDispatch: Map<string, Map<string, AnyBindingFn>>,
   abortSignal: AbortSignal,
 ): ivm.Reference<unknown> {
+  // [BOUNDARY]: Snapshot ALS before entering isolated-vm C++ callbacks so readonly-context,
+  // auth-context, progress-context, and tracked transaction stores survive host re-entry.
   const runInCallerContext = AsyncLocalStorage.snapshot();
   let rpcCount = 0;
   let inFlightRpcs = 0;

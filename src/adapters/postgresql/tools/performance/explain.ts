@@ -25,6 +25,7 @@ import {
   ExplainOutputSchema,
 } from "../../schemas/index.js";
 
+// [BOUNDARY]: EXPLAIN/EXPLAIN ANALYZE must route through executeReadOnlyPoolQuery with SQL classification to prevent writes and stacked statements.
 async function runReadOnlyExplain(
   adapter: PostgresAdapter,
   explainSql: string,

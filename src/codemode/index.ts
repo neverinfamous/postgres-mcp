@@ -16,8 +16,6 @@ export type {
   ExecuteCodeOptions,
   ExecuteCodeResult,
   GroupApi,
-  RpcRequest,
-  RpcResponse,
 } from "./types.js";
 
 export {

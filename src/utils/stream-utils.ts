@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — MCP Progress Result Streaming Utility (`A5`)
+ * postgres-mcp — MCP Progress Result Streaming Utility
  *
  * Streams large query result sets incrementally via MCP `notifications/progress`
  * chunks when the caller supplies `stream: true` and a `progressToken`.

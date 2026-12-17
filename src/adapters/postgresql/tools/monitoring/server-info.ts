@@ -1,8 +1,8 @@
 /**
  * PostgreSQL Monitoring Tools - Server Info & Settings
  *
- * Server version, configuration settings, uptime, and recovery status.
- * 4 tools total.
+ * Server version, configuration settings, and uptime.
+ * 3 tools total.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

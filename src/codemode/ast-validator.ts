@@ -12,6 +12,7 @@ import type { SandboxResult } from "./types.js";
 import { isRecord } from "../utils/type-guards.js";
 import { ValidationError } from "../types/index.js";
 
+// [INVARIANT]: Bounded LRU (MAX_AST_CACHE_SIZE = 500) caches only validated-safe script keys; never caches rejections.
 const astHashCache = new Set<string>();
 const MAX_AST_CACHE_SIZE = 500;
 

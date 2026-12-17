@@ -118,7 +118,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
           whereClause += ` AND relname = $${String(queryParams.length)}`;
         }
 
-        // P154: Validate table/schema existence before querying (throws ValidationError on failure)
+        // Validate table/schema existence before querying (throws ValidationError on failure)
         await validatePerformanceTableExists(adapter, tableName, schemaName);
 
         const rawLimit = parsed.limit;

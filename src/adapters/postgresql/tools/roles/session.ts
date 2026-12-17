@@ -164,7 +164,7 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = UserRolesSchema.parse(params);
 
-        // P154: Check user existence
+        // Check user existence
         const exists = await roleExists(adapter, parsed.user);
         if (!exists) {
           return {

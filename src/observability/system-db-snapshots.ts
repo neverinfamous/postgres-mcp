@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — SystemDb Snapshot & Audit Watermark Helpers
  *
- * Extracted from `system-db.ts` to keep `system-db.ts` cleanly below 400 lines
- * while enforcing narrow column projections on cross-process watermark queries.
+ * Snapshot persistence and narrow-projection cross-process watermark queries.
  */
 
 import type { Database, Statement } from "better-sqlite3";

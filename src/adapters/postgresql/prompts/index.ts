@@ -72,7 +72,7 @@ export function getPostgresPrompts(
     createSafeRestoreWorkflowPrompt(),
     // Document Store
     createSetupDocstorePrompt(),
-    // Replication & Ecosystem (`E1`)
+    // Replication & Ecosystem
     createSetupReplicationPrompt(),
     createSetupPgBouncerPrompt(),
     createSetupPatroniPrompt(),

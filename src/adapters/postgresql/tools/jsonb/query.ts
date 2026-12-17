@@ -2,7 +2,6 @@
  * PostgreSQL JSONB Tools — Query Operations
  *
  * Read-only JSONB tools for aggregation, key listing, and type inspection.
- * Extracted from read.ts for file size compliance.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

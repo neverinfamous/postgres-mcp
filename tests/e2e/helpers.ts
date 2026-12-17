@@ -27,7 +27,7 @@ function getDefaultPostgresUrl(): string {
 
 /**
  * Resolve the baseURL from Playwright test info.
- * Falls back to DEFAULT_BASE_URL if not set.
+ * Falls back to `process.env.MCP_TEST_URL` or `http://127.0.0.1:3000` if not set.
  */
 export function getBaseURL(testInfo: TestInfo): string {
   return (

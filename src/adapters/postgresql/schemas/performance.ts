@@ -11,7 +11,7 @@ import { isRecord } from "../../../utils/type-guards.js";
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
 /**
- * P507: Coerce string-typed numbers to actual numbers for z.preprocess().
+ * Coerce string-typed numbers to actual numbers for z.preprocess().
  * Returns undefined for non-numeric strings so .optional() defaults kick in.
  * Prevents NaN leaking into SQL via z.coerce.number().
  */

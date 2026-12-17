@@ -1,8 +1,8 @@
 /**
- * postgres-mcp — In-Memory Streaming Metric Aggregators (`O1`, `O6`)
+ * postgres-mcp — In-Memory Streaming Metric Aggregators
  *
  * Uses bounded 1,000-sample circular buffers for p50/p95/p99 latency
- * percentiles and supports hydration from `SystemDb` snapshots (`O2`).
+ * percentiles and supports hydration from `SystemDb` snapshots.
  */
 
 import { isRecord } from "../utils/type-guards.js";

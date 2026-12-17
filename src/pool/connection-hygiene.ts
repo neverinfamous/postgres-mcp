@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — Connection Hygiene & Privilege Posture Helpers
  *
- * Extracted from `connection-pool.ts` to keep pool orchestration concise and
- * strictly below the 500-line ceiling.
+ * Dirty-client scrubbing and elevated-privilege role warnings.
  */
 
 import type { PoolClient } from "pg";

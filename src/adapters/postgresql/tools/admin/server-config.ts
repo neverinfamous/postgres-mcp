@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Admin Tools — Runtime MCP Server Configuration (`A3`)
+ * PostgreSQL Admin Tools — Runtime MCP Server Configuration
  *
  * Allows getting or dynamically updating runtime MCP server settings
  * (currently `logLevel`) without restarting the process.

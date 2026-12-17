@@ -1,7 +1,5 @@
 /**
  * postgres-mcp - Code Mode Tool Description (`pg_execute_code`)
- *
- * Extracted from tools/codemode/index.ts to keep files under the 470-line ceiling.
  */
 
 export const EXECUTE_CODE_DESCRIPTION = `Execute TypeScript/JavaScript code in a sandboxed environment with access to all PostgreSQL tools via the pg.* API.

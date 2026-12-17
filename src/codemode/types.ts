@@ -98,7 +98,7 @@ export interface SecurityConfig {
   maxExecutionsPerMinute: number;
   /** Rate limit window in milliseconds (default: 60000 = 1 minute) */
   rateLimitWindowMs: number;
-  /** Maximum result size in bytes (default: 10MB) */
+  /** Maximum result size in bytes (default: 100KB) */
   maxResultSize: number;
   /** Maximum characters to include in a truncated result preview */
   resultPreviewLength: number;
@@ -182,34 +182,4 @@ export interface ExecuteCodeResult {
   error?: string;
   /** Execution metrics */
   metrics: ExecutionMetrics;
-}
-
-// =============================================================================
-// Worker RPC Types
-// =============================================================================
-
-/**
- * RPC request sent from worker thread to main thread via MessagePort.
- */
-export interface RpcRequest {
-  /** Unique request identifier */
-  id: number;
-  /** API group name (e.g., 'core', 'admin', or '_topLevel') */
-  group: string;
-  /** Method name within the group */
-  method: string;
-  /** Arguments to pass to the method */
-  args: unknown[];
-}
-
-/**
- * RPC response sent from main thread back to worker thread.
- */
-export interface RpcResponse {
-  /** Matches the request id */
-  id: number;
-  /** Return value (if successful) */
-  result?: unknown;
-  /** Error message (if failed) */
-  error?: string;
 }

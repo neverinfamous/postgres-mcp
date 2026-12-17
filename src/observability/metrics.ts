@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — MetricsRegistry (`O1`, `O2`, `O3`, `O6`)
+ * postgres-mcp — MetricsRegistry
  *
  * Central telemetry registry coordinating per-tool call/error/latency/token
  * aggregators, resource read counters & byte totals, schema cache metrics,

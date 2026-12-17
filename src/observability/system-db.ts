@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — SystemDb SQLite Sidecar (`O2`, `O4`)
+ * postgres-mcp — SystemDb SQLite Sidecar
  *
  * Persists structured audit logs and telemetry snapshots in a hardened
  * `better-sqlite3` sidecar (`<auditLogPath>.sqlite` or `:memory:`) with:

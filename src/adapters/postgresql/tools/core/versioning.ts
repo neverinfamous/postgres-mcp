@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Core Tools — Optimistic Concurrency Control (`A7`)
+ * PostgreSQL Core Tools — Optimistic Concurrency Control
  *
  * Implements:
  * - `pg_enable_versioning`

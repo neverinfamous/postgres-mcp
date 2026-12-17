@@ -76,7 +76,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
 
         const schemaName = schema ?? "public";
 
-        // P154: Validate table exists before querying indexes
+        // Validate table/schema exists before querying indexes
         const schemaCheck = await adapter.executeQuery(
           `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
           [schemaName],

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Execution-Scoped Code Mode Readonly Context
  *
- * Provides an independent AsyncLocalStorage defense-in-depth barrier so that
+ * [BOUNDARY]: Provides an independent AsyncLocalStorage defense-in-depth barrier so that
  * when `pg_execute_code` runs with `readonly: true`, `PostgresAdapter` write
  * queries, mutating functions, and write transactions fail closed even if a
  * tool or alias were ever mis-annotated.

@@ -232,6 +232,7 @@ export class PostgresAdapter extends DatabaseAdapter {
   }
 
   async executeQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
+    // [BOUNDARY]: Active Code Mode readonly contexts force executeReadOnlyPoolQuery; assertNoCopyProgram blocks COPY ... PROGRAM.
     if (isReadonlyContextActive()) {
       if (!isReadOnlyPostgresStatement(sql)) {
         assertWriteAllowedInContext("write query");

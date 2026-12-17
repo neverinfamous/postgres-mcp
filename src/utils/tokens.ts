@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Content-Type-Aware Token Estimation Utility (`O5`)
+ * postgres-mcp — Content-Type-Aware Token Estimation Utility
  *
  * Replaces naive `Buffer.byteLength / 4` with calibrated byte-per-token
  * divisors (`/ 3` JSON, `/ 3.5` SQL, `/ 4` prose) and a bounded, cycle-safe

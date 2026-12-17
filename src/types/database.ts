@@ -273,7 +273,7 @@ export interface SchemaChangeEvent {
 }
 
 /**
- * Opt-in PgBouncer admin console connection configuration (`E1`)
+ * Opt-in PgBouncer admin console connection configuration
  */
 export interface PgBouncerConfig {
   readonly host: string;
@@ -286,7 +286,7 @@ export interface PgBouncerConfig {
 }
 
 /**
- * Opt-in Patroni HA REST API configuration (`E1`)
+ * Opt-in Patroni HA REST API configuration
  */
 export interface PatroniConfig {
   readonly urls: readonly string[];
@@ -302,7 +302,7 @@ export interface PatroniConfig {
 }
 
 /**
- * Opt-in pgBackRest CLI configuration (`E1`)
+ * Opt-in pgBackRest CLI configuration
  */
 export interface PgBackRestConfig {
   readonly binPath: string;
@@ -315,7 +315,7 @@ export interface PgBackRestConfig {
 }
 
 /**
- * Combined opt-in PostgreSQL ecosystem integration configuration (`E1`)
+ * Combined opt-in PostgreSQL ecosystem integration configuration
  */
 export interface EcosystemConfig {
   readonly pgbouncer?: PgBouncerConfig;

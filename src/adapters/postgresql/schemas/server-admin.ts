@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — MCP Server Admin & Audit Search Schemas
  *
- * Dual-schema definitions for `pg_server_config` (`A3`) and `pg_audit_search` (`O4`).
+ * Dual-schema definitions for `pg_server_config` and `pg_audit_search`.
  */
 
 import { z } from "zod";

@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — SystemDb Schema DDL & Row Mappers (`O2`, `O4`)
+ * postgres-mcp — SystemDb Schema DDL & Row Mappers
  */
 
 import type { Database } from "better-sqlite3";

@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Core Tools — Optimistic Concurrency Control Helpers (`A7`)
+ * PostgreSQL Core Tools — Optimistic Concurrency Control Helpers
  */
 
 import {

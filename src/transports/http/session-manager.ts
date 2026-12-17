@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Streamable HTTP Session Lifecycle Manager (`S2`)
+ * postgres-mcp — Streamable HTTP Session Lifecycle Manager
  *
  * Enforces:
  * - Global session cap (`MAX_STREAMABLE_SESSIONS = 1000`) and per-principal cap (`50`)

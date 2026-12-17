@@ -4,7 +4,7 @@
  * Handles Streamable HTTP (MCP protocol 2025-11-25) requests on `/mcp`.
  * Supports GET (SSE stream), POST (initialize + messages), DELETE (terminate),
  * with principal ownership verification, per-principal quotas, 30m idle timeout,
- * 24h absolute TTL, and in-flight request tracking (`S2`).
+ * 24h absolute TTL, and in-flight request tracking.
  */
 
 import { randomUUID } from "node:crypto";

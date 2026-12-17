@@ -23,16 +23,9 @@ import {
 export const DEFAULT_PARTMAN_LIMIT = 50;
 
 /**
- * Validate a pg_partman table name before interpolation into SQL.
- *
- * pg_partman's function-call syntax requires string interpolation for named
+ * [INVARIANT]: pg_partman's function-call syntax requires string interpolation for named
  * arguments (`p_parent_table := 'schema.table'`), which cannot use $1 params.
- * This helper rejects names containing single quotes or semicolons to mitigate
- * injection risk in that narrow context.
- */
-/**
- * Validate a pg_partman table name (`table` or `schema.table`) strictly against
- * PostgreSQL identifier rules before SQL interpolation.
+ * `validateIdentifier` enforces strict PostgreSQL identifier rules before interpolation.
  */
 export function sanitizePartmanTableName(tableName: string): string {
   const parts = tableName.split(".");
@@ -153,7 +146,7 @@ export async function callPartmanProcedure(
 }
 
 /**
- * Check if a table exists in information_schema to provide standard P154 TABLE_NOT_FOUND errors
+ * Check if a table exists in information_schema to provide standard TABLE_NOT_FOUND errors
  */
 export async function checkTableExists(
   adapter: PostgresAdapter,

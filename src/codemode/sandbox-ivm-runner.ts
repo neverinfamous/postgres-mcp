@@ -174,6 +174,7 @@ export async function runIsolateScriptWithTimeout(
     promise: true,
     copy: true,
   });
+  // [SIDE-EFFECT]: Prevent UnhandledPromiseRejection if wall-clock timeout wins before isolate disposal rejects scriptPromise.
   scriptPromise.catch(() => undefined);
 
   try {
@@ -256,6 +257,7 @@ export function rpcResultReplacer(_k: string, v: unknown): unknown {
   return v;
 }
 
+// [INVARIANT]: Depth cap (32) prevents stack exhaustion; must stay synced with sandbox-ivm-bootstrap.ts.
 const MAX_REVIVE_DEPTH = 32;
 
 function cloneRecordWithoutKey(

@@ -49,7 +49,7 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       }
       const password = rawPassword;
 
-      // 1. Provision the database (via template clone)
+      // 1. Provision and seed a fresh per-worker database
       try {
         console.log(
           `[Worker ${workerIndex}] Provisioning database ${dbName}...`,

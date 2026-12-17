@@ -2,8 +2,9 @@
  * postgres-mcp - Pre-SDK HTTP JSON-RPC Batch & Scope Guard
  *
  * [BOUNDARY]: Enforces JSON-RPC batch size caps (`MAX_RPC_BATCH_SIZE = 16`)
- * and OAuth 2.1 `read` scope on SEP-2640 `skills/*` and `skill://` methods
- * before dispatching into `@modelcontextprotocol/node` transports (because
+ * and OAuth 2.1 `read` scope on SEP-2640 `skills/*`, `skill://`, `prompts/get`,
+ * and `resources/{read,directory/read,subscribe,unsubscribe}` methods before
+ * dispatching into `@modelcontextprotocol/node` transports (because
  * `SkillCatalog.attach()` registers handlers directly on `McpServer`).
  */
 

@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — Idempotent Signal Shutdown Handlers (`SIGINT` / `SIGTERM`)
  *
- * Extracted from server.ts to keep modules below the 500-line ceiling and
- * ensure duplicate signals are ignored and adapter.disconnect() always runs.
+ * Ensures duplicate signals are ignored and `adapter.disconnect()` always runs.
  */
 
 import type { PostgresAdapter } from "../adapters/postgresql/index.js";

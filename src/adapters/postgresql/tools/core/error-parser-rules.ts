@@ -1,7 +1,6 @@
 /**
  * PostgreSQL Core Tools - Error Parser Rules
  *
- * Extracted from error-parser.ts to keep modules under the 500-line ceiling.
  * Each helper checks a cohesive family of PG error codes / message patterns
  * and throws a structured Error with `cause` preserved when matched.
  */

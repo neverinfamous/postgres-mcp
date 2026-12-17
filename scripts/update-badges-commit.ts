@@ -27,6 +27,10 @@ function isNonSymlinkDir(dirPath: string): boolean {
   return st !== undefined && !st.isSymbolicLink() && st.isDirectory();
 }
 
+/**
+ * [BOUNDARY]: Symlink-checked commit runner resolution order (`scripts/commit.ts`
+ * -> `.agents/scripts/commit.ts` -> sibling `.agents/scripts/commit.ts` -> `git commit`).
+ */
 function resolveCommitRunner(rootDir: string): CommitRunner | null {
   const localScriptsCommit = path.join(rootDir, "scripts", "commit.ts");
   const tsxCli = path.join(rootDir, "node_modules", "tsx", "dist", "cli.mjs");

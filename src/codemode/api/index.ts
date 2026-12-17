@@ -131,7 +131,7 @@ export class PgApi {
     this.patroni = mk("patroni");
     this.pgbackrest = mk("pgbackrest");
 
-    // [COMPAT]: Preserve legacy pg.monitoring.{replicationStatus,recoveryStatus}
+    // [INTENT]: Preserve legacy pg.monitoring.{replicationStatus,recoveryStatus}
     // delegation wrappers when the moved replication tools are enabled.
     if (this.replication["status"] !== undefined) {
       this.monitoring["replicationStatus"] = this.replication["status"];
@@ -191,7 +191,6 @@ export class PgApi {
   help(): Record<string, string[]> {
     const result: Record<string, string[]> = {};
     for (const [group, tools] of this.toolsByGroup) {
-      // Skip codemode group itself
       if (group === "codemode") continue;
       result[group] = tools.map((t) => toolNameToMethodName(t.name, group));
     }

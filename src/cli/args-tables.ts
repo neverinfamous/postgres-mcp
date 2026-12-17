@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — CLI Argument Tables & Help Text
  *
- * Extracted from args.ts to keep modules below the 500-line ceiling.
+ * CLI flag lookup tables and help text constants.
  */
 
 import { VERSION } from "../utils/version.js";

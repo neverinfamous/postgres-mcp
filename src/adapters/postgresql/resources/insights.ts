@@ -1,5 +1,5 @@
 /**
- * PostgreSQL Insights Resource (`postgres://insights`, `S10`)
+ * PostgreSQL Insights Resource (`postgres://insights`)
  *
  * [INTENT]: Exposes the active principal's per-principal insights memo
  * recorded via `pg_append_insight`.

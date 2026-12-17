@@ -56,7 +56,7 @@ export function createSeqScanTablesTool(
           whereClause += ` AND schemaname = $${String(queryParams.length)}`;
         }
 
-        // P154: Validate schema existence when filtering by schema (throws ValidationError on failure)
+        // Validate schema existence when filtering by schema (throws ValidationError on failure)
         if (parsed.schema !== undefined) {
           await validatePerformanceTableExists(
             adapter,

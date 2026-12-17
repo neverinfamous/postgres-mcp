@@ -1,7 +1,5 @@
 /**
  * PostgreSQL Role Management - Row-Level Security (RLS) Tools
- *
- * Extracted from session.ts to keep modules under the 500-line ceiling.
  */
 
 import { ZodError } from "zod";
