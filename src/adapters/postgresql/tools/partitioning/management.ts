@@ -236,18 +236,18 @@ async function handleCreatePartition(
   if (subpartitionBy !== undefined && subpartitionKey === undefined) {
     return { success: false, error: "subpartitionKey is required when subpartitionBy is specified" };
   }
-  const parsedParent = parseSchemaTable(resolvedParent, schema);
-  const parentStatus = await checkTablePartitionStatus(adapter, parsedParent.table, parsedParent.schema);
-  if (parentStatus === "not_found") {
-    return { success: false, error: `Table "${parsedParent.schema}.${parsedParent.table}" does not exist` };
-  }
-  if (parentStatus === "not_partitioned") {
-    return {
-      success: false,
-      error: `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table first.`,
-    };
-  }
   try {
+    const parsedParent = parseSchemaTable(resolvedParent, schema);
+    const parentStatus = await checkTablePartitionStatus(adapter, parsedParent.table, parsedParent.schema);
+    if (parentStatus === "not_found") {
+      return { success: false, error: `Table "${parsedParent.schema}.${parsedParent.table}" does not exist` };
+    }
+    if (parentStatus === "not_partitioned") {
+      return {
+        success: false,
+        error: `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table first.`,
+      };
+    }
     const resolvedSchema = parsedParent.schema;
     const partitionName = sanitizeTableName(resolvedName, resolvedSchema);
     const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
