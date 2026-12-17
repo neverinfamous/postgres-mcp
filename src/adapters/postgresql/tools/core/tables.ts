@@ -116,7 +116,7 @@ export function createDescribeTableTool(
     description:
       "Get detailed table structure including columns, types, and constraints. For tables/views only, not sequences.",
     group: "core",
-    inputSchema: DescribeTableSchemaBase, // Base schema for MCP visibility (table required)
+    inputSchema: DescribeTableSchemaBase, // Base schema for MCP visibility (table, tableName, or name alias)
     outputSchema: TableDescribeOutputSchema,
     annotations: readOnly("Describe Table"),
     icons: getToolIcons("core", readOnly("Describe Table")),

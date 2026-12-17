@@ -221,6 +221,7 @@ export interface ParsedIsolateResult {
   resultBytes?: number;
 }
 
+// [INVARIANT]: 16 KiB floor ensures the truncation metadata envelope itself is not rejected when callers pass a small maxResultSize.
 const MAX_TRUNCATION_ENVELOPE_BYTES = 16_384;
 
 export function parseIsolateResultWithBytes(

@@ -4,6 +4,8 @@
  * Dynamic API generator for tool groups. Creates methods for each tool
  * in the group, wires up method aliases, and adds special wrapper
  * functions for text (soundex/metaphone) and performance groups.
+ * [BOUNDARY]: Every inner `pg.*` call enforces per-tool `authorizeToolCall` +
+ * `isCodeMode: true` context; `analyzeTable` enforces `assertWriteAllowedInContext` and 63-byte `PG_IDENT_RE`.
  */
 
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";

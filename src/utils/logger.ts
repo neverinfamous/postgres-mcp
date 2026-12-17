@@ -2,7 +2,7 @@
  * postgres-mcp - Structured Logger
  *
  * Centralized logging utility with RFC 5424 severity levels and structured output.
- * Supports dual-mode logging: stderr for local debugging and MCP protocol notifications.
+ * Emits structured logs exclusively to `stderr` (and opt-in OpenTelemetry).
  *
  * Format: [timestamp] [LEVEL] [MODULE] [CODE] message {context}
  * Example: [2025-12-18T01:30:00Z] [ERROR] [ADAPTER] [PG_CONNECT_FAILED] Failed to connect {"host":"localhost"}
@@ -79,7 +79,7 @@ interface LogEntry {
 }
 
 /**
- * MCP-aware structured logger with dual-mode output
+ * Structured logger emitting exclusively to stderr (and opt-in OpenTelemetry)
  *
  * Follows MCP Server Logging Standards:
  * - Centralized logger writing to stderr only (stdout reserved for MCP protocol)

@@ -252,7 +252,6 @@ export class PgApi {
       // just add the group name prefix - these are fallback catches, not intended API
       const usefulAliases = allMethodNames.filter((name) => {
         if (!aliasNames.has(name)) return false;
-        // Exclude aliases that start with the group name (redundant prefixes)
         const lowerGroupName = groupName.toLowerCase();
         const lowerAlias = name.toLowerCase();
         return !lowerAlias.startsWith(lowerGroupName);

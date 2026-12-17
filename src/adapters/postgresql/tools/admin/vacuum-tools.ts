@@ -127,7 +127,6 @@ export function createVacuumAnalyzeTool(
 
         await sendProgress(progress, 2, 2, "VACUUM ANALYZE complete");
 
-        // Build accurate message
         const message =
           full === true
             ? "VACUUM FULL ANALYZE completed"

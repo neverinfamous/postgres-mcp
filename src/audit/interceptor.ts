@@ -5,7 +5,7 @@
  * invocations. Write/admin tools are always logged; read-scoped
  * tools are logged only when `--audit-reads` is enabled.
  *
- * Each entry includes a `tokenEstimate` (~4 bytes per token)
+ * Each entry includes a `tokenEstimate` (~3 bytes per token for JSON payloads)
  * computed from the serialized result size.
  *
  * When a BackupManager is provided, captures pre-mutation

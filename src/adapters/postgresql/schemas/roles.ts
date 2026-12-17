@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Role Management Tool Schemas
  *
- * Input validation and output schemas for role management tools.
+ * Input validation schemas for role management tools.
  * 12 tools: list, create, drop, attributes, grants, grant, assign,
  * revoke, user_roles, set, rls_enable, rls_policies.
  */

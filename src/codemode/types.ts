@@ -162,7 +162,7 @@ export interface GroupApi {
  * Options passed to pg_execute_code tool
  */
 export interface ExecuteCodeOptions {
-  /** TypeScript code to execute */
+  /** JavaScript code to execute */
   code: string;
   /** Timeout in milliseconds (max 30000) */
   timeout?: number;

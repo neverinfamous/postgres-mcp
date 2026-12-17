@@ -86,6 +86,7 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
       const sql = isRecord(params) ? asOptionalString(params["sql"]) : undefined;
       try {
         const parsed = ReadQuerySchema.parse(params);
+        // [BOUNDARY]: pg_read_query must lexically reject non-read/multi-statement SQL before dispatching to executeReadOnlyPoolQuery or tx.
         classifySqlForRead(parsed.sql);
         const pagination = preparePaginatedReadSql(
           parsed.sql,
@@ -165,7 +166,7 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Execute a write SQL query (INSERT, UPDATE, DELETE). Returns affected row count. Pass transactionId to execute within a transaction.",
     group: "core",
-    inputSchema: WriteQuerySchemaBase, // Base schema for MCP visibility (sql required)
+    inputSchema: WriteQuerySchemaBase, // Base schema for MCP visibility (sql or query alias)
     outputSchema: WriteQueryOutputSchema,
     annotations: write("Write Query"),
     icons: getToolIcons("core", write("Write Query")),
@@ -192,6 +193,7 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
         const restrictToDml = Boolean(
           authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN),
         );
+        // [BOUNDARY]: Non-admin OAuth tokens are restricted to DML-only statements; read-only transactions reject writes fail-closed.
         classifySqlForWrite(parsedSql, { restrictToDml });
 
         let result;

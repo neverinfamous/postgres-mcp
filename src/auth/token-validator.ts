@@ -2,7 +2,7 @@
  * postgres-mcp - Token Validator
  *
  * JWT token validation with DNS-pinned JWKS SSRF guard, algorithm pinning,
- * `typ` header allowlist, required `exp` and `sub`/`client_id` claims.
+ * `typ` header allowlist, required `exp` claim, and extracted `sub`/`client_id`/`azp` claims.
  */
 
 import * as jose from "jose";

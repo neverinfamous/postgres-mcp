@@ -7,7 +7,7 @@
  * 6 tools total.
  *
  * Note: Migration *tracking* tools (init, record, apply, rollback, history,
- * status) are in the separate "migration" group — see ./migration.ts.
+ * status) are in the separate "migration" group — see ../migration/index.ts.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
