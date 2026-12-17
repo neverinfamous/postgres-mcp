@@ -13,6 +13,7 @@ import type {
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
+import { logger } from "../../../../utils/logger.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   UserPrivilegesSchemaBase,
@@ -39,7 +40,11 @@ async function fetchRoleMemberships(
     return (memberResult.rows ?? []).map((row: Record<string, unknown>) =>
       asString(row["granted_role"]),
     );
-  } catch {
+  } catch (error: unknown) {
+    logger.warn("Failed to fetch role memberships", {
+      roleName,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return [];
   }
 }
@@ -58,7 +63,11 @@ async function fetchRoleGrantCount(
       [roleName],
     );
     return Number(grantsResult.rows?.[0]?.["cnt"] ?? 0);
-  } catch {
+  } catch (error: unknown) {
+    logger.warn("Failed to fetch role grant count", {
+      roleName,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return 0;
   }
 }
@@ -83,7 +92,11 @@ async function fetchRoleTableGrants(
       [roleName],
     );
     return grantsResult.rows ?? [];
-  } catch {
+  } catch (error: unknown) {
+    logger.warn("Failed to fetch role table grants", {
+      roleName,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return [];
   }
 }

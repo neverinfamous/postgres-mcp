@@ -8,6 +8,7 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { ValidationError } from "../../../../types/errors.js";
 
 /** Dotted JSON document field path identifier (e.g., `address.city`). */
 export const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
@@ -57,10 +58,17 @@ function buildJsonPath(field: string): string {
   return `doc` + parts.map((p) => `->'${p}'`).join("") + `->>'${last}'`;
 }
 
-function hasNestedOperators(obj: Record<string, unknown>): boolean {
+const MAX_FILTER_DEPTH = 64;
+
+function hasNestedOperators(obj: Record<string, unknown>, depth = 0): boolean {
+  if (depth > MAX_FILTER_DEPTH) {
+    throw new ValidationError(
+      `Document filter exceeds maximum nesting depth (${String(MAX_FILTER_DEPTH)})`,
+    );
+  }
   for (const [key, val] of Object.entries(obj)) {
     if (key.startsWith("$")) return true;
-    if (isRecord(val) && hasNestedOperators(val)) return true;
+    if (isRecord(val) && hasNestedOperators(val, depth + 1)) return true;
   }
   return false;
 }

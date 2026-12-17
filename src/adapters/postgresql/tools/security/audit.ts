@@ -127,7 +127,12 @@ async function checkConnectionLoggingFinding(
           : "Enable connection auditing: ALTER SYSTEM SET log_connections = on; ALTER SYSTEM SET log_disconnections = on",
     };
   } catch {
-    return null;
+    return {
+      check: "Connection Logging",
+      severity: "info",
+      status: "warn",
+      message: "Cannot check connection logging settings. Skipped.",
+    };
   }
 }
 
@@ -150,7 +155,12 @@ async function checkSuperuserFinding(
           : undefined,
     };
   } catch {
-    return null;
+    return {
+      check: "Superuser Exposure",
+      severity: "info",
+      status: "warn",
+      message: "Cannot check superuser roles. Skipped.",
+    };
   }
 }
 

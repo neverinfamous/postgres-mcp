@@ -73,13 +73,47 @@ function preprocessCronParams(input: unknown): unknown {
   return result;
 }
 
+function parseStrictJobId(
+  v: number | string,
+  ctx: z.RefinementCtx,
+): number {
+  if (typeof v === "number") {
+    if (Number.isSafeInteger(v) && v > 0) return v;
+    ctx.addIssue({
+      code: "custom",
+      message: "jobId must be a positive safe integer",
+      path: ["jobId"],
+    });
+    return z.NEVER;
+  }
+  const trimmed = v.trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "jobId must be a positive integer",
+      path: ["jobId"],
+    });
+    return z.NEVER;
+  }
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed)) {
+    ctx.addIssue({
+      code: "custom",
+      message: "jobId exceeds safe integer range",
+      path: ["jobId"],
+    });
+    return z.NEVER;
+  }
+  return parsed;
+}
+
 /**
  * Coercible job ID schema that accepts both numbers and numeric strings.
  * Handles PostgreSQL BIGINT values that may be returned as strings.
  */
 const CoercibleJobId = z
   .union([z.number(), z.string()])
-  .transform((v) => Number(v))
+  .transform((v, ctx) => parseStrictJobId(v, ctx))
   .describe("Job ID (accepts number or numeric string)");
 
 /**
@@ -238,10 +272,10 @@ export const CronUnscheduleSchema = CronUnscheduleSchemaBase.refine(
   {
     error: "Either jobId or jobName (or name alias) must be provided",
   },
-).transform((data) => ({
+).transform((data, ctx) => ({
   jobId:
     data.jobId !== undefined && data.jobId !== null
-      ? Number(data.jobId)
+      ? parseStrictJobId(data.jobId, ctx)
       : undefined,
   jobName: data.jobName ?? data.name,
 }));
@@ -302,11 +336,11 @@ export const CronAlterJobSchema = z
       data.name !== undefined,
     { error: "Either jobId or jobName (or name alias) must be provided" },
   )
-  .transform((data) => ({
+  .transform((data, ctx) => ({
     ...data,
     jobId:
       data.jobId !== undefined && data.jobId !== null
-        ? Number(data.jobId)
+        ? parseStrictJobId(data.jobId, ctx)
         : undefined,
     jobName: data.jobName ?? data.name,
   }));
@@ -384,11 +418,11 @@ export const CronJobRunDetailsSchema = z
       .describe("Whether to truncate long text fields"),
   })
   .default({ compact: true })
-  .transform((data) => ({
+  .transform((data, ctx) => ({
     ...data,
     jobId:
       data.jobId !== undefined && data.jobId !== null
-        ? Number(data.jobId)
+        ? parseStrictJobId(data.jobId, ctx)
         : undefined,
   }));
 
