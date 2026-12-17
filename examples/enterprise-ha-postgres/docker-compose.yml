@@ -183,6 +183,7 @@ services:
       timeout: 5s
       retries: 3
     labels:
+      com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
       com.datadoghq.ad.check_names: '["openmetrics"]'
       com.datadoghq.ad.init_configs: '[{}]'
       com.datadoghq.ad.instances: |-

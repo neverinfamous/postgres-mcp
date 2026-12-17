@@ -9,15 +9,8 @@
  * propagate to tool callers.
  */
 
-import {
-  appendFile,
-  chmod,
-  lstat,
-  mkdir,
-  open,
-  rename,
-  stat,
-} from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { chmod, lstat, mkdir, open, rename, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   asBoolean,
@@ -68,7 +61,38 @@ function parseAuditEntry(raw: unknown): AuditEntry | null {
       typeof raw["tokenEstimate"] === "number"
         ? raw["tokenEstimate"]
         : undefined,
+    inputTokens:
+      typeof raw["inputTokens"] === "number" ? raw["inputTokens"] : undefined,
+    errorCategory: asOptionalString(raw["errorCategory"]),
   };
+}
+
+/** Maximum serialized audit line size (48 KiB < TAIL_READ_BYTES 64 KiB) */
+const MAX_AUDIT_LINE_BYTES = 49_152;
+const MAX_TRUNCATED_ERROR_CHARS = 2_048;
+
+function serializeAuditLine(entry: AuditEntry): string {
+  const full = JSON.stringify(entry);
+  if (Buffer.byteLength(full, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
+    return full;
+  }
+  const compactEntry: AuditEntry = {
+    ...entry,
+    ...(entry.args !== undefined ? { args: { _truncated: true } } : {}),
+  };
+  const compactLine = JSON.stringify(compactEntry);
+  if (Buffer.byteLength(compactLine, "utf-8") <= MAX_AUDIT_LINE_BYTES) {
+    return compactLine;
+  }
+  const truncatedError =
+    typeof compactEntry.error === "string" &&
+    compactEntry.error.length > MAX_TRUNCATED_ERROR_CHARS
+      ? `${compactEntry.error.slice(0, MAX_TRUNCATED_ERROR_CHARS)}...[truncated]`
+      : compactEntry.error;
+  return JSON.stringify({
+    ...compactEntry,
+    ...(truncatedError !== undefined ? { error: truncatedError } : {}),
+  });
 }
 import type { AuditConfig, AuditEntry } from "./types.js";
 
@@ -161,7 +185,7 @@ export class AuditLogger {
   log(entry: AuditEntry): void {
     if (this.closed || !this.config.enabled) return;
 
-    this.buffer.push(JSON.stringify(entry));
+    this.buffer.push(serializeAuditLine(entry));
     if (!this.stderrMode) {
       this.sqliteQueue.push(entry);
       if (this.sqliteQueue.length > MAX_BUFFER_ENTRIES) {
@@ -207,11 +231,19 @@ export class AuditLogger {
         } else {
           await this.ensureDirectory();
           await this.assertNotSymlink(this.config.logPath);
-          // One appendFile call with restrictive 0o600 permissions
-          await appendFile(this.config.logPath, lines.join("\n") + "\n", {
-            encoding: "utf-8",
-            mode: 0o600,
-          });
+          const fh = await open(
+            this.config.logPath,
+            fsConstants.O_APPEND |
+              fsConstants.O_CREAT |
+              fsConstants.O_WRONLY |
+              (fsConstants.O_NOFOLLOW ?? 0),
+            0o600,
+          );
+          try {
+            await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
+          } finally {
+            await fh.close();
+          }
           await chmod(this.config.logPath, 0o600).catch(() => undefined);
           this.flushSqliteQueue();
         }
@@ -278,15 +310,18 @@ export class AuditLogger {
       // Open directly — avoids TOCTOU race between stat() and open()
       let fh: Awaited<ReturnType<typeof open>>;
       try {
-        fh = await open(this.config.logPath, "r");
+        fh = await open(
+          this.config.logPath,
+          fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0),
+        );
       } catch {
         // File does not exist yet
         return [];
       }
 
       try {
-        // stat after open — file is guaranteed to exist since we hold the FD
-        const info = await stat(this.config.logPath);
+        // fstat on open descriptor — avoids path-based TOCTOU race
+        const info = await fh.stat();
         const fileSize = info.size;
         if (fileSize === 0) return [];
 

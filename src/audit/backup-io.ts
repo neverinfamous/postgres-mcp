@@ -90,6 +90,7 @@ export async function queueCompressedSnapshotWrite(
   content: SnapshotContent,
   pendingWrites: Set<Promise<void>>,
   allowedIoRoots: readonly string[] | undefined,
+  onWriteSuccess?: () => Promise<void>,
 ): Promise<void> {
   const filePath = join(snapshotDir, filename);
   if (allowedIoRoots !== undefined) {
@@ -105,6 +106,9 @@ export async function queueCompressedSnapshotWrite(
     .then(async () => {
       await chmod(tmpPath, 0o600).catch(() => undefined);
       await rename(tmpPath, filePath);
+      if (onWriteSuccess) {
+        await onWriteSuccess();
+      }
     })
     .catch((err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);

@@ -204,6 +204,28 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       expect(batch3).toHaveLength(1);
       expect(batch3[0]?.tool).toBe("pg_describe_table");
     });
+
+    it("discards oversized (>256 KB) JSONL lines cleanly across chunks without parsing trailing fragments", () => {
+      const jsonlPath = join(tempDir, "oversized-audit.jsonl");
+      const oversizedPayload = JSON.stringify({
+        tool: "pg_read_query",
+        durationMs: 10,
+        success: true,
+        padding: "x".repeat(300 * 1024),
+      });
+      const validTail = JSON.stringify({
+        tool: "pg_list_tables",
+        durationMs: 4,
+        success: true,
+        tokenEstimate: 25,
+      });
+      writeFileSync(jsonlPath, `${oversizedPayload}\n${validTail}\n`, "utf8");
+
+      const loader = new JsonlDeltaLoader(jsonlPath, [tempDir]);
+      const entries = loader.readNewEntries();
+      expect(entries).toHaveLength(1);
+      expect(entries[0]?.tool).toBe("pg_list_tables");
+    });
   });
 
   describe("Non-Throwing PostgreSQL SQL Literal Redactor", () => {

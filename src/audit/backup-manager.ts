@@ -117,13 +117,6 @@ export class BackupManager {
           adapter,
         );
       }
-      if (filename !== undefined) {
-        const prunePromise = this.cleanup().then(() => undefined);
-        this.pendingWrites.add(prunePromise);
-        void prunePromise.finally(() => {
-          this.pendingWrites.delete(prunePromise);
-        });
-      }
       return filename;
     } catch (err) {
       const message = sanitizeLogText(
@@ -358,6 +351,7 @@ export class BackupManager {
       content,
       this.pendingWrites,
       this.allowedIoRoots,
+      () => this.cleanup().then(() => undefined),
     );
     return filename;
   }

@@ -398,4 +398,42 @@ describe("AuditLogger", () => {
       await logger.close();
     });
   });
+
+  describe("hardening & JSONL fallback", () => {
+    it("should cap oversized audit lines below TAIL_READ_BYTES and preserve inputTokens/errorCategory", async () => {
+      const logPath = join(dir, "audit.jsonl");
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 0,
+      });
+
+      logger.log(
+        fakeEntry({
+          requestId: "oversized-1",
+          success: false,
+          error: "permission denied",
+          errorCategory: "permission",
+          inputTokens: 42,
+          tokenEstimate: 120,
+          args: { sql: "SELECT ".repeat(15_000) },
+        }),
+      );
+      await logger.flush();
+
+      const raw = await readFile(logPath, "utf-8");
+      expect(Buffer.byteLength(raw.trim(), "utf-8")).toBeLessThan(65_536);
+
+      const recent = await logger.recent(10);
+      expect(recent).toHaveLength(1);
+      expect(recent[0]!.requestId).toBe("oversized-1");
+      expect(recent[0]!.args).toEqual({ _truncated: true });
+      expect(recent[0]!.inputTokens).toBe(42);
+      expect(recent[0]!.errorCategory).toBe("permission");
+
+      await logger.close();
+    });
+  });
 });

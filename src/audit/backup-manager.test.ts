@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { rm, writeFile, mkdir, mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { BackupManager, type SnapshotQueryAdapter } from "./backup-manager.js";
+import { queueCompressedSnapshotWrite } from "./backup-io.js";
 import type { BackupConfig } from "./types.js";
 
 /** Helper: create a unique temp directory using mkdtemp (atomic, no TOCTOU) */
@@ -336,31 +337,32 @@ describe("BackupManager", () => {
   describe("cleanup", () => {
     it("should delete snapshots exceeding maxCount", async () => {
       const adapter = mockAdapter();
-      const mgr = new BackupManager(defaultConfig({ maxCount: 2 }), logPath);
+      const setupMgr = new BackupManager(defaultConfig({ maxCount: 5 }), logPath);
 
-      // Create 3 snapshots
-      await mgr.createSnapshot(
+      // Create 3 snapshots without hitting maxCount: 5
+      await setupMgr.createSnapshot(
         "pg_drop_table",
         { table: "a" },
         "req-a",
         adapter,
       );
       await new Promise((r) => setTimeout(r, 10));
-      await mgr.createSnapshot(
+      await setupMgr.createSnapshot(
         "pg_drop_table",
         { table: "b" },
         "req-b",
         adapter,
       );
       await new Promise((r) => setTimeout(r, 10));
-      await mgr.createSnapshot(
+      await setupMgr.createSnapshot(
         "pg_drop_table",
         { table: "c" },
         "req-c",
         adapter,
       );
 
-      await mgr.flush();
+      await setupMgr.flush();
+      const mgr = new BackupManager(defaultConfig({ maxCount: 2 }), logPath);
       const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
       const deleted = await mgr.cleanup();
       stderrSpy.mockRestore();
@@ -499,6 +501,52 @@ describe("BackupManager", () => {
       await mgr.flush();
       const snapshot = await mgr.getSnapshot(filename!);
       expect(snapshot!.ddl).toContain("Could not enumerate schema objects");
+    });
+
+    it("should not invoke onWriteSuccess pruning callback when async write fails", async () => {
+      const stderrSpy = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+      const onWriteSuccess = vi.fn().mockResolvedValue(undefined);
+      const pendingWrites = new Set<Promise<void>>();
+      const invalidDir = join(dir, "missing-dir-does-not-exist");
+
+      try {
+        await queueCompressedSnapshotWrite(
+          invalidDir,
+          "fail.snapshot.json.gz",
+          {
+            metadata: {
+              timestamp: new Date().toISOString(),
+              tool: "pg_drop_table",
+              target: "users",
+              schema: "public",
+              type: "ddl",
+              requestId: "req-fail-prune",
+              sizeBytes: 0,
+            },
+            ddl: "CREATE TABLE users (id INT);",
+          },
+          pendingWrites,
+          undefined,
+          onWriteSuccess,
+        );
+        await Promise.all([...pendingWrites]);
+        expect(onWriteSuccess).not.toHaveBeenCalled();
+      } finally {
+        stderrSpy.mockRestore();
+      }
+    });
+
+    it("should prune excess snapshots only after async write completes", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig({ maxCount: 1 }), logPath);
+
+      await mgr.createSnapshot("pg_drop_table", { table: "t1" }, "req-p1", adapter);
+      await mgr.flush();
+      await mgr.createSnapshot("pg_drop_table", { table: "t2" }, "req-p2", adapter);
+      await mgr.flush();
+
+      const snapshots = await mgr.listSnapshots();
+      expect(snapshots).toHaveLength(1);
     });
   });
 });

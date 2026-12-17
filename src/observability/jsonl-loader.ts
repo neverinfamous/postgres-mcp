@@ -70,6 +70,7 @@ export class JsonlDeltaLoader {
   private byteOffset = 0;
   private lastIno: number | bigint | null = null;
   private trailingPartial = "";
+  private discardingOversizedLine = false;
   private decoder = new StringDecoder("utf8");
 
   constructor(filePath: string, allowedIoRoots?: readonly string[]) {
@@ -119,6 +120,7 @@ export class JsonlDeltaLoader {
       ) {
         this.byteOffset = 0;
         this.trailingPartial = "";
+        this.discardingOversizedLine = false;
         this.decoder = new StringDecoder("utf8");
       }
       this.lastIno = stat.ino;
@@ -156,6 +158,13 @@ export class JsonlDeltaLoader {
     let start = 0;
     let nlIdx = chunk.indexOf("\n", start);
     while (nlIdx !== -1) {
+      if (this.discardingOversizedLine) {
+        this.discardingOversizedLine = false;
+        this.trailingPartial = "";
+        start = nlIdx + 1;
+        nlIdx = chunk.indexOf("\n", start);
+        continue;
+      }
       const segment = chunk.slice(start, nlIdx);
       const line =
         this.trailingPartial.length > 0
@@ -167,9 +176,14 @@ export class JsonlDeltaLoader {
       start = nlIdx + 1;
       nlIdx = chunk.indexOf("\n", start);
     }
-    if (start < chunk.length) {
+    if (start < chunk.length && !this.discardingOversizedLine) {
       const tail = this.trailingPartial + chunk.slice(start);
-      this.trailingPartial = tail.length <= MAX_LINE_BYTES ? tail : "";
+      if (tail.length <= MAX_LINE_BYTES) {
+        this.trailingPartial = tail;
+      } else {
+        this.trailingPartial = "";
+        this.discardingOversizedLine = true;
+      }
     }
   }
 }
