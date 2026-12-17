@@ -12,6 +12,7 @@ import { describe, it, expect, beforeAll } from "vitest";
 import { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import { isPostgresWriteTool } from "../adapters/postgresql/tools/codemode/index.js";
 import { resolveToolRequiredScope } from "../auth/scope-map.js";
+import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 import { getCategoryIcon } from "../utils/icons.js";
 import type { ToolDefinition } from "../types/index.js";
 
@@ -93,12 +94,12 @@ describe("Tool Annotations Invariants", () => {
     ).toEqual([]);
   });
 
-  it("all openWorldHint values should be false (no external API calls)", () => {
-    const external = tools.filter((t) => t.annotations?.openWorldHint === true);
-    expect(
-      external.map((t) => t.name),
-      `${String(external.length)} tools have openWorldHint=true (unexpected for a DB server)`,
-    ).toEqual([]);
+  it("openWorldHint=true is restricted exclusively to Patroni external REST API tools", () => {
+    const external = tools
+      .filter((t) => t.annotations?.openWorldHint === true)
+      .map((t) => t.name)
+      .sort();
+    expect(external).toEqual([...TOOL_GROUPS.patroni].sort());
   });
 
   it("should have zero contradictory annotations (readOnlyHint and destructiveHint)", () => {
@@ -174,13 +175,17 @@ describe("Tool Annotations Invariants", () => {
       "a",
       "an",
     ]);
+    const brandWords = new Set(["pgBackRest"]);
     const nonTitleCase: Array<[string, string]> = [];
 
     for (const t of tools) {
       const title = t.annotations?.title ?? "";
       const words = title.split(/[\s/]+/).filter(Boolean);
       const hasLower = words.some(
-        (w, i) => !(i > 0 && minorWords.has(w)) && /^[a-z]/.test(w),
+        (w, i) =>
+          !(i > 0 && minorWords.has(w)) &&
+          !brandWords.has(w) &&
+          /^[a-z]/.test(w),
       );
       if (hasLower) {
         nonTitleCase.push([t.name, title]);

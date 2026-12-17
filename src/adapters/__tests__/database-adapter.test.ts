@@ -861,6 +861,7 @@ describe("DatabaseAdapter", () => {
         description: "Read query",
         group: "core",
         tags: [],
+        annotations: { readOnlyHint: true },
         inputSchema: {},
         handler: mockHandler,
       };
