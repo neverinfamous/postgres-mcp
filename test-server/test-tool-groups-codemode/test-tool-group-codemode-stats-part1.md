@@ -7,7 +7,7 @@
 - Do not modify or skip tests.
 - Ensure your validation script returns an aggregated array of failures if any exist.
 - Group multiple tests into a single script to save context window tokens.
-- Do not run test-tools-advanced-2.md at this time.
+- Do not run test-server/test-advanced/ checklists during this pass.
 - All changes MUST be consistent with other postgres-mcp tools and `code-map.md`.
 
 ## Reporting Format
