@@ -9,10 +9,10 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { z } from "zod";
+import { z, ZodError } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { isRecord, asOptionalString } from "../../../../utils/type-guards.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
@@ -29,16 +29,28 @@ function toJsonString(value: unknown): string {
   return JSON.stringify(value);
 }
 
+const JsonbValidatePathSchemaBase = z.object({
+  path: z.string().optional().describe("JSONPath expression to validate"),
+  testValue: z
+    .unknown()
+    .optional()
+    .describe("Optional JSONB value to test against"),
+  vars: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe("Variables for parameterized paths (e.g., {x: 5})"),
+});
+
 async function handleJsonbValidatePath(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
-  const parsed = isRecord(params) ? params : {};
-  const path = asOptionalString(parsed["path"]);
-  const testValue = parsed["testValue"];
-  const vars = isRecord(parsed["vars"]) ? parsed["vars"] : undefined;
-
   try {
+    const parsed = JsonbValidatePathSchemaBase.parse(params ?? {});
+    const path = parsed.path;
+    const testValue = parsed.testValue;
+    const vars = parsed.vars;
+
     if (!path || path.trim() === "") {
       throw new ValidationError(
         "path is required and must be a non-empty string",
@@ -64,7 +76,7 @@ async function handleJsonbValidatePath(
     await adapter.executeQuery(`SELECT $1::jsonpath as path`, [path]);
     return { success: true, valid: true, path };
   } catch (error: unknown) {
-    if (error instanceof ValidationError) {
+    if (error instanceof ValidationError || error instanceof ZodError) {
       return formatHandlerErrorResponse(error, {
         tool: "pg_jsonb_validate_path",
       });
@@ -89,17 +101,7 @@ export function createJsonbValidatePathTool(
     description:
       "Validate a JSONPath expression and test it against sample data. Supports vars for parameterized paths.",
     group: "jsonb",
-    inputSchema: z.object({
-      path: z.string().optional().describe("JSONPath expression to validate"),
-      testValue: z
-        .unknown()
-        .optional()
-        .describe("Optional JSONB value to test against"),
-      vars: z
-        .record(z.string(), z.unknown())
-        .optional()
-        .describe("Variables for parameterized paths (e.g., {x: 5})"),
-    }),
+    inputSchema: JsonbValidatePathSchemaBase,
     outputSchema: JsonbValidatePathOutputSchema,
     annotations: readOnly("JSONB Validate Path"),
     icons: getToolIcons("jsonb", readOnly("JSONB Validate Path")),

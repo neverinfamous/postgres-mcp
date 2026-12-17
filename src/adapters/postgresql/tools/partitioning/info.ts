@@ -78,23 +78,22 @@ async function handleAttachPartition(
   const parentErr = await checkParentPartitioned(adapter, resolvedParent, schema);
   if (parentErr !== null) return parentErr;
 
-  const parsedPartCheck = parseSchemaTable(resolvedPartition, schema);
-  const partCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
-    [parsedPartCheck.table, parsedPartCheck.schema],
-  );
-  if ((partCheckResult.rows ?? []).length === 0) {
-    return {
-      success: false,
-      error: `Partition table "${parsedPartCheck.schema}.${parsedPartCheck.table}" does not exist`,
-    };
-  }
-
   const parsedParent = parseSchemaTable(resolvedParent, schema);
   const parsedPartition = parseSchemaTable(resolvedPartition, schema);
   const resolvedPartitionSchema = resolvedPartition.includes(".")
     ? parsedPartition.schema
     : (schema ?? parsedParent.schema);
+
+  const partCheckResult = await adapter.executeQuery(
+    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
+    [parsedPartition.table, resolvedPartitionSchema],
+  );
+  if ((partCheckResult.rows ?? []).length === 0) {
+    return {
+      success: false,
+      error: `Partition table "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
+    };
+  }
 
   try {
     const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
@@ -189,23 +188,22 @@ async function handleDetachPartition(
   const parentErr = await checkParentPartitioned(adapter, resolvedParent, schema);
   if (parentErr !== null) return parentErr;
 
-  const parsedPartCheck = parseSchemaTable(resolvedPartition, schema);
-  const partCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
-    [parsedPartCheck.table, parsedPartCheck.schema],
-  );
-  if ((partCheckResult.rows ?? []).length === 0) {
-    return {
-      success: false,
-      error: `Partition "${parsedPartCheck.schema}.${parsedPartCheck.table}" does not exist`,
-    };
-  }
-
   const parsedParent = parseSchemaTable(resolvedParent, schema);
   const parsedPartition = parseSchemaTable(resolvedPartition, schema);
   const resolvedPartitionSchema = resolvedPartition.includes(".")
     ? parsedPartition.schema
     : (schema ?? parsedParent.schema);
+
+  const partCheckResult = await adapter.executeQuery(
+    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+    [parsedPartition.table, resolvedPartitionSchema],
+  );
+  if ((partCheckResult.rows ?? []).length === 0) {
+    return {
+      success: false,
+      error: `Partition "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
+    };
+  }
 
   const isMember = await verifyPartitionMembership(
     adapter,
