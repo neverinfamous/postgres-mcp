@@ -122,9 +122,13 @@ function registerLongRunningQueriesWrapper(
     const longRunning = connections.filter((conn) => {
       const duration = conn["duration"];
       if (typeof duration !== "string") return false;
-      const parts = duration.split(":");
+      const dayMatch = /^(\d+)\s+days?\s+(.+)$/i.exec(duration.trim());
+      const days = dayMatch ? Number.parseInt(dayMatch[1] ?? "0", 10) : 0;
+      const timePart = dayMatch ? (dayMatch[2] ?? "") : duration.trim();
+      const parts = timePart.split(":");
       if (parts.length < 3) return false;
       const totalSeconds =
+        days * 86400 +
         Number.parseInt(parts[0] ?? "0", 10) * 3600 +
         Number.parseInt(parts[1] ?? "0", 10) * 60 +
         Number.parseFloat(parts[2] ?? "0");

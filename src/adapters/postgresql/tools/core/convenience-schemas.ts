@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { ValidationError } from "../../../../types/errors.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import {
   ErrorCategory,
@@ -28,9 +29,15 @@ export async function validateTableExists(
   schema: string,
   transactionId?: string,
 ): Promise<ErrorResponse | null> {
-  const client = transactionId
-    ? adapter.getTransactionConnection(transactionId)
-    : undefined;
+  const client =
+    transactionId !== undefined
+      ? adapter.getTransactionConnection(transactionId)
+      : undefined;
+  if (transactionId !== undefined && !client) {
+    throw new ValidationError(
+      `Invalid or expired transactionId: ${transactionId}. Use pg_transaction_begin to start a new transaction.`,
+    );
+  }
 
   // Check if the schema exists first for granular error messages
   const schemaSql = `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`;
@@ -155,6 +162,10 @@ export const UpsertSchemaBase = z.object({
       "Columns to update on conflict (default: all except conflict columns)",
     ),
   returning: z.array(z.string()).optional().describe("Columns to return"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Optional transaction ID to execute within"),
 });
 
 // Internal parsing schema - optional fields for alias resolution
@@ -184,6 +195,10 @@ const UpsertParseSchema = z.object({
       "Columns to update on conflict (default: all except conflict columns)",
     ),
   returning: z.array(z.string()).optional().describe("Columns to return"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Optional transaction ID to execute within"),
 });
 
 export const UpsertSchema = z
@@ -223,6 +238,10 @@ export const BatchInsertSchemaBase = z.object({
     .optional()
     .describe("Array of row objects to insert"),
   returning: z.array(z.string()).optional().describe("Columns to return"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Optional transaction ID to execute within"),
 });
 
 // Internal parsing schema - table optional for alias resolution
@@ -238,6 +257,10 @@ const BatchInsertParseSchema = z.object({
     .optional()
     .describe("Array of row objects to insert"),
   returning: z.array(z.string()).optional().describe("Columns to return"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Optional transaction ID to execute within"),
 });
 
 export const BatchInsertSchema = z
@@ -428,11 +451,11 @@ export const TruncateSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   cascade: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("Use CASCADE to truncate dependent tables"),
   restartIdentity: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("Restart identity sequences"),
 });
@@ -446,11 +469,11 @@ const TruncateParseSchema = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   cascade: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("Use CASCADE to truncate dependent tables"),
   restartIdentity: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("Restart identity sequences"),
 });

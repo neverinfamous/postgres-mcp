@@ -142,15 +142,10 @@ async function handleCheckDefault(
   const defPart = String(defaultInfo["default_partition"]);
   const defaultPartitionName = `${defSchema}.${defPart}`;
   const quotedDefaultPartition = `${quoteCatalogIdentifier(defSchema)}.${quoteCatalogIdentifier(defPart)}`;
-  let rowCount: number;
-  try {
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) FROM (SELECT 1 FROM ${quotedDefaultPartition} LIMIT 1) t`,
-    );
-    rowCount = Number(countResult.rows?.[0]?.["count"] ?? 0);
-  } catch {
-    rowCount = 0;
-  }
+  const countResult = await adapter.executeQuery(
+    `SELECT COUNT(*) FROM (SELECT 1 FROM ${quotedDefaultPartition} LIMIT 1) t`,
+  );
+  const rowCount = Number(countResult.rows?.[0]?.["count"] ?? 0);
 
   const hasData = rowCount > 0;
   return {
@@ -196,14 +191,10 @@ async function countDefaultRows(
   adapter: PostgresAdapter,
   defaultPartitionName: string,
 ): Promise<number> {
-  try {
-    const res = await adapter.executeQuery(
-      `SELECT COUNT(*)::int as count FROM ${defaultPartitionName}`,
-    );
-    return Number(res.rows?.[0]?.["count"] ?? 0);
-  } catch {
-    return 0;
-  }
+  const res = await adapter.executeQuery(
+    `SELECT COUNT(*)::int as count FROM ${defaultPartitionName}`,
+  );
+  return Number(res.rows?.[0]?.["count"] ?? 0);
 }
 
 function buildPartitionDataProcArgs(

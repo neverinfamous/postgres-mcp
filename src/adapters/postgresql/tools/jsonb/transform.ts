@@ -108,11 +108,19 @@ export function createJsonbValidatePathTool(
   };
 }
 
+const MAX_JSONB_MERGE_DEPTH = 64;
+
 function deepMergeObjects(
   base: unknown,
   overlay: unknown,
   mergeArrays = false,
+  depth = 0,
 ): unknown {
+  if (depth > MAX_JSONB_MERGE_DEPTH) {
+    throw new ValidationError(
+      `JSONB merge exceeds maximum nesting depth (${String(MAX_JSONB_MERGE_DEPTH)})`,
+    );
+  }
   if (Array.isArray(base) && Array.isArray(overlay) && mergeArrays) {
     return [...(base as unknown[]), ...(overlay as unknown[])];
   }
@@ -133,7 +141,12 @@ function deepMergeObjects(
       typeof overlayVal === "object" &&
       overlayVal !== null
     ) {
-      result[key] = deepMergeObjects(baseVal, overlayVal, mergeArrays);
+      result[key] = deepMergeObjects(
+        baseVal,
+        overlayVal,
+        mergeArrays,
+        depth + 1,
+      );
     } else {
       result[key] = overlayVal;
     }

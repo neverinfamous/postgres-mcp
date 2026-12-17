@@ -25,6 +25,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { ErrorCategory } from "../../../../types/error-types.js";
+import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
   sanitizeIdentifiers,
@@ -64,10 +65,25 @@ async function runWithOptionalTx(
   values: unknown[] | undefined,
   txId: string | undefined,
 ): Promise<QueryResult> {
-  const client = txId ? adapter.getTransactionConnection(txId) : undefined;
-  return client
-    ? adapter.executeOnConnection(client, sql, values)
-    : adapter.executeQuery(sql, values);
+  if (txId === undefined) {
+    return adapter.executeQuery(sql, values);
+  }
+  const txRecord =
+    typeof adapter.getTransactionRecord === "function"
+      ? adapter.getTransactionRecord(txId)
+      : undefined;
+  if (txRecord?.readOnly === true) {
+    throw new ValidationError(
+      "Cannot execute write query inside a read-only transaction",
+    );
+  }
+  const client = txRecord?.client ?? adapter.getTransactionConnection(txId);
+  if (!client) {
+    throw new ValidationError(
+      `Invalid or expired transactionId: ${txId}. Use pg_transaction_begin to start a new transaction.`,
+    );
+  }
+  return adapter.executeOnConnection(client, sql, values);
 }
 
 function buildUpsertConstraintError(
@@ -268,57 +284,63 @@ async function handleBatchInsert(
   params: unknown,
   context: RequestContext,
 ): Promise<unknown> {
-  let parsed;
+  let table: string | undefined;
+  let schemaName = "public";
   try {
-    parsed = BatchInsertSchema.parse(params);
-  } catch (error: unknown) {
-    return formatHandlerErrorResponse(error, { tool: "pg_batch_insert" });
-  }
+    const parsed = BatchInsertSchema.parse(params);
+    table = parsed.table;
+    schemaName = parsed.schema ?? "public";
 
-  if (parsed.rows.length === 0) {
-    return {
-      success: false,
-      error:
-        "Validation error: rows must not be empty. Provide at least one row to insert, " +
-        'e.g., rows: [{ column: "value" }]',
-      code: "VALIDATION_ERROR",
-      category: ErrorCategory.VALIDATION,
-      suggestion: "Check the input parameters match the expected schema.",
-      recoverable: false,
-      details: undefined,
-    };
-  }
+    if (parsed.rows.length === 0) {
+      return {
+        success: false,
+        error:
+          "Validation error: rows must not be empty. Provide at least one row to insert, " +
+          'e.g., rows: [{ column: "value" }]',
+        code: "VALIDATION_ERROR",
+        category: ErrorCategory.VALIDATION,
+        suggestion: "Check the input parameters match the expected schema.",
+        recoverable: false,
+        details: undefined,
+      };
+    }
 
-  const schemaName = parsed.schema ?? "public";
-  const txId = extractTransactionId(params);
-  const validationError = await validateTableExists(adapter, parsed.table, schemaName, txId);
-  if (validationError) return validationError;
-
-  const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
-  const allColumns = new Set<string>();
-  for (const row of parsed.rows) {
-    for (const col of Object.keys(row)) allColumns.add(col);
-  }
-  const columns = Array.from(allColumns);
-  const returningClause =
-    parsed.returning !== undefined && parsed.returning.length > 0
-      ? ` RETURNING ${parsed.returning.map((c) => (c === "*" ? "*" : sanitizeIdentifier(c))).join(", ")}`
-      : "";
-
-  if (columns.length === 0) {
-    return insertDefaultValuesBatch(
+    const txId = extractTransactionId(params);
+    const validationError = await validateTableExists(
       adapter,
-      qualifiedTable,
-      parsed.rows.length,
-      returningClause,
+      parsed.table,
+      schemaName,
       txId,
-      buildProgressContext(context),
     );
-  }
+    if (validationError) return validationError;
 
-  const { values, placeholders } = buildBatchInsertParams(parsed.rows, columns);
-  const sql = `INSERT INTO ${qualifiedTable} (${sanitizeIdentifiers(columns).join(", ")}) VALUES ${placeholders}${returningClause}`;
-  try {
+    const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
+    const allColumns = new Set<string>();
+    for (const row of parsed.rows) {
+      for (const col of Object.keys(row)) allColumns.add(col);
+    }
+    const columns = Array.from(allColumns);
+    const returningClause =
+      parsed.returning !== undefined && parsed.returning.length > 0
+        ? ` RETURNING ${parsed.returning.map((c) => (c === "*" ? "*" : sanitizeIdentifier(c))).join(", ")}`
+        : "";
+
+    if (columns.length === 0) {
+      return await insertDefaultValuesBatch(
+        adapter,
+        qualifiedTable,
+        parsed.rows.length,
+        returningClause,
+        txId,
+        buildProgressContext(context),
+      );
+    }
+
+    const { values, placeholders } = buildBatchInsertParams(
+      parsed.rows,
+      columns,
+    );
+    const sql = `INSERT INTO ${qualifiedTable} (${sanitizeIdentifiers(columns).join(", ")}) VALUES ${placeholders}${returningClause}`;
     const result = await runWithOptionalTx(adapter, sql, values, txId);
     return {
       success: true,
@@ -326,7 +348,11 @@ async function handleBatchInsert(
       ...(result.rows && result.rows.length > 0 && { rows: result.rows }),
     };
   } catch (error: unknown) {
-    return formatHandlerErrorResponse(error, { tool: "pg_batch_insert", table: parsed.table, schema: schemaName });
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_batch_insert",
+      ...(table !== undefined && { table }),
+      schema: schemaName,
+    });
   }
 }
 

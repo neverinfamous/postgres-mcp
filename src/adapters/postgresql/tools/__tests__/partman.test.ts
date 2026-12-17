@@ -1167,7 +1167,7 @@ describe("pg_partman_check_default", () => {
     expect(result.recommendation).toContain("pg_partman_partition_data");
   });
 
-  it("should handle fall back to 0 when counting default fails", async () => {
+  it("should return structured error when counting default fails", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ "?column?": 1 }],
     });
@@ -1180,9 +1180,10 @@ describe("pg_partman_check_default", () => {
     const result = (await tool.handler(
       { parentTable: "public.events" },
       mockContext,
-    )) as { hasDataInDefault: boolean };
+    )) as { success: boolean; error?: string };
 
-    expect(result.hasDataInDefault).toBe(false);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("count error");
   });
 
   it("should catch errors in pg_partman_check_default", async () => {
@@ -2692,14 +2693,11 @@ describe("pg_partman_check_default — uncovered branches", () => {
       mockContext,
     )) as {
       success: boolean;
-      hasDefault: boolean;
-      hasDataInDefault: boolean;
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(result.hasDefault).toBe(true);
-    // Count failure falls back to 0
-    expect(result.hasDataInDefault).toBe(false);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("count failed");
   });
 });
 

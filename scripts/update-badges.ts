@@ -323,6 +323,11 @@ export function updateBadgeTargetFile(
 }
 
 export function updateBadges(options: UpdateBadgesOptions = {}): number {
+  if (options.rootDir !== undefined && options.rootDir.trim() === "") {
+    console.error("❌ Invalid rootDir: path must not be blank");
+    process.exitCode = 1;
+    return 1;
+  }
   const rootDir = options.rootDir ?? DEFAULT_ROOT_DIR;
   const argv = options.argv ?? process.argv.slice(2);
   const env = options.env ?? process.env;

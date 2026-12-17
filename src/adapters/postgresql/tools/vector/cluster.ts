@@ -62,20 +62,16 @@ async function runKMeansIterations(
         stopped = true;
         return;
       }
-      try {
-        const result = await adapter.executeQuery(clusterSql, [centroids]);
-        centroids = (result.rows ?? []).map((r: Record<string, unknown>) =>
-          asString(r["new_centroid"]),
-        );
-        await sendProgress(
-          progress,
-          iterIndex + 1,
-          maxIter,
-          `K-means iteration ${String(iterIndex + 1)} of ${String(maxIter)}...`,
-        );
-      } catch {
-        stopped = true;
-      }
+      const result = await adapter.executeQuery(clusterSql, [centroids]);
+      centroids = (result.rows ?? []).map((r: Record<string, unknown>) =>
+        asString(r["new_centroid"]),
+      );
+      await sendProgress(
+        progress,
+        iterIndex + 1,
+        maxIter,
+        `K-means iteration ${String(iterIndex + 1)} of ${String(maxIter)}...`,
+      );
     },
   );
   return centroids;

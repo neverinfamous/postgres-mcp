@@ -267,7 +267,11 @@ async function executeMigrationApplyTx(
     }
     return { success: true, record: formatRecord(resultRows[0] ?? {}) };
   } catch (err: unknown) {
-    await adapter.rollbackTransaction(transactionId);
+    try {
+      await adapter.rollbackTransaction(transactionId);
+    } catch {
+      // Best-effort rollback — transaction may already be committed or broken
+    }
     const message = formatPostgresError(err, { tool: "pg_migration_apply" });
     await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
     throw new QueryError(

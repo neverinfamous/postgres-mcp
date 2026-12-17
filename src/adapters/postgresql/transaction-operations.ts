@@ -6,6 +6,7 @@
  * and post-commit DDL cache invalidation.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { PoolClient, QueryResult as PgQueryResult } from "pg";
 import type { DdlTableTarget, QueryResult } from "../../types/index.js";
 import {
@@ -38,6 +39,21 @@ const ALLOWED_ISOLATION_LEVELS = new Set([
   "REPEATABLE READ",
   "SERIALIZABLE",
 ]);
+
+const executionTxStorage = new AsyncLocalStorage<Set<string>>();
+
+/** Run an async operation while tracking transactions started within its scope. */
+export function runWithTrackedTransactions<T>(
+  trackedIds: Set<string>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  return executionTxStorage.run(trackedIds, fn);
+}
+
+/** Register a transaction ID in the current tracked execution scope, if active. */
+export function registerTrackedTransaction(transactionId: string): void {
+  executionTxStorage.getStore()?.add(transactionId);
+}
 
 export interface TransactionRecord {
   readonly client: PoolClient;
@@ -169,6 +185,7 @@ export async function beginTransaction(
       createdAt: now,
       lastUsedAt: now,
     });
+    executionTxStorage.getStore()?.add(transactionId);
     return transactionId;
   } catch (error: unknown) {
     client.release();
@@ -218,13 +235,22 @@ export async function commitTransaction(
       }
     }
 
-    await client.query("COMMIT");
+    try {
+      await client.query("COMMIT");
+    } catch (commitError: unknown) {
+      const pgCode = getErrnoCode(commitError);
+      if (pgCode === undefined) {
+        destroyClient = true;
+      }
+      throw commitError;
+    }
     if (record.hasDdl && metadataCache !== undefined) {
       invalidateSchemaCache(metadataCache);
     }
   } finally {
     client.release(destroyClient);
     activeTransactions.delete(transactionId);
+    executionTxStorage.getStore()?.delete(transactionId);
   }
 }
 
@@ -252,6 +278,7 @@ export async function rollbackTransaction(
   } finally {
     record.client.release(destroyClient);
     activeTransactions.delete(transactionId);
+    executionTxStorage.getStore()?.delete(transactionId);
   }
 }
 

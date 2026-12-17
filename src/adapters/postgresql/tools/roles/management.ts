@@ -44,8 +44,17 @@ function validateIdentifier(name: string): boolean {
 
 /** Narrow a database timestamp (Date or string) to ISO string or null */
 function toIsoOrNull(val: unknown): string | null {
-  if (val instanceof Date) return val.toISOString();
-  if (typeof val === "string") return new Date(val).toISOString();
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (trimmed === "infinity" || trimmed === "-infinity") {
+      return trimmed;
+    }
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? trimmed : parsed.toISOString();
+  }
   return null;
 }
 
@@ -83,6 +92,11 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = RoleListSchema.parse(params);
         const includeSystem = parsed.includeSystem ?? false;
         const limit = parsed.limit ?? 50;
+        if (!Number.isSafeInteger(limit) || limit < 1 || limit > 1000) {
+          throw new ValidationError(
+            "limit must be an integer between 1 and 1000",
+          );
+        }
 
         let query = `
           SELECT
@@ -176,6 +190,14 @@ function buildRoleAttributes(parsed: {
   if (parsed.bypassrls === true) attributes.push("BYPASSRLS");
   if (parsed.bypassrls === false) attributes.push("NOBYPASSRLS");
   if (parsed.connectionLimit !== undefined) {
+    if (
+      !Number.isSafeInteger(parsed.connectionLimit) ||
+      parsed.connectionLimit < -1
+    ) {
+      throw new ValidationError(
+        "connectionLimit must be an integer >= -1",
+      );
+    }
     attributes.push(`CONNECTION LIMIT ${String(parsed.connectionLimit)}`);
   }
   if (parsed.validUntil !== undefined && parsed.validUntil !== "") {

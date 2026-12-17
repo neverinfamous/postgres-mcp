@@ -275,13 +275,18 @@ export async function collectPgFtsFacets(
   const first: unknown = res.rows?.[0];
   const row = isRecord(first) ? first : {};
 
-  const facets: Record<string, number> = {};
+  const facets = new Map<string, number>();
   for (let i = 0; i < rawCols.length; i++) {
     const colName = rawCols[i];
-    if (colName !== undefined) {
-      facets[colName] = asNumber(row[`_f${String(i)}`], 0);
+    if (
+      colName !== undefined &&
+      colName !== "__proto__" &&
+      colName !== "constructor" &&
+      colName !== "prototype"
+    ) {
+      facets.set(colName, asNumber(row[`_f${String(i)}`], 0));
     }
   }
-  facets["total"] = windowTotal ?? asNumber(row["_total"], 0);
-  return facets;
+  facets.set("total", windowTotal ?? asNumber(row["_total"], 0));
+  return Object.fromEntries(facets);
 }

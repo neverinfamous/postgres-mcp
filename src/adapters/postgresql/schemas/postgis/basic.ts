@@ -147,7 +147,7 @@ export const GeometryDistanceSchemaBase = z.object({
 export const GeometryDistanceSchema = z
   .preprocess(preprocessPostgisParams, GeometryDistanceSchemaBase)
   .transform((data) => {
-    let point = preprocessPoint(data.point);
+    let point = preprocessPoint(data.point, false);
     if (!point) {
       const lat = data.lat ?? data.latitude ?? data.y;
       const lng = data.lng ?? data.lon ?? data.longitude ?? data.x;
@@ -261,7 +261,7 @@ export const PointInPolygonSchemaBase = z.object({
 export const PointInPolygonSchema = z
   .preprocess(preprocessPostgisParams, PointInPolygonSchemaBase)
   .transform((data) => {
-    let point = preprocessPoint(data.point);
+    let point = preprocessPoint(data.point, false);
     if (!point) {
       const lat = data.lat ?? data.latitude ?? data.y;
       const lng = data.lng ?? data.lon ?? data.longitude ?? data.x;

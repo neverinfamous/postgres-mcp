@@ -356,6 +356,39 @@ function initHttpFilterAndInstructions(
   };
 }
 
+async function startHttpTransportOrCleanup(deps: {
+  httpTransport: HttpTransport;
+  activeSessionServers: Set<PostgresMcpServer>;
+  adapter: PostgresAdapter;
+  auditLogger: AuditLogger | null;
+  backupManager: BackupManager | null;
+  systemDb: SystemDb | null;
+  systemDbInitPromise: Promise<void> | null;
+  stopHealthPoller: (() => void) | null;
+  sharedSubscriptionManager: SubscriptionManager;
+}): Promise<void> {
+  const unregisterSignals = registerHttpSignalShutdown(deps);
+  try {
+    await deps.httpTransport.start();
+  } catch (err: unknown) {
+    unregisterSignals();
+    deps.stopHealthPoller?.();
+    deps.adapter.setSchemaChangeListener(null);
+    deps.sharedSubscriptionManager.dispose();
+    await deps.httpTransport.stop().catch(() => undefined);
+    if (deps.systemDbInitPromise) {
+      await deps.systemDbInitPromise.catch(() => undefined);
+    }
+    if (deps.systemDb) {
+      deps.systemDb.close();
+    }
+    if (deps.auditLogger) {
+      await deps.auditLogger.close().catch(() => undefined);
+    }
+    throw err;
+  }
+}
+
 export async function startHttpServer(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,
@@ -422,7 +455,7 @@ export async function startHttpServer(
     activeSessionServers,
   });
 
-  registerHttpSignalShutdown({
+  await startHttpTransportOrCleanup({
     httpTransport,
     activeSessionServers,
     adapter,
@@ -433,8 +466,6 @@ export async function startHttpServer(
     stopHealthPoller,
     sharedSubscriptionManager,
   });
-
-  await httpTransport.start();
   logger.info(`PostgreSQL MCP Server started on http://${host}:${String(port)}`);
   if (oauthConfig?.enabled) {
     logger.info(

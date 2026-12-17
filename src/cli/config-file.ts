@@ -27,14 +27,8 @@ export { buildRedactedConfigDump } from "./config-dump.js";
 const MAX_CONFIG_FILE_BYTES = 1_048_576; // 1 MiB
 
 /** Config-file keys that describe an individual connection part (replaced by `POSTGRES_URL`). */
-const DB_CONNECTION_FILE_KEYS: ReadonlySet<string> = new Set([
-  "host",
-  "pgPort",
-  "user",
-  "password",
-  "database",
-  "ssl",
-]);
+const DB_CONNECTION_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> =
+  new Set(["host", "pgPort", "user", "password", "database", "ssl"]);
 const SUPPORTED_CONFIG_EXTENSIONS = new Set([".json", ".yaml", ".yml"]);
 
 const LOG_LEVEL_SCHEMA = z.enum([
@@ -363,10 +357,11 @@ function normalizeFileValueForCli(
   key: keyof ValidatedConfigFile,
   val: unknown,
 ): unknown {
+  if (key === "allowedIoRoots" && Array.isArray(val)) {
+    return JSON.stringify(val);
+  }
   if (
-    (key === "allowedIoRoots" ||
-      key === "allowedHosts" ||
-      key === "patroniUrls") &&
+    (key === "allowedHosts" || key === "patroniUrls") &&
     Array.isArray(val)
   ) {
     return (val as readonly string[]).join(",");
@@ -375,6 +370,30 @@ function normalizeFileValueForCli(
     return "prometheus";
   }
   return val;
+}
+
+function hasUrlShadowedByFieldOverride(
+  key: keyof ValidatedConfigFile,
+  isExplicitCliOption: (optionName: string) => boolean,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (key === "postgres") {
+    return [...DB_CONNECTION_FILE_KEYS].some(
+      (k) => isExplicitCliOption(k) || hasActiveEnvOverride(k, env),
+    );
+  }
+  if (key === "pgbouncer") {
+    return [...PGBOUNCER_CONNECTION_FILE_KEYS].some(
+      (k) => isExplicitCliOption(k) || hasActiveEnvOverride(k, env),
+    );
+  }
+  if (key === "patroniUrls") {
+    return (
+      isExplicitCliOption("patroniUrl") ||
+      (env["PATRONI_URL"] ?? "").trim() !== ""
+    );
+  }
+  return false;
 }
 
 /**
@@ -407,6 +426,7 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
     if (rawVal === undefined) continue;
     if (isExplicitCliOption(key)) continue;
     if (hasActiveEnvOverride(key, env)) continue;
+    if (hasUrlShadowedByFieldOverride(key, isExplicitCliOption, env)) continue;
     Reflect.set(merged, key, normalizeFileValueForCli(key, rawVal));
   }
 

@@ -213,12 +213,12 @@ describe("AbortSignal cancellation in newly instrumented loops", () => {
         return { rows: [], rowsAffected: 1 };
       });
 
-    await expect(
-      createBatchInsertTool(adapter).handler(
-        { table: "seq_only", rows: [{}, {}, {}] },
-        rec.context,
-      ),
-    ).rejects.toThrow("cancelled");
+    const result = (await createBatchInsertTool(adapter).handler(
+      { table: "seq_only", rows: [{}, {}, {}] },
+      rec.context,
+    )) as { success: boolean; error?: string };
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("cancelled");
     expect(inserts).toBe(1);
   });
 });

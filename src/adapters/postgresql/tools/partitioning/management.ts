@@ -93,66 +93,72 @@ async function handleListPartitions(
     });
   }
 
-  const { table: resolvedTable, schema: schemaName } = parseSchemaTable(
-    parsed.table ?? "",
-    parsed.schema,
-  );
-  const tableStatus = await checkTablePartitionStatus(
-    adapter,
-    resolvedTable,
-    schemaName,
-  );
-  if (tableStatus !== "partitioned") {
-    return {
-      success: false,
-      error:
-        tableStatus === "not_found"
-          ? `Table "${schemaName}.${resolvedTable}" does not exist`
-          : `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
-    };
-  }
-
-  const limit = parsed.limit ?? 50;
-  if (!Number.isInteger(limit) || limit < 0) {
-    return formatHandlerErrorResponse(
-      new ValidationError("limit must be a non-negative integer"),
-      { tool: "pg_list_partitions" },
+  try {
+    const { table: resolvedTable, schema: schemaName } = parseSchemaTable(
+      parsed.table ?? "",
+      parsed.schema,
     );
-  }
-  const limitClause = limit > 0 ? ` LIMIT ${String(limit + 1)}` : "";
-  const sql = `SELECT c.relname as partition_name, pg_get_expr(c.relpartbound, c.oid) as bounds,
+    const tableStatus = await checkTablePartitionStatus(
+      adapter,
+      resolvedTable,
+      schemaName,
+    );
+    if (tableStatus !== "partitioned") {
+      return {
+        success: false,
+        error:
+          tableStatus === "not_found"
+            ? `Table "${schemaName}.${resolvedTable}" does not exist`
+            : `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
+      };
+    }
+
+    const limit = parsed.limit ?? 50;
+    if (!Number.isInteger(limit) || limit < 0) {
+      return formatHandlerErrorResponse(
+        new ValidationError("limit must be a non-negative integer"),
+        { tool: "pg_list_partitions" },
+      );
+    }
+    const limitClause = limit > 0 ? ` LIMIT ${String(limit + 1)}` : "";
+    const sql = `SELECT c.relname as partition_name, pg_get_expr(c.relpartbound, c.oid) as bounds,
     pg_table_size(c.oid) as size_bytes, (SELECT relname FROM pg_class WHERE oid = i.inhparent) as parent_table
     FROM pg_class c JOIN pg_inherits i ON c.oid = i.inhrelid JOIN pg_namespace n ON c.relnamespace = n.oid
     WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass ORDER BY c.relname${limitClause}`;
 
-  const result = await adapter.executeQuery(sql, [schemaName, resolvedTable]);
-  const allRows = result.rows ?? [];
-  const truncated = limit > 0 && allRows.length > limit;
-  const rowsToReturn = truncated ? allRows.slice(0, limit) : allRows;
+    const result = await adapter.executeQuery(sql, [schemaName, resolvedTable]);
+    const allRows = result.rows ?? [];
+    const truncated = limit > 0 && allRows.length > limit;
+    const rowsToReturn = truncated ? allRows.slice(0, limit) : allRows;
 
-  const partitions = rowsToReturn.map((row) => {
-    const sizeBytes = Number(row["size_bytes"] ?? 0);
-    return { ...row, size_bytes: sizeBytes, size: formatBytes(sizeBytes) };
-  });
+    const partitions = rowsToReturn.map((row) => {
+      const sizeBytes = Number(row["size_bytes"] ?? 0);
+      return { ...row, size_bytes: sizeBytes, size: formatBytes(sizeBytes) };
+    });
 
-  const response: Record<string, unknown> = {
-    success: true,
-    partitions,
-    count: partitions.length,
-    truncated,
-  };
+    const response: Record<string, unknown> = {
+      success: true,
+      partitions,
+      count: partitions.length,
+      truncated,
+    };
 
-  if (truncated) {
-    const countResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as total FROM pg_inherits WHERE inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass`,
-      [schemaName, resolvedTable],
-    );
-    response["totalCount"] = Number(
-      countResult.rows?.[0]?.["total"] ?? partitions.length,
-    );
+    if (truncated) {
+      const countResult = await adapter.executeQuery(
+        `SELECT COUNT(*) as total FROM pg_inherits WHERE inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass`,
+        [schemaName, resolvedTable],
+      );
+      response["totalCount"] = Number(
+        countResult.rows?.[0]?.["total"] ?? partitions.length,
+      );
+    }
+
+    return response;
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_list_partitions",
+    });
   }
-
-  return response;
 }
 
 export function createListPartitionsTool(

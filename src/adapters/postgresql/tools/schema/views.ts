@@ -180,6 +180,38 @@ export function createListViewsTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_create_view
 // =============================================================================
 
+async function recreateViewAtomically(
+  adapter: PostgresAdapter,
+  schemaPrefix: string,
+  viewName: string,
+  cleanedQuery: string,
+  checkClause: string,
+): Promise<void> {
+  const dropSql = `DROP VIEW IF EXISTS ${schemaPrefix}${viewName}`;
+  const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
+  if (
+    typeof adapter.beginTransaction !== "function" ||
+    typeof adapter.executeOnConnection !== "function"
+  ) {
+    await adapter.executeQuery(dropSql);
+    await adapter.executeQuery(retrySql);
+    return;
+  }
+  const txId = await adapter.beginTransaction();
+  try {
+    const client = adapter.getTransactionConnection(txId);
+    if (!client) {
+      throw new Error(`Failed to acquire transaction connection for ${txId}`);
+    }
+    await adapter.executeOnConnection(client, dropSql);
+    await adapter.executeOnConnection(client, retrySql);
+    await adapter.commitTransaction(txId);
+  } catch (txErr: unknown) {
+    await adapter.rollbackTransaction(txId).catch(() => undefined);
+    throw txErr;
+  }
+}
+
 async function handleCreateView(
   adapter: PostgresAdapter,
   params: unknown,
@@ -232,11 +264,7 @@ async function handleCreateView(
           getErrnoCode(error) === "42P16")
       ) {
         try {
-          await adapter.executeQuery(
-            `DROP VIEW IF EXISTS ${schemaPrefix}${viewName}`,
-          );
-          const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
-          await adapter.executeQuery(retrySql);
+          await recreateViewAtomically(adapter, schemaPrefix, viewName, cleanedQuery, checkClause);
         } catch (retryError: unknown) {
           return formatHandlerErrorResponse(retryError, {
             tool: "pg_create_view",

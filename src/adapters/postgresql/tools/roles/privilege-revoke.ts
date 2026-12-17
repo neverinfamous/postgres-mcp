@@ -76,6 +76,61 @@ const SCHEMA_TARGET_PREFIXES: Record<string, string> = {
   SCHEMA: "SCHEMA",
 };
 
+async function checkObjectTargetExists(
+  adapter: PostgresAdapter,
+  objType: "TABLE" | "SEQUENCE" | "FUNCTION",
+  schema: string,
+  table: string,
+  tool: string,
+): Promise<{ ok: true; target: string } | { ok: false; error: ErrorResponse }> {
+  if (objType === "SEQUENCE") {
+    const seqCheck = await adapter.executeQuery(
+      `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind = 'S'`,
+      [schema, table],
+    );
+    if ((seqCheck.rows?.length ?? 0) === 0) {
+      return {
+        ok: false,
+        error: formatHandlerErrorResponse(
+          new QueryError(`Sequence '${schema}.${table}' does not exist`),
+          { tool },
+        ),
+      };
+    }
+    return { ok: true, target: `SEQUENCE "${schema}"."${table}"` };
+  }
+  if (objType === "FUNCTION") {
+    const fnCheck = await adapter.executeQuery(
+      `SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = $1 AND p.proname = $2`,
+      [schema, table],
+    );
+    if ((fnCheck.rows?.length ?? 0) === 0) {
+      return {
+        ok: false,
+        error: formatHandlerErrorResponse(
+          new QueryError(`Function '${schema}.${table}' does not exist`),
+          { tool },
+        ),
+      };
+    }
+    return { ok: true, target: `FUNCTION "${schema}"."${table}"` };
+  }
+  const tableCheck = await adapter.executeQuery(
+    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+    [schema, table],
+  );
+  if ((tableCheck.rows?.length ?? 0) === 0) {
+    return {
+      ok: false,
+      error: formatHandlerErrorResponse(
+        new QueryError(`Table '${schema}.${table}' does not exist`),
+        { tool },
+      ),
+    };
+  }
+  return { ok: true, target: `TABLE "${schema}"."${table}"` };
+}
+
 /** Resolve and validate a GRANT/REVOKE target clause */
 export async function resolvePrivilegeTarget(
   adapter: PostgresAdapter,
@@ -109,6 +164,21 @@ export async function resolvePrivilegeTarget(
     return { ok: true, target: `${schemaPrefix} "${schema}"` };
   }
 
+  if (
+    objType !== "TABLE" &&
+    objType !== "SEQUENCE" &&
+    objType !== "FUNCTION"
+  ) {
+    return {
+      ok: false,
+      error: formatHandlerErrorResponse(
+        new ValidationError(
+          `Unsupported objectType '${objType}'. Expected TABLE, SCHEMA, SEQUENCE, FUNCTION, ALL TABLES IN SCHEMA, or ALL SEQUENCES IN SCHEMA.`,
+        ),
+        { tool },
+      ),
+    };
+  }
   if (table === undefined || table === "") {
     return {
       ok: false,
@@ -122,7 +192,7 @@ export async function resolvePrivilegeTarget(
     return {
       ok: false,
       error: formatHandlerErrorResponse(
-        new ValidationError(`Invalid table name: '${table}'`),
+        new ValidationError(`Invalid ${objType.toLowerCase()} name: '${table}'`),
         { tool },
       ),
     };
@@ -136,20 +206,7 @@ export async function resolvePrivilegeTarget(
       ),
     };
   }
-  const tableCheck = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-    [schema, table],
-  );
-  if ((tableCheck.rows?.length ?? 0) === 0) {
-    return {
-      ok: false,
-      error: formatHandlerErrorResponse(
-        new QueryError(`Table '${schema}.${table}' does not exist`),
-        { tool },
-      ),
-    };
-  }
-  return { ok: true, target: `TABLE "${schema}"."${table}"` };
+  return checkObjectTargetExists(adapter, objType, schema, table, tool);
 }
 
 async function revokeObjectPrivileges(

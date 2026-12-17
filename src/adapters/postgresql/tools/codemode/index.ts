@@ -18,6 +18,7 @@ import { toolNameToMethodName } from "../../../../codemode/api/group-api.js";
 import { METHOD_ALIASES } from "../../../../codemode/api/maps.js";
 import { TOP_LEVEL_ALIASES } from "../../../../codemode/api/aliases.js";
 import { runInReadonlyContext } from "../../../../codemode/readonly-context.js";
+import { runWithTrackedTransactions } from "../../transaction-operations.js";
 import { runInCodeModeProgressContext } from "../../../../codemode/progress-context.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -262,18 +263,17 @@ async function handleExecuteCode(
     };
   }
 
-  const transactionsBefore = new Set(adapter.getActiveTransactionIds());
+  const executionTxIds = new Set<string>();
   const runSandbox = (): ReturnType<ISandboxPool["execute"]> =>
-    isReadonlyExec
-      ? runInReadonlyContext(true, () => pool.execute(code, bindings, timeout))
-      : pool.execute(code, bindings, timeout);
+    runWithTrackedTransactions(executionTxIds, () =>
+      isReadonlyExec
+        ? runInReadonlyContext(true, () => pool.execute(code, bindings, timeout))
+        : pool.execute(code, bindings, timeout),
+    );
   const result = await runInCodeModeProgressContext(context, runSandbox);
 
-  if (!result.success) {
-    const orphanedTransactions = adapter
-      .getActiveTransactionIds()
-      .filter((txId) => !transactionsBefore.has(txId));
-    await runSequential(orphanedTransactions, (txId) =>
+  if (!result.success && executionTxIds.size > 0) {
+    await runSequential(Array.from(executionTxIds), (txId) =>
       adapter.cleanupTransaction(txId),
     );
   }

@@ -361,10 +361,26 @@ function resolveColumnDefault(
 // Transformed schema with alias resolution and preprocessing
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
-  .transform((data) => ({
-    name: data.table ?? data.tableName ?? data.name ?? "",
-    schema: data.schema,
-    columns: (data.columns ?? []).map((col) => {
+  .transform((data, ctx) => {
+    const columns: {
+      name: string;
+      type: string;
+      nullable: boolean | undefined;
+      primaryKey: boolean | undefined;
+      unique: boolean | undefined;
+      default: string | undefined;
+      check: string | undefined;
+      references:
+        | {
+            table: string;
+            column: string;
+            onDelete?: string;
+            onUpdate?: string;
+          }
+        | undefined;
+    }[] = [];
+
+    for (const col of data.columns ?? []) {
       type RefType =
         | {
             table: string;
@@ -378,10 +394,14 @@ export const CreateTableSchema = z
       if (typeof col.references === "string") {
         const parsed = parseStringReference(col.references);
         if (!parsed) {
-          throw new Error(
-            `Invalid references format: '${col.references}'. ` +
+          ctx.addIssue({
+            code: "custom",
+            message:
+              `Invalid references format: '${col.references}'. ` +
               `Use object syntax {table: 'name', column: 'col'} or string syntax 'table(column)'.`,
-          );
+            path: ["columns"],
+          });
+          return z.NEVER;
         }
         references = parsed;
       } else if (
@@ -404,7 +424,7 @@ export const CreateTableSchema = z
         col.default ?? col.defaultValue,
       );
 
-      return {
+      columns.push({
         name: col.name,
         type: col.type,
         nullable: col.nullable ?? (col.notNull === true ? false : undefined),
@@ -413,12 +433,18 @@ export const CreateTableSchema = z
         default: defaultValue,
         check: col.check,
         references,
-      };
-    }),
-    primaryKey: data.primaryKey,
-    constraints: data.constraints,
-    ifNotExists: data.ifNotExists,
-  }))
+      });
+    }
+
+    return {
+      name: data.table ?? data.tableName ?? data.name ?? "",
+      schema: data.schema,
+      columns,
+      primaryKey: data.primaryKey,
+      constraints: data.constraints,
+      ifNotExists: data.ifNotExists,
+    };
+  })
   .refine((data) => data.name !== "", {
     error: "name (or table alias) is required",
   })

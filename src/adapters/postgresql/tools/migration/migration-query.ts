@@ -94,7 +94,11 @@ async function executeRollbackTransaction(
       },
     };
   } catch (err: unknown) {
-    await adapter.rollbackTransaction(transactionId);
+    try {
+      await adapter.rollbackTransaction(transactionId);
+    } catch {
+      // Best-effort rollback — transaction may already be committed or broken
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new ValidationError(
       `Rollback failed for migration "${rowVersion}" (id: ${String(rowId)}): ${msg}. Transaction was rolled back.`,

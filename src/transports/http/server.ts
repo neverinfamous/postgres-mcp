@@ -33,6 +33,7 @@ import {
 import {
   type RateLimitEntry,
   DEFAULTS,
+  isPublicPath as matchPublicPath,
   checkRateLimit,
   parseStrictPositiveInt,
   setSecurityHeaders,
@@ -149,27 +150,27 @@ export class HttpTransport {
       this.server.headersTimeout =
         this.config.headersTimeoutMs ?? HTTP_HEADERS_TIMEOUT_MS;
 
-      // Start deterministic rate limit cleanup (every 60s)
-      if (this.config.enableRateLimit) {
-        this.rateLimitCleanupInterval = setInterval(() => {
-          const now = Date.now();
-          for (const [ip, entry] of this.rateLimitMap) {
-            if (now > entry.resetTime) {
-              this.rateLimitMap.delete(ip);
-            }
-          }
-        }, 60_000);
-        // Don't block process exit
-        this.rateLimitCleanupInterval.unref();
-      }
-
-      if (!this.config.stateless) {
-        this.sessionManager.startSweep();
-      }
-
       this.server.on("error", reject);
 
       this.server.listen(this.config.port, this.config.host, () => {
+        // Start deterministic rate limit cleanup (every 60s)
+        if (this.config.enableRateLimit) {
+          this.rateLimitCleanupInterval = setInterval(() => {
+            const now = Date.now();
+            for (const [ip, entry] of this.rateLimitMap) {
+              if (now > entry.resetTime) {
+                this.rateLimitMap.delete(ip);
+              }
+            }
+          }, 60_000);
+          // Don't block process exit
+          this.rateLimitCleanupInterval.unref();
+        }
+
+        if (!this.config.stateless) {
+          this.sessionManager.startSweep();
+        }
+
         logger.info(
           `HTTP transport listening on ${this.config.host ?? "127.0.0.1"}:${String(this.config.port)}`,
         );
@@ -209,19 +210,7 @@ export class HttpTransport {
    * Check if a path is public (bypasses authentication)
    */
   private isPublicPath(pathname: string): boolean {
-    const publicPaths = this.config.publicPaths ?? [];
-    for (const pattern of publicPaths) {
-      if (pattern.endsWith("/*")) {
-        // Wildcard pattern
-        const prefix = pattern.slice(0, -2);
-        if (pathname.startsWith(prefix)) {
-          return true;
-        }
-      } else if (pattern === pathname) {
-        return true;
-      }
-    }
-    return false;
+    return matchPublicPath(pathname, this.config.publicPaths ?? []);
   }
 
   /** Validate bearer token auth when configured. Returns true if request was rejected. */

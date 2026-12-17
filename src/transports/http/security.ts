@@ -360,6 +360,27 @@ export function setCorsHeaders(
   }
 }
 
+/**
+ * Check if a URL pathname matches a configured public path pattern.
+ * Wildcard patterns ending with `/*` require a `/` separator boundary.
+ */
+export function isPublicPath(
+  pathname: string,
+  publicPaths: readonly string[],
+): boolean {
+  for (const pattern of publicPaths) {
+    if (pattern.endsWith("/*")) {
+      const prefix = pattern.slice(0, -2);
+      if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+        return true;
+      }
+    } else if (pattern === pathname) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // =============================================================================
 // Body Parsing (Extracted to ./body-and-bind.ts)
 // =============================================================================

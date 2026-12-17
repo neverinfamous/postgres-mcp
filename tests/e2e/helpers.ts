@@ -87,10 +87,17 @@ export async function callToolAndParse(
   expect(content.length).toBeGreaterThan(0);
 
   const first = content[0];
-  expect(first.type).toBe("text");
+  expect(first?.type).toBe("text");
+  if (!first || typeof first.text !== "string") {
+    throw new Error("Expected first tool response item to have string text");
+  }
 
   try {
-    return JSON.parse(first.text!) as Record<string, unknown>;
+    const parsed: unknown = JSON.parse(first.text);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      throw new Error("Expected JSON object response from tool");
+    }
+    return parsed as Record<string, unknown>;
   } catch (err: unknown) {
     throw new Error(
       `Failed to parse tool response as JSON. Response text was:\n${first.text}\n\nOriginal error: ${(err as Error).message}`,

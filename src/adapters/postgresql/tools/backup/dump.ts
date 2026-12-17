@@ -120,10 +120,14 @@ async function dumpViewDdl(
   const createType = relkind === "m" ? "MATERIALIZED VIEW" : "VIEW";
   const type = relkind === "m" ? "materialized_view" : "view";
   try {
-    const viewDefResult = await adapter.executeQuery(
-      `SELECT definition FROM pg_views WHERE schemaname = $1 AND viewname = $2`,
-      [schemaName, tableName],
-    );
+    const viewDefSql =
+      relkind === "m"
+        ? `SELECT definition FROM pg_matviews WHERE schemaname = $1 AND matviewname = $2`
+        : `SELECT definition FROM pg_views WHERE schemaname = $1 AND viewname = $2`;
+    const viewDefResult = await adapter.executeQuery(viewDefSql, [
+      schemaName,
+      tableName,
+    ]);
     const definition = viewDefResult.rows?.[0]?.["definition"];
     if (typeof definition === "string") {
       return {

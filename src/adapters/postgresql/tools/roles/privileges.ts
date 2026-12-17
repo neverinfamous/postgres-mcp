@@ -287,8 +287,14 @@ export function createRoleAssignTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
+        const withSet = parsed.withSet;
         let sql = `GRANT "${parsed.role}" TO "${parsed.user}"`;
-        if (withAdminOption) {
+        if (withSet === false) {
+          const opts = withAdminOption
+            ? ["ADMIN TRUE", "SET FALSE"]
+            : ["SET FALSE"];
+          sql += ` WITH ${opts.join(", ")}`;
+        } else if (withAdminOption) {
           sql += " WITH ADMIN OPTION";
         }
 
@@ -299,6 +305,7 @@ export function createRoleAssignTool(adapter: PostgresAdapter): ToolDefinition {
           role: parsed.role,
           user: parsed.user,
           withAdminOption,
+          withSet: withSet ?? true,
         };
       } catch (err) {
         if (err instanceof ZodError) {

@@ -10,6 +10,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { classifySqlForWrite } from "../../../../utils/pg-sql-classifier.js";
 import { toNum } from "../../../../utils/query-helpers.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
@@ -187,6 +188,16 @@ function extractSeqScanCandidates(
   return candidates;
 }
 
+async function runReadOnlyExplain(
+  adapter: PostgresAdapter,
+  explainSql: string,
+  queryParams: readonly unknown[],
+): Promise<Awaited<ReturnType<PostgresAdapter["executeQuery"]>>> {
+  return typeof adapter.executeReadOnlyPoolQuery === "function"
+    ? adapter.executeReadOnlyPoolQuery(explainSql, [...queryParams])
+    : adapter.executeQuery(explainSql, [...queryParams]);
+}
+
 async function testHypoPgCandidate(
   adapter: PostgresAdapter,
   candidate: IndexCandidate,
@@ -198,9 +209,10 @@ async function testHypoPgCandidate(
     await adapter.executeQuery(
       `SELECT hypopg_create_index('${candidate.indexDDL.replace(/'/g, "''")}')`,
     );
-    const improvedResult = await adapter.executeQuery(
+    const improvedResult = await runReadOnlyExplain(
+      adapter,
       `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-      [...queryParams],
+      queryParams,
     );
     const improvedCost = extractCost(extractPlanRoot(improvedResult.rows?.[0]));
     await adapter.executeQuery("SELECT hypopg_reset()");
@@ -230,10 +242,13 @@ async function analyzeQueryIndexRecommendations(
   sqlStr: string,
   queryParams: readonly unknown[],
 ): Promise<Record<string, unknown>> {
+  // Reject multi-statement stacked queries (`; DROP ...`) and `COPY ... PROGRAM`
+  classifySqlForWrite(sqlStr);
   const hypopgAvailable = await checkHypoPG(adapter);
-  const baselineResult = await adapter.executeQuery(
+  const baselineResult = await runReadOnlyExplain(
+    adapter,
     `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-    [...queryParams],
+    queryParams,
   );
   const baselinePlan = extractPlanRoot(baselineResult.rows?.[0]);
   const baselineCost = extractCost(baselinePlan);

@@ -10,6 +10,7 @@ import {
   getCodeModeTools,
   cleanupCodeMode,
 } from "../codemode/index.js";
+import { registerTrackedTransaction } from "../../transaction-operations.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 
 // Shared mock instances — hoisted so Vitest 4 vi.mock factories can reference them
@@ -259,18 +260,14 @@ describe("Code Mode Tool", () => {
     });
 
     it("should cleanup orphaned transactions on execution failure", async () => {
-      const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
-        typeof vi.fn
-      >;
-      // Before execution: no active transactions
-      getActiveIds.mockReturnValueOnce([]);
-      // After failed execution: orphaned transactions
-      getActiveIds.mockReturnValueOnce(["tx-orphan-1", "tx-orphan-2"]);
-
-      mockPoolInstance.execute.mockResolvedValueOnce({
-        success: false,
-        error: "Runtime error",
-        metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 0.5 },
+      mockPoolInstance.execute.mockImplementationOnce(async () => {
+        registerTrackedTransaction("tx-orphan-1");
+        registerTrackedTransaction("tx-orphan-2");
+        return {
+          success: false,
+          error: "Runtime error",
+          metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 0.5 },
+        };
       });
 
       const tool = createExecuteCodeTool(mockAdapter as PostgresAdapter);
@@ -285,6 +282,29 @@ describe("Code Mode Tool", () => {
       );
       expect(mockAdapter.cleanupTransaction).toHaveBeenCalledWith(
         "tx-orphan-2",
+      );
+    });
+
+    it("should not cleanup other principals' active transactions on execution failure", async () => {
+      const getActiveIds = mockAdapter.getActiveTransactionIds as ReturnType<
+        typeof vi.fn
+      >;
+      getActiveIds.mockReturnValue(["tx-other-principal"]);
+      mockPoolInstance.execute.mockResolvedValueOnce({
+        success: false,
+        error: "Runtime error",
+        metrics: { wallTimeMs: 5, cpuTimeMs: 3, memoryUsedMb: 0.5 },
+      });
+
+      const tool = createExecuteCodeTool(mockAdapter as PostgresAdapter);
+      const result = (await tool.handler(
+        { code: "throw new Error('fail')" },
+        { timestamp: new Date(), requestId: "test" },
+      )) as { success: boolean };
+
+      expect(result.success).toBe(false);
+      expect(mockAdapter.cleanupTransaction).not.toHaveBeenCalledWith(
+        "tx-other-principal",
       );
     });
 

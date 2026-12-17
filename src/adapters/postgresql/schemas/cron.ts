@@ -417,7 +417,7 @@ export const CronCleanupHistorySchema = z.preprocess(
       days: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
       jobId: z.unknown().optional(),
     })
-    .transform((data) => {
+    .transform((data, ctx) => {
       const rawDays = data.olderThanDays as unknown;
       const coercedDays =
         rawDays !== undefined && rawDays !== null ? Number(rawDays) : undefined;
@@ -430,8 +430,14 @@ export const CronCleanupHistorySchema = z.preprocess(
         if (coerced.success) {
           parsedJobId = coerced.data;
         } else {
-          // Invalid jobId format — will surface as structured error in handler
-          throw coerced.error;
+          for (const issue of coerced.error.issues) {
+            ctx.addIssue({
+              code: "custom",
+              message: issue.message,
+              path: ["jobId", ...issue.path],
+            });
+          }
+          return z.NEVER;
         }
       }
 

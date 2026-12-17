@@ -2192,7 +2192,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(result.availableDataPoints).toBe(1);
     });
 
-    it("should handle iteration errors gracefully", async () => {
+    it("should return structured error on iteration failure", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
@@ -2205,7 +2205,8 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         { table: "t", column: "vec", k: 2 },
         mockContext,
       )) as Record<string, unknown>;
-      expect(result.k).toBe(2);
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("cluster error");
     });
 
     it("should handle large vector truncation in centroids", async () => {
@@ -2216,10 +2217,12 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         .mockResolvedValueOnce({
           rows: [{ vec: `[${bigVec}]` }, { vec: `[${bigVec}]` }],
         })
-        .mockRejectedValue(new Error("break")); // stop iterations
+        .mockResolvedValueOnce({
+          rows: [{ new_centroid: `[${bigVec}]` }],
+        });
       const tool = tools.find((t) => t.name === "pg_vector_cluster")!;
       const result = (await tool.handler(
-        { table: "t", column: "vec", k: 2 },
+        { table: "t", column: "vec", k: 2, iterations: 1 },
         mockContext,
       )) as Record<string, unknown>;
       const centroids = result.centroids as { truncated?: boolean }[];
@@ -2231,10 +2234,12 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ vec: "baddata" }, { vec: "[0.1]" }] })
-        .mockRejectedValue(new Error("break"));
+        .mockResolvedValueOnce({
+          rows: [{ new_centroid: "baddata" }],
+        });
       const tool = tools.find((t) => t.name === "pg_vector_cluster")!;
       const result = (await tool.handler(
-        { table: "t", column: "vec", k: 2 },
+        { table: "t", column: "vec", k: 2, iterations: 1 },
         mockContext,
       )) as Record<string, unknown>;
       const centroids = result.centroids as { vector?: unknown }[];

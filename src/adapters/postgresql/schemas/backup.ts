@@ -49,7 +49,7 @@ const CopyExportSchemaParser = CopyExportSchemaBase.extend({
 /**
  * Transformed schema with alias resolution, table shortcut, and schema.table parsing.
  */
-export const CopyExportSchema = CopyExportSchemaParser.transform((input) => {
+export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) => {
   // Apply alias: sql → query
   let query = input.query ?? input.sql;
   let conflictWarning: string | undefined;
@@ -67,7 +67,12 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input) => {
     input.limit !== undefined &&
     (!Number.isInteger(input.limit) || input.limit < 0)
   ) {
-    throw new Error("Validation error: limit must be a non-negative integer");
+    ctx.addIssue({
+      code: "custom",
+      message: "Validation error: limit must be a non-negative integer",
+      path: ["limit"],
+    });
+    return z.NEVER;
   }
 
   // Resolve effective limit:
@@ -121,7 +126,11 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input) => {
   }
 
   if (query === undefined || query === "") {
-    throw new Error("Either query/sql or table parameter is required");
+    ctx.addIssue({
+      code: "custom",
+      message: "Either query/sql or table parameter is required",
+    });
+    return z.NEVER;
   }
   return {
     ...input,

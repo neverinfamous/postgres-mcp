@@ -22,6 +22,7 @@ import {
   isRecord,
 } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
+import { logger } from "../utils/logger.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import type {
   AuditSearchFilters,
@@ -377,9 +378,11 @@ export class AuditLogger {
       await mkdir(dirPath, { recursive: true, mode: 0o700 });
       await chmod(dirPath, 0o700).catch(() => undefined);
       this.dirEnsured = true;
-    } catch {
-      // Directory may already exist — that's fine
-      this.dirEnsured = true;
+    } catch (error: unknown) {
+      this.dirEnsured = false;
+      logger.warn("Failed to create audit log directory", {
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 

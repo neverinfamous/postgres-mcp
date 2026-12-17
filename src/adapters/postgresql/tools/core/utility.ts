@@ -205,8 +205,8 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
         return {
           success: true,
           table: `${schemaName}.${parsed.table}`,
-          cascade: parsed.cascade ?? false,
-          restartIdentity: parsed.restartIdentity ?? false,
+          cascade: parsed.cascade === true,
+          restartIdentity: parsed.restartIdentity === true,
           rowCount,
         };
       } catch (error: unknown) {

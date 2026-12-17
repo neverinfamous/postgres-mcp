@@ -148,7 +148,6 @@ ${SANDBOX_POLYFILLS_JS}
     enumerable: false,
   });
 
-  const wrappedProxyTargets = new WeakMap();
   const buildTruncatedJson = (origSize, maxLen, preview) =>
     '{"truncated":true,"originalSize":' +
     nativeString(nativeNumber(origSize)) +
@@ -160,10 +159,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nullProto = (obj) => nativeSetPrototypeOf(obj, null);
 
   const finalizeResult = function(value, maxSize) {
-    const unwrapped =
-      value !== null && typeof value === "object" && wrappedProxyTargets.has(value)
-        ? wrappedProxyTargets.get(value)
-        : value;
+    const unwrapped = value;
     if (unwrapped === undefined) {
       return nullProto({ __isIsolateSuccess: true });
     }

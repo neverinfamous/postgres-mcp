@@ -401,9 +401,16 @@ async function handleTransactionExecute(
 
   // Check if joining an existing transaction or creating a new one
   const isJoiningExisting = transactionId !== undefined;
-  const txId = isJoiningExisting
-    ? transactionId
-    : await adapter.beginTransaction(isolationLevel, read_only);
+  let txId: string;
+  try {
+    txId = isJoiningExisting
+      ? transactionId
+      : await adapter.beginTransaction(isolationLevel, read_only);
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
+      tool: "pg_transaction_execute",
+    });
+  }
 
   const results: unknown[] = [];
   const progress = buildProgressContext(context);

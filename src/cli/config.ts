@@ -240,9 +240,15 @@ function populateDatabaseFromUrl(
   }
   config.host = url.hostname || "localhost";
   config.port = parsePortOrDefault(url.port, 5432);
-  config.username = decodeURIComponent(url.username);
-  config.password = decodeURIComponent(url.password);
-  config.database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
+  try {
+    config.username = decodeURIComponent(url.username);
+    config.password = decodeURIComponent(url.password);
+    config.database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
+  } catch {
+    throw new ValidationError(
+      `Invalid percent-encoding in PostgreSQL connection URL${source}`,
+    );
+  }
 
   const sslMode = url.searchParams.get("sslmode");
   if (

@@ -301,8 +301,15 @@ async function acquireIsolateEnv(
     memoryLimit: memoryLimitMb,
     ...(snapshot !== null ? { snapshot } : {}),
   });
-  const context = await isolate.createContext();
-  return { isolate, context, hasSnapshot: snapshot !== null };
+  try {
+    const context = await isolate.createContext();
+    return { isolate, context, hasSnapshot: snapshot !== null };
+  } catch (err: unknown) {
+    if (!isolate.isDisposed) {
+      isolate.dispose();
+    }
+    throw err;
+  }
 }
 
 function formatIsolateExecutionResult(
@@ -338,6 +345,7 @@ async function bindIsolateContextGlobals(
   refCleanup: ivm.Reference<unknown>[],
 ): Promise<ivm.Reference<unknown>> {
   const logRef = createSanitizedLogReference(ivmLib, logs, signal);
+  refCleanup.push(logRef);
   const { groupDispatch, manifestJson } = collectDispatchManifest(apiBindings);
   const dispatchRef = createDispatchReference(
     ivmLib,

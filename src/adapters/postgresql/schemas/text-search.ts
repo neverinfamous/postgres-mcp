@@ -305,7 +305,7 @@ export const ToQuerySchemaBase = z.object({
     ),
 });
 
-export const TextSearchConfigSchemaBase = z.object({}).default({});
+export const TextSearchConfigSchemaBase = z.object({}).strict();
 
 // =============================================================================
 // Full Schemas (with preprocess - for handler parsing)
