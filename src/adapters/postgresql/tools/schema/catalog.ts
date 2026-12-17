@@ -28,6 +28,14 @@ import {
   ListConstraintsOutputSchema,
 } from "../../schemas/index.js";
 
+function resolveCatalogLimit(raw: number | undefined): number {
+  if (raw === undefined) return 50;
+  if (!Number.isInteger(raw) || raw < 0) {
+    throw new ValidationError("limit must be a non-negative integer");
+  }
+  return raw;
+}
+
 /**
  * Well-known aliases for PostgreSQL extension names.
  * Users naturally write "pgvector" but the extension registers as "vector".
@@ -154,9 +162,7 @@ async function handleListFunctions(
       conditions.push(`l.lanname = $${String(queryParams.length)}`);
     }
 
-    // Safe coercion for limit
-    const rawLimit = Number(parsed.limit);
-    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
+    const limitVal = resolveCatalogLimit(parsed.limit);
 
     const sql = `SELECT n.nspname as schema, p.proname as name,
                           pg_get_function_arguments(p.oid) as arguments,
@@ -168,20 +174,22 @@ async function handleListFunctions(
                           JOIN pg_language l ON l.oid = p.prolang
                           WHERE ${conditions.join(" AND ")}
                           ORDER BY n.nspname, p.proname
-                          ${limitVal > 0 ? `LIMIT ${String(limitVal)}` : ""}`;
+                          ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}`;
 
     const result =
       queryParams.length > 0
         ? await adapter.executeQuery(sql, queryParams)
         : await adapter.executeQuery(sql);
+    const allRows = result.rows ?? [];
+    const truncated = limitVal > 0 && allRows.length > limitVal;
+    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {
-      functions: result.rows,
-      count: result.rows?.length ?? 0,
+      functions: rows,
+      count: rows.length,
       limit: limitVal,
-      note:
-        limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
-          ? `Results limited to ${String(limitVal)}. Use 'limit' param for more, or 'exclude' to filter out extension schemas.`
-          : undefined,
+      note: truncated
+        ? `Results limited to ${String(limitVal)}. Use 'limit' param for more, or 'exclude' to filter out extension schemas.`
+        : undefined,
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_list_functions" });
@@ -258,23 +266,25 @@ async function handleListTriggers(
                           AND ${whereClause}
                           ORDER BY n.nspname, c.relname, t.tgname`;
 
-    const rawLimit = Number(parsed.limit);
-    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-    const finalSql = limitVal > 0 ? `${sql} LIMIT ${String(limitVal)}` : sql;
+    const limitVal = resolveCatalogLimit(parsed.limit);
+    const finalSql =
+      limitVal > 0 ? `${sql} LIMIT ${String(limitVal + 1)}` : sql;
 
     const result =
       queryParams.length > 0
         ? await adapter.executeQuery(finalSql, queryParams)
         : await adapter.executeQuery(finalSql);
 
+    const allRows = result.rows ?? [];
+    const truncated = limitVal > 0 && allRows.length > limitVal;
+    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {
-      triggers: result.rows,
-      count: result.rows?.length ?? 0,
+      triggers: rows,
+      count: rows.length,
       limit: limitVal,
-      note:
-        limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
-          ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
-          : undefined,
+      note: truncated
+        ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
+        : undefined,
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_list_triggers" });
@@ -378,23 +388,25 @@ async function handleListConstraints(
                           WHERE ${whereClause}
                           ORDER BY n.nspname, c.relname, con.conname`;
 
-    const rawLimit = Number(parsed.limit);
-    const limitVal = Number.isFinite(rawLimit) ? rawLimit : 50;
-    const finalSql = limitVal > 0 ? `${sql} LIMIT ${String(limitVal)}` : sql;
+    const limitVal = resolveCatalogLimit(parsed.limit);
+    const finalSql =
+      limitVal > 0 ? `${sql} LIMIT ${String(limitVal + 1)}` : sql;
 
     const result =
       queryParams.length > 0
         ? await adapter.executeQuery(finalSql, queryParams)
         : await adapter.executeQuery(finalSql);
 
+    const allRows = result.rows ?? [];
+    const truncated = limitVal > 0 && allRows.length > limitVal;
+    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {
-      constraints: result.rows,
-      count: result.rows?.length ?? 0,
+      constraints: rows,
+      count: rows.length,
       limit: limitVal,
-      note:
-        limitVal > 0 && (result.rows?.length ?? 0) >= limitVal
-          ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
-          : undefined,
+      note: truncated
+        ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
+        : undefined,
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {

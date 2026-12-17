@@ -164,7 +164,7 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
         return formatHandlerErrorResponse(error, {
           tool: "pg_cluster",
           ...(parsedTarget.table !== undefined && {
-            table: sanitizeTableName(parsedTarget.table, parsedTarget.schema),
+            table: parsedTarget.table,
           }),
           ...(parsedTarget.index !== undefined && {
             index: parsedTarget.index,

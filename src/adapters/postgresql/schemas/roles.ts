@@ -30,6 +30,9 @@ export const RoleListSchemaBase = z.object({
     .describe("Include system roles (pg_* prefixed, default: false)"),
   limit: z
     .number()
+    .int()
+    .min(1)
+    .max(1000)
     .optional()
     .describe("Maximum number of roles to return (default: 50)"),
 });
