@@ -7,7 +7,7 @@
 import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
-import { stringifyWithTokenEstimate } from "../../../server/help-formatters.js";
+import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
   fenceUntrustedContent,

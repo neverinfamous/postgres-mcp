@@ -5,7 +5,6 @@
 import { TOOL_GROUPS } from "../filtering/tool-constants.js";
 import { getToolGroup } from "../filtering/tool-filter.js";
 import { isRecord } from "../utils/type-guards.js";
-import { estimateTokens } from "../utils/tokens.js";
 import type { ToolDefinition } from "../types/index.js";
 import {
   extractJsonSchema,
@@ -14,18 +13,7 @@ import {
 } from "./schema-extractor.js";
 import { toolNameToMethodName } from "../codemode/api/group-api.js";
 
-export function stringifyWithTokenEstimate(payload: object): string {
-  const initial = JSON.stringify(
-    { ...payload, _meta: { tokenEstimate: 0 } },
-    null,
-    2,
-  );
-  const tokenEstimate = estimateTokens(initial, "json");
-  const needle = '"tokenEstimate": 0';
-  const idx = initial.lastIndexOf(needle);
-  if (idx === -1) return initial;
-  return `${initial.slice(0, idx)}"tokenEstimate": ${String(tokenEstimate)}${initial.slice(idx + needle.length)}`;
-}
+export { stringifyWithTokenEstimate } from "../utils/tokens.js";
 
 const TOOL_GROUP_SETS = new Map<string, ReadonlySet<string>>(
   Object.entries(TOOL_GROUPS).map(([k, list]) => [k, new Set<string>(list)]),

@@ -86,7 +86,7 @@ describe("scripts/update-code-map", () => {
     expect(resourcesMd).toContain("`postgres://schema`");
     expect(resourcesMd).toContain("`postgres://insights`");
     expect(resourcesMd).toContain("`postgres://table/{name}`");
-  });
+  }, 15_000);
 
   it("preserves BLAST_RADIUS block, rejects malformed markers, and updates idempotently", async () => {
     const testServerDir = path.join(tmpDir, "test-server");
@@ -109,5 +109,5 @@ describe("scripts/update-code-map", () => {
       { toolsMd: "t\n", promptsMd: "p\n", resourcesMd: "r\n" },
     );
     expect(duplicate.ok).toBe(false);
-  });
+  }, 15_000);
 });

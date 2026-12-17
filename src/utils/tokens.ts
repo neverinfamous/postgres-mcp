@@ -176,3 +176,19 @@ export function estimatePayloadTokens(value: unknown): number {
   }
   return estimateJsonTokens(value);
 }
+
+/**
+ * Serialize a JSON object payload with an inline `_meta.tokenEstimate` field.
+ */
+export function stringifyWithTokenEstimate(payload: object): string {
+  const initial = JSON.stringify(
+    { ...payload, _meta: { tokenEstimate: 0 } },
+    null,
+    2,
+  );
+  const tokenEstimate = estimateTokens(initial, "json");
+  const needle = '"tokenEstimate": 0';
+  const idx = initial.lastIndexOf(needle);
+  if (idx === -1) return initial;
+  return `${initial.slice(0, idx)}"tokenEstimate": ${String(tokenEstimate)}${initial.slice(idx + needle.length)}`;
+}
