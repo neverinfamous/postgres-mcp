@@ -157,12 +157,24 @@ export const FindSchema = z.object({
     return val;
   }, z.array(z.string()).optional()),
   limit: z.preprocess(
-    (val) => (val !== undefined ? Number(val) : 50),
-    z.number().default(50),
+    (val) => {
+      if (val === undefined) return undefined;
+      if (typeof val === "string" && /^\d+$/.test(val.trim())) {
+        return Number(val.trim());
+      }
+      return val;
+    },
+    z.number().int().min(1).max(1000).default(50),
   ),
   offset: z.preprocess(
-    (val) => (val !== undefined ? Number(val) : 0),
-    z.number().default(0),
+    (val) => {
+      if (val === undefined) return undefined;
+      if (typeof val === "string" && /^\d+$/.test(val.trim())) {
+        return Number(val.trim());
+      }
+      return val;
+    },
+    z.number().int().min(0).default(0),
   ),
 });
 

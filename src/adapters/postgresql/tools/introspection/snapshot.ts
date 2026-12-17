@@ -76,7 +76,7 @@ function buildSnapshotQueryContext(parsed: {
         : "",
     schemaWhere,
     limit,
-    limitClause: `LIMIT ${String(limit)}`,
+    limitClause: `LIMIT ${String(limit + 1)}`,
     qp: schemaParams.length > 0 ? schemaParams : undefined,
   };
 }
@@ -230,13 +230,17 @@ function recordSection(
   snapshotKey: string,
   statKey: string,
   result: QueryResult | null,
-): void {
-  if (result === null) return;
-  if (result.rows && result.rows.length > 0) {
-    snapshot[snapshotKey] = stripNulls(result.rows);
+  limit: number,
+): boolean {
+  if (result === null) return false;
+  const allRows = result.rows ?? [];
+  const truncated = allRows.length > limit;
+  const rows = truncated ? allRows.slice(0, limit) : allRows;
+  if (rows.length > 0) {
+    snapshot[snapshotKey] = stripNulls(rows);
+    stats[statKey] = rows.length;
   }
-  const len = result.rows?.length ?? 0;
-  if (len > 0) stats[statKey] = len;
+  return truncated;
 }
 
 async function handleSchemaSnapshot(
@@ -255,21 +259,19 @@ async function handleSchemaSnapshot(
 
     const snapshot: Record<string, unknown> = {};
     const finalStats: Record<string, number> = {};
-    recordSection(snapshot, finalStats, "tables", "tables", core[0]);
-    recordSection(snapshot, finalStats, "views", "views", core[1]);
-    recordSection(snapshot, finalStats, "indexes", "indexes", core[2]);
-    recordSection(snapshot, finalStats, "constraints", "constraints", core[3]);
-    recordSection(snapshot, finalStats, "functions", "functions", secondary[0]);
-    recordSection(snapshot, finalStats, "triggers", "triggers", secondary[1]);
-    recordSection(snapshot, finalStats, "sequences", "sequences", secondary[2]);
-    recordSection(snapshot, finalStats, "types", "customTypes", secondary[3]);
-    recordSection(snapshot, finalStats, "extensions", "extensions", secondary[4]);
+    const sectionTruncated = [
+      recordSection(snapshot, finalStats, "tables", "tables", core[0], ctx.limit),
+      recordSection(snapshot, finalStats, "views", "views", core[1], ctx.limit),
+      recordSection(snapshot, finalStats, "indexes", "indexes", core[2], ctx.limit),
+      recordSection(snapshot, finalStats, "constraints", "constraints", core[3], ctx.limit),
+      recordSection(snapshot, finalStats, "functions", "functions", secondary[0], ctx.limit),
+      recordSection(snapshot, finalStats, "triggers", "triggers", secondary[1], ctx.limit),
+      recordSection(snapshot, finalStats, "sequences", "sequences", secondary[2], ctx.limit),
+      recordSection(snapshot, finalStats, "types", "customTypes", secondary[3], ctx.limit),
+      recordSection(snapshot, finalStats, "extensions", "extensions", secondary[4], ctx.limit),
+    ];
 
-    const truncated =
-      (finalStats["tables"] ?? 0) >= ctx.limit ||
-      (finalStats["views"] ?? 0) >= ctx.limit ||
-      (finalStats["indexes"] ?? 0) >= ctx.limit ||
-      (finalStats["constraints"] ?? 0) >= ctx.limit;
+    const truncated = sectionTruncated.some(Boolean);
 
     return {
       success: true,

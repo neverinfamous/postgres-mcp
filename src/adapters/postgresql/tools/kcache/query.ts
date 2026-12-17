@@ -97,6 +97,27 @@ function buildQueryStatsFilters(parsed: {
   };
 }
 
+function validateKcacheQueryBounds(parsed: {
+  limit?: number | undefined;
+  queryPreviewLength?: number | undefined;
+}): void {
+  if (
+    parsed.limit !== undefined &&
+    (!Number.isInteger(parsed.limit) || parsed.limit < 1)
+  ) {
+    throw new ValidationError("limit must be an integer >= 1");
+  }
+  if (
+    parsed.queryPreviewLength !== undefined &&
+    (!Number.isInteger(parsed.queryPreviewLength) ||
+      parsed.queryPreviewLength < 0)
+  ) {
+    throw new ValidationError(
+      "queryPreviewLength must be a non-negative integer",
+    );
+  }
+}
+
 async function handleKcacheQueryStats(
   adapter: PostgresAdapter,
   params: unknown,
@@ -114,9 +135,7 @@ async function handleKcacheQueryStats(
       })
       .parse(params ?? {});
 
-    if (parsed.limit !== undefined && parsed.limit < 1) {
-      throw new ValidationError("limit must be greater than or equal to 1");
-    }
+    validateKcacheQueryBounds(parsed);
     if (parsed.orderBy !== undefined && !VALID_ORDER_BY.includes(parsed.orderBy)) {
       throw new ValidationError(
         `Invalid orderBy value "${parsed.orderBy}". Valid options: ${VALID_ORDER_BY.join(", ")}`,
@@ -203,9 +222,7 @@ async function handleKcacheTopCpu(
         compact: z.boolean().optional(),
       })
       .parse(params ?? {});
-    if (parsed.limit !== undefined && parsed.limit < 1) {
-      throw new ValidationError("limit must be greater than or equal to 1");
-    }
+    validateKcacheQueryBounds(parsed);
 
     const effectiveLimit = Math.min(parsed.limit ?? 5, 100);
     const previewLen = resolvePreviewLength(parsed.queryPreviewLength);
@@ -294,9 +311,7 @@ async function handleKcacheTopIo(
         { validOptions: VALID_IO_TYPES },
       );
     }
-    if (parsed.limit !== undefined && parsed.limit < 1) {
-      throw new ValidationError("limit must be greater than or equal to 1");
-    }
+    validateKcacheQueryBounds(parsed);
 
     const effectiveLimit = Math.min(parsed.limit ?? 5, 100);
     const previewLen = resolvePreviewLength(parsed.queryPreviewLength);

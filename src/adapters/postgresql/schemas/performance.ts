@@ -15,12 +15,13 @@ const defaultToEmpty = (val: unknown): unknown => val ?? {};
  * Returns undefined for non-numeric strings so .optional() defaults kick in.
  * Prevents NaN leaking into SQL via z.coerce.number().
  */
-const coerceNumber = (val: unknown): unknown =>
-  typeof val === "string"
-    ? isNaN(Number(val))
-      ? undefined
-      : Number(val)
-    : val;
+const coerceNumber = (val: unknown): unknown => {
+  if (typeof val !== "string") return val;
+  const trimmed = val.trim();
+  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
+  const n = Number(trimmed);
+  return Number.isFinite(n) ? n : undefined;
+};
 
 /**
  * Preprocess explain params to normalize aliases.

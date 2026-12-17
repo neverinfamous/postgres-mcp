@@ -197,6 +197,18 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
 // LAG / LEAD
 // =============================================================================
 
+function resolvePositiveWindowInt(
+  val: unknown,
+  defaultVal: number,
+  paramName: string,
+): number {
+  if (val === undefined) return defaultVal;
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 1) {
+    throw new ValidationError(`${paramName} must be a positive integer`);
+  }
+  return val;
+}
+
 export function createStatsLagLeadTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -216,10 +228,7 @@ export function createStatsLagLeadTool(
         if (!ALLOWED_LAG_DIRECTIONS.has(parsed.direction)) {
           throw new ValidationError(`Invalid direction: '${parsed.direction}'`);
         }
-        const offset =
-          typeof parsed.offset === "number" && Number.isSafeInteger(parsed.offset) && parsed.offset > 0
-            ? parsed.offset
-            : 1;
+        const offset = resolvePositiveWindowInt(parsed.offset, 1, "offset");
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const safeCol = sanitizeIdentifier(parsed.column);
@@ -336,12 +345,11 @@ export function createStatsMovingAvgTool(
       try {
         const parsed = StatsMovingAvgSchema.parse(params);
 
-        const windowSize =
-          typeof parsed.windowSize === "number" &&
-          Number.isSafeInteger(parsed.windowSize) &&
-          parsed.windowSize > 0
-            ? parsed.windowSize
-            : 3;
+        const windowSize = resolvePositiveWindowInt(
+          parsed.windowSize,
+          3,
+          "windowSize",
+        );
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const safeCol = sanitizeIdentifier(parsed.column);
@@ -394,12 +402,7 @@ export function createStatsNtileTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = StatsNtileSchema.parse(params);
 
-        const buckets =
-          typeof parsed.buckets === "number" &&
-          Number.isSafeInteger(parsed.buckets) &&
-          parsed.buckets > 0
-            ? parsed.buckets
-            : 4;
+        const buckets = resolvePositiveWindowInt(parsed.buckets, 4, "buckets");
         const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
         const partition = partitionClause(parsed.partitionBy);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
