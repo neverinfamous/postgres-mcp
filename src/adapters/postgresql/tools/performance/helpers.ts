@@ -36,13 +36,13 @@ export async function validatePerformanceTableExists(
   const [schemaResult, tableResult] = await Promise.all([
     schema
       ? adapter.executeQuery(
-          `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
+          `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
           [schema],
         )
       : Promise.resolve(null),
     table
       ? adapter.executeQuery(
-          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+          `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
           [targetSchema, table],
         )
       : Promise.resolve(null),
@@ -59,4 +59,18 @@ export async function validatePerformanceTableExists(
       `Table "${targetSchema}.${table}" does not exist`,
     );
   }
+}
+
+/** Resolve totalCount from primary COUNT(*) OVER() row or fallback COUNT(*) query. */
+export async function resolveTotalCount(
+  adapter: PostgresAdapter,
+  rowTotal: unknown,
+  countSql: string,
+  queryParams: readonly unknown[] = [],
+): Promise<number | undefined> {
+  if (rowTotal !== undefined && rowTotal !== null) {
+    return toNum(rowTotal) ?? undefined;
+  }
+  const countResult = await adapter.executeQuery(countSql, [...queryParams]);
+  return toNum(countResult.rows?.[0]?.["total"]) ?? undefined;
 }

@@ -52,25 +52,68 @@ function cteKey(tok: PgToken): string {
 
 const FROM_SKIP_MODIFIERS = new Set(["ONLY", "LATERAL", "ROWS", "FROM"]);
 
-function skipParenGroup(tokens: readonly PgToken[], openIdx: number): number {
-  let depth = 0;
-  for (let i = openIdx; i < tokens.length; i++) {
+interface RelationRange {
+  start: number;
+  end: number;
+  inheritedCtes: ReadonlySet<string>;
+  depth: number;
+}
+
+const MAX_RECURSION_DEPTH = 64;
+
+function buildParenMatchMap(tokens: readonly PgToken[]): Int32Array {
+  const match = new Int32Array(tokens.length);
+  match.fill(-1);
+  const stack: number[] = [];
+  for (let i = 0; i < tokens.length; i++) {
     const kind = tokens[i]?.kind;
-    if (kind === "lparen") depth++;
-    else if (kind === "rparen") {
-      depth--;
-      if (depth === 0) return i + 1;
+    if (kind === "lparen") {
+      stack.push(i);
+    } else if (kind === "rparen") {
+      const openIdx = stack.pop();
+      if (openIdx !== undefined) {
+        match[openIdx] = i + 1;
+      }
     }
   }
-  return tokens.length;
+  return match;
+}
+
+function skipParenGroup(
+  parenEnd: Int32Array,
+  openIdx: number,
+  fallbackEnd: number,
+): number {
+  const matched = parenEnd[openIdx];
+  return matched !== undefined && matched >= 0 ? matched : fallbackEnd;
+}
+
+function dispatchSubRange(
+  tokens: readonly PgToken[],
+  parenEnd: Int32Array,
+  start: number,
+  end: number,
+  inheritedCtes: ReadonlySet<string>,
+  relations: ExtractedSqlRelation[],
+  pendingQueue: RelationRange[],
+  depth: number,
+): void {
+  if (depth < MAX_RECURSION_DEPTH) {
+    processRangeDfs(tokens, parenEnd, start, end, inheritedCtes, relations, pendingQueue, depth + 1);
+  } else {
+    pendingQueue.push({ start, end, inheritedCtes, depth: depth + 1 });
+  }
 }
 
 function parseWithClause(
   tokens: readonly PgToken[],
+  parenEnd: Int32Array,
   withIdx: number,
   end: number,
   cteNames: Set<string>,
   relations: ExtractedSqlRelation[],
+  pendingRanges: RelationRange[],
+  depth: number,
 ): number {
   let pos = withIdx + 1;
   const isRecursive =
@@ -83,7 +126,7 @@ function parseWithClause(
     if (nameTok?.kind !== "word" && nameTok?.kind !== "ident") break;
     pos++;
     if (tokens[pos]?.kind === "lparen") {
-      pos = Math.min(skipParenGroup(tokens, pos), end);
+      pos = Math.min(skipParenGroup(parenEnd, pos, tokens.length), end);
     }
     if (tokens[pos]?.kind !== "word" || tokens[pos]?.upper !== "AS") break;
     pos++;
@@ -92,12 +135,12 @@ function parseWithClause(
       pos++;
     }
     if (tokens[pos]?.kind !== "lparen") break;
-    const bodyEnd = Math.min(skipParenGroup(tokens, pos), end);
+    const bodyEnd = Math.min(skipParenGroup(parenEnd, pos, tokens.length), end);
     if (isRecursive) {
       cteNames.add(cteKey(nameTok));
-      extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
+      dispatchSubRange(tokens, parenEnd, pos + 1, bodyEnd - 1, cteNames, relations, pendingRanges, depth);
     } else {
-      extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
+      dispatchSubRange(tokens, parenEnd, pos + 1, bodyEnd - 1, cteNames, relations, pendingRanges, depth);
       cteNames.add(cteKey(nameTok));
     }
     pos = bodyEnd;
@@ -112,19 +155,22 @@ function parseWithClause(
 
 function readSingleRelation(
   tokens: readonly PgToken[],
+  parenEnd: Int32Array,
   idx: number,
   end: number,
   cteNames: ReadonlySet<string>,
   relations: ExtractedSqlRelation[],
   allowFunctionCall: boolean,
+  pendingRanges: RelationRange[],
+  depth: number,
 ): number {
   const first = tokens[idx];
   if (first === undefined || (first.kind !== "word" && first.kind !== "ident")) {
     return idx + 1;
   }
   if (allowFunctionCall && tokens[idx + 1]?.kind === "lparen") {
-    const closeAfter = Math.min(skipParenGroup(tokens, idx + 1), end);
-    extractRelationsFromRange(tokens, idx + 2, closeAfter - 1, cteNames, relations);
+    const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 1, tokens.length), end);
+    dispatchSubRange(tokens, parenEnd, idx + 2, closeAfter - 1, cteNames, relations, pendingRanges, depth);
     return closeAfter;
   }
   if (
@@ -134,8 +180,8 @@ function readSingleRelation(
   ) {
     const tbl = tokens[idx + 2];
     if (allowFunctionCall && tokens[idx + 3]?.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(tokens, idx + 3), end);
-      extractRelationsFromRange(tokens, idx + 4, closeAfter - 1, cteNames, relations);
+      const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 3, tokens.length), end);
+      dispatchSubRange(tokens, parenEnd, idx + 4, closeAfter - 1, cteNames, relations, pendingRanges, depth);
       return closeAfter;
     }
     if (tbl !== undefined) relations.push({ schema: first.raw, table: tbl.raw });
@@ -147,10 +193,13 @@ function readSingleRelation(
 
 function extractFromList(
   tokens: readonly PgToken[],
+  parenEnd: Int32Array,
   startIdx: number,
   end: number,
   cteNames: ReadonlySet<string>,
   relations: ExtractedSqlRelation[],
+  pendingRanges: RelationRange[],
+  depth: number,
 ): number {
   let idx = startIdx;
   let expectRelation = true;
@@ -159,14 +208,23 @@ function extractFromList(
     if (tok === undefined || tok.kind === "semi") break;
     if (tok.kind === "word" && FROM_CLAUSE_END_KEYWORDS.has(tok.upper)) break;
     if (tok.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(tokens, idx), end);
+      const closeAfter = Math.min(skipParenGroup(parenEnd, idx, tokens.length), end);
       const innerFirst = tokens[idx + 1];
       const isSubquery =
         innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
-      if (expectRelation && !isSubquery) {
-        extractFromList(tokens, idx + 1, closeAfter - 1, cteNames, relations);
+      if (expectRelation && !isSubquery && depth < MAX_RECURSION_DEPTH) {
+        extractFromList(
+          tokens,
+          parenEnd,
+          idx + 1,
+          closeAfter - 1,
+          cteNames,
+          relations,
+          pendingRanges,
+          depth + 1,
+        );
       } else {
-        extractRelationsFromRange(tokens, idx + 1, closeAfter - 1, cteNames, relations);
+        dispatchSubRange(tokens, parenEnd, idx + 1, closeAfter - 1, cteNames, relations, pendingRanges, depth);
       }
       idx = closeAfter;
       expectRelation = false;
@@ -185,7 +243,7 @@ function extractFromList(
       idx++;
       continue;
     }
-    idx = readSingleRelation(tokens, idx, end, cteNames, relations, true);
+    idx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, true, pendingRanges, depth);
     expectRelation = false;
   }
   return idx - 1;
@@ -193,10 +251,13 @@ function extractFromList(
 
 function extractSingleClauseRelation(
   tokens: readonly PgToken[],
+  parenEnd: Int32Array,
   clauseIdx: number,
   end: number,
   cteNames: ReadonlySet<string>,
   relations: ExtractedSqlRelation[],
+  pendingRanges: RelationRange[],
+  depth: number,
 ): number {
   let idx = clauseIdx + 1;
   while (
@@ -217,41 +278,92 @@ function extractSingleClauseRelation(
   if (first.kind === "word" && RELATION_PREDECESSORS.has(first.upper)) {
     return clauseIdx;
   }
-  return readSingleRelation(tokens, idx, end, cteNames, relations, false) - 1;
+  return readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, false, pendingRanges, depth) - 1;
 }
 
-function extractRelationsFromRange(
+function processRangeDfs(
   tokens: readonly PgToken[],
+  parenEnd: Int32Array,
   start: number,
   end: number,
   inheritedCtes: ReadonlySet<string>,
   relations: ExtractedSqlRelation[],
+  pendingRanges: RelationRange[],
+  depth: number,
 ): void {
-  let cteNames = new Set(inheritedCtes);
+  let mutableCtes: Set<string> | null = null;
   for (let i = start; i < end; i++) {
     const tok = tokens[i];
     if (tok === undefined) continue;
     if (tok.kind === "semi") {
-      cteNames = new Set(inheritedCtes);
+      mutableCtes = null;
       continue;
     }
+    const activeCtes: ReadonlySet<string> = mutableCtes ?? inheritedCtes;
     if (tok.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(tokens, i), end);
-      extractRelationsFromRange(tokens, i + 1, closeAfter - 1, cteNames, relations);
+      const closeAfter = Math.min(skipParenGroup(parenEnd, i, tokens.length), end);
+      dispatchSubRange(tokens, parenEnd, i + 1, closeAfter - 1, activeCtes, relations, pendingRanges, depth);
       i = closeAfter - 1;
       continue;
     }
     if (tok.kind === "word" && tok.upper === "WITH") {
-      const afterWith = parseWithClause(tokens, i, end, cteNames, relations);
+      mutableCtes ??= new Set(inheritedCtes);
+      const afterWith = parseWithClause(
+        tokens,
+        parenEnd,
+        i,
+        end,
+        mutableCtes,
+        relations,
+        pendingRanges,
+        depth,
+      );
       if (afterWith > i + 1) i = afterWith - 1;
       continue;
     }
     if (tok.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) continue;
     const advancedTo =
       tok.upper === "FROM" || tok.upper === "USING"
-        ? extractFromList(tokens, i + 1, end, cteNames, relations)
-        : extractSingleClauseRelation(tokens, i, end, cteNames, relations);
+        ? extractFromList(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth)
+        : extractSingleClauseRelation(
+            tokens,
+            parenEnd,
+            i,
+            end,
+            activeCtes,
+            relations,
+            pendingRanges,
+            depth,
+          );
     if (advancedTo > i) i = advancedTo;
+  }
+}
+
+function extractRelationsFromRange(
+  tokens: readonly PgToken[],
+  parenEnd: Int32Array,
+  initialStart: number,
+  initialEnd: number,
+  initialCtes: ReadonlySet<string>,
+  relations: ExtractedSqlRelation[],
+): void {
+  const workQueue: RelationRange[] = [
+    { start: initialStart, end: initialEnd, inheritedCtes: initialCtes, depth: 0 },
+  ];
+  let qIdx = 0;
+  while (qIdx < workQueue.length) {
+    const frame = workQueue[qIdx++];
+    if (frame === undefined) break;
+    processRangeDfs(
+      tokens,
+      parenEnd,
+      frame.start,
+      frame.end,
+      frame.inheritedCtes,
+      relations,
+      workQueue,
+      frame.depth,
+    );
   }
 }
 
@@ -261,7 +373,8 @@ function extractRelationsFromRange(
  */
 export function extractSqlRelations(sql: string): ExtractedSqlRelation[] {
   const tokens = tokenizePgSql(sql);
+  const parenEnd = buildParenMatchMap(tokens);
   const relations: ExtractedSqlRelation[] = [];
-  extractRelationsFromRange(tokens, 0, tokens.length, new Set(), relations);
+  extractRelationsFromRange(tokens, parenEnd, 0, tokens.length, new Set(), relations);
   return relations;
 }

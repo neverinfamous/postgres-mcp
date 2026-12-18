@@ -310,7 +310,7 @@ async function lookupColumnDimensions(
   | { ok: false; error: Record<string, unknown> }
 > {
   const existsResult = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
     [schemaName, table, column],
   );
   if ((existsResult.rows?.length ?? 0) === 0) {
@@ -342,11 +342,14 @@ async function lookupColumnDimensions(
     };
   }
 
-  const typeResult = await adapter.executeQuery(
-    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-    [schemaName, table, column],
-  );
-  const udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
+  let udtName = asOptionalString(existsResult.rows?.[0]?.["udt_name"]);
+  if (udtName === undefined) {
+    const typeResult = await adapter.executeQuery(
+      `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+      [schemaName, table, column],
+    );
+    udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
+  }
   if (udtName !== "vector") {
     return {
       ok: false,

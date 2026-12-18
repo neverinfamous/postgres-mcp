@@ -56,13 +56,16 @@ async function handleStatStatements(
     const result = await adapter.executeQuery(
       `SELECT query, calls, total_exec_time as total_time,
               mean_exec_time as mean_time, rows,
-              shared_blks_hit, shared_blks_read
+              shared_blks_hit, shared_blks_read,
+              COUNT(*) OVER() as total_count
        FROM pg_stat_statements
        ORDER BY ${orderBy === "total_time" ? "total_exec_time" : orderBy} DESC
        LIMIT ${String(limit)}`,
     );
+    const rowTotal = result.rows?.[0]?.["total_count"];
     const statements = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
+        const { total_count: _tc, ...rest } = row;
         const queryVal = row["query"];
         const query = typeof queryVal === "string" ? queryVal : "";
         const truncatedQuery =
@@ -70,7 +73,7 @@ async function handleStatStatements(
             ? query.substring(0, truncateLen) + "..."
             : query;
         return {
-          ...row,
+          ...rest,
           query: truncatedQuery,
           queryTruncated: truncateLen !== null && query.length > truncateLen,
           calls: toNum(row["calls"]),
@@ -87,10 +90,15 @@ async function handleStatStatements(
       count: statements.length,
     };
     if (statements.length === limit) {
-      const countResult = await adapter.executeQuery(
-        `SELECT COUNT(*) as total FROM pg_stat_statements`,
-      );
-      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+      let totalCount: number | undefined;
+      if (rowTotal !== undefined && rowTotal !== null) {
+        totalCount = toNum(rowTotal) ?? undefined;
+      } else {
+        const countResult = await adapter.executeQuery(
+          `SELECT COUNT(*) as total FROM pg_stat_statements`,
+        );
+        totalCount = toNum(countResult.rows?.[0]?.["total"]) ?? undefined;
+      }
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
     } else {
@@ -228,11 +236,13 @@ async function handleQueryPlanStats(
               shared_blks_hit, shared_blks_read,
               CASE WHEN shared_blks_hit + shared_blks_read > 0
                 THEN round((100.0 * shared_blks_hit / (shared_blks_hit + shared_blks_read))::numeric, 2)
-                ELSE 100 END as cache_hit_pct
+                ELSE 100 END as cache_hit_pct,
+              COUNT(*) OVER() as total_count
        FROM pg_stat_statements
        ORDER BY total_plan_time + total_exec_time DESC
        LIMIT ${String(limit)}`,
     );
+    const rowTotal = result.rows?.[0]?.["total_count"];
     const queryPlanStats = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
         const queryVal = row["query"];
@@ -264,10 +274,15 @@ async function handleQueryPlanStats(
       hint: "High plan_pct indicates queries spending significant time in planning. Consider prepared statements.",
     };
     if (queryPlanStats.length === limit) {
-      const countResult = await adapter.executeQuery(
-        `SELECT COUNT(*) as total FROM pg_stat_statements`,
-      );
-      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+      let totalCount: number | undefined;
+      if (rowTotal !== undefined && rowTotal !== null) {
+        totalCount = toNum(rowTotal) ?? undefined;
+      } else {
+        const countResult = await adapter.executeQuery(
+          `SELECT COUNT(*) as total FROM pg_stat_statements`,
+        );
+        totalCount = toNum(countResult.rows?.[0]?.["total"]) ?? undefined;
+      }
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
     }

@@ -289,7 +289,7 @@ export const SANDBOX_FORMAT_LOG_JS = `
 `;
 
 export const SANDBOX_MANIFEST_BINDER_JS = `
-  globalThis.__bindPgManifest = function(dispatchRef, manifestJson) {
+  globalThis.__bindPgManifest = function(dispatchRef, manifestJson, helpRef) {
     const manifest = nativeJsonParse(manifestJson);
     const NativeBuf = globalThis.Buffer;
     const fastRpcArgReplacer = function(k, v) {
@@ -302,7 +302,9 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       }
       return v;
     };
-    const hasSpecialArg = (val, depth) => {
+    const hasSpecialArg = (val, depth, budget) => {
+      if (budget.remaining <= 0) return true;
+      budget.remaining--;
       if (depth > 8 || val === null) return false;
       const t = typeof val;
       if (t === "bigint") return true;
@@ -310,19 +312,19 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       if (val instanceof Error || (val instanceof Uint8Array && !(NativeBuf && val instanceof NativeBuf))) return true;
       if (Array.isArray(val)) {
         for (let i = 0; i < val.length; i++) {
-          if (hasSpecialArg(val[i], depth + 1)) return true;
+          if (hasSpecialArg(val[i], depth + 1, budget)) return true;
         }
         return false;
       }
       for (const k in val) {
-        if (Object.hasOwn(val, k) && hasSpecialArg(val[k], depth + 1)) return true;
+        if (Object.hasOwn(val, k) && hasSpecialArg(val[k], depth + 1, budget)) return true;
       }
       return false;
     };
     const serializeRpcArgs = (args) => {
       let safeStr;
       try {
-        safeStr = hasSpecialArg(args, 0)
+        safeStr = hasSpecialArg(args, 0, { remaining: 256 })
           ? nativeJsonStringify(args, fastRpcArgReplacer)
           : nativeJsonStringify(args);
       } catch {
@@ -355,8 +357,18 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       });
       return globalThis.wrapPromise(promise, methodName);
     };
-    const makeHelpFn = (helpPayloadJson) => () => nativeJsonParse(helpPayloadJson);
-    const makeLazyGroup = (groupName, methodNames, groupHelpJson) => {
+    const makeHelpFn = (groupName) => {
+      const asyncFallback = makeMethod(groupName, "help");
+      return () => {
+        const helpPayloadJson = helpRef.applySync(undefined, [groupName], {
+          result: { copy: true },
+        });
+        return helpPayloadJson !== undefined
+          ? nativeJsonParse(helpPayloadJson)
+          : asyncFallback();
+      };
+    };
+    const makeLazyGroup = (groupName, methodNames) => {
       const group = {};
       const props = {};
       for (let i = 0; i < methodNames.length; i++) {
@@ -364,8 +376,8 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         let cached;
         const getFn = () => {
           if (cached === undefined) {
-            cached = methodName === "help" && groupHelpJson !== undefined
-              ? makeHelpFn(groupHelpJson)
+            cached = methodName === "help"
+              ? makeHelpFn(groupName)
               : makeMethod(groupName, methodName);
           }
           return cached;
@@ -378,14 +390,13 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
 
     const rawPg = {};
     const pgProps = {};
-    const groupHelpMap = manifest.groupHelp || {};
     const groupNames = nativeObjectKeys(manifest.groups);
     for (let i = 0; i < groupNames.length; i++) {
       const groupName = groupNames[i];
       let cachedGroup;
       const getGroup = () => {
         if (cachedGroup === undefined) {
-          cachedGroup = makeLazyGroup(groupName, manifest.groups[groupName], groupHelpMap[groupName]);
+          cachedGroup = makeLazyGroup(groupName, manifest.groups[groupName]);
         }
         return cachedGroup;
       };
@@ -396,8 +407,8 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       let cachedFn;
       const getTopFn = () => {
         if (cachedFn === undefined) {
-          cachedFn = topName === "help" && manifest.topHelp !== undefined
-            ? makeHelpFn(manifest.topHelp)
+          cachedFn = topName === "help"
+            ? makeHelpFn("")
             : makeMethod("", topName);
         }
         return cachedFn;

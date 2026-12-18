@@ -21,7 +21,11 @@ import {
   CacheHitRatioInputSchema,
   CacheHitRatioOutputSchema,
 } from "../../schemas/index.js";
-import { toNum, validatePerformanceTableExists } from "./helpers.js";
+import {
+  resolveTotalCount,
+  toNum,
+  validatePerformanceTableExists,
+} from "./helpers.js";
 
 // ─── pg_locks ────────────────────────────────────────────────────────────────
 
@@ -132,24 +136,25 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
                         SELECT schemaname, relname as table_name,
                                n_live_tup as live_tuples, n_dead_tup as dead_tuples,
                                CASE WHEN n_live_tup > 0 THEN round((100.0 * n_dead_tup / n_live_tup)::numeric, 2) ELSE 0 END as dead_pct,
-                               relid
+                               relid, COUNT(*) OVER() as total_count
                         FROM pg_stat_user_tables
                         WHERE ${whereClause}
                         ORDER BY n_dead_tup DESC
                         ${limit !== null ? `LIMIT ${String(limit)}` : ""}
                       )
                       SELECT schemaname, table_name, live_tuples, dead_tuples, dead_pct,
-                             pg_size_pretty(pg_table_size(relid)) as table_size
+                             pg_size_pretty(pg_table_size(relid)) as table_size, total_count
                       FROM top_bloat`;
 
         const result = await adapter.executeQuery(sql, queryParams);
+        const rowTotal = result.rows?.[0]?.["total_count"];
         // Coerce numeric fields to JavaScript numbers
         const tables = (result.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            ...row,
-            live_tuples: toNum(row["live_tuples"]),
-            dead_tuples: toNum(row["dead_tuples"]),
-            dead_pct: toNum(row["dead_pct"]),
+          ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
+            ...rest,
+            live_tuples: toNum(rest["live_tuples"]),
+            dead_tuples: toNum(rest["dead_tuples"]),
+            dead_pct: toNum(rest["dead_pct"]),
           }),
         );
         const response: Record<string, unknown> = {
@@ -159,9 +164,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         };
         // Add totalCount if results were limited
         if (limit !== null && tables.length === limit) {
-          const countSql = `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`;
-          const countResult = await adapter.executeQuery(countSql, queryParams);
-          const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+          const totalCount = await resolveTotalCount(adapter, rowTotal, `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`, queryParams);
           response["totalCount"] = totalCount;
           response["truncated"] = (totalCount ?? 0) > limit;
         }

@@ -44,7 +44,9 @@ describe("parseToolFilter()", () => {
     await bench(
       "no filter (all tools)",
       () => {
-        parseToolFilter(undefined);
+        const cfg = parseToolFilter(undefined);
+        if (cfg.enabledTools.size === 0) throw new Error("Expected tools");
+        return cfg;
       },
     ).run({ iterations: 2000, warmupIterations: 20 });
   });
@@ -53,7 +55,9 @@ describe("parseToolFilter()", () => {
     await bench(
       'simple shortcut ("starter")',
       () => {
-        parseToolFilter("starter");
+        const cfg = parseToolFilter("starter");
+        if (cfg.enabledTools.size === 0) throw new Error("Expected tools");
+        return cfg;
       },
     ).run({ iterations: 2000, warmupIterations: 20 });
   });
@@ -62,7 +66,9 @@ describe("parseToolFilter()", () => {
     await bench(
       "complex filter expression",
       () => {
-        parseToolFilter("starter,+text,+vector,-pg_drop_table,-pg_truncate");
+        const cfg = parseToolFilter("starter,+text,+vector,-pg_drop_table,-pg_truncate");
+        if (cfg.enabledTools.size === 0) throw new Error("Expected tools");
+        return cfg;
       },
     ).run({ iterations: 2000, warmupIterations: 20 });
   });
@@ -71,7 +77,9 @@ describe("parseToolFilter()", () => {
     await bench(
       'codemode-only filter ("codemode")',
       () => {
-        parseToolFilter("codemode");
+        const cfg = parseToolFilter("codemode");
+        if (cfg.enabledTools.size === 0) throw new Error("Expected tools");
+        return cfg;
       },
     ).run({ iterations: 2000, warmupIterations: 20 });
   });
@@ -80,7 +88,9 @@ describe("parseToolFilter()", () => {
     await bench(
       "exclusion-mode filter (-vector,-postgis,...)",
       () => {
-        parseToolFilter("-vector,-postgis,-cron,-partman,-kcache,-ltree");
+        const cfg = parseToolFilter("-vector,-postgis,-cron,-partman,-kcache,-ltree");
+        if (cfg.enabledTools.size === 0) throw new Error("Expected tools");
+        return cfg;
       },
     ).run({ iterations: 2000, warmupIterations: 20 });
   });
@@ -97,18 +107,11 @@ describe("Lookup Operations", () => {
     await bench(
       "getAllToolNames() (cached)",
       () => {
-        getAllToolNames();
+        const names = getAllToolNames();
+        if (names.length === 0) throw new Error("Expected tool names");
+        return names;
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
-  });
-
-  test("parseToolFilter(undefined) (no filter, cached catalog)", async ({ bench }) => {
-    await bench(
-      "parseToolFilter(undefined) (no filter, cached catalog)",
-      () => {
-        parseToolFilter(undefined);
-      },
-    ).run({ iterations: 500, warmupIterations: 10 });
   });
 
   // Prime the cache
@@ -118,10 +121,11 @@ describe("Lookup Operations", () => {
     await bench(
       "getToolGroup() x4 lookups",
       () => {
-        getToolGroup("pg_read_query");
-        getToolGroup("pg_jsonb_extract");
-        getToolGroup("pg_vector_search");
-        getToolGroup("pg_execute_code");
+        const g1 = getToolGroup("pg_read_query");
+        const g2 = getToolGroup("pg_jsonb_extract");
+        const g3 = getToolGroup("pg_vector_search");
+        const g4 = getToolGroup("pg_execute_code");
+        return g1 ?? g2 ?? g3 ?? g4;
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
   });

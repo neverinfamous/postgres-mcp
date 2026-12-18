@@ -63,83 +63,95 @@ function buildSchemaFilter(
   return { clause, params };
 }
 
-async function fetchObjectsByType(
-  adapter: PostgresAdapter,
+function buildObjectCatalogSqls(
   selectedTypes: string[],
-  schemaFilter: { clause: string; params: unknown[] },
-): Promise<ListedObject[]> {
-  const objects: ListedObject[] = [];
-  const { clause, params: filterParams } = schemaFilter;
-  const execFiltered = async (sql: string): Promise<ListedObject[]> => {
-    const res =
-      filterParams.length > 0
-        ? await adapter.executeQuery(sql, filterParams)
-        : await adapter.executeQuery(sql);
-    return mapObjectRows(res.rows);
-  };
+  clause: string,
+  limitSql: string,
+): string[] {
+  const sqls: string[] = [];
   const classKinds = selectedTypes
     .map((t) => {
       if (t === "table") return `'r'`;
       if (t === "view") return `'v'`;
       if (t === "materialized_view") return `'m'`;
       if (t === "sequence") return `'S'`;
+      if (t === "index") return `'i'`;
       return null;
     })
-    .filter((k): k is "'r'" | "'v'" | "'m'" | "'S'" => k !== null);
-
-  const queries: Promise<ListedObject[]>[] = [];
+    .filter((k): k is "'r'" | "'v'" | "'m'" | "'S'" | "'i'" => k !== null);
 
   if (classKinds.length > 0) {
-    const sql = `
+    sqls.push(`
       SELECT
           CASE c.relkind
               ${selectedTypes.includes("table") ? `WHEN 'r' THEN 'table'` : ""}
               ${selectedTypes.includes("view") ? `WHEN 'v' THEN 'view'` : ""}
               ${selectedTypes.includes("materialized_view") ? `WHEN 'm' THEN 'materialized_view'` : ""}
               ${selectedTypes.includes("sequence") ? `WHEN 'S' THEN 'sequence'` : ""}
+              ${selectedTypes.includes("index") ? `WHEN 'i' THEN 'index'` : ""}
           END as type,
-          n.nspname as schema, c.relname as name, pg_get_userbyid(c.relowner) as owner
+          n.nspname as schema, c.relname as name, pg_get_userbyid(c.relowner) as owner,
+          COUNT(*) OVER() as total_count
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind IN (${classKinds.join(", ")}) ${clause}
-      ORDER BY n.nspname, c.relname`;
-    queries.push(execFiltered(sql));
+      ORDER BY n.nspname, c.relname${limitSql}`);
   }
-
   if (selectedTypes.includes("function") || selectedTypes.includes("procedure")) {
     const kindFilter: string[] = [];
     if (selectedTypes.includes("function")) kindFilter.push(`'f'`, `'a'`);
     if (selectedTypes.includes("procedure")) kindFilter.push(`'p'`);
-    const sql = `
+    sqls.push(`
       SELECT CASE p.prokind WHEN 'p' THEN 'procedure' ELSE 'function' END as type,
-             n.nspname as schema, p.proname as name, pg_get_userbyid(p.proowner) as owner
+             n.nspname as schema, p.proname as name, pg_get_userbyid(p.proowner) as owner,
+             COUNT(*) OVER() as total_count
       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
       WHERE p.prokind IN (${kindFilter.join(", ")}) ${clause}
-      ORDER BY n.nspname, p.proname`;
-    queries.push(execFiltered(sql));
+      ORDER BY n.nspname, p.proname${limitSql}`);
   }
-
-  if (selectedTypes.includes("index")) {
-    const sql = `
-      SELECT 'index' as type, n.nspname as schema, c.relname as name, pg_get_userbyid(c.relowner) as owner
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE c.relkind = 'i' ${clause} ORDER BY n.nspname, c.relname`;
-    queries.push(execFiltered(sql));
-  }
-
   if (selectedTypes.includes("trigger")) {
-    const sql = `
-      SELECT DISTINCT 'trigger' as type, n.nspname as schema, t.tgname as name, pg_get_userbyid(c.relowner) as owner
+    sqls.push(`
+      SELECT DISTINCT 'trigger' as type, n.nspname as schema, t.tgname as name, pg_get_userbyid(c.relowner) as owner,
+             COUNT(*) OVER() as total_count
       FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE NOT t.tgisinternal ${clause} ORDER BY n.nspname, t.tgname`;
-    queries.push(execFiltered(sql));
+      WHERE NOT t.tgisinternal ${clause} ORDER BY n.nspname, t.tgname${limitSql}`);
   }
+  return sqls;
+}
 
-  if (queries.length === 0) return objects;
-  const batches = await Promise.all(queries);
+async function fetchObjectsByType(
+  adapter: PostgresAdapter,
+  selectedTypes: string[],
+  schemaFilter: { clause: string; params: unknown[] },
+  effectiveLimit: number | undefined,
+): Promise<{ objects: ListedObject[]; totalCount: number }> {
+  const objects: ListedObject[] = [];
+  let totalCount = 0;
+  const { clause, params: filterParams } = schemaFilter;
+  const limitSql =
+    effectiveLimit !== undefined ? ` LIMIT ${String(effectiveLimit)}` : "";
+  const sqls = buildObjectCatalogSqls(selectedTypes, clause, limitSql);
+  if (sqls.length === 0) return { objects, totalCount: 0 };
+
+  const batches = await Promise.all(
+    sqls.map(async (sql) => {
+      const res =
+        filterParams.length > 0
+          ? await adapter.executeQuery(sql, filterParams)
+          : await adapter.executeQuery(sql);
+      const mapped = mapObjectRows(res.rows);
+      const firstTotal = res.rows?.[0]?.["total_count"];
+      const branchTotal =
+        firstTotal !== undefined && firstTotal !== null
+          ? Number(firstTotal)
+          : mapped.length;
+      return { rows: mapped, branchTotal };
+    }),
+  );
   for (const batch of batches) {
-    objects.push(...batch);
+    objects.push(...batch.rows);
+    totalCount += batch.branchTotal;
   }
-  return objects;
+  return { objects, totalCount };
 }
 
 async function handleListObjects(
@@ -169,30 +181,31 @@ async function handleListObjects(
     "function",
     "sequence",
   ];
-  const objects = await fetchObjectsByType(
+  const effectiveLimit = limit === 0 ? undefined : (limit ?? 20);
+  const { objects, totalCount } = await fetchObjectsByType(
     adapter,
     selectedTypes,
     buildSchemaFilter(schema, exclude),
+    effectiveLimit,
   );
-  const effectiveLimit = limit === 0 ? undefined : (limit ?? 20);
   const truncated =
-    effectiveLimit !== undefined && objects.length > effectiveLimit;
+    effectiveLimit !== undefined && totalCount > effectiveLimit;
   const limitedObjects =
-    truncated && effectiveLimit !== undefined
+    effectiveLimit !== undefined && objects.length > effectiveLimit
       ? objects.slice(0, effectiveLimit)
       : objects;
 
   return {
     objects: limitedObjects,
     count: limitedObjects.length,
-    totalCount: objects.length,
+    totalCount,
     byType: limitedObjects.reduce<Record<string, number>>((acc, obj) => {
       acc[obj.type] = (acc[obj.type] ?? 0) + 1;
       return acc;
     }, {}),
     ...(truncated && {
       truncated: true,
-      hint: `Showing ${String(effectiveLimit)} of ${String(objects.length)} objects. Use 'limit' to see more, or 'schema'/'types' to filter.`,
+      hint: `Showing ${String(effectiveLimit)} of ${String(totalCount)} objects. Use 'limit' to see more, or 'schema'/'types' to filter.`,
     }),
   };
 }
@@ -270,19 +283,24 @@ async function fetchObjectTypeDetails(
     objectType === "table" || objectType === "partitioned_table" ||
     objectType === "view" || objectType === "materialized_view"
   ) {
-    details = { ...details, ...(await adapter.describeTable(name, schemaName)) };
     if (objectType === "view" || objectType === "materialized_view") {
       const relkind = objectType === "view" ? "v" : "m";
-      const viewDefResult = await adapter.executeQuery(
-        `SELECT pg_get_viewdef(c.oid, true) as definition
-         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = '${relkind}'`,
-        [name, schemaName],
-      );
+      const [tableInfo, viewDefResult] = await Promise.all([
+        adapter.describeTable(name, schemaName),
+        adapter.executeQuery(
+          `SELECT pg_get_viewdef(c.oid, true) as definition
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = '${relkind}'`,
+          [name, schemaName],
+        ),
+      ]);
+      details = { ...details, ...tableInfo };
       if (viewDefResult.rows && viewDefResult.rows.length > 0) {
         details["definition"] = viewDefResult.rows[0]?.["definition"];
         details["hasDefinition"] = true;
       }
+    } else {
+      details = { ...details, ...(await adapter.describeTable(name, schemaName)) };
     }
   } else if (objectType === "function") {
     const result = await adapter.executeQuery(

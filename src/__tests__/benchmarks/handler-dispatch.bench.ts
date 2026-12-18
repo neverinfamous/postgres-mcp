@@ -238,16 +238,40 @@ describe("Handler Wrapper Pipeline", () => {
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
 
-  test("extractJsonSchema() across PostgresAdapter tools", async ({
+  test("extractJsonSchema() across PostgresAdapter tools (WeakMap cached)", async ({
     bench,
   }) => {
     await bench(
-      "extractJsonSchema() across PostgresAdapter tools",
+      "extractJsonSchema() across PostgresAdapter tools (WeakMap cached)",
       () => {
         for (const def of allTools) {
           void extractJsonSchema(def.inputSchema);
         }
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
+  });
+
+  test("extractJsonSchema() cold (fresh uncached schemas)", async ({
+    bench,
+  }) => {
+    const { z } = await import("zod");
+    const pool = Array.from({ length: 64 }, (_, i) =>
+      z.object({
+        table: z.string(),
+        schema: z.string().optional(),
+        limit: z.number().int().min(1).max(1000).default(i + 1),
+      }),
+    );
+    let idx = 0;
+    await bench(
+      "extractJsonSchema() cold (fresh uncached schemas)",
+      () => {
+        const schema = pool[idx++ % pool.length];
+        if (schema) {
+          const out = extractJsonSchema(schema);
+          if (!out) throw new Error("Expected JSON schema");
+        }
+      },
+    ).run({ iterations: 500, warmupIterations: 10 });
   });
 });

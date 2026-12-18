@@ -105,6 +105,7 @@ export function startBackgroundSystemDb(
       metrics.setSystemDb(systemDb);
     })
     .catch((err: unknown) => {
+      auditLogger.disableSqliteQueue();
       logger.error("Failed to initialize SystemDb SQLite sidecar", {
         error: err instanceof Error ? err.message : String(err),
       });

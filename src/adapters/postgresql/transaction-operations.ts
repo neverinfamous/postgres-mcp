@@ -18,7 +18,6 @@ import { getAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
 import { quoteIdentifier } from "../../utils/identifiers.js";
 import { getErrnoCode } from "../../utils/type-guards.js";
-import { runSequential } from "../../utils/async-helpers.js";
 import { parsePostgresError } from "./tools/core/error-helpers.js";
 import type { ConnectionPool } from "../../pool/connection-pool.js";
 import {
@@ -123,9 +122,9 @@ export async function reapExpiredTransactions(
       expiredIds.push(txId);
     }
   }
-  await runSequential(expiredIds, async (txId) => {
-    await cleanupTransaction(activeTransactions, txId);
-  });
+  await Promise.allSettled(
+    expiredIds.map((txId) => cleanupTransaction(activeTransactions, txId)),
+  );
   return expiredIds.length;
 }
 
@@ -394,9 +393,8 @@ export function mapPgQueryResult(
 export async function rollbackAllTransactions(
   activeTransactions: Map<string, TransactionRecord>,
 ): Promise<void> {
-  await runSequential(
-    Array.from(activeTransactions.entries()),
-    async ([id, record]) => {
+  await Promise.allSettled(
+    Array.from(activeTransactions.entries()).map(async ([id, record]) => {
       try {
         await record.client.query("ROLLBACK");
         record.client.release();
@@ -408,7 +406,7 @@ export async function rollbackAllTransactions(
           // Ignore errors during cleanup
         }
       }
-    },
+    }),
   );
   activeTransactions.clear();
 }

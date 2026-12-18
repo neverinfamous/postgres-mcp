@@ -147,19 +147,65 @@ async function generateDistributionHistogram(
   }));
 }
 
-async function fetchGroupedMoments(
+interface GroupedDistributionRow {
+  groupKey: unknown;
+  totalGroupCount: number;
+  minVal: number;
+  maxVal: number;
+  skewness: number | null;
+  kurtosis: number | null;
+}
+
+function parseGroupedDistributionRows(rows: Record<string, unknown>[]): {
+  moments: GroupedDistributionRow[];
+  histograms: Map<string, HistogramBucket[]>;
+} {
+  const moments: GroupedDistributionRow[] = [];
+  const histograms = new Map<string, HistogramBucket[]>();
+  for (const row of rows) {
+    if (row["row_kind"] === "hist") {
+      const keyStr = JSON.stringify(row["group_key"] ?? null);
+      let list = histograms.get(keyStr);
+      if (list === undefined) {
+        list = [];
+        histograms.set(keyStr, list);
+      }
+      list.push({
+        bucket: Number(row["bucket"]),
+        frequency: Number(row["frequency"]),
+        rangeMin: Number(row["bucket_min"]),
+        rangeMax: Number(row["bucket_max"]),
+      });
+    } else if (row["min_val"] != null && row["max_val"] != null) {
+      moments.push({
+        groupKey: row["group_key"],
+        totalGroupCount: Number(row["total_group_count"] ?? 1),
+        minVal: Number(row["min_val"]),
+        maxVal: Number(row["max_val"]),
+        skewness: row["skewness"] !== null ? Number(row["skewness"]) : null,
+        kurtosis: row["kurtosis"] !== null ? Number(row["kurtosis"]) : null,
+      });
+    }
+  }
+  return { moments, histograms };
+}
+
+async function fetchGroupedDistributionData(
   ctx: DistributionQueryContext,
   groupBy: string,
   effectiveGroupLimit: number,
   paramPrefix: readonly unknown[][],
-): Promise<Record<string, unknown>[]> {
-  const momentsSql = `
-    WITH top_groups AS (
+): Promise<{
+  moments: GroupedDistributionRow[];
+  histograms: Map<string, HistogramBucket[]>;
+}> {
+  const combinedSql = `
+    WITH top_groups AS MATERIALIZED (
       SELECT "${groupBy}" as group_key, COUNT(*) OVER () as total_group_count
       FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
       GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
     ),
-    stats AS (
+    stats AS MATERIALIZED (
       SELECT t."${groupBy}" as group_key, tg.total_group_count,
              MIN(t."${ctx.column}") as min_val, MAX(t."${ctx.column}") as max_val,
              AVG(t."${ctx.column}") as mean_val, STDDEV_POP(t."${ctx.column}") as stddev_val,
@@ -168,73 +214,41 @@ async function fetchGroupedMoments(
       JOIN top_groups tg ON t."${groupBy}" IS NOT DISTINCT FROM tg.group_key
       ${ctx.whereClause}
       GROUP BY t."${groupBy}", tg.total_group_count
-    )
-    SELECT s.group_key, s.total_group_count, s.min_val, s.max_val,
-      CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN (SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 3)) / s.n)::numeric(10,6) ELSE NULL END as skewness,
-      CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN ((SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4)) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
-    FROM ${ctx.schemaPrefix}"${ctx.table}" t
-    JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
-    ${ctx.whereClause}
-    GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.mean_val, s.stddev_val, s.n
-    ORDER BY s.group_key
-  `;
-  const momentsResult = await executeReadOnlyQuery(
-    ctx.adapter,
-    momentsSql,
-    ...paramPrefix,
-  );
-  return (momentsResult.rows ?? []).filter(
-    (r) => r["min_val"] != null && r["max_val"] != null,
-  );
-}
-
-async function fetchGroupedHistograms(
-  ctx: DistributionQueryContext,
-  groupBy: string,
-  effectiveGroupLimit: number,
-  paramPrefix: readonly unknown[][],
-): Promise<Map<string, HistogramBucket[]>> {
-  const histSql = `
-    WITH top_groups AS (
-      SELECT "${groupBy}" as group_key FROM ${ctx.schemaPrefix}"${ctx.table}"
-      ${ctx.whereClause} GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
     ),
-    bounds AS (
-      SELECT t."${groupBy}" as group_key, MIN(t."${ctx.column}") as min_val, MAX(t."${ctx.column}") as max_val
+    moments AS (
+      SELECT s.group_key, s.total_group_count, s.min_val, s.max_val,
+        CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN (SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 3)) / s.n)::numeric(10,6) ELSE NULL END as skewness,
+        CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN ((SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4)) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
       FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN top_groups tg ON t."${groupBy}" IS NOT DISTINCT FROM tg.group_key
-      ${ctx.whereClause} GROUP BY t."${groupBy}"
+      JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
+      ${ctx.whereClause}
+      GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.mean_val, s.stddev_val, s.n
+    ),
+    hist AS (
+      SELECT s.group_key,
+        WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + 0.0001, ${String(ctx.numBuckets)}) as bucket,
+        COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max
+      FROM ${ctx.schemaPrefix}"${ctx.table}" t
+      JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
+      ${ctx.whereClause}
+      GROUP BY s.group_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + 0.0001, ${String(ctx.numBuckets)})
     )
-    SELECT b.group_key,
-      WIDTH_BUCKET(t."${ctx.column}", b.min_val, b.max_val + 0.0001, ${String(ctx.numBuckets)}) as bucket,
-      COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max
-    FROM ${ctx.schemaPrefix}"${ctx.table}" t
-    JOIN bounds b ON t."${groupBy}" IS NOT DISTINCT FROM b.group_key
-    ${ctx.whereClause}
-    GROUP BY b.group_key, WIDTH_BUCKET(t."${ctx.column}", b.min_val, b.max_val + 0.0001, ${String(ctx.numBuckets)})
-    ORDER BY b.group_key, bucket
+    SELECT 'moment' as row_kind, m.group_key, m.total_group_count, m.min_val, m.max_val, m.skewness, m.kurtosis,
+           NULL::integer as bucket, NULL::bigint as frequency, NULL::numeric as bucket_min, NULL::numeric as bucket_max
+    FROM moments m
+    UNION ALL
+    SELECT 'hist' as row_kind, h.group_key, NULL::bigint as total_group_count, NULL::numeric as min_val, NULL::numeric as max_val,
+           NULL::numeric as skewness, NULL::numeric as kurtosis,
+           h.bucket, h.frequency, h.bucket_min, h.bucket_max
+    FROM hist h
+    ORDER BY row_kind DESC, group_key, bucket
   `;
-  const histResult = await executeReadOnlyQuery(
+  const result = await executeReadOnlyQuery(
     ctx.adapter,
-    histSql,
+    combinedSql,
     ...paramPrefix,
   );
-  const map = new Map<string, HistogramBucket[]>();
-  for (const row of histResult.rows ?? []) {
-    const keyStr = JSON.stringify(row["group_key"] ?? null);
-    let list = map.get(keyStr);
-    if (list === undefined) {
-      list = [];
-      map.set(keyStr, list);
-    }
-    list.push({
-      bucket: Number(row["bucket"]),
-      frequency: Number(row["frequency"]),
-      rangeMin: Number(row["bucket_min"]),
-      rangeMax: Number(row["bucket_max"]),
-    });
-  }
-  return map;
+  return parseGroupedDistributionRows(result.rows ?? []);
 }
 
 async function handleGroupedDistribution(
@@ -259,33 +273,23 @@ async function handleGroupedDistribution(
     ctx.queryParams !== undefined && ctx.queryParams.length > 0
       ? [ctx.queryParams]
       : [];
-  const momentRows = await fetchGroupedMoments(
+  const { moments, histograms } = await fetchGroupedDistributionData(
     ctx,
     groupBy,
     effectiveGroupLimit,
     paramPrefix,
   );
   const totalGroupCount =
-    momentRows.length > 0
-      ? Number(momentRows[0]?.["total_group_count"] ?? momentRows.length)
-      : 0;
-  const histogramsByGroup =
-    momentRows.length > 0
-      ? await fetchGroupedHistograms(ctx, groupBy, effectiveGroupLimit, paramPrefix)
-      : new Map<string, HistogramBucket[]>();
-  const groups = momentRows.map((row) => {
-    const groupKey = row["group_key"];
-    const minVal = Number(row["min_val"]);
-    const maxVal = Number(row["max_val"]);
-    return {
-      groupKey,
-      range: { min: minVal, max: maxVal },
-      bucketWidth: Math.round(((maxVal - minVal) / ctx.numBuckets) * 1e6) / 1e6,
-      skewness: row["skewness"] !== null ? Number(row["skewness"]) : null,
-      kurtosis: row["kurtosis"] !== null ? Number(row["kurtosis"]) : null,
-      histogram: histogramsByGroup.get(JSON.stringify(groupKey ?? null)) ?? [],
-    };
-  });
+    moments.length > 0 ? (moments[0]?.totalGroupCount ?? moments.length) : 0;
+  const groups = moments.map((row) => ({
+    groupKey: row.groupKey,
+    range: { min: row.minVal, max: row.maxVal },
+    bucketWidth:
+      Math.round(((row.maxVal - row.minVal) / ctx.numBuckets) * 1e6) / 1e6,
+    skewness: row.skewness,
+    kurtosis: row.kurtosis,
+    histogram: histograms.get(JSON.stringify(row.groupKey ?? null)) ?? [],
+  }));
 
   const response: Record<string, unknown> = {
     success: true,

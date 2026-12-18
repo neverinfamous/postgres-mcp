@@ -113,15 +113,16 @@ async function handleGeoIndexOptimize(
         pg_size_pretty(pg_relation_size(i.oid)) as index_size, pg_relation_size(i.oid) as index_size_bytes,
         idx_scan as index_scans, idx_tup_read as tuples_read, idx_tup_fetch as tuples_fetched
       FROM pg_index x JOIN pg_class c ON c.oid = x.indrelid JOIN pg_class i ON i.oid = x.indexrelid
+      JOIN pg_am am ON am.oid = i.relam
       JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = ANY(x.indkey)
       JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_type t ON t.oid = a.atttypid
       LEFT JOIN pg_stat_user_indexes s ON s.indexrelid = i.oid
-      WHERE n.nspname = $1 AND (pg_get_indexdef(i.oid) LIKE '%gist%' OR pg_get_indexdef(i.oid) LIKE '%spgist%')
+      WHERE n.nspname = $1 AND am.amname IN ('gist', 'spgist')
       AND t.typname IN ('geometry', 'geography') ${parsed.table !== undefined ? `AND c.relname = $2` : ""}
       ORDER BY index_size_bytes DESC`;
     const tableStatsQuery = `
       SELECT c.relname as table_name, n_live_tup as row_count, pg_size_pretty(pg_table_size(c.oid)) as table_size
-      FROM pg_stat_user_tables t JOIN pg_class c ON c.relname = t.relname JOIN pg_namespace n ON n.oid = c.relnamespace
+      FROM pg_stat_user_tables t JOIN pg_class c ON c.oid = t.relid JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = $1 ${parsed.table !== undefined ? `AND c.relname = $2` : ""}
       AND EXISTS (SELECT 1 FROM information_schema.columns ic
         WHERE ic.table_schema = n.nspname AND ic.table_name = c.relname AND ic.udt_name IN ('geometry', 'geography'))`;
@@ -357,10 +358,19 @@ async function handleGeoCluster(
       whereClause, parsed.numClusters, parsed.eps, parsed.minPoints,
     );
     const sql = `WITH clustered AS (SELECT ${quotedCol}, ${clusterFunction} as cluster_id FROM ${qualifiedTable} ${whereClause}),
-      cluster_rows AS (
-        SELECT cluster_id, COUNT(*) as point_count, ST_AsGeoJSON(ST_Centroid(ST_Collect(${quotedCol}))) as centroid,
-               ST_AsGeoJSON(ST_ConvexHull(ST_Collect(${quotedCol}))) as hull
+      top_clusters AS (
+        SELECT cluster_id, COUNT(*) as point_count
         FROM clustered WHERE cluster_id IS NOT NULL GROUP BY cluster_id ORDER BY point_count DESC ${limitClause}
+      ),
+      cluster_geoms AS (
+        SELECT tc.cluster_id, tc.point_count, ST_Collect(cl.${quotedCol}) as geom_collection
+        FROM top_clusters tc JOIN clustered cl ON cl.cluster_id = tc.cluster_id
+        GROUP BY tc.cluster_id, tc.point_count
+      ),
+      cluster_rows AS (
+        SELECT cluster_id, point_count, ST_AsGeoJSON(ST_Centroid(geom_collection)) as centroid,
+               ST_AsGeoJSON(ST_ConvexHull(geom_collection)) as hull
+        FROM cluster_geoms
       ),
       summary AS (
         SELECT COUNT(DISTINCT cluster_id) as num_clusters, COUNT(*) FILTER (WHERE cluster_id IS NULL) as noise_points, COUNT(*) as total_points FROM clustered

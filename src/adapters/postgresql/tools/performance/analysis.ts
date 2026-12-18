@@ -26,7 +26,10 @@ import {
   IndexRecommendationsInputSchemaBase,
   IndexRecommendationsInputSchema,
 } from "../../schemas/index.js";
-import { validatePerformanceTableExists } from "./helpers.js";
+import {
+  resolveTotalCount,
+  validatePerformanceTableExists,
+} from "./helpers.js";
 import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 
 export function createSeqScanTablesTool(
@@ -69,22 +72,24 @@ export function createSeqScanTablesTool(
         const sql = `SELECT schemaname, relname as table_name,
                         seq_scan, seq_tup_read,
                         idx_scan, idx_tup_fetch,
-                        CASE WHEN idx_scan > 0 THEN round((100.0 * seq_scan / (seq_scan + idx_scan))::numeric, 2) ELSE 100 END as seq_scan_pct
+                        CASE WHEN idx_scan > 0 THEN round((100.0 * seq_scan / (seq_scan + idx_scan))::numeric, 2) ELSE 100 END as seq_scan_pct,
+                        COUNT(*) OVER() as total_count
                         FROM pg_stat_user_tables
                         WHERE ${whereClause}
                         ORDER BY seq_scan DESC
                         ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
 
         const result = await adapter.executeQuery(sql, queryParams);
+        const rowTotal = result.rows?.[0]?.["total_count"];
         // Coerce numeric fields to JavaScript numbers
         const tables = (result.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            ...row,
-            seq_scan: toNum(row["seq_scan"]),
-            seq_tup_read: toNum(row["seq_tup_read"]),
-            idx_scan: toNum(row["idx_scan"]),
-            idx_tup_fetch: toNum(row["idx_tup_fetch"]),
-            seq_scan_pct: toNum(row["seq_scan_pct"]),
+          ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
+            ...rest,
+            seq_scan: toNum(rest["seq_scan"]),
+            seq_tup_read: toNum(rest["seq_tup_read"]),
+            idx_scan: toNum(rest["idx_scan"]),
+            idx_tup_fetch: toNum(rest["idx_tup_fetch"]),
+            seq_scan_pct: toNum(rest["seq_scan_pct"]),
           }),
         );
 
@@ -98,9 +103,12 @@ export function createSeqScanTablesTool(
 
         // Add totalCount if results were limited
         if (limit !== null && tables.length === limit) {
-          const countSql = `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`;
-          const countResult = await adapter.executeQuery(countSql, queryParams);
-          const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+          const totalCount = await resolveTotalCount(
+            adapter,
+            rowTotal,
+            `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`,
+            queryParams,
+          );
           response["totalCount"] = totalCount;
           response["truncated"] = (totalCount ?? 0) > limit;
         }

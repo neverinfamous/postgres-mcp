@@ -95,17 +95,26 @@ async function collectAllPartitionSetInfo(
     const infoResult = await adapter.executeQuery(
       `SELECT
          p.parent_table,
-         (SELECT COUNT(*)::int FROM pg_inherits WHERE inhparent = to_regclass(p.parent_table)) as partition_count,
-         (SELECT pg_size_pretty(SUM(pg_total_relation_size(inhrelid))) FROM pg_inherits WHERE inhparent = to_regclass(p.parent_table)) as total_size,
+         COALESCE(inh.partition_count, 0) as partition_count,
+         inh.total_size,
          EXISTS(
            SELECT 1 FROM pg_partitioned_table pt
-           WHERE pt.partrelid = to_regclass(p.parent_table) AND pt.partdefid != 0
+           WHERE pt.partrelid = p.parent_oid AND pt.partdefid != 0
          ) as has_default,
          COALESCE((
            SELECT n_live_tup::int FROM pg_stat_user_tables
-           WHERE schemaname || '.' || relname = p.parent_table || '_default'
+           WHERE relid = to_regclass(p.parent_table || '_default')
          ), 0) as default_rows
-       FROM unnest($1::text[]) AS p(parent_table)`,
+       FROM (
+         SELECT parent_table, to_regclass(parent_table) as parent_oid
+         FROM unnest($1::text[]) AS t(parent_table)
+       ) p
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int as partition_count,
+                pg_size_pretty(SUM(pg_total_relation_size(inhrelid))) as total_size
+         FROM pg_inherits
+         WHERE inhparent = p.parent_oid
+       ) inh ON TRUE`,
       [parentTables],
     );
     const infoByParent = new Map<string, Record<string, unknown>>();

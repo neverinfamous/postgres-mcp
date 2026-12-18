@@ -98,11 +98,35 @@ async function handleTrigramSimilarity(
 
     const sql = `SELECT ${selectCols}, similarity(${columnName}, $1) as similarity
                         FROM ${tableName}
-                        WHERE similarity(${columnName}, $1) > ${String(thresh)}${additionalWhere}
+                        WHERE ${columnName} % $1 AND similarity(${columnName}, $1) > ${String(thresh)}${additionalWhere}
                         ORDER BY similarity DESC${limitClause}`;
 
-    const result = await executeReadOnlyQuery(adapter, sql, [parsed.value]);
-    const allRows = result.rows ?? [];
+    let resultRows: Record<string, unknown>[] | undefined;
+    const pool =
+      typeof adapter.getPool === "function" ? adapter.getPool() : null;
+    if (pool !== null) {
+      const client = await pool.getConnection();
+      try {
+        await client.query("BEGIN TRANSACTION READ ONLY");
+        await client.query(
+          "SELECT set_config('pg_trgm.similarity_threshold', $1::text, true)",
+          [String(thresh)],
+        );
+        const queryResult = await client.query(sql, [parsed.value]);
+        await client.query("ROLLBACK");
+        resultRows = queryResult.rows as Record<string, unknown>[] | undefined;
+      } catch (txErr: unknown) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw txErr;
+      } finally {
+        pool.releaseConnection(client);
+      }
+    } else {
+      const result = await executeReadOnlyQuery(adapter, sql, [parsed.value]);
+      resultRows = result.rows;
+    }
+
+    const allRows = resultRows ?? [];
     const truncated = allRows.length > limitVal;
     const rows = truncated ? allRows.slice(0, limitVal) : allRows;
     return {

@@ -176,6 +176,13 @@ const NEGATIVE_SENTIMENT_WORDS: readonly string[] = [
   "slow",
 ];
 
+const POSITIVE_SENTIMENT_SET: ReadonlySet<string> = new Set(
+  POSITIVE_SENTIMENT_WORDS,
+);
+const NEGATIVE_SENTIMENT_SET: ReadonlySet<string> = new Set(
+  NEGATIVE_SENTIMENT_WORDS,
+);
+
 function handleTextSentiment(params: unknown): Promise<unknown> {
   try {
     const parsed = SentimentSchema.parse(params ?? {});
@@ -183,12 +190,17 @@ function handleTextSentiment(params: unknown): Promise<unknown> {
       throw new ValidationError("Text must not be empty");
     }
     const words = parsed.text.toLowerCase().split(/\s+/);
-    const matchedPositive = words
-      .map((w) => w.replace(/[^a-z]/g, ""))
-      .filter((w) => POSITIVE_SENTIMENT_WORDS.includes(w));
-    const matchedNegative = words
-      .map((w) => w.replace(/[^a-z]/g, ""))
-      .filter((w) => NEGATIVE_SENTIMENT_WORDS.includes(w));
+    const matchedPositive: string[] = [];
+    const matchedNegative: string[] = [];
+    for (const rawWord of words) {
+      const w = rawWord.replace(/[^a-z]/g, "");
+      if (w.length === 0) continue;
+      if (POSITIVE_SENTIMENT_SET.has(w)) {
+        matchedPositive.push(w);
+      } else if (NEGATIVE_SENTIMENT_SET.has(w)) {
+        matchedNegative.push(w);
+      }
+    }
 
     const positiveScore = matchedPositive.length;
     const negativeScore = matchedNegative.length;

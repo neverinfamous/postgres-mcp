@@ -155,6 +155,7 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<=>"),
+        ["[0.1,0.2]"],
       );
     });
 
@@ -177,6 +178,7 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<#>"),
+        ["[0.1,0.2]"],
       );
     });
 
@@ -200,6 +202,7 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringMatching(/category = 'tech'.*LIMIT 6/s),
+        ["[0.1,0.2]"],
       );
     });
   });

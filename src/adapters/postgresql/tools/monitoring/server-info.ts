@@ -100,24 +100,31 @@ export function createShowSettingsTool(
         if (appliedLimit > maxLimit) appliedLimit = maxLimit;
         const limitClause = ` LIMIT ${String(appliedLimit)}`;
 
-        const sql = `SELECT name, setting, unit, category, short_desc
+        const sql = `SELECT name, setting, unit, category, short_desc, COUNT(*) OVER() as total_count
                         FROM pg_settings
                         ${whereClause}
                         ORDER BY category, name${limitClause}`;
 
         const result = await adapter.executeQuery(sql, queryParams);
+        const rowTotal = result.rows?.[0]?.["total_count"];
         const rows = (result.rows ?? []).map((row) => {
+          const { total_count: _tc, ...rest } = row;
           const name = asString(row["name"]) ?? "";
           const setting = asString(row["setting"]);
           return setting === undefined
-            ? row
-            : { ...row, setting: redactPgSettingValue(name, setting) };
+            ? rest
+            : { ...rest, setting: redactPgSettingValue(name, setting) };
         });
 
         if (rows.length === appliedLimit) {
-          const countSql = `SELECT count(*) as total FROM pg_settings ${whereClause}`;
-          const countResult = await adapter.executeQuery(countSql, queryParams);
-          const totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
+          let totalCount: number;
+          if (rowTotal !== undefined && rowTotal !== null) {
+            totalCount = Number(rowTotal);
+          } else {
+            const countSql = `SELECT count(*) as total FROM pg_settings ${whereClause}`;
+            const countResult = await adapter.executeQuery(countSql, queryParams);
+            totalCount = Number(countResult.rows?.[0]?.["total"] ?? 0);
+          }
 
           return {
             success: true,

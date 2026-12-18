@@ -383,7 +383,7 @@ export const SANDBOX_ATTACH_AND_BIND_CLOSURE = `
   "use strict";
   globalThis.__installConsole($0);
   delete globalThis.__installConsole;
-  globalThis.__bindPgManifest($1, $2);
+  globalThis.__bindPgManifest($1, $2, $3);
 `;
 
 export const SANDBOX_SETUP_AND_BIND_CLOSURE = `
@@ -391,5 +391,5 @@ export const SANDBOX_SETUP_AND_BIND_CLOSURE = `
 ${SANDBOX_BOOTSTRAP_BODY}
   globalThis.__installConsole($0);
   delete globalThis.__installConsole;
-  globalThis.__bindPgManifest($1, $2);
+  globalThis.__bindPgManifest($1, $2, $3);
 `;

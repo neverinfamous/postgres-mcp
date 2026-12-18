@@ -150,6 +150,31 @@ export async function queueCompressedSnapshotWrite(
   });
 }
 
+const SNAPSHOT_IO_CONCURRENCY = 8;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const worker = async (): Promise<void> => {
+    const idx = nextIdx++;
+    if (idx >= items.length) return;
+    const item = items[idx];
+    if (item !== undefined) {
+      results[idx] = await fn(item);
+    }
+    return worker();
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, () => worker()),
+  );
+  return results;
+}
+
 export async function pruneExpiredSnapshots(
   snapshotDir: string,
   maxAgeDays: number,
@@ -159,8 +184,10 @@ export async function pruneExpiredSnapshots(
   const snapshotFiles = files.filter(isSnapshotFilename);
   if (snapshotFiles.length === 0) return 0;
 
-  const rawInfos = await Promise.all(
-    snapshotFiles.map(async (file) => {
+  const rawInfos = await mapWithConcurrency(
+    snapshotFiles,
+    SNAPSHOT_IO_CONCURRENCY,
+    async (file) => {
       const filePath = join(snapshotDir, file);
       try {
         const stats = await lstat(filePath);
@@ -169,7 +196,7 @@ export async function pruneExpiredSnapshots(
       } catch {
         return null;
       }
-    }),
+    },
   );
   const fileInfos = rawInfos.filter(
     (info): info is { name: string; mtime: Date; path: string } =>
@@ -192,21 +219,14 @@ export async function pruneExpiredSnapshots(
   }
 
   let deleted = 0;
-  let nextIdx = 0;
-  const worker = async (): Promise<void> => {
-    const p = toDelete[nextIdx++];
-    if (p === undefined) return;
+  await mapWithConcurrency(toDelete, SNAPSHOT_IO_CONCURRENCY, async (p) => {
     try {
       await unlink(p);
       deleted++;
     } catch {
       // Skip undeletable files
     }
-    await worker();
-  };
-  await Promise.all(
-    Array.from({ length: Math.min(8, toDelete.length) }, () => worker()),
-  );
+  });
 
   if (deleted > 0) {
     process.stderr.write(
@@ -226,15 +246,17 @@ export async function collectSnapshotStats(snapshotDir: string): Promise<{
   let totalSize = 0;
   let oldestMtime: Date | undefined;
 
-  const statsList = await Promise.all(
-    snapshotFiles.map(async (file) => {
+  const statsList = await mapWithConcurrency(
+    snapshotFiles,
+    SNAPSHOT_IO_CONCURRENCY,
+    async (file) => {
       try {
         const stats = await lstat(join(snapshotDir, file));
         return stats.isSymbolicLink() ? null : stats;
       } catch {
         return null;
       }
-    }),
+    },
   );
   for (const stats of statsList) {
     if (!stats) continue;

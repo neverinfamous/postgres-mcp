@@ -166,16 +166,17 @@ async function runNormalizeQuery(
   if (effectiveLimit > 0 && rows.length > effectiveLimit) {
     isTruncated = true;
     rows = rows.slice(0, effectiveLimit);
+    const countBaseSql = sql.replace(/\s+ORDER BY\s+[\s\S]*$/i, "");
     const countResult =
       queryParams !== undefined
         ? await executeReadOnlyQuery(
             adapter,
-            `SELECT COUNT(*) as total FROM (${sql}) sub`,
+            `SELECT COUNT(*) as total FROM (${countBaseSql}) sub`,
             queryParams,
           )
         : await executeReadOnlyQuery(
             adapter,
-            `SELECT COUNT(*) as total FROM (${sql}) sub`,
+            `SELECT COUNT(*) as total FROM (${countBaseSql}) sub`,
           );
     exactTotalCount = Number(countResult.rows?.[0]?.["total"] ?? rows.length);
   }

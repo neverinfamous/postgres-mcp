@@ -93,18 +93,20 @@ async function handleJsonbIndexSuggest(
     const { tableName, columnName, sample, whereClause } =
       await prepareJsonbAnalyticsTarget(adapter, parsed, 1000);
 
-    const keyResult = await executeReadOnlyQuery(
-      adapter,
-      `SELECT key, COUNT(*) as frequency, jsonb_typeof(value) as value_type
-       FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
-            jsonb_each(${columnName})
-       GROUP BY key, jsonb_typeof(value) ORDER BY frequency DESC LIMIT 20`,
-    );
-    const indexResult = await adapter.executeQuery(
-      `SELECT indexname, indexdef FROM pg_indexes
-       WHERE tablename = $1 AND indexdef LIKE '%' || $2 || '%'`,
-      [parsed.table, parsed.column],
-    );
+    const [keyResult, indexResult] = await Promise.all([
+      executeReadOnlyQuery(
+        adapter,
+        `SELECT key, COUNT(*) as frequency, jsonb_typeof(value) as value_type
+         FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
+              jsonb_each(${columnName})
+         GROUP BY key, jsonb_typeof(value) ORDER BY frequency DESC LIMIT 20`,
+      ),
+      adapter.executeQuery(
+        `SELECT indexname, indexdef FROM pg_indexes
+         WHERE tablename = $1 AND indexdef LIKE '%' || $2 || '%'`,
+        [parsed.table, parsed.column],
+      ),
+    ]);
 
     const recommendations: string[] = [];
     const keys = (keyResult.rows ?? []).map((row) => ({

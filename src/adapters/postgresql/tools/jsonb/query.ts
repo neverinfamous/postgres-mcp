@@ -98,7 +98,23 @@ async function handleJsonbAgg(
       return { success: true, count: rows.length, grouped: true, result: rows };
     }
 
-    const innerSql = `SELECT * FROM ${qualifiedTable} t${whereClause}${orderByClause}${limitClause}`;
+    const innerSelect =
+      parsed.select !== undefined &&
+      parsed.select.length > 0 &&
+      !parsed.orderBy
+        ? parsed.select
+            .map((c) =>
+              /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(c.trim())
+                ? `t.${sanitizeIdentifier(c.trim())}`
+                : "*",
+            )
+            .includes("*")
+          ? "*"
+          : parsed.select
+              .map((c) => `t.${sanitizeIdentifier(c.trim())}`)
+              .join(", ")
+        : "*";
+    const innerSql = `SELECT ${innerSelect} FROM ${qualifiedTable} t${whereClause}${orderByClause}${limitClause}`;
     const sql = `SELECT jsonb_agg(${selectExpr.replace(/\bt\./g, "sub.")}) as result FROM (${innerSql}) sub`;
     const result = await executeReadOnlyQuery(adapter, sql);
     const arr = result.rows?.[0]?.["result"] ?? [];

@@ -254,10 +254,16 @@ function mapPercentilesRow(
   pctiles: readonly number[],
 ): Record<string, number | null> {
   const result: Record<string, number | null> = {};
-  for (const p of pctiles) {
+  const pctValues = Array.isArray(row["pct_values"])
+    ? (row["pct_values"] as unknown[])
+    : null;
+  for (let i = 0; i < pctiles.length; i++) {
+    const p = pctiles[i];
+    if (p === undefined) continue;
     const key = `p${String(Math.round(p * 100))}`;
+    const rawVal = pctValues !== null ? pctValues[i] : row[key];
     const val =
-      row[key] !== null && row[key] !== undefined ? Number(row[key]) : null;
+      rawVal !== null && rawVal !== undefined ? Number(rawVal) : null;
     result[key] = val !== null ? Math.round(val * 1e6) / 1e6 : null;
   }
   return result;
@@ -326,12 +332,7 @@ async function handleStatsPercentiles(
     const pctiles = percentiles ?? [0.25, 0.5, 0.75];
     const schemaPrefix = schema ? `"${schema}".` : "";
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
-    const percentileSelects = pctiles
-      .map(
-        (p) =>
-          `PERCENTILE_CONT(${String(p)}) WITHIN GROUP (ORDER BY "${column}") as p${String(Math.round(p * 100))}`,
-      )
-      .join(",\n                    ");
+    const percentileSelects = `PERCENTILE_CONT(ARRAY[${pctiles.map((p) => String(p)).join(", ")}]) WITHIN GROUP (ORDER BY "${column}") as pct_values`;
 
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);

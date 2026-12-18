@@ -9,7 +9,7 @@
  * propagate to tool callers.
  */
 
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
@@ -130,6 +130,8 @@ export class AuditLogger {
 
   private buffer: string[] = [];
   private sqliteQueue: AuditEntry[] = [];
+  private sqliteQueueHead = 0;
+  private sqliteEnabled = true;
   private systemDb: SystemDb | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private activeFlush: Promise<void> | null = null;
@@ -162,15 +164,28 @@ export class AuditLogger {
 
   setSystemDb(systemDb: SystemDb): void {
     this.systemDb = systemDb;
-    if (this.sqliteQueue.length > 0 && systemDb.isReady()) {
+    this.sqliteEnabled = true;
+    if (this.sqliteQueue.length - this.sqliteQueueHead > 0 && systemDb.isReady()) {
       this.flushSqliteQueue();
     }
   }
 
-  private flushSqliteQueue(): void {
-    if (!this.systemDb?.isReady() || this.sqliteQueue.length === 0) return;
-    const pending = this.sqliteQueue;
+  /** Disable SQLite buffering when SystemDb is unavailable or unused. */
+  disableSqliteQueue(): void {
+    this.sqliteEnabled = false;
     this.sqliteQueue = [];
+    this.sqliteQueueHead = 0;
+  }
+
+  private flushSqliteQueue(): void {
+    const queued = this.sqliteQueue.length - this.sqliteQueueHead;
+    if (!this.systemDb?.isReady() || queued === 0) return;
+    const pending =
+      this.sqliteQueueHead > 0
+        ? this.sqliteQueue.slice(this.sqliteQueueHead)
+        : this.sqliteQueue;
+    this.sqliteQueue = [];
+    this.sqliteQueueHead = 0;
     try {
       this.systemDb.insertAuditBatch(pending);
     } catch (err: unknown) {
@@ -181,6 +196,7 @@ export class AuditLogger {
         combined.length > MAX_BUFFER_ENTRIES
           ? combined.slice(combined.length - MAX_BUFFER_ENTRIES)
           : combined;
+      this.sqliteQueueHead = 0;
     }
   }
 
@@ -193,12 +209,14 @@ export class AuditLogger {
     if (this.closed || !this.config.enabled) return;
 
     this.buffer.push(serializeAuditLine(entry));
-    if (!this.stderrMode) {
+    if (this.sqliteEnabled && !this.stderrMode) {
       this.sqliteQueue.push(entry);
-      if (this.sqliteQueue.length > MAX_BUFFER_ENTRIES) {
-        this.sqliteQueue = this.sqliteQueue.slice(
-          this.sqliteQueue.length - MAX_BUFFER_ENTRIES,
-        );
+      if (this.sqliteQueue.length - this.sqliteQueueHead > MAX_BUFFER_ENTRIES) {
+        this.sqliteQueueHead++;
+        if (this.sqliteQueueHead >= MAX_BUFFER_ENTRIES) {
+          this.sqliteQueue = this.sqliteQueue.slice(this.sqliteQueueHead);
+          this.sqliteQueueHead = 0;
+        }
       }
     }
 
@@ -367,7 +385,7 @@ export class AuditLogger {
     }
   }
 
-  private async assertNotSymlink(targetPath: string): Promise<void> {
+  private async assertNotSymlink(targetPath: string): Promise<Stats | null> {
     if (this.allowedIoRoots !== undefined && targetPath === this.config.logPath) {
       assertSafeIoPath(targetPath, this.allowedIoRoots);
     }
@@ -375,6 +393,7 @@ export class AuditLogger {
     if (info?.isSymbolicLink()) {
       throw new Error(`Refusing to access symlinked audit path: ${targetPath}`);
     }
+    return info;
   }
 
   /**
@@ -404,8 +423,7 @@ export class AuditLogger {
   private async rotateIfNeeded(): Promise<void> {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
-      await this.assertNotSymlink(this.config.logPath);
-      const info = await lstat(this.config.logPath).catch(() => null);
+      const info = await this.assertNotSymlink(this.config.logPath);
       if (
         !info ||
         info.isSymbolicLink() ||

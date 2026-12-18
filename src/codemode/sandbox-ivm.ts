@@ -50,22 +50,8 @@ interface CollectedManifest {
   manifestJson: string;
 }
 
-function tryStringifySyncHelp(fn: AnyBindingFn): string | undefined {
-  try {
-    const helpRes = fn();
-    if (!(helpRes instanceof Promise)) {
-      return JSON.stringify(helpRes);
-    }
-  } catch {
-    // Leave help as RPC method if throwing
-  }
-  return undefined;
-}
-
 function collectGroupMethods(
-  groupName: string,
   groupValue: Record<string, unknown>,
-  groupHelp: Record<string, string>,
 ): { methods: Map<string, AnyBindingFn>; names: string[] } {
   const methods = new Map<string, AnyBindingFn>();
   const names: string[] = [];
@@ -73,10 +59,6 @@ function collectGroupMethods(
     if (!isCallable(methodFn)) continue;
     methods.set(methodName, methodFn);
     names.push(methodName);
-    if (methodName === "help") {
-      const helpJson = tryStringifySyncHelp(methodFn);
-      if (helpJson !== undefined) groupHelp[groupName] = helpJson;
-    }
   }
   return { methods, names };
 }
@@ -92,26 +74,17 @@ function collectDispatchManifest(
   }
   const groupDispatch = new Map<string, Map<string, AnyBindingFn>>();
   const manifestGroups: Record<string, string[]> = {};
-  const groupHelp: Record<string, string> = {};
   const manifestTopLevel: string[] = [];
-  let topHelp: string | undefined;
 
   for (const groupName in apiBindings) {
     if (!Object.hasOwn(apiBindings, groupName)) continue;
     const groupValue = apiBindings[groupName];
     if (isRecord(groupValue)) {
-      const { methods, names } = collectGroupMethods(
-        groupName,
-        groupValue,
-        groupHelp,
-      );
+      const { methods, names } = collectGroupMethods(groupValue);
       groupDispatch.set(groupName, methods);
       manifestGroups[groupName] = names;
     } else if (isCallable(groupValue)) {
       manifestTopLevel.push(groupName);
-      if (groupName === "help") {
-        topHelp = tryStringifySyncHelp(groupValue);
-      }
     }
   }
 
@@ -119,13 +92,28 @@ function collectDispatchManifest(
     groupDispatch,
     manifestJson: JSON.stringify({
       groups: manifestGroups,
-      groupHelp,
       topLevel: manifestTopLevel,
-      ...(topHelp !== undefined ? { topHelp } : {}),
     }),
   };
   manifestCache.set(apiBindings, collected);
   return collected;
+}
+
+function createHelpReference(
+  ivmLib: typeof ivm,
+  apiBindings: Record<string, unknown>,
+  groupDispatch: Map<string, Map<string, AnyBindingFn>>,
+): ivm.Reference<(groupName: string) => string | undefined> {
+  return new ivmLib.Reference((groupName: string): string | undefined => {
+    const fn =
+      groupName === ""
+        ? apiBindings["help"]
+        : groupDispatch.get(groupName)?.get("help");
+    if (!isCallable(fn)) return undefined;
+    const res = fn();
+    if (res instanceof Promise) return undefined;
+    return JSON.stringify(res);
+  });
 }
 
 function serializeRpcResponse(res: unknown): string {
@@ -367,11 +355,13 @@ async function bindIsolateContextGlobals(
     signal,
   );
   refCleanup.push(dispatchRef);
+  const helpRef = createHelpReference(ivmLib, apiBindings, groupDispatch);
+  refCleanup.push(helpRef);
   await context.evalClosure(
     hasSnapshot
       ? SANDBOX_ATTACH_AND_BIND_CLOSURE
       : SANDBOX_SETUP_AND_BIND_CLOSURE,
-    [logRef, dispatchRef, manifestJson],
+    [logRef, dispatchRef, manifestJson, helpRef],
   );
 }
 

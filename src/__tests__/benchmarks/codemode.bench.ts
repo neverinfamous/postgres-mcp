@@ -35,21 +35,21 @@ vi.mock("../../utils/logger.js", () => {
 // 1. Sandbox Creation
 // ---------------------------------------------------------------------------
 describe("Sandbox Creation", () => {
-  test("CodeModeSandbox.create() cold start", async ({ bench }) => {
+  test("CodeModeSandbox.create() cold start (deferred prewarm)", async ({ bench }) => {
     await bench(
-      "CodeModeSandbox.create() cold start",
+      "CodeModeSandbox.create() cold start (deferred prewarm)",
       () => {
-        const sandbox = CodeModeSandbox.create();
+        const sandbox = CodeModeSandbox.create(undefined, true);
         sandbox.dispose();
       },
     ).run({ iterations: 200, warmupIterations: 5 });
   });
 
-  test("sandbox dispose() (idempotent)", async ({ bench }) => {
+  test("sandbox dispose() (idempotent, deferred prewarm)", async ({ bench }) => {
     await bench(
-      "sandbox dispose() (idempotent)",
+      "sandbox dispose() (idempotent, deferred prewarm)",
       () => {
-        const sandbox = CodeModeSandbox.create();
+        const sandbox = CodeModeSandbox.create(undefined, true);
         sandbox.dispose();
         sandbox.dispose();
       },
@@ -157,17 +157,34 @@ describe("Sandbox Execution", () => {
     "ltree",
     "pgcrypto",
     "codemode",
+    "roles",
+    "security",
+    "replication",
+    "introspection",
+    "migration",
+    "docstore",
+    "pgbouncer",
+    "patroni",
+    "pgbackrest",
   ];
   for (const group of groupNames) {
-    apiBindings[group] = {
+    const methods: Record<string, (...args: unknown[]) => unknown> = {
       readQuery: () => ({ rows: [], rowCount: 0 }),
       writeQuery: () => ({ rowsAffected: 0 }),
-      help: () => [],
+      help: () => ({
+        group,
+        methods: ["readQuery", "writeQuery", "list", "get", "create", "update", "remove", "analyze", "stats", "validate"],
+        examples: [`await pg.${group}.readQuery()`],
+      }),
     };
+    for (const extra of ["list", "get", "create", "update", "remove", "analyze", "stats", "validate"]) {
+      methods[extra] = () => ({ ok: true });
+    }
+    apiBindings[group] = methods;
   }
 
-  test("execution with 20-group API bindings (warm manifest)", async ({ bench }) => {
-    await bench("execution with 20-group API bindings (warm manifest)", async () => {
+  test("execution with 28-group API bindings (warm manifest)", async ({ bench }) => {
+    await bench("execution with 28-group API bindings (warm manifest)", async () => {
       const res = await sandbox.execute(
         "const result = await pg.core.readQuery(); return result;",
         apiBindings,

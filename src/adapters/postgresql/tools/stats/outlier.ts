@@ -150,7 +150,7 @@ async function detectZScoreOutliers(
 
   const mean = Number(statsRow["mean"]);
   const stdDev = Number(statsRow["stddev"]);
-  const totalRows = Number(statsRow["total_count"]);
+  const totalRows = Number(statsRow?.["total_count"] ?? 0);
 
   if (stdDev === 0) {
     return {
@@ -217,19 +217,23 @@ async function detectIqrOutliers(
   const effectiveMax = Math.min(limit, maxOutliers);
   const { table, column, schemaPrefix, whereClause } = parts;
 
-  // Get Q1, Q3, and count using PostgreSQL ordered-set aggregate functions
+  // Get Q1, Q3, and count in a single ordered-set sort
   const statsSql = `
     SELECT
-      PERCENTILE_CONT(0.25) WITHIN GROUP (ORDER BY "${column}")::float8 AS q1,
-      PERCENTILE_CONT(0.75) WITHIN GROUP (ORDER BY "${column}")::float8 AS q3,
+      PERCENTILE_CONT(ARRAY[0.25, 0.75]) WITHIN GROUP (ORDER BY "${column}") AS quartiles,
       COUNT("${column}") AS total_count
     FROM ${schemaPrefix}"${table}"
     ${whereClause}
   `;
   const statsResult = await executeReadOnlyQuery(adapter, statsSql);
   const statsRow = statsResult.rows?.[0];
+  const quartiles = Array.isArray(statsRow?.["quartiles"])
+    ? (statsRow["quartiles"] as unknown[])
+    : null;
+  const rawQ1 = quartiles !== null ? quartiles[0] : statsRow?.["q1"];
+  const rawQ3 = quartiles !== null ? quartiles[1] : statsRow?.["q3"];
 
-  if (statsRow?.["q1"] == null || statsRow["q3"] == null) {
+  if (rawQ1 == null || rawQ3 == null) {
     return {
       success: true,
       method: "iqr",
@@ -239,10 +243,10 @@ async function detectIqrOutliers(
     };
   }
 
-  const q1 = Number(statsRow["q1"]);
-  const q3 = Number(statsRow["q3"]);
+  const q1 = Number(rawQ1);
+  const q3 = Number(rawQ3);
   const iqr = q3 - q1;
-  const totalRows = Number(statsRow["total_count"]);
+  const totalRows = Number(statsRow?.["total_count"] ?? 0);
 
   const lowerBound = q1 - multiplier * iqr;
   const upperBound = q3 + multiplier * iqr;

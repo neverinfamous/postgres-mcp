@@ -36,18 +36,18 @@ import {
 
 function resolveDistanceExpression(
   columnName: string,
-  vectorStr: string,
+  vectorParamExpr: string,
   metric: string | null | undefined,
 ): string | null {
   switch (metric) {
     case "cosine":
-      return `${columnName} <=> '${vectorStr}'`;
+      return `${columnName} <=> ${vectorParamExpr}`;
     case "inner_product":
-      return `${columnName} <#>'${vectorStr}'`;
+      return `${columnName} <#> ${vectorParamExpr}`;
     case "l2":
     case undefined:
     case null:
-      return `${columnName} <-> '${vectorStr}'`;
+      return `${columnName} <-> ${vectorParamExpr}`;
     default:
       return null;
   }
@@ -229,9 +229,10 @@ async function handleVectorSearch(
     }
     const limitWasLowered = requestedLimit > 100;
     const limitVal = limitWasLowered ? 100 : requestedLimit;
+    const vectorLiteral = `[${target.vector.join(",")}]`;
     const distanceExpr = resolveDistanceExpression(
       target.columnName,
-      `[${target.vector.join(",")}]`,
+      "$1::vector",
       metric,
     );
     if (distanceExpr === null) {
@@ -254,7 +255,7 @@ async function handleVectorSearch(
     const sql = `SELECT ${selectCols}${distanceExpr} as distance FROM ${target.tableName} WHERE TRUE${nullFilter}${whereClause} ORDER BY ${distanceExpr} LIMIT ${String(limitVal + 1)} `;
 
     try {
-      const result = await executeReadOnlyQuery(adapter, sql);
+      const result = await executeReadOnlyQuery(adapter, sql, [vectorLiteral]);
       return buildSearchResponse(
         result.rows ?? [],
         limitVal,

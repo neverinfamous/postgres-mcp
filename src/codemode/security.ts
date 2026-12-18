@@ -143,14 +143,12 @@ export class CodeModeSecurityManager {
         (result.length * 3 <= maxResSize
           ? result.length * 3
           : Buffer.byteLength(result, "utf8"));
-      if (
-        result.length > maxResSize ||
-        (byteSize > maxResSize &&
-          (knownBytes !== undefined ||
-            Buffer.byteLength(result, "utf8") > maxResSize))
-      ) {
+      if (result.length > maxResSize || byteSize > maxResSize) {
         const exactBytes =
-          knownBytes ?? Buffer.byteLength(result, "utf8");
+          knownBytes ??
+          (result.length * 3 <= maxResSize
+            ? Buffer.byteLength(result, "utf8")
+            : byteSize);
         return {
           truncated: true,
           originalSize: exactBytes,

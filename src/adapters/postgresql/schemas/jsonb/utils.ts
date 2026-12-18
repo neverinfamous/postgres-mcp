@@ -100,18 +100,33 @@ const MAX_JSONB_STRING_BYTES = 2 * 1024 * 1024;
 const MAX_JSONB_DEPTH = 64;
 
 function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
-  const stack: { val: unknown; depth: number }[] = [{ val: value, depth: 0 }];
-  while (stack.length > 0) {
-    const item = stack.pop();
-    if (!item) continue;
-    if (item.depth > maxDepth) return true;
-    const v = item.val;
+  const vals: unknown[] = [value];
+  const depths: number[] = [0];
+  while (vals.length > 0) {
+    const v = vals.pop();
+    const depth = depths.pop() ?? 0;
+    if (depth > maxDepth) return true;
     if (v === null || typeof v !== "object") continue;
+    const nextDepth = depth + 1;
     if (Array.isArray(v)) {
-      for (const el of v) stack.push({ val: el, depth: item.depth + 1 });
+      for (const el of v) {
+        if (el !== null && typeof el === "object") {
+          vals.push(el);
+          depths.push(nextDepth);
+        } else if (nextDepth > maxDepth) {
+          return true;
+        }
+      }
     } else {
-      for (const el of Object.values(v)) {
-        stack.push({ val: el, depth: item.depth + 1 });
+      for (const k in v) {
+        if (!Object.hasOwn(v, k)) continue;
+        const el: unknown = Reflect.get(v, k);
+        if (el !== null && typeof el === "object") {
+          vals.push(el);
+          depths.push(nextDepth);
+        } else if (nextDepth > maxDepth) {
+          return true;
+        }
       }
     }
   }

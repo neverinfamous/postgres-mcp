@@ -39,9 +39,9 @@ export async function validateTableExists(
     );
   }
 
-  // Check if the schema exists first for granular error messages
-  const schemaSql = `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`;
-  const tableSql = `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`;
+  // Check schema and table existence via pg_catalog (bypasses information_schema view overhead)
+  const schemaSql = `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`;
+  const tableSql = `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`;
   const [schemaResult, result] = client
     ? [
         await adapter.executeOnConnection(client, schemaSql, [schema]),

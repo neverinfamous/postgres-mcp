@@ -21,7 +21,11 @@ import {
   DuplicateIndexesSchemaBase,
   DuplicateIndexesSchema,
 } from "../../schemas/index.js";
-import { toNum, validatePerformanceTableExists } from "./helpers.js";
+import {
+  resolveTotalCount,
+  toNum,
+  validatePerformanceTableExists,
+} from "./helpers.js";
 
 async function queryUnusedIndexesSummary(
   adapter: PostgresAdapter,
@@ -30,13 +34,17 @@ async function queryUnusedIndexesSummary(
   queryParams: readonly string[],
 ): Promise<Record<string, unknown>> {
   const summaryResult = await adapter.executeQuery(
-    `SELECT schemaname, COUNT(*) as unused_count,
-            pg_size_pretty(SUM(pg_relation_size(indexrelid))) as total_size,
-            SUM(pg_relation_size(indexrelid)) as total_size_bytes
-     FROM pg_stat_user_indexes
-     WHERE ${whereClause} ${minSizeFilter}
+    `WITH sized AS (
+       SELECT schemaname, pg_relation_size(indexrelid) as size_bytes
+       FROM pg_stat_user_indexes
+       WHERE ${whereClause} ${minSizeFilter}
+     )
+     SELECT schemaname, COUNT(*) as unused_count,
+            pg_size_pretty(SUM(size_bytes)) as total_size,
+            SUM(size_bytes) as total_size_bytes
+     FROM sized
      GROUP BY schemaname
-     ORDER BY SUM(pg_relation_size(indexrelid)) DESC`,
+     ORDER BY total_size_bytes DESC`,
     [...queryParams],
   );
   const bySchema = (summaryResult.rows ?? []).map(
@@ -120,25 +128,30 @@ async function handleUnusedIndexes(
       `WITH ranked AS (
          SELECT schemaname, relname as table_name, indexrelname as index_name,
                 idx_scan as scans, idx_tup_read as tuples_read,
-                pg_relation_size(indexrelid) as size_bytes
+                pg_relation_size(indexrelid) as size_bytes,
+                COUNT(*) OVER() as total_count
          FROM pg_stat_user_indexes
          WHERE ${whereClause} ${minSizeFilter}
          ORDER BY size_bytes DESC
          ${limit !== null ? `LIMIT ${String(limit)}` : ""}
        )
        SELECT schemaname, table_name, index_name, scans, tuples_read,
-              pg_size_pretty(size_bytes) as size, size_bytes
+              pg_size_pretty(size_bytes) as size, size_bytes, total_count
        FROM ranked
        ORDER BY size_bytes DESC`,
       queryParams,
     );
+    const rowTotal = result.rows?.[0]?.["total_count"];
     const unusedIndexes = (result.rows ?? []).map(
-      (row: Record<string, unknown>) => ({
-        ...row,
-        scans: toNum(row["scans"]),
-        tuples_read: toNum(row["tuples_read"]),
-        size_bytes: toNum(row["size_bytes"]),
-      }),
+      (row: Record<string, unknown>) => {
+        const { total_count: _tc, ...rest } = row;
+        return {
+          ...rest,
+          scans: toNum(row["scans"]),
+          tuples_read: toNum(row["tuples_read"]),
+          size_bytes: toNum(row["size_bytes"]),
+        };
+      },
     );
 
     const response: Record<string, unknown> = {
@@ -148,11 +161,12 @@ async function handleUnusedIndexes(
       hint: "These indexes have never been used. Consider removing them to save disk space and improve write performance.",
     };
     if (limit !== null && unusedIndexes.length === limit) {
-      const countResult = await adapter.executeQuery(
+      const totalCount = await resolveTotalCount(
+        adapter,
+        rowTotal,
         `SELECT COUNT(*) as total FROM pg_stat_user_indexes WHERE ${whereClause} ${minSizeFilter}`,
         queryParams,
       );
-      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
     }
@@ -240,7 +254,8 @@ async function handleDuplicateIndexes(
                   WHEN a.columns = b.columns THEN 'EXACT_DUPLICATE'
                   WHEN a.columns[1:array_length(b.columns, 1)] = b.columns THEN 'OVERLAPPING'
                   ELSE 'SUBSET'
-                END as duplicate_type
+                END as duplicate_type,
+                COUNT(*) OVER() as total_count
          ${joinCond}
          ORDER BY a.schemaname, a.tablename, index1_size_bytes DESC
          ${limit !== null ? `LIMIT ${String(limit)}` : ""}
@@ -248,11 +263,14 @@ async function handleDuplicateIndexes(
        SELECT schemaname, tablename,
               index1, index1_columns, pg_size_pretty(index1_size_bytes) as index1_size,
               index2, index2_columns, pg_size_pretty(pg_relation_size(index2_oid)) as index2_size,
-              duplicate_type
+              duplicate_type, total_count
        FROM top_dups`,
       queryParams,
     );
-    const duplicates = result.rows ?? [];
+    const rowTotal = result.rows?.[0]?.["total_count"];
+    const duplicates = (result.rows ?? []).map(
+      ({ total_count: _tc, ...rest }) => rest,
+    );
     const response: Record<string, unknown> = {
       success: true as const,
       duplicateIndexes: duplicates,
@@ -260,11 +278,12 @@ async function handleDuplicateIndexes(
       hint: "EXACT_DUPLICATE: Remove one. OVERLAPPING/SUBSET: Smaller index may be redundant.",
     };
     if (limit !== null && duplicates.length === limit) {
-      const countResult = await adapter.executeQuery(
+      const totalCount = await resolveTotalCount(
+        adapter,
+        rowTotal,
         `${cte} SELECT COUNT(*) as total ${joinCond}`,
         queryParams,
       );
-      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
     }

@@ -200,7 +200,8 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
         let rowCount = -1;
         try {
           const countResult = await adapter.executeQuery(
-            `SELECT count(*) as c FROM ${qualifiedTable}`,
+            `SELECT GREATEST(c.reltuples, 0)::bigint AS c FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+            [schemaName, parsed.table],
           );
           rowCount = Number(countResult.rows?.[0]?.["c"] ?? -1);
         } catch {

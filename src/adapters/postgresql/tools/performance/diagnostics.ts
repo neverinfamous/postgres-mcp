@@ -256,8 +256,11 @@ async function diagnoseDiskUsage(
   adapter: PostgresAdapter,
 ): Promise<SectionResult<{ totalBytes: number; totalSize: string }>> {
   const result = await adapter.executeQuery(`
-    SELECT pg_database_size(current_database()) AS total_bytes,
-           pg_size_pretty(pg_database_size(current_database())) AS total_size
+    WITH db_size AS (
+      SELECT pg_database_size(current_database()) AS total_bytes
+    )
+    SELECT total_bytes, pg_size_pretty(total_bytes) AS total_size
+    FROM db_size
   `);
 
   const row = result.rows?.[0] ?? {};

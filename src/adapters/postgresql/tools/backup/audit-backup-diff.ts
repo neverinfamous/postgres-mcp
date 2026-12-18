@@ -86,7 +86,20 @@ async function fetchLiveTableDdl(
 ): Promise<{ objectExists: boolean; currentDdl: string }> {
   try {
     adapter.invalidateTableCache(target, schema);
-    const tableInfo = await adapter.describeTable(target, schema);
+    const [tableInfo, ddlInfo] = await Promise.all([
+      adapter.describeTable(target, schema),
+      snapshotDdl.includes("PRIMARY KEY")
+        ? adapter.executeQuery(
+            `SELECT
+               pg_catalog.pg_get_indexdef(i.indexrelid, 0, true) AS ddl
+             FROM pg_catalog.pg_class c
+             JOIN pg_catalog.pg_index i ON c.oid = i.indrelid
+             JOIN pg_catalog.pg_class c2 ON i.indexrelid = c2.oid
+             WHERE c.relname = $1 AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2) AND i.indisprimary = true`,
+            [target, schema],
+          )
+        : Promise.resolve({ rows: [] }),
+    ]);
     const columns = tableInfo.columns ?? [];
 
     if (columns.length === 0) {
@@ -95,16 +108,6 @@ async function fetchLiveTableDdl(
         currentDdl: `-- Object "${schema}"."${target}" does not exist (dropped?)`,
       };
     }
-
-    const ddlInfo = await adapter.executeQuery(
-      `SELECT
-         pg_catalog.pg_get_indexdef(i.indexrelid, 0, true) AS ddl
-       FROM pg_catalog.pg_class c
-       JOIN pg_catalog.pg_index i ON c.oid = i.indrelid
-       JOIN pg_catalog.pg_class c2 ON i.indexrelid = c2.oid
-       WHERE c.relname = $1 AND c.relnamespace = (SELECT oid FROM pg_namespace WHERE nspname = $2) AND i.indisprimary = true`,
-      [target, schema],
-    );
 
     const currLines = columns.map((col) => {
       let line = `    ${quoteCatalogIdentifier(col.name)} ${col.type}`;

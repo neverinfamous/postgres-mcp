@@ -2424,10 +2424,11 @@ describe("pg_stats_distribution groupBy", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock set-based grouped moments (3 total groups, limited to 1)
+    // Mock combined set-based grouped moments + histogram (3 total groups, limited to 1)
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
+          row_kind: "moment",
           group_key: "A",
           total_group_count: 3,
           min_val: 0,
@@ -2435,12 +2436,8 @@ describe("pg_stats_distribution groupBy", () => {
           skewness: 0.5,
           kurtosis: -0.2,
         },
-      ],
-    });
-    // Mock set-based grouped histogram
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
         {
+          row_kind: "hist",
           group_key: "A",
           bucket: 1,
           frequency: 50,
