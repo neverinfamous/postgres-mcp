@@ -1786,7 +1786,7 @@ describe("Kcache Resource", () => {
         // top CPU queries
         rows: [
           {
-            query: "SELECT * FROM large_table",
+            query: "SELECT * FROM large_table WHERE code = 'cpu_secret'",
             calls: 50,
             cpu_time: 10.5,
             cpu_per_call: 0.21,
@@ -1797,7 +1797,7 @@ describe("Kcache Resource", () => {
         // top IO queries
         rows: [
           {
-            query: "SELECT * FROM io_heavy",
+            query: "SELECT * FROM io_heavy WHERE code = 'io_secret'",
             calls: 20,
             reads: 500000,
             writes: 100000,
@@ -1833,6 +1833,10 @@ describe("Kcache Resource", () => {
     expect(result.extensionInstalled).toBe(true);
     expect(result.summary.totalQueries).toBe(100);
     expect(result.summary.totalCpuTime).toBe(50.5);
+    expect(result.topCpuQueries[0]?.queryPreview).not.toContain("cpu_secret");
+    expect(result.topCpuQueries[0]?.queryPreview).toContain("'***'");
+    expect(result.topIoQueries[0]?.queryPreview).not.toContain("io_secret");
+    expect(result.topIoQueries[0]?.queryPreview).toContain("'***'");
     expect(result.topCpuQueries).toHaveLength(1);
     expect(result.topIoQueries).toHaveLength(1);
     expect(result.resourceClassification.cpuBound).toBe(25);

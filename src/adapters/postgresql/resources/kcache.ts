@@ -11,6 +11,7 @@ import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
   fenceUntrustedContent,
+  redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
 
@@ -150,7 +151,7 @@ async function fetchTopCpuQueries(
      LIMIT 5`,
   );
   return (cpuResult.rows ?? []).map((row) => ({
-    queryPreview: sanitizeLogText(toStr(row["query"])),
+    queryPreview: sanitizeLogText(redactPgSqlLiterals(toStr(row["query"]))),
     calls: Number(row["calls"] ?? 0),
     cpuTimeSeconds: Number(row["cpu_time"] ?? 0),
     cpuPerCall: Number(row["cpu_per_call"] ?? 0),
@@ -173,7 +174,7 @@ async function fetchTopIoQueries(
      LIMIT 5`,
   );
   return (ioResult.rows ?? []).map((row) => ({
-    queryPreview: sanitizeLogText(toStr(row["query"])),
+    queryPreview: sanitizeLogText(redactPgSqlLiterals(toStr(row["query"]))),
     calls: Number(row["calls"] ?? 0),
     readsBytes: Number(row["reads"] ?? 0),
     writesBytes: Number(row["writes"] ?? 0),
