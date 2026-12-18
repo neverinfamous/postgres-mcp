@@ -12,7 +12,8 @@ import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
 import type { AuditConfig, AuditLogger } from "../audit/index.js";
-import { type OAuthConfig } from "../types/index.js";
+import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
+import type { HttpTransportConfig } from "../transports/http/index.js";
 import { VERSION } from "../utils/version.js";
 import {
   buildHttpTransportConfig,
@@ -124,13 +125,21 @@ async function cleanupHttpStartupRollback(deps: {
   }
 }
 
-export async function startHttpServer(
+async function prepareHttpServerContext(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,
   oauthConfig: OAuthConfig | undefined,
   options: ServerCliOptions,
-  auditConfig?: AuditConfig,
-): Promise<void> {
+): Promise<{
+  port: number;
+  host: string;
+  validIoRoots: string[];
+  transportConfig: HttpTransportConfig;
+  stateless: boolean;
+  precomputedFilter: ToolFilterConfig;
+  precomputedInstructions: string;
+  sharedSkillCatalog: Awaited<ReturnType<typeof loadBundledSkillCatalog>> | null;
+}> {
   const { port, host, validIoRoots } = resolveHttpBindAndIoConfig(options);
   const { resourceServer, tokenValidator } = initHttpOAuth(
     oauthConfig,
@@ -145,12 +154,40 @@ export async function startHttpServer(
     resourceServer,
     tokenValidator,
   );
-
   const stateless = options.stateless === true;
   const { precomputedFilter, precomputedInstructions } =
     initHttpFilterAndInstructions(adapter, toolFilter);
   preRegisterAdapterCatalog(adapter);
   const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
+  return {
+    port,
+    host,
+    validIoRoots,
+    transportConfig,
+    stateless,
+    precomputedFilter,
+    precomputedInstructions,
+    sharedSkillCatalog,
+  };
+}
+
+export async function startHttpServer(
+  adapter: PostgresAdapter,
+  toolFilter: string | undefined,
+  oauthConfig: OAuthConfig | undefined,
+  options: ServerCliOptions,
+  auditConfig?: AuditConfig,
+): Promise<void> {
+  const {
+    port,
+    host,
+    validIoRoots,
+    transportConfig,
+    stateless,
+    precomputedFilter,
+    precomputedInstructions,
+    sharedSkillCatalog,
+  } = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options);
 
   const { auditLogger, backupManager, systemDb, systemDbInitPromise } =
     initSharedHttpAudit(adapter, validIoRoots, auditConfig);

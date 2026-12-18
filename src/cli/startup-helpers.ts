@@ -16,6 +16,7 @@ import {
   nonEmptyEnv,
   parseStrictCliInt,
   parseStrictEnvBoolean,
+  rejectBlankCliOption,
   resolveLogLevelOption,
   resolveMetricsExportOption,
   resolveTransportOption,
@@ -88,7 +89,10 @@ function parseAllowedHostsList(
   cliValue: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] | undefined {
-  const raw = cliValue ?? env["MCP_ALLOWED_HOSTS"] ?? env["ALLOWED_HOSTS"];
+  const raw =
+    cliValue ??
+    nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
+    nonEmptyEnv(env["ALLOWED_HOSTS"]);
   if (!raw) return undefined;
   const parsed = raw
     .split(",")
@@ -108,14 +112,15 @@ function buildStdioMetricsOptions(
   allowedHosts?: string[];
   authToken?: string;
 } {
-  const resolvedAuthToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
+  const resolvedAuthToken =
+    rejectBlankCliOption(options.authToken, "--auth-token") ??
+    nonEmptyEnv(process.env["MCP_AUTH_TOKEN"]);
+  const resolvedHost = rejectBlankCliOption(options.serverHost, "--server-host");
   const parsedAllowedHosts = parseAllowedHostsList(options.allowedHosts);
   return {
     ...(metricsExport !== undefined ? { metricsExport } : {}),
     ...(metricsPort !== undefined ? { metricsPort } : {}),
-    ...(options.serverHost !== undefined
-      ? { metricsHost: options.serverHost }
-      : {}),
+    ...(resolvedHost !== undefined ? { metricsHost: resolvedHost } : {}),
     ...(parsedAllowedHosts !== undefined
       ? { allowedHosts: parsedAllowedHosts }
       : {}),
@@ -127,6 +132,8 @@ export async function validateStartupOptions(
   options: CliOptions,
 ): Promise<ValidatedStartupConfig> {
   applyStartupLogAndEnv(options);
+  rejectBlankCliOption(options.serverHost, "--server-host");
+  rejectBlankCliOption(options.authToken, "--auth-token");
   const dbConfig = buildDatabaseConfig(options);
   const ecosystemConfig = buildEcosystemConfig(options);
   const toolFilter =

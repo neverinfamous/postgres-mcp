@@ -88,7 +88,9 @@ function buildRedactedServerDump(
       9464,
     ),
     allowedHosts: parseAllowedHostsList(
-      options.allowedHosts ?? env["MCP_ALLOWED_HOSTS"] ?? env["ALLOWED_HOSTS"],
+      options.allowedHosts ??
+        nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
+        nonEmptyEnv(env["ALLOWED_HOSTS"]),
     ),
     allowedIoRoots:
       parseAllowedIoRoots(options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"]) ??

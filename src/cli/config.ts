@@ -312,7 +312,7 @@ function populateDatabaseFromFields(
     config.port = options.pgPort;
   } else {
     config.port = parsePortOrDefault(
-      env["PGPORT"] ?? env["POSTGRES_PORT"],
+      nonEmptyEnv(env["PGPORT"]) ?? nonEmptyEnv(env["POSTGRES_PORT"]),
       5432,
     );
   }
