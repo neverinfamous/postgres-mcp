@@ -62,7 +62,7 @@ export function resolveHttpBindAndIoConfig(
     (envPort !== undefined
       ? parseStrictCliInt(envPort, "PORT", { min: 1, max: 65535 })
       : 3000);
-  if (port < 1 || port > 65535) {
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
     throw new ValidationError(
       `HTTP port out of valid range (1-65535): ${String(port)}`,
     );
@@ -191,7 +191,9 @@ export function buildHttpTransportConfig(
     rejectBlankCliOption(options.authToken, "--auth-token") ??
     nonEmptyEnv(env["MCP_AUTH_TOKEN"]);
   const allowedHosts = parseAllowedHosts(
-    options.allowedHosts ?? env["MCP_ALLOWED_HOSTS"] ?? env["ALLOWED_HOSTS"],
+    rejectBlankCliOption(options.allowedHosts, "--allowed-hosts") ??
+      nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
+      nonEmptyEnv(env["ALLOWED_HOSTS"]),
   );
   const enableHsts =
     options.enableHsts ??

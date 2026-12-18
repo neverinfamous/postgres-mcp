@@ -68,6 +68,29 @@ export function registerStdioSignalShutdown(
   };
 }
 
+function runSyncHttpTeardown(
+  deps: HttpShutdownDeps,
+  recordTeardownFailure: (step: string, error: unknown) => void,
+): void {
+  if (deps.stopHealthPoller !== null) {
+    try {
+      deps.stopHealthPoller();
+    } catch (error: unknown) {
+      recordTeardownFailure("stopHealthPoller", error);
+    }
+  }
+  try {
+    deps.adapter.setSchemaChangeListener(null);
+  } catch (error: unknown) {
+    recordTeardownFailure("adapter.setSchemaChangeListener", error);
+  }
+  try {
+    deps.sharedSubscriptionManager.dispose();
+  } catch (error: unknown) {
+    recordTeardownFailure("sharedSubscriptionManager.dispose", error);
+  }
+}
+
 async function runHttpShutdownSequence(
   deps: HttpShutdownDeps,
 ): Promise<number> {
@@ -79,6 +102,8 @@ async function runHttpShutdownSequence(
       error: redactInlineSecrets(rawMsg),
     });
   };
+
+  runSyncHttpTeardown(deps, recordTeardownFailure);
 
   try {
     await deps.httpTransport.stop();
@@ -155,12 +180,6 @@ export function registerHttpSignalShutdown(
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info("Shutting down...");
-
-    if (deps.stopHealthPoller !== null) {
-      deps.stopHealthPoller();
-    }
-    deps.adapter.setSchemaChangeListener(null);
-    deps.sharedSubscriptionManager.dispose();
 
     void runHttpShutdownSequence(deps).then(onExit);
   };

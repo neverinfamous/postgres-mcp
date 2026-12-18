@@ -4,7 +4,7 @@
  * Secret-redacted effective configuration assembly for `--dump-config`.
  */
 
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { buildAuditConfigFromOptions } from "./audit-options.js";
 import { buildRedactedEcosystemDump } from "./ecosystem-options.js";
@@ -69,8 +69,8 @@ function buildRedactedServerDump(
   return {
     transport: resolveTransportOption(options.transport, env),
     port: resolveDumpPort(options.port, env["PORT"], "PORT", 3000),
-    serverHost,
-    toolFilter,
+    serverHost: sanitizeLogText(serverHost),
+    toolFilter: toolFilter !== null ? sanitizeLogText(toolFilter) : null,
     logLevel: resolveLogLevelOption(options.logLevel, env) ?? "info",
     openTelemetry:
       options.opentelemetry === true
@@ -88,17 +88,17 @@ function buildRedactedServerDump(
       9464,
     ),
     allowedHosts: parseAllowedHostsList(
-      options.allowedHosts ??
+      rejectBlankCliOption(options.allowedHosts, "--allowed-hosts") ??
         nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
         nonEmptyEnv(env["ALLOWED_HOSTS"]),
-    ),
+    ).map((h) => sanitizeLogText(h)),
     allowedIoRoots: (() => {
       rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
       return (
         parseAllowedIoRoots(
           options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"],
         ) ?? []
-      );
+      ).map((r) => sanitizeLogText(r));
     })(),
     allowUnauthenticatedNetwork: resolveDumpBool(
       options.allowUnauthenticatedNetwork,
@@ -162,10 +162,10 @@ function buildRedactedOAuthDump(
     null;
   return {
     enabled: oauthEnabled,
-    issuer: issuer !== null ? redactInlineSecrets(issuer) : null,
-    audience,
-    jwksUri: jwksUri !== null ? redactInlineSecrets(jwksUri) : null,
-    resourceUri: resourceUri !== null ? redactInlineSecrets(resourceUri) : null,
+    issuer: issuer !== null ? sanitizeLogText(issuer) : null,
+    audience: audience !== null ? sanitizeLogText(audience) : null,
+    jwksUri: jwksUri !== null ? sanitizeLogText(jwksUri) : null,
+    resourceUri: resourceUri !== null ? sanitizeLogText(resourceUri) : null,
     clockTolerance,
   };
 }
@@ -183,14 +183,14 @@ export function buildRedactedConfigDump(
   return {
     database: {
       type: dbConfig.type,
-      host: dbConfig.host ?? "localhost",
+      host: sanitizeLogText(dbConfig.host ?? "localhost"),
       port: dbConfig.port ?? 5432,
-      username: dbConfig.username ?? "postgres",
+      username: sanitizeLogText(dbConfig.username ?? "postgres"),
       password:
         dbConfig.password && dbConfig.password.length > 0
           ? "***REDACTED***"
           : "",
-      database: dbConfig.database ?? "postgres",
+      database: sanitizeLogText(dbConfig.database ?? "postgres"),
       ssl: Boolean(dbConfig.options?.ssl),
       poolMax: dbConfig.pool?.max ?? 10,
     },
@@ -199,9 +199,9 @@ export function buildRedactedConfigDump(
     audit: auditConfig
       ? {
           enabled: auditConfig.enabled,
-          logPath: redactInlineSecrets(auditConfig.logPath),
+          logPath: sanitizeLogText(auditConfig.logPath),
           readPath: auditConfig.readPath
-            ? redactInlineSecrets(auditConfig.readPath)
+            ? sanitizeLogText(auditConfig.readPath)
             : null,
           redact: auditConfig.redact,
           auditReads: auditConfig.auditReads,

@@ -5,6 +5,12 @@
  */
 
 import { VERSION } from "../utils/version.js";
+import type { IntBounds } from "./config.js";
+
+export interface IntFlagSpec<K extends string> {
+  key: K;
+  bounds: IntBounds;
+}
 
 export interface ArgAccumulator {
   oauthEnabled: boolean;
@@ -47,6 +53,7 @@ export interface ArgAccumulator {
   pgbackrestDockerContainer?: string | undefined;
   pgbackrestTimeout?: number | undefined;
   allowPgbackrestRestore: boolean;
+  transportExplicit?: boolean;
 }
 
 export const STRING_RESULT_FLAGS: ReadonlyMap<
@@ -68,20 +75,22 @@ export const STRING_RESULT_FLAGS: ReadonlyMap<
 
 export const INT_RESULT_FLAGS: ReadonlyMap<
   string,
-  | "port"
-  | "auditLogMaxSize"
-  | "auditBackupMaxAge"
-  | "auditBackupMaxCount"
-  | "auditBackupMaxDataSize"
-  | "metricsPort"
+  IntFlagSpec<
+    | "port"
+    | "auditLogMaxSize"
+    | "auditBackupMaxAge"
+    | "auditBackupMaxCount"
+    | "auditBackupMaxDataSize"
+    | "metricsPort"
+  >
 > = new Map([
-  ["--port", "port"],
-  ["-p", "port"],
-  ["--audit-log-max-size", "auditLogMaxSize"],
-  ["--audit-backup-max-age", "auditBackupMaxAge"],
-  ["--audit-backup-max-count", "auditBackupMaxCount"],
-  ["--audit-backup-max-data-size", "auditBackupMaxDataSize"],
-  ["--metrics-port", "metricsPort"],
+  ["--port", { key: "port", bounds: { min: 1, max: 65535 } }],
+  ["-p", { key: "port", bounds: { min: 1, max: 65535 } }],
+  ["--audit-log-max-size", { key: "auditLogMaxSize", bounds: { min: 1, max: 1_073_741_824 } }],
+  ["--audit-backup-max-age", { key: "auditBackupMaxAge", bounds: { min: 1, max: 3650 } }],
+  ["--audit-backup-max-count", { key: "auditBackupMaxCount", bounds: { min: 1, max: 100_000 } }],
+  ["--audit-backup-max-data-size", { key: "auditBackupMaxDataSize", bounds: { min: 1, max: 1_073_741_824 } }],
+  ["--metrics-port", { key: "metricsPort", bounds: { min: 1, max: 65535 } }],
 ]);
 
 export const STRING_ACC_FLAGS: ReadonlyMap<
@@ -145,21 +154,23 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
 
 export const INT_ACC_FLAGS: ReadonlyMap<
   string,
-  | "pgPort"
-  | "poolMax"
-  | "oauthClockTolerance"
-  | "pgbouncerPort"
-  | "pgbouncerTimeout"
-  | "patroniTimeout"
-  | "pgbackrestTimeout"
+  IntFlagSpec<
+    | "pgPort"
+    | "poolMax"
+    | "oauthClockTolerance"
+    | "pgbouncerPort"
+    | "pgbouncerTimeout"
+    | "patroniTimeout"
+    | "pgbackrestTimeout"
+  >
 > = new Map([
-  ["--pg-port", "pgPort"],
-  ["--pool-max", "poolMax"],
-  ["--oauth-clock-tolerance", "oauthClockTolerance"],
-  ["--pgbouncer-port", "pgbouncerPort"],
-  ["--pgbouncer-timeout", "pgbouncerTimeout"],
-  ["--patroni-timeout", "patroniTimeout"],
-  ["--pgbackrest-timeout", "pgbackrestTimeout"],
+  ["--pg-port", { key: "pgPort", bounds: { min: 1, max: 65535 } }],
+  ["--pool-max", { key: "poolMax", bounds: { min: 1, max: 1000 } }],
+  ["--oauth-clock-tolerance", { key: "oauthClockTolerance", bounds: { min: 0, max: 3600 } }],
+  ["--pgbouncer-port", { key: "pgbouncerPort", bounds: { min: 1, max: 65535 } }],
+  ["--pgbouncer-timeout", { key: "pgbouncerTimeout", bounds: { min: 1000, max: 60000 } }],
+  ["--patroni-timeout", { key: "patroniTimeout", bounds: { min: 1000, max: 60000 } }],
+  ["--pgbackrest-timeout", { key: "pgbackrestTimeout", bounds: { min: 1000, max: 600000 } }],
 ]);
 
 export function printVersion(stream: NodeJS.WriteStream = process.stdout): void {

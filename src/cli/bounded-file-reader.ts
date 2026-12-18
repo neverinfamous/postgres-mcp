@@ -14,7 +14,7 @@ import {
 } from "node:fs";
 import { dirname, parse, resolve } from "node:path";
 import { ConfigurationError } from "../types/index.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 
 export const MAX_CLI_FILE_BYTES = 1_048_576; // 1 MiB
@@ -80,7 +80,7 @@ function mapReadError(err: unknown, label: string, displayPath: string): never {
   }
   const msg = err instanceof Error ? err.message : String(err);
   throw new ConfigurationError(
-    `Failed to read ${label} '${displayPath}': ${redactInlineSecrets(msg)}`,
+    `Failed to read ${label} '${displayPath}': ${sanitizeLogText(msg)}`,
     undefined,
     err instanceof Error ? { cause: err } : undefined,
   );
@@ -97,32 +97,36 @@ export function readBoundedRegularFile(
   label: string,
 ): string {
   const trimmed = filePath.trim();
+  const safeDisplayPath = sanitizeLogText(trimmed);
   if (trimmed === "" || trimmed.includes("\x00")) {
     throw new ConfigurationError(`Invalid ${label} path: empty or null byte`);
   }
   const win32Reason = getUnsafeWin32PathReason(trimmed);
   if (win32Reason !== undefined) {
-    throw new ConfigurationError(`Unsafe ${label} path (${win32Reason}): ${trimmed}`);
-  }
-  const resolved = resolve(trimmed);
-  const preStat = lstatSync(resolved, { throwIfNoEntry: false });
-  if (!preStat) {
-    throw new ConfigurationError(`${label} file not found: ${trimmed}`);
-  }
-  if (preStat.isSymbolicLink() || !preStat.isFile()) {
     throw new ConfigurationError(
-      `${label} must be a regular non-symlink file: ${trimmed}`,
+      `Unsafe ${label} path (${win32Reason}): ${safeDisplayPath}`,
     );
   }
-  assertNoAncestorSymlinks(resolved, label, trimmed);
+  const resolved = resolve(trimmed);
 
   let fd: number | undefined;
   try {
+    const preStat = lstatSync(resolved, { throwIfNoEntry: false });
+    if (!preStat) {
+      throw new ConfigurationError(`${label} file not found: ${safeDisplayPath}`);
+    }
+    if (preStat.isSymbolicLink() || !preStat.isFile()) {
+      throw new ConfigurationError(
+        `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
+      );
+    }
+    assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
+
     fd = openSync(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
     const st = fstatSync(fd);
     if (!st.isFile()) {
       throw new ConfigurationError(
-        `${label} must be a regular non-symlink file: ${trimmed}`,
+        `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
       );
     }
     if (
@@ -130,17 +134,17 @@ export function readBoundedRegularFile(
       (st.dev !== preStat.dev || st.ino !== preStat.ino)
     ) {
       throw new ConfigurationError(
-        `${label} changed during read (TOCTOU mismatch): ${trimmed}`,
+        `${label} changed during read (TOCTOU mismatch): ${safeDisplayPath}`,
       );
     }
     if (st.size > maxBytes) {
       throw new ConfigurationError(
-        `${label} exceeds ${String(maxBytes)} byte limit (${String(st.size)} bytes): ${trimmed}`,
+        `${label} exceeds ${String(maxBytes)} byte limit (${String(st.size)} bytes): ${safeDisplayPath}`,
       );
     }
-    return readFdBounded(fd, maxBytes, label, trimmed);
+    return readFdBounded(fd, maxBytes, label, safeDisplayPath);
   } catch (err: unknown) {
-    return mapReadError(err, label, trimmed);
+    return mapReadError(err, label, safeDisplayPath);
   } finally {
     if (fd !== undefined) {
       closeSync(fd);

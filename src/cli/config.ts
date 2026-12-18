@@ -8,7 +8,7 @@
 import type { DatabaseConfig, OAuthConfig, TransportType } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
 import { AuthorizationServerDiscovery } from "../auth/index.js";
 
 export interface CliConfigOptions {
@@ -266,6 +266,11 @@ function populateDatabaseFromUrl(
       `Invalid PostgreSQL connection URL${source}: ${redactInlineSecrets(connectionUrl)}`,
     );
   }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    throw new ValidationError(
+      `Unsupported protocol in PostgreSQL connection URL${source}: ${sanitizeLogText(url.protocol)} (expected postgres: or postgresql:)`,
+    );
+  }
   config.host = url.hostname || "localhost";
   config.port = parsePortOrDefault(url.port, 5432);
   try {
@@ -356,6 +361,9 @@ export function buildDatabaseConfig(
       connectionUrl,
       explicitUrl === undefined,
     );
+    if (options.ssl === true) {
+      config.options = { ssl: true };
+    }
   } else {
     populateDatabaseFromFields(config, options, env);
   }

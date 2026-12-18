@@ -292,7 +292,11 @@ export function buildPatroniConfig(
   if (rawUrls === undefined) return undefined;
 
   const urls = parsePatroniUrls(rawUrls);
-  if (urls.length === 0) return undefined;
+  if (urls.length === 0) {
+    throw new ValidationError(
+      "Invalid --patroni-urls: expected at least one non-empty URL",
+    );
+  }
 
   const authToken = explicitAuthToken ?? nonEmptyEnv(env["PATRONI_AUTH_TOKEN"]);
   const username = explicitUsername ?? nonEmptyEnv(env["PATRONI_USERNAME"]);

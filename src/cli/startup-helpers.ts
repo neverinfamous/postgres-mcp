@@ -75,13 +75,16 @@ export interface ValidatedStartupConfig {
   metricsPort: number | undefined;
 }
 
-function applyStartupLogAndEnv(options: CliOptions): void {
-  const logLevel = resolveLogLevelOption(options.logLevel);
+function applyStartupLogAndEnv(
+  options: CliOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): void {
+  const logLevel = resolveLogLevelOption(options.logLevel, env);
   if (logLevel !== undefined) {
     logger.setLevel(logLevel);
   }
   if (options.allowCopyProgram === true) {
-    process.env["ALLOW_COPY_PROGRAM"] = "true";
+    env["ALLOW_COPY_PROGRAM"] = "true";
   }
 }
 
@@ -90,7 +93,7 @@ function parseAllowedHostsList(
   env: NodeJS.ProcessEnv = process.env,
 ): string[] | undefined {
   const raw =
-    cliValue ??
+    rejectBlankCliOption(cliValue, "--allowed-hosts") ??
     nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
     nonEmptyEnv(env["ALLOWED_HOSTS"]);
   if (!raw) return undefined;
@@ -105,6 +108,7 @@ function buildStdioMetricsOptions(
   options: CliOptions,
   metricsExport: boolean | "prometheus" | undefined,
   metricsPort: number | undefined,
+  env: NodeJS.ProcessEnv = process.env,
 ): {
   metricsExport?: boolean | "prometheus";
   metricsPort?: number;
@@ -114,9 +118,9 @@ function buildStdioMetricsOptions(
 } {
   const resolvedAuthToken =
     rejectBlankCliOption(options.authToken, "--auth-token") ??
-    nonEmptyEnv(process.env["MCP_AUTH_TOKEN"]);
+    nonEmptyEnv(env["MCP_AUTH_TOKEN"]);
   const resolvedHost = rejectBlankCliOption(options.serverHost, "--server-host");
-  const parsedAllowedHosts = parseAllowedHostsList(options.allowedHosts);
+  const parsedAllowedHosts = parseAllowedHostsList(options.allowedHosts, env);
   return {
     ...(metricsExport !== undefined ? { metricsExport } : {}),
     ...(metricsPort !== undefined ? { metricsPort } : {}),
@@ -130,34 +134,36 @@ function buildStdioMetricsOptions(
 
 export async function validateStartupOptions(
   options: CliOptions,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<ValidatedStartupConfig> {
-  applyStartupLogAndEnv(options);
+  applyStartupLogAndEnv(options, env);
   rejectBlankCliOption(options.serverHost, "--server-host");
   rejectBlankCliOption(options.authToken, "--auth-token");
-  const dbConfig = buildDatabaseConfig(options);
-  const ecosystemConfig = buildEcosystemConfig(options);
+  rejectBlankCliOption(options.allowedHosts, "--allowed-hosts");
+  const dbConfig = buildDatabaseConfig(options, env);
+  const ecosystemConfig = buildEcosystemConfig(options, env);
   const toolFilter =
     options.toolFilter ??
-    nonEmptyEnv(process.env["POSTGRES_TOOL_FILTER"]) ??
-    nonEmptyEnv(process.env["MCP_TOOL_FILTER"]);
+    nonEmptyEnv(env["POSTGRES_TOOL_FILTER"]) ??
+    nonEmptyEnv(env["MCP_TOOL_FILTER"]);
   if (toolFilter) {
     logger.info(getFilterSummary(parseToolFilter(toolFilter)));
   }
-  const auditConfig = buildAuditConfigFromOptions(options);
+  const auditConfig = buildAuditConfigFromOptions(options, env);
   rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
   const allowedIoRoots = parseAllowedIoRoots(
-    options.allowedIoRoots ?? process.env["ALLOWED_IO_ROOTS"],
+    options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"],
   );
   const openTelemetry =
     options.opentelemetry === true
       ? true
       : (parseStrictEnvBoolean(
-          process.env["MCP_OPENTELEMETRY"],
+          env["MCP_OPENTELEMETRY"],
           "MCP_OPENTELEMETRY",
         ) ?? false);
-  const transport = resolveTransportOption(options.transport);
-  const metricsExport = resolveMetricsExportOption(options.metricsExport);
-  const envMetricsPort = nonEmptyEnv(process.env["MCP_METRICS_PORT"]);
+  const transport = resolveTransportOption(options.transport, env);
+  const metricsExport = resolveMetricsExportOption(options.metricsExport, env);
+  const envMetricsPort = nonEmptyEnv(env["MCP_METRICS_PORT"]);
   const metricsPort =
     options.metricsPort ??
     (envMetricsPort !== undefined
@@ -182,7 +188,7 @@ export async function validateStartupOptions(
       ...(metricsExport !== undefined ? { metricsExport } : {}),
       ...(metricsPort !== undefined ? { metricsPort } : {}),
     };
-    const { port, host } = resolveHttpBindAndIoConfig(httpOptions);
+    const { port, host } = resolveHttpBindAndIoConfig(httpOptions, env);
     buildHttpTransportConfig(
       port,
       host,
@@ -190,6 +196,7 @@ export async function validateStartupOptions(
       httpOptions,
       undefined,
       undefined,
+      env,
     );
   }
 
@@ -217,6 +224,7 @@ export async function dispatchConfiguredTransport(params: {
   allowedIoRoots: string[] | undefined;
   metricsExport: "prometheus" | undefined;
   metricsPort: number | undefined;
+  env?: NodeJS.ProcessEnv;
 }): Promise<void> {
   const {
     transport,
@@ -229,6 +237,7 @@ export async function dispatchConfiguredTransport(params: {
     allowedIoRoots,
     metricsExport,
     metricsPort,
+    env = process.env,
   } = params;
 
   if (transport === "http") {
@@ -236,7 +245,7 @@ export async function dispatchConfiguredTransport(params: {
     if (
       !oauthConfig?.enabled &&
       !options.authToken &&
-      !process.env["MCP_AUTH_TOKEN"]
+      !nonEmptyEnv(env["MCP_AUTH_TOKEN"])
     ) {
       logger.warn(
         "HTTP transport started WITHOUT authentication — all clients have unrestricted access. " +
@@ -270,6 +279,6 @@ export async function dispatchConfiguredTransport(params: {
     auditConfig,
     openTelemetry,
     allowedIoRoots,
-    buildStdioMetricsOptions(options, metricsExport, metricsPort),
+    buildStdioMetricsOptions(options, metricsExport, metricsPort, env),
   );
 }

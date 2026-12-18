@@ -241,9 +241,10 @@ describe("parseArgs", () => {
       expect(result.database?.pool?.max).toBe(20);
     });
 
-    it("should not set pool when pool-max is 0", () => {
-      const result = parseArgs(["--host", "localhost", "--pool-max", "0"]);
-      expect(result.database?.pool).toBeUndefined();
+    it("should reject --pool-max 0 fail-closed", () => {
+      expect(() =>
+        parseArgs(["--host", "localhost", "--pool-max", "0"]),
+      ).toThrow(/Out-of-range --pool-max/);
     });
 
     it("should combine multiple individual params into a complete config", () => {

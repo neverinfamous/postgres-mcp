@@ -91,7 +91,7 @@ export const ConfigFileSchema = z
     pgbouncerSsl: z.boolean().optional(),
     pgbouncerTimeout: z.number().int().min(1000).max(60000).optional(),
     patroniUrl: z.string().trim().min(1).optional(),
-    patroniUrls: z.union([z.string(), z.array(z.string().trim().min(1))]).optional(),
+    patroniUrls: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1))]).optional(),
     patroniAuthToken: z.string().trim().min(1).optional(),
     patroniUsername: z.string().trim().min(1).optional(),
     patroniPassword: z.string().optional(),

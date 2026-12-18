@@ -28,9 +28,17 @@ import {
   resolveCliOptionsWithConfigFile,
 } from "../config-file.js";
 import { buildRedactedConfigDump } from "../config-dump.js";
-import { buildPgBouncerConfig } from "../ecosystem-options.js";
+import {
+  buildPatroniConfig,
+  buildPgBouncerConfig,
+} from "../ecosystem-options.js";
 import { readBoundedRegularFile } from "../bounded-file-reader.js";
-import { resolveHttpBindAndIoConfig } from "../http-server-helpers.js";
+import {
+  buildHttpTransportConfig,
+  resolveHttpBindAndIoConfig,
+} from "../http-server-helpers.js";
+import { validateStartupOptions } from "../startup-helpers.js";
+import { parseArgs } from "../args.js";
 import {
   registerHttpSignalShutdown,
   registerStdioSignalShutdown,
@@ -414,5 +422,116 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(() =>
       buildRedactedConfigDump({ allowedIoRoots: "" }, {}),
     ).toThrow(/--allowed-io-roots/);
+  });
+
+  it("sanitizes C1/BiDi control chars and rejects blank --allowed-hosts across dump and HTTP (M2, M3, M4)", () => {
+    const dump = buildRedactedConfigDump(
+      {
+        oauthIssuer: "https://auth.example.com\x9B\u202E",
+        oauthAudience: "api\u202E\x07",
+        pgbackrestRepoPath: "/backups/pg\x9B\u202E",
+        allowedHosts: "localhost,\x9Bapi.local",
+      },
+      {},
+    );
+    const serialized = JSON.stringify(dump);
+    expect(serialized).not.toContain("\x9B");
+    expect(serialized).not.toContain("\u202E");
+    expect(serialized).not.toContain("\x07");
+
+    expect(() => buildRedactedConfigDump({ allowedHosts: "" }, {})).toThrow(
+      /--allowed-hosts/,
+    );
+    expect(() =>
+      buildHttpTransportConfig(
+        3000,
+        "127.0.0.1",
+        undefined,
+        { allowedHosts: "" },
+        undefined,
+        undefined,
+        {},
+      ),
+    ).toThrow(/--allowed-hosts/);
+    const httpCfg = buildHttpTransportConfig(
+      3000,
+      "127.0.0.1",
+      undefined,
+      {},
+      undefined,
+      undefined,
+      { MCP_ALLOWED_HOSTS: "  ", ALLOWED_HOSTS: "fallback.local" },
+    );
+    expect(httpCfg.allowedHosts).toEqual(["fallback.local"]);
+  });
+
+  it("isolates synchronous teardown throws inside runHttpShutdownSequence (M6)", async () => {
+    const onExit = vi.fn();
+    const httpStop = vi.fn().mockResolvedValue(undefined);
+    const auditClose = vi.fn().mockResolvedValue(undefined);
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const unregister = registerHttpSignalShutdown(
+      {
+        httpTransport: { stop: httpStop },
+        activeSessionServers: new Set(),
+        stopHealthPoller: () => {
+          throw new Error("poller boom");
+        },
+        adapter: {
+          setSchemaChangeListener: () => {
+            throw new Error("listener boom");
+          },
+          disconnect,
+        },
+        sharedSubscriptionManager: {
+          dispose: () => {
+            throw new Error("sub boom");
+          },
+        },
+        backupManager: null,
+        systemDbInitPromise: null,
+        auditLogger: { close: auditClose },
+        systemDb: null,
+      },
+      onExit,
+    );
+    try {
+      process.emit("SIGTERM");
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      expect(httpStop).toHaveBeenCalledTimes(1);
+      expect(auditClose).toHaveBeenCalledTimes(1);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith(1);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("enforces L1–L6: blank patroniUrls, comma-only urls, non-int port, env injection, and args bounds", async () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-cli-l-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "bad.json");
+      writeFileSync(cfgPath, JSON.stringify({ patroniUrls: "" }), "utf-8");
+      expect(() => loadConfigFile(cfgPath)).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    expect(() => buildPatroniConfig({ patroniUrls: ",,," }, {})).toThrow(
+      /--patroni-urls/,
+    );
+    expect(() =>
+      resolveHttpBindAndIoConfig({
+        port: Number.NaN,
+        allowedIoRoots: [tmpdir()],
+      }),
+    ).toThrow(/HTTP port/);
+    const validated = await validateStartupOptions(
+      { allowedIoRoots: tmpdir() },
+      { MCP_TRANSPORT: "http", PORT: "4567" },
+    );
+    expect(validated.transport).toBe("http");
+    expect(() => parseArgs(["--port", "70000"], {})).toThrow();
+    expect(parseArgs([], { MCP_TRANSPORT: "http" }).transport).toBe("http");
+    expect(() => parseArgs(["--metrics-export", "bogus"], {})).toThrow();
   });
 });

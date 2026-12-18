@@ -145,4 +145,21 @@ describe("POSTGRES_URL with config files and --dump-config", () => {
     expect(db["password"]).toBe("***REDACTED***");
     expect(JSON.stringify(dump)).not.toContain("s3cr");
   });
+
+  it("preserves explicit --ssl when combined with --postgres URL (H1)", () => {
+    const config = buildDatabaseConfig(
+      { postgres: "postgres://u:p@db.example.com:5432/app", ssl: true },
+      {},
+    );
+    expect(config.options?.ssl).toBe(true);
+  });
+
+  it("rejects non-PostgreSQL URL protocols fail-closed (M1)", () => {
+    expect(() =>
+      buildDatabaseConfig({ postgres: "http://db.example.com/app" }, {}),
+    ).toThrow(/Unsupported protocol/);
+    expect(() =>
+      buildDatabaseConfig({ postgres: "file:///etc/passwd" }, {}),
+    ).toThrow(/Unsupported protocol/);
+  });
 });

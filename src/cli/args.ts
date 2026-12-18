@@ -11,6 +11,7 @@ import type {
   EcosystemConfig,
   OAuthConfig,
 } from "../types/index.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import {
   nonEmptyEnv,
@@ -18,6 +19,7 @@ import {
   parseStrictEnvBoolean,
   resolveEnvPostgresUrl,
   resolveLogLevelOption,
+  resolveMetricsExportOption,
   resolveTransportOption,
 } from "./config.js";
 import { buildEcosystemConfig } from "./ecosystem-options.js";
@@ -74,22 +76,6 @@ export interface ParsedArgs {
   trustProxy?: boolean;
   allowUnauthenticatedNetwork?: boolean;
   allowCopyProgram?: boolean;
-}
-
-type CliLogLevel = NonNullable<ParsedArgs["logLevel"]>;
-const VALID_LOG_LEVELS = new Set<string>([
-  "debug",
-  "info",
-  "notice",
-  "warning",
-  "error",
-  "critical",
-  "alert",
-  "emergency",
-]);
-
-function isLogLevel(v: string): v is CliLogLevel {
-  return VALID_LOG_LEVELS.has(v);
 }
 
 function hasValue(nextArg: string | undefined): nextArg is string {
@@ -223,10 +209,10 @@ function applyMappedFlag(
     result[srKey] = nextArg;
     return 1;
   }
-  const irKey = INT_RESULT_FLAGS.get(arg);
-  if (irKey) {
+  const irSpec = INT_RESULT_FLAGS.get(arg);
+  if (irSpec) {
     if (!hasValue(nextArg)) return 0;
-    result[irKey] = parseStrictCliInt(nextArg, arg);
+    result[irSpec.key] = parseStrictCliInt(nextArg, arg, irSpec.bounds);
     return 1;
   }
   const saKey = STRING_ACC_FLAGS.get(arg);
@@ -235,10 +221,10 @@ function applyMappedFlag(
     acc[saKey] = nextArg;
     return 1;
   }
-  const iaKey = INT_ACC_FLAGS.get(arg);
-  if (iaKey) {
+  const iaSpec = INT_ACC_FLAGS.get(arg);
+  if (iaSpec) {
     if (!hasValue(nextArg)) return 0;
-    acc[iaKey] = parseStrictCliInt(nextArg, arg);
+    acc[iaSpec.key] = parseStrictCliInt(nextArg, arg, iaSpec.bounds);
     return 1;
   }
   return null;
@@ -325,6 +311,7 @@ function processArg(
     case "-t":
       if (hasValue(nextArg)) {
         result.transport = resolveTransportOption(nextArg, env);
+        acc.transportExplicit = true;
         return { consumed: 1, exit: false };
       }
       return { consumed: 0, exit: false };
@@ -350,8 +337,9 @@ function processArg(
       }
       return { consumed: 0, exit: false };
     case "--metrics-export":
-      if (hasValue(nextArg) && nextArg.toLowerCase() === "prometheus") {
-        result.metricsExport = "prometheus";
+      if (hasValue(nextArg)) {
+        const resolved = resolveMetricsExportOption(nextArg, env);
+        if (resolved !== undefined) result.metricsExport = resolved;
         return { consumed: 1, exit: false };
       }
       result.metricsExport = "prometheus";
@@ -368,7 +356,7 @@ function processArg(
       return { consumed: 0, exit: true };
     default:
       if (arg.startsWith("-")) {
-        console.error(`Unknown option: ${arg}`);
+        console.error(`Unknown option: ${sanitizeLogText(arg)}`);
         printHelp(process.stderr);
         process.exit(1);
       }
@@ -389,9 +377,12 @@ function applyEnvFallbacks(
     nonEmptyEnv(env["MCP_TOOL_FILTER"]);
   if (envToolFilter) result.toolFilter ??= envToolFilter;
 
-  const envLogLevel = nonEmptyEnv(env["LOG_LEVEL"]);
-  if (!result.logLevel && envLogLevel && isLogLevel(envLogLevel)) {
-    result.logLevel = envLogLevel;
+  if (!acc.transportExplicit) {
+    result.transport = resolveTransportOption(undefined, env);
+  }
+  if (!result.logLevel) {
+    const resolvedLogLevel = resolveLogLevelOption(undefined, env);
+    if (resolvedLogLevel !== undefined) result.logLevel = resolvedLogLevel;
   }
 
   if (!result.serverHost) {

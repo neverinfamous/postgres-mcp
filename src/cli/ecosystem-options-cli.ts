@@ -3,7 +3,7 @@
  */
 
 import type { Command } from "commander";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { nonEmptyEnv, type IntBounds } from "./config.js";
 import {
   buildEcosystemConfig,
@@ -29,11 +29,11 @@ export function buildRedactedEcosystemDump(
     pgbouncer: cfg.pgbouncer
       ? {
           configured: true,
-          host: cfg.pgbouncer.host,
+          host: sanitizeLogText(cfg.pgbouncer.host),
           port: cfg.pgbouncer.port,
-          user: cfg.pgbouncer.user,
+          user: sanitizeLogText(cfg.pgbouncer.user),
           password: cfg.pgbouncer.password ? "***REDACTED***" : "",
-          database: cfg.pgbouncer.database,
+          database: sanitizeLogText(cfg.pgbouncer.database),
           ssl: Boolean(cfg.pgbouncer.ssl),
           timeoutMs: cfg.pgbouncer.timeoutMs,
         }
@@ -41,13 +41,16 @@ export function buildRedactedEcosystemDump(
     patroni: cfg.patroni
       ? {
           configured: true,
-          urls: cfg.patroni.urls,
+          urls: cfg.patroni.urls.map((u) => sanitizeLogText(u)),
           authToken: cfg.patroni.authToken ? "***REDACTED***" : null,
-          username: cfg.patroni.username ?? null,
+          username:
+            cfg.patroni.username !== undefined
+              ? sanitizeLogText(cfg.patroni.username)
+              : null,
           password: cfg.patroni.password ? "***REDACTED***" : "",
-          tlsCaPath: tlsCaPath !== undefined ? redactInlineSecrets(tlsCaPath) : null,
+          tlsCaPath: tlsCaPath !== undefined ? sanitizeLogText(tlsCaPath) : null,
           tlsCertPath:
-            tlsCertPath !== undefined ? redactInlineSecrets(tlsCertPath) : null,
+            tlsCertPath !== undefined ? sanitizeLogText(tlsCertPath) : null,
           tlsKeyConfigured,
           allowHttp: cfg.patroni.allowHttp,
           allowPrivateIps: cfg.patroni.allowPrivateIps,
@@ -57,11 +60,23 @@ export function buildRedactedEcosystemDump(
     pgbackrest: cfg.pgbackrest
       ? {
           configured: true,
-          binPath: cfg.pgbackrest.binPath,
-          configPath: cfg.pgbackrest.configPath ?? null,
-          stanza: cfg.pgbackrest.stanza ?? null,
-          repoPath: cfg.pgbackrest.repoPath ?? null,
-          dockerContainer: cfg.pgbackrest.dockerContainer ?? null,
+          binPath: sanitizeLogText(cfg.pgbackrest.binPath),
+          configPath:
+            cfg.pgbackrest.configPath !== undefined
+              ? sanitizeLogText(cfg.pgbackrest.configPath)
+              : null,
+          stanza:
+            cfg.pgbackrest.stanza !== undefined
+              ? sanitizeLogText(cfg.pgbackrest.stanza)
+              : null,
+          repoPath:
+            cfg.pgbackrest.repoPath !== undefined
+              ? sanitizeLogText(cfg.pgbackrest.repoPath)
+              : null,
+          dockerContainer:
+            cfg.pgbackrest.dockerContainer !== undefined
+              ? sanitizeLogText(cfg.pgbackrest.dockerContainer)
+              : null,
           timeoutMs: cfg.pgbackrest.timeoutMs,
           allowRestore: cfg.pgbackrest.allowRestore,
         }
