@@ -67,7 +67,9 @@ function parseWithClause(
   relations: ExtractedSqlRelation[],
 ): number {
   let pos = withIdx + 1;
-  if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "RECURSIVE") {
+  const isRecursive =
+    tokens[pos]?.kind === "word" && tokens[pos]?.upper === "RECURSIVE";
+  if (isRecursive) {
     pos++;
   }
   while (pos < end) {
@@ -85,8 +87,13 @@ function parseWithClause(
     }
     if (tokens[pos]?.kind !== "lparen") break;
     const bodyEnd = Math.min(skipParenGroup(tokens, pos), end);
-    cteNames.add(nameTok.lower);
-    extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
+    if (isRecursive) {
+      cteNames.add(nameTok.lower);
+      extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
+    } else {
+      extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
+      cteNames.add(nameTok.lower);
+    }
     pos = bodyEnd;
     if (tokens[pos]?.kind === "comma") {
       pos++;
