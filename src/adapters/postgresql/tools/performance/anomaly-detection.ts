@@ -19,6 +19,11 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import {
   DetectQueryAnomaliesOutputSchema,
   DetectBloatRiskOutputSchema,
   QueryAnomaliesInputBase,
@@ -101,11 +106,20 @@ async function handleDetectQueryAnomalies(
     ]);
     const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
 
-    const anomalies = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-      queryPreview: toStr(row["query_preview"]), calls: toNum(row["calls"]),
-      meanExecTimeMs: toNum(row["mean_exec_time_ms"]), stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
-      zScore: toNum(row["z_score"]), totalExecTimeMs: toNum(row["total_exec_time_ms"]), rows: toNum(row["rows"]),
-    }));
+    const anomalies = (result.rows ?? []).map((row: Record<string, unknown>) => {
+      const rawPreview = toStr(row["query_preview"]);
+      const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
+      return {
+        queryPreview:
+          cleanPreview === "" ? "" : fenceUntrustedContent(cleanPreview),
+        calls: toNum(row["calls"]),
+        meanExecTimeMs: toNum(row["mean_exec_time_ms"]),
+        stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
+        zScore: toNum(row["z_score"]),
+        totalExecTimeMs: toNum(row["total_exec_time_ms"]),
+        rows: toNum(row["rows"]),
+      };
+    });
     const anomalyCount = anomalies.length;
     const maxZScore = anomalyCount > 0 ? (anomalies[0]?.zScore ?? 0) : 0;
     const countScore = anomalyCount >= 10 ? 40 : anomalyCount >= 5 ? 25 : anomalyCount >= 1 ? 10 : 0;

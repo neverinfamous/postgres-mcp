@@ -71,16 +71,14 @@ async function handleStatStatements(
     const statements = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
         const { total_count: _tc, ...rest } = row;
-        const queryVal = row["query"];
-        const query = typeof queryVal === "string" ? queryVal : "";
-        const truncatedQuery =
-          truncateLen !== null && query.length > truncateLen
-            ? query.substring(0, truncateLen) + "..."
-            : query;
+        const { query, queryTruncated } = formatSafeTruncatedQuery(
+          row["query"],
+          truncateLen,
+        );
         return {
           ...rest,
-          query: truncatedQuery,
-          queryTruncated: truncateLen !== null && query.length > truncateLen,
+          query,
+          queryTruncated,
           calls: toNum(row["calls"]),
           rows: toNum(row["rows"]),
           shared_blks_hit: toNum(row["shared_blks_hit"]),
@@ -133,26 +131,36 @@ export function createStatStatementsTool(
   };
 }
 
-function formatActivityConnectionRow(
-  row: Record<string, unknown>,
+function formatSafeTruncatedQuery(
+  queryVal: unknown,
   truncateLen: number | null,
-): Record<string, unknown> {
-  const queryVal = row["query"];
-  const query = typeof queryVal === "string" ? queryVal : "";
-  const isTruncated = truncateLen !== null && query.length > truncateLen;
-  const truncatedQuery = isTruncated
-    ? query.substring(0, truncateLen) + "..."
-    : query;
-  const safeQuery =
+): { query: string; queryTruncated: boolean } {
+  const raw = typeof queryVal === "string" ? queryVal : "";
+  const queryTruncated = truncateLen !== null && raw.length > truncateLen;
+  const truncatedQuery = queryTruncated
+    ? raw.substring(0, truncateLen) + "..."
+    : raw;
+  const query =
     truncatedQuery === ""
       ? ""
       : fenceUntrustedContent(
           sanitizeLogText(redactPgSqlLiterals(truncatedQuery)),
         );
+  return { query, queryTruncated };
+}
+
+function formatActivityConnectionRow(
+  row: Record<string, unknown>,
+  truncateLen: number | null,
+): Record<string, unknown> {
+  const { query, queryTruncated } = formatSafeTruncatedQuery(
+    row["query"],
+    truncateLen,
+  );
   return {
     ...row,
-    query: safeQuery,
-    queryTruncated: isTruncated,
+    query,
+    queryTruncated,
   };
 }
 
@@ -260,15 +268,13 @@ async function handleQueryPlanStats(
     const rowTotal = result.rows?.[0]?.["total_count"];
     const queryPlanStats = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
-        const queryVal = row["query"];
-        const query = typeof queryVal === "string" ? queryVal : "";
-        const truncatedQuery =
-          truncateLen !== null && query.length > truncateLen
-            ? query.substring(0, truncateLen) + "..."
-            : query;
+        const { query, queryTruncated } = formatSafeTruncatedQuery(
+          row["query"],
+          truncateLen,
+        );
         return {
-          query: truncatedQuery,
-          queryTruncated: truncateLen !== null && query.length > truncateLen,
+          query,
+          queryTruncated,
           calls: toNum(row["calls"]),
           total_plan_time: row["total_plan_time"],
           mean_plan_time: row["mean_plan_time"],

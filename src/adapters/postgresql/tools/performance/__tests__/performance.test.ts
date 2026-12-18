@@ -2859,8 +2859,11 @@ describe("pg_query_plan_stats comprehensive", () => {
       queryPlanStats: { query: string; queryTruncated: boolean }[];
     };
 
-    expect(result.queryPlanStats[0].query.length).toBe(103); // 100 + "..."
-    expect(result.queryPlanStats[0].query.endsWith("...")).toBe(true);
+    const fenced = result.queryPlanStats[0].query;
+    const inner = fenced.split("\n")[1] ?? "";
+    expect(fenced).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(inner.length).toBe(103); // 100 + "..."
+    expect(inner.endsWith("...")).toBe(true);
     expect(result.queryPlanStats[0].queryTruncated).toBe(true);
   });
 
@@ -2890,7 +2893,10 @@ describe("pg_query_plan_stats comprehensive", () => {
       queryPlanStats: { query: string; queryTruncated: boolean }[];
     };
 
-    expect(result.queryPlanStats[0].query).toBe(longQuery);
+    expect(result.queryPlanStats[0].query).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.queryPlanStats[0].query).toContain(longQuery);
     expect(result.queryPlanStats[0].queryTruncated).toBe(false);
   });
 
@@ -2920,7 +2926,10 @@ describe("pg_query_plan_stats comprehensive", () => {
       queryPlanStats: { query: string; queryTruncated: boolean }[];
     };
 
-    expect(result.queryPlanStats[0].query.length).toBe(33); // 30 + "..."
+    const fenced = result.queryPlanStats[0].query;
+    const inner = fenced.split("\n")[1] ?? "";
+    expect(fenced).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(inner.length).toBe(33); // 30 + "..."
     expect(result.queryPlanStats[0].queryTruncated).toBe(true);
   });
 

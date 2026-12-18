@@ -78,7 +78,12 @@ describe("pg_detect_query_anomalies", () => {
     expect(result.anomalies).toHaveLength(2);
     expect(result.anomalyCount).toBe(2);
     expect(result.totalAnalyzed).toBe(50);
-    expect(result.anomalies[0]?.queryPreview).toBe("SELECT * FROM big_table");
+    expect(result.anomalies[0]?.queryPreview).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.anomalies[0]?.queryPreview).toContain(
+      "SELECT * FROM big_table",
+    );
     expect(result.anomalies[0]?.zScore).toBe(9.91);
     expect(result.summary).toContain("2 anomalous queries");
   });
