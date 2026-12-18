@@ -179,16 +179,14 @@ const SENSITIVE_PG_SETTING_RE =
  * `ssl_passphrase_command`, `archive_command`) and strip control characters.
  */
 export function redactPgSettingValue(name: string, value: string): string {
-  const sanitized = sanitizeLogText(value);
   if (
     !SAFE_PG_SETTING_NAMES.has(name.toLowerCase()) &&
     SENSITIVE_PG_SETTING_RE.test(name) &&
-    sanitized === value &&
     value !== ""
   ) {
     return "[REDACTED]";
   }
-  return sanitized;
+  return sanitizeLogText(value);
 }
 
 /**

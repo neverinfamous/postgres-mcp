@@ -580,7 +580,7 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         },
         {
           name: "ssl_passphrase_command",
-          setting: "/usr/local/bin/get-pass",
+          setting: "/usr/local/bin/get-pass\n--arg",
           unit: null,
           category: "Connections",
           short_desc: "Passphrase cmd",
