@@ -1,7 +1,7 @@
 # Advanced Stress Test: pgBackRest (`pgbackrest`)
 
 Execute exclusively in Code Mode (`pg_execute_code`) via `pg.pgbackrest.*`:
-1. Verify fail-closed `PGBACKREST_NOT_CONFIGURED` when unset.
+1. Verify fail-closed `PGBACKREST_NOT_CONFIGURED` when unset across `version`, `info`, `check`, `verify`, `archiveStatus`, and lifecycle tools.
 2. Verify option-injection strings in `stanza`, `set`, `target`, and `targetPath` are rejected before process spawn.
 3. Verify `pg.pgbackrest.restore({})` defaults to `dryRun: true` (`executed: false`) and live restore is blocked unless `--allow-pgbackrest-restore`, `confirm: true`, and an `ALLOWED_IO_ROOTS`-confined `targetPath` are all satisfied.
 4. Verify readonly Code Mode blocks `backup`, `expire`, `stanzaCreate`, `stanzaUpgrade`, and live `restore`.

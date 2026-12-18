@@ -53,13 +53,17 @@ src/
 │   ├── args.ts                     # Standalone argument parser (unit test helper)
 │   ├── args-tables.ts              # CLI option tables & metadata
 │   ├── audit-options.ts            # CLI audit flag definitions and AuditConfig builder
+│   ├── bounded-file-reader.ts      # Symlink-safe, O_NOFOLLOW, fstat-verified bounded file reader
 │   ├── commands.ts                 # Discovery subcommands (list-tools, info)
 │   ├── config.ts                   # DB/OAuth config builders + strict int/boolean parsers
 │   ├── config-dump.ts              # Redacted --dump-config serializer
 │   ├── config-file.ts              # --config JSON loader
 │   ├── ecosystem-options.ts        # PgBouncer, Patroni, pgBackRest CLI option builders
+│   ├── ecosystem-options-cli.ts    # CLI flags & parsers for PgBouncer, Patroni, pgBackRest
+│   ├── http-server-helpers.ts      # HTTP transport startup & TLS/OAuth config helpers
 │   ├── server.ts                   # stdio/HTTP server starters
 │   ├── shutdown.ts                 # Graceful HTTP/stdio shutdown handler
+│   ├── startup-helpers.ts          # Pool, adapter, and diagnostic startup helpers
 │   └── index.ts                    # Barrel
 │
 ├── server/
@@ -67,7 +71,8 @@ src/
 │   ├── sdk-options.ts              # Frozen SDK_LOGGER + buildSdkServerOptions (OTel, SEP-2549 cacheHints)
 │   ├── bundled-skills.ts           # Async SEP-2640 SkillCatalog loader (skills/list, skills/get, skill://)
 │   ├── observability.ts            # Registers postgres://metrics & manages non-blocking SystemDb persistence
-│   ├── resources.ts                # postgres://help, postgres://help/{group} & postgres://table/{name} templates, postgres://audit
+│   ├── resources.ts                # postgres://help, postgres://help/{group} templates, postgres://audit
+│   ├── table-resource.ts           # postgres://table/{name} resource template handler
 │   ├── help-formatters.ts          # WeakMap-cached help directory and tool-group JSON formatters
 │   ├── schema-extractor.ts         # Zod 4 ~standard JSON Schema parameter extractor
 │   ├── subscription-manager.ts     # Session-bounded SubscriptionManager (MAX 64/session, 4096 total)
@@ -119,6 +124,7 @@ src/
 │   ├── pg-sql-fragments.ts         # Shared SQL fragment builders
 │   ├── pg-sql-lexer.ts             # O(N) PostgreSQL SQL lexer
 │   ├── pg-sql-redactor.ts          # Inline SQL credential/literal redactor
+│   ├── pg-sql-relations.ts         # SQL relation/table extractor for OAuth scope enforcement
 │   ├── pg-sql-sets.ts              # PostgreSQL keyword & clause token sets
 │   ├── progress-utils.ts           # MCP progress notification helpers
 │   ├── resource-annotations.ts     # MCP resource annotation helpers
@@ -277,7 +283,9 @@ Each handler file registers tools with `group` labels.
 | Group             | Handler File(s)                      | Tools | Description                                                                                                                                                                                                                      |
 | ----------------- | ------------------------------------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **codemode**      | `codemode/index.ts`                  | 1     | `pg_execute_code`                                                                                                                                                                                                                |
+|                   | `codemode/bindings-cache.ts`         | —     | Cached `pg.*` Code Mode API bindings builder                                                                                                                                                                                     |
 | **core**          | `core/query.ts`                      | 2     | `pg_read_query`, `pg_write_query`                                                                                                                                                                                                |
+|                   | `core/read-only-query.ts`            | —     | Shared read-only transaction pool executor for `EXPLAIN` & `WHERE` tools                                                                                                                                                          |
 |                   | `core/tables.ts`                     | 4     | `pg_list_tables`, `pg_describe_table`, `pg_create_table`, `pg_drop_table`                                                                                                                                                        |
 |                   | `core/indexes.ts`                    | 3     | `pg_get_indexes`, `pg_create_index`, `pg_drop_index`                                                                                                                                                                             |
 |                   | `core/objects.ts`                    | 3     | `pg_list_objects`, `pg_object_details`, `pg_list_extensions`                                                                                                                                                                     |

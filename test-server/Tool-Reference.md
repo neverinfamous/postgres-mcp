@@ -37,8 +37,8 @@ Read/write queries (with cursor pagination & MCP progress streaming), optimistic
 | `pg_analyze_db_health`        | Comprehensive database health analysis including cache hit ratio, bloat, replication, and connection stats. |
 | `pg_analyze_workload_indexes` | Analyze database workload using `pg_stat_statements` to recommend missing indexes.                          |
 | `pg_analyze_query_indexes`    | Analyze a specific query for index recommendations using EXPLAIN ANALYZE.                                   |
-| `pg_upsert`                   | Insert a row or update if it already exists (INSERT … ON CONFLICT DO UPDATE).                               |
-| `pg_batch_insert`             | Insert multiple rows in a single statement. More efficient than individual inserts.                         |
+| `pg_upsert`                   | Insert a row or update if it already exists (INSERT … ON CONFLICT DO UPDATE). Supports `transactionId`.     |
+| `pg_batch_insert`             | Insert multiple rows in a single statement. More efficient than individual inserts. Supports `transactionId`. |
 | `pg_count`                    | Count rows in a table, optionally filtered by a WHERE clause.                                               |
 | `pg_exists`                   | Check whether rows exist in a table, optionally filtered by a WHERE clause.                                 |
 | `pg_truncate`                 | Truncate a table. Supports `CASCADE` and `RESTART IDENTITY`.                                                |

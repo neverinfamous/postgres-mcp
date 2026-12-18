@@ -92,6 +92,7 @@ describe("buildSdkServerOptions", () => {
       resources: { subscribe: true },
     });
     expect("openTelemetry" in opts).toBe(false);
+    expect(opts.maxToolInputElements).toBe(25_000);
     expect(opts.cacheHints?.["tools/list"]).toEqual({
       ttlMs: 300_000,
       cacheScope: "private",

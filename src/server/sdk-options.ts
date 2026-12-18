@@ -7,6 +7,7 @@
  */
 
 import type { McpServerOptions, SdkLogger } from "@modelcontextprotocol/server";
+import { MAX_TOOL_INPUT_ELEMENTS } from "../adapters/mcp-registry.js";
 import { logger } from "../utils/logger.js";
 import {
   redactSensitiveValue,
@@ -116,6 +117,7 @@ export function buildSdkServerOptions(
       "resources/templates/list": { ttlMs: 300_000, cacheScope: "private" },
       "server/discover": { ttlMs: 300_000, cacheScope: "private" },
     },
+    maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
     ...(params.openTelemetry === true ? { openTelemetry: true } : {}),
   };
 }

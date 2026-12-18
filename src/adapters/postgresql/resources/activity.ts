@@ -150,9 +150,13 @@ export function createActivityResource(
             : {}),
         }),
       );
-      const untrustedQueries = rows
-        .map((r) => r["query_preview"])
-        .filter((q): q is string => typeof q === "string" && q !== "");
+      const untrustedQueries = [
+        ...rows.map((r) => r["query_preview"]),
+        ...blockingRelationships.flatMap((r) => [
+          r.blockerQuery,
+          r.blockedQuery,
+        ]),
+      ].filter((q): q is string => typeof q === "string" && q !== "");
       const activeCount = rows.filter(
         (r: Record<string, unknown>) => r["state"] === "active",
       ).length;

@@ -232,6 +232,9 @@ function formatToolErrorResult(
           error: errorMessage,
           code: error.code,
           category: error.category,
+          ...(error.suggestion !== undefined
+            ? { suggestion: error.suggestion }
+            : {}),
           recoverable: error.recoverable,
         }
       : isOAuthError(error)

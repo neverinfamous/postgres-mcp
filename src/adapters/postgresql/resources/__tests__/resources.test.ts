@@ -3087,6 +3087,37 @@ describe("Activity Resource", () => {
     expect(result.blockingRelationships[0]?.blockerQuery).toContain("'***'");
     expect(result.blockingRelationships[0]?.blockedQuery).toContain("SELECT * FROM users");
   });
+
+  it("fences blockingRelationships queries in untrustedQueryDigest even when active rows are empty", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            blocker_pid: 201,
+            blocker_query: "UPDATE accounts SET balance = 0",
+            blocked_pid: 202,
+            blocked_query: "SELECT * FROM accounts WHERE id = 1",
+            blocked_duration: "00:00:02",
+          },
+        ],
+      });
+
+    const resource = createActivityResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://activity",
+      mockContext,
+    )) as { untrustedQueryDigest?: string };
+
+    expect(result.untrustedQueryDigest).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.untrustedQueryDigest).toContain("UPDATE accounts SET balance");
+    expect(result.untrustedQueryDigest).toContain("SELECT * FROM accounts");
+  });
 });
 
 describe("Pool Resource", () => {

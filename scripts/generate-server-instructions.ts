@@ -8,12 +8,23 @@
  *   - buildServerInstructions(enabledTools)
  *   - HELP_CONTENT map (on-demand pull-based reference via postgres://help/{group})
  *
- * Usage: pnpm run generate:instructions
+ * Usage: pnpm run generate:instructions [--check]
  */
 
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const args = process.argv.slice(2);
+let checkOnly = false;
+for (const arg of args) {
+  if (arg === "--check") {
+    checkOnly = true;
+  } else {
+    process.stderr.write(`Unknown argument: ${arg}\nUsage: generate-server-instructions.ts [--check]\n`);
+    process.exit(1);
+  }
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const projectRoot = resolve(__dirname, "..");
@@ -154,7 +165,8 @@ if (currentChunk.length > 0) {
   dataChunks.push({ index: dataChunks.length + 1, entries: currentChunk });
 }
 
-// Write each data chunk module
+// Prepare generated outputs (check-only compares without writing)
+const generatedFiles: { path: string; name: string; content: string }[] = [];
 for (const chunk of dataChunks) {
   const chunkLines: string[] = [
     "/**",
@@ -173,11 +185,12 @@ for (const chunk of dataChunks) {
     );
   }
   chunkLines.push("];", "");
-  const chunkPath = resolve(
-    constantsDir,
-    `server-instructions-data-${String(chunk.index)}.ts`,
-  );
-  writeFileSync(chunkPath, chunkLines.join("\n"), "utf-8");
+  const name = `server-instructions-data-${String(chunk.index)}.ts`;
+  generatedFiles.push({
+    path: resolve(constantsDir, name),
+    name,
+    content: chunkLines.join("\n"),
+  });
 }
 
 // Import chunk modules right after the header docblock in server-instructions.ts
@@ -200,9 +213,45 @@ lines.push("]);");
 lines.push("");
 
 const tsContent = lines.join("\n");
-const tsPath = resolve(constantsDir, "server-instructions.ts");
-writeFileSync(tsPath, tsContent, "utf-8");
+generatedFiles.push({
+  path: resolve(constantsDir, "server-instructions.ts"),
+  name: "server-instructions.ts",
+  content: tsContent,
+});
 
+if (checkOnly) {
+  const staleChunks = readdirSync(constantsDir).filter(
+    (f) =>
+      /^server-instructions-data-\d+\.ts$/.test(f) &&
+      !generatedFiles.some((g) => g.name === f),
+  );
+  const drifted: string[] = [...staleChunks.map((f) => `${f} (stale extra chunk)`)];
+  for (const file of generatedFiles) {
+    if (!existsSync(file.path)) {
+      drifted.push(`${file.name} (missing)`);
+      continue;
+    }
+    const existing = readFileSync(file.path, "utf-8");
+    if (existing !== file.content) {
+      drifted.push(`${file.name} (content mismatch)`);
+    }
+  }
+  if (drifted.length > 0) {
+    process.stderr.write(
+      `server-instructions drift detected:\n${drifted.map((d) => `  - ${d}`).join("\n")}\nRun: pnpm run generate:instructions\n`,
+    );
+    process.exit(1);
+  }
+  process.stderr.write(
+    `server-instructions are up to date (${String(generatedFiles.length)} file(s) checked).\n`,
+  );
+} else {
+  for (const file of generatedFiles) {
+    writeFileSync(file.path, file.content, "utf-8");
+  }
+}
+
+if (!checkOnly) {
 process.stderr.write(
   [
     "",
@@ -220,3 +269,4 @@ process.stderr.write(
     "",
   ].join("\n"),
 );
+}
