@@ -379,7 +379,7 @@ async function handleDiagnose(
     const topN = Math.max(1, Math.min(100, parsed.data.topN ?? 5));
     if (schema) {
       const check = await adapter.executeQuery(
-        "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
+        "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1",
         [schema],
       );
       if (!check.rows || check.rows.length === 0) {

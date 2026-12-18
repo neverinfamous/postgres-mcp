@@ -113,7 +113,6 @@ describe("Vector Tools", () => {
     it("should search using L2 distance by default", async () => {
       // First: existence check (column found), Second: type check, Third: search
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [
@@ -138,7 +137,6 @@ describe("Vector Tools", () => {
 
     it("should search using cosine distance", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [] });
 
@@ -161,7 +159,6 @@ describe("Vector Tools", () => {
 
     it("should search using inner product", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [] });
 
@@ -184,7 +181,6 @@ describe("Vector Tools", () => {
 
     it("should apply where clause and limit", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [] });
 
@@ -319,7 +315,6 @@ describe("Vector Tools", () => {
     it("should calculate average vector", async () => {
       // First: existence check, Second: column type check, Third: aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.5,0.5,0.5]", count: 10 }],
@@ -343,7 +338,6 @@ describe("Vector Tools", () => {
     it("should apply where clause", async () => {
       // First: existence check, Second: column type check, Third: aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.1]", count: 1 }],

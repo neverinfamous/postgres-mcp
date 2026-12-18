@@ -346,7 +346,6 @@ describe("Bug Fixes", () => {
     it("should return average_vector without duplicate average field", async () => {
       // First: existence check, Second: column type check, Third: aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn - column found)
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.1, 0.2, 0.3]", count: "5" }],
@@ -627,7 +626,6 @@ describe("Bug Fixes", () => {
     it("should return error when column is not vector type", async () => {
       // Existence check passes (column found), but type is not vector
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn - column found)
         .mockResolvedValueOnce({
           rows: [{ udt_name: "text" }],
         }); // type check - column is text
@@ -648,7 +646,6 @@ describe("Bug Fixes", () => {
 
     it("should parse dimension mismatch error from search", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn - column found)
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockRejectedValueOnce(
           new Error("different vector dimensions 384 and 3"),
@@ -716,7 +713,6 @@ describe("Bug Fixes", () => {
     it("should generate GROUP BY SQL when groupBy is specified", async () => {
       // First: existence check, Second: column type check, Third: groupBy aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn - column found)
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [
@@ -735,8 +731,8 @@ describe("Bug Fixes", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      // Third call (index 2) should contain GROUP BY
-      const sql = mockAdapter.executeQuery.mock.calls[2][0] as string;
+      // Second call (index 1) should contain GROUP BY
+      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(sql).toContain("GROUP BY");
       expect(result.groups).toBeDefined();
       expect((result.groups as unknown[]).length).toBe(2);
@@ -746,7 +742,6 @@ describe("Bug Fixes", () => {
     it("should return overall average when groupBy is not specified", async () => {
       // First: existence check, Second: column type check, Third: aggregate query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn - column found)
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.2,0.3]", count: "8" }],
@@ -772,7 +767,6 @@ describe("Bug Fixes", () => {
   describe("pg_vector_search filter alias", () => {
     it("should accept filter as alias for where", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn - column found)
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [{ distance: 0.1 }] }); // search
 
@@ -787,8 +781,8 @@ describe("Bug Fixes", () => {
         mockContext,
       );
 
-      // Check the third call (search query) contains the filter
-      const sql = mockAdapter.executeQuery.mock.calls[2][0] as string;
+      // Check the second call (search query) contains the filter
+      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(sql).toContain("category = 1");
     });
   });
@@ -1173,7 +1167,6 @@ describe("Object Existence Checks (P154)", () => {
     it("should return structured error for non-vector column", async () => {
       // Column exists but is not a vector type
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // column exists
         .mockResolvedValueOnce({ rows: [{ udt_name: "text" }] }); // type check: text, not vector
 
       const tool = tools.find((t) => t.name === "pg_vector_validate")!;
@@ -1249,7 +1242,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should use inner_product metric operator", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ distance: 0.5 }] });
       const tool = tools.find((t) => t.name === "pg_vector_search")!;
@@ -1258,13 +1250,12 @@ describe("Coverage: Missing Param Validation", () => {
         mockContext,
       )) as Record<string, unknown>;
       expect(result.metric).toBe("inner_product");
-      const sql = mockAdapter.executeQuery.mock.calls[2][0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(sql).toContain("<#>");
     });
 
     it("should apply excludeNull filter", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [] });
       const tool = tools.find((t) => t.name === "pg_vector_search")!;
@@ -1272,13 +1263,12 @@ describe("Coverage: Missing Param Validation", () => {
         { table: "t", column: "vec", vector: [0.1], excludeNull: true },
         mockContext,
       );
-      const sql = mockAdapter.executeQuery.mock.calls[2][0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(sql).toContain("IS NOT NULL");
     });
 
     it("should add hint when no select columns specified", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ distance: 0.1 }] });
       const tool = tools.find((t) => t.name === "pg_vector_search")!;
@@ -1291,7 +1281,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should note NULL distance values", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ distance: null }] });
       const tool = tools.find((t) => t.name === "pg_vector_search")!;
@@ -1529,7 +1518,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should return non-vector-column error", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "text" }] });
       const tool = tools.find((t) => t.name === "pg_vector_aggregate")!;
       const result = (await tool.handler(
@@ -1542,7 +1530,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should handle schema.table format", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.1,0.2]", count: "3" }],
@@ -1557,7 +1544,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should handle where clause", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.1]", count: 1 }],
@@ -1567,13 +1553,12 @@ describe("Coverage: Missing Param Validation", () => {
         { table: "t", column: "vec", where: "category = 1" },
         mockContext,
       );
-      const sql = mockAdapter.executeQuery.mock.calls[2][0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(sql).toContain("WHERE");
     });
 
     it("should note empty/null results", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ average_vector: null, count: 0 }] });
       const tool = tools.find((t) => t.name === "pg_vector_aggregate")!;
@@ -1586,7 +1571,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should note all-NULL vectors", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ average_vector: null, count: "5" }],
@@ -1602,7 +1586,6 @@ describe("Coverage: Missing Param Validation", () => {
     it("should summarize large vectors by default", async () => {
       const bigVec = Array.from({ length: 20 }, (_, i) => i * 0.1).join(",");
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ average_vector: `[${bigVec}]`, count: 1 }],
@@ -1618,7 +1601,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should handle groupBy with NULL average vectors and excludeNullGroups", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [
@@ -1644,7 +1626,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should filter out null groups when excludeNullGroups=true", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [
@@ -1669,7 +1650,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should handle count as number type", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ average_vector: "[0.1]", count: 5 }],
@@ -1824,7 +1804,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should detect dimension mismatch", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // column exists
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
         .mockResolvedValueOnce({ rows: [{ dimensions: "384" }] }); // dimension check
       const tool = tools.find((t) => t.name === "pg_vector_validate")!;
@@ -1839,7 +1818,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should suggest dimension_reduce when vector is too large", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ dimensions: 3 }] });
       const tool = tools.find((t) => t.name === "pg_vector_validate")!;
@@ -1853,7 +1831,6 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should handle empty table (no sample row)", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockRejectedValueOnce(new Error("no rows"));
       const tool = tools.find((t) => t.name === "pg_vector_validate")!;

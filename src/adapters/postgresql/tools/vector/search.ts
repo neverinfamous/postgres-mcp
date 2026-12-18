@@ -18,7 +18,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
-import { checkTableAndColumn, parseVector, truncateVector } from "./data.js";
+import { checkTableAndColumn, checkVectorColumnType, parseVector, truncateVector } from "./data.js";
 import {
   VectorSearchSchemaBase,
   VectorCreateIndexSchemaBase,
@@ -28,7 +28,6 @@ import {
   VectorCreateIndexOutputSchema,
 } from "../../schemas/index.js";
 import { ValidationError } from "../../../../types/errors.js";
-import { asOptionalString } from "../../../../utils/type-guards.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -158,32 +157,14 @@ async function verifyVectorSearchTarget(
     );
   }
   const schemaName = schema ?? "public";
-  const existenceCheck = await checkTableAndColumn(
+  const colCheck = await checkVectorColumnType(
     adapter,
     table,
     column,
     schemaName,
   );
-  if (existenceCheck) {
-    return { ok: false, error: { success: false, ...existenceCheck } };
-  }
-  const typeResult = await adapter.executeQuery(
-    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-    [schemaName, table, column],
-  );
-  const udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
-  if (udtName !== "vector") {
-    return {
-      ok: false,
-      error: {
-        success: false,
-        error: `Column '${column}' is not a vector column (type: ${udtName ?? "unknown"})`,
-        code: "INVALID_COLUMN_TYPE",
-        category: "validation",
-        suggestion:
-          "Use a column with vector type, or use pg_vector_add_column to create one",
-      },
-    };
+  if (!colCheck.ok) {
+    return colCheck;
   }
   if (!Array.isArray(vector) || !vector.every((v): v is number => typeof v === "number")) {
     throw new ValidationError("vector parameter must be an array of numbers");

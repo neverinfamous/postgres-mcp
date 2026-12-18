@@ -19,7 +19,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
-import { parseVector, truncateVector, checkTableAndColumn } from "./data.js";
+import { parseVector, truncateVector, checkVectorColumnType } from "./data.js";
 import {
   VectorAggregateOutputSchema,
   VectorValidateOutputSchema,
@@ -165,30 +165,14 @@ async function verifyAggregateTarget(
     resolvedTable = parts[1] ?? table;
   }
   const schemaName = resolvedSchema ?? "public";
-  const existenceCheck = await checkTableAndColumn(
+  const colCheck = await checkVectorColumnType(
     adapter,
     resolvedTable,
     column,
     schemaName,
   );
-  if (existenceCheck) {
-    return { ok: false, error: { success: false, ...existenceCheck } };
-  }
-  const typeResult = await adapter.executeQuery(
-    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-    [schemaName, resolvedTable, column],
-  );
-  const udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
-  if (udtName !== "vector") {
-    return {
-      ok: false,
-      error: {
-        success: false,
-        error: `Column '${column}' is not a vector column (type: ${udtName ?? "unknown"})`,
-        suggestion:
-          "Use a column with vector type, or use pg_vector_add_column to create one",
-      },
-    };
+  if (!colCheck.ok) {
+    return colCheck;
   }
   return {
     ok: true,
@@ -342,14 +326,7 @@ async function lookupColumnDimensions(
     };
   }
 
-  let udtName = asOptionalString(existsResult.rows?.[0]?.["udt_name"]);
-  if (udtName === undefined) {
-    const typeResult = await adapter.executeQuery(
-      `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-      [schemaName, table, column],
-    );
-    udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
-  }
+  const udtName = asOptionalString(existsResult.rows?.[0]?.["udt_name"]);
   if (udtName !== "vector") {
     return {
       ok: false,

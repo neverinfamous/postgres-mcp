@@ -255,7 +255,7 @@ describe("Handler Wrapper Pipeline", () => {
     bench,
   }) => {
     const { z } = await import("zod");
-    const pool = Array.from({ length: 64 }, (_, i) =>
+    const pool = Array.from({ length: 600 }, (_, i) =>
       z.object({
         table: z.string(),
         schema: z.string().optional(),

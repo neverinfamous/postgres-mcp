@@ -116,6 +116,64 @@ export async function checkTableAndColumn(
   };
 }
 
+/**
+ * Single-query existence + `udt_name === 'vector'` validation for search & aggregate tools.
+ */
+export async function checkVectorColumnType(
+  adapter: PostgresAdapter,
+  table: string,
+  column: string,
+  schema: string,
+): Promise<{ ok: true } | { ok: false; error: Record<string, unknown> }> {
+  const colResult = await adapter.executeQuery(
+    `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
+    [schema, table, column],
+  );
+  if ((colResult.rows?.length ?? 0) === 0) {
+    const tblResult = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schema, table],
+    );
+    if ((tblResult.rows?.length ?? 0) === 0) {
+      return {
+        ok: false,
+        error: {
+          success: false,
+          error: `Table "${table}" does not exist in schema "${schema}". Use pg_list_tables to see available tables.`,
+          code: "TABLE_NOT_FOUND",
+          category: "resource",
+          suggestion: "Use pg_list_tables to find available tables",
+        },
+      };
+    }
+    return {
+      ok: false,
+      error: {
+        success: false,
+        error: `Column '${column}' does not exist in table '${table}'`,
+        code: "COLUMN_NOT_FOUND",
+        category: "validation",
+        suggestion: "Use pg_describe_table to find available columns",
+      },
+    };
+  }
+  const udtName = colResult.rows?.[0]?.["udt_name"];
+  if (udtName !== "vector") {
+    return {
+      ok: false,
+      error: {
+        success: false,
+        error: `Column '${column}' is not a vector column (type: ${typeof udtName === "string" ? udtName : "unknown"})`,
+        code: "INVALID_COLUMN_TYPE",
+        category: "validation",
+        suggestion:
+          "Use a column with vector type, or use pg_vector_add_column to create one",
+      },
+    };
+  }
+  return { ok: true };
+}
+
 export function createVectorExtensionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
