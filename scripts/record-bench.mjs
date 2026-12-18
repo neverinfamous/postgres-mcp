@@ -19,6 +19,7 @@ compact JSON summary line to docs/benchmarks.jsonl.
 
 Options:
   --note <str>  Optional note attached to the recorded benchmark entry
+  --commit      Stage and commit docs/benchmarks.jsonl via git (refuses if other files are staged)
   -h, --help    Show this help text and exit
 `);
 }
@@ -102,11 +103,53 @@ function printDeltaSummary(current) {
   }
 }
 
+function commitBenchmarkLog(note) {
+  const stagedRes = spawnSync('git', ['diff', '--cached', '--name-only'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (stagedRes.status !== 0) {
+    throw new Error(`Failed to inspect staged files: ${stagedRes.stderr || 'git diff --cached exited non-zero'}`);
+  }
+  const stagedFiles = stagedRes.stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  const otherStaged = stagedFiles.filter((f) => f !== 'docs/benchmarks.jsonl');
+  if (otherStaged.length > 0) {
+    throw new Error(
+      `Refusing --commit because other files are already staged (${otherStaged.join(', ')}). Commit or unstage them first.`,
+    );
+  }
+
+  const addRes = spawnSync('git', ['add', '--', 'docs/benchmarks.jsonl'], {
+    cwd: REPO_ROOT,
+    encoding: 'utf8',
+    windowsHide: true,
+  });
+  if (addRes.status !== 0) {
+    throw new Error(`Failed to stage docs/benchmarks.jsonl: ${addRes.stderr || 'git add exited non-zero'}`);
+  }
+
+  const cleanNote = typeof note === 'string' ? note.replace(/[\r\n\t]+/g, ' ').trim() : '';
+  const msg = cleanNote.length > 0
+    ? `chore(bench): record benchmark baseline (${cleanNote})`
+    : 'chore(bench): record benchmark baseline';
+
+  const commitRes = spawnSync('git', ['commit', '-m', msg, '--', 'docs/benchmarks.jsonl'], {
+    cwd: REPO_ROOT,
+    stdio: 'inherit',
+    windowsHide: true,
+  });
+  if (commitRes.status !== 0) {
+    throw new Error('Failed to commit docs/benchmarks.jsonl via git.');
+  }
+}
+
 function main() {
   const { values, positionals } = parseArgs({
     args: process.argv.slice(2),
     options: {
       note: { type: 'string' },
+      commit: { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
@@ -152,6 +195,9 @@ function main() {
     fs.mkdirSync(path.dirname(BENCHMARK_LOG_PATH), { recursive: true });
     fs.appendFileSync(BENCHMARK_LOG_PATH, `${JSON.stringify(entry)}\n`, 'utf8');
     console.log(`\nRecorded ${count} benchmarks to docs/benchmarks.jsonl`);
+    if (values.commit === true) {
+      commitBenchmarkLog(values.note);
+    }
     return 0;
   } finally {
     try { fs.rmSync(tmpJsonPath, { force: true }); } catch { /* ignore */ }
