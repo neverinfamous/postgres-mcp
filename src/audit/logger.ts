@@ -12,7 +12,10 @@
 import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname } from "node:path";
-import { readRecentAuditJsonl } from "./logger-tail.js";
+import {
+  readRecentAuditJsonl,
+  readRecentAuditJsonlWithMeta,
+} from "./logger-tail.js";
 import {
   asBoolean,
   asNumber,
@@ -422,7 +425,22 @@ export class AuditLogger {
       return { ...res, source: "sqlite" };
     }
 
-    const recentEntries = [...(await this.recent(1000))].reverse();
+    let tailTruncated = false;
+    let recentEntries: AuditEntry[];
+    if (this.systemDb?.isReady()) {
+      recentEntries = [...(await this.recent(1000))].reverse();
+    } else {
+      const tailRes = await readRecentAuditJsonlWithMeta({
+        logPath: this.config.logPath,
+        count: 1000,
+        tailReadBytes: TAIL_READ_BYTES,
+        allowedIoRoots: this.allowedIoRoots,
+        assertNotSymlink: (p) => this.assertNotSymlink(p),
+        parseAuditEntry,
+      });
+      recentEntries = [...tailRes.entries].reverse();
+      tailTruncated = tailRes.tailTruncated;
+    }
     const needle = filters.search?.toLowerCase();
     const matched = recentEntries.filter((e) => {
       if (filters.tool && e.tool !== filters.tool) return false;
@@ -443,7 +461,7 @@ export class AuditLogger {
     });
     const limit = Math.min(Math.max(1, Math.trunc(filters.limit ?? 50)), 1000);
     const offset = Math.max(0, Math.trunc(filters.offset ?? 0));
-    const truncated = recentEntries.length >= 1000;
+    const truncated = tailTruncated || recentEntries.length >= 1000;
     return {
       entries: matched.slice(offset, offset + limit),
       totalCount: matched.length,

@@ -97,8 +97,8 @@ async function computeDistributionMoments(
   return {
     minVal: Number(row["min_val"]),
     maxVal: Number(row["max_val"]),
-    skewness: row["skewness"] !== null ? Number(row["skewness"]) : null,
-    kurtosis: row["kurtosis"] !== null ? Number(row["kurtosis"]) : null,
+    skewness: row["skewness"] != null ? Number(row["skewness"]) : null,
+    kurtosis: row["kurtosis"] != null ? Number(row["kurtosis"]) : null,
   };
 }
 
@@ -170,8 +170,8 @@ function parseGroupedDistributionRows(rows: Record<string, unknown>[]): {
         totalGroupCount: Number(row["total_group_count"] ?? 1),
         minVal: Number(row["min_val"]),
         maxVal: Number(row["max_val"]),
-        skewness: row["skewness"] !== null ? Number(row["skewness"]) : null,
-        kurtosis: row["kurtosis"] !== null ? Number(row["kurtosis"]) : null,
+        skewness: row["skewness"] != null ? Number(row["skewness"]) : null,
+        kurtosis: row["kurtosis"] != null ? Number(row["kurtosis"]) : null,
       });
     }
   }

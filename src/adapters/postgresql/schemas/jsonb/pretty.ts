@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { preprocessJsonbParams } from "./utils.js";
 
 // =============================================================================
@@ -42,7 +42,9 @@ export const JsonbPrettySchemaBase = z.object({
 export const JsonbPrettySchema = z.preprocess(
   preprocessJsonbParams,
   JsonbPrettySchemaBase.extend({
-    limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+    limit: z
+      .preprocess(coerceStrictNumber, z.number().int().min(1).optional())
+      .optional(),
   }),
 );
 

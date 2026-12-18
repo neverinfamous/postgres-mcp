@@ -348,7 +348,7 @@ Code Mode: \`pg.monitoring.*\` — \`databaseSize()\`, \`tableSizes()\`, \`conne
 - \`tableSizes({ limit? })\`: Default 10 rows (range 1–100). Returns \`truncated: true\` + \`totalCount\` when limited.
 - \`showSettings({ limit? })\`: Default 15 rows when no pattern specified (range 1–100). Specify a pattern or explicit limit up to 100.
 
-Aliases: \`connections\`/\`activeConnections\`→\`connectionStats\`, \`tables\`→\`tableSizes\`, \`settings\`/\`config\`→\`showSettings\`, \`alerts\`/\`thresholds\`→\`alertThresholdSet\`, \`systemHealth\`→\`resourceUsageAnalyze\`
+Aliases: \`connections\`→\`connectionStats\`, \`tables\`→\`tableSizes\`, \`settings\`/\`config\`→\`showSettings\`, \`alerts\`/\`thresholds\`→\`alertThresholdSet\`, \`resourceUsageAnalyze\`→\`systemHealth\`
 
 **Top-Level Aliases**: \`pg.databaseSize()\`, \`pg.tableSizes()\`, \`pg.connectionStats()\`, \`pg.activeConnections()\`, \`pg.serverVersion()\`, \`pg.uptime()\`, \`pg.showSettings()\`, \`pg.recoveryStatus()\`, \`pg.replicationStatus()\`, \`pg.capacityPlanning()\`, \`pg.resourceUsageAnalyze()\`, \`pg.systemHealth()\`, \`pg.alertThresholdSet()\``],
   ["partitioning", `# Partitioning Tools

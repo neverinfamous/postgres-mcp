@@ -28,16 +28,21 @@ function warnAuditTailError(context: string, error: unknown): void {
   );
 }
 
-export async function readRecentAuditJsonl(opts: {
+export interface AuditTailReadResult {
+  entries: AuditEntry[];
+  tailTruncated: boolean;
+}
+
+export async function readRecentAuditJsonlWithMeta(opts: {
   logPath: string;
   count: number;
   tailReadBytes: number;
   allowedIoRoots: readonly string[] | undefined;
   assertNotSymlink: (targetPath: string) => Promise<unknown>;
   parseAuditEntry: (raw: unknown) => AuditEntry | null;
-}): Promise<AuditEntry[]> {
+}): Promise<AuditTailReadResult> {
   if (!Number.isFinite(opts.count) || opts.count <= 0) {
-    return [];
+    return { entries: [], tailTruncated: false };
   }
   try {
     if (opts.allowedIoRoots !== undefined) {
@@ -55,14 +60,14 @@ export async function readRecentAuditJsonl(opts: {
       if (!isEnoentError(error)) {
         warnAuditTailError("open failed", error);
       }
-      return [];
+      return { entries: [], tailTruncated: false };
     }
 
     try {
       // fstat on open descriptor — avoids path-based TOCTOU race
       const info = await fh.stat();
       const fileSize = info.size;
-      if (fileSize === 0) return [];
+      if (fileSize === 0) return { entries: [], tailTruncated: false };
 
       // Read only the tail of the file — avoids loading entire log into memory
       const readSize = Math.min(fileSize, opts.tailReadBytes);
@@ -78,7 +83,7 @@ export async function readRecentAuditJsonl(opts: {
       const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
       const tail = lines.slice(-opts.count);
 
-      return tail.reduce<AuditEntry[]>((acc, line) => {
+      const entries = tail.reduce<AuditEntry[]>((acc, line) => {
         try {
           const entry = opts.parseAuditEntry(JSON.parse(line));
           if (entry) acc.push(entry);
@@ -87,6 +92,7 @@ export async function readRecentAuditJsonl(opts: {
         }
         return acc;
       }, []);
+      return { entries, tailTruncated: startOffset > 0 };
     } finally {
       await fh.close();
     }
@@ -94,6 +100,12 @@ export async function readRecentAuditJsonl(opts: {
     if (!isEnoentError(error)) {
       warnAuditTailError("read failed", error);
     }
-    return [];
+    return { entries: [], tailTruncated: false };
   }
+}
+
+export async function readRecentAuditJsonl(
+  opts: Parameters<typeof readRecentAuditJsonlWithMeta>[0],
+): Promise<AuditEntry[]> {
+  return (await readRecentAuditJsonlWithMeta(opts)).entries;
 }

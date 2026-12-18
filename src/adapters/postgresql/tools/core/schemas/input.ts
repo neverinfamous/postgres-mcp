@@ -114,6 +114,7 @@ const ObjectDetailsInnerSchema = z.object({
 
 // Preprocess function for ObjectDetails
 function preprocessObjectDetailsParams(val: unknown): unknown {
+  if (val !== undefined && val !== null && !isRecord(val)) return val;
   const obj: Record<string, unknown> = isRecord(val) ? { ...val } : {};
   // Support 'table', 'object', and 'objectName' as aliases for 'name'
   if (obj["name"] === undefined) {

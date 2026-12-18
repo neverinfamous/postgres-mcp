@@ -158,15 +158,25 @@ export function createLocksResource(
 
       const blockingLocks = locks.filter((lock) => !lock.granted);
       const activeLocks = locks.filter((lock) => lock.granted);
+      const truncated = totalLocks > locks.length;
       const warnings = buildLockWarnings(totalLocks, blockingLocks.length);
+      if (truncated && !warnings.some((w) => w.message.includes("showing top"))) {
+        warnings.push({
+          severity: "MEDIUM",
+          message: `Showing ${String(locks.length)} of ${String(totalLocks)} locks (counts reflect the fetched slice).`,
+        });
+      }
 
       const summary =
         totalLocks === 0
           ? `No locks detected. ${String(activeSessions)} active sessions. Empty result is normal when queries complete quickly.`
-          : `${String(totalLocks)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
+          : truncated
+            ? `${String(totalLocks)} locks total (showing ${String(locks.length)} across ${String(new Set(locks.map((l) => l.pid)).size)} visible processes). ${String(activeSessions)} active sessions.`
+            : `${String(totalLocks)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
 
       return {
         totalLocks,
+        truncated,
         activeLocks: activeLocks.length,
         blockingLocks: blockingLocks.length,
         activeSessions,

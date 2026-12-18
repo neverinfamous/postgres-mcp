@@ -125,23 +125,31 @@ export async function queueCompressedSnapshotWrite(
     fsConstants.O_EXCL |
     (fsConstants.O_NOFOLLOW ?? 0);
   const writePromise = (async () => {
-    const fh = await open(tmpPath, writeFlags, 0o600);
+    let createdTmp = false;
     try {
-      await fh.writeFile(compressed);
-    } finally {
-      await fh.close();
-    }
-    await chmod(tmpPath, 0o600).catch(() => undefined);
-    await rename(tmpPath, filePath);
-    if (onWriteSuccess) {
-      await onWriteSuccess();
+      const fh = await open(tmpPath, writeFlags, 0o600);
+      createdTmp = true;
+      try {
+        await fh.writeFile(compressed);
+      } finally {
+        await fh.close();
+      }
+      await chmod(tmpPath, 0o600).catch(() => undefined);
+      await rename(tmpPath, filePath);
+      if (onWriteSuccess) {
+        await onWriteSuccess();
+      }
+    } catch (err: unknown) {
+      if (createdTmp) {
+        void unlink(tmpPath).catch(() => null);
+      }
+      throw err;
     }
   })().catch((err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(
       `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
     );
-    void unlink(tmpPath).catch(() => null);
   });
 
   pendingWrites.add(writePromise);

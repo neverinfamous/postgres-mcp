@@ -156,9 +156,7 @@ function buildDatabaseFromAcc(
     env,
   );
   if (envUrl !== undefined) {
-    const dbConfig = parseConnectionString(envUrl, acc.poolMax);
-    if (acc.pgSsl) dbConfig.options = { ssl: true };
-    return dbConfig;
+    return parseConnectionString(envUrl, acc.poolMax);
   }
   const host =
     acc.pgHost ?? nonEmptyEnv(env["PGHOST"]) ?? nonEmptyEnv(env["POSTGRES_HOST"]);
@@ -310,11 +308,11 @@ function processArg(
       acc.transportExplicit = true;
       return { consumed: 1, exit: false };
     case "--tool-filter":
-      if (nextArg !== undefined) {
-        result.toolFilter = nextArg;
-        return { consumed: 1, exit: false };
+      if (nextArg === undefined) {
+        throw new ValidationError(`Missing value for ${arg}`);
       }
-      return { consumed: 0, exit: false };
+      result.toolFilter = nextArg;
+      return { consumed: 1, exit: false };
     case "--log-level": {
       if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
       const resolved = resolveLogLevelOption(nextArg, env);
@@ -353,6 +351,26 @@ function processArg(
         process.exit(1);
       }
       return { consumed: 0, exit: false };
+  }
+}
+
+function applyMetricsEnvFallbacks(
+  result: ParsedArgs,
+  env: NodeJS.ProcessEnv,
+): void {
+  if (result.metricsExport === undefined) {
+    const envMetricsExport = resolveMetricsExportOption(undefined, env);
+    if (envMetricsExport !== undefined) result.metricsExport = envMetricsExport;
+  }
+  if (result.metricsPort === undefined) {
+    const envMetricsPort = nonEmptyEnv(env["MCP_METRICS_PORT"]);
+    if (envMetricsPort !== undefined) {
+      result.metricsPort = parseStrictCliInt(
+        envMetricsPort,
+        "MCP_METRICS_PORT",
+        { min: 1, max: 65535 },
+      );
+    }
   }
 }
 
@@ -426,6 +444,7 @@ function applyEnvFallbacks(
     if (envRoots !== undefined) result.allowedIoRoots = envRoots;
   }
 
+  applyMetricsEnvFallbacks(result, env);
   if (result.openTelemetry === undefined) {
     const envOtel = parseStrictEnvBoolean(
       env["MCP_OPENTELEMETRY"],

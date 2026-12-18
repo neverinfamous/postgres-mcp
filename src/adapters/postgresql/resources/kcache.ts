@@ -49,6 +49,7 @@ interface KcacheResourceData {
     balanced: string;
   };
   untrustedQueryDigest?: string;
+  error?: string;
   recommendations: string[];
 }
 
@@ -297,7 +298,10 @@ async function populateKcacheData(
         4096,
       );
     }
-  } catch {
+  } catch (err: unknown) {
+    result.error = sanitizeLogText(
+      err instanceof Error ? err.message : String(err),
+    );
     result.recommendations.push(
       "Error querying pg_stat_kcache data. Check permissions on pg_stat_kcache() function.",
     );
