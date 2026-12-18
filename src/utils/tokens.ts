@@ -113,7 +113,7 @@ function estimateJsonBytesInner(
     case "string":
       return utf8ByteLength(value) + 2;
     case "number":
-      return Number.isFinite(value) ? 8 : 4;
+      return Number.isFinite(value) ? String(value).length : 4;
     case "boolean":
       return value ? 4 : 5;
     case "bigint":

@@ -70,6 +70,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
     const makeToken = async (scope: string): Promise<string> =>
       await new jose.SignJWT({ scope })
         .setProtectedHeader({ alg: "RS256", kid: "scope-test-kid-1" })
+        .setSubject("e2e-scope-user")
         .setIssuedAt()
         .setIssuer(ISSUER)
         .setAudience(AUDIENCE)
@@ -84,6 +85,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
     // Token that expired 1 hour ago
     expiredToken = await new jose.SignJWT({ scope: "read" })
       .setProtectedHeader({ alg: "RS256", kid: "scope-test-kid-1" })
+      .setSubject("e2e-scope-user")
       .setIssuedAt()
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
@@ -94,6 +96,7 @@ test.describe.serial("OAuth 2.1 Scope Enforcement E2E", () => {
     const badKeypair = await jose.generateKeyPair("RS256");
     invalidSignatureToken = await new jose.SignJWT({ scope: "read" })
       .setProtectedHeader({ alg: "RS256", kid: "scope-test-kid-1" })
+      .setSubject("e2e-scope-user")
       .setIssuedAt()
       .setIssuer(ISSUER)
       .setAudience(AUDIENCE)
