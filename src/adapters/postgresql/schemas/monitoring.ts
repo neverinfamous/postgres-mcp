@@ -97,7 +97,8 @@ export const ShowSettingsSchema = z.preprocess(
     // Resolve alias: like, setting or name → pattern
     const pattern = data.pattern ?? data.like ?? data.setting ?? data.name;
     // Default limit to 15 only when NO filter is specified (to avoid payload explosion)
-    const limit = data.limit ?? (pattern === undefined ? 15 : undefined);
+    const limit =
+      data.limit ?? (pattern === undefined || pattern === "" ? 15 : undefined);
     return { pattern, limit };
   }),
 );

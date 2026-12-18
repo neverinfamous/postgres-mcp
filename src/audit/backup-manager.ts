@@ -186,7 +186,11 @@ export class BackupManager {
       const snapshots = results.filter(
         (s): s is SnapshotMetadata => s !== null,
       );
-      snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+      snapshots.sort(
+        (a, b) =>
+          b.timestamp.localeCompare(a.timestamp) ||
+          (a.filename ?? "").localeCompare(b.filename ?? ""),
+      );
       return snapshots;
     } catch (error: unknown) {
       if (!isEnoentError(error)) {

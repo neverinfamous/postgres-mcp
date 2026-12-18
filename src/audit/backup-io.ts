@@ -18,6 +18,7 @@ import {
 import { join } from "node:path";
 import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
 import { promisify } from "node:util";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import {
   DEFAULT_MAX_DATA_SIZE_BYTES,
@@ -149,7 +150,7 @@ export async function queueCompressedSnapshotWrite(
   })().catch((err: unknown) => {
     const msg = err instanceof Error ? err.message : String(err);
     process.stderr.write(
-      `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
+      `[AUDIT-BACKUP] Async write failed for ${sanitizeLogText(filename)}: ${sanitizeLogText(msg)}\n`,
     );
   });
 
@@ -208,7 +209,7 @@ export async function pruneExpiredSnapshots(
       const filePath = join(snapshotDir, file);
       try {
         const stats = await lstat(filePath);
-        if (stats.isSymbolicLink()) return null;
+        if (stats.isSymbolicLink() || !stats.isFile()) return null;
         return { name: file, mtime: stats.mtime, path: filePath };
       } catch {
         return null;

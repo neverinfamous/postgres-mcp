@@ -286,10 +286,11 @@ async function testHypoPgCandidate(
     await adapter.executeQuery("SELECT hypopg_create_index($1)", [
       candidate.indexDDL,
     ]);
-    const improvedResult = await runReadOnlyExplain(
-      adapter,
+    // Use adapter.executeQuery directly in the pool===null fallback so EXPLAIN
+    // shares the same connection as the session-scoped hypopg_create_index call.
+    const improvedResult = await adapter.executeQuery(
       `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-      queryParams,
+      [...queryParams],
     );
     const improvedCost = extractCost(extractPlanRoot(improvedResult.rows?.[0]));
     await adapter.executeQuery("SELECT hypopg_reset()");

@@ -200,6 +200,11 @@ function formatStructuredToolResult(result: unknown): {
   content: { type: "text"; text: string }[];
   structuredContent?: Record<string, unknown>;
 } {
+  if (!isRecord(result)) {
+    logger.warn("Structured tool returned non-object result; emitting empty object", {
+      receivedType: result === null ? "null" : typeof result,
+    });
+  }
   const record = isRecord(result) ? result : {};
   return {
     content: [

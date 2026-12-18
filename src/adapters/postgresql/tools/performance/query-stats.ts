@@ -17,6 +17,7 @@ import {
 } from "../../../../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { resolveTotalCount } from "./helpers.js";
 import {
   StatStatementsSchemaBase,
   StatStatementsSchema,
@@ -93,15 +94,11 @@ async function handleStatStatements(
       count: statements.length,
     };
     if (statements.length === limit) {
-      let totalCount: number | undefined;
-      if (rowTotal !== undefined && rowTotal !== null) {
-        totalCount = toNum(rowTotal) ?? undefined;
-      } else {
-        const countResult = await adapter.executeQuery(
-          `SELECT COUNT(*) as total FROM pg_stat_statements`,
-        );
-        totalCount = toNum(countResult.rows?.[0]?.["total"]) ?? undefined;
-      }
+      const totalCount = await resolveTotalCount(
+        adapter,
+        rowTotal,
+        `SELECT COUNT(*) as total FROM pg_stat_statements`,
+      );
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
     } else {
@@ -295,15 +292,11 @@ async function handleQueryPlanStats(
       hint: "High plan_pct indicates queries spending significant time in planning. Consider prepared statements.",
     };
     if (queryPlanStats.length === limit) {
-      let totalCount: number | undefined;
-      if (rowTotal !== undefined && rowTotal !== null) {
-        totalCount = toNum(rowTotal) ?? undefined;
-      } else {
-        const countResult = await adapter.executeQuery(
-          `SELECT COUNT(*) as total FROM pg_stat_statements`,
-        );
-        totalCount = toNum(countResult.rows?.[0]?.["total"]) ?? undefined;
-      }
+      const totalCount = await resolveTotalCount(
+        adapter,
+        rowTotal,
+        `SELECT COUNT(*) as total FROM pg_stat_statements`,
+      );
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
     }
