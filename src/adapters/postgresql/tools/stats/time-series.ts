@@ -74,7 +74,6 @@ const ALLOWED_TIME_INTERVALS = new Set([
   "day",
   "week",
   "month",
-  "quarter",
   "year",
 ]);
 

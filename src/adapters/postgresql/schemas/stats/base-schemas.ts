@@ -126,7 +126,7 @@ export const StatsDistributionSchemaBase = z.object({
   buckets: z
     .unknown()
     .optional()
-    .describe("Number of histogram buckets (default: 10)"),
+    .describe("Number of histogram buckets (default: 10, range: 1-1000)"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
   params: z
