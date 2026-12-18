@@ -116,12 +116,13 @@ function readSingleRelation(
   end: number,
   cteNames: ReadonlySet<string>,
   relations: ExtractedSqlRelation[],
+  allowFunctionCall: boolean,
 ): number {
   const first = tokens[idx];
   if (first === undefined || (first.kind !== "word" && first.kind !== "ident")) {
     return idx + 1;
   }
-  if (tokens[idx + 1]?.kind === "lparen") {
+  if (allowFunctionCall && tokens[idx + 1]?.kind === "lparen") {
     const closeAfter = Math.min(skipParenGroup(tokens, idx + 1), end);
     extractRelationsFromRange(tokens, idx + 2, closeAfter - 1, cteNames, relations);
     return closeAfter;
@@ -132,7 +133,7 @@ function readSingleRelation(
     (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
   ) {
     const tbl = tokens[idx + 2];
-    if (tokens[idx + 3]?.kind === "lparen") {
+    if (allowFunctionCall && tokens[idx + 3]?.kind === "lparen") {
       const closeAfter = Math.min(skipParenGroup(tokens, idx + 3), end);
       extractRelationsFromRange(tokens, idx + 4, closeAfter - 1, cteNames, relations);
       return closeAfter;
@@ -184,7 +185,7 @@ function extractFromList(
       idx++;
       continue;
     }
-    idx = readSingleRelation(tokens, idx, end, cteNames, relations);
+    idx = readSingleRelation(tokens, idx, end, cteNames, relations, true);
     expectRelation = false;
   }
   return idx - 1;
@@ -216,7 +217,7 @@ function extractSingleClauseRelation(
   if (first.kind === "word" && RELATION_PREDECESSORS.has(first.upper)) {
     return clauseIdx;
   }
-  return readSingleRelation(tokens, idx, end, cteNames, relations) - 1;
+  return readSingleRelation(tokens, idx, end, cteNames, relations, false) - 1;
 }
 
 function extractRelationsFromRange(

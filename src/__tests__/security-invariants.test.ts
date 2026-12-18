@@ -707,6 +707,14 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       extractSqlRelations('WITH "Secret" AS (SELECT 1) SELECT * FROM secret'),
     ).toEqual([{ table: "secret" }]);
     expect(
+      extractSqlRelations(
+        "INSERT INTO private_schema.forbidden (col1) SELECT col1 FROM public.allowed",
+      ),
+    ).toEqual([
+      { schema: "private_schema", table: "forbidden" },
+      { schema: "public", table: "allowed" },
+    ]);
+    expect(
       detectsSessionDirtyingSql('SELECT U&"set\\005fconfig"(\'a\', \'b\', false)'),
     ).toBe(true);
 
