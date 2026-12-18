@@ -237,7 +237,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 **1.1 Data Size Explosion Queries**
 
-1. `pg_capacity_planning` across ALL tables (using `limit: 0` or massive bounded inputs) → verify the payload doesn't explode in token sizes. Ensure robust bounds parsing.
+1. `pg_capacity_planning` with boundary `projectionDays` / `days` inputs (e.g., `0`, large positive, and negative values) → verify the payload doesn't explode in token sizes and negative values return a structured `VALIDATION_ERROR`.
 2. `pg_table_sizes` using wildcards matching `*` vs strict filters → verifying exact token bounds and performance impact.
 
 **1.2 Invalid Thresholds** 3. `pg_alert_threshold_set` with invalid boundary metrics: negative percentages (e.g. `-50%`) or impossible values (`>100%`) for resource constraints → Expect a strongly typed `VALIDATION_ERROR`. 4. `pg_alert_threshold_set` with missing or blank string parameters.

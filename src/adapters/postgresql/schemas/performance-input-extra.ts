@@ -173,7 +173,7 @@ export const QueryAnomaliesInputBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max anomalies to return (default: 20, max: 50)"),
+    .describe("Max anomalies to return (default: 20, max: 100)"),
 });
 
 export const QueryAnomaliesInput = z.preprocess(
