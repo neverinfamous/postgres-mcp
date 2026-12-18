@@ -23,24 +23,25 @@ import { metrics } from "../../observability/index.js";
 import { extractJsonSchema } from "../../server/schema-extractor.js";
 import { stringifyWithTokenEstimate } from "../../utils/tokens.js";
 
-const noop = (): void => undefined;
-
 // Suppress logger output
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: noop,
-    info: noop,
-    warn: noop,
-    warning: noop,
-    error: noop,
-    notice: noop,
-    critical: noop,
-    alert: noop,
-    emergency: noop,
-    setLevel: noop,
-    setMcpServer: noop,
-  },
-}));
+vi.mock("../../utils/logger.js", () => {
+  const noop = (): void => undefined;
+  return {
+    logger: {
+      debug: noop,
+      info: noop,
+      warn: noop,
+      warning: noop,
+      error: noop,
+      notice: noop,
+      critical: noop,
+      alert: noop,
+      emergency: noop,
+      setLevel: noop,
+      setMcpServer: noop,
+    },
+  };
+});
 
 afterAll(() => {
   metrics.reset();

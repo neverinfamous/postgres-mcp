@@ -13,37 +13,35 @@ import { describe, test, beforeEach, afterEach, vi } from "vitest";
 // Mock pg.Pool
 // ---------------------------------------------------------------------------
 
-const noop = (): void => undefined;
-const resolvedVersion = { rows: [{ version: "PostgreSQL 18.1" }] };
-const resolvedPoolQuery = {
-  rows: [{ version: "PostgreSQL 18.1", current_database: "testdb" }],
-  rowCount: 1,
-  command: "SELECT",
-  fields: [],
-};
-const mockClientQuery = (): Promise<typeof resolvedVersion> =>
-  Promise.resolve(resolvedVersion);
-const mockClientRelease = noop;
-const mockPoolConnect = (): Promise<{
-  query: typeof mockClientQuery;
-  release: typeof mockClientRelease;
-}> =>
-  Promise.resolve({
-    query: mockClientQuery,
-    release: mockClientRelease,
-  });
-const mockPoolQuery = (): Promise<typeof resolvedPoolQuery> =>
-  Promise.resolve(resolvedPoolQuery);
-const mockPoolEnd = (): Promise<void> => Promise.resolve(undefined);
-const mockPoolOn = noop;
-
 vi.mock("pg", () => {
+  const noop = (): void => undefined;
+  const resolvedVersion = { rows: [{ version: "PostgreSQL 18.1" }] };
+  const resolvedPoolQuery = {
+    rows: [{ version: "PostgreSQL 18.1", current_database: "testdb" }],
+    rowCount: 1,
+    command: "SELECT",
+    fields: [],
+  };
+  const mockClientQuery = (): Promise<typeof resolvedVersion> =>
+    Promise.resolve(resolvedVersion);
+  const mockPoolConnect = (): Promise<{
+    query: typeof mockClientQuery;
+    release: typeof noop;
+  }> =>
+    Promise.resolve({
+      query: mockClientQuery,
+      release: noop,
+    });
+  const mockPoolQuery = (): Promise<typeof resolvedPoolQuery> =>
+    Promise.resolve(resolvedPoolQuery);
+  const mockPoolEnd = (): Promise<void> => Promise.resolve(undefined);
+
   const MockPool = function (): Record<string, unknown> {
     return {
       connect: mockPoolConnect,
       query: mockPoolQuery,
       end: mockPoolEnd,
-      on: mockPoolOn,
+      on: noop,
       get totalCount() {
         return 5;
       },
@@ -59,21 +57,24 @@ vi.mock("pg", () => {
 });
 
 // Suppress logger stderr output during benchmarks
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: noop,
-    info: noop,
-    warn: noop,
-    warning: noop,
-    error: noop,
-    notice: noop,
-    critical: noop,
-    alert: noop,
-    emergency: noop,
-    setLevel: noop,
-    setMcpServer: noop,
-  },
-}));
+vi.mock("../../utils/logger.js", () => {
+  const noop = (): void => undefined;
+  return {
+    logger: {
+      debug: noop,
+      info: noop,
+      warn: noop,
+      warning: noop,
+      error: noop,
+      notice: noop,
+      critical: noop,
+      alert: noop,
+      emergency: noop,
+      setLevel: noop,
+      setMcpServer: noop,
+    },
+  };
+});
 
 // Import after mocking
 import { ConnectionPool } from "../../pool/connection-pool.js";

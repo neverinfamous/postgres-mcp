@@ -206,11 +206,11 @@ describe("JSONB & Vector Schema Parsing", () => {
     }).run({ iterations: 2000, warmupIterations: 20 });
   });
 
-  const missingVectorPayload = { table: "test_embeddings" };
+  const invalidVectorPayload = { table: "test_embeddings", vector: "not-a-vector" };
 
-  test("VectorSearchSchema.safeParse(missing vector)", async ({ bench }) => {
-    await bench("VectorSearchSchema.safeParse(missing vector)", () => {
-      if (VectorSearchSchema.safeParse(missingVectorPayload).success) {
+  test("VectorSearchSchema.safeParse(invalid vector)", async ({ bench }) => {
+    await bench("VectorSearchSchema.safeParse(invalid vector)", () => {
+      if (VectorSearchSchema.safeParse(invalidVectorPayload).success) {
         throw new Error("Expected safeParse failure");
       }
     }).run({ iterations: 3000, warmupIterations: 30 });

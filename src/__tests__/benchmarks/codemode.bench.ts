@@ -11,24 +11,25 @@ import { describe, test, beforeEach, afterEach, afterAll, vi } from "vitest";
 import { CodeModeSandbox, SandboxPool } from "../../codemode/sandbox.js";
 import { CodeModeSecurityManager } from "../../codemode/security.js";
 
-const noop = (): void => undefined;
-
 // Suppress logger stderr output during benchmarks
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: noop,
-    info: noop,
-    warn: noop,
-    warning: noop,
-    error: noop,
-    notice: noop,
-    critical: noop,
-    alert: noop,
-    emergency: noop,
-    setLevel: noop,
-    setMcpServer: noop,
-  },
-}));
+vi.mock("../../utils/logger.js", () => {
+  const noop = (): void => undefined;
+  return {
+    logger: {
+      debug: noop,
+      info: noop,
+      warn: noop,
+      warning: noop,
+      error: noop,
+      notice: noop,
+      critical: noop,
+      alert: noop,
+      emergency: noop,
+      setLevel: noop,
+      setMcpServer: noop,
+    },
+  };
+});
 
 // ---------------------------------------------------------------------------
 // 1. Sandbox Creation
