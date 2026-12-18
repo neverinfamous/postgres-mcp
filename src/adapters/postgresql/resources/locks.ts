@@ -93,20 +93,7 @@ function buildLockWarnings(
   return warnings;
 }
 
-export function createLocksResource(
-  adapter: PostgresAdapter,
-): ResourceDefinition {
-  return {
-    uri: "postgres://locks",
-    name: "Lock Information",
-    description: "Current lock information with contention detection",
-    mimeType: "application/json",
-    annotations: MEDIUM_PRIORITY,
-    ttlMs: 0,
-    cacheScope: "private",
-    handler: async (_uri: string, _context: RequestContext) => {
-      const [locksResult, sessionResult] = await Promise.all([
-        adapter.executeQuery(`
+const LOCKS_QUERY = `
                 SELECT
                     l.locktype,
                     l.mode,
@@ -128,12 +115,29 @@ export function createLocksResource(
                 WHERE l.pid != pg_backend_pid()
                 ORDER BY l.granted, a.query_start NULLS LAST
                 LIMIT 50
-            `),
-        adapter.executeQuery(`
+            `;
+
+const ACTIVE_SESSIONS_QUERY = `
                 SELECT COUNT(*) as count FROM pg_stat_activity 
                 WHERE pid != pg_backend_pid() 
                   AND state = 'active'
-            `),
+            `;
+
+export function createLocksResource(
+  adapter: PostgresAdapter,
+): ResourceDefinition {
+  return {
+    uri: "postgres://locks",
+    name: "Lock Information",
+    description: "Current lock information with contention detection",
+    mimeType: "application/json",
+    annotations: MEDIUM_PRIORITY,
+    ttlMs: 0,
+    cacheScope: "private",
+    handler: async (_uri: string, _context: RequestContext) => {
+      const [locksResult, sessionResult] = await Promise.all([
+        adapter.executeQuery(LOCKS_QUERY),
+        adapter.executeQuery(ACTIVE_SESSIONS_QUERY),
       ]);
       const locks = (locksResult.rows ?? []).map(mapLockRow);
       const totalLocks = Number(

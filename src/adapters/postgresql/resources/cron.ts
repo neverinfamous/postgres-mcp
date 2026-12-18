@@ -11,6 +11,7 @@ import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
   fenceUntrustedContent,
+  redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
 
@@ -72,7 +73,7 @@ async function fetchCronJobs(adapter: PostgresAdapter): Promise<CronJob[]> {
     jobid: Number(row["jobid"]),
     jobname: typeof row["jobname"] === "string" ? row["jobname"] : null,
     schedule: sanitizeLogText(toStr(row["schedule"])),
-    command: sanitizeLogText(toStr(row["command"])),
+    command: sanitizeLogText(redactPgSqlLiterals(toStr(row["command"]))),
     nodename: toStr(row["nodename"]),
     nodeport: Number(row["nodeport"]),
     database: toStr(row["database"]),
@@ -153,7 +154,9 @@ async function fetchFailedJobs(
   );
   return (failedResult.rows ?? []).map((row) => ({
     jobid: Number(row["jobid"]),
-    command: sanitizeLogText(toStr(row["command"]).substring(0, 100)),
+    command: sanitizeLogText(
+      redactPgSqlLiterals(toStr(row["command"])).substring(0, 100),
+    ),
     lastFailure: sanitizeLogText(toStr(row["return_message"])),
     failureCount: Number(row["failure_count"]),
   }));

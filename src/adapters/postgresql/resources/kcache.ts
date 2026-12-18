@@ -258,6 +258,42 @@ function populateKcacheRecommendations(result: KcacheResourceData): void {
   }
 }
 
+async function populateKcacheData(
+  adapter: PostgresAdapter,
+  result: KcacheResourceData,
+): Promise<void> {
+  try {
+    const cols = await getKcacheColumnNames(adapter);
+    const [summary, topCpuQueries, topIoQueries, resourceClassification] =
+      await Promise.all([
+        fetchKcacheSummary(adapter, cols),
+        fetchTopCpuQueries(adapter, cols),
+        fetchTopIoQueries(adapter, cols),
+        fetchResourceClassification(adapter, cols),
+      ]);
+    result.summary = summary;
+    result.topCpuQueries = topCpuQueries;
+    result.topIoQueries = topIoQueries;
+    result.resourceClassification = resourceClassification;
+    populateKcacheRecommendations(result);
+    result.classificationThresholds = CLASSIFICATION_THRESHOLDS;
+    const untrustedQueries = [
+      ...result.topCpuQueries.map((q) => q.queryPreview),
+      ...result.topIoQueries.map((q) => q.queryPreview),
+    ].filter((s) => s !== "");
+    if (untrustedQueries.length > 0) {
+      result.untrustedQueryDigest = fenceUntrustedContent(
+        untrustedQueries.join("\n"),
+        4096,
+      );
+    }
+  } catch {
+    result.recommendations.push(
+      "Error querying pg_stat_kcache data. Check permissions on pg_stat_kcache() function.",
+    );
+  }
+}
+
 export function createKcacheResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -305,36 +341,7 @@ export function createKcacheResource(
         return stringifyWithTokenEstimate(result);
       }
 
-      try {
-        const cols = await getKcacheColumnNames(adapter);
-        const [summary, topCpuQueries, topIoQueries, resourceClassification] =
-          await Promise.all([
-            fetchKcacheSummary(adapter, cols),
-            fetchTopCpuQueries(adapter, cols),
-            fetchTopIoQueries(adapter, cols),
-            fetchResourceClassification(adapter, cols),
-          ]);
-        result.summary = summary;
-        result.topCpuQueries = topCpuQueries;
-        result.topIoQueries = topIoQueries;
-        result.resourceClassification = resourceClassification;
-        populateKcacheRecommendations(result);
-        result.classificationThresholds = CLASSIFICATION_THRESHOLDS;
-        const untrustedQueries = [
-          ...result.topCpuQueries.map((q) => q.queryPreview),
-          ...result.topIoQueries.map((q) => q.queryPreview),
-        ].filter((s) => s !== "");
-        if (untrustedQueries.length > 0) {
-          result.untrustedQueryDigest = fenceUntrustedContent(
-            untrustedQueries.join("\n"),
-            4096,
-          );
-        }
-      } catch {
-        result.recommendations.push(
-          "Error querying pg_stat_kcache data. Check permissions on pg_stat_kcache() function.",
-        );
-      }
+      await populateKcacheData(adapter, result);
 
       return stringifyWithTokenEstimate(result);
     },

@@ -13,6 +13,7 @@ import { HIGH_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
   fenceUntrustedContent,
+  redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
 
@@ -92,9 +93,13 @@ async function fetchBlockingSummary(
 
     const blockingRelationships = blockingResult.rows.map((row) => ({
       blockerPid: Number(row["blocker_pid"]),
-      blockerQuery: sanitizeLogText(toStr(row["blocker_query"])),
+      blockerQuery: sanitizeLogText(
+        redactPgSqlLiterals(toStr(row["blocker_query"])),
+      ),
       blockedPid: Number(row["blocked_pid"]),
-      blockedQuery: sanitizeLogText(toStr(row["blocked_query"])),
+      blockedQuery: sanitizeLogText(
+        redactPgSqlLiterals(toStr(row["blocked_query"])),
+      ),
       blockedDuration: toStr(row["blocked_duration"]),
     }));
 
@@ -137,7 +142,11 @@ export function createActivityResource(
         (r: Record<string, unknown>): Record<string, unknown> => ({
           ...r,
           ...(typeof r["query_preview"] === "string"
-            ? { query_preview: sanitizeLogText(r["query_preview"]) }
+            ? {
+                query_preview: sanitizeLogText(
+                  redactPgSqlLiterals(r["query_preview"]),
+                ),
+              }
             : {}),
         }),
       );

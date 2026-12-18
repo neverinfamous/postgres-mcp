@@ -30,6 +30,16 @@ const promptArgsSchemaCache = new WeakMap<
   PromptArgsZodSchema
 >();
 
+function createNullProtoShape(): Record<
+  string,
+  z.ZodString | z.ZodOptional<z.ZodString>
+> {
+  // [BOUNDARY]: Null-prototype shape blocks prototype-key pollution when building Zod strictObject schemas without `any` assertions.
+  const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
+  Object.setPrototypeOf(shape, null);
+  return shape;
+}
+
 function buildPromptArgsSchema(
   prompt: PromptDefinition,
   promptArgs: NonNullable<PromptDefinition["arguments"]>,
@@ -38,8 +48,11 @@ function buildPromptArgsSchema(
   if (cached !== undefined) {
     return cached;
   }
-  const shape: Record<string, z.ZodString | z.ZodOptional<z.ZodString>> = {};
+  const shape = createNullProtoShape();
   for (const arg of promptArgs) {
+    if (FORBIDDEN_PROMPT_KEYS.has(arg.name)) {
+      continue;
+    }
     shape[arg.name] = arg.required
       ? z.string().max(MAX_PROMPT_ARG_CHARS).describe(arg.description)
       : z

@@ -1285,6 +1285,53 @@ describe("Cron Resource", () => {
     );
   });
 
+  it("redacts SQL string and numeric literals in pg_cron command strings", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            jobid: 7,
+            jobname: "secret_job",
+            schedule: "0 * * * *",
+            command: "SELECT * FROM users WHERE api_key = 'sk_secret_123' AND pin = 9999",
+            nodename: "localhost",
+            nodeport: 5432,
+            database: "postgres",
+            username: "postgres",
+            active: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ status: "failed", count: 1 }] }) // recentRuns
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            jobid: 7,
+            command: "DELETE FROM tokens WHERE code = 'tok_live_987'",
+            return_message: "permission denied",
+            failure_count: 1,
+          },
+        ],
+      }) // failedJobs
+      .mockResolvedValueOnce({ rows: [{ old_count: 0 }] }) // historyCheck
+      .mockResolvedValueOnce({ rows: [] }); // lastRunsMap
+
+    const resource = createCronResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://cron", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      jobs: { command: string }[];
+      failedJobs: { command: string }[];
+    };
+
+    expect(result.jobs[0]?.command).not.toContain("sk_secret_123");
+    expect(result.jobs[0]?.command).toContain("[REDACTED]");
+    expect(result.failedJobs[0]?.command).not.toContain("tok_live_987");
+    expect(result.failedJobs[0]?.command).toContain("'***'");
+  });
+
   it("should handle errors accessing pg_cron tables", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
@@ -2993,6 +3040,48 @@ describe("Activity Resource", () => {
 
     expect(result.total).toBe(0);
     expect(result.connections).toHaveLength(0);
+  });
+
+  it("redacts SQL string and numeric literals in activity query previews and blocking queries", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            pid: 101,
+            state: "active",
+            query_preview: "SELECT * FROM users WHERE secret = 'my_secret_val' AND id = 4242",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ state: "active", count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            blocker_pid: 101,
+            blocker_query: "UPDATE users SET token = 'blk_secret' WHERE id = 111",
+            blocked_pid: 102,
+            blocked_query: "SELECT * FROM users WHERE pin = 8888",
+            blocked_duration: "00:00:05",
+          },
+        ],
+      });
+
+    const resource = createActivityResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://activity",
+      mockContext,
+    )) as {
+      connections: { query_preview?: string }[];
+      blockingRelationships: { blockerQuery: string; blockedQuery: string }[];
+    };
+
+    expect(result.connections[0]?.query_preview).not.toContain("my_secret_val");
+    expect(result.connections[0]?.query_preview).toContain("[REDACTED]");
+    expect(result.blockingRelationships[0]?.blockerQuery).not.toContain("blk_secret");
+    expect(result.blockingRelationships[0]?.blockerQuery).toContain("'***'");
+    expect(result.blockingRelationships[0]?.blockedQuery).toContain("SELECT * FROM users");
   });
 });
 

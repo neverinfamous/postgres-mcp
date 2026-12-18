@@ -186,4 +186,33 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
       },
     );
   });
+
+  it("skips FORBIDDEN_PROMPT_KEYS when building prompt argsSchema", async () => {
+    const handler = vi.fn().mockResolvedValue("ok");
+    const prompt: PromptDefinition = {
+      name: "test_proto_key_prompt",
+      description: "Prototype key filter test prompt",
+      arguments: [
+        { name: "__proto__", description: "Bad key", required: false },
+        { name: "constructor", description: "Bad key 2", required: false },
+        { name: "topic", description: "Allowed key", required: false },
+      ],
+      handler,
+    };
+
+    await withClientServer(
+      (server) => registerSinglePrompt(adapter, server, prompt),
+      async (client) => {
+        const res = await client.getPrompt({
+          name: "test_proto_key_prompt",
+          arguments: { topic: "safe" },
+        });
+        expect(res.messages[0]?.role).toBe("user");
+        expect(handler).toHaveBeenCalledWith(
+          { topic: "safe" },
+          expect.objectContaining({ requestId: "test-req" }),
+        );
+      },
+    );
+  });
 });
