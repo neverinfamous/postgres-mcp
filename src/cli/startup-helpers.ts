@@ -274,6 +274,7 @@ export async function dispatchConfiguredTransport(params: {
         ...(metricsPort !== undefined ? { metricsPort } : {}),
       },
       auditConfig,
+      env,
     );
     return;
   }

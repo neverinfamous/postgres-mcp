@@ -138,6 +138,7 @@ async function prepareHttpServerContext(
   toolFilter: string | undefined,
   oauthConfig: OAuthConfig | undefined,
   options: ServerCliOptions,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<{
   port: number;
   host: string;
@@ -148,7 +149,7 @@ async function prepareHttpServerContext(
   precomputedInstructions: string;
   sharedSkillCatalog: Awaited<ReturnType<typeof loadBundledSkillCatalog>> | null;
 }> {
-  const { port, host, validIoRoots } = resolveHttpBindAndIoConfig(options);
+  const { port, host, validIoRoots } = resolveHttpBindAndIoConfig(options, env);
   const { resourceServer, tokenValidator } = initHttpOAuth(
     oauthConfig,
     host,
@@ -161,6 +162,7 @@ async function prepareHttpServerContext(
     options,
     resourceServer,
     tokenValidator,
+    env,
   );
   const stateless = options.stateless === true;
   const { precomputedFilter, precomputedInstructions } =
@@ -185,6 +187,7 @@ export async function startHttpServer(
   oauthConfig: OAuthConfig | undefined,
   options: ServerCliOptions,
   auditConfig?: AuditConfig,
+  env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
   const {
     port,
@@ -195,7 +198,7 @@ export async function startHttpServer(
     precomputedFilter,
     precomputedInstructions,
     sharedSkillCatalog,
-  } = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options);
+  } = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options, env);
 
   const { auditLogger, backupManager, systemDb, systemDbInitPromise } =
     initSharedHttpAudit(adapter, validIoRoots, auditConfig);

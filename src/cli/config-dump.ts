@@ -74,13 +74,11 @@ function buildRedactedServerDump(
     serverHost: sanitizeLogText(serverHost),
     toolFilter: toolFilter !== null ? sanitizeLogText(toolFilter) : null,
     logLevel: resolveLogLevelOption(options.logLevel, env) ?? "info",
-    openTelemetry:
-      options.opentelemetry === true
-        ? true
-        : (parseStrictEnvBoolean(
-            env["MCP_OPENTELEMETRY"],
-            "MCP_OPENTELEMETRY",
-          ) ?? false),
+    openTelemetry: resolveDumpBool(
+      options.opentelemetry,
+      env["MCP_OPENTELEMETRY"],
+      "MCP_OPENTELEMETRY",
+    ),
     metricsExport:
       resolveMetricsExportOption(options.metricsExport, env) ?? false,
     metricsPort: resolveDumpPort(
