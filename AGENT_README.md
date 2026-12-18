@@ -8,7 +8,7 @@ Run static validation gates **sequentially** (never concurrently):
 
 ```bash
 pnpm run lint                # ESLint over src/ and scripts/
-pnpm run typecheck           # tsc --noEmit (tsconfig.json + tsconfig.scripts.json)
+pnpm run typecheck           # tsgo --noEmit (tsconfig.json + tsconfig.scripts.json)
 pnpm run build               # Clean & compile TypeScript to dist/
 pnpm test                    # Vitest unit/integration suite
 pnpm run test:e2e            # Playwright E2E suite (serial workers recommended)
@@ -55,7 +55,7 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (30 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (354 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── adapters/ (355 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (10 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (14 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
@@ -71,7 +71,7 @@ postgres-mcp/
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
-│   ├── infrastructure/ (10 files)                # Test database container & environment setup
+│   ├── infrastructure/ (11 files)                # Test database container & environment setup
 │   ├── test-advanced/ (35 files)                 # Second-pass stress and edge-case test prompts
 │   ├── test-tool-groups/ (35 files)              # Direct tool-group deterministic checklists
 │   ├── test-tool-groups-codemode/ (35 files)     # Code Mode deterministic tool-group checklists

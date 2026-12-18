@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased](https://github.com/neverinfamous/postgres-mcp/compare/v3.1.0...HEAD)
 
-See [UNRELEASED.md](UNRELEASED.md) for all pending changes.
+_No unreleased changes yet._
 
 ## [3.1.0](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.1.0) - 2026-05-14
 

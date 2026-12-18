@@ -45,7 +45,7 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows ac
 
 ### Prerequisites
 
-- PostgreSQL 12-18 (tested with PostgreSQL 18.1)
+- PostgreSQL 12-18 (tested with PostgreSQL 18.7)
 - **Docker** (recommended) or Node.js 24+ (LTS)
 
 ### Docker (Recommended)

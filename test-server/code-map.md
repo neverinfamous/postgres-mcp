@@ -14,7 +14,7 @@
 | Change Trigger | Coupled In-Repo Surfaces That Break If Missed | Required Regenerator / Verification Gate |
 | :--- | :--- | :--- |
 | **Add, rename, or remove an MCP tool or group** | `src/filtering/tool-constants.ts` (`TOOL_GROUPS`, `META_GROUPS` `<= 70` cap), `src/utils/{annotations,icons}.ts` (`openWorldHint`, `idempotentHint`, `sensitiveHint` across all `320` tools), `src/auth/scope-map.ts` (monotonic scope floor), `src/codemode/api/{maps,aliases,group-api}.ts`, flat `src/constants/server-instructions/*.md` (compiles to chunked `server-instructions{,-data-1,-data-2,-data-3}.ts`), capitalized `test-server/Tool-Reference.md` & hand-maintained `test-server/test-{tool-groups,tool-groups-codemode,advanced}/*.md` | `pnpm run generate:instructions` → `pnpm run generate:code-map` → `tests/e2e/zod-sweep.spec.ts`, `src/auth/__tests__/scope-map.test.ts` |
-| **Modify input/output schemas or parameter aliases** | Pair MCP-visible `*SchemaBase` (or `*SchemaBase.partial()` when parameter aliases exist across `roles/*`, `stats/*`, `security.ts`, `postgis/advanced.ts`) with strict handler-parsed `XxxSchema` (`z.preprocess` / `.transform()`) and `ErrorFieldsMixin.shape` output schemas; preserve `exceedsMaxToolInputElements(args, 25_000)` in `src/adapters/mcp-registry.ts` (no SDK `createToolError` monkey-patch) | `tests/e2e/zod-sweep.spec.ts`, targeted schema/tool Vitest suites |
+| **Modify input/output schemas or parameter aliases** | Pair MCP-visible `*SchemaBase` (or `*SchemaBase.partial()` when parameter aliases exist across `roles/*`, `stats/*`, `security.ts`, `postgis/advanced.ts`) with strict handler-parsed `XxxSchema` (`z.preprocess` / `.transform()`) and `ErrorResponseFields.shape` output schemas (`src/adapters/postgresql/schemas/error-response-fields.ts`); preserve `exceedsMaxToolInputElements(args, 25_000)` in `src/adapters/mcp-registry.ts` (no SDK `createToolError` monkey-patch) | `tests/e2e/zod-sweep.spec.ts`, targeted schema/tool Vitest suites |
 | **Touch `src/codemode/` or `scripts/*.ts`** | `isolated-vm@7.0.2` + `acorn` (`src/codemode/{sandbox-ivm*,ast-validator,readonly-context,progress-context}.ts`, `"isolate"`-only `sandbox-factory.ts` rejecting `vm`/`worker`, `MAX_RPC_CALLS = 200` / `2 MiB` / `16` concurrent / `enforceReadonly()`); `scripts/*.ts` execute under plain `node` native TS type-stripping (no `tsx` devDep; Vitest uses `unplugin-swc` with `pool: "forks"`) | `node scripts/run-checks.ts typecheck`, `src/codemode/__tests__/` |
 | **Add or modify MCP prompts or resources** | Zero-arg `argsSchema` omission vs WeakMap-cached null-proto `z.object` (`src/adapters/mcp-prompt-registry.ts`), both server-level `McpServerOptions.cacheHints` (`src/server/sdk-options.ts`) and per-resource `cacheScope ?? "private"` (`src/adapters/mcp-registry.ts`), pull-only non-subscribable `[iss, sub, client_id]` `postgres://insights`, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing | `pnpm run generate:code-map` → `tests/e2e/resources.spec.ts`, `tests/e2e/resources-extended.spec.ts`, `tests/e2e/help-resources.spec.ts` |
 | **Modify PostgreSQL extensions (`12` extensions + `postgis_topology`)** | `test-server/infrastructure/Dockerfile.postgres-hypopg` (`shared_preload_libraries = 'pg_cron,pg_stat_statements,pg_stat_kcache'`, `cron.database_name = 'postgres'`, `datadog` `pg_monitor` + `cron` schema grants) & `src/adapters/postgresql/tools/`: **`pg_stat_statements`** + source-built **`pg_stat_kcache`** (`kcache/`) & **`hypopg`** (`performance/`), **`vector`** (`pgvector`, `vector/`), **`postgis` + `postgis_topology`** (`postgis/`), **`pg_cron`** (`cron/`), **`pg_partman`** (`partman/`, `partitioning/`), contrib **`pg_trgm` & `fuzzystrmatch`** (`text/`), **`citext`** (`citext/`), **`ltree`** (`ltree/`), **`pgcrypto`** (`pgcrypto.ts`), plus `jsonb/` & `docstore/`, capability-probe graceful degradation vs. `Infrastructure Absent` | `src/adapters/postgresql/tools/__tests__/`, `tests/e2e/`, `test-server/infrastructure/scripts/check-status.mjs` |
@@ -91,16 +91,41 @@ src/
 │   ├── query-helpers.ts            # coerceNumber(), coerceLimit(), buildLimitClause(), DEFAULT_QUERY_LIMIT, toStr()
 │   ├── query-validation.ts         # Shared SQL query validation helpers
 │   ├── identifiers.ts              # SQL identifier validation/sanitization
+│   ├── async-helpers.ts            # Retry, concurrency, and async execution helpers
 │   ├── annotations.ts              # MCP tool annotation presets (READ_ONLY, WRITE, etc. with openWorldHint)
 │   ├── icons.ts                    # MCP icon definitions per tool group
 │   ├── fts-config.ts               # Full-text search configuration helpers
 │   ├── insights-manager.ts         # In-memory InsightsManager for pg_append_insight / postgres://insights
+│   ├── log-sanitizer.ts            # Credential/SQL redaction & control-character sanitization
+│   ├── pg-sql-classifier.ts        # Read-only vs write SQL statement classifier
+│   ├── pg-sql-fragments.ts         # Shared SQL fragment builders
+│   ├── pg-sql-lexer.ts             # O(N) PostgreSQL SQL lexer
+│   ├── pg-sql-redactor.ts          # Inline SQL credential/literal redactor
+│   ├── pg-sql-sets.ts              # PostgreSQL keyword & clause token sets
 │   ├── progress-utils.ts           # MCP progress notification helpers
 │   ├── resource-annotations.ts     # MCP resource annotation helpers
+│   ├── security-utils.ts           # Security validation & nonce-fencing helpers
+│   ├── stream-utils.ts             # Streaming egress & chunking helpers
+│   ├── tokens.ts                   # Calibrated token estimation & JSON byte-length helpers
+│   ├── type-guards.ts              # Runtime unknown-narrowing type guards
+│   ├── validate-path.ts            # ALLOWED_IO_ROOTS symlink-safe path containment
 │   ├── version.ts                  # SSoT version constant (reads package.json)
 │   ├── where-clause.ts             # WHERE clause builder/validator
 │   ├── error-suggestions.ts        # Pattern-based error suggestions + findSuggestion() (auto-refinement)
 │   └── resource-suggestions.ts     # Threshold-based actionable suggestions for resources (vacuum POC)
+│
+├── observability/                  # Telemetry, Prometheus /metrics, OTel, and SystemDb sidecar
+│   ├── index.ts                    # Barrel
+│   ├── jsonl-loader.ts             # Split-Path :ro JSONL delta loader for exporter
+│   ├── metrics.ts                  # In-memory MetricsAccumulator & LatencyTracker
+│   ├── models.ts                   # Shared observability data models
+│   ├── otel-instruments.ts         # OpenTelemetry GenAI instruments
+│   ├── prometheus.ts               # 35 Prometheus v0.0.4 metric families formatter
+│   ├── system-db.ts                # SystemDb SQLite sidecar (better-sqlite3, trusted_schema=OFF)
+│   ├── system-db-schema.ts         # SystemDb schema & migrations
+│   ├── system-db-snapshots.ts      # SystemDb metric snapshot & pruning helpers
+│   ├── tracing.ts                  # Distributed tracing helpers
+│   └── types.ts                    # Observability TypeScript types
 │
 ├── pool/
 │   └── connection-pool.ts          # PostgreSQL connection pool manager (pg), initializationSql support
@@ -147,19 +172,27 @@ src/
 │   ├── ast-validator.ts            # Acorn AST security validator (500-entry LRU cache)
 │   ├── auto-return.ts              # Last-expression auto-return transform (IIFE helper)
 │   ├── progress-context.ts         # Hardened Code Mode reportProgress notification bridge
+│   ├── sandbox.ts                  # Sandbox pool entry & lifecycle helpers
 │   ├── security.ts                 # Code size & blocked-token pre-checks
 │   ├── types.ts                    # Sandbox TypeScript types (SecurityConfig, RpcRequest/Response)
 │   ├── index.ts                    # Barrel
 │   └── api/                        # pg.* API bridge (unique to postgres-mcp)
 │       ├── index.ts                # Main API bridge — exposes tools to sandbox, integrates AuditInterceptor
 │       ├── maps.ts                 # Tool name → handler function mapping (22KB)
+│       ├── maps-aliases.ts         # Alias entries for tool mapping
+│       ├── maps-examples.ts        # Code Mode API usage examples
+│       ├── maps-params.ts          # Parameter metadata for Code Mode API
 │       ├── group-api.ts            # Per-group API surface generation
-│       ├── aliases.ts              # Tool alias resolution (15KB)
+│       ├── aliases.ts              # Tool alias resolution
+│       ├── aliases-part1.ts        # Tool alias definitions (part 1)
+│       ├── aliases-part2.ts        # Tool alias definitions (part 2)
 │       └── normalize.ts            # Parameter normalization utilities
 │
 ├── adapters/
 │   ├── database-adapter.ts         # Abstract DatabaseAdapter base class
-│   ├── mcp-registry.ts             # Adapter MCP registration helpers
+│   ├── mcp-metrics-helpers.ts      # Adapter-level metrics & token estimate helpers
+│   ├── mcp-prompt-registry.ts      # MCP prompt registration & argsSchema helpers
+│   ├── mcp-registry.ts             # Adapter MCP registration helpers (registerSingleTool)
 │   │
 │   └── postgresql/                 # ── PostgreSQL adapter (pg) ──
 │       ├── postgres-adapter.ts     # PostgresAdapter class (extends DatabaseAdapter)
@@ -363,7 +396,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `index.ts`                                                                                                                                                | Barrel (re-exports `core-exports.ts` + `extension-exports.ts`)                    |
 | `core-exports.ts`                                                                                                                                         | Core schema barrel exports                                                        |
 | `extension-exports.ts`                                                                                                                                    | Extension schema barrel exports                                                   |
-| `error-response-fields.ts`                                                                                                                                | Shared `ErrorResponseFields` — merged into all 100 output schemas via `.extend()` |
+| `error-response-fields.ts`                                                                                                                                | Shared `ErrorResponseFields` — merged into output schemas via `.extend()`         |
 | `core/queries.ts`                                                                                                                                         | Core read/write query schemas                                                     |
 | `core/transactions.ts`                                                                                                                                    | Transaction schemas                                                               |
 | `core/index-schemas.ts`                                                                                                                                   | Index operation schemas                                                           |
@@ -398,7 +431,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `partman/output.ts`                                                                                                                                       | Partman output schemas                                                            |
 | `vector/input.ts`                                                                                                                                         | Vector input schemas                                                              |
 | `vector/output.ts`                                                                                                                                        | Vector output schemas                                                             |
-| Plus: `admin.ts`, `backup.ts`, `cron.ts`, `docstore.ts`, `monitoring.ts`, `performance.ts`, `roles.ts`, `schema-mgmt.ts`, `security.ts`, `text-search.ts` |
+| Plus: `admin-insights.ts`, `admin.ts`, `backup-output.ts`, `backup.ts`, `cron-output.ts`, `cron.ts`, `docstore.ts`, `ecosystem-exports.ts`, `monitoring-output.ts`, `monitoring.ts`, `patroni.ts`, `performance-input-extra.ts`, `performance-output-core.ts`, `performance-output-diagnostics.ts`, `performance.ts`, `pgbackrest.ts`, `pgbouncer.ts`, `replication.ts`, `roles-output.ts`, `roles.ts`, `schema-mgmt-list.ts`, `schema-mgmt-output.ts`, `schema-mgmt.ts`, `security.ts`, `server-admin.ts`, `text-search-output.ts`, `text-search.ts`, `versioning.ts` |
 
 ---
 
@@ -483,7 +516,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 
 | URI                       | Source                                           | Content                                                |
 | ------------------------- | ------------------------------------------------ | ------------------------------------------------------ |
-| `postgres://help`         | `server-instructions/overview.md` + `gotchas.md` | Gotchas, aliases, Code Mode API — always available     |
+| `postgres://help`         | `src/server/resources.ts` (`help-formatters.ts`) | Filter-aware JSON directory of enabled groups/tools (points to `postgres://help/gotchas`) |
 | `postgres://help/{group}` | `server-instructions/{group}.md`                 | Per-group tool reference — filtered by `--tool-filter` |
 
 29 group-specific help topics served via the `postgres://help/{group}` `ResourceTemplate` (plus `gotchas`). Only groups enabled by `--tool-filter` are accessible; `core` and `codemode` are also covered by `postgres://help/{group}` alongside the global `postgres://help` directory.
@@ -539,7 +572,7 @@ throw new ExtensionNotAvailableError("pgvector");
 | Server instructions (agent prompt) | `src/constants/server-instructions{,-data-1,-data-2,-data-3}.ts` | Generated: static slim `INSTRUCTIONS` + `CODE_MODE_INSTRUCTIONS` + `buildServerInstructions(enabledTools)` + `HELP_CONTENT` map. Source: `server-instructions/*.md` (31 files) |
 | Tool group arrays                  | `src/filtering/tool-constants.ts`      | `TOOL_GROUPS` map                                                                                                                                                                                       |
 | Tool filter logic                  | `src/filtering/tool-filter.ts`         | `ToolFilter` class, `getEnabledGroups()` utility                                                                                                                                                        |
-| Connection pool                    | `src/pool/connection-pool.ts`          | pg-native pool wrapper                                                                                                                                                                                  |
+| Connection pool                    | `src/pool/connection-pool.ts`          | `pg` (node-postgres) pool wrapper                                                                                                                                                                       |
 | Logger                             | `src/utils/logger.ts`                  | Structured logging with severity filtering, `SENSITIVE_KEY_LIST` constant                                                                                                                               |
 | Module logger                      | `src/utils/module-logger.ts`           | Per-module `ModuleLogger` class                                                                                                                                                                         |
 | Query helpers                      | `src/utils/query-helpers.ts`           | `coerceNumber()`, `coerceLimit()`, `buildLimitClause()`, `DEFAULT_QUERY_LIMIT`, `toStr()`, `SMALL_TABLE_THRESHOLD`                                                                                      |
@@ -567,7 +600,7 @@ throw new ExtensionNotAvailableError("pgvector");
 | **Subscriptions**     | `SubscriptionManager` + `subscriptions.ts` support `resources/subscribe` (stateful HTTP & stdio) for `postgres://health` (change-detected 60s poll), `postgres://schema`, `postgres://tables`, and `postgres://table/{name}` (targeted, debounced DDL-triggered); per-principal `postgres://insights` is pull-only (non-subscribable). |
 | **Barrel Re-exports** | Import from `./module/index.js` (with `.js` extension for ESM).                                                                                                                                                                                                                                                                         |
 | **Input Coercion**    | All numeric input fields use `z.preprocess(coerceNumber, z.number().optional())` for safe validation at parse time. Zero `z.coerce.number()` remaining — fully migrated across 29 source files (15 schema + 14 handler).                                                                                                                |
-| **Token Estimates**   | Every tool response includes `_meta.tokenEstimate` in `content[].text` (~4 bytes/token heuristic). `structuredContent` stays schema-pure. Injected in `database-adapter.ts` `registerTool()`. Code Mode adds `metrics.tokenEstimate` for sandbox result size.                                                                           |
+| **Token Estimates**   | Every tool response includes `_meta.tokenEstimate` in `content[].text` (~3 bytes/token JSON, ~3.5 SQL, ~4 text). `structuredContent` stays schema-pure. Injected in `src/adapters/mcp-registry.ts`. Code Mode adds `metrics.tokenEstimate` for sandbox result size.                                                                 |
 | **Audit Subsystem**   | Read/write logging (`--audit-reads`), JSONL trails with session token estimates, error redaction, and `.snapshot.json.gz` backup snapshots with metrics. Injects Code Mode audit coverage.                                                                                                                                           |
 | **Auth & Security**   | Transport-agnostic OAuth 2.1 mapping, per-tool scopes (`read`, `write`, `admin`), DNS rebinding protection (`validateHostHeader()`), Slowloris DoS protection (configurable timeouts), and `/health` bypass for rate limiting.                                                                                                          |
 

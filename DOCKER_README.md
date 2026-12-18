@@ -27,11 +27,11 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step operations a
 | **Audit Trails, `SystemDb` & Snapshots** | JSONL audit logging backed by a `SystemDb` SQLite sidecar (`pg_audit_search`), pre-mutation DDL/data snapshots, and semantic schema/volume drift diffs before safe restore. |
 | **25 Resources, 2 Templates & 3 Skills** | 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 25 prompts. |
 | **Introspection & Migrations** | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication. |
-| **8+ Extension Ecosystems** | First-class typed API support for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**. |
+| **12 PostgreSQL Extensions** | First-class typed API support for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**. |
 | **Smart Tool Filtering & Meta-Groups** | Choose from 13 workload meta-groups (all `<= 70` tools), `readonly` (192 read-scoped tools), or custom +/- rules across 29 tool groups to stay within IDE tool limits. |
 | **Enterprise Infrastructure & Telemetry** | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and OpenTelemetry. |
 
-## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc)
+## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc.)
 
 **MCP TOKEN MANAGEMENT**:
 

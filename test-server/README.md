@@ -108,7 +108,7 @@
 
 ## Agent Workflow
 
-1. Read `postgres://help` resource (via MCP — critical gotchas, aliases, Code Mode API) and relevant group help (`postgres://help/{group}`).
+1. Read `postgres://help` resource (filter-aware JSON directory of enabled groups/tools) and `postgres://help/gotchas` (critical gotchas), plus relevant group help (`postgres://help/{group}`).
 2. Read `test-preflight.md` and `Tool-Reference.md` for pre-flight checks and tool inventory.
 3. Open target group from `test-tool-groups/test-tool-group-[name].md` (or `test-tool-groups-codemode/`).
 4. Run checklist + explicit 🔴 error path and alias tests.
