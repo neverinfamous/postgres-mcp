@@ -345,7 +345,9 @@ function hasUrlShadowedByFieldOverride(
   }
   if (key === "pgbouncer") {
     return [...PGBOUNCER_CONNECTION_FILE_KEYS].some(
-      (k) => isExplicitCliOption(k) || hasActiveEnvOverride(k, env),
+      (k) =>
+        k !== "pgbouncerSsl" &&
+        (isExplicitCliOption(k) || hasActiveEnvOverride(k, env)),
     );
   }
   if (key === "patroniUrls") {
