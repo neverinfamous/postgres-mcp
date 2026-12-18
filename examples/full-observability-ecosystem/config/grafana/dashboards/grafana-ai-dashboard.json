@@ -1,49 +1,670 @@
 {
-  "title": "Postgres-MCP AI Token & Cost Efficiency",
   "uid": "postgres-mcp-ai",
+  "title": "Postgres-MCP AI Token & Cost Efficiency",
+  "tags": [
+    "postgres-mcp",
+    "ai",
+    "tokens",
+    "cost"
+  ],
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Postgres-MCP Dashboards",
+      "type": "dashboards",
+      "tags": [
+        "postgres-mcp"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "tool",
+        "label": "Tool",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(postgres_mcp_tool_calls_total, tool)",
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2
+      }
+    ]
+  },
   "panels": [
     {
+      "id": 100,
+      "type": "row",
+      "title": "Multi-Model Cost Comparison ($__range)",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 1,
-      "type": "timeseries",
-      "title": "Prompt vs Completion Tokens (5m increase)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "type": "stat",
+      "title": "Claude Sonnet 5.5 ($3 / $15 per 1M)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "sum(increase(gen_ai_usage_prompt_tokens_total[5m]))", "legendFormat": "Prompt Tokens" },
-        { "expr": "sum(increase(gen_ai_usage_completion_tokens_total[5m]))", "legendFormat": "Completion Tokens" }
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) * 3 + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range])) * 15) / 1000000"
+        }
       ]
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Weighted Avg Tokens / Call",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "title": "Claude Opus 5.5 ($15 / $75 per 1M)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "sum(gen_ai_usage_prompt_tokens_total + gen_ai_usage_completion_tokens_total) / clamp_min(sum(postgres_mcp_tool_calls_total), 1e-9)" }
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) * 15 + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range])) * 75) / 1000000"
+        }
       ]
     },
     {
       "id": 3,
       "type": "stat",
-      "title": "Est. Cost — Claude Sonnet 5.5 (USD)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "title": "Claude Fable 5.2 ($0.80 / $4 per 1M)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "(sum(gen_ai_usage_prompt_tokens_total) * 3 + sum(gen_ai_usage_completion_tokens_total) * 15) / 1000000" }
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) * 0.8 + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range])) * 4) / 1000000"
+        }
       ]
     },
     {
       "id": 4,
-      "type": "timeseries",
-      "title": "MCP Resource Read Bytes",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "type": "stat",
+      "title": "Gemini 4 Neon ($1.25 / $10 per 1M)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "sum by (resource) (increase(postgres_mcp_resource_read_bytes_total[5m]))", "legendFormat": "{{resource}}" }
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) * 1.25 + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range])) * 10) / 1000000"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Gemini 4 Carbon ($0.30 / $2.50 per 1M)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) * 0.3 + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range])) * 2.5) / 1000000"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "GPT-6.2 Astra ($2.50 / $10 per 1M)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 20,
+        "y": 1,
+        "w": 4,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) * 2.5 + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range])) * 10) / 1000000"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Weighted Avg Tokens / Call (Non-Diluted)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__range])) + sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__range]))) / clamp_min(sum(increase(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[$__range])), 1e-9)"
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "Token Throughput & Per-Call Attribution",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Prompt vs Completion Token Throughput",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(increase(gen_ai_usage_prompt_tokens_total{tool=~\"$tool\"}[$__rate_interval]))",
+          "legendFormat": "Prompt Tokens"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(gen_ai_usage_completion_tokens_total{tool=~\"$tool\"}[$__rate_interval]))",
+          "legendFormat": "Completion Tokens"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Per-Call Prompt vs Completion Tokens",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 10,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg(gen_ai_usage_prompt_tokens_per_call{tool=~\"$tool\"})",
+          "legendFormat": "Prompt / Call"
+        },
+        {
+          "refId": "B",
+          "expr": "avg(gen_ai_usage_completion_tokens_per_call{tool=~\"$tool\"})",
+          "legendFormat": "Completion / Call"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Top Tools by Total Token Spend",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 18,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Value"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(15, sum by (tool) (increase(postgres_mcp_tool_tokens_total{tool=~\"$tool\"}[$__range])))",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "MCP Resource Volume",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 26,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "MCP Resource Reads",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (resource) (increase(postgres_mcp_resource_reads_total[$__rate_interval]))",
+          "legendFormat": "{{resource}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "MCP Resource UTF-8 Byte Volume",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 27,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (resource) (increase(postgres_mcp_resource_read_bytes_total[$__rate_interval]))",
+          "legendFormat": "{{resource}}"
+        }
       ]
     }
   ]

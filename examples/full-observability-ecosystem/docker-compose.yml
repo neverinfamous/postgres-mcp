@@ -14,8 +14,15 @@ services:
       -c shared_preload_libraries=pg_stat_statements
       -c wal_level=logical
       -c track_io_timing=on
+      -c logging_collector=on
+      -c log_destination=jsonlog
+      -c log_directory=/var/log/postgresql
+      -c log_filename=postgresql-%Y-%m-%d.json
+      -c log_min_duration_statement=500
     volumes:
       - postgres-obs-data:/var/lib/postgresql
+      - pg-server-logs:/var/log/postgresql
+      - ./config/postgres/init-exporter-role.sql:/docker-entrypoint-initdb.d/01-exporter-role.sql:ro
     stop_grace_period: 30s
     mem_limit: 1024m
     logging:
@@ -106,6 +113,34 @@ services:
         ]
       com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
 
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.19.1
+    container_name: pg-obs-pg-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres-server:
+        condition: service_healthy
+    command:
+      - --extend.query-path=/etc/postgres-exporter/queries.yaml
+    environment:
+      - DATA_SOURCE_URI=postgres-server:5432/postgres?sslmode=disable
+      - DATA_SOURCE_USER=metrics_exporter
+      - DATA_SOURCE_PASS=${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
+    volumes:
+      - ./config/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
+    stop_grace_period: 30s
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:9187/metrics"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
   prometheus:
     image: prom/prometheus:v3.17.0
     container_name: pg-obs-prometheus
@@ -113,6 +148,12 @@ services:
     depends_on:
       postgres-mcp-exporter:
         condition: service_healthy
+      postgres-exporter:
+        condition: service_healthy
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --web.enable-remote-write-receiver
     ports:
       - "127.0.0.1:9092:9090"
     volumes:
@@ -186,9 +227,13 @@ services:
     image: grafana/alloy:v1.23.0
     container_name: pg-obs-alloy
     restart: unless-stopped
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
     volumes:
       - ./config/alloy/alloy-config.alloy:/etc/alloy/config.alloy:ro
       - ../../logs:/var/log/postgres-mcp:ro
+      - pg-server-logs:/var/log/postgresql:ro
     command: run --server.http.listen-addr=0.0.0.0:12345 /etc/alloy/config.alloy
     stop_grace_period: 30s
     mem_limit: 128m
@@ -298,6 +343,7 @@ services:
 
 volumes:
   postgres-obs-data:
+  pg-server-logs:
   pg-prometheus-data:
   pg-grafana-data:
   pg-dozzle-data:

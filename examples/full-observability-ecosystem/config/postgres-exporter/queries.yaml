@@ -1,0 +1,71 @@
+# Built-in PostgreSQL 18 catalog custom queries (safe on stock postgres:18.7)
+pg_checkpointer_ext:
+  query: "SELECT num_timed, num_requested, write_time AS write_time_ms, sync_time AS sync_time_ms, buffers_written FROM pg_stat_checkpointer"
+  master: true
+  metrics:
+    - num_timed:
+        usage: "COUNTER"
+        description: "Number of scheduled checkpoints"
+    - num_requested:
+        usage: "COUNTER"
+        description: "Number of requested checkpoints"
+    - write_time_ms:
+        usage: "COUNTER"
+        description: "Time spent writing files to disk during checkpoints (ms)"
+    - sync_time_ms:
+        usage: "COUNTER"
+        description: "Time spent synchronizing files to disk during checkpoints (ms)"
+    - buffers_written:
+        usage: "COUNTER"
+        description: "Number of buffers written during checkpoints"
+
+pg_wal_ext:
+  query: "SELECT wal_records, wal_fpi, wal_bytes, wal_buffers_full FROM pg_stat_wal"
+  master: true
+  metrics:
+    - wal_records:
+        usage: "COUNTER"
+        description: "Total number of WAL records generated"
+    - wal_fpi:
+        usage: "COUNTER"
+        description: "Total number of WAL full page images generated"
+    - wal_bytes:
+        usage: "COUNTER"
+        description: "Total amount of WAL generated in bytes"
+    - wal_buffers_full:
+        usage: "COUNTER"
+        description: "Number of times WAL data was written to disk because WAL buffers became full"
+
+pg_health_ext:
+  query: "SELECT COALESCE(MAX(age(datfrozenxid)), 0) AS max_xid_age, COALESCE((SELECT EXTRACT(EPOCH FROM MAX(now() - query_start)) FROM pg_stat_activity WHERE state != 'idle' AND query_start IS NOT NULL), 0) AS longest_active_query_seconds, COALESCE((SELECT COUNT(*) FROM pg_replication_slots WHERE NOT active), 0) AS inactive_replication_slots, COALESCE((SELECT MAX(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) FROM pg_replication_slots WHERE restart_lsn IS NOT NULL), 0) AS max_slot_retained_wal_bytes FROM pg_database"
+  master: true
+  metrics:
+    - max_xid_age:
+        usage: "GAUGE"
+        description: "Maximum transaction ID age across databases"
+    - longest_active_query_seconds:
+        usage: "GAUGE"
+        description: "Duration of the longest running non-idle query in seconds"
+    - inactive_replication_slots:
+        usage: "GAUGE"
+        description: "Count of inactive replication slots"
+    - max_slot_retained_wal_bytes:
+        usage: "GAUGE"
+        description: "Maximum WAL bytes retained by replication slots"
+
+pg_archiver_ext:
+  query: "SELECT archived_count, failed_count, COALESCE(EXTRACT(EPOCH FROM (now() - last_archived_time)), 0) AS seconds_since_last_archive, (SELECT COUNT(*) FROM pg_stat_replication) AS connected_replicas FROM pg_stat_archiver"
+  master: true
+  metrics:
+    - archived_count:
+        usage: "COUNTER"
+        description: "Number of WAL files successfully archived"
+    - failed_count:
+        usage: "COUNTER"
+        description: "Number of failed WAL archiving attempts"
+    - seconds_since_last_archive:
+        usage: "GAUGE"
+        description: "Seconds elapsed since the last successful WAL archive"
+    - connected_replicas:
+        usage: "GAUGE"
+        description: "Number of connected streaming replicas"

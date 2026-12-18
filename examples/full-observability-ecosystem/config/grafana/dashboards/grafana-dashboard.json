@@ -1,108 +1,1193 @@
 {
-  "title": "Postgres-MCP Tool, Pool & Cache Telemetry",
   "uid": "postgres-mcp-overview",
+  "title": "Postgres-MCP Tool, Pool & Cache Telemetry",
+  "tags": [
+    "postgres-mcp",
+    "overview",
+    "tools",
+    "pool"
+  ],
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "15s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "editable": true,
+  "graphTooltip": 1,
+  "links": [
+    {
+      "title": "Postgres-MCP Dashboards",
+      "type": "dashboards",
+      "tags": [
+        "postgres-mcp"
+      ],
+      "asDropdown": false,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
   "templating": {
     "list": [
       {
         "name": "tool",
+        "label": "Tool",
         "type": "query",
-        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
         "query": "label_values(postgres_mcp_tool_calls_total, tool)",
+        "multi": true,
         "includeAll": true,
         "allValue": ".*",
-        "current": { "text": "All", "value": "$__all" }
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        },
+        "refresh": 2
       }
     ]
   },
   "panels": [
     {
+      "id": 100,
+      "type": "row",
+      "title": "MCP Tool RED Metrics",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
       "id": 1,
-      "type": "timeseries",
-      "title": "Tool Call Rate (calls/m)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "type": "stat",
+      "title": "Global Error Rate (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 5
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "sum by (tool) (increase(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[5m]))", "legendFormat": "{{tool}}" }
+        {
+          "refId": "A",
+          "expr": "(sum(increase(postgres_mcp_tool_errors_total{tool=~\"$tool\"}[$__range])) / clamp_min(sum(increase(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[$__range])), 1e-9)) * 100"
+        }
       ]
     },
     {
       "id": 2,
       "type": "stat",
-      "title": "Global Error Rate (%)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 0, "w": 6, "h": 4 },
+      "title": "HTTP Transport Errors (4xx / 5xx)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 6,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 10
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "(sum(postgres_mcp_tool_errors_total{tool=~\"$tool\"}) / clamp_min(sum(postgres_mcp_tool_calls_total{tool=~\"$tool\"}), 1e-9)) * 100" }
+        {
+          "refId": "A",
+          "expr": "sum(increase(postgres_mcp_http_errors_total[$__range]))"
+        }
       ]
     },
     {
       "id": 3,
       "type": "stat",
-      "title": "Schema Cache Hit Ratio (%)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 18, "y": 0, "w": 6, "h": 4 },
+      "title": "Server Uptime",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dtdurations",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "(postgres_mcp_cache_hits_total / clamp_min(postgres_mcp_cache_hits_total + postgres_mcp_cache_misses_total, 1e-9)) * 100" }
+        {
+          "refId": "A",
+          "expr": "max(postgres_mcp_uptime_seconds)"
+        }
       ]
     },
     {
       "id": 4,
-      "type": "timeseries",
-      "title": "Latency Percentiles (P50 / P95 / P99 ms)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 4, "w": 12, "h": 8 },
+      "type": "stat",
+      "title": "Server Info (Active Instances)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 18,
+        "y": 1,
+        "w": 6,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
       "targets": [
-        { "expr": "avg(postgres_mcp_tool_latency_ms_p50{tool=~\"$tool\"})", "legendFormat": "P50" },
-        { "expr": "avg(postgres_mcp_tool_latency_ms_p95{tool=~\"$tool\"})", "legendFormat": "P95" },
-        { "expr": "avg(postgres_mcp_tool_latency_ms_p99{tool=~\"$tool\"})", "legendFormat": "P99" }
+        {
+          "refId": "A",
+          "expr": "sum(postgres_mcp_server_info)"
+        }
       ]
     },
     {
       "id": 5,
       "type": "timeseries",
-      "title": "pg.Pool Connections (Active / Idle / Waiting / Total)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 },
+      "title": "Tool Call Rate (calls/min)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "cpm",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
-        { "expr": "postgres_mcp_pool_connections_active", "legendFormat": "Active" },
-        { "expr": "postgres_mcp_pool_connections_idle", "legendFormat": "Idle" },
-        { "expr": "postgres_mcp_pool_connections_waiting", "legendFormat": "Waiting" },
-        { "expr": "postgres_mcp_pool_connections_total", "legendFormat": "Total" }
+        {
+          "refId": "A",
+          "expr": "sum by (tool) (rate(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{tool}}"
+        }
       ]
     },
     {
       "id": 6,
       "type": "timeseries",
-      "title": "Node.js Memory (Heap Used / Total / RSS)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 12, "w": 12, "h": 8 },
+      "title": "Tool Call Volume vs Errors",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
-        { "expr": "nodejs_heap_size_used_bytes", "legendFormat": "Heap Used" },
-        { "expr": "nodejs_heap_size_total_bytes", "legendFormat": "Heap Total" },
-        { "expr": "nodejs_rss_bytes", "legendFormat": "RSS" }
+        {
+          "refId": "A",
+          "expr": "sum(increase(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[$__rate_interval]))",
+          "legendFormat": "Calls"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(increase(postgres_mcp_tool_errors_total{tool=~\"$tool\"}[$__rate_interval]))",
+          "legendFormat": "Errors"
+        }
       ]
     },
     {
       "id": 7,
       "type": "timeseries",
-      "title": "Ecosystem & Replication Tool Calls (5m)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 0, "y": 16, "w": 12, "h": 8 },
+      "title": "Latency Percentiles (P50 / P95 / P99 ms)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
-        { "expr": "sum by (tool) (increase(postgres_mcp_tool_calls_total{tool=~\"pg_(bouncer|patroni|backrest|replication|wal|recovery|logical).*\"}[5m]))", "legendFormat": "{{tool}}" }
+        {
+          "refId": "A",
+          "expr": "avg(postgres_mcp_tool_latency_ms_p50{tool=~\"$tool\"})",
+          "legendFormat": "P50"
+        },
+        {
+          "refId": "B",
+          "expr": "avg(postgres_mcp_tool_latency_ms_p95{tool=~\"$tool\"})",
+          "legendFormat": "P95"
+        },
+        {
+          "refId": "C",
+          "expr": "avg(postgres_mcp_tool_latency_ms_p99{tool=~\"$tool\"})",
+          "legendFormat": "P99"
+        }
       ]
     },
     {
       "id": 8,
-      "type": "stat",
-      "title": "Ecosystem & Replication Error Rate (%)",
-      "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "gridPos": { "x": 12, "y": 20, "w": 12, "h": 4 },
+      "type": "timeseries",
+      "title": "Errors by Canonical Category",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
-        { "expr": "(sum(postgres_mcp_tool_errors_total{tool=~\"pg_(bouncer|patroni|backrest|replication|wal|recovery|logical).*\"}) / clamp_min(sum(postgres_mcp_tool_calls_total{tool=~\"pg_(bouncer|patroni|backrest|replication|wal|recovery|logical).*\"}), 1e-9)) * 100" }
+        {
+          "refId": "A",
+          "expr": "sum by (category) (increase(postgres_mcp_tool_errors_by_category_total{tool=~\"$tool\", category!=\"historical\"}[$__rate_interval]))",
+          "legendFormat": "{{category}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "table",
+      "title": "Optimization Target (Gross Latency = Calls * P50 ms)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Value"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(15, sum by (tool) (increase(postgres_mcp_tool_calls_total{tool=~\"$tool\"}[$__range])) * avg by (tool) (postgres_mcp_tool_latency_ms_p50{tool=~\"$tool\"}))",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "table",
+      "title": "Top P95 Latency Tools (ms)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "desc": true,
+            "displayName": "Value"
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "topk(15, avg by (tool) (postgres_mcp_tool_latency_ms_p95{tool=~\"$tool\"}))",
+          "format": "table",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Cumulative Tool Execution Time (s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (tool) (increase(postgres_mcp_tool_duration_seconds_total{tool=~\"$tool\"}[$__rate_interval]))",
+          "legendFormat": "{{tool}}"
+        }
+      ]
+    },
+    {
+      "id": 101,
+      "type": "row",
+      "title": "pg.Pool & Schema Cache",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 36,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 12,
+      "type": "stat",
+      "title": "Schema Cache Hit Ratio (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 37,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 70
+              },
+              {
+                "color": "green",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(increase(postgres_mcp_cache_hits_total[$__range])) / clamp_min(sum(increase(postgres_mcp_cache_hits_total[$__range])) + sum(increase(postgres_mcp_cache_misses_total[$__range])), 1e-9)) * 100"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "stat",
+      "title": "Cached Schema Items",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 37,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg(postgres_mcp_cache_items)"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "stat",
+      "title": "Pool Utilization (%)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 37,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 75
+              },
+              {
+                "color": "red",
+                "value": 90
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "area",
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "avg(postgres_mcp_pool_utilization_ratio) * 100"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "pg.Pool Connections (Active / Idle / Waiting / Total)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 41,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "postgres_mcp_pool_connections_active",
+          "legendFormat": "Active"
+        },
+        {
+          "refId": "B",
+          "expr": "postgres_mcp_pool_connections_idle",
+          "legendFormat": "Idle"
+        },
+        {
+          "refId": "C",
+          "expr": "postgres_mcp_pool_connections_waiting",
+          "legendFormat": "Waiting"
+        },
+        {
+          "refId": "D",
+          "expr": "postgres_mcp_pool_connections_total",
+          "legendFormat": "Total"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Pool Query Rate & Connection Errors",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 41,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "qps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(postgres_mcp_pool_queries_total[$__rate_interval])",
+          "legendFormat": "Queries/s"
+        },
+        {
+          "refId": "B",
+          "expr": "increase(postgres_mcp_pool_connection_errors_total[$__rate_interval])",
+          "legendFormat": "Conn Errors"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Schema Cache Hits / Misses / Evictions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 24,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(postgres_mcp_cache_hits_total[$__rate_interval])",
+          "legendFormat": "Hits"
+        },
+        {
+          "refId": "B",
+          "expr": "increase(postgres_mcp_cache_misses_total[$__rate_interval])",
+          "legendFormat": "Misses"
+        },
+        {
+          "refId": "C",
+          "expr": "increase(postgres_mcp_cache_evictions_total[$__rate_interval])",
+          "legendFormat": "Evictions"
+        }
+      ]
+    },
+    {
+      "id": 102,
+      "type": "row",
+      "title": "HTTP Transport & Node.js Runtime",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "HTTP Transport Bandwidth (RX vs TX Bytes/s)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 57,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "Bps",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(postgres_mcp_http_rx_bytes_total[$__rate_interval])",
+          "legendFormat": "RX Bytes/s"
+        },
+        {
+          "refId": "B",
+          "expr": "rate(postgres_mcp_http_tx_bytes_total[$__rate_interval])",
+          "legendFormat": "TX Bytes/s"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Node.js Memory (Heap Used / Total / RSS)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 57,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nodejs_heap_size_used_bytes",
+          "legendFormat": "Heap Used"
+        },
+        {
+          "refId": "B",
+          "expr": "nodejs_heap_size_total_bytes",
+          "legendFormat": "Heap Total"
+        },
+        {
+          "refId": "C",
+          "expr": "nodejs_rss_bytes",
+          "legendFormat": "RSS"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Node.js Active Handles & Requests",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 57,
+        "w": 8,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 15,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "mean",
+            "max",
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "nodejs_active_handles_total",
+          "legendFormat": "Active Handles"
+        },
+        {
+          "refId": "B",
+          "expr": "nodejs_active_requests_total",
+          "legendFormat": "Active Requests"
+        }
+      ]
+    },
+    {
+      "id": 103,
+      "type": "row",
+      "title": "OpenTelemetry Histograms (OTLP)",
+      "collapsed": true,
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 24,
+        "h": 1
+      },
+      "panels": [
+        {
+          "id": 21,
+          "type": "timeseries",
+          "title": "OTel Cross-Instance P95 Tool Duration (s)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 66,
+            "w": 24,
+            "h": 8
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "custom": {
+                "lineWidth": 2,
+                "fillOpacity": 15,
+                "spanNulls": false
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            },
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max",
+                "lastNotNull"
+              ]
+            }
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le, tool) (rate(gen_ai_server_request_duration_seconds_bucket{tool=~\"$tool\"}[$__rate_interval])))",
+              "legendFormat": "{{tool}} P95"
+            }
+          ]
+        }
       ]
     }
   ]

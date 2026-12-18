@@ -1,0 +1,29 @@
+# Opt-in custom queries for custom PostgreSQL 18 builds with pg_stat_kcache and pg_cron installed.
+# To enable, merge into queries.yaml or mount as /etc/postgres-exporter/queries.yaml.
+pg_kcache:
+  query: "SELECT COALESCE(SUM(exec_user_time), 0) AS user_cpu_seconds, COALESCE(SUM(exec_system_time), 0) AS system_cpu_seconds, COALESCE(SUM(exec_reads), 0) AS physical_read_bytes, COALESCE(SUM(exec_writes), 0) AS physical_write_bytes FROM pg_stat_kcache()"
+  master: true
+  metrics:
+    - user_cpu_seconds:
+        usage: "COUNTER"
+        description: "OS user CPU time spent executing queries (seconds)"
+    - system_cpu_seconds:
+        usage: "COUNTER"
+        description: "OS system CPU time spent executing queries (seconds)"
+    - physical_read_bytes:
+        usage: "COUNTER"
+        description: "Physical bytes read from filesystem"
+    - physical_write_bytes:
+        usage: "COUNTER"
+        description: "Physical bytes written to filesystem"
+
+pg_cron:
+  query: "SELECT COUNT(*) FILTER (WHERE active) AS active_jobs, (SELECT COUNT(*) FROM cron.job_run_details WHERE status = 'failed' AND start_time > now() - interval '1 hour') AS failed_runs_1h FROM cron.job"
+  master: true
+  metrics:
+    - active_jobs:
+        usage: "GAUGE"
+        description: "Active pg_cron scheduled jobs"
+    - failed_runs_1h:
+        usage: "GAUGE"
+        description: "Failed pg_cron job runs in the last 1 hour"
