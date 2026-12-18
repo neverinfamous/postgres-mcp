@@ -39,7 +39,7 @@ postgres-mcp/
 │   ├── basic-postgres-datadog/ (3 files)         # Single-node PostgreSQL, exporter, and Datadog Agent Compose stack
 │   ├── dashboards/ (6 files)                     # Portable Datadog JSON dashboard templates for postgres-mcp
 │   ├── enterprise-ha-postgres/ (4 files)         # Primary/hot-standby PostgreSQL HA replication and Datadog stack
-│   ├── full-observability-ecosystem/ (11 files)  # Full Prometheus, Grafana, Loki, Alloy, and Datadog observability stack
+│   ├── full-observability-ecosystem/ (16 files)  # Full Prometheus, Grafana, Loki, Alloy, and Datadog observability stack
 │   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.3 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                          # Release notes archive
 ├── scripts/                                      # Build and documentation generation scripts
@@ -67,7 +67,7 @@ postgres-mcp/
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (12 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
-│   ├── server/ (13 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── server/ (14 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (14 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (34 files)                         # SQL identifier quoting, error formatting, and token estimation
