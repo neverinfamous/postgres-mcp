@@ -178,7 +178,7 @@ function buildToolOptions(tool: ToolDefinition): {
   return toolOptions;
 }
 
-function serializeWithTokenEstimate(
+export function serializeWithTokenEstimate(
   payload: Record<string, unknown>,
   pretty = false,
 ): string {
