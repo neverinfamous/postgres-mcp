@@ -34,7 +34,9 @@ function resolveDumpPort(
   label: string,
   fallback: number,
 ): number {
-  if (explicit !== undefined) return explicit;
+  if (explicit !== undefined) {
+    return parseStrictCliInt(String(explicit), label, { min: 1, max: 65535 });
+  }
   if (rawEnv !== undefined && rawEnv.trim() !== "") {
     return parseStrictCliInt(rawEnv, label, { min: 1, max: 65535 });
   }
@@ -137,13 +139,18 @@ function buildRedactedOAuthDump(
     (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
   const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
   const clockTolerance =
-    options.oauthClockTolerance ??
-    (rawTolerance !== undefined && rawTolerance.trim() !== ""
-      ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
-          min: 0,
-          max: 3600,
-        })
-      : 60);
+    options.oauthClockTolerance !== undefined
+      ? parseStrictCliInt(
+          String(options.oauthClockTolerance),
+          "--oauth-clock-tolerance",
+          { min: 0, max: 3600 },
+        )
+      : rawTolerance !== undefined && rawTolerance.trim() !== ""
+        ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
+            min: 0,
+            max: 3600,
+          })
+        : 60;
   const issuer =
     rejectBlankCliOption(options.oauthIssuer, "--oauth-issuer") ??
     nonEmptyEnv(env["OAUTH_ISSUER"]) ??

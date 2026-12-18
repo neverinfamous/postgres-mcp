@@ -301,7 +301,13 @@ export function createHttpTransportInstance(
       if (!deps.stateless) {
         deps.activeSessionServers.delete(sessionMcpServer);
       }
-      await sessionMcpServer.stop();
+      await sessionMcpServer.stop().catch((stopErr: unknown) => {
+        logger.error("Error stopping HTTP session server after connect failure", {
+          error: sanitizeLogText(
+            stopErr instanceof Error ? stopErr.message : String(stopErr),
+          ),
+        });
+      });
       throw err;
     }
   });

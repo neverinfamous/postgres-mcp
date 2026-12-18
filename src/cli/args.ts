@@ -108,7 +108,10 @@ function parseConnectionString(
   const config: DatabaseConfig = {
     type: "postgresql",
     host: url.hostname || "localhost",
-    port: Number.parseInt(url.port, 10) || 5432,
+    port:
+      url.port !== ""
+        ? parseStrictCliInt(url.port, "port", { min: 1, max: 65535 })
+        : 5432,
     username,
     database,
   };

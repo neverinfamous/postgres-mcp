@@ -144,7 +144,7 @@ export async function validateStartupOptions(
   applyStartupLogAndEnv(options, env);
   rejectBlankCliOption(options.serverHost, "--server-host");
   rejectBlankCliOption(options.authToken, "--auth-token");
-  rejectBlankCliOption(options.allowedHosts, "--allowed-hosts");
+  parseAllowedHostsList(options.allowedHosts, env);
   const dbConfig = buildDatabaseConfig(options, env);
   const ecosystemConfig = buildEcosystemConfig(options, env);
   const toolFilter =

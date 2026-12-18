@@ -39,6 +39,7 @@ describe("parseArgs", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     process.env = originalEnv;
   });
 
