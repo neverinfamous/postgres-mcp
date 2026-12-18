@@ -204,7 +204,7 @@ export function createListFunctionsTool(
   return {
     name: "pg_list_functions",
     description:
-      "List user-defined functions with optional filtering. Use exclude (array) to filter out extension functions. Default limit=500 may need increasing for busy databases.",
+      "List user-defined functions with optional filtering. Use exclude (array) to filter out extension functions. Default limit=50 may need increasing for busy databases.",
     group: "schema",
     // Use base schema for MCP visibility - ensures parameters are visible in Direct Tool Calls
     inputSchema: ListFunctionsSchemaBase,

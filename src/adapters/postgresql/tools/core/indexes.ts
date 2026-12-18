@@ -242,7 +242,7 @@ export function createCreateIndexTool(
 import { z } from "zod";
 
 /**
- * Preprocess table parameters for drop index
+ * Preprocess index parameters for drop index
  */
 function preprocessDropIndexParams(input: unknown): unknown {
   if (!isRecord(input)) return input;

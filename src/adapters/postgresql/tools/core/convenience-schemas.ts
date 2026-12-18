@@ -20,8 +20,8 @@ import {
 
 /**
  * Validate that a table exists before executing operations.
- * Throws a high-signal error instead of letting raw PostgreSQL
- * "relation does not exist" errors propagate.
+ * Returns a structured `ErrorResponse` for missing schemas/tables (or `null`
+ * when valid), and throws `ValidationError` on an invalid/expired `transactionId`.
  */
 export async function validateTableExists(
   adapter: PostgresAdapter,

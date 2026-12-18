@@ -11,8 +11,8 @@
  * When a BackupManager is provided, captures pre-mutation
  * snapshots of target objects before destructive tool execution.
  *
- * The interceptor is injected into `DatabaseAdapter.registerTool()`
- * so that all registered tool handlers are audited without per-handler changes.
+ * The interceptor is injected into `registerSingleTool()` in `src/adapters/mcp-registry.ts`
+ * (invoked via `DatabaseAdapter.registerTools()`) so all registered handlers are audited.
  */
 
 import { performance } from "node:perf_hooks";
@@ -37,7 +37,7 @@ import {
 } from "../adapters/mcp-metrics-helpers.js";
 
 /**
- * Audit interceptor interface — used by `DatabaseAdapter.registerTool()`.
+ * Audit interceptor interface — used by `registerSingleTool()` in `src/adapters/mcp-registry.ts`.
  */
 export interface AuditInterceptor {
   /**
@@ -48,7 +48,7 @@ export interface AuditInterceptor {
    * @param args      Tool input arguments
    * @param requestId Request ID from RequestContext
    * @param fn        The actual tool handler to execute
-   * @param options   Optional configuration, such as overriding the recorded tool name
+   * @param options   Optional configuration: `logAs` records Code Mode provenance in `AuditEntry.caller` without overriding `tool`/metrics, and `skipSnapshot` suppresses pre-mutation snapshot capture
    */
   around<T>(
     toolName: string,
@@ -65,9 +65,6 @@ export interface AuditInterceptor {
  */
 const ALWAYS_AUDITED_SCOPES = new Set(["write", "admin"]);
 
-/**
- * Map a scope string to an AuditCategory.
- */
 function scopeToCategory(scope: string): AuditCategory {
   if (scope === "admin") return "admin";
   if (scope === "read") return "read";

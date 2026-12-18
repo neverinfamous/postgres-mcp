@@ -1,5 +1,5 @@
 /**
- * postgres-mcp — Cursor & Keyset/Offset Pagination Helpers (`Q1`)
+ * postgres-mcp — Offset Cursor Pagination Helpers
  *
  * Uses `tokenizePgSql` at parenthesis depth 0 to safely detect limitable
  * read statements and encode/decode base64 JSON pagination cursors.

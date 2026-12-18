@@ -59,7 +59,6 @@ import {
   isRateLimitExemptMetricsRequest,
 } from "./metrics-endpoint.js";
 
-// Re-export for consumers and tests
 export type { HttpTransportConfig } from "./types.js";
 
 /**
@@ -126,9 +125,6 @@ export class HttpTransport {
     }
   }
 
-  /**
-   * Start the HTTP server
-   */
   async start(): Promise<void> {
     assertHttpBindIsSafe(this.config);
     return new Promise((resolve, reject) => {
@@ -163,7 +159,6 @@ export class HttpTransport {
               }
             }
           }, 60_000);
-          // Don't block process exit
           this.rateLimitCleanupInterval.unref();
         }
 
@@ -179,9 +174,6 @@ export class HttpTransport {
     });
   }
 
-  /**
-   * Stop the HTTP server
-   */
   async stop(): Promise<void> {
     if (this.rateLimitCleanupInterval) {
       clearInterval(this.rateLimitCleanupInterval);
@@ -257,6 +249,7 @@ export class HttpTransport {
     return false;
   }
 
+  // [INVARIANT]: Exempt /health and /metrics from rate limits only when unauthenticated or carrying a valid static bearer token so OAuth JWKS verification stays rate-limited.
   private shouldEnforceRequestLimits(
     req: IncomingMessage,
     pathname: string,
@@ -327,7 +320,7 @@ export class HttpTransport {
     return false;
   }
 
-  /** Validate OAuth bearer token when configured. Returns context or null if rejected/not configured. */
+  /** Validate OAuth bearer token when configured. Returns `{ rejected, authCtx }`. */
   private async resolveOAuthContext(
     req: IncomingMessage,
     res: ServerResponse,
@@ -358,9 +351,6 @@ export class HttpTransport {
     }
   }
 
-  /**
-   * Handle incoming HTTP request
-   */
   private async handleRequest(
     req: IncomingMessage,
     res: ServerResponse,
@@ -459,10 +449,6 @@ export class HttpTransport {
       this.sessionManager,
     );
   }
-
-  // ===========================================================================
-  // Accessors
-  // ===========================================================================
 
   /**
    * Get all active transports (for testing/introspection)

@@ -11,7 +11,7 @@ import { coerceNumber } from "../../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
 // =============================================================================
-// Compare Schema
+// Extension & Compare Schemas
 // =============================================================================
 
 export const CitextCreateExtensionSchemaBase = z.object({

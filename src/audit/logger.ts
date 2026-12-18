@@ -202,7 +202,6 @@ export class AuditLogger {
       }
     }
 
-    // Eagerly flush when the buffer is full
     if (this.buffer.length >= BUFFER_HIGH_WATER) {
       void this.flush();
     }
@@ -226,7 +225,6 @@ export class AuditLogger {
       }
 
     const doFlush = async (): Promise<void> => {
-      // Rotate before writing if the log exceeds the configured size
       await this.rotateIfNeeded();
 
       // Swap the buffer so new entries can accumulate while we write
@@ -235,7 +233,6 @@ export class AuditLogger {
 
       try {
         if (this.stderrMode) {
-          // Stderr mode: write directly, no buffering to disk
           process.stderr.write(lines.join("\n") + "\n");
         } else {
           await this.ensureDirectory();
@@ -296,15 +293,13 @@ export class AuditLogger {
   }
 
   /**
-   * Read the most recent audit entries from the log file.
-   * Uses a streaming tail-read: only the last TAIL_READ_BYTES (64 KB) are
-   * read from disk, preventing O(n) memory spikes for large audit logs.
-   * Used by the `postgres://audit` resource.
+   * Read the most recent audit entries.
+   * Queries `SystemDb` first when ready, falling back to a single 64 KiB JSONL
+   * tail read. Used by the `postgres://audit` resource.
    *
    * @param count Maximum number of entries to return (default 50)
    */
   async recent(count: number = DEFAULT_RECENT_COUNT): Promise<AuditEntry[]> {
-    // Stderr mode has no file to read from
     if (this.stderrMode) return [];
 
     // Force flush buffered entries to ensure the read includes up-to-the-millisecond events
@@ -426,7 +421,6 @@ export class AuditLogger {
         await rename(oldFile, newFile).catch(() => null);
       });
 
-      // Rename current to .1
       const rotatedPath = `${this.config.logPath}.1`;
       await rename(this.config.logPath, rotatedPath);
     } catch {

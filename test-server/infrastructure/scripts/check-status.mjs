@@ -1,9 +1,9 @@
 /**
  * postgres-mcp Infrastructure & Observability Status Checker
  *
- * Verifies postgres-server (pg_isready + 11 extensions + datadog role),
- * postgres-mcp-exporter (/metrics 35 families + security headers), and
- * shared datadog-unified checks (`postgres` + `openmetrics:postgres_mcp`).
+ * Verifies postgres-server (pg_isready + 11+/12 extensions),
+ * postgres-mcp-exporter (/metrics availability + image freshness), optional
+ * postgres-pgbouncer, and shared datadog-unified checks (`postgres` + `openmetrics:postgres_mcp`).
  */
 
 import { execFileSync } from "node:child_process";

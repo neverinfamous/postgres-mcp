@@ -6,10 +6,6 @@
 
 import type { ToolGroup } from "../types/index.js";
 
-// =============================================================================
-// Sandbox Configuration
-// =============================================================================
-
 /**
  * Options for sandbox execution
  */
@@ -52,10 +48,6 @@ export const DEFAULT_POOL_OPTIONS: Required<PoolOptions> = {
   idleTimeoutMs: 60000,
 };
 
-// =============================================================================
-// Execution Results
-// =============================================================================
-
 /**
  * Metrics collected during sandbox execution
  */
@@ -64,7 +56,7 @@ export interface ExecutionMetrics {
   wallTimeMs: number;
   /** CPU time consumed in milliseconds */
   cpuTimeMs: number;
-  /** Peak memory usage in MB */
+  /** Used V8 isolate heap memory in MB */
   memoryUsedMb: number;
 }
 
@@ -85,10 +77,6 @@ export interface SandboxResult {
   /** Execution metrics */
   metrics: ExecutionMetrics;
 }
-
-// =============================================================================
-// Security Configuration
-// =============================================================================
 
 /**
  * Security configuration for code validation
@@ -138,7 +126,7 @@ export interface ExecutionRecord {
   id: string;
   /** Client identifier (for rate limiting) */
   clientId?: string | undefined;
-  /** Timestamp of execution start */
+  /** Timestamp when the execution record was created */
   timestamp: Date;
   /** Code that was executed (truncated for logging) */
   codePreview: string;
@@ -147,10 +135,6 @@ export interface ExecutionRecord {
   /** Whether code was in readonly mode */
   readonly: boolean;
 }
-
-// =============================================================================
-// API Types
-// =============================================================================
 
 /**
  * Tool group API interface - each group exposes its tools as methods

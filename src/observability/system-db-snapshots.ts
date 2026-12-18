@@ -92,7 +92,7 @@ export function loadLatestMetricsSnapshotFromDb(
   cache: PersistedCacheMetricRow | null;
   maxAuditId: number;
 } {
-  // [INVARIANT]: Read snapshot rows and audit_logs MAX(id) together so
+  // [INVARIANT]: Read snapshot rows and snapshot_meta.max_audit_id together so
   // subsequent syncFromDb() watermark polling never replays hydrated rows.
   return db.transaction(() => {
     const toolRows: unknown[] = prepareCached(`

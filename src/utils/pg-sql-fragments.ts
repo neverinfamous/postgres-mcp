@@ -106,7 +106,7 @@ function findCalledBlockedFunction(
  * index expression, PARTITION BY key, or FOR VALUES bound).
  *
  * Enforces balanced parentheses, closed literals/comments, zero semicolons,
- * zero raw comments, zero SELECT/WITH subqueries, zero mutating/admin verbs,
+ * zero raw comments, zero SELECT subqueries, zero mutating/admin verbs,
  * and zero server-I/O or DoS functions.
  */
 export function assertSafeSqlFragment(
@@ -424,7 +424,7 @@ export function detectsSessionDirtyingSql(
   preTokenized?: readonly PgToken[],
 ): boolean {
   if (preTokenized === undefined && typeof sql === "string" && sql.length <= 8192) {
-    // Fast-path for simple ASCII-prefixed queries without session-dirtying functions or comments
+    // Fast-path for single-statement ASCII-prefixed queries without ';' or session-dirtying functions
     let i = 0;
     while (i < sql.length && sql.charCodeAt(i) <= 32) i++;
     const firstCode = i < sql.length ? sql.charCodeAt(i) : 0;

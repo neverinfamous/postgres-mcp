@@ -46,9 +46,6 @@ export class TokenValidator {
     };
   }
 
-  /**
-   * Validate a JWT token
-   */
   async validate(token: string): Promise<TokenValidationResult> {
     try {
       const jwks = this.getJWKS();
@@ -164,9 +161,6 @@ export class TokenValidator {
     }
   }
 
-  /**
-   * Handle validation errors
-   */
   private handleValidationError(error: unknown): TokenValidationResult {
     if (error instanceof jose.errors.JWTExpired) {
       return {
@@ -192,7 +186,6 @@ export class TokenValidator {
       };
     }
 
-    // Generic error
     return {
       valid: false,
       error: error instanceof Error ? error.message : "Token validation failed",
@@ -209,9 +202,6 @@ export class TokenValidator {
   }
 }
 
-/**
- * Create a token validator instance
- */
 export function createTokenValidator(
   config: TokenValidatorConfig,
 ): TokenValidator {

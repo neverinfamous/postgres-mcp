@@ -255,7 +255,7 @@ export function parseDocFilter(filter: string, paramOffset = 0): FilterClause {
 }
 
 /**
- * Check if a collection (table with doc JSONB + _id column) exists.
+ * Check if a collection table exists in information_schema.tables.
  * Returns a discriminated result distinguishing schema-not-found from collection-not-found.
  */
 export async function checkCollectionExists(

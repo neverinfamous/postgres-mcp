@@ -1,7 +1,5 @@
 /**
  * postgres-mcp - Core Column Reference & Default Helpers
- *
- * Extracted from queries.ts to keep schema modules under the 450-line watch threshold.
  */
 
 import {

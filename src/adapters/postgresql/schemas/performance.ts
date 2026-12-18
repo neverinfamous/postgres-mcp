@@ -304,7 +304,7 @@ export const SeqScanTablesSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max rows to return (default: 50, use 0 for all)"),
+    .describe("Max rows to return (default: 20, max: 100, use 0 for 100)"),
 });
 
 export const SeqScanTablesSchema = z.preprocess(

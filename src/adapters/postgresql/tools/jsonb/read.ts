@@ -2,7 +2,7 @@
  * PostgreSQL JSONB Tools - Read Operations
  *
  * Read-only JSONB tools: extract, contains, pathQuery.
- * Also exports shared utilities: toJsonString, resolveJsonbTable, parseSelectAlias.
+ * Also exports shared utilities: toJsonString, resolveJsonbTable, parseSelectAlias, sanitizeJsonbSelectExpr.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

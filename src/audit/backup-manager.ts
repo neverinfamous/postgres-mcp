@@ -72,7 +72,7 @@ export class BackupManager {
   /**
    * Create a pre-mutation snapshot of the target object.
    *
-   * @returns Relative path to the snapshot file, or undefined if skipped/failed
+   * @returns Snapshot filename within the snapshots directory, or undefined if skipped/failed
    */
   async createSnapshot(
     toolName: string,

@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Performance Tools - EXPLAIN Operations
  *
- * NOTE: Uses the "Split Schema" pattern where ExplainSchemaBase (without
+ * NOTE: Uses the "Split Schema" pattern where ExplainToolInputSchemaBase (without
  * z.preprocess) is used for MCP inputSchema visibility, while ExplainSchema
  * (with preprocess) is used in the handler for alias support.
  */
