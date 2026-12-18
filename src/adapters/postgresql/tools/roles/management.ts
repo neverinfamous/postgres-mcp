@@ -193,10 +193,17 @@ function buildRoleAttributes(parsed: {
     attributes.push(`CONNECTION LIMIT ${String(parsed.connectionLimit)}`);
   }
   if (parsed.validUntil !== undefined && parsed.validUntil !== "") {
-    attributes.push(`VALID UNTIL '${parsed.validUntil.replace(/'/g, "''")}'`);
+    if (parsed.validUntil.includes("\\") || parsed.validUntil.includes("\0")) {
+      throw new ValidationError("validUntil must not contain backslashes or NUL bytes");
+    }
+    attributes.push(`VALID UNTIL E'${parsed.validUntil.replace(/'/g, "''")}'`);
   }
   if (parsed.password !== undefined && parsed.password !== "") {
-    attributes.push(`PASSWORD '${parsed.password.replace(/'/g, "''")}'`);
+    if (parsed.password.includes("\0")) {
+      throw new ValidationError("password must not contain NUL bytes");
+    }
+    const escapedPwd = parsed.password.replace(/\\/g, "\\\\").replace(/'/g, "''");
+    attributes.push(`PASSWORD E'${escapedPwd}'`);
   }
   return attributes;
 }

@@ -321,7 +321,8 @@ function processArg(
     }
     case "--allowed-io-roots": {
       if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
-      const parsedRoots = parseAllowedIoRoots(nextArg);
+      const nonBlank = rejectBlankCliOption(nextArg, arg) ?? nextArg;
+      const parsedRoots = parseAllowedIoRoots(nonBlank);
       if (parsedRoots !== undefined) result.allowedIoRoots = parsedRoots;
       return { consumed: 1, exit: false };
     }

@@ -400,7 +400,16 @@ export class AuditLogger {
       await runSequential([4, 3, 2, 1], async (i) => {
         const oldFile = `${this.config.logPath}.${String(i)}`;
         const newFile = `${this.config.logPath}.${String(i + 1)}`;
-        await rename(oldFile, newFile).catch(() => null);
+        try {
+          await rename(oldFile, newFile);
+        } catch (err: unknown) {
+          const isEnoent =
+            typeof err === "object" &&
+            err !== null &&
+            "code" in err &&
+            (err as { code?: unknown }).code === "ENOENT";
+          if (!isEnoent) throw err;
+        }
       });
 
       const rotatedPath = `${this.config.logPath}.1`;

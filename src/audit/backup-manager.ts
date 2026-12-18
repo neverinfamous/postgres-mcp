@@ -275,7 +275,7 @@ export class BackupManager {
   ): Promise<string | undefined> {
     let tableName = target;
     let schemaName = schema;
-    if (target.includes(".")) {
+    if (target.includes(".") && !target.includes('"')) {
       const parts = target.split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {
         schemaName = parts[0];

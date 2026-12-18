@@ -219,7 +219,9 @@ export async function pruneExpiredSnapshots(
     (info): info is { name: string; mtime: Date; path: string } =>
       info !== null,
   );
-  fileInfos.sort((a, b) => a.mtime.getTime() - b.mtime.getTime());
+  fileInfos.sort(
+    (a, b) => a.mtime.getTime() - b.mtime.getTime() || a.name.localeCompare(b.name),
+  );
 
   const now = Date.now();
   const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;

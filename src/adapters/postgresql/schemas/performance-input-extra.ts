@@ -144,8 +144,9 @@ export const QueryPlanCompareSchemaBase = z.object({
 });
 
 export const QueryPlanCompareSchema = z.preprocess((input) => {
-  if (!isRecord(input)) return input;
-  const result: Record<string, unknown> = { ...input };
+  const normalized = defaultToEmpty(input);
+  if (!isRecord(normalized)) return normalized;
+  const result: Record<string, unknown> = { ...normalized };
   if (result["query1"] === undefined) {
     if (result["sql1"] !== undefined) result["query1"] = result["sql1"];
     else if (result["sqlA"] !== undefined) result["query1"] = result["sqlA"];
