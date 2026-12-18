@@ -16,10 +16,10 @@ import {
   MUTATING_OR_DOS_FUNCTIONS,
 } from "./pg-sql-sets.js";
 
-export interface ExtractedSqlRelation {
-  readonly schema?: string;
-  readonly table: string;
-}
+export {
+  extractSqlRelations,
+  type ExtractedSqlRelation,
+} from "./pg-sql-relations.js";
 
 const DDL_FRAGMENT_FORBIDDEN_FUNCTIONS = new Set(
   [...MUTATING_OR_DOS_FUNCTIONS].filter((fn) => fn !== "nextval"),
@@ -43,45 +43,6 @@ const SESSION_DIRTYING_FUNCTIONS = new Set([
   "pg_advisory_lock_shared",
   "pg_try_advisory_lock",
   "pg_try_advisory_lock_shared",
-]);
-
-const RELATION_PREDECESSORS = new Set([
-  "FROM",
-  "USING",
-  "JOIN",
-  "INTO",
-  "UPDATE",
-  "TABLE",
-  "TRUNCATE",
-  "COPY",
-]);
-
-const FROM_CLAUSE_BOUNDARIES = new Set([
-  "WHERE",
-  "JOIN",
-  "INNER",
-  "LEFT",
-  "RIGHT",
-  "FULL",
-  "CROSS",
-  "NATURAL",
-  "ON",
-  "USING",
-  "GROUP",
-  "ORDER",
-  "LIMIT",
-  "OFFSET",
-  "FETCH",
-  "HAVING",
-  "WINDOW",
-  "UNION",
-  "INTERSECT",
-  "EXCEPT",
-  "RETURNING",
-  "SET",
-  "FOR",
-  "VALUES",
-  "INTO",
 ]);
 
 function findCalledBlockedFunction(
@@ -308,131 +269,6 @@ export function sanitizeShellDoubleQuotedArg(
   return `"${val}"`;
 }
 
-function skipParenGroup(tokens: readonly PgToken[], openIdx: number): number {
-  let depth = 0;
-  for (let i = openIdx; i < tokens.length; i++) {
-    const kind = tokens[i]?.kind;
-    if (kind === "lparen") depth++;
-    else if (kind === "rparen") {
-      depth--;
-      if (depth === 0) return i + 1;
-    }
-  }
-  return tokens.length;
-}
-
-function collectCteNames(tokens: readonly PgToken[]): Set<string> {
-  const cteNames = new Set<string>();
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (tok?.kind !== "word" || tok.upper !== "WITH") continue;
-    let pos = i + 1;
-    if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "RECURSIVE") {
-      pos++;
-    }
-    while (pos < tokens.length) {
-      const nameTok = tokens[pos];
-      if (nameTok?.kind !== "word" && nameTok?.kind !== "ident") break;
-      pos++;
-      if (tokens[pos]?.kind === "lparen") {
-        pos = skipParenGroup(tokens, pos);
-      }
-      if (tokens[pos]?.kind !== "word" || tokens[pos]?.upper !== "AS") break;
-      pos++;
-      if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "NOT") pos++;
-      if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "MATERIALIZED") {
-        pos++;
-      }
-      if (tokens[pos]?.kind !== "lparen") break;
-      cteNames.add(nameTok.lower);
-      pos = skipParenGroup(tokens, pos);
-      if (tokens[pos]?.kind === "comma") {
-        pos++;
-        continue;
-      }
-      break;
-    }
-  }
-  return cteNames;
-}
-
-/**
- * Extract relation (`schema.table` or `table`) references from a SQL query for OAuth scope enforcement,
- * filtering out CTE names declared via `WITH name AS (...)`.
- */
-export function extractSqlRelations(sql: string): ExtractedSqlRelation[] {
-  const tokens = tokenizePgSql(sql);
-  const cteNames = collectCteNames(tokens);
-
-  const relations: ExtractedSqlRelation[] = [];
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    if (tok?.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) continue;
-    const isListClause = tok.upper === "FROM" || tok.upper === "USING";
-    let idx = i + 1;
-    let advancedTo = i;
-
-    while (idx < tokens.length) {
-      while (
-        tokens[idx]?.kind === "word" &&
-        (tokens[idx]?.upper === "ONLY" ||
-          tokens[idx]?.upper === "IF" ||
-          tokens[idx]?.upper === "EXISTS" ||
-          tokens[idx]?.upper === "NOT" ||
-          tokens[idx]?.upper === "LATERAL")
-      ) {
-        idx++;
-      }
-      const first = tokens[idx];
-      if (first?.kind !== "word" && first?.kind !== "ident") break;
-      if (first.kind === "word" && RELATION_PREDECESSORS.has(first.upper)) {
-        break;
-      }
-      if (
-        tokens[idx + 1]?.kind === "dot" &&
-        (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
-      ) {
-        const tbl = tokens[idx + 2];
-        if (tbl !== undefined) {
-          relations.push({ schema: first.raw, table: tbl.raw });
-        }
-        idx += 3;
-      } else {
-        if (!cteNames.has(first.lower)) {
-          relations.push({ table: first.raw });
-        }
-        idx += 1;
-      }
-      advancedTo = idx - 1;
-      if (!isListClause) break;
-
-      // Skip optional table alias: `AS alias` or `alias` (not a clause boundary)
-      const aliasTok = tokens[idx];
-      if (aliasTok?.kind === "word" && aliasTok.upper === "AS") {
-        const nameTok = tokens[idx + 1];
-        if (nameTok?.kind === "word" || nameTok?.kind === "ident") {
-          idx += 2;
-          advancedTo = idx - 1;
-        }
-      } else if (
-        aliasTok?.kind === "ident" ||
-        (aliasTok?.kind === "word" && !FROM_CLAUSE_BOUNDARIES.has(aliasTok.upper))
-      ) {
-        idx += 1;
-        advancedTo = idx - 1;
-      }
-
-      if (tokens[idx]?.kind !== "comma") break;
-      idx++;
-    }
-
-    if (advancedTo > i) {
-      i = advancedTo;
-    }
-  }
-  return relations;
-}
-
 const SESSION_DIRTYING_FN_PRE_RE = /set_config|pg_(?:try_)?advisory_lock/i;
 
 /**
@@ -451,6 +287,8 @@ export function detectsSessionDirtyingSql(
     if (
       ((firstCode >= 65 && firstCode <= 90) || (firstCode >= 97 && firstCode <= 122)) &&
       !sql.includes("\x00") &&
+      !sql.includes('U&"') &&
+      !sql.includes('u&"') &&
       !SESSION_DIRTYING_FN_PRE_RE.test(sql)
     ) {
       let end = i + 1;
