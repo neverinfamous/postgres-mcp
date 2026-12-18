@@ -10,6 +10,11 @@ import type {
 
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LocksSchemaBase,
@@ -73,7 +78,21 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
         const result = await adapter.executeQuery(sql);
         const allRows = result.rows ?? [];
         const truncated = allRows.length > limit;
-        const locks = truncated ? allRows.slice(0, limit) : allRows;
+        const rawLocks = truncated ? allRows.slice(0, limit) : allRows;
+        const fenceSqlField = (val: unknown): unknown =>
+          typeof val === "string" && val !== ""
+            ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
+            : val;
+        const locks = rawLocks.map((row: Record<string, unknown>) => ({
+          ...row,
+          ...("query" in row ? { query: fenceSqlField(row["query"]) } : {}),
+          ...("blocked_query" in row
+            ? { blocked_query: fenceSqlField(row["blocked_query"]) }
+            : {}),
+          ...("blocking_query" in row
+            ? { blocking_query: fenceSqlField(row["blocking_query"]) }
+            : {}),
+        }));
         return {
           success: true as const,
           locks,

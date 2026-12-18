@@ -13,6 +13,11 @@ import type { RequestContext, ToolDefinition } from "../../types/index.js";
 import type { AuditInterceptor } from "../../audit/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { authorizeToolCall } from "../../auth/scope-enforcement.js";
+import {
+  exceedsMaxToolInputElements,
+  MAX_TOOL_INPUT_ELEMENTS,
+} from "../../adapters/mcp-registry.js";
+import { ValidationError } from "../../types/index.js";
 import { assertWriteAllowedInContext } from "../readonly-context.js";
 import { getCodeModeProgressContext } from "../progress-context.js";
 import { METHOD_ALIASES } from "./maps.js";
@@ -250,6 +255,11 @@ export function createGroupApi(
 
     api[methodName] = async (...args: unknown[]) => {
       const normalizedParams = normalizeParams(methodName, args) ?? {};
+      if (exceedsMaxToolInputElements(normalizedParams, MAX_TOOL_INPUT_ELEMENTS)) {
+        throw new ValidationError(
+          `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+        );
+      }
       const authCtx = getAuthContext();
       if (authCtx?.authenticated) {
         authorizeToolCall(

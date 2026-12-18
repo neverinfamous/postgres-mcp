@@ -15,6 +15,7 @@ import {
 import { dirname, parse, resolve } from "node:path";
 import { ConfigurationError } from "../types/index.js";
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 
 export const MAX_CLI_FILE_BYTES = 1_048_576; // 1 MiB
 const READ_CHUNK_BYTES = 65_536;
@@ -98,6 +99,10 @@ export function readBoundedRegularFile(
   const trimmed = filePath.trim();
   if (trimmed === "" || trimmed.includes("\x00")) {
     throw new ConfigurationError(`Invalid ${label} path: empty or null byte`);
+  }
+  const win32Reason = getUnsafeWin32PathReason(trimmed);
+  if (win32Reason !== undefined) {
+    throw new ConfigurationError(`Unsafe ${label} path (${win32Reason}): ${trimmed}`);
   }
   const resolved = resolve(trimmed);
   const preStat = lstatSync(resolved, { throwIfNoEntry: false });

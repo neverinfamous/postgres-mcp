@@ -97,9 +97,9 @@ export function normalizePathToString(
 }
 
 const MAX_JSONB_STRING_BYTES = 2 * 1024 * 1024;
-const MAX_JSONB_DEPTH = 64;
+export const MAX_JSONB_DEPTH = 64;
 
-function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
+export function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   const vals: unknown[] = [value];
   const depths: number[] = [0];
   while (vals.length > 0) {
@@ -133,6 +133,34 @@ function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   return false;
 }
 
+function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw.charCodeAt(i);
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === 92) {
+        escaped = true;
+      } else if (ch === 34) {
+        inString = false;
+      }
+      continue;
+    }
+    if (ch === 34) {
+      inString = true;
+    } else if (ch === 123 || ch === 91) {
+      depth++;
+      if (depth > maxDepth) return true;
+    } else if (ch === 125 || ch === 93) {
+      if (depth > 0) depth--;
+    }
+  }
+  return false;
+}
+
 /**
  * Parse JSON string values for JSONB value parameters
  * MCP clients may send objects as JSON strings
@@ -142,6 +170,11 @@ export function parseJsonbValue(value: unknown): unknown {
     if (Buffer.byteLength(value, "utf8") > MAX_JSONB_STRING_BYTES) {
       throw new Error(
         `JSONB string value exceeds maximum size of ${String(MAX_JSONB_STRING_BYTES)} bytes`,
+      );
+    }
+    if (exceedsJsonBracketDepth(value, MAX_JSONB_DEPTH)) {
+      throw new Error(
+        `JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
       );
     }
     try {
@@ -154,13 +187,21 @@ export function parseJsonbValue(value: unknown): unknown {
       return parsed;
     } catch (err: unknown) {
       if (
-        err instanceof Error &&
-        (err.message.includes("maximum nesting depth") ||
-          err.message.includes("maximum size"))
+        err instanceof RangeError ||
+        (err instanceof Error &&
+          (err.message.includes("maximum nesting depth") ||
+            err.message.includes("maximum size")))
       ) {
         throw err;
       }
       return value; // Keep as string if not valid JSON
+    }
+  }
+  if (value !== null && typeof value === "object") {
+    if (exceedsJsonbDepth(value, MAX_JSONB_DEPTH)) {
+      throw new Error(
+        `JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
+      );
     }
   }
   return value;

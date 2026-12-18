@@ -60,6 +60,9 @@ import {
   sanitizeShellDoubleQuotedArg,
 } from "../utils/pg-sql-classifier.js";
 import { validateQuery } from "../utils/query-validation.js";
+import { readBoundedRegularFile } from "../cli/bounded-file-reader.js";
+import { ShowSettingsSchema } from "../adapters/postgresql/schemas/monitoring.js";
+import { VectorSearchSchema } from "../adapters/postgresql/schemas/vector/input.js";
 import {
   createMockPostgresAdapter,
   createMockRequestContext,
@@ -857,5 +860,63 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     } finally {
       sandbox.dispose();
     }
+  });
+
+  it("extractSqlRelations preserves fromList mode and CTE snapshots at depth >= 64 and parses TRUNCATE comma lists", () => {
+    const deepFrom = `SELECT * FROM ${"(".repeat(65)}(secret_table JOIN allowed_table ON true)${")".repeat(65)}`;
+    const deepFromTables = extractSqlRelations(deepFrom).map((r) => r.table);
+    expect(deepFromTables).toContain("secret_table");
+    expect(deepFromTables).toContain("allowed_table");
+
+    const deepCte = `SELECT * FROM (${"(".repeat(64)}WITH secret_table AS (SELECT * FROM secret_table) SELECT * FROM secret_table${")".repeat(64)})`;
+    const deepCteTables = extractSqlRelations(deepCte).map((r) => r.table);
+    expect(deepCteTables).toContain("secret_table");
+
+    const truncTables = extractSqlRelations(
+      "TRUNCATE allowed_table, public.secret_table CASCADE",
+    ).map((r) => `${r.schema ?? ""}.${r.table}`);
+    expect(truncTables).toEqual([".allowed_table", "public.secret_table"]);
+  });
+
+  it("enforces pg.help() call quota in isolated-vm Code Mode", async () => {
+    const sandbox = CodeModeSandbox.create({ timeoutMs: 5000 });
+    try {
+      const res = await sandbox.execute(
+        'for (let i = 0; i < 105; i++) pg.help(); return "ok";',
+        { help: () => ({ groups: [] }) },
+      );
+      expect(res.success).toBe(false);
+      expect(res.error).toContain("Help call limit exceeded");
+    } finally {
+      sandbox.dispose();
+    }
+  });
+
+  it("parseJsonbValue enforces depth cap on pre-parsed objects and deeply nested strings", () => {
+    let deepObj: Record<string, unknown> = { leaf: 1 };
+    for (let i = 0; i < 70; i++) deepObj = { nested: deepObj };
+    expect(() => parseJsonbValue(deepObj)).toThrow(/maximum nesting depth/);
+
+    const deepJson = `${"[".repeat(200)}1${"]".repeat(200)}`;
+    expect(() => parseJsonbValue(deepJson)).toThrow(/maximum nesting depth/);
+  });
+
+  it("readBoundedRegularFile rejects Win32 UNC and ADS paths and schemas reject fractional limits", () => {
+    expect(() =>
+      readBoundedRegularFile("\\\\server\\share\\config.json", 1024, "config"),
+    ).toThrow(/Unsafe config path/);
+    expect(() =>
+      readBoundedRegularFile("config.json:ads", 1024, "config"),
+    ).toThrow(/Unsafe config path/);
+
+    expect(() => ShowSettingsSchema.parse({ limit: 1.5 })).toThrow();
+    expect(() =>
+      VectorSearchSchema.parse({
+        table: "t",
+        column: "c",
+        vector: [0.1, 0.2],
+        limit: 1.5,
+      }),
+    ).toThrow();
   });
 });

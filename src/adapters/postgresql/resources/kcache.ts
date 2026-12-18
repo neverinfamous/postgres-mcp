@@ -150,12 +150,15 @@ async function fetchTopCpuQueries(
      ORDER BY (k.${cols.userTime} + k.${cols.systemTime}) DESC
      LIMIT 5`,
   );
-  return (cpuResult.rows ?? []).map((row) => ({
-    queryPreview: sanitizeLogText(redactPgSqlLiterals(toStr(row["query"]))),
-    calls: Number(row["calls"] ?? 0),
-    cpuTimeSeconds: Number(row["cpu_time"] ?? 0),
-    cpuPerCall: Number(row["cpu_per_call"] ?? 0),
-  }));
+  return (cpuResult.rows ?? []).map((row) => {
+    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(row["query"])));
+    return {
+      queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
+      calls: Number(row["calls"] ?? 0),
+      cpuTimeSeconds: Number(row["cpu_time"] ?? 0),
+      cpuPerCall: Number(row["cpu_per_call"] ?? 0),
+    };
+  });
 }
 
 async function fetchTopIoQueries(
@@ -173,12 +176,15 @@ async function fetchTopIoQueries(
      ORDER BY k.${cols.reads} DESC
      LIMIT 5`,
   );
-  return (ioResult.rows ?? []).map((row) => ({
-    queryPreview: sanitizeLogText(redactPgSqlLiterals(toStr(row["query"]))),
-    calls: Number(row["calls"] ?? 0),
-    readsBytes: Number(row["reads"] ?? 0),
-    writesBytes: Number(row["writes"] ?? 0),
-  }));
+  return (ioResult.rows ?? []).map((row) => {
+    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(row["query"])));
+    return {
+      queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
+      calls: Number(row["calls"] ?? 0),
+      readsBytes: Number(row["reads"] ?? 0),
+      writesBytes: Number(row["writes"] ?? 0),
+    };
+  });
 }
 
 async function fetchResourceClassification(
@@ -305,7 +311,7 @@ export function createKcacheResource(
       "pg_stat_kcache OS-level CPU and I/O performance metrics summary",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyKcacheData();

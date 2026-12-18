@@ -9,6 +9,7 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: postgres
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
     command: >
       postgres
       -c shared_preload_libraries=pg_stat_statements
@@ -22,7 +23,7 @@ services:
     volumes:
       - postgres-obs-data:/var/lib/postgresql
       - pg-server-logs:/var/log/postgresql
-      - ./config/postgres/init-exporter-role.sql:/docker-entrypoint-initdb.d/01-exporter-role.sql:ro
+      - ./config/postgres/init-exporter-role.sh:/docker-entrypoint-initdb.d/01-exporter-role.sh:ro
     stop_grace_period: 30s
     mem_limit: 1024m
     logging:
@@ -68,15 +69,15 @@ services:
       postgres-server:
         condition: service_healthy
     command: >
-      --transport http --server-host 0.0.0.0 --tool-filter codemode
+      --transport http --server-host 0.0.0.0 --tool-filter monitoring
       --metrics-export prometheus --port 3000
       --audit-log /tmp/exporter-audit.jsonl --audit-reads
-      --postgres postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
     environment:
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/tmp
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
-      - MCP_ALLOW_UNAUTHENTICATED_NETWORK=true
+      - POSTGRES_URI=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}@postgres-server:5432/postgres
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-change-me-exporter-token}
       - LOG_LEVEL=warning
     ports:
       - "127.0.0.1:3004:3000"

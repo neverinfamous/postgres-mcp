@@ -1256,7 +1256,10 @@ describe("Cron Resource", () => {
     expect(result.extensionVersion).toBe("1.6");
     expect(result.jobCount).toBe(1);
     expect(result.activeJobCount).toBe(1);
-    expect(result.jobs[0].jobname).toBe("cleanup_job");
+    expect(result.jobs[0].jobname).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.jobs[0].jobname).toContain("cleanup_job");
     expect(result.recentRuns.successful).toBe(50);
     expect(result.recentRuns.failed).toBe(2);
   });
@@ -2024,7 +2027,10 @@ describe("Kcache Resource", () => {
     };
 
     // toStr coerces numbers to strings; null/undefined → ""
-    expect(result.topCpuQueries[0]?.queryPreview).toBe("12345");
+    expect(result.topCpuQueries[0]?.queryPreview).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.topCpuQueries[0]?.queryPreview).toContain("12345");
     expect(result.topIoQueries[0]?.queryPreview).toBe("");
     // Non-matching classification goes to balanced (else branch at line 200)
     expect(result.resourceClassification.balanced).toBe(10);
@@ -5798,9 +5804,15 @@ describe("Activity Resource toStr helper branches", () => {
       summary: string;
     };
 
-    // Verify toStr converted number and object correctly
-    expect(result.blockingRelationships[0].blockerQuery).toBe("42");
-    expect(result.blockingRelationships[0].blockedQuery).toBe(
+    // Verify toStr converted number and object correctly (and fenced)
+    expect(result.blockingRelationships[0].blockerQuery).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.blockingRelationships[0].blockerQuery).toContain("42");
+    expect(result.blockingRelationships[0].blockedQuery).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.blockingRelationships[0].blockedQuery).toContain(
       '{"detail":"locked"}',
     );
     expect(result.blockingRelationships[0].blockedDuration).toBe("30");

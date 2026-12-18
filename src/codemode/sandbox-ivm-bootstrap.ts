@@ -22,12 +22,20 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeSymbolReplace = RegExp.prototype[Symbol.replace];
   const nativeArrayIsArray = Array.isArray;
   const nativeArrayFrom = Array.from;
+  const nativeArraySlice = Array.prototype.slice;
   const nativeArrayPop = Array.prototype.pop;
   const nativeArrayPush = Array.prototype.push;
   const nativeJsonStringify = JSON.stringify;
   const nativeJsonParse = JSON.parse;
   const nativeObjectKeys = Object.keys;
+  const nativeObjectHasOwn = Object.hasOwn;
   const nativeObjectFromEntries = Object.fromEntries;
+  const NativeSet = Set;
+  const NativeMap = Map;
+  const NativeError = Error;
+  const NativeUint8Array = Uint8Array;
+  const NativeBuffer = globalThis.Buffer;
+  const nativeBufferFrom = NativeBuffer ? NativeBuffer.from.bind(NativeBuffer) : null;
   const nativeSetHas = Set.prototype.has;
   const nativeSetAdd = Set.prototype.add;
   const nativeSetDelete = Set.prototype.delete;
@@ -80,17 +88,20 @@ ${SANDBOX_POLYFILLS_JS}
 
   const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
-    const ancestorSet = new Set();
+    const ancestorSet = new NativeSet();
     return nativeJsonStringify(value, function(k, v) {
       if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
         return "[REDACTED]";
       }
       if (typeof v === "bigint") return nativeString(v);
-      if (v instanceof Error) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
-      if (v instanceof Map) return nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
-      if (v instanceof Set) return nativeArrayFrom(nativeApply(nativeSetValues, v, []));
-      if (typeof v === "object" && v !== null && this && this[k] instanceof Uint8Array && !(globalThis.Buffer && this[k] instanceof globalThis.Buffer)) {
-        return { type: "Buffer", data: nativeArrayFrom(this[k]) };
+      if (v instanceof NativeError) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
+      if (v instanceof NativeMap) return nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
+      if (v instanceof NativeSet) return nativeArrayFrom(nativeApply(nativeSetValues, v, []));
+      if (typeof v === "object" && v !== null && this) {
+        const rawVal = this[k];
+        if (rawVal instanceof NativeUint8Array && !(NativeBuffer && rawVal instanceof NativeBuffer)) {
+          return { type: "Buffer", data: nativeArrayFrom(rawVal) };
+        }
       }
       if (typeof v === "string" && redactSensitive) {
         return redactPreviewStr(v);
@@ -175,14 +186,14 @@ ${SANDBOX_POLYFILLS_JS}
     }
     let rawStr;
     if (
-      !(unwrapped instanceof Error) &&
-      !(unwrapped instanceof Map) &&
-      !(unwrapped instanceof Set) &&
+      !(unwrapped instanceof NativeError) &&
+      !(unwrapped instanceof NativeMap) &&
+      !(unwrapped instanceof NativeSet) &&
       !(
         typeof unwrapped === "object" &&
         unwrapped !== null &&
-        unwrapped instanceof Uint8Array &&
-        !(unwrapped instanceof globalThis.Buffer)
+        unwrapped instanceof NativeUint8Array &&
+        !(NativeBuffer && unwrapped instanceof NativeBuffer)
       )
     ) {
       try {
@@ -245,14 +256,14 @@ ${SANDBOX_POLYFILLS_JS}
         const item = obj[i];
         const next = reviveSandboxBuffers(item, depth + 1);
         if (next !== item) {
-          if (cloned === null) cloned = obj.slice();
+          if (cloned === null) cloned = nativeApply(nativeArraySlice, obj, []);
           cloned[i] = next;
         }
       }
       return cloned === null ? obj : cloned;
     }
-    if (obj.type === "Buffer" && nativeArrayIsArray(obj.data)) {
-      return globalThis.Buffer.from(obj.data);
+    if (obj.type === "Buffer" && nativeArrayIsArray(obj.data) && nativeBufferFrom) {
+      return nativeBufferFrom(obj.data);
     }
     let revived = null;
     const keys = nativeObjectKeys(obj);

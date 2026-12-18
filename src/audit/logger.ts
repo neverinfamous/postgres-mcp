@@ -332,6 +332,9 @@ export class AuditLogger {
     }
 
     try {
+      if (this.allowedIoRoots !== undefined) {
+        assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
+      }
       const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
       if (noFollowFlag === 0) {
         await this.assertNotSymlink(this.config.logPath);

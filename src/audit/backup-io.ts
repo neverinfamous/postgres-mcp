@@ -244,11 +244,21 @@ export async function pruneExpiredSnapshots(
   return deleted;
 }
 
-export async function collectSnapshotStats(snapshotDir: string): Promise<{
+export async function collectSnapshotStats(
+  snapshotDir: string,
+  allowedIoRoots?: readonly string[],
+): Promise<{
   count: number;
   oldestAge?: string;
   totalSizeKB: number;
 }> {
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(snapshotDir, allowedIoRoots);
+  }
+  const dirStat = await lstat(snapshotDir);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    throw new Error(`Snapshot directory is not a regular directory: ${snapshotDir}`);
+  }
   const files = await readdir(snapshotDir);
   const snapshotFiles = files.filter(isSnapshotFilename);
   let totalSize = 0;

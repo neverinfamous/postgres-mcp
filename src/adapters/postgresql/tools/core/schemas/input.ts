@@ -74,7 +74,7 @@ const ListObjectsParseSchema = z.object({
   schema: z.string().optional(),
   types: z.array(z.string()).optional(),
   type: z.union([z.string(), z.array(z.string())]).optional(),
-  limit: z.number().optional(),
+  limit: z.number().int().min(0).max(10_000).optional(),
   exclude: z.array(z.string()).optional(),
 });
 

@@ -91,15 +91,16 @@ async function fetchBlockingSummary(
       return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
     }
 
+    const fencePeerSql = (raw: unknown): string => {
+      const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw)));
+      return sanitized === "" ? "" : fenceUntrustedContent(sanitized);
+    };
+
     const blockingRelationships = blockingResult.rows.map((row) => ({
       blockerPid: Number(row["blocker_pid"]),
-      blockerQuery: sanitizeLogText(
-        redactPgSqlLiterals(toStr(row["blocker_query"])),
-      ),
+      blockerQuery: fencePeerSql(row["blocker_query"]),
       blockedPid: Number(row["blocked_pid"]),
-      blockedQuery: sanitizeLogText(
-        redactPgSqlLiterals(toStr(row["blocked_query"])),
-      ),
+      blockedQuery: fencePeerSql(row["blocked_query"]),
       blockedDuration: toStr(row["blocked_duration"]),
     }));
 
@@ -139,16 +140,15 @@ export function createActivityResource(
 
       const rawRows = result.rows ?? [];
       const rows: Record<string, unknown>[] = rawRows.map(
-        (r: Record<string, unknown>): Record<string, unknown> => ({
-          ...r,
-          ...(typeof r["query_preview"] === "string"
-            ? {
-                query_preview: sanitizeLogText(
-                  redactPgSqlLiterals(r["query_preview"]),
-                ),
-              }
-            : {}),
-        }),
+        (r: Record<string, unknown>): Record<string, unknown> => {
+          const rawPreview = r["query_preview"];
+          if (typeof rawPreview !== "string") return { ...r };
+          const cleaned = sanitizeLogText(redactPgSqlLiterals(rawPreview));
+          return {
+            ...r,
+            query_preview: cleaned === "" ? "" : fenceUntrustedContent(cleaned),
+          };
+        },
       );
       const untrustedQueries = [
         ...rows.map((r) => r["query_preview"]),

@@ -179,6 +179,9 @@ export class BackupManager {
   async getSnapshot(filename: string): Promise<SnapshotContent | null> {
     try {
       const safe = basename(filename);
+      if (safe !== filename || !isSnapshotFilename(safe)) {
+        return null;
+      }
       return await readDecompressedSnapshotFile(
         this.snapshotDir,
         safe,
@@ -221,7 +224,7 @@ export class BackupManager {
     totalSizeKB: number;
   }> {
     try {
-      return await collectSnapshotStats(this.snapshotDir);
+      return await collectSnapshotStats(this.snapshotDir, this.allowedIoRoots);
     } catch {
       return { count: 0, totalSizeKB: 0 };
     }

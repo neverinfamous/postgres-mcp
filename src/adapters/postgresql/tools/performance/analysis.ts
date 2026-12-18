@@ -208,6 +208,23 @@ async function runReadOnlyExplain(
     : adapter.executeQuery(explainSql, [...queryParams]);
 }
 
+async function cleanupHypoPgClient<
+  TClient extends { query: (sql: string) => Promise<unknown> },
+>(
+  client: TClient,
+  pool: { releaseConnection: (client: TClient, destroy?: boolean) => void },
+  destroyClient: boolean,
+): Promise<void> {
+  let shouldDestroy = destroyClient;
+  await client.query("SELECT hypopg_reset()").catch(() => {
+    shouldDestroy = true;
+  });
+  await client.query("ROLLBACK").catch(() => {
+    shouldDestroy = true;
+  });
+  pool.releaseConnection(client, shouldDestroy);
+}
+
 async function testHypoPgCandidate(
   adapter: PostgresAdapter,
   candidate: IndexCandidate,
@@ -219,6 +236,7 @@ async function testHypoPgCandidate(
     typeof adapter.getPool === "function" ? adapter.getPool() : null;
   if (pool !== null) {
     const client = await pool.getConnection();
+    let destroyClient = false;
     try {
       await client.query("BEGIN TRANSACTION READ ONLY");
       await client.query("SELECT hypopg_create_index($1)", [
@@ -230,12 +248,6 @@ async function testHypoPgCandidate(
       );
       const rows = improvedResult.rows as Record<string, unknown>[] | undefined;
       const improvedCost = extractCost(extractPlanRoot(rows?.[0]));
-      await client.query("SELECT hypopg_reset()").catch(() => {
-        /* ignore reset failure */
-      });
-      await client.query("ROLLBACK").catch(() => {
-        /* ignore rollback failure */
-      });
       if (improvedCost !== null && improvedCost < baselineCost) {
         const improvementPct =
           ((baselineCost - improvedCost) / baselineCost) * 100;
@@ -250,15 +262,10 @@ async function testHypoPgCandidate(
       }
       return null;
     } catch {
-      await client.query("SELECT hypopg_reset()").catch(() => {
-        /* ignore reset failure */
-      });
-      await client.query("ROLLBACK").catch(() => {
-        /* ignore rollback failure */
-      });
+      destroyClient = true;
       return null;
     } finally {
-      pool.releaseConnection(client);
+      await cleanupHypoPgClient(client, pool, destroyClient);
     }
   }
 

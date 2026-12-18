@@ -99,12 +99,28 @@ function collectDispatchManifest(
   return collected;
 }
 
+const MAX_HELP_CALLS = 100;
+
 function createHelpReference(
   ivmLib: typeof ivm,
   apiBindings: Record<string, unknown>,
   groupDispatch: Map<string, Map<string, AnyBindingFn>>,
+  signal: AbortSignal,
 ): ivm.Reference<(groupName: string) => string | undefined> {
+  let helpCallCount = 0;
+  const helpJsonCache = new Map<string, string>();
   return new ivmLib.Reference((groupName: string): string | undefined => {
+    if (signal.aborted) {
+      throw new Error("Execution aborted");
+    }
+    helpCallCount++;
+    if (helpCallCount > MAX_HELP_CALLS) {
+      throw new Error(
+        `Help call limit exceeded (max ${String(MAX_HELP_CALLS)} calls per execution)`,
+      );
+    }
+    const cached = helpJsonCache.get(groupName);
+    if (cached !== undefined) return cached;
     const fn =
       groupName === ""
         ? apiBindings["help"]
@@ -112,7 +128,11 @@ function createHelpReference(
     if (!isCallable(fn)) return undefined;
     const res = fn();
     if (res instanceof Promise) return undefined;
-    return JSON.stringify(res);
+    const json = JSON.stringify(res);
+    if (json !== undefined) {
+      helpJsonCache.set(groupName, json);
+    }
+    return json;
   });
 }
 
@@ -355,7 +375,7 @@ async function bindIsolateContextGlobals(
     signal,
   );
   refCleanup.push(dispatchRef);
-  const helpRef = createHelpReference(ivmLib, apiBindings, groupDispatch);
+  const helpRef = createHelpReference(ivmLib, apiBindings, groupDispatch, signal);
   refCleanup.push(helpRef);
   await context.evalClosure(
     hasSnapshot

@@ -327,6 +327,11 @@ async function handleStatsDistribution(
     const schemaPrefix = schema ? `"${schema}".` : "";
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
     const numBuckets = typeof buckets === "number" ? buckets : 10;
+    if (!Number.isSafeInteger(numBuckets) || numBuckets < 1 || numBuckets > 1000) {
+      throw new ValidationError(
+        "buckets must be an integer between 1 and 1000",
+      );
+    }
     const resolvedGroupLimit =
       typeof groupLimit === "number" ? groupLimit : undefined;
 

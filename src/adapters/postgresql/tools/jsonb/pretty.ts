@@ -31,6 +31,9 @@ import {
   JsonbPrettySchema,
   JsonbPrettyOutputSchema,
 } from "../../schemas/jsonb/pretty.js";
+import { exceedsJsonbDepth, MAX_JSONB_DEPTH } from "../../schemas/jsonb/utils.js";
+
+const MAX_PRETTY_JSON_BYTES = 262_144;
 
 async function handleJsonbPretty(
   adapter: PostgresAdapter,
@@ -43,12 +46,23 @@ async function handleJsonbPretty(
     const rawJson =
       asOptionalString(parsed["json"]) ?? asOptionalString(parsed["value"]);
     if (rawJson) {
+      if (Buffer.byteLength(rawJson, "utf8") > MAX_PRETTY_JSON_BYTES) {
+        throw new ValidationError(
+          `JSON input exceeds maximum size of ${String(MAX_PRETTY_JSON_BYTES)} bytes`,
+        );
+      }
+      let obj: unknown;
       try {
-        const obj: unknown = JSON.parse(rawJson);
-        return { success: true, formatted: JSON.stringify(obj, null, 2) };
+        obj = JSON.parse(rawJson);
       } catch {
         throw new ValidationError("Invalid JSON string");
       }
+      if (exceedsJsonbDepth(obj, MAX_JSONB_DEPTH)) {
+        throw new ValidationError(
+          `JSON input exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
+        );
+      }
+      return { success: true, formatted: JSON.stringify(obj, null, 2) };
     }
 
     const table =

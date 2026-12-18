@@ -11,6 +11,11 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   StatStatementsSchemaBase,
@@ -128,6 +133,29 @@ export function createStatStatementsTool(
   };
 }
 
+function formatActivityConnectionRow(
+  row: Record<string, unknown>,
+  truncateLen: number | null,
+): Record<string, unknown> {
+  const queryVal = row["query"];
+  const query = typeof queryVal === "string" ? queryVal : "";
+  const isTruncated = truncateLen !== null && query.length > truncateLen;
+  const truncatedQuery = isTruncated
+    ? query.substring(0, truncateLen) + "..."
+    : query;
+  const safeQuery =
+    truncatedQuery === ""
+      ? ""
+      : fenceUntrustedContent(
+          sanitizeLogText(redactPgSqlLiterals(truncatedQuery)),
+        );
+  return {
+    ...row,
+    query: safeQuery,
+    queryTruncated: isTruncated,
+  };
+}
+
 export function createStatActivityTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -181,21 +209,8 @@ export function createStatActivityTool(
         const truncated = allRows.length > limit;
         const slicedRows = truncated ? allRows.slice(0, limit) : allRows;
 
-        const connections = slicedRows.map(
-          (row: Record<string, unknown>) => {
-            const queryVal = row["query"];
-            const query = typeof queryVal === "string" ? queryVal : "";
-            const truncatedQuery =
-              truncateLen !== null && query.length > truncateLen
-                ? query.substring(0, truncateLen) + "..."
-                : query;
-            return {
-              ...row,
-              query: truncatedQuery,
-              queryTruncated:
-                truncateLen !== null && query.length > truncateLen,
-            };
-          },
+        const connections = slicedRows.map((row: Record<string, unknown>) =>
+          formatActivityConnectionRow(row, truncateLen),
         );
         const bgCount = asNumber(bgResult.rows?.[0]?.["count"]);
 

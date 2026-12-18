@@ -222,7 +222,7 @@ export const SANDBOX_POLYFILLS_JS = `
 
 export const SANDBOX_FORMAT_LOG_JS = `
   const formatBoundedLog = (value, maxLen) => {
-    const ancestors = new Set();
+    const ancestors = new NativeSet();
     let out = "";
     const pushStr = (s) => {
       if (out.length >= maxLen) return false;
@@ -243,14 +243,14 @@ export const SANDBOX_FORMAT_LOG_JS = `
         return;
       }
       if (t !== "object") { pushStr(nativeString(v)); return; }
-      if (v instanceof Error) {
+      if (v instanceof NativeError) {
         pushStr('{"name":' + nativeJsonStringify(nativeString(v.name)) + ',"message":' + nativeJsonStringify(nativeString(v.message)) + '}');
         return;
       }
-      if (ancestors.has(v)) { pushStr('"[Circular]"'); return; }
-      ancestors.add(v);
+      if (nativeApply(nativeSetHas, ancestors, [v])) { pushStr('"[Circular]"'); return; }
+      nativeApply(nativeSetAdd, ancestors, [v]);
       try {
-        if (v instanceof Uint8Array) {
+        if (v instanceof NativeUint8Array) {
           pushStr('{"type":"Buffer","data":[');
           for (let i = 0; i < v.length && out.length < maxLen; i++) {
             if (i > 0 && !pushStr(",")) break;
@@ -282,7 +282,7 @@ export const SANDBOX_FORMAT_LOG_JS = `
         }
         pushStr("}");
       } finally {
-        ancestors.delete(v);
+        nativeApply(nativeSetDelete, ancestors, [v]);
       }
     };
     visit(value);
@@ -293,13 +293,16 @@ export const SANDBOX_FORMAT_LOG_JS = `
 export const SANDBOX_MANIFEST_BINDER_JS = `
   globalThis.__bindPgManifest = function(dispatchRef, manifestJson, helpRef) {
     const manifest = nativeJsonParse(manifestJson);
-    const NativeBuf = globalThis.Buffer;
+    const NativeBuf = NativeBuffer;
     const fastRpcArgReplacer = function(k, v) {
       if (typeof v === "bigint") return nativeString(v);
       if (typeof v === "object" && v !== null) {
-        if (v instanceof Error) return { name: v.name, message: v.message };
-        if (this && this[k] instanceof Uint8Array && !(NativeBuf && this[k] instanceof NativeBuf)) {
-          return { type: "Buffer", data: nativeArrayFrom(this[k]) };
+        if (v instanceof NativeError) return { name: v.name, message: v.message };
+        if (this) {
+          const rawVal = this[k];
+          if (rawVal instanceof NativeUint8Array && !(NativeBuf && rawVal instanceof NativeBuf)) {
+            return { type: "Buffer", data: nativeArrayFrom(rawVal) };
+          }
         }
       }
       return v;
@@ -312,15 +315,15 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       const t = typeof val;
       if (t === "bigint") return true;
       if (t !== "object") return false;
-      if (val instanceof Error || (val instanceof Uint8Array && !(NativeBuf && val instanceof NativeBuf))) return true;
-      if (Array.isArray(val)) {
+      if (val instanceof NativeError || (val instanceof NativeUint8Array && !(NativeBuf && val instanceof NativeBuf))) return true;
+      if (nativeArrayIsArray(val)) {
         for (let i = 0; i < val.length; i++) {
           if (hasSpecialArg(val[i], depth + 1, budget)) return true;
         }
         return false;
       }
       for (const k in val) {
-        if (Object.hasOwn(val, k) && hasSpecialArg(val[k], depth + 1, budget)) return true;
+        if (nativeObjectHasOwn(val, k) && hasSpecialArg(val[k], depth + 1, budget)) return true;
       }
       return false;
     };
@@ -337,7 +340,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     };
     const makeMethod = (groupName, methodName) => (...args) => {
       if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
-        throw new Error("Sandbox execution has ended");
+        throw new NativeError("Sandbox execution has ended");
       }
       const argsJson = args.length === 0 ? "[]" : serializeRpcArgs(args);
       if (
@@ -363,6 +366,9 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     const makeHelpFn = (groupName) => {
       const asyncFallback = makeMethod(groupName, "help");
       return () => {
+        if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
+          throw new NativeError("Sandbox execution has ended");
+        }
         const helpPayloadJson = helpRef.applySync(undefined, [groupName], {
           result: { copy: true },
         });

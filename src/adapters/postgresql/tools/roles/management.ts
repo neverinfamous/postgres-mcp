@@ -15,6 +15,7 @@ import type {
   ErrorResponse,
 } from "../../../../types/index.js";
 import { readOnly, admin, destructive } from "../../../../utils/annotations.js";
+import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asString } from "../../../../utils/type-guards.js";
 import {
@@ -36,11 +37,6 @@ import {
 // =============================================================================
 // Helpers
 // =============================================================================
-
-/** Validate a SQL identifier to prevent injection */
-function validateIdentifier(name: string): boolean {
-  return /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name);
-}
 
 /** Narrow a database timestamp (Date or string) to ISO string or null */
 function toIsoOrNull(val: unknown): string | null {
@@ -217,14 +213,7 @@ async function handleRoleCreate(
     const parsed = RoleCreateSchema.parse(params);
     const ifNotExists = parsed.ifNotExists ?? true;
 
-    if (!validateIdentifier(parsed.name)) {
-      return formatHandlerErrorResponse(
-        new ValidationError(
-          `Invalid role name: '${parsed.name}' — must start with a letter or underscore and contain only alphanumeric characters, underscores, or dollar signs`,
-        ),
-        { tool: "pg_role_create" },
-      );
-    }
+    validateIdentifier(parsed.name);
 
     const exists = await roleExists(adapter, parsed.name);
     if (exists) {
@@ -246,12 +235,7 @@ async function handleRoleCreate(
 
     if (parsed.inRoles !== undefined && parsed.inRoles.length > 0) {
       for (const roleName of parsed.inRoles) {
-        if (!validateIdentifier(roleName)) {
-          return formatHandlerErrorResponse(
-            new ValidationError(`Invalid role name in inRoles: '${roleName}'`),
-            { tool: "pg_role_create" },
-          );
-        }
+        validateIdentifier(roleName);
       }
       attributes.push(
         `IN ROLE ${parsed.inRoles.map((r) => `"${r}"`).join(", ")}`,
@@ -314,12 +298,7 @@ export function createRoleDropTool(adapter: PostgresAdapter): ToolDefinition {
 
         const ifExists = parsed.ifExists ?? true;
 
-        if (!validateIdentifier(parsed.name)) {
-          return formatHandlerErrorResponse(
-            new ValidationError(`Invalid role name: '${parsed.name}'`),
-            { tool: "pg_role_drop" },
-          );
-        }
+        validateIdentifier(parsed.name);
 
         // Check existence first
         const exists = await roleExists(adapter, parsed.name);

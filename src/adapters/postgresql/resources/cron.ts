@@ -69,17 +69,28 @@ async function fetchCronJobs(adapter: PostgresAdapter): Promise<CronJob[]> {
      FROM cron.job ORDER BY jobid`,
   );
   if (!jobsResult.rows) return [];
-  return jobsResult.rows.map((row) => ({
-    jobid: Number(row["jobid"]),
-    jobname: typeof row["jobname"] === "string" ? row["jobname"] : null,
-    schedule: sanitizeLogText(toStr(row["schedule"])),
-    command: sanitizeLogText(redactPgSqlLiterals(toStr(row["command"]))),
-    nodename: toStr(row["nodename"]),
-    nodeport: Number(row["nodeport"]),
-    database: toStr(row["database"]),
-    username: toStr(row["username"]),
-    active: Boolean(row["active"]),
-  }));
+  return jobsResult.rows.map((row) => {
+    const rawJobname = row["jobname"];
+    const cleanJobname =
+      typeof rawJobname === "string" ? sanitizeLogText(rawJobname) : null;
+    const cleanCommand = sanitizeLogText(
+      redactPgSqlLiterals(toStr(row["command"])),
+    );
+    return {
+      jobid: Number(row["jobid"]),
+      jobname:
+        cleanJobname !== null && cleanJobname !== ""
+          ? fenceUntrustedContent(cleanJobname)
+          : cleanJobname,
+      schedule: sanitizeLogText(toStr(row["schedule"])),
+      command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
+      nodename: toStr(row["nodename"]),
+      nodeport: Number(row["nodeport"]),
+      database: toStr(row["database"]),
+      username: toStr(row["username"]),
+      active: Boolean(row["active"]),
+    };
+  });
 }
 
 async function fetchRecentRunStats(
@@ -152,14 +163,21 @@ async function fetchFailedJobs(
      ORDER BY failure_count DESC
      LIMIT 5`,
   );
-  return (failedResult.rows ?? []).map((row) => ({
-    jobid: Number(row["jobid"]),
-    command: sanitizeLogText(
+  return (failedResult.rows ?? []).map((row) => {
+    const cleanCommand = sanitizeLogText(
       redactPgSqlLiterals(toStr(row["command"])).substring(0, 100),
-    ),
-    lastFailure: sanitizeLogText(toStr(row["return_message"])),
-    failureCount: Number(row["failure_count"]),
-  }));
+    );
+    const cleanFailure = sanitizeLogText(
+      redactPgSqlLiterals(toStr(row["return_message"])),
+    );
+    return {
+      jobid: Number(row["jobid"]),
+      command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
+      lastFailure:
+        cleanFailure === "" ? "" : fenceUntrustedContent(cleanFailure),
+      failureCount: Number(row["failure_count"]),
+    };
+  });
 }
 
 async function populateCronData(
@@ -229,7 +247,7 @@ export function createCronResource(
       "pg_cron job scheduling status, active jobs, and execution history",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyCronData();

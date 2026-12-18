@@ -40,21 +40,24 @@ interface LockRow {
 }
 
 function mapLockRow(row: Record<string, unknown>): LockRow {
+  const appName = sanitizeLogText(asString(row["application_name"]));
+  const queryPreview = sanitizeLogText(
+    redactPgSqlLiterals(asString(row["query_preview"])),
+  );
   return {
     locktype: asString(row["locktype"]),
     mode: asString(row["mode"]),
     granted: asBoolean(row["granted"]),
     pid: asNumber(row["pid"]),
     usename: asString(row["usename"]),
-    application_name: sanitizeLogText(asString(row["application_name"])),
+    application_name: appName === "" ? "" : fenceUntrustedContent(appName),
     client_addr: asString(row["client_addr"]),
     state: asString(row["state"]),
     wait_event_type: asString(row["wait_event_type"]),
     wait_event: asString(row["wait_event"]),
     relation: asString(row["relation"]),
-    query_preview: sanitizeLogText(
-      redactPgSqlLiterals(asString(row["query_preview"])),
-    ),
+    query_preview:
+      queryPreview === "" ? "" : fenceUntrustedContent(queryPreview),
     query_duration_seconds: asNumber(row["query_duration_seconds"]),
   };
 }

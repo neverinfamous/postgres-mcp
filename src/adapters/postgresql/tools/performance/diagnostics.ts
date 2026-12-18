@@ -14,6 +14,11 @@ import type {
 
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -86,7 +91,16 @@ async function diagnoseSlowQueries(
     LIMIT 20
   `);
 
-  const queries = result.rows ?? [];
+  const fenceSqlField = (val: unknown): unknown =>
+    typeof val === "string" && val !== ""
+      ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
+      : val;
+  const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+    ...row,
+    ...("query_preview" in row
+      ? { query_preview: fenceSqlField(row["query_preview"]) }
+      : {}),
+  }));
   const count = queries.length;
   const recommendations: string[] = [];
 
@@ -132,7 +146,19 @@ async function diagnoseBlockingLocks(
     LIMIT 20
   `);
 
-  const blocked = result.rows ?? [];
+  const fenceSqlField = (val: unknown): unknown =>
+    typeof val === "string" && val !== ""
+      ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
+      : val;
+  const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+    ...row,
+    ...("blocked_query" in row
+      ? { blocked_query: fenceSqlField(row["blocked_query"]) }
+      : {}),
+    ...("blocking_query" in row
+      ? { blocking_query: fenceSqlField(row["blocking_query"]) }
+      : {}),
+  }));
   const count = blocked.length;
   const recommendations: string[] = [];
 
