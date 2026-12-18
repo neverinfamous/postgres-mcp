@@ -109,13 +109,13 @@ export const StatsTimeSeriesSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max time buckets to return (default: 100, 0 = no limit)"),
+    .describe("Max time buckets to return (default: 100, range: 1-10000)"),
   groupBy: z.string().optional().describe("Column to group time series by"),
   groupLimit: z
     .unknown()
     .optional()
     .describe(
-      "Max number of groups when using groupBy (default: 20, 0 = no limit). Prevents large payloads with many groups",
+      "Max number of groups when using groupBy (default: 20, range: 1-1000). Prevents large payloads with many groups",
     ),
 });
 
@@ -138,7 +138,7 @@ export const StatsDistributionSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Max number of groups when using groupBy (default: 20, 0 = no limit). Prevents large payloads with many groups",
+      "Max number of groups when using groupBy (default: 20, range: 1-1000). Prevents large payloads with many groups",
     ),
 });
 

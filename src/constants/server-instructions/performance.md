@@ -16,18 +16,18 @@ Aliases: `cacheStats`→`cacheHitRatio`, `queryStats`→`statStatements`, `activ
 
 📦 **AI-Optimized Payloads**: Tools return limited results by default to reduce context size:
 
-- `indexStats({ table?, schema?, limit? })`: Default 20 rows, **max 100**. Returns `truncated: true` + `totalCount` when limited. `limit: 0` returns up to the 100-row cap
-- `tableStats({ table?, schema?, limit? })`: Default 20 rows, **max 100**. Returns `truncated: true` + `totalCount` when limited. `limit: 0` returns up to the 100-row cap
+- `indexStats({ table?, schema?, limit? })`: Default 10 rows, **max 100**. Returns `truncated: true` + `totalCount` when limited. `limit: 0` returns up to the 100-row cap
+- `tableStats({ table?, schema?, limit? })`: Default 10 rows, **max 100**. Returns `truncated: true` + `totalCount` when limited. `limit: 0` returns up to the 100-row cap
 - `vacuumStats({ limit? })`: Default 10 rows, **max 100**. Same truncation indicators. `limit: 0` returns up to the 100-row cap
-- `statStatements({ limit?, orderBy? })`: Default 20 rows, **max 50**. Returns `truncated: true` + `totalCount` when limited. `limit: 0` returns up to the 50-row cap. Invalid `orderBy` values return a structured validation error
+- `statStatements({ limit?, orderBy? })`: Default 10 rows, **max 50**. Returns `truncated: true` + `totalCount` when limited. `limit: 0` returns up to the 50-row cap. Invalid `orderBy` values return a structured validation error
 - `unusedIndexes({ schema?, minSize?, limit?, summary? })`: Default 20 rows. Use `summary: true` for aggregated stats by schema
 - `queryPlanStats({ limit?, truncateQuery? })`: Default 10 rows, **max 50**, queries truncated to 100 chars. Use `truncateQuery: 0` for full text
 - `seqScanTables({ minScans?, schema?, limit? })`: Default `minScans: 10`, `limit: 20`, **max 100**. Use `minScans: 0` for all tables. `limit: 0` returns up to the 100-row cap. Returns `truncated: true` + `totalCount` when limited
 - `locks({ showBlocked?, limit? })`: Default 100 rows, **max 100**. Returns `count` + `truncated`. `limit: 0` returns up to the 100-row cap. `showBlocked: true` returns blocking/blocked query pairs instead of the full lock list
 - `statActivity({ includeIdle?, limit?, truncateQuery? })`: Default 100 connections (excludes idle), **max 100**, queries truncated to 100 chars. Returns `count`, `truncated`, and `backgroundWorkers`. `limit: 0` returns up to the 100-row cap; `includeIdle: true` to include idle connections
-- `detectQueryAnomalies({ threshold?, minCalls?, limit? })`: `threshold` clamped to 0.01–100 (default 2.0); `minCalls` clamped to 1–1,000,000 (default 10); `limit` clamped to 1–100
+- `detectQueryAnomalies({ threshold?, minCalls?, limit? })`: `threshold` clamped to 0.01–100 (default 2.0); `minCalls` clamped to 1–1,000,000 (default 10); `limit` clamped to 1–100 (default 20)
 - `detectBloatRisk({ minRows?, schema? })`: `minRows` must be 0–1,000,000 (default 1000). Nonexistent `schema` returns a structured `SCHEMA_NOT_FOUND` error.
-- `detectConnectionSpike({ warningPercent? })`: Default 70. Flags users/apps holding ≥ `warningPercent`% of connections. Value is clamped to 10–100 (not `threshold` — that key is ignored)
+- `detectConnectionSpike({ warningPercent? })`: Default 70. Flags users/apps holding ≥ `warningPercent`% of connections. Must be 10–100 (out-of-range returns `VALIDATION_ERROR`; not `threshold` — that key is ignored)
 
 📍 **Code Mode Note**: `pg_performance_baseline` → `pg.performance.baseline({ name? })` (not `performanceBaseline`). Optional `name` param labels the snapshot; defaults to an ISO timestamp. `indexRecommendations` accepts `query` alias for `sql`
 
