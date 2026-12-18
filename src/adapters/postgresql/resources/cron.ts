@@ -63,7 +63,10 @@ function createEmptyCronData(): CronResourceData {
   };
 }
 
-async function fetchCronJobs(adapter: PostgresAdapter): Promise<CronJob[]> {
+async function fetchCronJobs(
+  adapter: PostgresAdapter,
+  rawUntrusted: string[],
+): Promise<CronJob[]> {
   const jobsResult = await adapter.executeQuery(
     `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active
      FROM cron.job ORDER BY jobid`,
@@ -76,6 +79,7 @@ async function fetchCronJobs(adapter: PostgresAdapter): Promise<CronJob[]> {
     const cleanCommand = sanitizeLogText(
       redactPgSqlLiterals(toStr(row["command"])),
     );
+    if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     return {
       jobid: Number(row["jobid"]),
       jobname:
@@ -151,6 +155,7 @@ function applyLastRuns(
 
 async function fetchFailedJobs(
   adapter: PostgresAdapter,
+  rawUntrusted: string[],
 ): Promise<CronResourceData["failedJobs"]> {
   const failedResult = await adapter.executeQuery(
     `SELECT j.jobid, j.command, d.return_message,
@@ -170,6 +175,8 @@ async function fetchFailedJobs(
     const cleanFailure = sanitizeLogText(
       redactPgSqlLiterals(toStr(row["return_message"])),
     );
+    if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
+    if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
     return {
       jobid: Number(row["jobid"]),
       command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
@@ -184,10 +191,12 @@ async function populateCronData(
   adapter: PostgresAdapter,
   result: CronResourceData,
 ): Promise<void> {
+  const jobUntrusted: string[] = [];
+  const failedUntrusted: string[] = [];
   const [jobs, recentRuns, failedJobs, historyCheck, lastRunMap] = await Promise.all([
-    fetchCronJobs(adapter),
+    fetchCronJobs(adapter, jobUntrusted),
     fetchRecentRunStats(adapter),
-    fetchFailedJobs(adapter),
+    fetchFailedJobs(adapter, failedUntrusted),
     adapter.executeQuery(
       `SELECT COUNT(*)::int as old_count
        FROM cron.job_run_details
@@ -202,10 +211,7 @@ async function populateCronData(
   applyLastRuns(result.jobs, lastRunMap);
   result.failedJobs = failedJobs;
 
-  const untrustedCommands = [
-    ...result.jobs.map((j) => j.command),
-    ...result.failedJobs.flatMap((f) => [f.command, f.lastFailure]),
-  ].filter((s) => s !== "");
+  const untrustedCommands = [...jobUntrusted, ...failedUntrusted];
   if (untrustedCommands.length > 0) {
     result.untrustedCommandDigest = fenceUntrustedContent(
       untrustedCommands.join("\n"),

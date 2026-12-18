@@ -39,11 +39,16 @@ interface LockRow {
   query_duration_seconds: number;
 }
 
-function mapLockRow(row: Record<string, unknown>): LockRow {
+function mapLockRow(
+  row: Record<string, unknown>,
+  rawUntrusted: string[],
+): LockRow {
   const appName = sanitizeLogText(asString(row["application_name"]));
   const queryPreview = sanitizeLogText(
     redactPgSqlLiterals(asString(row["query_preview"])),
   );
+  if (queryPreview !== "") rawUntrusted.push(queryPreview);
+  if (appName !== "") rawUntrusted.push(appName);
   return {
     locktype: asString(row["locktype"]),
     mode: asString(row["mode"]),
@@ -142,7 +147,10 @@ export function createLocksResource(
         adapter.executeQuery(LOCKS_QUERY),
         adapter.executeQuery(ACTIVE_SESSIONS_QUERY),
       ]);
-      const locks = (locksResult.rows ?? []).map(mapLockRow);
+      const untrustedItems: string[] = [];
+      const locks = (locksResult.rows ?? []).map((row) =>
+        mapLockRow(row, untrustedItems),
+      );
       const totalLocks = Number(
         locksResult.rows?.[0]?.["total_count"] ?? locks.length,
       );
@@ -156,11 +164,6 @@ export function createLocksResource(
         totalLocks === 0
           ? `No locks detected. ${String(activeSessions)} active sessions. Empty result is normal when queries complete quickly.`
           : `${String(totalLocks)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
-
-      const untrustedItems = [
-        ...locks.map((l) => l.query_preview),
-        ...locks.map((l) => l.application_name),
-      ].filter((s) => s !== "");
 
       return {
         totalLocks,

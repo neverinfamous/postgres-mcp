@@ -138,6 +138,7 @@ async function fetchKcacheSummary(
 async function fetchTopCpuQueries(
   adapter: PostgresAdapter,
   cols: KcacheColumns,
+  rawUntrusted: string[],
 ): Promise<KcacheResourceData["topCpuQueries"]> {
   const cpuResult = await adapter.executeQuery(
     `SELECT substring(s.query, 1, 100) as query,
@@ -152,6 +153,7 @@ async function fetchTopCpuQueries(
   );
   return (cpuResult.rows ?? []).map((row) => {
     const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(row["query"])));
+    if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
       queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
       calls: Number(row["calls"] ?? 0),
@@ -164,6 +166,7 @@ async function fetchTopCpuQueries(
 async function fetchTopIoQueries(
   adapter: PostgresAdapter,
   cols: KcacheColumns,
+  rawUntrusted: string[],
 ): Promise<KcacheResourceData["topIoQueries"]> {
   const ioResult = await adapter.executeQuery(
     `SELECT substring(s.query, 1, 100) as query,
@@ -178,6 +181,7 @@ async function fetchTopIoQueries(
   );
   return (ioResult.rows ?? []).map((row) => {
     const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(row["query"])));
+    if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
       queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
       calls: Number(row["calls"] ?? 0),
@@ -271,11 +275,13 @@ async function populateKcacheData(
 ): Promise<void> {
   try {
     const cols = await getKcacheColumnNames(adapter);
+    const cpuUntrusted: string[] = [];
+    const ioUntrusted: string[] = [];
     const [summary, topCpuQueries, topIoQueries, resourceClassification] =
       await Promise.all([
         fetchKcacheSummary(adapter, cols),
-        fetchTopCpuQueries(adapter, cols),
-        fetchTopIoQueries(adapter, cols),
+        fetchTopCpuQueries(adapter, cols, cpuUntrusted),
+        fetchTopIoQueries(adapter, cols, ioUntrusted),
         fetchResourceClassification(adapter, cols),
       ]);
     result.summary = summary;
@@ -284,10 +290,7 @@ async function populateKcacheData(
     result.resourceClassification = resourceClassification;
     populateKcacheRecommendations(result);
     result.classificationThresholds = CLASSIFICATION_THRESHOLDS;
-    const untrustedQueries = [
-      ...result.topCpuQueries.map((q) => q.queryPreview),
-      ...result.topIoQueries.map((q) => q.queryPreview),
-    ].filter((s) => s !== "");
+    const untrustedQueries = [...cpuUntrusted, ...ioUntrusted];
     if (untrustedQueries.length > 0) {
       result.untrustedQueryDigest = fenceUntrustedContent(
         untrustedQueries.join("\n"),

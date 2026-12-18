@@ -82,10 +82,23 @@ function fenceRecordFields(
   return out;
 }
 
+function fenceStringArray(arr: unknown): unknown {
+  if (!Array.isArray(arr)) return arr;
+  return arr.map((el: unknown): unknown =>
+    typeof el === "string" && el.length > 0
+      ? fenceUntrustedContent(el, 4096)
+      : el,
+  );
+}
+
 function fenceTableMetadataInPlace(
   sanitized: Record<string, unknown>,
 ): Record<string, unknown> {
-  const out = fenceRecordFields(sanitized, ["comment", "description"]);
+  const out = fenceRecordFields(sanitized, [
+    "comment",
+    "description",
+    "partitionKey",
+  ]);
   const fenceList = (key: string, fields: readonly string[]): void => {
     const list = out[key];
     if (!Array.isArray(list)) return;
@@ -93,9 +106,18 @@ function fenceTableMetadataInPlace(
       isRecord(item) ? fenceRecordFields(item, fields) : item,
     );
   };
-  fenceList("columns", ["defaultValue", "comment"]);
+  fenceList("columns", ["defaultValue", "comment", "generatedExpression"]);
   fenceList("constraints", ["definition", "checkClause"]);
-  fenceList("indexes", ["definition", "indexdef"]);
+  const indexes = out["indexes"];
+  if (Array.isArray(indexes)) {
+    out["indexes"] = indexes.map((item: unknown): unknown => {
+      if (!isRecord(item)) return item;
+      const fenced = fenceRecordFields(item, ["definition", "indexdef"]);
+      return "columns" in fenced
+        ? { ...fenced, columns: fenceStringArray(fenced["columns"]) }
+        : fenced;
+    });
+  }
   return out;
 }
 
@@ -109,6 +131,7 @@ function collectUntrustedTableMetadata(
   };
   pushText(sanitized["comment"]);
   pushText(sanitized["description"]);
+  pushText(sanitized["partitionKey"]);
   const pushListFields = (list: unknown, keys: readonly string[]): void => {
     if (!Array.isArray(list)) return;
     for (const item of list) {
@@ -116,9 +139,21 @@ function collectUntrustedTableMetadata(
       for (const k of keys) pushText(item[k]);
     }
   };
-  pushListFields(sanitized["columns"], ["name", "defaultValue", "comment"]);
+  pushListFields(sanitized["columns"], [
+    "name",
+    "defaultValue",
+    "comment",
+    "generatedExpression",
+  ]);
   pushListFields(sanitized["constraints"], ["name", "definition", "checkClause"]);
   pushListFields(sanitized["indexes"], ["name", "definition", "indexdef"]);
+  const indexes = sanitized["indexes"];
+  if (Array.isArray(indexes)) {
+    for (const item of indexes) {
+      if (!isRecord(item) || !Array.isArray(item["columns"])) continue;
+      for (const col of item["columns"]) pushText(col);
+    }
+  }
   return parts.join("\n");
 }
 

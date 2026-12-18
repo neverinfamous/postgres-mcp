@@ -3121,6 +3121,9 @@ describe("Activity Resource", () => {
     expect(result.untrustedQueryDigest).toMatch(
       /^<untrusted_remote_content_[0-9a-f]{32}>/,
     );
+    expect(result.untrustedQueryDigest).not.toContain(
+      "&lt;untrusted_remote_content_",
+    );
     expect(result.untrustedQueryDigest).toContain("UPDATE accounts SET balance");
     expect(result.untrustedQueryDigest).toContain("SELECT * FROM accounts");
   });
@@ -3683,6 +3686,7 @@ describe("pg_cron Resource (Branch Coverage)", () => {
     const resultStr = await resource.handler("postgres://cron", mockContext);
     const result = JSON.parse(resultStr as string) as {
       failedJobs: { jobid: number; command: string; failureCount: number }[];
+      untrustedCommandDigest?: string;
       recommendations: string[];
     };
 
@@ -3690,6 +3694,12 @@ describe("pg_cron Resource (Branch Coverage)", () => {
     expect(result.failedJobs).toHaveLength(1);
     expect(result.failedJobs[0].jobid).toBe(1);
     expect(result.failedJobs[0].failureCount).toBe(5);
+    expect(result.untrustedCommandDigest).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.untrustedCommandDigest).not.toContain(
+      "&lt;untrusted_remote_content_",
+    );
     // Verify recommendation is generated (line 156)
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("failed recently"),
@@ -6424,6 +6434,91 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     expect(lockRes.lockDetails[0]?.query_preview).not.toContain("\x1b");
     expect(lockRes.untrustedQueryDigest).toMatch(
       /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(lockRes.untrustedQueryDigest).not.toContain(
+      "&lt;untrusted_remote_content_",
+    );
+  });
+
+  it("redacts SQL literals in locks and single-fences kcache untrustedQueryDigest", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            locktype: "relation",
+            mode: "AccessShareLock",
+            granted: true,
+            pid: 456,
+            usename: "postgres",
+            application_name: "app",
+            client_addr: "127.0.0.1",
+            state: "active",
+            wait_event_type: "",
+            wait_event: "",
+            relation: "users",
+            query_preview: "SELECT * FROM users WHERE secret = 'super-secret'",
+            query_duration_seconds: 1,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] });
+    const locks = createLocksResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const lockRes = (await locks.handler("postgres://locks", mockContext)) as {
+      lockDetails: { query_preview: string }[];
+      untrustedQueryDigest?: string;
+    };
+    expect(lockRes.lockDetails[0]?.query_preview).not.toContain("super-secret");
+    expect(lockRes.untrustedQueryDigest).not.toContain("super-secret");
+    expect(lockRes.untrustedQueryDigest).not.toContain(
+      "&lt;untrusted_remote_content_",
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
+      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [{ column_name: "user_time" }, { column_name: "reads" }],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ total_queries: 1, total_cpu: 1, total_reads: 1, total_writes: 0 }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            query: "SELECT * FROM secrets WHERE token = 'kcache-secret'",
+            calls: 3,
+            cpu_time: 1,
+            cpu_per_call: 0.33,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            query: "SELECT * FROM io_table WHERE key = 'io-secret'",
+            calls: 2,
+            reads: 100,
+            writes: 0,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+    const kcache = createKcacheResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const kcacheStr = await kcache.handler("postgres://kcache", mockContext);
+    const kcacheRes = JSON.parse(kcacheStr as string) as {
+      untrustedQueryDigest?: string;
+    };
+    expect(kcacheRes.untrustedQueryDigest).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(kcacheRes.untrustedQueryDigest).not.toContain("kcache-secret");
+    expect(kcacheRes.untrustedQueryDigest).not.toContain("io-secret");
+    expect(kcacheRes.untrustedQueryDigest).not.toContain(
+      "&lt;untrusted_remote_content_",
     );
   });
 });

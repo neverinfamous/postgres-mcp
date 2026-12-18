@@ -84,6 +84,7 @@ const BLOCKING_QUERY = `
 
 async function fetchBlockingSummary(
   adapter: PostgresAdapter,
+  rawUntrusted: string[],
 ): Promise<BlockingSummary> {
   try {
     const blockingResult = await adapter.executeQuery(BLOCKING_QUERY);
@@ -93,7 +94,9 @@ async function fetchBlockingSummary(
 
     const fencePeerSql = (raw: unknown): string => {
       const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw)));
-      return sanitized === "" ? "" : fenceUntrustedContent(sanitized);
+      if (sanitized === "") return "";
+      rawUntrusted.push(sanitized);
+      return fenceUntrustedContent(sanitized);
     };
 
     const blockingRelationships = blockingResult.rows.map((row) => ({
@@ -130,33 +133,30 @@ export function createActivityResource(
     ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
+      const rawUntrusted: string[] = [];
       const [result, counts, blockingSummary] = await Promise.all([
         adapter.executeQuery(ACTIVITY_QUERY),
         adapter.executeQuery(STATE_COUNTS_QUERY),
-        fetchBlockingSummary(adapter),
+        fetchBlockingSummary(adapter, rawUntrusted),
       ]);
       const { blockingRelationships, blockingCount, blockedCount } =
         blockingSummary;
 
       const rawRows = result.rows ?? [];
+      const rowUntrusted: string[] = [];
       const rows: Record<string, unknown>[] = rawRows.map(
         (r: Record<string, unknown>): Record<string, unknown> => {
           const rawPreview = r["query_preview"];
           if (typeof rawPreview !== "string") return { ...r };
           const cleaned = sanitizeLogText(redactPgSqlLiterals(rawPreview));
+          if (cleaned !== "") rowUntrusted.push(cleaned);
           return {
             ...r,
             query_preview: cleaned === "" ? "" : fenceUntrustedContent(cleaned),
           };
         },
       );
-      const untrustedQueries = [
-        ...rows.map((r) => r["query_preview"]),
-        ...blockingRelationships.flatMap((r) => [
-          r.blockerQuery,
-          r.blockedQuery,
-        ]),
-      ].filter((q): q is string => typeof q === "string" && q !== "");
+      const untrustedQueries = [...rowUntrusted, ...rawUntrusted];
       const activeCount = rows.filter(
         (r: Record<string, unknown>) => r["state"] === "active",
       ).length;

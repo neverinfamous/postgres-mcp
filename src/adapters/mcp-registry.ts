@@ -233,7 +233,7 @@ function formatToolErrorResult(
           code: error.code,
           category: error.category,
           ...(error.suggestion !== undefined
-            ? { suggestion: error.suggestion }
+            ? { suggestion: sanitizeLogText(error.suggestion) }
             : {}),
           recoverable: error.recoverable,
         }
