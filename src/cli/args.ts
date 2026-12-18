@@ -93,10 +93,10 @@ function parseConnectionString(
   try {
     url = new URL(connectionString);
   } catch {
-    throw new Error(`Invalid PostgreSQL connection URL: ${sanitizeLogText(connectionString)}`);
+    throw new ValidationError(`Invalid PostgreSQL connection URL: ${sanitizeLogText(connectionString)}`);
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
-    throw new Error(`Unsupported protocol in PostgreSQL connection URL: ${sanitizeLogText(url.protocol)}`);
+    throw new ValidationError(`Unsupported protocol in PostgreSQL connection URL: ${sanitizeLogText(url.protocol)}`);
   }
   let username: string;
   let password: string;
@@ -106,7 +106,7 @@ function parseConnectionString(
     password = decodeURIComponent(url.password);
     database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
   } catch {
-    throw new Error("Invalid percent-encoding in PostgreSQL connection URL");
+    throw new ValidationError("Invalid percent-encoding in PostgreSQL connection URL");
   }
   const config: DatabaseConfig = {
     type: "postgresql",

@@ -195,7 +195,7 @@ export class AuditLogger {
       this.systemDb.insertAuditBatch(pending);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(`[AUDIT] SystemDb write failed: ${msg}\n`);
+      process.stderr.write(`[AUDIT] SystemDb write failed: ${sanitizeLogText(msg)}\n`);
       const combined = [...pending, ...this.sqliteQueue];
       this.sqliteQueue =
         combined.length > MAX_BUFFER_ENTRIES
@@ -283,7 +283,7 @@ export class AuditLogger {
       } catch (err) {
         // Never throw — audit must not break tool execution
         const message = err instanceof Error ? err.message : String(err);
-        process.stderr.write(`[AUDIT] Write failed: ${message}\n`);
+        process.stderr.write(`[AUDIT] Write failed: ${sanitizeLogText(message)}\n`);
         // Re-queue failed lines up to MAX_BUFFER_ENTRIES to prevent OOM
         const combined = [...lines, ...this.buffer];
         this.buffer =
@@ -438,8 +438,12 @@ export class AuditLogger {
     }
     await this.flush();
     if (this.systemDb?.isReady()) {
-      const res = this.systemDb.searchAuditLogs(filters);
-      return { ...res, source: "sqlite" };
+      try {
+        return { ...this.systemDb.searchAuditLogs(filters), source: "sqlite" };
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.stderr.write(`[postgres-mcp] audit search SQLite fallback failed: ${sanitizeLogText(msg)}\n`);
+      }
     }
 
     const tailRes = await readRecentAuditJsonlWithMeta({
