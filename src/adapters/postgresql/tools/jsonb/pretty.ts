@@ -20,6 +20,7 @@ import {
   asString,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
@@ -76,7 +77,7 @@ async function handleJsonbPretty(
     const limitClause = limit !== null ? ` LIMIT ${String(limit)}` : "";
 
     const sql = `SELECT jsonb_pretty(${sanitizeIdentifier(column)}) AS formatted FROM ${qualifiedTable}${whereClause}${limitClause}`;
-    const result = await adapter.executeQuery(sql);
+    const result = await executeReadOnlyQuery(adapter, sql);
     const rows = (result.rows ?? []).map((row) => ({
       formatted: asString(row["formatted"], "null"),
     }));

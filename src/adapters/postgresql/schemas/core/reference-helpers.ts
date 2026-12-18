@@ -14,12 +14,12 @@ export interface ColumnReference {
   onUpdate?: string;
 }
 
-const FUNCTION_CONVERSIONS: Record<string, string> = {
-  "now()": "CURRENT_TIMESTAMP",
-  "current_date()": "CURRENT_DATE",
-  "current_time()": "CURRENT_TIME",
-  "current_timestamp()": "CURRENT_TIMESTAMP",
-};
+const FUNCTION_CONVERSIONS = new Map<string, string>([
+  ["now()", "CURRENT_TIMESTAMP"],
+  ["current_date()", "CURRENT_DATE"],
+  ["current_time()", "CURRENT_TIME"],
+  ["current_timestamp()", "CURRENT_TIMESTAMP"],
+]);
 
 /**
  * Parse string foreign key reference syntax: "table(column)" or "schema.table(column)"
@@ -91,7 +91,7 @@ export function resolveColumnDefault(
 ): string | undefined {
   if (rawDefault === undefined || rawDefault === null) return undefined;
   const defaultValue = String(rawDefault);
-  const converted = FUNCTION_CONVERSIONS[defaultValue.toLowerCase().trim()];
+  const converted = FUNCTION_CONVERSIONS.get(defaultValue.toLowerCase().trim());
   if (converted !== undefined) return converted;
   if (typeof rawDefault !== "string") return defaultValue;
   const trimmed = defaultValue.trim();

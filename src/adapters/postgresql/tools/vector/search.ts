@@ -12,6 +12,7 @@ import type {
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -253,7 +254,7 @@ async function handleVectorSearch(
     const sql = `SELECT ${selectCols}${distanceExpr} as distance FROM ${target.tableName} WHERE TRUE${nullFilter}${whereClause} ORDER BY ${distanceExpr} LIMIT ${String(limitVal + 1)} `;
 
     try {
-      const result = await adapter.executeQuery(sql);
+      const result = await executeReadOnlyQuery(adapter, sql);
       return buildSearchResponse(
         result.rows ?? [],
         limitVal,

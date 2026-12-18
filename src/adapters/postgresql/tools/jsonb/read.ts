@@ -13,8 +13,10 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
 import {
   coerceLimit,
   DEFAULT_QUERY_LIMIT,
@@ -98,6 +100,17 @@ export function sanitizeJsonbSelectExpr(expr: string): string {
   if (/^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(trimmed)) {
     return sanitizeIdentifier(trimmed);
   }
+  const tokens = tokenizePgSql(trimmed);
+  for (const token of tokens) {
+    if (
+      token.kind === "word" &&
+      (token.upper === "NEXTVAL" || token.upper === "SETVAL")
+    ) {
+      throw new ValidationError(
+        `Function '${token.lower}' is not permitted in read-only select expression`,
+      );
+    }
+  }
   return assertSafeSqlFragment(trimmed, "select expression");
 }
 
@@ -177,7 +190,7 @@ async function handleJsonbExtract(
     }
 
     const sql = `SELECT ${selectExpr} FROM ${qualifiedTable}${whereClause}${limitClause}`;
-    const result = await adapter.executeQuery(sql, [pathArray]);
+    const result = await executeReadOnlyQuery(adapter, sql, [pathArray]);
     return buildExtractResponse(result.rows ?? [], hasSelect);
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_jsonb_extract" });
@@ -248,7 +261,7 @@ async function handleJsonbContains(
     const sql =
       fetchLimit > 0 ? `${baseSql} LIMIT ${String(fetchLimit)}` : baseSql;
     const serialized = toJsonString(value);
-    const result = await adapter.executeQuery(sql, [serialized]);
+    const result = await executeReadOnlyQuery(adapter, sql, [serialized]);
     const allRows = result.rows ?? [];
     const isTruncated = effectiveLimit > 0 && allRows.length > effectiveLimit;
     const rows = isTruncated ? allRows.slice(0, effectiveLimit) : allRows;
@@ -266,7 +279,9 @@ async function handleJsonbContains(
     if (isTruncated) {
       response["truncated"] = true;
       const countSql = `SELECT COUNT(*) as total FROM ${qualifiedTable} WHERE ${containsClause}${whereClause}`;
-      const countResult = await adapter.executeQuery(countSql, [serialized]);
+      const countResult = await executeReadOnlyQuery(adapter, countSql, [
+        serialized,
+      ]);
       response["totalCount"] = Number(
         countResult.rows?.[0]?.["total"] ?? rows.length,
       );
@@ -312,13 +327,14 @@ async function runPathQueryWithCount(
   const fetchLimit = effectiveLimit > 0 ? effectiveLimit + 1 : 0;
   const sql =
     fetchLimit > 0 ? `${baseSql} LIMIT ${String(fetchLimit)}` : baseSql;
-  const result = await adapter.executeQuery(sql, queryParams);
+  const result = await executeReadOnlyQuery(adapter, sql, queryParams);
   const allResults = result.rows?.map((r) => r["result"]) ?? [];
   const isTruncated = effectiveLimit > 0 && allResults.length > effectiveLimit;
 
   let exactTotalCount: number | undefined;
   if (isTruncated) {
-    const countResult = await adapter.executeQuery(
+    const countResult = await executeReadOnlyQuery(
+      adapter,
       `SELECT COUNT(*) as total FROM (${countSubSql}) sub`,
       queryParams,
     );
@@ -438,11 +454,26 @@ export function parseSelectAlias(selectItem: string): {
   expr: string;
   alias: string;
 } {
-  // Match " AS " or " as " (case-insensitive) with word boundaries
-  const aliasRegex = /^(.+?)\s+[Aa][Ss]\s+([\w]+)$/;
-  const aliasMatch = aliasRegex.exec(selectItem);
-  if (aliasMatch?.[1] !== undefined && aliasMatch[2] !== undefined) {
-    return { expr: aliasMatch[1].trim(), alias: aliasMatch[2].trim() };
+  // Linear O(N) right-to-left scan for trailing "<ws>AS<ws><identifier>"
+  const trimmed = selectItem.trimEnd();
+  let aliasStart = trimmed.length;
+  while (aliasStart > 0 && /\w/.test(trimmed[aliasStart - 1] ?? "")) {
+    aliasStart--;
+  }
+  if (aliasStart > 0 && aliasStart < trimmed.length) {
+    let ws2End = aliasStart;
+    while (ws2End > 0 && /\s/.test(trimmed[ws2End - 1] ?? "")) ws2End--;
+    if (
+      ws2End < aliasStart &&
+      ws2End >= 3 &&
+      trimmed.slice(ws2End - 2, ws2End).toUpperCase() === "AS" &&
+      /\s/.test(trimmed[ws2End - 3] ?? "")
+    ) {
+      const expr = trimmed.slice(0, ws2End - 2).trim();
+      if (expr.length > 0) {
+        return { expr, alias: trimmed.slice(aliasStart) };
+      }
+    }
   }
   // No alias - use the expression as-is for both
   // For simple column names, use them directly; for expressions, use a sanitized key

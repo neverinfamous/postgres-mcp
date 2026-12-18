@@ -217,7 +217,8 @@ function formatToolErrorResult(
   structuredContent?: Record<string, unknown>;
   isError: true;
 } {
-  const errorMessage = error instanceof Error ? error.message : String(error);
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const errorMessage = sanitizeLogText(rawMessage);
   if (!hasOutputSchema) {
     return {
       content: [{ type: "text" as const, text: `Error: ${errorMessage}` }],

@@ -15,6 +15,7 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -223,7 +224,8 @@ async function resolveClusterFunction(
         `numClusters must be greater than 0 (received: ${String(effectiveNumClusters)}).`,
       );
     }
-    const countResult = await adapter.executeQuery(
+    const countResult = await executeReadOnlyQuery(
+      adapter,
       `SELECT COUNT(*) as cnt FROM ${qualifiedTable} ${whereClause}`,
     );
     const rowCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
@@ -366,7 +368,7 @@ async function handleGeoCluster(
       SELECT s.num_clusters, s.noise_points, s.total_points, c.cluster_id, c.point_count, c.centroid, c.hull
       FROM summary s LEFT JOIN cluster_rows c ON TRUE
       ORDER BY c.point_count DESC NULLS LAST`;
-    const combinedResult = await adapter.executeQuery(sql);
+    const combinedResult = await executeReadOnlyQuery(adapter, sql);
     const allRows = combinedResult.rows ?? [];
     const rawSummary = allRows[0] ?? {};
     const clusterRows = allRows.filter((row) => row["cluster_id"] !== null && row["cluster_id"] !== undefined);

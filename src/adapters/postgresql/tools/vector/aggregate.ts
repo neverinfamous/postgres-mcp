@@ -13,6 +13,7 @@ import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -96,7 +97,7 @@ async function runGroupedVectorAggregate(
     GROUP BY ${groupByCol}
     ORDER BY ${groupByCol}${limitClause}`;
 
-  const result = await adapter.executeQuery(sql);
+  const result = await executeReadOnlyQuery(adapter, sql);
   let groups =
     result.rows?.map((row: Record<string, unknown>) => {
       const vec = parseVector(row["average_vector"]);
@@ -227,7 +228,8 @@ async function handleVectorAggregate(
       );
     }
 
-    const result = await adapter.executeQuery(
+    const result = await executeReadOnlyQuery(
+      adapter,
       `SELECT avg(${target.columnName})::text as average_vector, count(*):: integer as count FROM ${target.tableName}${whereClause}`,
     );
     const row = result.rows?.[0] ?? {};

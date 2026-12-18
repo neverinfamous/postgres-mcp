@@ -12,6 +12,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
@@ -183,7 +184,8 @@ async function handleGroupedTimeSeries(
     ctx.queryParams !== undefined && ctx.queryParams.length > 0
       ? [ctx.queryParams]
       : [];
-  const result = await ctx.adapter.executeQuery(
+  const result = await executeReadOnlyQuery(
+    ctx.adapter,
     `WITH bucketed AS (
       SELECT "${groupBy}" as group_key,
              DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket,
@@ -239,7 +241,8 @@ async function handleUngroupedTimeSeries(
       ? [ctx.queryParams]
       : [];
   const countSelect = usingDefaultLimit ? ", COUNT(*) OVER () as total_buckets" : "";
-  const result = await ctx.adapter.executeQuery(
+  const result = await executeReadOnlyQuery(
+    ctx.adapter,
     `SELECT DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket, ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value, COUNT(*) as count${countSelect} FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause} GROUP BY DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") ORDER BY time_bucket DESC LIMIT ${String(ctx.effectiveLimit)}`,
     ...queryArg,
   );

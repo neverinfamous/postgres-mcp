@@ -13,6 +13,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { validateNumericColumn } from "./validators.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -58,7 +59,7 @@ export function createStatsOutliersTool(
           typeof parsed.limit === "number" &&
           Number.isFinite(parsed.limit) &&
           parsed.limit > 0
-            ? Math.trunc(parsed.limit)
+            ? Math.min(Math.trunc(parsed.limit), 10000)
             : 10000;
         if (
           parsed.threshold !== undefined &&
@@ -134,7 +135,7 @@ async function detectZScoreOutliers(
     FROM ${schemaPrefix}"${table}"
     ${whereClause}
   `;
-  const statsResult = await adapter.executeQuery(statsSql);
+  const statsResult = await executeReadOnlyQuery(adapter, statsSql);
   const statsRow = statsResult.rows?.[0];
 
   if (statsRow?.["mean"] == null || statsRow["stddev"] == null) {
@@ -174,7 +175,7 @@ async function detectZScoreOutliers(
     LIMIT ${String(effectiveMax)}
   `;
 
-  const outlierResult = await adapter.executeQuery(outlierSql);
+  const outlierResult = await executeReadOnlyQuery(adapter, outlierSql);
   const rawRows = outlierResult.rows ?? [];
   const totalOutliers =
     rawRows.length > 0 ? Number(rawRows[0]?.["total_outliers"] ?? rawRows.length) : 0;
@@ -213,6 +214,7 @@ async function detectIqrOutliers(
   limit: number,
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
+  const effectiveMax = Math.min(limit, maxOutliers);
   const { table, column, schemaPrefix, whereClause } = parts;
 
   // Get Q1, Q3, and count using PostgreSQL ordered-set aggregate functions
@@ -224,7 +226,7 @@ async function detectIqrOutliers(
     FROM ${schemaPrefix}"${table}"
     ${whereClause}
   `;
-  const statsResult = await adapter.executeQuery(statsSql);
+  const statsResult = await executeReadOnlyQuery(adapter, statsSql);
   const statsRow = statsResult.rows?.[0];
 
   if (statsRow?.["q1"] == null || statsRow["q3"] == null) {
@@ -247,22 +249,24 @@ async function detectIqrOutliers(
 
   // Find outliers — values outside IQR fences
   const outlierSql = `
-    SELECT "${column}" AS value, ctid::text
+    SELECT "${column}" AS value, ctid::text, COUNT(*) OVER () AS total_outliers
     FROM ${schemaPrefix}"${table}"
     ${whereClause ? whereClause + " AND" : "WHERE"}
       ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
     ORDER BY ABS("${column}" - ${String((q1 + q3) / 2)}) DESC
-    LIMIT ${String(limit)}
+    LIMIT ${String(effectiveMax)}
   `;
 
-  const outlierResult = await adapter.executeQuery(outlierSql);
-  const allOutliers = (outlierResult.rows ?? []).map((row) => ({
+  const outlierResult = await executeReadOnlyQuery(adapter, outlierSql);
+  const rawRows = outlierResult.rows ?? [];
+  const totalOutliers =
+    rawRows.length > 0 ? Number(rawRows[0]?.["total_outliers"] ?? rawRows.length) : 0;
+  const outliers = rawRows.map((row) => ({
     value: Number(row["value"]),
     ctid: asString(row["ctid"]),
   }));
 
-  const truncated = allOutliers.length > maxOutliers;
-  const outliers = truncated ? allOutliers.slice(0, maxOutliers) : allOutliers;
+  const truncated = totalOutliers > effectiveMax;
 
   const response: Record<string, unknown> = {
     success: true,
@@ -275,7 +279,7 @@ async function detectIqrOutliers(
 
   if (truncated) {
     response["truncated"] = true;
-    response["totalOutliers"] = allOutliers.length;
+    response["totalOutliers"] = totalOutliers;
   }
 
   return response;

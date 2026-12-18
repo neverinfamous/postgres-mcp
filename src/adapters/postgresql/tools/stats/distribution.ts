@@ -12,6 +12,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
@@ -89,7 +90,8 @@ async function computeDistributionMoments(
   `;
 
   const boundParams = [...(ctx.queryParams ?? []), ...(extraParams ?? [])];
-  const result = await ctx.adapter.executeQuery(
+  const result = await executeReadOnlyQuery(
+    ctx.adapter,
     statsQuery,
     ...(boundParams.length > 0 ? [boundParams] : []),
   );
@@ -132,7 +134,8 @@ async function generateDistributionHistogram(
   `;
 
   const boundParams = [...(ctx.queryParams ?? []), ...(extraParams ?? [])];
-  const result = await ctx.adapter.executeQuery(
+  const result = await executeReadOnlyQuery(
+    ctx.adapter,
     histogramQuery,
     ...(boundParams.length > 0 ? [boundParams] : []),
   );
@@ -175,7 +178,11 @@ async function fetchGroupedMoments(
     GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.mean_val, s.stddev_val, s.n
     ORDER BY s.group_key
   `;
-  const momentsResult = await ctx.adapter.executeQuery(momentsSql, ...paramPrefix);
+  const momentsResult = await executeReadOnlyQuery(
+    ctx.adapter,
+    momentsSql,
+    ...paramPrefix,
+  );
   return (momentsResult.rows ?? []).filter(
     (r) => r["min_val"] != null && r["max_val"] != null,
   );
@@ -207,7 +214,11 @@ async function fetchGroupedHistograms(
     GROUP BY b.group_key, WIDTH_BUCKET(t."${ctx.column}", b.min_val, b.max_val + 0.0001, ${String(ctx.numBuckets)})
     ORDER BY b.group_key, bucket
   `;
-  const histResult = await ctx.adapter.executeQuery(histSql, ...paramPrefix);
+  const histResult = await executeReadOnlyQuery(
+    ctx.adapter,
+    histSql,
+    ...paramPrefix,
+  );
   const map = new Map<string, HistogramBucket[]>();
   for (const row of histResult.rows ?? []) {
     const keyStr = JSON.stringify(row["group_key"] ?? null);

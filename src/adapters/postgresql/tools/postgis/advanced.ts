@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
   quoteCatalogIdentifier,
   sanitizeIdentifier,
@@ -177,7 +178,7 @@ async function handleGeoTransform(
     const fetchLimitClause =
       effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
     const sql = `SELECT ${selectCols} FROM ${qualifiedTable} ${whereClause} ${fetchLimitClause}`;
-    const result = await adapter.executeQuery(sql);
+    const result = await executeReadOnlyQuery(adapter, sql);
     const rawRows = result.rows ?? [];
     const hasMore = effectiveLimit > 0 && rawRows.length > effectiveLimit;
     const rows = hasMore ? rawRows.slice(0, effectiveLimit) : rawRows;
@@ -192,7 +193,8 @@ async function handleGeoTransform(
     };
 
     if (hasMore) {
-      const countResult = await adapter.executeQuery(
+      const countResult = await executeReadOnlyQuery(
+        adapter,
         `SELECT COUNT(*) as cnt FROM ${qualifiedTable} ${whereClause}`,
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);

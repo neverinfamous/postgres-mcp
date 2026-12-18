@@ -16,6 +16,7 @@ import {
   asOptionalString,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
@@ -155,8 +156,8 @@ async function runNormalizeQuery(
   const finalSql = fetchLimit > 0 ? `${sql} LIMIT ${String(fetchLimit)}` : sql;
   const result =
     queryParams !== undefined
-      ? await adapter.executeQuery(finalSql, queryParams)
-      : await adapter.executeQuery(finalSql);
+      ? await executeReadOnlyQuery(adapter, finalSql, queryParams)
+      : await executeReadOnlyQuery(adapter, finalSql);
 
   let rows = result.rows ?? [];
   let isTruncated = false;
@@ -167,11 +168,13 @@ async function runNormalizeQuery(
     rows = rows.slice(0, effectiveLimit);
     const countResult =
       queryParams !== undefined
-        ? await adapter.executeQuery(
+        ? await executeReadOnlyQuery(
+            adapter,
             `SELECT COUNT(*) as total FROM (${sql}) sub`,
             queryParams,
           )
-        : await adapter.executeQuery(
+        : await executeReadOnlyQuery(
+            adapter,
             `SELECT COUNT(*) as total FROM (${sql}) sub`,
           );
     exactTotalCount = Number(countResult.rows?.[0]?.["total"] ?? rows.length);

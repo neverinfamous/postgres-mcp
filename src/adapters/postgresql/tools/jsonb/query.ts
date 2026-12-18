@@ -13,6 +13,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString, asNullableString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
@@ -92,14 +93,14 @@ async function handleJsonbAgg(
         ? sanitizeIdentifier(trimmedGroup)
         : assertSafeSqlFragment(trimmedGroup, "groupBy");
       const sql = `SELECT ${groupExpr} as group_key, jsonb_agg(${selectExpr}${orderByClause}) as items FROM ${qualifiedTable} t${whereClause} GROUP BY ${groupExpr}${limitClause}`;
-      const result = await adapter.executeQuery(sql);
+      const result = await executeReadOnlyQuery(adapter, sql);
       const rows = result.rows ?? [];
       return { success: true, count: rows.length, grouped: true, result: rows };
     }
 
     const innerSql = `SELECT * FROM ${qualifiedTable} t${whereClause}${orderByClause}${limitClause}`;
     const sql = `SELECT jsonb_agg(${selectExpr.replace(/\bt\./g, "sub.")}) as result FROM (${innerSql}) sub`;
-    const result = await adapter.executeQuery(sql);
+    const result = await executeReadOnlyQuery(adapter, sql);
     const arr = result.rows?.[0]?.["result"] ?? [];
     const count = Array.isArray(arr) ? arr.length : 0;
     const response: Record<string, unknown> = {
@@ -171,7 +172,7 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
             ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
             : "";
           const sql = `SELECT DISTINCT jsonb_object_keys(${sanitizeIdentifier(column)}) as key FROM ${qualifiedTable}${whereClause} LIMIT 1000`;
-          const result = await adapter.executeQuery(sql);
+          const result = await executeReadOnlyQuery(adapter, sql);
           keys = (result.rows ?? []).map((r) => asString(r["key"]));
         }
 
@@ -241,7 +242,7 @@ export function createJsonbTypeofTool(
           const queryParams = pathArray
             ? [parsed.json, pathArray]
             : [parsed.json];
-          const result = await adapter.executeQuery(sql, queryParams);
+          const result = await executeReadOnlyQuery(adapter, sql, queryParams);
           types = (result.rows ?? []).map((r) => asNullableString(r["type"]));
         } else {
           if (!table || !column) {
@@ -264,7 +265,7 @@ export function createJsonbTypeofTool(
           // Include column IS NULL check to disambiguate NULL column vs null path result
           const sql = `SELECT jsonb_typeof(${quotedCol}${pathExpr}) as type, (${quotedCol} IS NULL) as column_null FROM ${qualifiedTable}${whereClause} LIMIT 1000`;
           const queryParams = pathArray ? [pathArray] : [];
-          const result = await adapter.executeQuery(sql, queryParams);
+          const result = await executeReadOnlyQuery(adapter, sql, queryParams);
           types = (result.rows ?? []).map((r) => asNullableString(r["type"]));
           columnNull =
             result.rows?.some((r) => r["column_null"] === true) ?? false;

@@ -13,6 +13,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
@@ -86,7 +87,8 @@ async function fetchGroupedCorrelation(
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
   `;
-  const result = await adapter.executeQuery(
+  const result = await executeReadOnlyQuery(
+    adapter,
     sql,
     ...(queryParams !== undefined && queryParams.length > 0
       ? [queryParams]
@@ -147,7 +149,8 @@ async function handleStatsCorrelation(
       FROM ${schemaPrefix}"${table}"
       ${whereClause}
     `;
-    const result = await adapter.executeQuery(
+    const result = await executeReadOnlyQuery(
+      adapter,
       sql,
       ...(queryParams !== undefined && queryParams.length > 0
         ? [queryParams]
@@ -248,7 +251,8 @@ async function fetchGroupedRegression(
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
   `;
-  const result = await adapter.executeQuery(
+  const result = await executeReadOnlyQuery(
+    adapter,
     sql,
     ...(queryParams !== undefined && queryParams.length > 0
       ? [queryParams]
@@ -315,7 +319,8 @@ async function handleStatsRegression(
       FROM ${schemaPrefix}"${table}"
       ${whereClause}
     `;
-    const result = await adapter.executeQuery(
+    const result = await executeReadOnlyQuery(
+      adapter,
       sql,
       ...(queryParams !== undefined && queryParams.length > 0
         ? [queryParams]

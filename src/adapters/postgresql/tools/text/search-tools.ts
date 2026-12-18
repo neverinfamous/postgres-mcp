@@ -14,6 +14,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
@@ -93,7 +94,9 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
         const limitClause = buildLimitClause(limitVal + 1);
 
         const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
-        const result = await adapter.executeQuery(sql, [parsed.pattern]);
+        const result = await executeReadOnlyQuery(adapter, sql, [
+          parsed.pattern,
+        ]);
         const allRows = result.rows ?? [];
         const truncated = allRows.length > limitVal;
         const rows = truncated ? allRows.slice(0, limitVal) : allRows;

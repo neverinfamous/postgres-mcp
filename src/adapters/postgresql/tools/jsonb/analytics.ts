@@ -17,6 +17,7 @@ import {
   asNumber,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
@@ -202,10 +203,11 @@ async function handleJsonbSecurityScan(
       GROUP BY key`;
 
     const [countResult, secResult] = await Promise.all([
-      adapter.executeQuery(
+      executeReadOnlyQuery(
+        adapter,
         `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
       ),
-      adapter.executeQuery(combinedSql),
+      executeReadOnlyQuery(adapter, combinedSql),
     ]);
     const actualRowsScanned = asNumber(countResult.rows?.[0]?.["count"]);
     const issues = (secResult.rows ?? []).map((row) => ({
@@ -309,7 +311,8 @@ async function handleJsonbStats(
     }
 
     const [basicResult, topKeys, typeResult] = await Promise.all([
-      adapter.executeQuery(
+      executeReadOnlyQuery(
+        adapter,
         `SELECT COUNT(*) as total_rows, COUNT(${columnName}) as non_null_count,
                 AVG(length(${columnName}::text))::int as avg_size_bytes,
                 MAX(length(${columnName}::text)) as max_size_bytes
@@ -323,7 +326,8 @@ async function handleJsonbStats(
         sample,
         rawKeyLimit,
       ),
-      adapter.executeQuery(
+      executeReadOnlyQuery(
+        adapter,
         `SELECT jsonb_typeof(${columnName}) as type, COUNT(*) as count
          FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t
          GROUP BY jsonb_typeof(${columnName})`,

@@ -13,6 +13,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
@@ -123,7 +124,7 @@ export function createStatsRowNumberTool(
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
 
         return {
@@ -177,7 +178,7 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
 
         return {
@@ -251,7 +252,8 @@ export function createStatsLagLeadTool(
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(
+        const result = await executeReadOnlyQuery(
+          adapter,
           sql,
           ...(bindParams.length > 0 ? [bindParams] : []),
         );
@@ -307,7 +309,7 @@ export function createStatsRunningTotalTool(
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
 
         return {
@@ -365,7 +367,7 @@ export function createStatsMovingAvgTool(
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
 
         return {
@@ -416,7 +418,7 @@ export function createStatsNtileTool(adapter: PostgresAdapter): ToolDefinition {
           LIMIT ${String(limit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
 
         return {

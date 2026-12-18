@@ -190,7 +190,9 @@ export function createMockPostgresAdapter(): Partial<PostgresAdapter> &
     executeReadOnlyPoolQuery: vi
       .fn()
       .mockImplementation((sql: string, params?: unknown[]) =>
-        executeQueryMock(sql, params),
+        params !== undefined
+          ? executeQueryMock(sql, params)
+          : executeQueryMock(sql),
       ),
     executeWriteQuery: vi.fn().mockResolvedValue(mockQueryResult),
     beginTransaction: vi.fn().mockResolvedValue("txn-123"),

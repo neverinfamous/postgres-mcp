@@ -14,6 +14,7 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -286,7 +287,8 @@ async function handleBuffer(
         : `ST_AsGeoJSON(${bufferExpr}) as buffer_geojson`;
     const limitClause =
       effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit + 1)}` : "";
-    const result = await adapter.executeQuery(
+    const result = await executeReadOnlyQuery(
+      adapter,
       `SELECT ${selectCols} FROM ${qualifiedTable}${whereClause}${limitClause}`,
       [parsed.distance],
     );
@@ -298,7 +300,8 @@ async function handleBuffer(
       rows,
     };
     if (isTruncated) {
-      const countResult = await adapter.executeQuery(
+      const countResult = await executeReadOnlyQuery(
+        adapter,
         `SELECT COUNT(*) as cnt FROM ${qualifiedTable}${whereClause}`,
       );
       const totalCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);

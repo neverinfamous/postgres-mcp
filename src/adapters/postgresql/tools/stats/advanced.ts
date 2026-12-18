@@ -13,6 +13,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
   quoteCatalogIdentifier,
@@ -139,7 +140,7 @@ async function handleStatsTopN(
       ORDER BY "${column}" ${direction.toUpperCase()}
       LIMIT ${String(finalN)}
     `;
-    const result = await adapter.executeQuery(sql);
+    const result = await executeReadOnlyQuery(adapter, sql);
     const rows = result.rows ?? [];
 
     const response: Record<string, unknown> = {
@@ -217,7 +218,7 @@ export function createStatsDistinctTool(
           LIMIT ${String(finalLimit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
         const values = rows.map((row) => row["value"]);
         const distinctCount =
@@ -282,7 +283,7 @@ export function createStatsFrequencyTool(
           LIMIT ${String(finalLimit)}
         `;
 
-        const result = await adapter.executeQuery(sql);
+        const result = await executeReadOnlyQuery(adapter, sql);
         const rows = result.rows ?? [];
         const distribution = rows.map((row) => ({
           value: row["value"],
@@ -422,7 +423,7 @@ async function handleStatsSummary(
       FROM ${schemaPrefix}"${table}"
       ${whereClause}
     `;
-    const result = await adapter.executeQuery(sql);
+    const result = await executeReadOnlyQuery(adapter, sql);
     const row = result.rows?.[0];
 
     const summaries = targetColumns.map((col) => {

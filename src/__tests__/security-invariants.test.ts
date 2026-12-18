@@ -38,6 +38,13 @@ import { CodeModeSecurityManager } from "../codemode/security.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { parseJsonbValue } from "../adapters/postgresql/schemas/jsonb/utils.js";
 import { parseDocFilter } from "../adapters/postgresql/tools/docstore/helpers.js";
+import { createMigrationRisksTool } from "../adapters/postgresql/tools/introspection/migration-risks.js";
+import {
+  parseSelectAlias,
+  sanitizeJsonbSelectExpr,
+} from "../adapters/postgresql/tools/jsonb/read.js";
+import { createLocksResource } from "../adapters/postgresql/resources/locks.js";
+import { resolveColumnDefault } from "../adapters/postgresql/schemas/core/reference-helpers.js";
 import { getMonitoringTools } from "../adapters/postgresql/tools/monitoring/index.js";
 import { assertJsonShapeBounds } from "../transports/http/body-and-bind.js";
 import { HttpTransport } from "../transports/http/server.js";
@@ -631,5 +638,105 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const f2 = parseDocFilter(JSON.stringify({ status: "inactive", age: { $gt: 18 } }));
     expect(f2.where).toContain("AND");
     expect(f2.params).toEqual(["inactive", "18"]);
+  });
+
+  it("enforces read-only pool dispatch on all read-only tools using sanitizeWhereClause", () => {
+    const toolsRoot = path.resolve(
+      process.cwd(),
+      "src/adapters/postgresql/tools",
+    );
+    const writeAllowlist = new Set([
+      "jsonb/write.ts",
+      "jsonb/write-builders.ts",
+      "core/indexes.ts",
+    ]);
+    const files = collectNonTestSourceFiles(toolsRoot);
+    const missingReadOnlyDispatch: string[] = [];
+
+    for (const filePath of files) {
+      const rel = path.relative(toolsRoot, filePath).replace(/\\/g, "/");
+      if (writeAllowlist.has(rel)) continue;
+      const content = fs.readFileSync(filePath, "utf8");
+      if (
+        content.includes("sanitizeWhereClause") &&
+        !content.includes("executeReadOnlyQuery") &&
+        !content.includes("executeReadOnlyPoolQuery")
+      ) {
+        missingReadOnlyDispatch.push(rel);
+      }
+    }
+    expect(missingReadOnlyDispatch).toEqual([]);
+  });
+
+  it("blocks ReDoS in pg_migration_risks, nextval in JSONB select, prototype keys in defaults, and leaks in locks resource", async () => {
+    const mock = createMockPostgresAdapter();
+    const migrationTool = createMigrationRisksTool(
+      mock as unknown as PostgresAdapter,
+    );
+    const adversarialStmts = Array.from({ length: 500 }, () =>
+      "ALTER TABLE ".repeat(4000),
+    );
+    const startMs = performance.now();
+    const riskRes = (await migrationTool.handler(
+      { statements: adversarialStmts },
+      createMockRequestContext(),
+    )) as { success: boolean; summary: { totalStatements: number } };
+    const elapsedMs = performance.now() - startMs;
+    expect(riskRes.success).toBe(true);
+    expect(riskRes.summary.totalStatements).toBe(500);
+    expect(elapsedMs).toBeLessThan(10_000);
+
+    const detected = (await migrationTool.handler(
+      {
+        statements: [
+          "ALTER TABLE users ALTER COLUMN email SET NOT NULL",
+          "DROP SCHEMA legacy CASCADE",
+          "ALTER TABLE orders ADD CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES users(id)",
+        ],
+      },
+      createMockRequestContext(),
+    )) as { success: boolean; risks: { severity: string }[] };
+    expect(detected.success).toBe(true);
+    expect(detected.risks.length).toBeGreaterThanOrEqual(3);
+
+    expect(() => sanitizeJsonbSelectExpr("nextval('public.seq')")).toThrow();
+    const aliasStart = performance.now();
+    const parsedAlias = parseSelectAlias(`col${" ".repeat(20000)}x`);
+    expect(performance.now() - aliasStart).toBeLessThan(100);
+    expect(parsedAlias.expr).toContain("col");
+
+    expect(resolveColumnDefault("constructor")).toBe("'constructor'");
+    expect(resolveColumnDefault("__proto__")).toBe("'__proto__'");
+
+    mock.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          locktype: "relation",
+          mode: "AccessShareLock",
+          granted: true,
+          pid: 42,
+          usename: "app",
+          application_name: "evil\u001b[31m_client",
+          client_addr: "127.0.0.1",
+          state: "active",
+          wait_event_type: "",
+          wait_event: "",
+          relation: "users",
+          query_preview: "ALTER ROLE app WITH PASSWORD 'supersecret'",
+          query_duration_seconds: 1,
+          total_count: 1,
+        },
+      ],
+    });
+    mock.executeQuery.mockResolvedValueOnce({ rows: [{ count: 1 }] });
+    const locksRes = (await createLocksResource(
+      mock as unknown as PostgresAdapter,
+    ).handler("postgres://locks", createMockRequestContext())) as {
+      lockDetails: { query_preview: string; application_name: string }[];
+      untrustedQueryDigest?: string;
+    };
+    expect(locksRes.lockDetails[0]?.query_preview).not.toContain("supersecret");
+    expect(locksRes.lockDetails[0]?.application_name).not.toContain("\u001b");
+    expect(locksRes.untrustedQueryDigest).toContain("evil");
   });
 });

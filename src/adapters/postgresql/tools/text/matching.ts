@@ -14,6 +14,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
@@ -100,7 +101,7 @@ async function handleTrigramSimilarity(
                         WHERE similarity(${columnName}, $1) > ${String(thresh)}${additionalWhere}
                         ORDER BY similarity DESC${limitClause}`;
 
-    const result = await adapter.executeQuery(sql, [parsed.value]);
+    const result = await executeReadOnlyQuery(adapter, sql, [parsed.value]);
     const allRows = result.rows ?? [];
     const truncated = allRows.length > limitVal;
     const rows = truncated ? allRows.slice(0, limitVal) : allRows;
@@ -197,7 +198,7 @@ async function handleFuzzyMatch(
       sql = `SELECT ${selectCols}, levenshtein(${columnName}, $1) as distance FROM ${tableName} WHERE levenshtein(${columnName}, $1) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
     }
 
-    const result = await adapter.executeQuery(sql, [parsed.value]);
+    const result = await executeReadOnlyQuery(adapter, sql, [parsed.value]);
     const allRows = result.rows ?? [];
     const truncated = allRows.length > limitVal;
     const rows = truncated ? allRows.slice(0, limitVal) : allRows;
@@ -265,7 +266,7 @@ async function handleRegexpMatch(
     const limitClause = buildLimitClause(limitVal + 1);
 
     const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;
-    const result = await adapter.executeQuery(sql, [parsed.pattern]);
+    const result = await executeReadOnlyQuery(adapter, sql, [parsed.pattern]);
     const allRows = result.rows ?? [];
     const truncated = allRows.length > limitVal;
     const rows = truncated ? allRows.slice(0, limitVal) : allRows;

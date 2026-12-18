@@ -21,18 +21,79 @@ import {
   MigrationRisksOutputSchema,
 } from "../../schemas/index.js";
 
-/** DDL patterns and their associated risks */
-const DDL_RISK_PATTERNS: {
-  pattern: RegExp;
+/** Linear O(N) token-sequence matcher for a single DDL statement. */
+interface DdlRiskRule {
+  match: (words: readonly string[]) => boolean;
   category: string;
   riskLevel: "low" | "medium" | "high" | "critical";
   description: string;
   mitigation?: string;
   requiresDowntime: boolean;
   lockImpact: string;
-}[] = [
+}
+
+function findWordSeq(
+  words: readonly string[],
+  seq: readonly string[],
+  start = 0,
+): number {
+  const limit = words.length - seq.length;
+  for (let i = start; i <= limit; i++) {
+    let matched = true;
+    for (let j = 0; j < seq.length; j++) {
+      if (words[i + j] !== seq[j]) {
+        matched = false;
+        break;
+      }
+    }
+    if (matched) return i;
+  }
+  return -1;
+}
+
+function hasWordSeq(
+  words: readonly string[],
+  seq: readonly string[],
+  notFollowedBy?: readonly string[],
+): boolean {
+  let pos = 0;
+  while (pos <= words.length - seq.length) {
+    const idx = findWordSeq(words, seq, pos);
+    if (idx === -1) return false;
+    if (!notFollowedBy) return true;
+    const after = idx + seq.length;
+    let excluded = after + notFollowedBy.length <= words.length;
+    if (excluded) {
+      for (let j = 0; j < notFollowedBy.length; j++) {
+        if (words[after + j] !== notFollowedBy[j]) {
+          excluded = false;
+          break;
+        }
+      }
+    }
+    if (!excluded) return true;
+    pos = idx + 1;
+  }
+  return false;
+}
+
+function hasOrderedWordSeqs(
+  words: readonly string[],
+  seqs: readonly (readonly string[])[],
+): boolean {
+  let pos = 0;
+  for (const seq of seqs) {
+    const idx = findWordSeq(words, seq, pos);
+    if (idx === -1) return false;
+    pos = idx + seq.length;
+  }
+  return true;
+}
+
+/** DDL risk rules evaluated via O(N) token-sequence matchers (zero backtracking). */
+const DDL_RISK_RULES: DdlRiskRule[] = [
   {
-    pattern: /\bDROP\s+TABLE\b/i,
+    match: (w) => hasWordSeq(w, ["DROP", "TABLE"]),
     category: "data_loss",
     riskLevel: "critical",
     description: "DROP TABLE permanently deletes the table and all its data",
@@ -42,7 +103,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE on the table",
   },
   {
-    pattern: /\bTRUNCATE\b/i,
+    match: (w) => hasWordSeq(w, ["TRUNCATE"]),
     category: "data_loss",
     riskLevel: "critical",
     description: "TRUNCATE removes all rows from the table",
@@ -51,7 +112,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE on the table",
   },
   {
-    pattern: /\bDROP\s+COLUMN\b/i,
+    match: (w) => hasWordSeq(w, ["DROP", "COLUMN"]),
     category: "data_loss",
     riskLevel: "high",
     description: "DROP COLUMN permanently removes the column and its data",
@@ -61,7 +122,9 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE on the table",
   },
   {
-    pattern: /\bALTER\s+(?:TABLE|COLUMN)\b.*\bSET\s+NOT\s+NULL\b/i,
+    match: (w) =>
+      hasOrderedWordSeqs(w, [["ALTER", "TABLE"], ["SET", "NOT", "NULL"]]) ||
+      hasOrderedWordSeqs(w, [["ALTER", "COLUMN"], ["SET", "NOT", "NULL"]]),
     category: "constraint",
     riskLevel: "high",
     description:
@@ -72,7 +135,8 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE during verification scan",
   },
   {
-    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+(?:CONSTRAINT\b[^;]{0,500}\b)?FOREIGN\s+KEY\b/i,
+    match: (w) =>
+      hasOrderedWordSeqs(w, [["ALTER", "TABLE"], ["ADD"], ["FOREIGN", "KEY"]]),
     category: "constraint",
     riskLevel: "medium",
     description: "Adding a foreign key requires validating all existing rows",
@@ -82,7 +146,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "SHARE ROW EXCLUSIVE on both tables",
   },
   {
-    pattern: /\bCREATE\s+TABLE\b(?!\s+IF\s+NOT\s+EXISTS)/i,
+    match: (w) => hasWordSeq(w, ["CREATE", "TABLE"], ["IF", "NOT", "EXISTS"]),
     category: "schema_change",
     riskLevel: "low",
     description:
@@ -93,7 +157,8 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (brief)",
   },
   {
-    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+COLUMN\b/i,
+    match: (w) =>
+      hasOrderedWordSeqs(w, [["ALTER", "TABLE"], ["ADD", "COLUMN"]]),
     category: "schema_change",
     riskLevel: "low",
     description:
@@ -102,7 +167,12 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (very brief)",
   },
   {
-    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+COLUMN\b[^;]{0,1000}\bDEFAULT\b/i,
+    match: (w) =>
+      hasOrderedWordSeqs(w, [
+        ["ALTER", "TABLE"],
+        ["ADD", "COLUMN"],
+        ["DEFAULT"],
+      ]),
     category: "schema_change",
     riskLevel: "medium",
     description:
@@ -113,7 +183,12 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (metadata-only on PG >= 11)",
   },
   {
-    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bALTER\s+COLUMN\b[^;]{0,1000}\bTYPE\b/i,
+    match: (w) =>
+      hasOrderedWordSeqs(w, [
+        ["ALTER", "TABLE"],
+        ["ALTER", "COLUMN"],
+        ["TYPE"],
+      ]),
     category: "schema_change",
     riskLevel: "high",
     description: "Changing column type requires rewriting the entire table",
@@ -123,7 +198,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE for the entire rewrite",
   },
   {
-    pattern: /\bCREATE\s+INDEX\b(?!\s+CONCURRENTLY)/i,
+    match: (w) => hasWordSeq(w, ["CREATE", "INDEX"], ["CONCURRENTLY"]),
     category: "locking",
     riskLevel: "high",
     description:
@@ -133,7 +208,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "SHARE lock on the table (blocks INSERT/UPDATE/DELETE)",
   },
   {
-    pattern: /\bCREATE\s+INDEX\s+CONCURRENTLY\b/i,
+    match: (w) => hasWordSeq(w, ["CREATE", "INDEX", "CONCURRENTLY"]),
     category: "locking",
     riskLevel: "low",
     description:
@@ -142,7 +217,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "No blocking locks (uses ShareUpdateExclusiveLock)",
   },
   {
-    pattern: /\bDROP\s+INDEX\b(?!\s+CONCURRENTLY)/i,
+    match: (w) => hasWordSeq(w, ["DROP", "INDEX"], ["CONCURRENTLY"]),
     category: "locking",
     riskLevel: "medium",
     description:
@@ -153,7 +228,10 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (brief)",
   },
   {
-    pattern: /\bRENAME\s+(?:TABLE|COLUMN|TO)\b/i,
+    match: (w) =>
+      hasWordSeq(w, ["RENAME", "TABLE"]) ||
+      hasWordSeq(w, ["RENAME", "COLUMN"]) ||
+      hasWordSeq(w, ["RENAME", "TO"]),
     category: "breaking_change",
     riskLevel: "high",
     description:
@@ -164,7 +242,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (brief)",
   },
   {
-    pattern: /\bDROP\s+SCHEMA\b.*\bCASCADE\b/i,
+    match: (w) => hasOrderedWordSeqs(w, [["DROP", "SCHEMA"], ["CASCADE"]]),
     category: "data_loss",
     riskLevel: "critical",
     description:
@@ -192,12 +270,29 @@ const RISK_ORDER: Record<"low" | "medium" | "high" | "critical", number> = {
   critical: 3,
 };
 
-function normalizeDdlForRiskScan(stmt: string): string {
+function tokenizeDdlSubStatements(stmt: string): string[][] {
+  const chunks: string[][] = [[]];
   try {
     const tokens = tokenizePgSql(stmt);
-    return tokens.map((t) => (t.kind === "string" ? "_" : t.raw)).join(" ");
+    for (const t of tokens) {
+      if (t.kind === "semi") {
+        chunks.push([]);
+      } else if (t.kind === "word") {
+        chunks[chunks.length - 1]?.push(t.upper);
+      }
+    }
+    return chunks;
   } catch {
-    return stmt;
+    const fallbackRe = /[a-zA-Z_][a-zA-Z0-9_]*|;/g;
+    let m: RegExpExecArray | null;
+    while ((m = fallbackRe.exec(stmt)) !== null) {
+      if (m[0] === ";") {
+        chunks.push([]);
+      } else {
+        chunks[chunks.length - 1]?.push(m[0].toUpperCase());
+      }
+    }
+    return chunks;
   }
 }
 
@@ -214,23 +309,23 @@ function evaluateStatementRisks(
   let requiresDowntime = false;
   let highestRiskLevel: "low" | "medium" | "high" | "critical" = "low";
   const preview = stmt.length > 200 ? stmt.slice(0, 200) + "..." : stmt;
-  const normalized = normalizeDdlForRiskScan(stmt);
+  const subStatements = tokenizeDdlSubStatements(stmt);
 
-  for (const pattern of DDL_RISK_PATTERNS) {
-    if (!pattern.pattern.test(normalized)) continue;
+  for (const rule of DDL_RISK_RULES) {
+    if (!subStatements.some((words) => rule.match(words))) continue;
     risks.push({
       statement: preview,
       statementIndex,
-      severity: pattern.riskLevel,
-      category: pattern.category,
-      description: pattern.description,
-      mitigation: pattern.mitigation,
+      severity: rule.riskLevel,
+      category: rule.category,
+      description: rule.description,
+      mitigation: rule.mitigation,
     });
-    if (pattern.requiresDowntime) requiresDowntime = true;
-    if (RISK_ORDER[pattern.riskLevel] > RISK_ORDER[highestRiskLevel]) {
-      highestRiskLevel = pattern.riskLevel;
+    if (rule.requiresDowntime) requiresDowntime = true;
+    if (RISK_ORDER[rule.riskLevel] > RISK_ORDER[highestRiskLevel]) {
+      highestRiskLevel = rule.riskLevel;
     }
-    lockImpacts.add(pattern.lockImpact);
+    lockImpacts.add(rule.lockImpact);
   }
   return { risks, requiresDowntime, highestRiskLevel };
 }

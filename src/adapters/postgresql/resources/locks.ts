@@ -13,6 +13,7 @@ import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { asBoolean, asNumber, asString } from "../../../utils/type-guards.js";
 import {
   fenceUntrustedContent,
+  redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
 
@@ -45,13 +46,15 @@ function mapLockRow(row: Record<string, unknown>): LockRow {
     granted: asBoolean(row["granted"]),
     pid: asNumber(row["pid"]),
     usename: asString(row["usename"]),
-    application_name: asString(row["application_name"]),
+    application_name: sanitizeLogText(asString(row["application_name"])),
     client_addr: asString(row["client_addr"]),
     state: asString(row["state"]),
     wait_event_type: asString(row["wait_event_type"]),
     wait_event: asString(row["wait_event"]),
     relation: asString(row["relation"]),
-    query_preview: sanitizeLogText(asString(row["query_preview"])),
+    query_preview: sanitizeLogText(
+      redactPgSqlLiterals(asString(row["query_preview"])),
+    ),
     query_duration_seconds: asNumber(row["query_duration_seconds"]),
   };
 }
@@ -147,9 +150,10 @@ export function createLocksResource(
           ? `No locks detected. ${String(activeSessions)} active sessions. Empty result is normal when queries complete quickly.`
           : `${String(totalLocks)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
 
-      const untrustedQueries = locks
-        .map((l) => l.query_preview)
-        .filter((q) => q !== "");
+      const untrustedItems = [
+        ...locks.map((l) => l.query_preview),
+        ...locks.map((l) => l.application_name),
+      ].filter((s) => s !== "");
 
       return {
         totalLocks,
@@ -157,10 +161,10 @@ export function createLocksResource(
         blockingLocks: blockingLocks.length,
         activeSessions,
         lockDetails: locks,
-        ...(untrustedQueries.length > 0
+        ...(untrustedItems.length > 0
           ? {
               untrustedQueryDigest: fenceUntrustedContent(
-                untrustedQueries.join("\n"),
+                untrustedItems.join("\n"),
                 4096,
               ),
             }
