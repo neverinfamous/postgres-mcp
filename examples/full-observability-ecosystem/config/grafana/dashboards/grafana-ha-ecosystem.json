@@ -543,7 +543,16 @@
             "spanNulls": false
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "XLog Replayed" },
+            "properties": [
+              { "id": "unit", "value": "bytes" },
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "custom.axisLabel", "value": "LSN Bytes" }
+            ]
+          }
+        ]
       },
       "options": {
         "tooltip": {
