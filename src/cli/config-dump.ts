@@ -92,9 +92,14 @@ function buildRedactedServerDump(
         nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
         nonEmptyEnv(env["ALLOWED_HOSTS"]),
     ),
-    allowedIoRoots:
-      parseAllowedIoRoots(options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"]) ??
-      [],
+    allowedIoRoots: (() => {
+      rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
+      return (
+        parseAllowedIoRoots(
+          options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"],
+        ) ?? []
+      );
+    })(),
     allowUnauthenticatedNetwork: resolveDumpBool(
       options.allowUnauthenticatedNetwork,
       env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],

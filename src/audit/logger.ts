@@ -28,6 +28,7 @@ import type {
   AuditSearchFilters,
   SystemDb,
 } from "../observability/system-db.js";
+import type { AuditConfig, AuditEntry } from "./types.js";
 
 const VALID_CATEGORIES = new Set<string>([
   "read",
@@ -101,7 +102,6 @@ function serializeAuditLine(entry: AuditEntry): string {
     ...(truncatedError !== undefined ? { error: truncatedError } : {}),
   });
 }
-import type { AuditConfig, AuditEntry } from "./types.js";
 
 /** Maximum entries to buffer before forcing a flush */
 const BUFFER_HIGH_WATER = 50;

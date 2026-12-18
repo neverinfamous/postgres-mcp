@@ -230,7 +230,18 @@ function extractFromList(
       expectRelation = false;
       continue;
     }
-    if (tok.kind === "comma" || (tok.kind === "word" && (tok.upper === "JOIN" || tok.upper === "USING"))) {
+    if (tok.kind === "word" && tok.upper === "USING") {
+      if (tokens[idx + 1]?.kind === "lparen") {
+        // JOIN ... USING (col1, col2) lists join columns, not relations
+        idx = Math.min(skipParenGroup(parenEnd, idx + 1, tokens.length), end);
+        expectRelation = false;
+      } else {
+        expectRelation = true;
+        idx++;
+      }
+      continue;
+    }
+    if (tok.kind === "comma" || (tok.kind === "word" && tok.upper === "JOIN")) {
       expectRelation = true;
       idx++;
       continue;

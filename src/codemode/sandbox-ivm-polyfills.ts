@@ -57,12 +57,14 @@ export const SANDBOX_POLYFILLS_JS = `
       const c2 = BASE64_LOOKUP[clean.charCodeAt(i + 1)] ?? -1;
       const ch3 = clean.charCodeAt(i + 2);
       const ch4 = clean.charCodeAt(i + 3);
-      const c3 = ch3 === 61 ? 0 : (BASE64_LOOKUP[ch3] ?? -1);
-      const c4 = ch4 === 61 ? 0 : (BASE64_LOOKUP[ch4] ?? -1);
+      const has3 = i + 2 < clean.length && ch3 !== 61;
+      const has4 = i + 3 < clean.length && ch4 !== 61;
+      const c3 = has3 ? (BASE64_LOOKUP[ch3] ?? -1) : 0;
+      const c4 = has4 ? (BASE64_LOOKUP[ch4] ?? -1) : 0;
       const triplet = (c1 << 18) | (c2 << 12) | (c3 << 6) | c4;
       chunk.push((triplet >> 16) & 0xff);
-      if (ch3 !== 61) chunk.push((triplet >> 8) & 0xff);
-      if (ch4 !== 61) chunk.push(triplet & 0xff);
+      if (has3) chunk.push((triplet >> 8) & 0xff);
+      if (has4) chunk.push(triplet & 0xff);
       if (chunk.length >= POLY_CHUNK) {
         parts.push(polyApply(polyFromCharCode, null, chunk));
         chunk.length = 0;
@@ -305,7 +307,8 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     const hasSpecialArg = (val, depth, budget) => {
       if (budget.remaining <= 0) return true;
       budget.remaining--;
-      if (depth > 8 || val === null) return false;
+      if (val === null) return false;
+      if (depth > 8) return true;
       const t = typeof val;
       if (t === "bigint") return true;
       if (t !== "object") return false;

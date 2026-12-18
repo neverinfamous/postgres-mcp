@@ -146,9 +146,19 @@ export class HttpTransport {
       this.server.headersTimeout =
         this.config.headersTimeoutMs ?? HTTP_HEADERS_TIMEOUT_MS;
 
-      this.server.on("error", reject);
+      const onStartupError = (err: Error): void => {
+        reject(err);
+      };
+      this.server.once("error", onStartupError);
 
       this.server.listen(this.config.port, this.config.host, () => {
+        this.server?.off("error", onStartupError);
+        this.server?.on("error", (err: Error) => {
+          logger.error(`HTTP transport error: ${err.message}`, {
+            module: "TRANSPORT" as const,
+            code: "HTTP_SERVER_ERROR",
+          });
+        });
         // Start deterministic rate limit cleanup (every 60s)
         if (this.config.enableRateLimit) {
           this.rateLimitCleanupInterval = setInterval(() => {

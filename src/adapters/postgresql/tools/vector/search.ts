@@ -413,7 +413,10 @@ async function handleVectorCreateIndex(
     if (existenceError !== null) return { success: false, ...existenceError };
     const cfg = buildVectorIndexConfig(table, column, indexType, metric, customIndexName, lists, m, efConstruction);
     if (ifNotExists === true) {
-      const checkResult = await adapter.executeQuery(`SELECT 1 FROM pg_indexes WHERE indexname = $1`, [cfg.indexNameRaw]);
+      const checkResult = await adapter.executeQuery(
+        `SELECT 1 FROM pg_indexes WHERE schemaname = $2 AND indexname = $1`,
+        [cfg.indexNameRaw, schema ?? "public"],
+      );
       if (checkResult.rows && checkResult.rows.length > 0) {
         return {
           success: true, index: cfg.indexNameRaw, type: indexType, metric, table, column,

@@ -201,7 +201,7 @@ export const StatActivitySchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max connections to return (default: 100, use 0 for all)"),
+    .describe("Max connections to return (default: 100, max: 100, use 0 for max 100)"),
 });
 
 export const StatActivitySchema = z.preprocess(
@@ -242,7 +242,7 @@ export const LocksSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max locks to return (default: 100, use 0 for all)"),
+    .describe("Max locks to return (default: 100, max: 100, use 0 for max 100)"),
 });
 
 export const LocksSchema = z.preprocess(
@@ -317,20 +317,20 @@ export const SeqScanTablesSchema = z.preprocess(
 );
 
 export const IndexRecommendationsInputSchemaBase = z.object({
-  table: z.unknown().optional().describe("Table name to analyze"),
+  table: z.string().optional().describe("Table name to analyze"),
   sql: z
-    .unknown()
+    .string()
     .optional()
     .describe("SQL query to analyze for index recommendations"),
   query: z
-    .unknown()
+    .string()
     .optional()
     .describe("Alias for sql - SQL query to analyze"),
   params: z
-    .unknown()
+    .array(z.unknown())
     .optional()
     .describe("Query parameters for $1, $2, etc. placeholders"),
-  schema: z.unknown().optional().describe("Schema name (default: public)"),
+  schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
 export const IndexRecommendationsInputSchema = z.preprocess((input) => {

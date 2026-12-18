@@ -211,6 +211,8 @@ export async function commitTransaction(
   if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
+  activeTransactions.delete(transactionId);
+  executionTxStorage.getStore()?.delete(transactionId);
   const { client } = record;
   let destroyClient = false;
 
@@ -257,8 +259,6 @@ export async function commitTransaction(
     }
   } finally {
     client.release(destroyClient);
-    activeTransactions.delete(transactionId);
-    executionTxStorage.getStore()?.delete(transactionId);
   }
 }
 
@@ -276,6 +276,8 @@ export async function rollbackTransaction(
   if (!record) {
     throw new TransactionError(`Transaction not found: ${transactionId}`);
   }
+  activeTransactions.delete(transactionId);
+  executionTxStorage.getStore()?.delete(transactionId);
 
   let destroyClient = false;
   try {
@@ -285,8 +287,6 @@ export async function rollbackTransaction(
     throw err;
   } finally {
     record.client.release(destroyClient);
-    activeTransactions.delete(transactionId);
-    executionTxStorage.getStore()?.delete(transactionId);
   }
 }
 
@@ -393,13 +393,21 @@ export function mapPgQueryResult(
 export async function rollbackAllTransactions(
   activeTransactions: Map<string, TransactionRecord>,
 ): Promise<void> {
+  const entries = Array.from(activeTransactions.entries());
+  activeTransactions.clear();
   await Promise.allSettled(
-    Array.from(activeTransactions.entries()).map(async ([id, record]) => {
+    entries.map(async ([id, record]) => {
+      executionTxStorage.getStore()?.delete(id);
       try {
         await record.client.query("ROLLBACK");
         record.client.release();
         logger.warn(`Rolled back orphaned transaction: ${id}`);
-      } catch {
+      } catch (err: unknown) {
+        logger.error("Failed to rollback orphaned transaction", {
+          module: "CODEMODE" as const,
+          error: err instanceof Error ? err.message : String(err),
+          transactionId: id,
+        });
         try {
           record.client.release(true);
         } catch {
@@ -408,7 +416,6 @@ export async function rollbackAllTransactions(
       }
     }),
   );
-  activeTransactions.clear();
 }
 
 /**
@@ -422,6 +429,8 @@ export async function cleanupTransaction(
   if (!record) {
     return false;
   }
+  activeTransactions.delete(transactionId);
+  executionTxStorage.getStore()?.delete(transactionId);
 
   try {
     await record.client.query("ROLLBACK");
@@ -443,8 +452,5 @@ export async function cleanupTransaction(
       // Ignore - connection may be broken
     }
     return false;
-  } finally {
-    activeTransactions.delete(transactionId);
-    executionTxStorage.getStore()?.delete(transactionId);
   }
 }

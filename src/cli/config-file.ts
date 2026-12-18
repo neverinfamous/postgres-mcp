@@ -54,9 +54,11 @@ export const ConfigFileSchema = z
     opentelemetry: z.boolean().optional(),
     metricsExport: z.union([z.boolean(), z.literal("prometheus")]).optional(),
     metricsPort: z.number().int().min(1).max(65535).optional(),
-    allowedHosts: z.union([z.string(), z.array(z.string().trim().min(1))]).optional(),
+    allowedHosts: z
+      .union([z.string().trim().min(1), z.array(z.string().trim().min(1))])
+      .optional(),
     allowedIoRoots: z
-      .union([z.string(), z.array(z.string().trim().min(1))])
+      .union([z.string().trim().min(1), z.array(z.string().trim().min(1))])
       .optional(),
     allowUnauthenticatedNetwork: z.boolean().optional(),
     allowCopyProgram: z.boolean().optional(),

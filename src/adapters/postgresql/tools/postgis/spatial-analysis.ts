@@ -252,7 +252,7 @@ async function resolveClusterFunction(
       `eps must be a positive number (received: ${String(effectiveEps)}). Use a value in meters, e.g., eps: 100 for 100m clustering radius.`,
     );
   }
-  if (!Number.isInteger(effectiveMinPoints) || effectiveMinPoints <= 0) {
+  if (!Number.isSafeInteger(effectiveMinPoints) || effectiveMinPoints <= 0) {
     throw new ValidationError(
       `minPoints must be a positive integer (received: ${String(effectiveMinPoints)}). Minimum is 1.`,
     );
@@ -348,7 +348,7 @@ async function handleGeoCluster(
     const whereClause = parsed.where !== undefined ? `WHERE ${sanitizeWhereClause(parsed.where)}` : "";
     const quotedCol = sanitizeIdentifier(parsed.column);
     const effectiveLimit = parsed.limit ?? 50;
-    if (!Number.isInteger(effectiveLimit) || effectiveLimit < 0) {
+    if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
       throw new ValidationError("limit must be a non-negative integer");
     }
     const limitClause = effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit)}` : "";

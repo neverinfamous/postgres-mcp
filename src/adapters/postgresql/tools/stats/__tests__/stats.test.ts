@@ -3891,4 +3891,17 @@ describe("pg_stats_summary", () => {
     expect(result.success).toBe(false);
     expect(result.code).toBe("VALIDATION_ERROR");
   });
+
+  it("pg_stats_row_number rejects fractional limit values", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ column_name: "price", data_type: "numeric" }] });
+    const tool = tools.find((t) => t.name === "pg_stats_row_number")!;
+    const result = (await tool.handler(
+      { table: "orders", orderBy: "price", limit: 1.5 },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+  });
 });

@@ -215,6 +215,53 @@ async function testHypoPgCandidate(
   queryParams: readonly unknown[],
   baselineCost: number,
 ): Promise<HypoPgRecommendation | null> {
+  const pool =
+    typeof adapter.getPool === "function" ? adapter.getPool() : null;
+  if (pool !== null) {
+    const client = await pool.getConnection();
+    try {
+      await client.query("BEGIN TRANSACTION READ ONLY");
+      await client.query("SELECT hypopg_create_index($1)", [
+        candidate.indexDDL,
+      ]);
+      const improvedResult = await client.query(
+        `EXPLAIN (FORMAT JSON) ${sqlStr}`,
+        [...queryParams],
+      );
+      const rows = improvedResult.rows as Record<string, unknown>[] | undefined;
+      const improvedCost = extractCost(extractPlanRoot(rows?.[0]));
+      await client.query("SELECT hypopg_reset()").catch(() => {
+        /* ignore reset failure */
+      });
+      await client.query("ROLLBACK").catch(() => {
+        /* ignore rollback failure */
+      });
+      if (improvedCost !== null && improvedCost < baselineCost) {
+        const improvementPct =
+          ((baselineCost - improvedCost) / baselineCost) * 100;
+        return {
+          table: candidate.table,
+          column: candidate.column,
+          suggestedIndex: candidate.indexDDL,
+          baselineCost,
+          improvedCost,
+          improvement: `${improvementPct.toFixed(1)}% cost reduction`,
+        };
+      }
+      return null;
+    } catch {
+      await client.query("SELECT hypopg_reset()").catch(() => {
+        /* ignore reset failure */
+      });
+      await client.query("ROLLBACK").catch(() => {
+        /* ignore rollback failure */
+      });
+      return null;
+    } finally {
+      pool.releaseConnection(client);
+    }
+  }
+
   try {
     await adapter.executeQuery("SELECT hypopg_create_index($1)", [
       candidate.indexDDL,

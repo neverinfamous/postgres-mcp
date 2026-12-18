@@ -72,6 +72,9 @@ export class CodeModeSecurityManager {
     }
 
     for (const pattern of this.config.blockedPatterns) {
+      if (pattern.global || pattern.sticky) {
+        pattern.lastIndex = 0;
+      }
       if (pattern.test(code)) {
         errors.push(`Blocked pattern detected: ${pattern.source}`);
       }

@@ -170,41 +170,8 @@ export const UpsertSchemaBase = z.object({
     .describe("Optional transaction ID to execute within"),
 });
 
-// Internal parsing schema - optional fields for alias resolution
-const UpsertParseSchema = z.object({
-  table: z
-    .string()
-    .optional()
-    .describe("Table name (supports schema.table format)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  data: z
-    .record(z.string(), z.unknown())
-    .optional()
-    .describe("Column-value pairs to insert"),
-  values: z
-    .record(z.string(), z.unknown())
-    .optional()
-    .describe("Alias for data"),
-  conflictColumns: z
-    .array(z.string())
-    .optional()
-    .describe("Columns that form the unique constraint (ON CONFLICT)"),
-  updateColumns: z
-    .array(z.string())
-    .optional()
-    .describe(
-      "Columns to update on conflict (default: all except conflict columns)",
-    ),
-  returning: z.array(z.string()).optional().describe("Columns to return"),
-  transactionId: z
-    .string()
-    .optional()
-    .describe("Optional transaction ID to execute within"),
-});
-
 export const UpsertSchema = z
-  .preprocess(preprocessUpsertParams, UpsertParseSchema)
+  .preprocess(preprocessUpsertParams, UpsertSchemaBase)
   .transform((d) => ({
     ...d,
     table: d.table ?? d.tableName ?? "",
@@ -246,27 +213,8 @@ export const BatchInsertSchemaBase = z.object({
     .describe("Optional transaction ID to execute within"),
 });
 
-// Internal parsing schema - table optional for alias resolution
-const BatchInsertParseSchema = z.object({
-  table: z
-    .string()
-    .optional()
-    .describe("Table name (supports schema.table format)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  rows: z
-    .array(z.record(z.string(), z.unknown()))
-    .optional()
-    .describe("Array of row objects to insert"),
-  returning: z.array(z.string()).optional().describe("Columns to return"),
-  transactionId: z
-    .string()
-    .optional()
-    .describe("Optional transaction ID to execute within"),
-});
-
 export const BatchInsertSchema = z
-  .preprocess(preprocessTableParams, BatchInsertParseSchema)
+  .preprocess(preprocessTableParams, BatchInsertSchemaBase)
   .transform((data) => ({
     ...data,
     table: data.table ?? data.tableName ?? "",
@@ -462,26 +410,8 @@ export const TruncateSchemaBase = z.object({
     .describe("Restart identity sequences"),
 });
 
-// Internal parsing schema - table optional for alias resolution
-const TruncateParseSchema = z.object({
-  table: z
-    .string()
-    .optional()
-    .describe("Table name (supports schema.table format)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  cascade: z
-    .boolean()
-    .optional()
-    .describe("Use CASCADE to truncate dependent tables"),
-  restartIdentity: z
-    .boolean()
-    .optional()
-    .describe("Restart identity sequences"),
-});
-
 export const TruncateSchema = z
-  .preprocess(preprocessTableParams, TruncateParseSchema)
+  .preprocess(preprocessTableParams, TruncateSchemaBase)
   .transform((data) => ({
     ...data,
     table: data.table ?? data.tableName ?? "",

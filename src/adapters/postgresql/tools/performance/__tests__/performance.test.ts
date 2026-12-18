@@ -3893,4 +3893,14 @@ describe("performance/stats.ts — uncovered branches", () => {
     };
     expect(result.success).toBe(false);
   });
+
+  it("pg_index_recommendations rejects non-string table/schema inputs", async () => {
+    const tool = findTool("pg_index_recommendations");
+    const result = (await tool.handler({ table: 123 }, mockContext)) as {
+      success: boolean;
+      code?: string;
+    };
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+  });
 });

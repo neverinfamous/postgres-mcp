@@ -207,7 +207,13 @@ async function resolveCurrentRowCount(
       );
       const exact = asNullableNumber(countRes.rows?.[0]?.["exact_count"]);
       return exact ?? undefined;
-    } catch {
+    } catch (err: unknown) {
+      logger.debug("Exact row count fallback failed; returning undefined", {
+        module: "TOOLS" as const,
+        schema,
+        target,
+        error: err instanceof Error ? err.message : String(err),
+      });
       return undefined;
     }
   }

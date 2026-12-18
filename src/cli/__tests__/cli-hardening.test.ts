@@ -409,4 +409,10 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(patroni["tlsCertPath"]).toBeNull();
     expect(patroni["tlsKeyConfigured"]).toBe(true);
   });
+
+  it("rejects explicit blank --allowed-io-roots fail-closed in --dump-config", () => {
+    expect(() =>
+      buildRedactedConfigDump({ allowedIoRoots: "" }, {}),
+    ).toThrow(/--allowed-io-roots/);
+  });
 });

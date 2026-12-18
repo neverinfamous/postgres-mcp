@@ -35,9 +35,9 @@ function buildSamplingQuery(
   percentage: number | undefined,
 ): { sql: string; note?: string } {
   if (sampleSize !== undefined) {
-    if (sampleSize <= 0) {
+    if (!Number.isSafeInteger(sampleSize) || sampleSize <= 0) {
       throw new ValidationError(
-        "Parameter 'sampleSize' must be greater than 0.",
+        "Parameter 'sampleSize' must be a positive integer.",
       );
     }
     const sql = `

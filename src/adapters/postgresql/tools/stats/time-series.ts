@@ -176,8 +176,13 @@ async function handleGroupedTimeSeries(
   groupBy: string,
   groupLimit: number | undefined,
 ): Promise<Record<string, unknown>> {
-  if (groupLimit !== undefined && groupLimit <= 0) {
-    throw new ValidationError("Parameter 'groupLimit' must be greater than 0.");
+  if (groupLimit !== undefined) {
+    if (!Number.isSafeInteger(groupLimit)) {
+      throw new ValidationError("Parameter 'groupLimit' must be a positive integer.");
+    }
+    if (groupLimit <= 0) {
+      throw new ValidationError("Parameter 'groupLimit' must be greater than 0.");
+    }
   }
   const effectiveGroupLimit = Math.min(groupLimit ?? 20, 1000);
   const queryArg =
@@ -285,8 +290,13 @@ async function handleStatsTimeSeries(
       groupLimit,
     } = StatsTimeSeriesSchema.parse(params);
     const resolvedLimit = typeof limit === "number" ? limit : undefined;
-    if (resolvedLimit !== undefined && resolvedLimit <= 0) {
-      throw new ValidationError("Parameter 'limit' must be greater than 0.");
+    if (resolvedLimit !== undefined) {
+      if (!Number.isSafeInteger(resolvedLimit)) {
+        throw new ValidationError("Parameter 'limit' must be a positive integer.");
+      }
+      if (resolvedLimit <= 0) {
+        throw new ValidationError("Parameter 'limit' must be greater than 0.");
+      }
     }
     const schemaName = schema ?? "public";
     const effectiveLimit = Math.min(resolvedLimit ?? 100, 10000);

@@ -19,6 +19,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import { ConnectionPool } from "../pool/connection-pool.js";
 import { executePgIsolate } from "../codemode/sandbox-ivm.js";
+import { extractSqlRelations } from "../utils/pg-sql-relations.js";
 import { getStatsTools } from "../adapters/postgresql/tools/stats/index.js";
 import { getBackupTools } from "../adapters/postgresql/tools/backup/index.js";
 import { getSchemaTools } from "../adapters/postgresql/tools/schema/index.js";
@@ -832,5 +833,29 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(locksRes.lockDetails[0]?.query_preview).not.toContain("supersecret");
     expect(locksRes.lockDetails[0]?.application_name).not.toContain("\u001b");
     expect(locksRes.untrustedQueryDigest).toContain("evil");
+  });
+
+  it("extractSqlRelations skips JOIN ... USING (col) column lists without false relation extraction", () => {
+    const rels = extractSqlRelations(
+      "SELECT * FROM public.orders JOIN public.order_items USING (order_id, tenant_id)",
+    );
+    expect(rels.map((r) => `${r.schema ?? ""}.${r.table}`)).toEqual([
+      "public.orders",
+      "public.order_items",
+    ]);
+  });
+
+  it("executePgIsolate atob polyfill decodes unpadded Base64 accurately", async () => {
+    const sandbox = CodeModeSandbox.create({ timeoutMs: 5000 });
+    try {
+      const res = await sandbox.execute(
+        'return atob("YQ") + ":" + Buffer.from("YQ", "base64").toString("utf8");',
+        {},
+      );
+      expect(res.success).toBe(true);
+      expect(res.result).toBe("a:a");
+    } finally {
+      sandbox.dispose();
+    }
   });
 });

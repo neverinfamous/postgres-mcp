@@ -113,15 +113,15 @@ async function cleanupHttpStartupRollback(deps: {
   if (deps.systemDbInitPromise) {
     await deps.systemDbInitPromise.catch(() => undefined);
   }
+  if (deps.auditLogger) {
+    await deps.auditLogger.close().catch(() => undefined);
+  }
   if (deps.systemDb) {
     try {
       deps.systemDb.close();
     } catch {
       // Best-effort SQLite close during startup rollback
     }
-  }
-  if (deps.auditLogger) {
-    await deps.auditLogger.close().catch(() => undefined);
   }
 }
 
@@ -196,6 +196,7 @@ export async function startHttpServer(
   let sharedSubscriptionManager:
     | ReturnType<typeof initHttpSubscriptionLifecycle>["sharedSubscriptionManager"]
     | null = null;
+  let transportCleanupHandled = false;
 
   try {
     const lifecycle = initHttpSubscriptionLifecycle(adapter, stateless);
@@ -217,26 +218,33 @@ export async function startHttpServer(
       activeSessionServers,
     });
 
-    await startHttpTransportOrCleanup({
-      httpTransport,
-      activeSessionServers,
-      adapter,
-      auditLogger,
-      backupManager,
-      systemDb,
-      systemDbInitPromise,
-      stopHealthPoller,
-      sharedSubscriptionManager,
-    });
+    try {
+      await startHttpTransportOrCleanup({
+        httpTransport,
+        activeSessionServers,
+        adapter,
+        auditLogger,
+        backupManager,
+        systemDb,
+        systemDbInitPromise,
+        stopHealthPoller,
+        sharedSubscriptionManager,
+      });
+    } catch (transportErr: unknown) {
+      transportCleanupHandled = true;
+      throw transportErr;
+    }
   } catch (err: unknown) {
-    await cleanupHttpStartupRollback({
-      stopHealthPoller,
-      adapter,
-      sharedSubscriptionManager,
-      systemDbInitPromise,
-      systemDb,
-      auditLogger,
-    });
+    if (!transportCleanupHandled) {
+      await cleanupHttpStartupRollback({
+        stopHealthPoller,
+        adapter,
+        sharedSubscriptionManager,
+        systemDbInitPromise,
+        systemDb,
+        auditLogger,
+      });
+    }
     throw err;
   }
 

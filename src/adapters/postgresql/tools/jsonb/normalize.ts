@@ -35,12 +35,20 @@ import {
 
 const VALID_NORMALIZE_MODES = ["keys", "array", "pairs", "flatten"];
 
-function buildRawNormalizeSql(mode: string): string {
+interface NormalizeSqlParts {
+  baseSql: string;
+  orderByClause?: string;
+}
+
+function buildRawNormalizeSql(mode: string): NormalizeSqlParts {
   if (mode === "array") {
-    return `SELECT 'raw_json' as source_id, jsonb_array_elements($1::jsonb) as element`;
+    return {
+      baseSql: `SELECT 'raw_json' as source_id, jsonb_array_elements($1::jsonb) as element`,
+    };
   }
   if (mode === "flatten") {
-    return `
+    return {
+      baseSql: `
       WITH RECURSIVE
       source_rows AS (SELECT 'raw_json' as source_id, $1::jsonb as doc),
       flattened AS (
@@ -52,13 +60,18 @@ function buildRawNormalizeSql(mode: string): string {
         WHERE jsonb_typeof(f.value) = 'object'
       )
       SELECT source_id, path as key, value, value_type FROM flattened
-      WHERE value_type != 'object' OR value = '{}'::jsonb
-      ORDER BY source_id, path`;
+      WHERE value_type != 'object' OR value = '{}'::jsonb`,
+      orderByClause: "ORDER BY source_id, path",
+    };
   }
   if (mode === "pairs") {
-    return `SELECT 'raw_json' as source_id, key, value FROM jsonb_each($1::jsonb)`;
+    return {
+      baseSql: `SELECT 'raw_json' as source_id, key, value FROM jsonb_each($1::jsonb)`,
+    };
   }
-  return `SELECT 'raw_json' as source_id, key, value FROM jsonb_each_text($1::jsonb)`;
+  return {
+    baseSql: `SELECT 'raw_json' as source_id, key, value FROM jsonb_each_text($1::jsonb)`,
+  };
 }
 
 function buildTableNormalizeSql(
@@ -68,12 +81,15 @@ function buildTableNormalizeSql(
   columnName: string,
   tableName: string,
   whereClause: string,
-): string {
+): NormalizeSqlParts {
   if (mode === "array") {
-    return `SELECT ${rowIdExpr} as ${rowIdAlias}, jsonb_array_elements(${columnName}) as element FROM ${tableName}${whereClause}`;
+    return {
+      baseSql: `SELECT ${rowIdExpr} as ${rowIdAlias}, jsonb_array_elements(${columnName}) as element FROM ${tableName}${whereClause}`,
+    };
   }
   if (mode === "flatten") {
-    return `
+    return {
+      baseSql: `
       WITH RECURSIVE
       source_rows AS (
         SELECT ${rowIdExpr} as ${rowIdAlias}, ${columnName} as doc
@@ -88,17 +104,23 @@ function buildTableNormalizeSql(
         WHERE jsonb_typeof(f.value) = 'object'
       )
       SELECT ${rowIdAlias}, path as key, value, value_type FROM flattened
-      WHERE value_type != 'object' OR value = '{}'::jsonb
-      ORDER BY ${rowIdAlias}, path`;
+      WHERE value_type != 'object' OR value = '{}'::jsonb`,
+      orderByClause: `ORDER BY ${rowIdAlias}, path`,
+    };
   }
   if (mode === "pairs") {
-    return `SELECT ${rowIdExpr} as ${rowIdAlias}, key, value FROM ${tableName}, jsonb_each(${columnName}) ${whereClause}`;
+    return {
+      baseSql: `SELECT ${rowIdExpr} as ${rowIdAlias}, key, value FROM ${tableName}, jsonb_each(${columnName}) ${whereClause}`,
+    };
   }
-  return `SELECT ${rowIdExpr} as ${rowIdAlias}, key, value FROM ${tableName}, jsonb_each_text(${columnName}) ${whereClause}`;
+  return {
+    baseSql: `SELECT ${rowIdExpr} as ${rowIdAlias}, key, value FROM ${tableName}, jsonb_each_text(${columnName}) ${whereClause}`,
+  };
 }
 
 async function resolveRowIdExpr(
   adapter: PostgresAdapter,
+  schemaName: string,
   table: string,
   idColumn: string | undefined,
 ): Promise<{ rowIdExpr: string; rowIdAlias: string }> {
@@ -110,8 +132,8 @@ async function resolveRowIdExpr(
   }
   try {
     const checkResult = await adapter.executeQuery(
-      `SELECT column_name FROM information_schema.columns WHERE table_name = $1 AND column_name = 'id' LIMIT 1`,
-      [table],
+      `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = 'id' LIMIT 1`,
+      [schemaName, table],
     );
     if (checkResult.rows && checkResult.rows.length > 0) {
       return { rowIdExpr: '"id"', rowIdAlias: "source_id" };
@@ -145,7 +167,7 @@ function buildNormalizeResponse(
 
 async function runNormalizeQuery(
   adapter: PostgresAdapter,
-  sql: string,
+  sqlParts: NormalizeSqlParts,
   queryParams: unknown[] | undefined,
   effectiveLimit: number,
   mode: string,
@@ -153,7 +175,11 @@ async function runNormalizeQuery(
   checkArrayParams: unknown[] | undefined,
 ): Promise<Record<string, unknown>> {
   const fetchLimit = effectiveLimit > 0 ? effectiveLimit + 1 : 0;
-  const finalSql = fetchLimit > 0 ? `${sql} LIMIT ${String(fetchLimit)}` : sql;
+  const orderedSql = sqlParts.orderByClause
+    ? `${sqlParts.baseSql} ${sqlParts.orderByClause}`
+    : sqlParts.baseSql;
+  const finalSql =
+    fetchLimit > 0 ? `${orderedSql} LIMIT ${String(fetchLimit)}` : orderedSql;
   const result =
     queryParams !== undefined
       ? await executeReadOnlyQuery(adapter, finalSql, queryParams)
@@ -166,17 +192,16 @@ async function runNormalizeQuery(
   if (effectiveLimit > 0 && rows.length > effectiveLimit) {
     isTruncated = true;
     rows = rows.slice(0, effectiveLimit);
-    const countBaseSql = sql.replace(/\s+ORDER BY\s+[\s\S]*$/i, "");
     const countResult =
       queryParams !== undefined
         ? await executeReadOnlyQuery(
             adapter,
-            `SELECT COUNT(*) as total FROM (${countBaseSql}) sub`,
+            `SELECT COUNT(*) as total FROM (${sqlParts.baseSql}) sub`,
             queryParams,
           )
         : await executeReadOnlyQuery(
             adapter,
-            `SELECT COUNT(*) as total FROM (${countBaseSql}) sub`,
+            `SELECT COUNT(*) as total FROM (${sqlParts.baseSql}) sub`,
           );
     exactTotalCount = Number(countResult.rows?.[0]?.["total"] ?? rows.length);
   }
@@ -229,6 +254,7 @@ async function handleTableNormalize(
   const columnName = sanitizeIdentifier(column);
   const { rowIdExpr, rowIdAlias } = await resolveRowIdExpr(
     adapter,
+    schemaName,
     table,
     asOptionalString(parsed["idColumn"]),
   );

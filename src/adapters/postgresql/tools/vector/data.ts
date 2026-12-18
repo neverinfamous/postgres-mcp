@@ -276,6 +276,15 @@ function validateAddColumnInput(
       requiredParams: ["table", "column", "dimensions"],
     };
   }
+  if (!Number.isSafeInteger(parsed.dimensions) || parsed.dimensions < 1) {
+    return {
+      success: false,
+      error: "dimensions must be a positive integer",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      requiredParams: ["table", "column", "dimensions"],
+    };
+  }
   return null;
 }
 

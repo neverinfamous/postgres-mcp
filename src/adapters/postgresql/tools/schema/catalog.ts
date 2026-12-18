@@ -241,10 +241,16 @@ async function handleListTriggers(
         : Promise.resolve(),
     ]);
 
+    const effectiveSchema =
+      schemaName !== undefined && schemaName !== ""
+        ? schemaName
+        : tableName !== undefined && tableName !== ""
+          ? resolvedSchema
+          : undefined;
     const queryParams: unknown[] = [];
     let whereClause = "n.nspname NOT IN ('pg_catalog', 'information_schema')";
-    if (schemaName !== undefined && schemaName !== "") {
-      queryParams.push(schemaName);
+    if (effectiveSchema !== undefined) {
+      queryParams.push(effectiveSchema);
       whereClause += ` AND n.nspname = $${String(queryParams.length)}`;
     }
     if (tableName !== undefined && tableName !== "") {
@@ -372,9 +378,15 @@ async function handleListConstraints(
         : Promise.resolve(),
     ]);
 
+    const effectiveSchema =
+      schema !== undefined && schema !== ""
+        ? schema
+        : table !== undefined && table !== ""
+          ? schemaName
+          : undefined;
     const queryParams: unknown[] = [];
     const whereClause = buildConstraintWhereClause(
-      schema,
+      effectiveSchema,
       table,
       parsed.type,
       queryParams,

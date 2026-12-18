@@ -1225,5 +1225,40 @@ describe("JSONB Validation and Error Paths", () => {
       expect(result.success).toBe(true);
       expect(result.error).toBeUndefined();
     });
+
+    it("pg_jsonb_normalize qualifies table_schema and preserves WHERE containing ORDER BY literal on truncation", async () => {
+      const tool = tools.find((t) => t.name === "pg_jsonb_normalize")!;
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
+        .mockResolvedValueOnce({
+          rows: [
+            { source_id: 1, key: "a", value: "1" },
+            { source_id: 2, key: "b", value: "2" },
+          ],
+        })
+        .mockResolvedValueOnce({ rows: [{ total: "5" }] });
+
+      const result = (await tool.handler(
+        {
+          table: "events",
+          schema: "analytics",
+          column: "payload",
+          mode: "pairs",
+          where: "payload->>'note' = 'ORDER BY x'",
+          limit: 1,
+        },
+        mockContext,
+      )) as Record<string, unknown>;
+
+      expect(result["success"]).toBe(true);
+      expect(result["truncated"]).toBe(true);
+      expect(result["totalCount"]).toBe(5);
+      const colCheckCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+      expect(colCheckCall[0]).toContain("table_schema = $1");
+      expect(colCheckCall[1]).toEqual(["analytics", "events"]);
+      const countCall = mockAdapter.executeQuery.mock.calls[3] as [string];
+      expect(countCall[0]).toContain("'ORDER BY x'");
+    });
   });
 });

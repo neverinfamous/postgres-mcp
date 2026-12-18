@@ -49,6 +49,7 @@ async function prepareJsonbAnalyticsTarget(
 ): Promise<{
   tableName: string;
   columnName: string;
+  schemaName: string;
   sample: number;
   whereClause: string;
 }> {
@@ -57,7 +58,7 @@ async function prepareJsonbAnalyticsTarget(
   }
   const rawSample =
     parsed.sampleSize === undefined ? defaultSample : Number(parsed.sampleSize);
-  if (!Number.isInteger(rawSample) || rawSample < 1) {
+  if (!Number.isSafeInteger(rawSample) || rawSample < 1) {
     throw new ValidationError("sampleSize must be a positive integer");
   }
   const sample = rawSample;
@@ -79,6 +80,7 @@ async function prepareJsonbAnalyticsTarget(
   return {
     tableName: sanitizeTableName(parsed.table, schemaName),
     columnName: sanitizeIdentifier(parsed.column),
+    schemaName,
     sample,
     whereClause,
   };
@@ -90,7 +92,7 @@ async function handleJsonbIndexSuggest(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = JsonbIndexSuggestSchema.parse(params);
-    const { tableName, columnName, sample, whereClause } =
+    const { tableName, columnName, schemaName, sample, whereClause } =
       await prepareJsonbAnalyticsTarget(adapter, parsed, 1000);
 
     const [keyResult, indexResult] = await Promise.all([
@@ -103,8 +105,8 @@ async function handleJsonbIndexSuggest(
       ),
       adapter.executeQuery(
         `SELECT indexname, indexdef FROM pg_indexes
-         WHERE tablename = $1 AND indexdef LIKE '%' || $2 || '%'`,
-        [parsed.table, parsed.column],
+         WHERE schemaname = $3 AND tablename = $1 AND indexdef LIKE '%' || $2 || '%'`,
+        [parsed.table, parsed.column, schemaName],
       ),
     ]);
 
@@ -310,7 +312,7 @@ async function handleJsonbStats(
         : parsed.topKeysLimit === undefined
           ? 20
           : Number(parsed.topKeysLimit);
-    if (!Number.isInteger(rawKeyLimit) || rawKeyLimit < 1) {
+    if (!Number.isSafeInteger(rawKeyLimit) || rawKeyLimit < 1) {
       throw new ValidationError("topKeysLimit must be a positive integer");
     }
 

@@ -58,17 +58,11 @@ async function handleDetectQueryAnomalies(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = QueryAnomaliesInput.safeParse(params);
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: `Validation error: ${parsed.error.issues.map((i) => i.message).join(", ")}`,
-      };
-    }
+    const parsed = QueryAnomaliesInput.parse(params);
 
-    const threshold = Math.max(0.01, Math.min(100, parsed.data.threshold ?? 2.0));
-    const minCalls = Math.max(1, Math.min(1000000, parsed.data.minCalls ?? 10));
-    const limit = Math.max(1, Math.min(100, parsed.data.limit ?? 20));
+    const threshold = Math.max(0.01, Math.min(100, parsed.threshold ?? 2.0));
+    const minCalls = Math.max(1, Math.min(1000000, parsed.minCalls ?? 10));
+    const limit = Math.max(1, Math.min(100, parsed.limit ?? 20));
 
     const extCheck = await adapter.executeQuery(
       `SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'`,
@@ -218,16 +212,10 @@ async function handleDetectBloatRisk(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = BloatRiskInput.safeParse(params);
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: `Validation error: ${parsed.error.issues.map((i) => i.message).join(", ")}`,
-      };
-    }
+    const parsed = BloatRiskInput.parse(params);
 
-    const minRows = parsed.data.minRows ?? 1000;
-    const schema = parsed.data.schema;
+    const minRows = parsed.minRows ?? 1000;
+    const schema = parsed.schema;
     if (minRows < 0 || minRows > 1000000) {
       return {
         success: false,

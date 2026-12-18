@@ -260,8 +260,8 @@ async function handleGroupedDistribution(
   const DEFAULT_GROUP_LIMIT = 20;
   const MAX_GROUP_LIMIT = 1000;
 
-  if (groupLimit !== undefined && groupLimit <= 0) {
-    throw new ValidationError("Parameter 'groupLimit' must be greater than 0.");
+  if (groupLimit !== undefined && (!Number.isSafeInteger(groupLimit) || groupLimit <= 0)) {
+    throw new ValidationError("Parameter 'groupLimit' must be a positive integer.");
   }
   const effectiveGroupLimit = Math.min(
     groupLimit ?? DEFAULT_GROUP_LIMIT,

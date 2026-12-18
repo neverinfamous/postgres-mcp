@@ -1655,4 +1655,25 @@ describe("schema tools — empty param error paths", () => {
     expect(result.success).toBe(false);
     expect(result.error).toContain("type must be one of");
   });
+
+  it("pg_list_triggers and pg_list_constraints qualify public schema when table is passed without schema", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;
+    await triggersTool.handler({ table: "users" }, mockContext);
+    const trigCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+    expect(trigCall[0]).toContain("n.nspname = $1");
+    expect(trigCall[1]).toEqual(["public", "users"]);
+
+    mockAdapter.executeQuery.mockClear();
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const constraintsTool = tools.find((t) => t.name === "pg_list_constraints")!;
+    await constraintsTool.handler({ table: "users" }, mockContext);
+    const conCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+    expect(conCall[0]).toContain("n.nspname = $1");
+    expect(conCall[1]).toEqual(["public", "users"]);
+  });
 });

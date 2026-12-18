@@ -793,4 +793,31 @@ describe("Vector Tools", () => {
     expect(toolNames).toContain("pg_vector_dimension_reduce");
     expect(toolNames).toContain("pg_vector_embed");
   });
+
+  it("pg_vector_create_index ifNotExists qualifies schemaname and pg_vector_add_column rejects non-integer dimensions", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ column_name: "embedding" }] })
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    const createIdx = tools.find((t) => t.name === "pg_vector_create_index")!;
+    await createIdx.handler(
+      { table: "items", column: "embedding", type: "hnsw", schema: "ml", ifNotExists: true },
+      mockContext,
+    );
+    const idxCheck = mockAdapter.executeQuery.mock.calls.find(
+      (call) => typeof call[0] === "string" && call[0].includes("pg_indexes"),
+    ) as [string, unknown[]] | undefined;
+    expect(idxCheck).toBeDefined();
+    expect(idxCheck?.[0]).toContain("schemaname = $2");
+    expect(idxCheck?.[1]?.[1]).toBe("ml");
+
+    const addCol = tools.find((t) => t.name === "pg_vector_add_column")!;
+    const errRes = (await addCol.handler(
+      { table: "items", column: "embedding", dimensions: 1.5 },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(errRes.success).toBe(false);
+    expect(errRes.code).toBe("VALIDATION_ERROR");
+  });
 });

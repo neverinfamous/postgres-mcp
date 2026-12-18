@@ -109,9 +109,8 @@ async function handleStatsTopN(
   try {
     const parsed = StatsTopNSchema.parse(params);
     const { table, column, schema, where, selectColumns } = parsed;
-    const nRaw = parsed.n !== undefined ? Number(parsed.n) : 10;
-    const n = Number.isNaN(nRaw) ? 10 : nRaw;
-    if (!Number.isInteger(n) || n <= 0) {
+    const n = parsed.n !== undefined ? Number(parsed.n) : 10;
+    if (!Number.isSafeInteger(n) || n <= 0) {
       throw new ValidationError("Parameter 'n' must be a positive integer.");
     }
     const finalN = Math.min(n, 100);
@@ -196,10 +195,8 @@ export function createStatsDistinctTool(
         validateIdentifier(schema ?? "public");
         validateIdentifier(table);
         validateIdentifier(column);
-        const limitRaw =
-          parsed.limit !== undefined ? Number(parsed.limit) : 100;
-        const limit = Number.isNaN(limitRaw) ? 100 : limitRaw;
-        if (!Number.isInteger(limit) || limit <= 0) {
+        const limit = parsed.limit !== undefined ? Number(parsed.limit) : 100;
+        if (!Number.isSafeInteger(limit) || limit <= 0) {
           throw new ValidationError(
             "Parameter 'limit' must be a positive integer.",
           );
@@ -259,9 +256,8 @@ export function createStatsFrequencyTool(
         validateIdentifier(schema ?? "public");
         validateIdentifier(table);
         validateIdentifier(column);
-        const limitRaw = parsed.limit !== undefined ? Number(parsed.limit) : 20;
-        const limit = Number.isNaN(limitRaw) ? 20 : limitRaw;
-        if (!Number.isInteger(limit) || limit <= 0) {
+        const limit = parsed.limit !== undefined ? Number(parsed.limit) : 20;
+        if (!Number.isSafeInteger(limit) || limit <= 0) {
           throw new ValidationError(
             "Parameter 'limit' must be a positive integer.",
           );

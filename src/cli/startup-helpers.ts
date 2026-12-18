@@ -144,6 +144,7 @@ export async function validateStartupOptions(
     logger.info(getFilterSummary(parseToolFilter(toolFilter)));
   }
   const auditConfig = buildAuditConfigFromOptions(options);
+  rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
   const allowedIoRoots = parseAllowedIoRoots(
     options.allowedIoRoots ?? process.env["ALLOWED_IO_ROOTS"],
   );

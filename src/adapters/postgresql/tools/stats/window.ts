@@ -82,8 +82,8 @@ function whereClause(where?: string): string {
 /** Coerce limit with default */
 function resolveLimit(limit?: number): number {
   if (limit === undefined || limit === null || Number.isNaN(limit)) return 20;
-  if (limit <= 0) {
-    throw new ValidationError("Parameter 'limit' must be greater than 0.");
+  if (!Number.isSafeInteger(limit) || limit <= 0) {
+    throw new ValidationError("Parameter 'limit' must be a positive integer.");
   }
   if (limit > 1000) {
     throw new ValidationError("Parameter 'limit' cannot exceed 1000.");

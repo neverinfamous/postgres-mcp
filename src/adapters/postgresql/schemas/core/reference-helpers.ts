@@ -95,7 +95,8 @@ export function resolveColumnDefault(
   if (converted !== undefined) return converted;
   if (typeof rawDefault !== "string") return defaultValue;
   const trimmed = defaultValue.trim();
-  const isAlreadyQuoted = trimmed.startsWith("'") && trimmed.endsWith("'");
+  const isAlreadyQuoted =
+    trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'");
   const isSqlExpression =
     /^[0-9.\-+eE]+$/.test(trimmed) ||
     /\(.*\)/.test(trimmed) ||
