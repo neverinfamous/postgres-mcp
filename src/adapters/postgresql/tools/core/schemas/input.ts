@@ -129,7 +129,7 @@ function preprocessObjectDetailsParams(val: unknown): unknown {
     obj["schema"] === undefined
   ) {
     const parts = obj["name"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] && parts[1]) {
       obj["schema"] = parts[0];
       obj["name"] = parts[1];
     }

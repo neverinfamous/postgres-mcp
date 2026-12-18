@@ -59,7 +59,7 @@ Aliases: \`cacheStats\`→\`cacheHitRatio\`, \`queryStats\`→\`statStatements\`
 
 ⚠️ **Extension Dependency**: \`diagnoseDatabasePerformance\` uses \`pg_stat_activity\` (not \`pg_stat_statements\`) for slow query detection — it runs correctly even when \`pg_stat_statements\` is unavailable. \`statStatements\` and \`queryPlanStats\` require the \`pg_stat_statements\` extension and return a structured \`QUERY_ERROR\` if it is not installed.
 
-**Top-Level Aliases**: \`pg.explain()\`, \`pg.explainAnalyze()\`, \`pg.cacheHitRatio()\`, \`pg.indexStats()\`, \`pg.tableStats()\`, \`pg.indexRecommendations()\`, \`pg.bloatCheck()\`, \`pg.vacuumStats()\`, \`pg.unusedIndexes()\`, \`pg.duplicateIndexes()\`, \`pg.seqScanTables()\`, \`pg.diagnoseDatabasePerformance()\`, \`pg.detectQueryAnomalies()\`, \`pg.detectBloatRisk()\`, \`pg.detectConnectionSpike()\``],
+**Top-Level Aliases**: \`pg.explain()\`, \`pg.explainAnalyze()\`, \`pg.cacheHitRatio()\`, \`pg.indexStats()\`, \`pg.tableStats()\`, \`pg.indexRecommendations()\`, \`pg.bloatCheck()\`, \`pg.vacuumStats()\`, \`pg.unusedIndexes()\`, \`pg.duplicateIndexes()\`, \`pg.seqScanTables()\``],
   ["pgbackrest", `# pgBackRest Tools (Opt-In)
 
 Code Mode: \`pg.pgbackrest.*\` — \`version()\`, \`info()\`, \`check()\`, \`verify()\`, \`archiveStatus()\`, \`backup()\`, \`expire()\`, \`stanzaCreate()\`, \`stanzaUpgrade()\`, \`restore()\`.

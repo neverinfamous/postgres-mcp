@@ -326,6 +326,7 @@ function processArg(
       return { consumed: 1, exit: false };
     }
     case "--metrics-export":
+      acc.metricsExportExplicit = true;
       if (hasValue(nextArg)) {
         const resolved = resolveMetricsExportOption(nextArg, env);
         if (resolved !== undefined) result.metricsExport = resolved;
@@ -356,9 +357,10 @@ function processArg(
 
 function applyMetricsEnvFallbacks(
   result: ParsedArgs,
+  acc: ArgAccumulator,
   env: NodeJS.ProcessEnv,
 ): void {
-  if (result.metricsExport === undefined) {
+  if (!acc.metricsExportExplicit && result.metricsExport === undefined) {
     const envMetricsExport = resolveMetricsExportOption(undefined, env);
     if (envMetricsExport !== undefined) result.metricsExport = envMetricsExport;
   }
@@ -444,7 +446,7 @@ function applyEnvFallbacks(
     if (envRoots !== undefined) result.allowedIoRoots = envRoots;
   }
 
-  applyMetricsEnvFallbacks(result, env);
+  applyMetricsEnvFallbacks(result, acc, env);
   if (result.openTelemetry === undefined) {
     const envOtel = parseStrictEnvBoolean(
       env["MCP_OPENTELEMETRY"],

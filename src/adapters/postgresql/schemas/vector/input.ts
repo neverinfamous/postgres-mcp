@@ -11,7 +11,7 @@ const STRICT_DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
 
 function coerceNumber(val: unknown): unknown {
   if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return Number.isFinite(val) ? val : val;
+  if (typeof val === "number") return val;
   if (typeof val === "string") {
     const trimmed = val.trim();
     if (!STRICT_DECIMAL_RE.test(trimmed)) return val;

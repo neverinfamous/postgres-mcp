@@ -29,6 +29,7 @@ interface BlockingSummary {
   blockingRelationships: BlockingRelationship[];
   blockingCount: number;
   blockedCount: number;
+  blockingTruncated?: boolean;
   blockingError?: string;
 }
 
@@ -89,7 +90,7 @@ const BLOCKING_QUERY = `
     JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) as blocker_pid ON true
     JOIN pg_stat_activity blocker ON blocker.pid = blocker_pid
     WHERE blocked.pid != pg_backend_pid()
-    LIMIT 20
+    LIMIT 21
 `;
 
 async function fetchBlockingSummary(
@@ -101,6 +102,10 @@ async function fetchBlockingSummary(
     if (!blockingResult.rows || blockingResult.rows.length === 0) {
       return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
     }
+    const blockingTruncated = blockingResult.rows.length > 20;
+    const slicedRows = blockingTruncated
+      ? blockingResult.rows.slice(0, 20)
+      : blockingResult.rows;
 
     const fencePeerSql = (raw: unknown): string => {
       const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw)));
@@ -109,7 +114,7 @@ async function fetchBlockingSummary(
       return fenceUntrustedContent(sanitized);
     };
 
-    const blockingRelationships = blockingResult.rows.map((row) => ({
+    const blockingRelationships = slicedRows.map((row) => ({
       blockerPid: Number(row["blocker_pid"]),
       blockerQuery: fencePeerSql(row["blocker_query"]),
       blockedPid: Number(row["blocked_pid"]),
@@ -123,6 +128,7 @@ async function fetchBlockingSummary(
       blockingRelationships,
       blockingCount: blockers.size,
       blockedCount: blocked.size,
+      ...(blockingTruncated ? { blockingTruncated: true } : {}),
     };
   } catch (err: unknown) {
     if (isUndefinedFunctionError(err)) {
@@ -182,8 +188,13 @@ export function createActivityResource(
         adapter.executeQuery(STATE_COUNTS_QUERY),
         fetchBlockingSummary(adapter, rawUntrusted),
       ]);
-      const { blockingRelationships, blockingCount, blockedCount, blockingError } =
-        blockingSummary;
+      const {
+        blockingRelationships,
+        blockingCount,
+        blockedCount,
+        blockingTruncated,
+        blockingError,
+      } = blockingSummary;
 
       const rawRows = result.rows ?? [];
       const rowUntrusted: string[] = [];
@@ -217,6 +228,7 @@ export function createActivityResource(
         blockingRelationships,
         blockingCount,
         blockedCount,
+        ...(blockingTruncated ? { blockingTruncated: true } : {}),
         ...(blockingError !== undefined ? { blockingError } : {}),
         ...(untrustedQueries.length > 0
           ? {
@@ -228,7 +240,7 @@ export function createActivityResource(
           : {}),
         summary:
           blockedCount > 0
-            ? `${String(total)} connections (${String(activeCount)} active). ${String(blockedCount)} queries blocked by ${String(blockingCount)} blocker(s).`
+            ? `${String(total)} connections (${String(activeCount)} active). ${String(blockedCount)} queries blocked by ${String(blockingCount)} blocker(s)${blockingTruncated ? " (truncated to 20)" : ""}.`
             : blockingError !== undefined
               ? `${String(total)} connections (${String(activeCount)} active, ${String(idleCount)} idle). Blocking check failed.`
               : `${String(total)} connections (${String(activeCount)} active, ${String(idleCount)} idle). No blocking detected.`,

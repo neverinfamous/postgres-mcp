@@ -109,15 +109,16 @@ async function generateDistributionHistogram(
 ): Promise<HistogramBucket[]> {
   const filterClause = ctx.whereClause;
 
+  const upperBound = maxVal + Math.max(Math.abs(maxVal) * 1e-9, 0.0001);
   const histogramQuery = `
     SELECT
-      WIDTH_BUCKET("${ctx.column}", ${String(minVal)}, ${String(maxVal + 0.0001)}, ${String(ctx.numBuckets)}) as bucket,
+      WIDTH_BUCKET("${ctx.column}", ${String(minVal)}, ${String(upperBound)}, ${String(ctx.numBuckets)}) as bucket,
       COUNT(*) as frequency,
       MIN("${ctx.column}") as bucket_min,
       MAX("${ctx.column}") as bucket_max
     FROM ${ctx.schemaPrefix}"${ctx.table}"
     ${filterClause}
-    GROUP BY WIDTH_BUCKET("${ctx.column}", ${String(minVal)}, ${String(maxVal + 0.0001)}, ${String(ctx.numBuckets)})
+    GROUP BY WIDTH_BUCKET("${ctx.column}", ${String(minVal)}, ${String(upperBound)}, ${String(ctx.numBuckets)})
     ORDER BY bucket
   `;
 
@@ -214,12 +215,12 @@ async function fetchGroupedDistributionData(
     ),
     hist AS (
       SELECT s.group_key,
-        WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + 0.0001, ${String(ctx.numBuckets)}) as bucket,
+        WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)}) as bucket,
         COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max
       FROM ${ctx.schemaPrefix}"${ctx.table}" t
       JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
       ${ctx.whereClause}
-      GROUP BY s.group_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + 0.0001, ${String(ctx.numBuckets)})
+      GROUP BY s.group_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
     )
     SELECT 'moment' as row_kind, m.group_key, m.total_group_count, m.min_val, m.max_val, m.skewness, m.kurtosis,
            NULL::integer as bucket, NULL::bigint as frequency, NULL::numeric as bucket_min, NULL::numeric as bucket_max
@@ -314,7 +315,10 @@ async function handleStatsDistribution(
     const schemaName = schema ?? "public";
     const schemaPrefix = schema ? `"${schema}".` : "";
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
-    const numBuckets = typeof buckets === "number" ? buckets : 10;
+    if (buckets !== undefined && typeof buckets !== "number") {
+      throw new ValidationError("buckets must be an integer between 1 and 1000");
+    }
+    const numBuckets = buckets ?? 10;
     if (!Number.isSafeInteger(numBuckets) || numBuckets < 1 || numBuckets > 1000) {
       throw new ValidationError(
         "buckets must be an integer between 1 and 1000",

@@ -4,6 +4,7 @@
  * Symlink-free, `ALLOWED_IO_ROOTS`-bounded snapshot storage I/O.
  */
 
+import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import {
   chmod,
@@ -118,7 +119,7 @@ export async function queueCompressedSnapshotWrite(
       : JSON.stringify(content, null, 2);
 
   const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
-  const tmpPath = `${filePath}.tmp`;
+  const tmpPath = `${filePath}.${randomUUID()}.tmp`;
   const writeFlags =
     fsConstants.O_WRONLY |
     fsConstants.O_CREAT |

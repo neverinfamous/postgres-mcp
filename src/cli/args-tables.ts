@@ -60,6 +60,7 @@ export interface ArgAccumulator {
   pgbackrestTimeout?: number | undefined;
   allowPgbackrestRestore: boolean;
   transportExplicit?: boolean;
+  metricsExportExplicit?: boolean;
 }
 
 export const STRING_RESULT_FLAGS: ReadonlyMap<

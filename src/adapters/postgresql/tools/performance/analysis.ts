@@ -192,12 +192,13 @@ function extractSeqScanCandidates(
     relationName !== undefined &&
     filter !== undefined
   ) {
-    const colMatch = /\((\w+)\s*[=<>!]/.exec(filter);
-    if (colMatch?.[1] !== undefined) {
+    const colMatch = /\((?:"([^"]+)"|(\w+))\s*[=<>!]/.exec(filter);
+    const colName = colMatch?.[1] ?? colMatch?.[2];
+    if (colName !== undefined) {
       candidates.push({
         table: relationName,
-        column: colMatch[1],
-        indexDDL: `CREATE INDEX ON ${quoteCatalogIdentifier(relationName)} (${quoteCatalogIdentifier(colMatch[1])})`,
+        column: colName,
+        indexDDL: `CREATE INDEX ON ${quoteCatalogIdentifier(relationName)} (${quoteCatalogIdentifier(colName)})`,
       });
     }
   }

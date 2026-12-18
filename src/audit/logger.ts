@@ -26,6 +26,7 @@ import {
   isRecord,
 } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import type {
@@ -330,8 +331,11 @@ export class AuditLogger {
     if (this.systemDb?.isReady()) {
       try {
         return this.systemDb.queryRecentAuditLogs(count).reverse();
-      } catch {
-        // Fall through to JSONL tail reader
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : String(err);
+        process.stderr.write(
+          `[postgres-mcp] audit recent SQLite fallback failed: ${sanitizeLogText(msg)}\n`,
+        );
       }
     }
 
@@ -401,8 +405,12 @@ export class AuditLogger {
 
       const rotatedPath = `${this.config.logPath}.1`;
       await rename(this.config.logPath, rotatedPath);
-    } catch {
+    } catch (err: unknown) {
       // Rotation failure must not block logging
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(
+        `[postgres-mcp] audit log rotation failed: ${sanitizeLogText(msg)}\n`,
+      );
     }
   }
 
@@ -425,22 +433,16 @@ export class AuditLogger {
       return { ...res, source: "sqlite" };
     }
 
-    let tailTruncated = false;
-    let recentEntries: AuditEntry[];
-    if (this.systemDb?.isReady()) {
-      recentEntries = [...(await this.recent(1000))].reverse();
-    } else {
-      const tailRes = await readRecentAuditJsonlWithMeta({
-        logPath: this.config.logPath,
-        count: 1000,
-        tailReadBytes: TAIL_READ_BYTES,
-        allowedIoRoots: this.allowedIoRoots,
-        assertNotSymlink: (p) => this.assertNotSymlink(p),
-        parseAuditEntry,
-      });
-      recentEntries = [...tailRes.entries].reverse();
-      tailTruncated = tailRes.tailTruncated;
-    }
+    const tailRes = await readRecentAuditJsonlWithMeta({
+      logPath: this.config.logPath,
+      count: 1000,
+      tailReadBytes: TAIL_READ_BYTES,
+      allowedIoRoots: this.allowedIoRoots,
+      assertNotSymlink: (p) => this.assertNotSymlink(p),
+      parseAuditEntry,
+    });
+    const recentEntries = [...tailRes.entries].reverse();
+    const tailTruncated = tailRes.tailTruncated;
     const needle = filters.search?.toLowerCase();
     const matched = recentEntries.filter((e) => {
       if (filters.tool && e.tool !== filters.tool) return false;
@@ -459,8 +461,16 @@ export class AuditLogger {
       }
       return true;
     });
-    const limit = Math.min(Math.max(1, Math.trunc(filters.limit ?? 50)), 1000);
-    const offset = Math.max(0, Math.trunc(filters.offset ?? 0));
+    const rawLimit =
+      typeof filters.limit === "number" && Number.isFinite(filters.limit)
+        ? filters.limit
+        : 50;
+    const rawOffset =
+      typeof filters.offset === "number" && Number.isFinite(filters.offset)
+        ? filters.offset
+        : 0;
+    const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), 1000);
+    const offset = Math.max(0, Math.trunc(rawOffset));
     const truncated = tailTruncated || recentEntries.length >= 1000;
     return {
       entries: matched.slice(offset, offset + limit),
