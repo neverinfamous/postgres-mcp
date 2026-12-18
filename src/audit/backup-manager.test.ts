@@ -14,10 +14,13 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { join } from "node:path";
-import { rm, writeFile, mkdir, mkdtemp } from "node:fs/promises";
+import { rm, writeFile, mkdir, mkdtemp, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { BackupManager, type SnapshotQueryAdapter } from "./backup-manager.js";
-import { queueCompressedSnapshotWrite } from "./backup-io.js";
+import {
+  pruneExpiredSnapshots,
+  queueCompressedSnapshotWrite,
+} from "./backup-io.js";
 import type { BackupConfig } from "./types.js";
 
 /** Helper: create a unique temp directory using mkdtemp (atomic, no TOCTOU) */
@@ -383,6 +386,38 @@ describe("BackupManager", () => {
       // Ensure directory exists but is empty
       await mkdir(join(dir, "snapshots"), { recursive: true });
       const deleted = await mgr.cleanup();
+      expect(deleted).toBe(0);
+    });
+
+    it("should reject pruneExpiredSnapshots outside allowedIoRoots", async () => {
+      const snapshotDir = join(dir, "snapshots");
+      await mkdir(snapshotDir, { recursive: true });
+      const outsideRoot = await createTempDir();
+      try {
+        await expect(
+          pruneExpiredSnapshots(snapshotDir, 0, 0, [outsideRoot]),
+        ).rejects.toThrow();
+      } finally {
+        await rm(outsideRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("should skip pruning when snapshotDir is a symlink", async () => {
+      const realTarget = join(dir, "real-snapshots");
+      const linkDir = join(dir, "linked-snapshots");
+      await mkdir(realTarget, { recursive: true });
+      const sampleFile = join(realTarget, "2020-01-01T00-00-00-000Z_pg_drop_table_users.snapshot.json");
+      await writeFile(sampleFile, "{}");
+      try {
+        await symlink(realTarget, linkDir, "junction");
+      } catch {
+        // Skip if OS/user lacks symlink/junction privilege
+        return;
+      }
+      await expect(
+        pruneExpiredSnapshots(linkDir, 0, 0, [dir]),
+      ).rejects.toThrow(/Symlinks are strictly forbidden/);
+      const deleted = await pruneExpiredSnapshots(linkDir, 0, 0);
       expect(deleted).toBe(0);
     });
   });

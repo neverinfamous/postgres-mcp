@@ -17,7 +17,7 @@ import {
 } from "../audit/index.js";
 import { buildServerInstructions } from "../constants/server-instructions.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
-import type { SystemDb } from "../observability/index.js";
+import { metrics, type SystemDb } from "../observability/index.js";
 import type { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { PostgresMcpServer } from "../server/mcp-server.js";
 import {
@@ -353,15 +353,20 @@ export async function startHttpTransportOrCleanup(deps: {
     if (deps.systemDbInitPromise) {
       await deps.systemDbInitPromise.catch(() => undefined);
     }
+    if (deps.auditLogger) {
+      await deps.auditLogger.close().catch(() => undefined);
+    }
+    try {
+      metrics.close();
+    } catch {
+      // Best-effort flush/timer teardown
+    }
     if (deps.systemDb) {
       try {
         deps.systemDb.close();
       } catch {
         // Best-effort SQLite close during startup rollback
       }
-    }
-    if (deps.auditLogger) {
-      await deps.auditLogger.close().catch(() => undefined);
     }
     throw err;
   }

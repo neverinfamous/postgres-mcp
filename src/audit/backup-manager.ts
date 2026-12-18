@@ -199,6 +199,7 @@ export class BackupManager {
         this.snapshotDir,
         this.config.maxAgeDays,
         this.config.maxCount,
+        this.allowedIoRoots,
       );
     } catch {
       return 0;

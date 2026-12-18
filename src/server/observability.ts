@@ -83,6 +83,7 @@ export function startBackgroundSystemDb(
         error: err instanceof Error ? err.message : String(err),
       });
     }
+    auditLogger.disableSqliteQueue();
     return null;
   }
 

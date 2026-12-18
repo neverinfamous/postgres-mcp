@@ -179,7 +179,15 @@ export async function pruneExpiredSnapshots(
   snapshotDir: string,
   maxAgeDays: number,
   maxCount: number,
+  allowedIoRoots?: readonly string[],
 ): Promise<number> {
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(snapshotDir, allowedIoRoots, { allowDirectory: true });
+  }
+  const dirStat = await lstat(snapshotDir);
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+    return 0;
+  }
   const files = await readdir(snapshotDir);
   const snapshotFiles = files.filter(isSnapshotFilename);
   if (snapshotFiles.length === 0) return 0;
