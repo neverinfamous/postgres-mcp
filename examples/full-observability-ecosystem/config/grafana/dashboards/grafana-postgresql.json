@@ -509,7 +509,16 @@
             "spanNulls": false
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Checkpointer Buffers/s" },
+            "properties": [
+              { "id": "unit", "value": "short" },
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "custom.axisLabel", "value": "Buffers/s" }
+            ]
+          }
+        ]
       },
       "options": {
         "tooltip": {
@@ -529,7 +538,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "rate(pg_wal_ext_bytes[$__rate_interval])",
+          "expr": "rate(pg_wal_ext_wal_bytes[$__rate_interval])",
           "legendFormat": "WAL Bytes/s"
         },
         {

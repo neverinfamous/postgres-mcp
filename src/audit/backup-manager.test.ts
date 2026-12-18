@@ -583,5 +583,18 @@ describe("BackupManager", () => {
       const snapshots = await mgr.listSnapshots();
       expect(snapshots).toHaveLength(1);
     });
+
+    it("should return accurate stats when allowedIoRoots is configured", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath, [dir]);
+
+      await mgr.createSnapshot("pg_drop_table", { table: "users" }, "req-stats-io", adapter);
+      await mgr.flush();
+
+      const stats = await mgr.getStats();
+      expect(stats.count).toBe(1);
+      expect(stats.totalSizeKB).toBeGreaterThanOrEqual(0);
+      expect(stats.oldestAge).toBeDefined();
+    });
   });
 });

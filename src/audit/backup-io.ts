@@ -253,7 +253,7 @@ export async function collectSnapshotStats(
   totalSizeKB: number;
 }> {
   if (allowedIoRoots !== undefined) {
-    assertSafeIoPath(snapshotDir, allowedIoRoots);
+    assertSafeIoPath(snapshotDir, allowedIoRoots, { allowDirectory: true });
   }
   const dirStat = await lstat(snapshotDir);
   if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
