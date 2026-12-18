@@ -44,6 +44,12 @@ const FROM_CLAUSE_END_KEYWORDS = new Set([
   "SELECT",
 ]);
 
+const SUBQUERY_OPENERS = new Set(["SELECT", "WITH", "VALUES", "TABLE"]);
+
+function cteKey(tok: PgToken): string {
+  return tok.kind === "ident" ? tok.raw : tok.lower;
+}
+
 const FROM_SKIP_MODIFIERS = new Set(["ONLY", "LATERAL", "ROWS", "FROM"]);
 
 function skipParenGroup(tokens: readonly PgToken[], openIdx: number): number {
@@ -88,11 +94,11 @@ function parseWithClause(
     if (tokens[pos]?.kind !== "lparen") break;
     const bodyEnd = Math.min(skipParenGroup(tokens, pos), end);
     if (isRecursive) {
-      cteNames.add(nameTok.lower);
+      cteNames.add(cteKey(nameTok));
       extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
     } else {
       extractRelationsFromRange(tokens, pos + 1, bodyEnd - 1, cteNames, relations);
-      cteNames.add(nameTok.lower);
+      cteNames.add(cteKey(nameTok));
     }
     pos = bodyEnd;
     if (tokens[pos]?.kind === "comma") {
@@ -134,7 +140,7 @@ function readSingleRelation(
     if (tbl !== undefined) relations.push({ schema: first.raw, table: tbl.raw });
     return idx + 3;
   }
-  if (!cteNames.has(first.lower)) relations.push({ table: first.raw });
+  if (!cteNames.has(cteKey(first))) relations.push({ table: first.raw });
   return idx + 1;
 }
 
@@ -153,7 +159,14 @@ function extractFromList(
     if (tok.kind === "word" && FROM_CLAUSE_END_KEYWORDS.has(tok.upper)) break;
     if (tok.kind === "lparen") {
       const closeAfter = Math.min(skipParenGroup(tokens, idx), end);
-      extractRelationsFromRange(tokens, idx + 1, closeAfter - 1, cteNames, relations);
+      const innerFirst = tokens[idx + 1];
+      const isSubquery =
+        innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
+      if (expectRelation && !isSubquery) {
+        extractFromList(tokens, idx + 1, closeAfter - 1, cteNames, relations);
+      } else {
+        extractRelationsFromRange(tokens, idx + 1, closeAfter - 1, cteNames, relations);
+      }
       idx = closeAfter;
       expectRelation = false;
       continue;
