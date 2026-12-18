@@ -12,7 +12,14 @@ import type {
   OAuthConfig,
 } from "../types/index.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
-import { parseStrictEnvBoolean, resolveEnvPostgresUrl } from "./config.js";
+import {
+  nonEmptyEnv,
+  parseStrictCliInt,
+  parseStrictEnvBoolean,
+  resolveEnvPostgresUrl,
+  resolveLogLevelOption,
+  resolveTransportOption,
+} from "./config.js";
 import { buildEcosystemConfig } from "./ecosystem-options.js";
 import {
   INT_ACC_FLAGS,
@@ -51,13 +58,25 @@ export interface ParsedArgs {
     | "emergency";
   shouldExit: boolean;
   auditLogPath?: string;
+  auditReadPath?: string;
   auditRedact?: boolean;
   auditReads?: boolean;
   auditLogMaxSize?: number;
+  auditBackup?: boolean;
+  auditBackupData?: boolean;
+  auditBackupMaxAge?: number;
+  auditBackupMaxCount?: number;
+  auditBackupMaxDataSize?: number;
+  allowedHosts?: string;
+  authToken?: string;
+  stateless?: boolean;
+  enableHsts?: boolean;
+  trustProxy?: boolean;
+  allowUnauthenticatedNetwork?: boolean;
+  allowCopyProgram?: boolean;
 }
 
 type CliLogLevel = NonNullable<ParsedArgs["logLevel"]>;
-const VALID_TRANSPORTS = new Set<string>(["stdio", "http"]);
 const VALID_LOG_LEVELS = new Set<string>([
   "debug",
   "info",
@@ -68,10 +87,6 @@ const VALID_LOG_LEVELS = new Set<string>([
   "alert",
   "emergency",
 ]);
-
-function isTransportType(v: string): v is TransportType {
-  return VALID_TRANSPORTS.has(v);
-}
 
 function isLogLevel(v: string): v is CliLogLevel {
   return VALID_LOG_LEVELS.has(v);
@@ -106,16 +121,27 @@ function parseConnectionString(
   return config;
 }
 
-function buildOAuthFromEnv(acc: ArgAccumulator): OAuthConfig | undefined {
-  const enabled = acc.oauthEnabled || process.env["OAUTH_ENABLED"] === "true";
+function buildOAuthFromEnv(
+  acc: ArgAccumulator,
+  env: NodeJS.ProcessEnv,
+): OAuthConfig | undefined {
+  const enabled =
+    acc.oauthEnabled ||
+    (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
   if (!enabled) return undefined;
-  const issuer = acc.oauthIssuer ?? process.env["OAUTH_ISSUER"];
-  const audience = acc.oauthAudience ?? process.env["OAUTH_AUDIENCE"];
-  const jwksUri = acc.oauthJwksUri ?? process.env["OAUTH_JWKS_URI"];
+  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
+  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
+  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
+  const resourceUri =
+    acc.oauthResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
+  const rawTolerance = nonEmptyEnv(env["OAUTH_CLOCK_TOLERANCE"]);
   const clockTolerance =
     acc.oauthClockTolerance ??
-    (process.env["OAUTH_CLOCK_TOLERANCE"]
-      ? Number.parseInt(process.env["OAUTH_CLOCK_TOLERANCE"], 10)
+    (rawTolerance !== undefined
+      ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
+          min: 0,
+          max: 3600,
+        })
       : undefined);
 
   const oauth: OAuthConfig = { enabled: true };
@@ -125,44 +151,49 @@ function buildOAuthFromEnv(acc: ArgAccumulator): OAuthConfig | undefined {
   }
   if (audience) oauth.audience = audience;
   if (jwksUri) oauth.jwksUri = jwksUri;
+  if (resourceUri) oauth.resourceUri = resourceUri;
   if (clockTolerance !== undefined) oauth.clockTolerance = clockTolerance;
   return oauth;
 }
 
-function buildDatabaseFromAcc(acc: ArgAccumulator): DatabaseConfig | undefined {
+function buildDatabaseFromAcc(
+  acc: ArgAccumulator,
+  env: NodeJS.ProcessEnv,
+): DatabaseConfig | undefined {
   if (acc.pgConnectionString) {
     return parseConnectionString(acc.pgConnectionString, acc.poolMax);
   }
   // Mirrors the production resolver: POSTGRES_URL applies only when no explicit connection flag exists.
-  const envUrl = resolveEnvPostgresUrl({
-    host: acc.pgHost,
-    pgPort: acc.pgPort,
-    user: acc.pgUser,
-    password: acc.pgPassword,
-    database: acc.pgDatabase,
-    ssl: acc.pgSsl,
-  });
+  const envUrl = resolveEnvPostgresUrl(
+    {
+      host: acc.pgHost,
+      pgPort: acc.pgPort,
+      user: acc.pgUser,
+      password: acc.pgPassword,
+      database: acc.pgDatabase,
+      ssl: acc.pgSsl,
+    },
+    env,
+  );
   if (envUrl !== undefined) {
     return parseConnectionString(envUrl, acc.poolMax);
   }
   const host =
-    acc.pgHost ?? process.env["PGHOST"] ?? process.env["POSTGRES_HOST"];
+    acc.pgHost ?? nonEmptyEnv(env["PGHOST"]) ?? nonEmptyEnv(env["POSTGRES_HOST"]);
+  const rawPort = nonEmptyEnv(env["PGPORT"]) ?? nonEmptyEnv(env["POSTGRES_PORT"]);
   const port =
     acc.pgPort ??
-    Number.parseInt(
-      process.env["PGPORT"] ?? process.env["POSTGRES_PORT"] ?? "5432",
-      10,
-    );
+    (rawPort !== undefined
+      ? parseStrictCliInt(rawPort, "PGPORT", { min: 1, max: 65535 })
+      : 5432);
   const user =
-    acc.pgUser ?? process.env["PGUSER"] ?? process.env["POSTGRES_USER"];
+    acc.pgUser ?? nonEmptyEnv(env["PGUSER"]) ?? nonEmptyEnv(env["POSTGRES_USER"]);
   const password =
-    acc.pgPassword ??
-    process.env["PGPASSWORD"] ??
-    process.env["POSTGRES_PASSWORD"];
+    acc.pgPassword ?? env["PGPASSWORD"] ?? env["POSTGRES_PASSWORD"];
   const database =
     acc.pgDatabase ??
-    process.env["PGDATABASE"] ??
-    process.env["POSTGRES_DATABASE"];
+    nonEmptyEnv(env["PGDATABASE"]) ??
+    nonEmptyEnv(env["POSTGRES_DATABASE"]);
 
   if (!host && !user && !database) return undefined;
   const dbConfig: DatabaseConfig = {
@@ -195,7 +226,7 @@ function applyMappedFlag(
   const irKey = INT_RESULT_FLAGS.get(arg);
   if (irKey) {
     if (!hasValue(nextArg)) return 0;
-    result[irKey] = Number.parseInt(nextArg, 10);
+    result[irKey] = parseStrictCliInt(nextArg, arg);
     return 1;
   }
   const saKey = STRING_ACC_FLAGS.get(arg);
@@ -207,7 +238,7 @@ function applyMappedFlag(
   const iaKey = INT_ACC_FLAGS.get(arg);
   if (iaKey) {
     if (!hasValue(nextArg)) return 0;
-    acc[iaKey] = Number.parseInt(nextArg, 10);
+    acc[iaKey] = parseStrictCliInt(nextArg, arg);
     return 1;
   }
   return null;
@@ -231,6 +262,27 @@ function processBooleanFlag(
       return true;
     case "--audit-reads":
       result.auditReads = true;
+      return true;
+    case "--audit-backup":
+      result.auditBackup = true;
+      return true;
+    case "--audit-backup-data":
+      result.auditBackupData = true;
+      return true;
+    case "--stateless":
+      result.stateless = true;
+      return true;
+    case "--enable-hsts":
+      result.enableHsts = true;
+      return true;
+    case "--trust-proxy":
+      result.trustProxy = true;
+      return true;
+    case "--allow-unauthenticated-network":
+      result.allowUnauthenticatedNetwork = true;
+      return true;
+    case "--allow-copy-program":
+      result.allowCopyProgram = true;
       return true;
     case "--opentelemetry":
       result.openTelemetry = true;
@@ -260,6 +312,7 @@ function processArg(
   nextArg: string | undefined,
   result: ParsedArgs,
   acc: ArgAccumulator,
+  env: NodeJS.ProcessEnv,
 ): { consumed: number; exit: boolean } {
   const mapped = applyMappedFlag(arg, nextArg, result, acc);
   if (mapped !== null) return { consumed: mapped, exit: false };
@@ -271,7 +324,7 @@ function processArg(
     case "--transport":
     case "-t":
       if (hasValue(nextArg)) {
-        if (isTransportType(nextArg)) result.transport = nextArg;
+        result.transport = resolveTransportOption(nextArg, env);
         return { consumed: 1, exit: false };
       }
       return { consumed: 0, exit: false };
@@ -284,7 +337,8 @@ function processArg(
       return { consumed: 0, exit: false };
     case "--log-level":
       if (hasValue(nextArg)) {
-        if (isLogLevel(nextArg)) result.logLevel = nextArg;
+        const resolved = resolveLogLevelOption(nextArg, env);
+        if (resolved) result.logLevel = resolved;
         return { consumed: 1, exit: false };
       }
       return { consumed: 0, exit: false };
@@ -304,43 +358,48 @@ function processArg(
       return { consumed: 0, exit: false };
     case "--version":
     case "-v":
-      printVersion();
+      printVersion(process.stdout);
       result.shouldExit = true;
       return { consumed: 0, exit: true };
     case "--help":
     case "-h":
-      printHelp();
+      printHelp(process.stdout);
       result.shouldExit = true;
       return { consumed: 0, exit: true };
     default:
       if (arg.startsWith("-")) {
         console.error(`Unknown option: ${arg}`);
-        printHelp();
+        printHelp(process.stderr);
         process.exit(1);
       }
       return { consumed: 0, exit: false };
   }
 }
 
-function applyEnvFallbacks(result: ParsedArgs, acc: ArgAccumulator): void {
-  const dbConfig = buildDatabaseFromAcc(acc);
+function applyEnvFallbacks(
+  result: ParsedArgs,
+  acc: ArgAccumulator,
+  env: NodeJS.ProcessEnv,
+): void {
+  const dbConfig = buildDatabaseFromAcc(acc, env);
   if (dbConfig) result.database = dbConfig;
 
   const envToolFilter =
-    process.env["POSTGRES_TOOL_FILTER"] ?? process.env["MCP_TOOL_FILTER"];
+    nonEmptyEnv(env["POSTGRES_TOOL_FILTER"]) ??
+    nonEmptyEnv(env["MCP_TOOL_FILTER"]);
   if (envToolFilter) result.toolFilter ??= envToolFilter;
 
-  const envLogLevel = process.env["LOG_LEVEL"];
+  const envLogLevel = nonEmptyEnv(env["LOG_LEVEL"]);
   if (!result.logLevel && envLogLevel && isLogLevel(envLogLevel)) {
     result.logLevel = envLogLevel;
   }
 
   if (!result.serverHost) {
-    const envHost = process.env["MCP_HOST"] ?? process.env["HOST"];
+    const envHost = nonEmptyEnv(env["MCP_HOST"]) ?? nonEmptyEnv(env["HOST"]);
     if (envHost) result.serverHost = envHost;
   }
 
-  const oauth = buildOAuthFromEnv(acc);
+  const oauth = buildOAuthFromEnv(acc, env);
   if (oauth) result.oauth = oauth;
 
   const ecosystem = buildEcosystemConfig(
@@ -372,7 +431,7 @@ function applyEnvFallbacks(result: ParsedArgs, acc: ArgAccumulator): void {
       ...(acc.pgbackrestTimeout !== undefined ? { pgbackrestTimeout: acc.pgbackrestTimeout } : {}),
       ...(acc.allowPgbackrestRestore ? { allowPgbackrestRestore: true } : {}),
     },
-    process.env,
+    env,
     false,
   );
   if (ecosystem.pgbouncer || ecosystem.patroni || ecosystem.pgbackrest) {
@@ -380,20 +439,23 @@ function applyEnvFallbacks(result: ParsedArgs, acc: ArgAccumulator): void {
   }
 
   if (result.allowedIoRoots === undefined) {
-    const envRoots = parseAllowedIoRoots(process.env["ALLOWED_IO_ROOTS"]);
+    const envRoots = parseAllowedIoRoots(env["ALLOWED_IO_ROOTS"]);
     if (envRoots !== undefined) result.allowedIoRoots = envRoots;
   }
 
   if (result.openTelemetry === undefined) {
     const envOtel = parseStrictEnvBoolean(
-      process.env["MCP_OPENTELEMETRY"],
+      env["MCP_OPENTELEMETRY"],
       "MCP_OPENTELEMETRY",
     );
     if (envOtel !== undefined) result.openTelemetry = envOtel;
   }
 }
 
-export function parseArgs(argv: string[] = process.argv.slice(2)): ParsedArgs {
+export function parseArgs(
+  argv: string[] = process.argv.slice(2),
+  env: NodeJS.ProcessEnv = process.env,
+): ParsedArgs {
   const result: ParsedArgs = { transport: "stdio", shouldExit: false };
   const acc: ArgAccumulator = {
     oauthEnabled: false,
@@ -407,11 +469,11 @@ export function parseArgs(argv: string[] = process.argv.slice(2)): ParsedArgs {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === undefined) continue;
-    const step = processArg(arg, argv[i + 1], result, acc);
+    const step = processArg(arg, argv[i + 1], result, acc, env);
     if (step.exit) return result;
     i += step.consumed;
   }
 
-  applyEnvFallbacks(result, acc);
+  applyEnvFallbacks(result, acc, env);
   return result;
 }

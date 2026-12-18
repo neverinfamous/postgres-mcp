@@ -27,7 +27,17 @@ import {
   resolveCliOptionsWithConfigFile,
 } from "../config-file.js";
 import { buildRedactedConfigDump } from "../config-dump.js";
-import { registerStdioSignalShutdown } from "../shutdown.js";
+import {
+  buildDatabaseConfig,
+  parseStrictEnvBoolean,
+} from "../config.js";
+import { buildPgBouncerConfig } from "../ecosystem-options.js";
+import { readBoundedRegularFile } from "../bounded-file-reader.js";
+import { resolveHttpBindAndIoConfig } from "../http-server-helpers.js";
+import {
+  registerHttpSignalShutdown,
+  registerStdioSignalShutdown,
+} from "../shutdown.js";
 import { registerCliSubcommands } from "../commands.js";
 
 describe("CLI Hardening: Strict Parsers & Fail-Closed Resolvers", () => {
@@ -258,5 +268,148 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     ]);
     expect(stderrChunks.join("")).toContain("Unknown tool group");
     expect(process.exitCode).toBe(1);
+
+    stderrChunks.length = 0;
+    process.exitCode = undefined;
+    await program.parseAsync([
+      "node",
+      "postgres-mcp",
+      "list-tools",
+      "--group",
+      "bad\x1b[31mgroup\x07",
+    ]);
+    expect(stderrChunks.join("")).not.toContain("\x1b");
+    expect(stderrChunks.join("")).not.toContain("\x07");
+    expect(process.exitCode).toBe(1);
+
+    stdoutChunks.length = 0;
+    stderrChunks.length = 0;
+    process.exitCode = undefined;
+    await program.parseAsync(["node", "postgres-mcp", "info"]);
+    expect(stdoutChunks.join("")).toContain("PostgreSQL MCP Server");
+    expect(stderrChunks).toHaveLength(0);
   }, 15_000);
+
+  it("isolates HTTP shutdown steps on partial failure and sets exitCode 1", async () => {
+    const httpStop = vi.fn().mockRejectedValue(new Error("http stop failed"));
+    const sessionStopOk = vi.fn().mockResolvedValue(undefined);
+    const sessionStopFail = vi.fn().mockRejectedValue(new Error("session fail"));
+    const flush = vi.fn().mockResolvedValue(undefined);
+    const auditClose = vi.fn().mockResolvedValue(undefined);
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const onExit = vi.fn();
+
+    const unregister = registerHttpSignalShutdown(
+      {
+        httpTransport: { stop: httpStop } as never,
+        activeSessionServers: new Set([
+          { stop: sessionStopOk } as never,
+          { stop: sessionStopFail } as never,
+        ]),
+        adapter: {
+          setSchemaChangeListener: vi.fn(),
+          disconnect,
+        } as never,
+        auditLogger: { close: auditClose } as never,
+        backupManager: { flush } as never,
+        systemDb: { close: vi.fn() } as never,
+        systemDbInitPromise: null,
+        stopHealthPoller: vi.fn(),
+        sharedSubscriptionManager: { dispose: vi.fn() } as never,
+      },
+      onExit,
+    );
+    try {
+      process.emit("SIGINT");
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      expect(httpStop).toHaveBeenCalledTimes(1);
+      expect(sessionStopOk).toHaveBeenCalledTimes(1);
+      expect(sessionStopFail).toHaveBeenCalledTimes(1);
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(auditClose).toHaveBeenCalledTimes(1);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith(1);
+    } finally {
+      unregister();
+    }
+  });
+});
+
+describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => {
+  it("reads regular files within maxBytes and rejects missing or oversized files", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pg-mcp-bounded-"));
+    try {
+      const filePath = join(dir, "sample.txt");
+      writeFileSync(filePath, "hello-world", "utf-8");
+      expect(readBoundedRegularFile(filePath, 64, "Sample")).toBe("hello-world");
+      expect(() => readBoundedRegularFile(filePath, 5, "Sample")).toThrow(
+        /exceeds 5 byte limit/,
+      );
+      expect(() =>
+        readBoundedRegularFile(join(dir, "missing.txt"), 64, "Sample"),
+      ).toThrow(/not found/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("treats blank optional env booleans as unset so URL sslmode=require is preserved", () => {
+    expect(parseStrictEnvBoolean("", "PGBOUNCER_SSL")).toBeUndefined();
+    const cfg = buildPgBouncerConfig(
+      {},
+      {
+        PGBOUNCER_SSL: "",
+        PGBOUNCER_URL:
+          "postgresql://pgbouncer@127.0.0.1:6432/pgbouncer?sslmode=require",
+      },
+    );
+    expect(cfg?.ssl).toBe(true);
+  });
+
+  it("rejects explicit blank CLI flags fail-closed while preserving blank passwords", () => {
+    expect(() => buildDatabaseConfig({ postgres: "" })).toThrow(/--postgres/);
+    expect(() => buildDatabaseConfig({ host: "  " })).toThrow(/--host/);
+    expect(() =>
+      resolveHttpBindAndIoConfig({
+        serverHost: "",
+        allowedIoRoots: [tmpdir()],
+      }),
+    ).toThrow(/--server-host/);
+    expect(() =>
+      resolveHttpBindAndIoConfig({
+        authToken: "   ",
+        allowedIoRoots: [tmpdir()],
+      }),
+    ).toThrow(/--auth-token/);
+    expect(() => buildPgBouncerConfig({ pgbouncer: "" })).toThrow(
+      /--pgbouncer/,
+    );
+    const dbWithEmptyPass = buildDatabaseConfig({ password: "" });
+    expect(dbWithEmptyPass.password).toBe("");
+  });
+
+  it("includes audit.readPath, redacted OAuth URLs, and Patroni mTLS status in --dump-config", () => {
+    const dump = buildRedactedConfigDump(
+      {
+        auditLog: "/var/log/pg-mcp/audit.jsonl",
+        auditReadPath: "/var/log/pg-mcp/primary.jsonl",
+        oauthEnabled: true,
+        oauthIssuer: "https://user:secret@auth.example.com",
+        patroniUrl: "https://127.0.0.1:8008",
+        patroniTlsCa: "/etc/ssl/ca.pem",
+        patroniTlsKey: "/etc/ssl/key.pem",
+      },
+      {},
+    );
+    const audit = dump["audit"] as Record<string, unknown>;
+    const oauth = dump["oauth"] as Record<string, unknown>;
+    const ecosystem = dump["ecosystem"] as Record<string, unknown>;
+    const patroni = ecosystem["patroni"] as Record<string, unknown>;
+
+    expect(audit["readPath"]).toBe("/var/log/pg-mcp/primary.jsonl");
+    expect(String(oauth["issuer"])).not.toContain("secret");
+    expect(patroni["tlsCaPath"]).toBe("/etc/ssl/ca.pem");
+    expect(patroni["tlsCertPath"]).toBeNull();
+    expect(patroni["tlsKeyConfigured"]).toBe(true);
+  });
 });

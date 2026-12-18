@@ -1,0 +1,144 @@
+/**
+ * postgres-mcp — TOCTOU-Safe Bounded Regular File Reader
+ *
+ * Shared CLI file-loading boundary for `--config` and `--patroni-tls-*`.
+ */
+
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+} from "node:fs";
+import { dirname, parse, resolve } from "node:path";
+import { ConfigurationError } from "../types/index.js";
+import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+
+export const MAX_CLI_FILE_BYTES = 1_048_576; // 1 MiB
+const READ_CHUNK_BYTES = 65_536;
+
+function assertNoAncestorSymlinks(resolvedPath: string, label: string, displayPath: string): void {
+  const { root } = parse(resolvedPath);
+  let current = dirname(resolvedPath);
+  while (current !== root && current !== "") {
+    const dirStat = lstatSync(current, { throwIfNoEntry: false });
+    if (!dirStat) {
+      throw new ConfigurationError(`${label} file not found: ${displayPath}`);
+    }
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      throw new ConfigurationError(
+        `${label} must be a regular non-symlink file: ${displayPath}`,
+      );
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+}
+
+function readFdBounded(
+  fd: number,
+  maxBytes: number,
+  label: string,
+  displayPath: string,
+): string {
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES);
+  while (true) {
+    const bytesRead = readSync(fd, buf, 0, READ_CHUNK_BYTES, null);
+    if (bytesRead === 0) break;
+    totalBytes += bytesRead;
+    if (totalBytes > maxBytes) {
+      throw new ConfigurationError(
+        `${label} exceeds ${String(maxBytes)} byte limit: ${displayPath}`,
+      );
+    }
+    chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
+  }
+  return Buffer.concat(chunks, totalBytes).toString("utf-8");
+}
+
+function mapReadError(err: unknown, label: string, displayPath: string): never {
+  if (err instanceof ConfigurationError) {
+    throw err;
+  }
+  const code =
+    err instanceof Error && "code" in err && typeof err.code === "string"
+      ? err.code
+      : "";
+  if (code === "ENOENT") {
+    throw new ConfigurationError(`${label} file not found: ${displayPath}`);
+  }
+  if (code === "ELOOP") {
+    throw new ConfigurationError(
+      `${label} must be a regular non-symlink file: ${displayPath}`,
+    );
+  }
+  const msg = err instanceof Error ? err.message : String(err);
+  throw new ConfigurationError(
+    `Failed to read ${label} '${displayPath}': ${redactInlineSecrets(msg)}`,
+    undefined,
+    err instanceof Error ? { cause: err } : undefined,
+  );
+}
+
+/**
+ * [BOUNDARY]: Reads a regular non-symlink file with unconditional `lstatSync`,
+ * ancestor symlink checks, `O_NOFOLLOW`, `fstatSync` identity verification,
+ * and a bounded `readSync` loop capped at `maxBytes`.
+ */
+export function readBoundedRegularFile(
+  filePath: string,
+  maxBytes: number,
+  label: string,
+): string {
+  const trimmed = filePath.trim();
+  if (trimmed === "" || trimmed.includes("\x00")) {
+    throw new ConfigurationError(`Invalid ${label} path: empty or null byte`);
+  }
+  const resolved = resolve(trimmed);
+  const preStat = lstatSync(resolved, { throwIfNoEntry: false });
+  if (!preStat) {
+    throw new ConfigurationError(`${label} file not found: ${trimmed}`);
+  }
+  if (preStat.isSymbolicLink() || !preStat.isFile()) {
+    throw new ConfigurationError(
+      `${label} must be a regular non-symlink file: ${trimmed}`,
+    );
+  }
+  assertNoAncestorSymlinks(resolved, label, trimmed);
+
+  let fd: number | undefined;
+  try {
+    fd = openSync(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile()) {
+      throw new ConfigurationError(
+        `${label} must be a regular non-symlink file: ${trimmed}`,
+      );
+    }
+    if (
+      preStat.ino !== 0 &&
+      (st.dev !== preStat.dev || st.ino !== preStat.ino)
+    ) {
+      throw new ConfigurationError(
+        `${label} changed during read (TOCTOU mismatch): ${trimmed}`,
+      );
+    }
+    if (st.size > maxBytes) {
+      throw new ConfigurationError(
+        `${label} exceeds ${String(maxBytes)} byte limit (${String(st.size)} bytes): ${trimmed}`,
+      );
+    }
+    return readFdBounded(fd, maxBytes, label, trimmed);
+  } catch (err: unknown) {
+    return mapReadError(err, label, trimmed);
+  } finally {
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
+  }
+}

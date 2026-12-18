@@ -127,9 +127,8 @@ describe("parseArgs", () => {
       expect(result.transport).toBe("http");
     });
 
-    it("should ignore retired sse transport value and fall back to stdio", () => {
-      const result = parseArgs(["-t", "sse"]);
-      expect(result.transport).toBe("stdio");
+    it("should fail closed on retired sse transport value", () => {
+      expect(() => parseArgs(["-t", "sse"])).toThrow(/Invalid transport/);
     });
 
     it("should parse --port flag", () => {
@@ -589,36 +588,38 @@ describe("parseArgs", () => {
   // ===========================================================================
 
   describe("--help and --version", () => {
-    it("should set shouldExit for --version", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should set shouldExit for --version and write to stdout", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["--version"]);
       expect(result.shouldExit).toBe(true);
+      expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });
 
     it("should set shouldExit for -v", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["-v"]);
       expect(result.shouldExit).toBe(true);
       spy.mockRestore();
     });
 
-    it("should set shouldExit for --help", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should set shouldExit for --help and write to stdout", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["--help"]);
       expect(result.shouldExit).toBe(true);
+      expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });
 
     it("should set shouldExit for -h", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["-h"]);
       expect(result.shouldExit).toBe(true);
       spy.mockRestore();
     });
 
     it("--version should return early without processing other flags", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       const result = parseArgs(["--version", "--port", "9999"]);
       expect(result.shouldExit).toBe(true);
       // Port should not be set since --version causes early return
@@ -632,10 +633,13 @@ describe("parseArgs", () => {
   // ===========================================================================
 
   describe("unknown options", () => {
-    it("should exit on unknown options starting with dash", () => {
+    it("should exit on unknown options starting with dash and print help to stderr", () => {
       const consoleSpy = vi
         .spyOn(console, "error")
         .mockImplementation(() => {});
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
       const exitSpy = vi
         .spyOn(process, "exit")
         .mockImplementation(() => undefined as never);
@@ -643,7 +647,9 @@ describe("parseArgs", () => {
       parseArgs(["--unknown-flag"]);
 
       expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(stderrSpy).toHaveBeenCalled();
       consoleSpy.mockRestore();
+      stderrSpy.mockRestore();
       exitSpy.mockRestore();
     });
   });
@@ -672,8 +678,8 @@ describe("parseArgs", () => {
   // ===========================================================================
 
   describe("printHelp", () => {
-    it("should output help text to stderr", () => {
-      const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    it("should output help text to stdout by default", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
       printHelp();
       expect(spy).toHaveBeenCalled();
       const output = spy.mock.calls[0]?.[0] as string;

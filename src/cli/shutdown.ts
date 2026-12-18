@@ -68,6 +68,83 @@ export function registerStdioSignalShutdown(
   };
 }
 
+async function runHttpShutdownSequence(
+  deps: HttpShutdownDeps,
+): Promise<number> {
+  let exitCode = 0;
+  const recordTeardownFailure = (step: string, error: unknown): void => {
+    exitCode = 1;
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error during HTTP server shutdown (${step})`, {
+      error: redactInlineSecrets(rawMsg),
+    });
+  };
+
+  try {
+    await deps.httpTransport.stop();
+  } catch (error: unknown) {
+    recordTeardownFailure("httpTransport.stop", error);
+  }
+
+  try {
+    const sessionResults = await Promise.allSettled(
+      [...deps.activeSessionServers].map((s) => s.stop()),
+    );
+    for (const res of sessionResults) {
+      if (res.status === "rejected") {
+        recordTeardownFailure("sessionServer.stop", res.reason);
+      }
+    }
+    deps.activeSessionServers.clear();
+  } catch (error: unknown) {
+    recordTeardownFailure("activeSessionServers", error);
+  }
+
+  if (deps.backupManager) {
+    try {
+      await deps.backupManager.flush();
+    } catch (error: unknown) {
+      recordTeardownFailure("backupManager.flush", error);
+    }
+  }
+
+  if (deps.systemDbInitPromise) {
+    try {
+      await deps.systemDbInitPromise;
+    } catch (error: unknown) {
+      recordTeardownFailure("systemDbInitPromise", error);
+    }
+  }
+
+  if (deps.auditLogger) {
+    try {
+      await deps.auditLogger.close();
+    } catch (error: unknown) {
+      recordTeardownFailure("auditLogger.close", error);
+    }
+  }
+
+  try {
+    metrics.close();
+  } catch {
+    // Best-effort flush/timer teardown
+  }
+  if (deps.systemDb) {
+    try {
+      deps.systemDb.close();
+    } catch {
+      // Best-effort SQLite close
+    }
+  }
+
+  try {
+    await deps.adapter.disconnect();
+  } catch (error: unknown) {
+    recordTeardownFailure("adapter.disconnect", error);
+  }
+  return exitCode;
+}
+
 export function registerHttpSignalShutdown(
   deps: HttpShutdownDeps,
   onExit: (code: number) => void = (code) => process.exit(code),
@@ -85,46 +162,7 @@ export function registerHttpSignalShutdown(
     deps.adapter.setSchemaChangeListener(null);
     deps.sharedSubscriptionManager.dispose();
 
-    void (async () => {
-      let exitCode = 0;
-      try {
-        await deps.httpTransport.stop();
-        await Promise.allSettled(
-          [...deps.activeSessionServers].map((s) => s.stop()),
-        );
-        deps.activeSessionServers.clear();
-        if (deps.backupManager) await deps.backupManager.flush();
-        if (deps.systemDbInitPromise) await deps.systemDbInitPromise;
-        if (deps.auditLogger) await deps.auditLogger.close();
-      } catch (error: unknown) {
-        exitCode = 1;
-        const rawMsg = error instanceof Error ? error.message : String(error);
-        logger.error("Error during HTTP server shutdown", {
-          error: redactInlineSecrets(rawMsg),
-        });
-      } finally {
-        try {
-          metrics.close();
-        } catch {
-          // Best-effort flush/timer teardown
-        }
-        try {
-          if (deps.systemDb) deps.systemDb.close();
-        } catch {
-          // Best-effort SQLite close
-        }
-      }
-      try {
-        await deps.adapter.disconnect();
-      } catch (error: unknown) {
-        exitCode = 1;
-        const rawMsg = error instanceof Error ? error.message : String(error);
-        logger.error("Error disconnecting adapter during shutdown", {
-          error: redactInlineSecrets(rawMsg),
-        });
-      }
-      onExit(exitCode);
-    })();
+    void runHttpShutdownSequence(deps).then(onExit);
   };
 
   process.on("SIGINT", shutdown);

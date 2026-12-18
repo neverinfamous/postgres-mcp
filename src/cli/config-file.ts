@@ -6,25 +6,19 @@
  * and `--dump-config` to print the effective secret-redacted configuration and exit.
  */
 
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readFileSync,
-} from "node:fs";
-import { extname, resolve } from "node:path";
+import { extname } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { ConfigurationError } from "../types/index.js";
 import { redactInlineSecrets } from "../utils/log-sanitizer.js";
 import type { CliAuditOptions } from "./audit-options.js";
+import {
+  MAX_CLI_FILE_BYTES,
+  readBoundedRegularFile,
+} from "./bounded-file-reader.js";
 import type { CliEcosystemOptions } from "./ecosystem-options.js";
 
 export { buildRedactedConfigDump } from "./config-dump.js";
-
-const MAX_CONFIG_FILE_BYTES = 1_048_576; // 1 MiB
 
 /** Config-file keys that describe an individual connection part (replaced by `POSTGRES_URL`). */
 const DB_CONNECTION_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> =
@@ -44,72 +38,72 @@ const LOG_LEVEL_SCHEMA = z.enum([
 
 export const ConfigFileSchema = z
   .object({
-    postgres: z.string().min(1).optional(),
-    host: z.string().min(1).optional(),
+    postgres: z.string().trim().min(1).optional(),
+    host: z.string().trim().min(1).optional(),
     pgPort: z.number().int().min(1).max(65535).optional(),
-    user: z.string().min(1).optional(),
+    user: z.string().trim().min(1).optional(),
     password: z.string().optional(),
-    database: z.string().min(1).optional(),
+    database: z.string().trim().min(1).optional(),
     ssl: z.boolean().optional(),
     poolMax: z.number().int().min(1).max(1000).optional(),
     transport: z.enum(["stdio", "http"]).optional(),
     port: z.number().int().min(1).max(65535).optional(),
-    serverHost: z.string().min(1).optional(),
+    serverHost: z.string().trim().min(1).optional(),
     toolFilter: z.string().optional(),
     logLevel: LOG_LEVEL_SCHEMA.optional(),
     opentelemetry: z.boolean().optional(),
     metricsExport: z.union([z.boolean(), z.literal("prometheus")]).optional(),
     metricsPort: z.number().int().min(1).max(65535).optional(),
-    allowedHosts: z.union([z.string(), z.array(z.string().min(1))]).optional(),
+    allowedHosts: z.union([z.string(), z.array(z.string().trim().min(1))]).optional(),
     allowedIoRoots: z
-      .union([z.string(), z.array(z.string().min(1))])
+      .union([z.string(), z.array(z.string().trim().min(1))])
       .optional(),
     allowUnauthenticatedNetwork: z.boolean().optional(),
     allowCopyProgram: z.boolean().optional(),
-    authToken: z.string().min(1).optional(),
+    authToken: z.string().trim().min(1).optional(),
     stateless: z.boolean().optional(),
     enableHsts: z.boolean().optional(),
     trustProxy: z.boolean().optional(),
     oauthEnabled: z.boolean().optional(),
-    oauthIssuer: z.string().min(1).optional(),
-    oauthAudience: z.string().min(1).optional(),
-    oauthJwksUri: z.string().min(1).optional(),
-    oauthResourceUri: z.string().min(1).optional(),
+    oauthIssuer: z.string().trim().min(1).optional(),
+    oauthAudience: z.string().trim().min(1).optional(),
+    oauthJwksUri: z.string().trim().min(1).optional(),
+    oauthResourceUri: z.string().trim().min(1).optional(),
     oauthClockTolerance: z.number().int().min(0).max(3600).optional(),
-    auditLog: z.string().min(1).optional(),
-    auditReadPath: z.string().min(1).optional(),
+    auditLog: z.string().trim().min(1).optional(),
+    auditReadPath: z.string().trim().min(1).optional(),
     auditRedact: z.boolean().optional(),
     auditReads: z.boolean().optional(),
-    auditLogMaxSize: z.number().int().min(1).optional(),
+    auditLogMaxSize: z.number().int().min(1).max(1_073_741_824).optional(),
     auditBackup: z.boolean().optional(),
     auditBackupData: z.boolean().optional(),
-    auditBackupMaxAge: z.number().int().min(1).optional(),
-    auditBackupMaxCount: z.number().int().min(1).optional(),
-    auditBackupMaxDataSize: z.number().int().min(1).optional(),
-    pgbouncer: z.string().min(1).optional(),
-    pgbouncerHost: z.string().min(1).optional(),
+    auditBackupMaxAge: z.number().int().min(1).max(3650).optional(),
+    auditBackupMaxCount: z.number().int().min(1).max(100_000).optional(),
+    auditBackupMaxDataSize: z.number().int().min(1).max(1_073_741_824).optional(),
+    pgbouncer: z.string().trim().min(1).optional(),
+    pgbouncerHost: z.string().trim().min(1).optional(),
     pgbouncerPort: z.number().int().min(1).max(65535).optional(),
-    pgbouncerUser: z.string().min(1).optional(),
+    pgbouncerUser: z.string().trim().min(1).optional(),
     pgbouncerPassword: z.string().optional(),
-    pgbouncerDatabase: z.string().min(1).optional(),
+    pgbouncerDatabase: z.string().trim().min(1).optional(),
     pgbouncerSsl: z.boolean().optional(),
     pgbouncerTimeout: z.number().int().min(1000).max(60000).optional(),
-    patroniUrl: z.string().min(1).optional(),
-    patroniUrls: z.union([z.string(), z.array(z.string().min(1))]).optional(),
-    patroniAuthToken: z.string().min(1).optional(),
-    patroniUsername: z.string().min(1).optional(),
+    patroniUrl: z.string().trim().min(1).optional(),
+    patroniUrls: z.union([z.string(), z.array(z.string().trim().min(1))]).optional(),
+    patroniAuthToken: z.string().trim().min(1).optional(),
+    patroniUsername: z.string().trim().min(1).optional(),
     patroniPassword: z.string().optional(),
-    patroniTlsCa: z.string().min(1).optional(),
-    patroniTlsCert: z.string().min(1).optional(),
-    patroniTlsKey: z.string().min(1).optional(),
+    patroniTlsCa: z.string().trim().min(1).optional(),
+    patroniTlsCert: z.string().trim().min(1).optional(),
+    patroniTlsKey: z.string().trim().min(1).optional(),
     patroniAllowHttp: z.boolean().optional(),
     patroniAllowPrivateIps: z.boolean().optional(),
     patroniTimeout: z.number().int().min(1000).max(60000).optional(),
-    pgbackrestPath: z.string().min(1).optional(),
-    pgbackrestConfig: z.string().min(1).optional(),
-    pgbackrestStanza: z.string().min(1).optional(),
-    pgbackrestRepoPath: z.string().min(1).optional(),
-    pgbackrestDockerContainer: z.string().min(1).optional(),
+    pgbackrestPath: z.string().trim().min(1).optional(),
+    pgbackrestConfig: z.string().trim().min(1).optional(),
+    pgbackrestStanza: z.string().trim().min(1).optional(),
+    pgbackrestRepoPath: z.string().trim().min(1).optional(),
+    pgbackrestDockerContainer: z.string().trim().min(1).optional(),
     pgbackrestTimeout: z.number().int().min(1000).max(600000).optional(),
     allowPgbackrestRestore: z.boolean().optional(),
   })
@@ -225,34 +219,10 @@ const OPTION_ENV_OVERRIDES: Readonly<
   allowPgbackrestRestore: ["ALLOW_PGBACKREST_RESTORE"],
 };
 
-function mapConfigReadError(err: unknown, trimmed: string): never {
-  if (err instanceof ConfigurationError) {
-    throw err;
-  }
-  const code =
-    err instanceof Error && "code" in err && typeof err.code === "string"
-      ? err.code
-      : "";
-  if (code === "ENOENT") {
-    throw new ConfigurationError(`Config file not found: ${trimmed}`);
-  }
-  if (code === "ELOOP") {
-    throw new ConfigurationError(
-      `Config file must be a regular non-symlink file: ${trimmed}`,
-    );
-  }
-  const msg = err instanceof Error ? err.message : String(err);
-  throw new ConfigurationError(
-    `Failed to parse config file '${trimmed}': ${redactInlineSecrets(msg)}`,
-    undefined,
-    err instanceof Error ? { cause: err } : undefined,
-  );
-}
-
 /**
- * [BOUNDARY]: Reads a `.yaml`/`.yml`/`.json` config file via `O_NOFOLLOW`
- * (+ Windows `lstatSync` symlink pre-check), 1 MiB size cap, and YAML
- * `maxAliasCount: 50` billion-laughs guard.
+ * [BOUNDARY]: Reads a `.yaml`/`.yml`/`.json` config file via the shared
+ * TOCTOU-safe bounded file reader (1 MiB size cap) and YAML `maxAliasCount: 50`
+ * billion-laughs guard.
  */
 export function loadConfigFile(configPath: string): ValidatedConfigFile {
   const trimmed = configPath.trim();
@@ -265,46 +235,24 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
       `Unsupported config file extension '${ext}'. Use .yaml, .yml, or .json.`,
     );
   }
-  const resolved = resolve(trimmed);
-  // Windows lacks POSIX O_NOFOLLOW (0), so pre-check symlink status on Windows.
-  if ((constants.O_NOFOLLOW ?? 0) === 0) {
-    const preStat = lstatSync(resolved, { throwIfNoEntry: false });
-    if (!preStat) {
-      throw new ConfigurationError(`Config file not found: ${trimmed}`);
-    }
-    if (preStat.isSymbolicLink() || !preStat.isFile()) {
-      throw new ConfigurationError(
-        `Config file must be a regular non-symlink file: ${trimmed}`,
-      );
-    }
-  }
-
+  const content = readBoundedRegularFile(
+    trimmed,
+    MAX_CLI_FILE_BYTES,
+    "Config file",
+  );
   let parsedRaw: unknown;
-  let fd: number | undefined;
   try {
-    fd = openSync(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-    const st = fstatSync(fd);
-    if (!st.isFile()) {
-      throw new ConfigurationError(
-        `Config file must be a regular non-symlink file: ${trimmed}`,
-      );
-    }
-    if (st.size > MAX_CONFIG_FILE_BYTES) {
-      throw new ConfigurationError(
-        `Config file exceeds 1 MiB limit (${String(st.size)} bytes): ${trimmed}`,
-      );
-    }
-    const content = readFileSync(fd, "utf-8");
     parsedRaw =
       ext === ".json"
         ? JSON.parse(content)
         : parseYaml(content, { maxAliasCount: 50 });
   } catch (err: unknown) {
-    mapConfigReadError(err, trimmed);
-  } finally {
-    if (fd !== undefined) {
-      closeSync(fd);
-    }
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new ConfigurationError(
+      `Failed to parse config file '${trimmed}': ${redactInlineSecrets(msg)}`,
+      undefined,
+      err instanceof Error ? { cause: err } : undefined,
+    );
   }
 
   const validated = ConfigFileSchema.safeParse(parsedRaw ?? {});

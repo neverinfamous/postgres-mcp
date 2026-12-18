@@ -92,6 +92,26 @@ export function parseStrictCliInt(
   return num;
 }
 
+export function rejectBlankCliOption(
+  value: string | undefined,
+  flagName: string,
+): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    throw new ValidationError(
+      `Invalid ${flagName}: must be a non-empty value`,
+    );
+  }
+  return trimmed;
+}
+
+export function nonEmptyEnv(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const trimmed = value.trim();
+  return trimmed !== "" ? trimmed : undefined;
+}
+
 /**
  * Resolve and validate log level from CLI flag or `LOG_LEVEL` env var (fail-closed).
  */
@@ -137,6 +157,11 @@ export function resolveMetricsExportOption(
   raw: boolean | string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): "prometheus" | undefined {
+  if (typeof raw === "string" && raw.trim() === "") {
+    throw new ValidationError(
+      "Invalid --metrics-export: must be 'prometheus', 'true', 'false', '1', or '0'",
+    );
+  }
   const candidate = raw ?? env["MCP_METRICS_EXPORT"];
   if (candidate === undefined || candidate === false) return undefined;
   if (candidate === true) return "prometheus";
@@ -158,7 +183,7 @@ export function resolveMetricsExportOption(
 
 /**
  * Fail-closed boolean environment variable parser.
- * Accepts "true"/"1" -> true, "false"/"0"/"" -> false; rejects invalid values.
+ * Accepts "true"/"1" -> true, "false"/"0" -> false, "" -> undefined; rejects invalid values.
  */
 export function parseStrictEnvBoolean(
   raw: string | undefined,
@@ -166,7 +191,10 @@ export function parseStrictEnvBoolean(
 ): boolean | undefined {
   if (raw === undefined) return undefined;
   const normalized = raw.trim().toLowerCase();
-  if (normalized === "" || normalized === "false" || normalized === "0") {
+  if (normalized === "") {
+    return undefined;
+  }
+  if (normalized === "false" || normalized === "0") {
     return false;
   }
   if (normalized === "true" || normalized === "1") {
@@ -267,7 +295,10 @@ function populateDatabaseFromFields(
   env: NodeJS.ProcessEnv,
 ): void {
   config.host =
-    options.host ?? env["PGHOST"] ?? env["POSTGRES_HOST"] ?? "localhost";
+    rejectBlankCliOption(options.host, "--host") ??
+    nonEmptyEnv(env["PGHOST"]) ??
+    nonEmptyEnv(env["POSTGRES_HOST"]) ??
+    "localhost";
   if (options.pgPort !== undefined) {
     if (
       !Number.isSafeInteger(options.pgPort) ||
@@ -286,13 +317,16 @@ function populateDatabaseFromFields(
     );
   }
   config.username =
-    options.user ?? env["PGUSER"] ?? env["POSTGRES_USER"] ?? "postgres";
+    rejectBlankCliOption(options.user, "--user") ??
+    nonEmptyEnv(env["PGUSER"]) ??
+    nonEmptyEnv(env["POSTGRES_USER"]) ??
+    "postgres";
   config.password =
     options.password ?? env["PGPASSWORD"] ?? env["POSTGRES_PASSWORD"] ?? "";
   config.database =
-    options.database ??
-    env["PGDATABASE"] ??
-    env["POSTGRES_DATABASE"] ??
+    rejectBlankCliOption(options.database, "--database") ??
+    nonEmptyEnv(env["PGDATABASE"]) ??
+    nonEmptyEnv(env["POSTGRES_DATABASE"]) ??
     "postgres";
 
   if (options.ssl) {
@@ -312,8 +346,8 @@ export function buildDatabaseConfig(
     type: "postgresql",
   };
 
+  const explicitUrl = rejectBlankCliOption(options.postgres, "--postgres");
   const envUrl = resolveEnvPostgresUrl(options, env);
-  const explicitUrl = options.postgres === "" ? undefined : options.postgres;
   const connectionUrl = explicitUrl ?? envUrl;
 
   if (connectionUrl) {
@@ -352,6 +386,23 @@ export async function buildOAuthConfig(
   options: CliConfigOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<OAuthConfig | undefined> {
+  const explicitIssuer = rejectBlankCliOption(
+    options.oauthIssuer,
+    "--oauth-issuer",
+  );
+  const explicitAudience = rejectBlankCliOption(
+    options.oauthAudience,
+    "--oauth-audience",
+  );
+  const explicitJwksUri = rejectBlankCliOption(
+    options.oauthJwksUri,
+    "--oauth-jwks-uri",
+  );
+  const explicitResourceUri = rejectBlankCliOption(
+    options.oauthResourceUri,
+    "--oauth-resource-uri",
+  );
+
   const oauthEnabled =
     options.oauthEnabled ??
     (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
@@ -360,10 +411,11 @@ export async function buildOAuthConfig(
     return undefined;
   }
 
-  const issuer = options.oauthIssuer ?? env["OAUTH_ISSUER"];
-  const audience = options.oauthAudience ?? env["OAUTH_AUDIENCE"];
-  let jwksUri = options.oauthJwksUri ?? env["OAUTH_JWKS_URI"];
-  const resourceUri = options.oauthResourceUri ?? env["OAUTH_RESOURCE_URI"];
+  const issuer = explicitIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
+  const audience = explicitAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
+  let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
+  const resourceUri =
+    explicitResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
   const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
   const clockTolerance =
     options.oauthClockTolerance ??
@@ -374,18 +426,18 @@ export async function buildOAuthConfig(
         })
       : 60);
 
-  if (!issuer || issuer.trim() === "") {
+  if (!issuer) {
     throw new ValidationError(
       "OAuth 2.1 is enabled (--oauth-enabled / OAUTH_ENABLED=true) but --oauth-issuer / OAUTH_ISSUER is missing.",
     );
   }
-  if (!audience || audience.trim() === "") {
+  if (!audience) {
     throw new ValidationError(
       "OAuth 2.1 is enabled (--oauth-enabled / OAUTH_ENABLED=true) but --oauth-audience / OAUTH_AUDIENCE is missing.",
     );
   }
 
-  if (!jwksUri || jwksUri.trim() === "") {
+  if (!jwksUri) {
     const discovery = new AuthorizationServerDiscovery({
       authServerUrl: issuer,
     });
@@ -393,7 +445,7 @@ export async function buildOAuthConfig(
     logger.debug("JWKS URI discovered from issuer", { jwksUri });
   }
 
-  if (!jwksUri || jwksUri.trim() === "") {
+  if (!jwksUri) {
     throw new ValidationError(
       "OAuth 2.1 is enabled but JWKS URI could not be resolved. Provide --oauth-jwks-uri / OAUTH_JWKS_URI.",
     );
@@ -406,8 +458,6 @@ export async function buildOAuthConfig(
     audience,
     jwksUri,
     clockTolerance,
-    ...(resourceUri !== undefined && resourceUri.trim() !== ""
-      ? { resourceUri: resourceUri.trim() }
-      : {}),
+    ...(resourceUri !== undefined ? { resourceUri } : {}),
   };
 }

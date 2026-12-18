@@ -11,6 +11,7 @@ export interface ArgAccumulator {
   oauthIssuer?: string | undefined;
   oauthAudience?: string | undefined;
   oauthJwksUri?: string | undefined;
+  oauthResourceUri?: string | undefined;
   oauthClockTolerance?: number | undefined;
   pgConnectionString?: string | undefined;
   pgHost?: string | undefined;
@@ -50,20 +51,36 @@ export interface ArgAccumulator {
 
 export const STRING_RESULT_FLAGS: ReadonlyMap<
   string,
-  "serverHost" | "auditLogPath" | "configPath"
+  | "serverHost"
+  | "auditLogPath"
+  | "auditReadPath"
+  | "configPath"
+  | "authToken"
+  | "allowedHosts"
 > = new Map([
   ["--server-host", "serverHost"],
   ["--audit-log", "auditLogPath"],
+  ["--audit-read-path", "auditReadPath"],
   ["--config", "configPath"],
+  ["--auth-token", "authToken"],
+  ["--allowed-hosts", "allowedHosts"],
 ]);
 
 export const INT_RESULT_FLAGS: ReadonlyMap<
   string,
-  "port" | "auditLogMaxSize" | "metricsPort"
+  | "port"
+  | "auditLogMaxSize"
+  | "auditBackupMaxAge"
+  | "auditBackupMaxCount"
+  | "auditBackupMaxDataSize"
+  | "metricsPort"
 > = new Map([
   ["--port", "port"],
   ["-p", "port"],
   ["--audit-log-max-size", "auditLogMaxSize"],
+  ["--audit-backup-max-age", "auditBackupMaxAge"],
+  ["--audit-backup-max-count", "auditBackupMaxCount"],
+  ["--audit-backup-max-data-size", "auditBackupMaxDataSize"],
   ["--metrics-port", "metricsPort"],
 ]);
 
@@ -77,6 +94,7 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
   | "oauthIssuer"
   | "oauthAudience"
   | "oauthJwksUri"
+  | "oauthResourceUri"
   | "pgbouncer"
   | "pgbouncerHost"
   | "pgbouncerUser"
@@ -104,6 +122,7 @@ export const STRING_ACC_FLAGS: ReadonlyMap<
   ["--oauth-issuer", "oauthIssuer"],
   ["--oauth-audience", "oauthAudience"],
   ["--oauth-jwks-uri", "oauthJwksUri"],
+  ["--oauth-resource-uri", "oauthResourceUri"],
   ["--pgbouncer", "pgbouncer"],
   ["--pgbouncer-host", "pgbouncerHost"],
   ["--pgbouncer-user", "pgbouncerUser"],
@@ -143,12 +162,12 @@ export const INT_ACC_FLAGS: ReadonlyMap<
   ["--pgbackrest-timeout", "pgbackrestTimeout"],
 ]);
 
-export function printVersion(): void {
-  console.error(`postgres-mcp version ${VERSION}`);
+export function printVersion(stream: NodeJS.WriteStream = process.stdout): void {
+  stream.write(`postgres-mcp version ${VERSION}\n`);
 }
 
-export function printHelp(): void {
-  console.error(`
+export function printHelp(stream: NodeJS.WriteStream = process.stdout): void {
+  stream.write(`
 postgres-mcp - PostgreSQL MCP Server
 
 Usage: postgres-mcp [options]
@@ -193,5 +212,5 @@ Audit Options:
 Other:
   --version, -v             Show version
   --help, -h                Show this help
-`);
+\n`);
 }

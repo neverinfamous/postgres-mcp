@@ -7,74 +7,27 @@
  */
 
 import { Command, InvalidArgumentError } from "commander";
-import type { PostgresAdapter } from "./adapters/postgresql/index.js";
-import { parseToolFilter, getFilterSummary } from "./filtering/tool-filter.js";
 import { logger } from "./utils/logger.js";
-import type { TransportType } from "./types/index.js";
 import { VERSION } from "./utils/version.js";
-import { redactInlineSecrets } from "./utils/log-sanitizer.js";
-import { parseAllowedIoRoots } from "./utils/security-utils.js";
+import { redactInlineSecrets, sanitizeLogText } from "./utils/log-sanitizer.js";
 import {
-  buildDatabaseConfig,
   buildOAuthConfig,
   parseStrictCliInt,
-  parseStrictEnvBoolean,
-  resolveLogLevelOption,
-  resolveMetricsExportOption,
-  resolveTransportOption,
-  type CliLogLevel,
   type IntBounds,
 } from "./cli/config.js";
-import {
-  buildAuditConfigFromOptions,
-  registerAuditCliOptions,
-  type CliAuditOptions,
-} from "./cli/audit-options.js";
-import {
-  buildEcosystemConfig,
-  registerEcosystemCliOptions,
-  type CliEcosystemOptions,
-} from "./cli/ecosystem-options.js";
+import { registerAuditCliOptions } from "./cli/audit-options.js";
+import { registerEcosystemCliOptions } from "./cli/ecosystem-options.js";
 import {
   buildRedactedConfigDump,
   resolveCliOptionsWithConfigFile,
 } from "./cli/config-file.js";
 import { registerCliSubcommands } from "./cli/commands.js";
-
-interface CliOptions extends CliAuditOptions, CliEcosystemOptions {
-  config?: string;
-  dumpConfig?: boolean;
-  postgres?: string;
-  host?: string;
-  pgPort?: number;
-  user?: string;
-  password?: string;
-  database?: string;
-  ssl?: boolean;
-  poolMax?: number;
-  toolFilter?: string;
-  logLevel?: CliLogLevel;
-  transport?: TransportType;
-  port?: number;
-  serverHost?: string;
-  authToken?: string;
-  stateless?: boolean;
-  enableHsts?: boolean;
-  opentelemetry?: boolean;
-  metricsExport?: boolean | string;
-  metricsPort?: number;
-  oauthEnabled?: boolean;
-  oauthIssuer?: string;
-  oauthAudience?: string;
-  oauthJwksUri?: string;
-  oauthResourceUri?: string;
-  oauthClockTolerance?: number;
-  trustProxy?: boolean;
-  allowedHosts?: string;
-  allowedIoRoots?: string;
-  allowUnauthenticatedNetwork?: boolean;
-  allowCopyProgram?: boolean;
-}
+import {
+  dispatchConfiguredTransport,
+  validateStartupOptions,
+  type CliOptions,
+  type ValidatedStartupConfig,
+} from "./cli/startup-helpers.js";
 
 const makeCommanderIntParser =
   (label: string, bounds: IntBounds) =>
@@ -83,133 +36,9 @@ const makeCommanderIntParser =
       return parseStrictCliInt(value, label, bounds);
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
-      throw new InvalidArgumentError(redactInlineSecrets(msg));
+      throw new InvalidArgumentError(sanitizeLogText(msg));
     }
   };
-
-function applyStartupLogAndEnv(options: CliOptions): void {
-  const logLevel = resolveLogLevelOption(options.logLevel);
-  if (logLevel !== undefined) {
-    logger.setLevel(logLevel);
-  }
-  if (options.allowCopyProgram === true) {
-    process.env["ALLOW_COPY_PROGRAM"] = "true";
-  }
-}
-
-function parseAllowedHostsList(
-  cliValue: string | undefined,
-  env: NodeJS.ProcessEnv = process.env,
-): string[] | undefined {
-  const raw =
-    cliValue ?? env["MCP_ALLOWED_HOSTS"] ?? env["ALLOWED_HOSTS"];
-  if (!raw) return undefined;
-  const parsed = raw
-    .split(",")
-    .map((h) => h.trim())
-    .filter((h) => h.length > 0);
-  return parsed.length > 0 ? parsed : undefined;
-}
-
-function buildStdioMetricsOptions(
-  options: CliOptions,
-  metricsExport: boolean | "prometheus" | undefined,
-  metricsPort: number | undefined,
-): {
-  metricsExport?: boolean | "prometheus";
-  metricsPort?: number;
-  metricsHost?: string;
-  allowedHosts?: string[];
-  authToken?: string;
-} {
-  const resolvedAuthToken = options.authToken ?? process.env["MCP_AUTH_TOKEN"];
-  const parsedAllowedHosts = parseAllowedHostsList(options.allowedHosts);
-  return {
-    ...(metricsExport !== undefined ? { metricsExport } : {}),
-    ...(metricsPort !== undefined ? { metricsPort } : {}),
-    ...(options.serverHost !== undefined
-      ? { metricsHost: options.serverHost }
-      : {}),
-    ...(parsedAllowedHosts !== undefined
-      ? { allowedHosts: parsedAllowedHosts }
-      : {}),
-    ...(resolvedAuthToken !== undefined ? { authToken: resolvedAuthToken } : {}),
-  };
-}
-
-async function dispatchConfiguredTransport(params: {
-  transport: TransportType;
-  adapter: PostgresAdapter;
-  toolFilter: string | undefined;
-  oauthConfig: Awaited<ReturnType<typeof buildOAuthConfig>>;
-  options: CliOptions;
-  auditConfig: ReturnType<typeof buildAuditConfigFromOptions>;
-  openTelemetry: boolean;
-  allowedIoRoots: string[] | undefined;
-}): Promise<void> {
-  const {
-    transport,
-    adapter,
-    toolFilter,
-    oauthConfig,
-    options,
-    auditConfig,
-    openTelemetry,
-    allowedIoRoots,
-  } = params;
-  const metricsExport = resolveMetricsExportOption(options.metricsExport);
-  const envMetricsPort = process.env["MCP_METRICS_PORT"];
-  const metricsPort =
-    options.metricsPort ??
-    (envMetricsPort !== undefined && envMetricsPort.trim() !== ""
-      ? parseStrictCliInt(envMetricsPort, "MCP_METRICS_PORT", {
-          min: 1,
-          max: 65535,
-        })
-      : undefined);
-
-  if (transport === "http") {
-    const { startHttpServer } = await import("./cli/server.js");
-    if (
-      !oauthConfig?.enabled &&
-      !options.authToken &&
-      !process.env["MCP_AUTH_TOKEN"]
-    ) {
-      logger.warn(
-        "HTTP transport started WITHOUT authentication — all clients have unrestricted access. " +
-          "Enable OAuth with --oauth-enabled or use --auth-token for simple bearer auth.",
-      );
-    }
-    const {
-      allowedIoRoots: _rawIoRoots,
-      metricsExport: _rawMetricsExport,
-      ...httpBaseOptions
-    } = options;
-    await startHttpServer(
-      adapter,
-      toolFilter,
-      oauthConfig,
-      {
-        ...httpBaseOptions,
-        openTelemetry,
-        ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
-        ...(metricsExport !== undefined ? { metricsExport } : {}),
-        ...(metricsPort !== undefined ? { metricsPort } : {}),
-      },
-      auditConfig,
-    );
-    return;
-  }
-  const { startStdioServer } = await import("./cli/server.js");
-  await startStdioServer(
-    adapter,
-    toolFilter,
-    auditConfig,
-    openTelemetry,
-    allowedIoRoots,
-    buildStdioMetricsOptions(options, metricsExport, metricsPort),
-  );
-}
 
 function resolveStartupOptionsOrExit(
   rawOptions: CliOptions,
@@ -242,53 +71,43 @@ async function runStartAction(
   const options = resolveStartupOptionsOrExit(rawOptions, command);
   if (options === null) return;
 
+  // Validate all CLI/env/transport/HTTP options BEFORE opening OAuth or DB connections.
+  let validated: ValidatedStartupConfig;
+  try {
+    validated = await validateStartupOptions(options);
+  } catch (error: unknown) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    logger.error("Configuration error", {
+      error: redactInlineSecrets(rawMsg),
+    });
+    process.exit(1);
+  }
+
   const { PostgresAdapter } = await import("./adapters/postgresql/index.js");
   const adapter = new PostgresAdapter();
 
   try {
-    applyStartupLogAndEnv(options);
-    const dbConfig = buildDatabaseConfig(options);
-    const ecosystemConfig = buildEcosystemConfig(options);
     const oauthConfig = await buildOAuthConfig(options);
-    adapter.setEcosystemConfig(ecosystemConfig);
-    await adapter.connect(dbConfig);
+    adapter.setEcosystemConfig(validated.ecosystemConfig);
+    await adapter.connect(validated.dbConfig);
 
-    const toolFilter =
-      options.toolFilter ??
-      process.env["POSTGRES_TOOL_FILTER"] ??
-      process.env["MCP_TOOL_FILTER"];
-
-    if (toolFilter) {
-      logger.info(getFilterSummary(parseToolFilter(toolFilter)));
-    }
     if (oauthConfig?.enabled) {
       logger.info("OAuth 2.1 authentication enabled", {
         issuer: oauthConfig.issuer,
       });
     }
 
-    const auditConfig = buildAuditConfigFromOptions(options);
-    const allowedIoRoots = parseAllowedIoRoots(
-      options.allowedIoRoots ?? process.env["ALLOWED_IO_ROOTS"],
-    );
-    const openTelemetry =
-      options.opentelemetry === true
-        ? true
-        : (parseStrictEnvBoolean(
-            process.env["MCP_OPENTELEMETRY"],
-            "MCP_OPENTELEMETRY",
-          ) ?? false);
-    const transport = resolveTransportOption(options.transport);
-
     await dispatchConfiguredTransport({
-      transport,
+      transport: validated.transport,
       adapter,
-      toolFilter,
+      toolFilter: validated.toolFilter,
       oauthConfig,
       options,
-      auditConfig,
-      openTelemetry,
-      allowedIoRoots,
+      auditConfig: validated.auditConfig,
+      openTelemetry: validated.openTelemetry,
+      allowedIoRoots: validated.allowedIoRoots,
+      metricsExport: validated.metricsExport,
+      metricsPort: validated.metricsPort,
     });
   } catch (error: unknown) {
     const rawMsg = error instanceof Error ? error.message : String(error);
@@ -443,4 +262,8 @@ registerEcosystemCliOptions(
 ).action(runStartAction);
 registerCliSubcommands(program);
 
-program.parse();
+void program.parseAsync().catch((error: unknown) => {
+  const rawMsg = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`${sanitizeLogText(rawMsg)}\n`);
+  process.exitCode = 1;
+});

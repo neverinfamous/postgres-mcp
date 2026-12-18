@@ -4,6 +4,7 @@
 
 import type { Command } from "commander";
 import { parseToolFilter } from "../filtering/tool-filter.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 
 interface ListToolsOptions {
@@ -25,7 +26,7 @@ async function runListToolsCommand(options: ListToolsOptions): Promise<void> {
 
   if (options.group !== undefined && !validGroups.has(options.group)) {
     process.stderr.write(
-      `Unknown tool group: '${options.group}'. Valid groups: ${supportedGroups.join(", ")}\n`,
+      `Unknown tool group: '${sanitizeLogText(options.group)}'. Valid groups: ${supportedGroups.join(", ")}\n`,
     );
     process.exitCode = 1;
     return;

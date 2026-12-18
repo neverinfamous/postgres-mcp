@@ -31,6 +31,11 @@ export interface CliAuditOptions {
   auditBackupMaxDataSize?: number;
 }
 
+export const MAX_AUDIT_LOG_MAX_SIZE_BYTES = 1_073_741_824; // 1 GiB
+export const MAX_AUDIT_BACKUP_MAX_AGE_DAYS = 3650;
+export const MAX_AUDIT_BACKUP_MAX_COUNT = 100_000;
+export const MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES = 1_073_741_824; // 1 GiB
+
 function nonEmpty(val: string | undefined): string | undefined {
   const trimmed = val?.trim();
   return trimmed !== undefined && trimmed !== "" ? trimmed : undefined;
@@ -95,7 +100,10 @@ export function buildAuditConfigFromOptions(
   const auditLogMaxSize =
     options.auditLogMaxSize ??
     (rawLogMaxSize !== undefined && rawLogMaxSize.trim() !== ""
-      ? parseStrictCliInt(rawLogMaxSize, "AUDIT_LOG_MAX_SIZE", { min: 1 })
+      ? parseStrictCliInt(rawLogMaxSize, "AUDIT_LOG_MAX_SIZE", {
+          min: 1,
+          max: MAX_AUDIT_LOG_MAX_SIZE_BYTES,
+        })
       : DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES);
 
   const backupEnabled =
@@ -125,13 +133,17 @@ export function buildAuditConfigFromOptions(
           maxAgeDays:
             options.auditBackupMaxAge ??
             (rawMaxAge !== undefined && rawMaxAge.trim() !== ""
-              ? parseStrictCliInt(rawMaxAge, "AUDIT_BACKUP_MAX_AGE", { min: 1 })
+              ? parseStrictCliInt(rawMaxAge, "AUDIT_BACKUP_MAX_AGE", {
+                  min: 1,
+                  max: MAX_AUDIT_BACKUP_MAX_AGE_DAYS,
+                })
               : DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS),
           maxCount:
             options.auditBackupMaxCount ??
             (rawMaxCount !== undefined && rawMaxCount.trim() !== ""
               ? parseStrictCliInt(rawMaxCount, "AUDIT_BACKUP_MAX_COUNT", {
                   min: 1,
+                  max: MAX_AUDIT_BACKUP_MAX_COUNT,
                 })
               : DEFAULT_AUDIT_BACKUP_MAX_COUNT),
           maxDataSizeBytes:
@@ -140,7 +152,7 @@ export function buildAuditConfigFromOptions(
               ? parseStrictCliInt(
                   rawMaxDataSize,
                   "AUDIT_BACKUP_MAX_DATA_SIZE",
-                  { min: 1 },
+                  { min: 1, max: MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES },
                 )
               : DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES),
         }
@@ -176,17 +188,26 @@ export function registerAuditCliOptions(
     .option(
       "--audit-backup-max-age <days>",
       "Maximum snapshot age in days (default: 30, env: AUDIT_BACKUP_MAX_AGE)",
-      makeIntParser("--audit-backup-max-age", { min: 1 }),
+      makeIntParser("--audit-backup-max-age", {
+        min: 1,
+        max: MAX_AUDIT_BACKUP_MAX_AGE_DAYS,
+      }),
     )
     .option(
       "--audit-backup-max-count <count>",
       "Maximum number of snapshots to retain (default: 1000, env: AUDIT_BACKUP_MAX_COUNT)",
-      makeIntParser("--audit-backup-max-count", { min: 1 }),
+      makeIntParser("--audit-backup-max-count", {
+        min: 1,
+        max: MAX_AUDIT_BACKUP_MAX_COUNT,
+      }),
     )
     .option(
       "--audit-backup-max-data-size <bytes>",
       "Maximum table size in bytes for data capture in snapshots (default: 52428800 / 50MB, env: AUDIT_BACKUP_MAX_DATA_SIZE)",
-      makeIntParser("--audit-backup-max-data-size", { min: 1 }),
+      makeIntParser("--audit-backup-max-data-size", {
+        min: 1,
+        max: MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES,
+      }),
     )
     .option(
       "--audit-reads",
@@ -195,6 +216,9 @@ export function registerAuditCliOptions(
     .option(
       "--audit-log-max-size <bytes>",
       "Maximum audit log file size in bytes before rotation (default: 10485760 / 10MB, env: AUDIT_LOG_MAX_SIZE)",
-      makeIntParser("--audit-log-max-size", { min: 1 }),
+      makeIntParser("--audit-log-max-size", {
+        min: 1,
+        max: MAX_AUDIT_LOG_MAX_SIZE_BYTES,
+      }),
     );
 }
