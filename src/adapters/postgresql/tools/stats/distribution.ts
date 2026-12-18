@@ -320,8 +320,10 @@ async function handleStatsDistribution(
         "buckets must be an integer between 1 and 1000",
       );
     }
-    const resolvedGroupLimit =
-      typeof groupLimit === "number" ? groupLimit : undefined;
+    if (groupLimit !== undefined && typeof groupLimit !== "number") {
+      throw new ValidationError("groupLimit must be a number");
+    }
+    const resolvedGroupLimit = groupLimit;
 
     await validateNumericColumn(adapter, table, column, schemaName);
 

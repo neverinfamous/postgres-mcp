@@ -113,6 +113,21 @@ function dispatchSubRange(
   }
 }
 
+function parenGroupBounds(
+  parenEnd: Int32Array,
+  openIdx: number,
+  tokensLen: number,
+  end: number,
+): { innerEnd: number; nextIdx: number } {
+  const closeAfter = parenEnd[openIdx] ?? -1;
+  if (closeAfter >= 0) {
+    const nextIdx = Math.min(closeAfter, end);
+    return { innerEnd: Math.max(openIdx + 1, nextIdx - 1), nextIdx };
+  }
+  const nextIdx = Math.min(tokensLen, end);
+  return { innerEnd: nextIdx, nextIdx };
+}
+
 function parseWithClause(
   tokens: readonly PgToken[],
   parenEnd: Int32Array,
@@ -143,15 +158,15 @@ function parseWithClause(
       pos++;
     }
     if (tokens[pos]?.kind !== "lparen") break;
-    const bodyEnd = Math.min(skipParenGroup(parenEnd, pos, tokens.length), end);
+    const bodyBounds = parenGroupBounds(parenEnd, pos, tokens.length, end);
     if (isRecursive) {
       cteNames.add(cteKey(nameTok));
-      dispatchSubRange(tokens, parenEnd, pos + 1, bodyEnd - 1, cteNames, relations, pendingRanges, depth);
+      dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, cteNames, relations, pendingRanges, depth);
     } else {
-      dispatchSubRange(tokens, parenEnd, pos + 1, bodyEnd - 1, cteNames, relations, pendingRanges, depth);
+      dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, cteNames, relations, pendingRanges, depth);
       cteNames.add(cteKey(nameTok));
     }
-    pos = bodyEnd;
+    pos = bodyBounds.nextIdx;
     if (tokens[pos]?.kind === "comma") {
       pos++;
       continue;
@@ -177,9 +192,9 @@ function readSingleRelation(
     return idx + 1;
   }
   if (allowFunctionCall && tokens[idx + 1]?.kind === "lparen") {
-    const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 1, tokens.length), end);
-    dispatchSubRange(tokens, parenEnd, idx + 2, closeAfter - 1, cteNames, relations, pendingRanges, depth);
-    return closeAfter;
+    const fnBounds = parenGroupBounds(parenEnd, idx + 1, tokens.length, end);
+    dispatchSubRange(tokens, parenEnd, idx + 2, fnBounds.innerEnd, cteNames, relations, pendingRanges, depth);
+    return fnBounds.nextIdx;
   }
   if (
     idx + 2 < end &&
@@ -194,9 +209,9 @@ function readSingleRelation(
     ) {
       const third = tokens[idx + 4];
       if (allowFunctionCall && tokens[idx + 5]?.kind === "lparen") {
-        const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 5, tokens.length), end);
-        dispatchSubRange(tokens, parenEnd, idx + 6, closeAfter - 1, cteNames, relations, pendingRanges, depth);
-        return closeAfter;
+        const fnBounds = parenGroupBounds(parenEnd, idx + 5, tokens.length, end);
+        dispatchSubRange(tokens, parenEnd, idx + 6, fnBounds.innerEnd, cteNames, relations, pendingRanges, depth);
+        return fnBounds.nextIdx;
       }
       if (second !== undefined && third !== undefined) {
         relations.push({ schema: second.raw, table: third.raw });
@@ -204,9 +219,9 @@ function readSingleRelation(
       return idx + 5;
     }
     if (allowFunctionCall && tokens[idx + 3]?.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 3, tokens.length), end);
-      dispatchSubRange(tokens, parenEnd, idx + 4, closeAfter - 1, cteNames, relations, pendingRanges, depth);
-      return closeAfter;
+      const fnBounds = parenGroupBounds(parenEnd, idx + 3, tokens.length, end);
+      dispatchSubRange(tokens, parenEnd, idx + 4, fnBounds.innerEnd, cteNames, relations, pendingRanges, depth);
+      return fnBounds.nextIdx;
     }
     if (second !== undefined) relations.push({ schema: first.raw, table: second.raw });
     return idx + 3;
@@ -232,29 +247,31 @@ function extractFromList(
     if (tok === undefined || tok.kind === "semi") break;
     if (tok.kind === "word" && FROM_CLAUSE_END_KEYWORDS.has(tok.upper)) break;
     if (tok.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(parenEnd, idx, tokens.length), end);
+      const grp = parenGroupBounds(parenEnd, idx, tokens.length, end);
       const innerFirst = tokens[idx + 1];
       const isSubquery =
         innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
       if (expectRelation && !isSubquery) {
-        dispatchSubRange(tokens, parenEnd, idx + 1, closeAfter - 1, cteNames, relations, pendingRanges, depth, "fromList");
+        dispatchSubRange(tokens, parenEnd, idx + 1, grp.innerEnd, cteNames, relations, pendingRanges, depth, "fromList");
       } else {
-        dispatchSubRange(tokens, parenEnd, idx + 1, closeAfter - 1, cteNames, relations, pendingRanges, depth);
+        dispatchSubRange(tokens, parenEnd, idx + 1, grp.innerEnd, cteNames, relations, pendingRanges, depth);
       }
-      idx = closeAfter;
+      idx = grp.nextIdx;
       expectRelation = false;
       continue;
     }
     if (tok.kind === "word" && tok.upper === "USING") {
       if (tokens[idx + 1]?.kind === "lparen") {
+        const grp = parenGroupBounds(parenEnd, idx + 1, tokens.length, end);
         const innerFirst = tokens[idx + 2];
-        const isSubquery =
-          innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
-        const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 1, tokens.length), end);
-        if (isSubquery) {
-          dispatchSubRange(tokens, parenEnd, idx + 2, closeAfter - 1, cteNames, relations, pendingRanges, depth);
+        const hasSubqueryOrNested =
+          (innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper)) ||
+          (innerFirst?.kind === "lparen") ||
+          tokens[idx + 3]?.kind === "lparen";
+        if (hasSubqueryOrNested) {
+          dispatchSubRange(tokens, parenEnd, idx + 2, grp.innerEnd, cteNames, relations, pendingRanges, depth);
         }
-        idx = closeAfter;
+        idx = grp.nextIdx;
         expectRelation = false;
       } else {
         expectRelation = true;
@@ -354,9 +371,9 @@ function processRangeDfs(
     }
     const activeCtes: ReadonlySet<string> = mutableCtes ?? inheritedCtes;
     if (tok.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(parenEnd, i, tokens.length), end);
-      dispatchSubRange(tokens, parenEnd, i + 1, closeAfter - 1, activeCtes, relations, pendingRanges, depth);
-      i = closeAfter - 1;
+      const grp = parenGroupBounds(parenEnd, i, tokens.length, end);
+      dispatchSubRange(tokens, parenEnd, i + 1, grp.innerEnd, activeCtes, relations, pendingRanges, depth);
+      i = grp.nextIdx - 1;
       continue;
     }
     if (tok.kind === "word" && tok.upper === "WITH") {

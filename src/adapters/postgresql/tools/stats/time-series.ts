@@ -289,14 +289,12 @@ async function handleStatsTimeSeries(
       groupBy,
       groupLimit,
     } = StatsTimeSeriesSchema.parse(params);
-    const resolvedLimit = typeof limit === "number" ? limit : undefined;
-    if (resolvedLimit !== undefined) {
-      if (!Number.isSafeInteger(resolvedLimit)) {
-        throw new ValidationError("Parameter 'limit' must be a positive integer.");
-      }
-      if (resolvedLimit <= 0) {
-        throw new ValidationError("Parameter 'limit' must be greater than 0.");
-      }
+    if (limit !== undefined && typeof limit !== "number") {
+      throw new ValidationError("Parameter 'limit' must be a positive integer.");
+    }
+    const resolvedLimit = limit;
+    if (resolvedLimit !== undefined && (!Number.isSafeInteger(resolvedLimit) || resolvedLimit <= 0)) {
+      throw new ValidationError("Parameter 'limit' must be a positive integer greater than 0.");
     }
     const schemaName = schema ?? "public";
     const effectiveLimit = Math.min(resolvedLimit ?? 100, 10000);
@@ -333,8 +331,10 @@ async function handleStatsTimeSeries(
       queryParams,
       effectiveLimit,
     };
-    const resolvedGroupLimit =
-      typeof groupLimit === "number" ? groupLimit : undefined;
+    if (groupLimit !== undefined && typeof groupLimit !== "number") {
+      throw new ValidationError("Parameter 'groupLimit' must be a positive integer.");
+    }
+    const resolvedGroupLimit = groupLimit;
     return groupBy !== undefined
       ? await handleGroupedTimeSeries(ctx, groupBy, resolvedGroupLimit)
       : await handleUngroupedTimeSeries(

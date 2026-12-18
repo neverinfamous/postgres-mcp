@@ -43,7 +43,7 @@ export async function validatePerformanceTableExists(
   // Only validate when a specific table or schema is requested
   if (!table && !schema) return;
 
-  const targetSchema = schema ?? "public";
+  const targetSchema = schema !== undefined && schema !== "" ? schema : "public";
   const [schemaResult, tableResult] = await Promise.all([
     schema
       ? adapter.executeQuery(

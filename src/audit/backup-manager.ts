@@ -171,7 +171,10 @@ export class BackupManager {
               this.allowedIoRoots,
             );
             results[idx] = parsed ? { ...parsed.metadata, filename: file } : null;
-          } catch {
+          } catch (error: unknown) {
+            if (!isEnoentError(error)) {
+              warnBackupError("listSnapshots", error);
+            }
             results[idx] = null;
           }
         }

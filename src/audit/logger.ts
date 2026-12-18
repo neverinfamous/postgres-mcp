@@ -411,6 +411,7 @@ export class AuditLogger {
     entries: AuditEntry[];
     totalCount: number;
     source: "sqlite" | "jsonl";
+    truncated?: boolean;
   }> {
     if (this.stderrMode) {
       return { entries: [], totalCount: 0, source: "jsonl" };
@@ -442,10 +443,12 @@ export class AuditLogger {
     });
     const limit = Math.min(Math.max(1, Math.trunc(filters.limit ?? 50)), 1000);
     const offset = Math.max(0, Math.trunc(filters.offset ?? 0));
+    const truncated = recentEntries.length >= 1000;
     return {
       entries: matched.slice(offset, offset + limit),
       totalCount: matched.length,
       source: "jsonl",
+      truncated,
     };
   }
 }

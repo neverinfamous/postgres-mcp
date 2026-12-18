@@ -67,7 +67,8 @@ async function handleDetectQueryAnomalies(
 
     const threshold = Math.max(0.01, Math.min(100, parsed.threshold ?? 2.0));
     const minCalls = Math.max(1, Math.min(1000000, parsed.minCalls ?? 10));
-    const limit = Math.max(1, Math.min(100, parsed.limit ?? 20));
+    const limit =
+      parsed.limit === 0 ? 100 : Math.max(1, Math.min(100, parsed.limit ?? 20));
 
     const extCheck = await adapter.executeQuery(
       `SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'`,

@@ -905,6 +905,13 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       schema: "secret",
       table: "credentials",
     });
+    const doubleParenUsing = extractSqlRelations(
+      "DELETE FROM public.a USING ((SELECT * FROM secret.credentials)) s WHERE a.id = s.id",
+    );
+    expect(doubleParenUsing).toContainEqual({
+      schema: "secret",
+      table: "credentials",
+    });
     expect(() =>
       authorizeToolCall(
         { authenticated: true, scopes: ["read", "schema:app"] },

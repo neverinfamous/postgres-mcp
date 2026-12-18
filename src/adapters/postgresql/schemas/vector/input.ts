@@ -361,15 +361,17 @@ export const VectorDimensionReduceSchemaBase = z.object({
 
 export const VectorDimensionReduceSchema =
   VectorDimensionReduceSchemaBase.transform((data) => ({
-    ...data,
+    vector: data.vector,
     table: data.table ?? data.tableName,
     column: data.column ?? data.col,
+    idColumn: data.idColumn,
     targetDimensions:
       data.targetDimensions ?? data.target_dimensions ?? data.dimensions,
     limit: data.limit,
     seed: data.seed,
+    summarize: data.summarize,
   })).refine((data) => data.targetDimensions !== undefined, {
-    error: "targetDimensions (or dimensions alias) is required",
+    error: "targetDimensions (or target_dimensions/dimensions alias) is required",
   });
 
 export const EmbedSchemaBase = z.object({

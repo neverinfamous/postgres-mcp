@@ -29,6 +29,16 @@ interface BlockingSummary {
   blockingRelationships: BlockingRelationship[];
   blockingCount: number;
   blockedCount: number;
+  blockingError?: string;
+}
+
+function isUndefinedFunctionError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    (err as { code?: unknown }).code === "42883"
+  );
 }
 
 const ACTIVITY_QUERY = `
@@ -114,9 +124,18 @@ async function fetchBlockingSummary(
       blockingCount: blockers.size,
       blockedCount: blocked.size,
     };
-  } catch {
-    // pg_blocking_pids might not be available in older versions
-    return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
+  } catch (err: unknown) {
+    if (isUndefinedFunctionError(err)) {
+      // pg_blocking_pids is unavailable in PostgreSQL < 9.6
+      return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
+    }
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+    return {
+      blockingRelationships: [],
+      blockingCount: 0,
+      blockedCount: 0,
+      blockingError: msg,
+    };
   }
 }
 
@@ -163,7 +182,7 @@ export function createActivityResource(
         adapter.executeQuery(STATE_COUNTS_QUERY),
         fetchBlockingSummary(adapter, rawUntrusted),
       ]);
-      const { blockingRelationships, blockingCount, blockedCount } =
+      const { blockingRelationships, blockingCount, blockedCount, blockingError } =
         blockingSummary;
 
       const rawRows = result.rows ?? [];
@@ -198,6 +217,7 @@ export function createActivityResource(
         blockingRelationships,
         blockingCount,
         blockedCount,
+        ...(blockingError !== undefined ? { blockingError } : {}),
         ...(untrustedQueries.length > 0
           ? {
               untrustedQueryDigest: fenceUntrustedContent(
@@ -209,7 +229,9 @@ export function createActivityResource(
         summary:
           blockedCount > 0
             ? `${String(total)} connections (${String(activeCount)} active). ${String(blockedCount)} queries blocked by ${String(blockingCount)} blocker(s).`
-            : `${String(total)} connections (${String(activeCount)} active, ${String(idleCount)} idle). No blocking detected.`,
+            : blockingError !== undefined
+              ? `${String(total)} connections (${String(activeCount)} active, ${String(idleCount)} idle). Blocking check failed.`
+              : `${String(total)} connections (${String(activeCount)} active, ${String(idleCount)} idle). No blocking detected.`,
       };
     },
   };
