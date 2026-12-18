@@ -6,18 +6,15 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { isRecord } from "../../../utils/type-guards.js";
 import { preprocessTableAliasParams } from "./performance.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
 
-/**
- * Coerce string-typed numbers to actual numbers for z.preprocess().
- * Returns undefined for non-numeric strings so .optional() defaults kick in.
- * Prevents NaN leaking into SQL via z.coerce.number().
- */
-const coerceNumber = (val: unknown): unknown => {
+// [INTENT]: Non-numeric string limits intentionally fall back to defaults (tested in performance.test.ts).
+const coerceLimitFallback = (val: unknown): unknown => {
   if (typeof val !== "string") return val;
   const trimmed = val.trim();
   if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
@@ -81,7 +78,7 @@ export const UnusedIndexesSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     minSize: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).optional()),
     summary: z.boolean().optional(),
   }),
 );
@@ -101,7 +98,7 @@ export const DuplicateIndexesSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).optional()),
   }),
 );
 
@@ -115,7 +112,7 @@ export const ConnectionSpikeInputBase = z.object({
 export const ConnectionSpikeInput = z.preprocess(
   defaultToEmpty,
   z.object({
-    warningPercent: z.preprocess(coerceNumber, z.number().optional()),
+    warningPercent: z.preprocess(coerceStrictNumber, z.number().optional()),
   }),
 );
 
@@ -197,9 +194,9 @@ export const QueryAnomaliesInputBase = z.object({
 export const QueryAnomaliesInput = z.preprocess(
   defaultToEmpty,
   z.object({
-    threshold: z.preprocess(coerceNumber, z.number().optional()),
-    minCalls: z.preprocess(coerceNumber, z.number().int().optional()),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(100).optional()),
+    threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
+    minCalls: z.preprocess(coerceStrictNumber, z.number().int().optional()),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(100).optional()),
   }),
 );
 
@@ -218,6 +215,6 @@ export const BloatRiskInput = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    minRows: z.preprocess(coerceNumber, z.number().int().optional()),
+    minRows: z.preprocess(coerceStrictNumber, z.number().int().optional()),
   }),
 );

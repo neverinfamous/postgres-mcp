@@ -257,7 +257,7 @@ async function testHypoPgCandidate(
         `EXPLAIN (FORMAT JSON) ${sqlStr}`,
         [...queryParams],
       );
-      const rows = improvedResult.rows as Record<string, unknown>[] | undefined;
+      const rows = asRecordArray(improvedResult.rows);
       const improvedCost = extractCost(extractPlanRoot(rows?.[0]));
       if (improvedCost !== null && improvedCost < baselineCost) {
         const improvementPct =

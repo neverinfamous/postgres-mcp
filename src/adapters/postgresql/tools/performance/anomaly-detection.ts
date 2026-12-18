@@ -102,31 +102,35 @@ async function handleDetectQueryAnomalies(
           AND stddev_exec_time > 0
           AND mean_exec_time > (stddev_exec_time * ${String(threshold)})
         ORDER BY (mean_exec_time / NULLIF(stddev_exec_time, 0)) DESC
-        LIMIT ${String(limit)}`),
+        LIMIT ${String(limit + 1)}`),
     ]);
     const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
 
-    const anomalies = (result.rows ?? []).map((row: Record<string, unknown>) => {
-      const rawPreview = toStr(row["query_preview"]);
-      const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
-      return {
-        queryPreview:
-          cleanPreview === "" ? "" : fenceUntrustedContent(cleanPreview),
-        calls: toNum(row["calls"]),
-        meanExecTimeMs: toNum(row["mean_exec_time_ms"]),
-        stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
-        zScore: toNum(row["z_score"]),
-        totalExecTimeMs: toNum(row["total_exec_time_ms"]),
-        rows: toNum(row["rows"]),
-      };
-    });
+    const rawRows = result.rows ?? [];
+    const truncated = rawRows.length > limit;
+    const anomalies = (truncated ? rawRows.slice(0, limit) : rawRows).map(
+      (row: Record<string, unknown>) => {
+        const rawPreview = toStr(row["query_preview"]);
+        const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
+        return {
+          queryPreview:
+            cleanPreview === "" ? "" : fenceUntrustedContent(cleanPreview),
+          calls: toNum(row["calls"]),
+          meanExecTimeMs: toNum(row["mean_exec_time_ms"]),
+          stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
+          zScore: toNum(row["z_score"]),
+          totalExecTimeMs: toNum(row["total_exec_time_ms"]),
+          rows: toNum(row["rows"]),
+        };
+      },
+    );
     const anomalyCount = anomalies.length;
     const maxZScore = anomalyCount > 0 ? (anomalies[0]?.zScore ?? 0) : 0;
     const countScore = anomalyCount >= 10 ? 40 : anomalyCount >= 5 ? 25 : anomalyCount >= 1 ? 10 : 0;
     const zScoreVal = maxZScore >= 10 ? 50 : maxZScore >= 5 ? 30 : maxZScore >= 3 ? 15 : 0;
     return {
       success: true as const, anomalies, riskLevel: riskFromScore(countScore + zScoreVal),
-      totalAnalyzed, anomalyCount,
+      totalAnalyzed, anomalyCount, truncated,
       summary: anomalyCount === 0
         ? `No query anomalies detected (analyzed ${String(totalAnalyzed)} queries with threshold ${String(threshold)}σ)`
         : `${String(anomalyCount)} anomalous queries detected out of ${String(totalAnalyzed)} analyzed (threshold: ${String(threshold)}σ, max z-score: ${String(maxZScore)})`,
@@ -277,7 +281,7 @@ async function handleDetectBloatRisk(
                pg_total_relation_size(relid) AS total_bytes
         FROM pg_stat_user_tables
         WHERE n_live_tup >= ${String(minRows)} ${schemaFilter}
-        ORDER BY n_dead_tup DESC LIMIT 50
+        ORDER BY n_dead_tup DESC LIMIT 51
       )
       SELECT schema, table_name, live_tuples, dead_tuples, dead_pct,
              total_bytes, pg_size_pretty(total_bytes) AS total_size,
@@ -286,20 +290,18 @@ async function handleDetectBloatRisk(
       queryParams,
     );
 
-    const tables = (result.rows ?? [])
-      .map((row) => scoreBloatRiskRow(row))
+    const rawBloatRows = result.rows ?? [];
+    const truncated = rawBloatRows.length > 50;
+    const tables = (truncated ? rawBloatRows.slice(0, 50) : rawBloatRows)
+      .map(scoreBloatRiskRow)
       .sort((a, b) => b.riskScore - a.riskScore);
     const highRiskCount = tables.filter((t) => t.riskScore >= 60).length;
-
     return {
-      success: true as const,
-      tables: tables.filter((t, index) => t.riskScore >= 40 || index < 5),
-      highRiskCount,
-      totalAnalyzed: tables.length,
-      summary:
-        highRiskCount === 0
-          ? `No high-risk bloat detected across ${String(tables.length)} tables`
-          : `${String(highRiskCount)} table(s) at high bloat risk out of ${String(tables.length)} analyzed`,
+      success: true as const, tables: tables.filter((t, index) => t.riskScore >= 40 || index < 5),
+      highRiskCount, totalAnalyzed: tables.length, truncated,
+      summary: highRiskCount === 0
+        ? `No high-risk bloat detected across ${String(tables.length)} tables`
+        : `${String(highRiskCount)} table(s) at high bloat risk out of ${String(tables.length)} analyzed`,
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_detect_bloat_risk" });

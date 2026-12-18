@@ -36,6 +36,9 @@ export async function readRecentAuditJsonl(opts: {
   assertNotSymlink: (targetPath: string) => Promise<unknown>;
   parseAuditEntry: (raw: unknown) => AuditEntry | null;
 }): Promise<AuditEntry[]> {
+  if (!Number.isFinite(opts.count) || opts.count <= 0) {
+    return [];
+  }
   try {
     if (opts.allowedIoRoots !== undefined) {
       assertSafeIoPath(opts.logPath, opts.allowedIoRoots);

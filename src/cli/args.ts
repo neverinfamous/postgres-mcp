@@ -305,32 +305,28 @@ function processArg(
   switch (arg) {
     case "--transport":
     case "-t":
-      if (hasValue(nextArg)) {
-        result.transport = resolveTransportOption(nextArg, env);
-        acc.transportExplicit = true;
-        return { consumed: 1, exit: false };
-      }
-      return { consumed: 0, exit: false };
+      if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
+      result.transport = resolveTransportOption(nextArg, env);
+      acc.transportExplicit = true;
+      return { consumed: 1, exit: false };
     case "--tool-filter":
       if (nextArg !== undefined) {
         result.toolFilter = nextArg;
         return { consumed: 1, exit: false };
       }
       return { consumed: 0, exit: false };
-    case "--log-level":
-      if (hasValue(nextArg)) {
-        const resolved = resolveLogLevelOption(nextArg, env);
-        if (resolved) result.logLevel = resolved;
-        return { consumed: 1, exit: false };
-      }
-      return { consumed: 0, exit: false };
-    case "--allowed-io-roots":
-      if (hasValue(nextArg)) {
-        const parsedRoots = parseAllowedIoRoots(nextArg);
-        if (parsedRoots !== undefined) result.allowedIoRoots = parsedRoots;
-        return { consumed: 1, exit: false };
-      }
-      return { consumed: 0, exit: false };
+    case "--log-level": {
+      if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
+      const resolved = resolveLogLevelOption(nextArg, env);
+      if (resolved) result.logLevel = resolved;
+      return { consumed: 1, exit: false };
+    }
+    case "--allowed-io-roots": {
+      if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
+      const parsedRoots = parseAllowedIoRoots(nextArg);
+      if (parsedRoots !== undefined) result.allowedIoRoots = parsedRoots;
+      return { consumed: 1, exit: false };
+    }
     case "--metrics-export":
       if (hasValue(nextArg)) {
         const resolved = resolveMetricsExportOption(nextArg, env);
@@ -351,6 +347,7 @@ function processArg(
       return { consumed: 0, exit: true };
     default:
       if (arg.startsWith("-")) {
+        // [INTENT]: Test-only parser preserves CLI exit(1)+stderr help contract (tested in args.test.ts).
         console.error(`Unknown option: ${sanitizeLogText(arg)}`);
         printHelp(process.stderr);
         process.exit(1);

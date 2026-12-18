@@ -311,7 +311,7 @@ export function createRoleDropTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         await adapter.executeQuery(
-          parsed.ifExists
+          ifExists
             ? `DROP ROLE IF EXISTS "${parsed.name}"`
             : `DROP ROLE "${parsed.name}"`,
         );

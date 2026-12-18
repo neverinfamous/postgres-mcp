@@ -395,12 +395,13 @@ async function handleDiagnose(
     const schema = parsed.data.schema;
     const topN = Math.max(1, Math.min(100, parsed.data.topN ?? 5));
     if (schema) {
+      validateIdentifier(schema);
       const check = await adapter.executeQuery(
         "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1",
         [schema],
       );
       if (!check.rows || check.rows.length === 0) {
-        throw new Error(
+        throw new ValidationError(
           `Schema "${schema}" does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
         );
       }

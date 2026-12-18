@@ -118,8 +118,10 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         let schemaName = parsed.schema;
         if (tableName?.includes(".")) {
           const parts = tableName.split(".");
-          schemaName = schemaName ?? parts[0];
-          tableName = parts[1] ?? tableName;
+          if (parts.length === 2 && parts[0] && parts[1]) {
+            schemaName = schemaName ?? parts[0];
+            tableName = parts[1];
+          }
         }
         let whereClause = "n_dead_tup > 0";
         if (!schemaName && !tableName) {

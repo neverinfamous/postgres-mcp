@@ -898,6 +898,13 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       "SELECT * FROM app.myschema.myfunc(1)",
     );
     expect(threePartFn).toEqual([]);
+    const deleteUsingSubquery = extractSqlRelations(
+      "DELETE FROM public.a USING (SELECT * FROM secret.credentials) s WHERE a.id = s.id",
+    );
+    expect(deleteUsingSubquery).toContainEqual({
+      schema: "secret",
+      table: "credentials",
+    });
     expect(() =>
       authorizeToolCall(
         { authenticated: true, scopes: ["read", "schema:app"] },

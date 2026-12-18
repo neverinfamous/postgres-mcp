@@ -175,6 +175,11 @@ export function buildPgBouncerConfig(
     5000,
   );
   if (connectionUrl !== undefined) {
+    if (explicitUrl !== undefined && hasExplicitField) {
+      throw new ValidationError(
+        "Cannot combine --pgbouncer URL with individual --pgbouncer-{host,port,user,password,database} options",
+      );
+    }
     return parsePgBouncerUrl(connectionUrl, options, env, timeoutMs);
   }
   const host = explicitHost ?? nonEmptyEnv(env["PGBOUNCER_HOST"]);
@@ -295,14 +300,14 @@ export function buildPatroniConfig(
     nonEmptyEnv(env["PATRONI_URL"]);
   if (rawUrls === undefined) return undefined;
 
-  const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
-
   const urls = parsePatroniUrls(rawUrls);
   if (urls.length === 0) {
     throw new ValidationError(
       "Invalid --patroni-urls: expected at least one non-empty URL",
     );
   }
+
+  const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
 
   const authToken = explicitAuthToken ?? nonEmptyEnv(env["PATRONI_AUTH_TOKEN"]);
   const username = explicitUsername ?? nonEmptyEnv(env["PATRONI_USERNAME"]);

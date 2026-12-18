@@ -62,16 +62,21 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
     let resolvedSchema = data.schema;
     if (resolvedTable.includes(".")) {
       const parts = resolvedTable.split(".");
-      resolvedSchema = parts[0] ?? data.schema ?? "public";
-      resolvedTable = parts[1] ?? resolvedTable;
+      if (parts.length === 2 && parts[0] && parts[1]) {
+        resolvedSchema = parts[0];
+        resolvedTable = parts[1];
+      }
     }
 
     let rawLimit: number | undefined;
     if (data.limit !== undefined) {
       if (typeof data.limit === "number") {
         rawLimit = data.limit;
-      } else if (typeof data.limit === "string" && data.limit.trim() !== "") {
-        rawLimit = Number(data.limit);
+      } else if (
+        typeof data.limit === "string" &&
+        /^[1-9]\d*$/.test(data.limit.trim())
+      ) {
+        rawLimit = Number(data.limit.trim());
       } else {
         rawLimit = Number.NaN;
       }
@@ -89,16 +94,13 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
       return z.NEVER;
     }
 
-    // Resolve metric vs distanceMetric
-    const resolvedMetric =
-      data.metric ??
-      (data.distanceMetric === "cosine" ||
+    const validDistanceMetric =
+      data.distanceMetric === "cosine" ||
       data.distanceMetric === "l2" ||
       data.distanceMetric === "inner_product"
         ? data.distanceMetric
-        : undefined);
-
-    if (data.distanceMetric && !resolvedMetric) {
+        : undefined;
+    if (data.distanceMetric !== undefined && validDistanceMetric === undefined) {
       ctx.addIssue({
         code: "custom",
         message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product`,
@@ -106,6 +108,8 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
       });
       return z.NEVER;
     }
+    // Resolve metric vs distanceMetric
+    const resolvedMetric = data.metric ?? validDistanceMetric;
 
     return {
       table: resolvedTable,
@@ -167,15 +171,13 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.transform(
     const resolvedType = data.type ?? data.method;
 
     // Resolve metric vs distanceMetric
-    const resolvedMetric =
-      data.metric ??
-      (data.distanceMetric === "cosine" ||
+    const validDistanceMetric =
+      data.distanceMetric === "cosine" ||
       data.distanceMetric === "l2" ||
       data.distanceMetric === "inner_product"
         ? data.distanceMetric
-        : undefined);
-
-    if (data.distanceMetric && !resolvedMetric) {
+        : undefined;
+    if (data.distanceMetric !== undefined && validDistanceMetric === undefined) {
       ctx.addIssue({
         code: "custom",
         message: `Invalid distance metric: ${data.distanceMetric}. Must be l2, cosine, or inner_product (distanceMetric)`,
@@ -183,6 +185,7 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.transform(
       });
       return z.NEVER;
     }
+    const resolvedMetric = data.metric ?? validDistanceMetric;
 
     return {
       table: data.table ?? data.tableName ?? "",
@@ -293,19 +296,14 @@ export const VectorClusterSchemaBase = z.object({
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
-export const VectorClusterSchema = VectorClusterSchemaBase.transform((data) => {
-  const rawK = (data.k ?? data.clusters) as unknown;
-  const rawIterations = data.iterations as unknown;
-  const rawSampleSize = data.sampleSize as unknown;
-  return {
-    table: data.table ?? data.tableName ?? "",
-    column: data.column ?? data.col ?? "",
-    k: rawK != null ? Number(rawK) : undefined,
-    iterations: rawIterations != null ? Number(rawIterations) : undefined,
-    sampleSize: rawSampleSize != null ? Number(rawSampleSize) : undefined,
-    schema: data.schema,
-  };
-}).refine((data) => data.k !== undefined, {
+export const VectorClusterSchema = VectorClusterSchemaBase.transform((data) => ({
+  table: data.table ?? data.tableName ?? "",
+  column: data.column ?? data.col ?? "",
+  k: data.k ?? data.clusters,
+  iterations: data.iterations,
+  sampleSize: data.sampleSize,
+  schema: data.schema,
+})).refine((data) => data.k !== undefined, {
   error: "k (or clusters alias) is required",
 });
 
@@ -362,21 +360,15 @@ export const VectorDimensionReduceSchemaBase = z.object({
 });
 
 export const VectorDimensionReduceSchema =
-  VectorDimensionReduceSchemaBase.transform((data) => {
-    const rawTarget = (data.targetDimensions ??
-      data.target_dimensions ??
-      data.dimensions) as unknown;
-    const rawLimit = data.limit as unknown;
-    const rawSeed = data.seed as unknown;
-    return {
-      ...data,
-      table: data.table ?? data.tableName,
-      column: data.column ?? data.col,
-      targetDimensions: rawTarget != null ? Number(rawTarget) : undefined,
-      limit: rawLimit != null ? Number(rawLimit) : undefined,
-      seed: rawSeed != null ? Number(rawSeed) : undefined,
-    };
-  }).refine((data) => data.targetDimensions !== undefined, {
+  VectorDimensionReduceSchemaBase.transform((data) => ({
+    ...data,
+    table: data.table ?? data.tableName,
+    column: data.column ?? data.col,
+    targetDimensions:
+      data.targetDimensions ?? data.target_dimensions ?? data.dimensions,
+    limit: data.limit,
+    seed: data.seed,
+  })).refine((data) => data.targetDimensions !== undefined, {
     error: "targetDimensions (or dimensions alias) is required",
   });
 

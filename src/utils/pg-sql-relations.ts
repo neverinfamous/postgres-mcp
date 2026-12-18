@@ -247,8 +247,14 @@ function extractFromList(
     }
     if (tok.kind === "word" && tok.upper === "USING") {
       if (tokens[idx + 1]?.kind === "lparen") {
-        // JOIN ... USING (col1, col2) lists join columns, not relations
-        idx = Math.min(skipParenGroup(parenEnd, idx + 1, tokens.length), end);
+        const innerFirst = tokens[idx + 2];
+        const isSubquery =
+          innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
+        const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 1, tokens.length), end);
+        if (isSubquery) {
+          dispatchSubRange(tokens, parenEnd, idx + 2, closeAfter - 1, cteNames, relations, pendingRanges, depth);
+        }
+        idx = closeAfter;
         expectRelation = false;
       } else {
         expectRelation = true;
