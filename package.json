@@ -32,8 +32,9 @@
     "test:coverage": "vitest run --coverage && node scripts/update-badges.ts --coverage-only",
     "test:e2e": "playwright test && node scripts/update-badges.ts --e2e-only",
     "test:badges": "node scripts/update-badges.ts",
-    "bench": "vitest bench --run",
-    "bench:verbose": "vitest bench --run --reporter=verbose",
+    "bench": "vitest bench --run --no-file-parallelism",
+    "bench:verbose": "vitest bench --run --no-file-parallelism --reporter=verbose",
+    "bench:record": "node ./scripts/record-bench.mjs",
     "check": "node scripts/run-checks.ts",
     "generate:instructions": "node scripts/generate-server-instructions.ts",
     "generate:code-map": "node scripts/update-code-map.ts"
