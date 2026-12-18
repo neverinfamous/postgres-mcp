@@ -169,6 +169,28 @@ export function redactSensitiveValue(
   return out;
 }
 
+const SAFE_PG_SETTING_NAMES = new Set(["password_encryption"]);
+
+const SENSITIVE_PG_SETTING_RE =
+  /(?:password|passphrase|secret|token|conninfo|archive_command|restore_command|recovery_end_command|archive_cleanup_command)/i;
+
+/**
+ * Redact sensitive `pg_settings` values (e.g., `primary_conninfo`,
+ * `ssl_passphrase_command`, `archive_command`) and strip control characters.
+ */
+export function redactPgSettingValue(name: string, value: string): string {
+  const sanitized = sanitizeLogText(value);
+  if (
+    !SAFE_PG_SETTING_NAMES.has(name.toLowerCase()) &&
+    SENSITIVE_PG_SETTING_RE.test(name) &&
+    sanitized === value &&
+    value !== ""
+  ) {
+    return "[REDACTED]";
+  }
+  return sanitized;
+}
+
 /**
  * Wrap untrusted external/database/audit text in a per-response 128-bit random nonce
  * tag (`<untrusted_remote_content_<32-hex>>`) after stripping unsafe control characters

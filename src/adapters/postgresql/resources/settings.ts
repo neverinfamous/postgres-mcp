@@ -11,6 +11,7 @@ import type {
 } from "../../../types/index.js";
 import { ASSISTANT_FOCUSED } from "../../../utils/resource-annotations.js";
 import { asNullableString, asString } from "../../../utils/type-guards.js";
+import { redactPgSettingValue } from "../../../utils/log-sanitizer.js";
 
 interface ProductionRecommendation {
   setting: string;
@@ -208,8 +209,20 @@ export function createSettingsResource(
                 ORDER BY category, name
             `);
 
+      const sanitizedRows = (result.rows ?? []).map((row) => {
+        const name = asString(row["name"]);
+        const next: Record<string, unknown> = { ...row };
+        for (const field of ["setting", "boot_val", "reset_val"] as const) {
+          const val = asNullableString(row[field]);
+          if (val !== null) {
+            next[field] = redactPgSettingValue(name, val);
+          }
+        }
+        return next;
+      });
+
       const settingsMap = new Map<string, SettingEntry>();
-      for (const row of result.rows ?? []) {
+      for (const row of sanitizedRows) {
         settingsMap.set(asString(row["name"]), {
           value: asString(row["setting"]),
           unit: asNullableString(row["unit"]),
@@ -217,8 +230,8 @@ export function createSettingsResource(
       }
 
       return {
-        settings: result.rows,
-        settingsCount: result.rows?.length ?? 0,
+        settings: sanitizedRows,
+        settingsCount: sanitizedRows.length,
         productionRecommendations: buildSettingsRecommendations(settingsMap),
         memoryContext: buildMemoryContext(settingsMap),
         analysisNote:
