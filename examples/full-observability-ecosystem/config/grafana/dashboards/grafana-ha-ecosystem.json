@@ -483,14 +483,23 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
+          "unit": "s",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 15,
             "spanNulls": false
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "Queries/s" },
+            "properties": [
+              { "id": "unit", "value": "qps" },
+              { "id": "custom.axisPlacement", "value": "right" },
+              { "id": "custom.axisLabel", "value": "Queries/s" }
+            ]
+          }
+        ]
       },
       "options": {
         "tooltip": {
