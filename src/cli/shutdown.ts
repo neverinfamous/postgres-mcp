@@ -68,8 +68,12 @@ export function registerStdioSignalShutdown(
   };
 }
 
-function runSyncHttpTeardown(
-  deps: HttpShutdownDeps,
+export function runSyncHttpTeardown(
+  deps: {
+    stopHealthPoller: (() => void) | null;
+    adapter: { setSchemaChangeListener(listener: null): void };
+    sharedSubscriptionManager: { dispose(): void } | null;
+  },
   recordTeardownFailure: (step: string, error: unknown) => void,
 ): void {
   if (deps.stopHealthPoller !== null) {
@@ -84,10 +88,12 @@ function runSyncHttpTeardown(
   } catch (error: unknown) {
     recordTeardownFailure("adapter.setSchemaChangeListener", error);
   }
-  try {
-    deps.sharedSubscriptionManager.dispose();
-  } catch (error: unknown) {
-    recordTeardownFailure("sharedSubscriptionManager.dispose", error);
+  if (deps.sharedSubscriptionManager !== null) {
+    try {
+      deps.sharedSubscriptionManager.dispose();
+    } catch (error: unknown) {
+      recordTeardownFailure("sharedSubscriptionManager.dispose", error);
+    }
   }
 }
 

@@ -11,6 +11,7 @@ import { PostgresMcpServer } from "../server/mcp-server.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import type { AuditConfig, AuditLogger } from "../audit/index.js";
 import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
 import type { HttpTransportConfig } from "../transports/http/index.js";
@@ -25,7 +26,10 @@ import {
   resolveHttpBindAndIoConfig,
   startHttpTransportOrCleanup,
 } from "./http-server-helpers.js";
-import { registerStdioSignalShutdown } from "./shutdown.js";
+import {
+  registerStdioSignalShutdown,
+  runSyncHttpTeardown,
+} from "./shutdown.js";
 
 export { initHttpOAuth } from "./http-server-helpers.js";
 
@@ -107,9 +111,13 @@ async function cleanupHttpStartupRollback(deps: {
   systemDb: { close(): void } | null;
   auditLogger: AuditLogger | null;
 }): Promise<void> {
-  deps.stopHealthPoller?.();
-  deps.adapter.setSchemaChangeListener(null);
-  deps.sharedSubscriptionManager?.dispose();
+  runSyncHttpTeardown(deps, (step, error) => {
+    logger.error(`Error during HTTP startup rollback (${step})`, {
+      error: sanitizeLogText(
+        error instanceof Error ? error.message : String(error),
+      ),
+    });
+  });
   if (deps.systemDbInitPromise) {
     await deps.systemDbInitPromise.catch(() => undefined);
   }

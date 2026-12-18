@@ -8,7 +8,7 @@
 import type { DatabaseConfig, OAuthConfig, TransportType } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
-import { redactInlineSecrets, sanitizeLogText } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { AuthorizationServerDiscovery } from "../auth/index.js";
 
 export interface CliConfigOptions {
@@ -75,7 +75,7 @@ export function parseStrictCliInt(
   if (!/^\d+$/.test(trimmed)) {
     const kind = min >= 1 ? "positive integer" : "non-negative integer";
     throw new ValidationError(
-      `Invalid ${label}: '${redactInlineSecrets(raw)}' (expected ${kind})`,
+      `Invalid ${label}: '${sanitizeLogText(raw)}' (expected ${kind})`,
     );
   }
   const num = Number(trimmed);
@@ -125,7 +125,7 @@ export function resolveLogLevelOption(
   if (normalized === "" && raw === undefined) return undefined;
   if (!isCliLogLevel(normalized)) {
     throw new ValidationError(
-      `Invalid log level: '${redactInlineSecrets(candidate)}' (expected one of: ${[...VALID_LOG_LEVELS].join(", ")})`,
+      `Invalid log level: '${sanitizeLogText(candidate)}' (expected one of: ${[...VALID_LOG_LEVELS].join(", ")})`,
     );
   }
   return normalized;
@@ -144,7 +144,7 @@ export function resolveTransportOption(
   if (normalized === "" && raw === undefined) return "stdio";
   if (!isTransportType(normalized)) {
     throw new ValidationError(
-      `Invalid transport: '${redactInlineSecrets(candidate)}' (expected 'stdio' or 'http')`,
+      `Invalid transport: '${sanitizeLogText(candidate)}' (expected 'stdio' or 'http')`,
     );
   }
   return normalized;
@@ -177,7 +177,7 @@ export function resolveMetricsExportOption(
     return "prometheus";
   }
   throw new ValidationError(
-    `Invalid metrics export format: '${redactInlineSecrets(candidate)}' (expected 'prometheus', 'true', 'false', '1', or '0')`,
+    `Invalid metrics export format: '${sanitizeLogText(candidate)}' (expected 'prometheus', 'true', 'false', '1', or '0')`,
   );
 }
 
@@ -201,7 +201,7 @@ export function parseStrictEnvBoolean(
     return true;
   }
   throw new ValidationError(
-    `Invalid boolean value for ${envVarName}: '${redactInlineSecrets(raw)}' (expected 'true', 'false', '1', or '0')`,
+    `Invalid boolean value for ${envVarName}: '${sanitizeLogText(raw)}' (expected 'true', 'false', '1', or '0')`,
   );
 }
 
@@ -263,7 +263,7 @@ function populateDatabaseFromUrl(
     url = new URL(connectionUrl);
   } catch {
     throw new ValidationError(
-      `Invalid PostgreSQL connection URL${source}: ${redactInlineSecrets(connectionUrl)}`,
+      `Invalid PostgreSQL connection URL${source}: ${sanitizeLogText(connectionUrl)}`,
     );
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
@@ -426,13 +426,18 @@ export async function buildOAuthConfig(
     explicitResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
   const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
   const clockTolerance =
-    options.oauthClockTolerance ??
-    (rawTolerance !== undefined && rawTolerance.trim() !== ""
-      ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
-          min: 0,
-          max: 3600,
-        })
-      : 60);
+    options.oauthClockTolerance !== undefined
+      ? parseStrictCliInt(
+          String(options.oauthClockTolerance),
+          "--oauth-clock-tolerance",
+          { min: 0, max: 3600 },
+        )
+      : rawTolerance !== undefined && rawTolerance.trim() !== ""
+        ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
+            min: 0,
+            max: 3600,
+          })
+        : 60;
 
   if (!issuer) {
     throw new ValidationError(

@@ -86,18 +86,39 @@ function parseConnectionString(
   connectionString: string,
   poolMax?: number,
 ): DatabaseConfig {
-  const url = new URL(connectionString);
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    throw new Error(`Invalid PostgreSQL connection URL: ${sanitizeLogText(connectionString)}`);
+  }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    throw new Error(`Unsupported protocol in PostgreSQL connection URL: ${sanitizeLogText(url.protocol)}`);
+  }
+  let username: string;
+  let password: string;
+  let database: string;
+  try {
+    username = decodeURIComponent(url.username) || "postgres";
+    password = decodeURIComponent(url.password);
+    database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
+  } catch {
+    throw new Error("Invalid percent-encoding in PostgreSQL connection URL");
+  }
   const config: DatabaseConfig = {
     type: "postgresql",
     host: url.hostname || "localhost",
     port: Number.parseInt(url.port, 10) || 5432,
-    username: url.username || "postgres",
-    database: url.pathname.slice(1) || "postgres",
+    username,
+    database,
   };
-  if (url.password) config.password = url.password;
+  if (password) config.password = password;
+  const sslMode = url.searchParams.get("sslmode");
   if (
     url.searchParams.get("ssl") === "true" ||
-    url.searchParams.get("sslmode") === "require"
+    sslMode === "require" ||
+    sslMode === "verify-ca" ||
+    sslMode === "verify-full"
   ) {
     config.options = { ssl: true };
   }

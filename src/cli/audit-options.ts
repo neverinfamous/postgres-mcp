@@ -81,6 +81,23 @@ function resolveAuditPaths(
   return readPath !== undefined ? { logPath, readPath } : { logPath };
 }
 
+function resolveAuditInt(
+  explicit: number | undefined,
+  cliLabel: string,
+  rawEnv: string | undefined,
+  envLabel: string,
+  bounds: IntBounds,
+  fallback: number,
+): number {
+  if (explicit !== undefined) {
+    return parseStrictCliInt(String(explicit), cliLabel, bounds);
+  }
+  if (rawEnv !== undefined && rawEnv.trim() !== "") {
+    return parseStrictCliInt(rawEnv, envLabel, bounds);
+  }
+  return fallback;
+}
+
 export function buildAuditConfigFromOptions(
   options: CliAuditOptions,
   env: NodeJS.ProcessEnv = process.env,
@@ -96,23 +113,18 @@ export function buildAuditConfigFromOptions(
     options.auditReads ??
     (parseStrictEnvBoolean(env["AUDIT_READS"], "AUDIT_READS") ?? false);
 
-  const rawLogMaxSize = env["AUDIT_LOG_MAX_SIZE"];
-  const auditLogMaxSize =
-    options.auditLogMaxSize ??
-    (rawLogMaxSize !== undefined && rawLogMaxSize.trim() !== ""
-      ? parseStrictCliInt(rawLogMaxSize, "AUDIT_LOG_MAX_SIZE", {
-          min: 1,
-          max: MAX_AUDIT_LOG_MAX_SIZE_BYTES,
-        })
-      : DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES);
+  const auditLogMaxSize = resolveAuditInt(
+    options.auditLogMaxSize,
+    "--audit-log-max-size",
+    env["AUDIT_LOG_MAX_SIZE"],
+    "AUDIT_LOG_MAX_SIZE",
+    { min: 1, max: MAX_AUDIT_LOG_MAX_SIZE_BYTES },
+    DEFAULT_AUDIT_LOG_MAX_SIZE_BYTES,
+  );
 
   const backupEnabled =
     options.auditBackup ??
     (parseStrictEnvBoolean(env["AUDIT_BACKUP"], "AUDIT_BACKUP") ?? false);
-
-  const rawMaxAge = env["AUDIT_BACKUP_MAX_AGE"];
-  const rawMaxCount = env["AUDIT_BACKUP_MAX_COUNT"];
-  const rawMaxDataSize = env["AUDIT_BACKUP_MAX_DATA_SIZE"];
 
   return {
     enabled: true,
@@ -130,31 +142,30 @@ export function buildAuditConfigFromOptions(
               env["AUDIT_BACKUP_DATA"],
               "AUDIT_BACKUP_DATA",
             ) ?? false),
-          maxAgeDays:
-            options.auditBackupMaxAge ??
-            (rawMaxAge !== undefined && rawMaxAge.trim() !== ""
-              ? parseStrictCliInt(rawMaxAge, "AUDIT_BACKUP_MAX_AGE", {
-                  min: 1,
-                  max: MAX_AUDIT_BACKUP_MAX_AGE_DAYS,
-                })
-              : DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS),
-          maxCount:
-            options.auditBackupMaxCount ??
-            (rawMaxCount !== undefined && rawMaxCount.trim() !== ""
-              ? parseStrictCliInt(rawMaxCount, "AUDIT_BACKUP_MAX_COUNT", {
-                  min: 1,
-                  max: MAX_AUDIT_BACKUP_MAX_COUNT,
-                })
-              : DEFAULT_AUDIT_BACKUP_MAX_COUNT),
-          maxDataSizeBytes:
-            options.auditBackupMaxDataSize ??
-            (rawMaxDataSize !== undefined && rawMaxDataSize.trim() !== ""
-              ? parseStrictCliInt(
-                  rawMaxDataSize,
-                  "AUDIT_BACKUP_MAX_DATA_SIZE",
-                  { min: 1, max: MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES },
-                )
-              : DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES),
+          maxAgeDays: resolveAuditInt(
+            options.auditBackupMaxAge,
+            "--audit-backup-max-age",
+            env["AUDIT_BACKUP_MAX_AGE"],
+            "AUDIT_BACKUP_MAX_AGE",
+            { min: 1, max: MAX_AUDIT_BACKUP_MAX_AGE_DAYS },
+            DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS,
+          ),
+          maxCount: resolveAuditInt(
+            options.auditBackupMaxCount,
+            "--audit-backup-max-count",
+            env["AUDIT_BACKUP_MAX_COUNT"],
+            "AUDIT_BACKUP_MAX_COUNT",
+            { min: 1, max: MAX_AUDIT_BACKUP_MAX_COUNT },
+            DEFAULT_AUDIT_BACKUP_MAX_COUNT,
+          ),
+          maxDataSizeBytes: resolveAuditInt(
+            options.auditBackupMaxDataSize,
+            "--audit-backup-max-data-size",
+            env["AUDIT_BACKUP_MAX_DATA_SIZE"],
+            "AUDIT_BACKUP_MAX_DATA_SIZE",
+            { min: 1, max: MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES },
+            DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES,
+          ),
         }
       : undefined,
   };

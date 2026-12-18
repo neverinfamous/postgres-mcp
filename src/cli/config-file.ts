@@ -10,7 +10,7 @@ import { extname } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { ConfigurationError } from "../types/index.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import type { CliAuditOptions } from "./audit-options.js";
 import {
   MAX_CLI_FILE_BYTES,
@@ -232,9 +232,10 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
     throw new ConfigurationError("Invalid --config file path: empty or null byte");
   }
   const ext = extname(trimmed).toLowerCase();
+  const safePath = sanitizeLogText(trimmed);
   if (!SUPPORTED_CONFIG_EXTENSIONS.has(ext)) {
     throw new ConfigurationError(
-      `Unsupported config file extension '${ext}'. Use .yaml, .yml, or .json.`,
+      `Unsupported config file extension '${sanitizeLogText(ext)}'. Use .yaml, .yml, or .json.`,
     );
   }
   const content = readBoundedRegularFile(
@@ -251,10 +252,20 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ConfigurationError(
-      `Failed to parse config file '${trimmed}': ${redactInlineSecrets(msg)}`,
+      `Failed to parse config file '${safePath}': ${sanitizeLogText(msg)}`,
       undefined,
       err instanceof Error ? { cause: err } : undefined,
     );
+  }
+
+  if (parsedRaw !== null && typeof parsedRaw === "object" && !Array.isArray(parsedRaw)) {
+    for (const key of Object.keys(parsedRaw)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        throw new ConfigurationError(
+          `Forbidden key '${key}' in configuration file '${safePath}'`,
+        );
+      }
+    }
   }
 
   const validated = ConfigFileSchema.safeParse(parsedRaw ?? {});
@@ -263,7 +274,7 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
       .map((i) => `${i.path.join(".") || "<root>"}: ${i.message}`)
       .join("; ");
     throw new ConfigurationError(
-      `Invalid configuration in '${trimmed}': ${redactInlineSecrets(issues)}`,
+      `Invalid configuration in '${safePath}': ${sanitizeLogText(issues)}`,
     );
   }
   return validated.data;
@@ -329,7 +340,7 @@ function hasUrlShadowedByFieldOverride(
 ): boolean {
   if (key === "postgres") {
     return [...DB_CONNECTION_FILE_KEYS].some(
-      (k) => isExplicitCliOption(k) || hasActiveEnvOverride(k, env),
+      (k) => k !== "ssl" && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env)),
     );
   }
   if (key === "pgbouncer") {

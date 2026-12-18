@@ -36,6 +36,8 @@ import {
   type OAuthConfig,
   type ToolFilterConfig,
 } from "../types/index.js";
+import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 import {
   nonEmptyEnv,
@@ -44,7 +46,10 @@ import {
   rejectBlankCliOption,
 } from "./config.js";
 import type { ServerCliOptions } from "./server.js";
-import { registerHttpSignalShutdown } from "./shutdown.js";
+import {
+  registerHttpSignalShutdown,
+  runSyncHttpTeardown,
+} from "./shutdown.js";
 
 export interface HttpBindAndIoConfig {
   port: number;
@@ -175,7 +180,12 @@ function parseAllowedHosts(raw: string | undefined): string[] | undefined {
     .split(",")
     .map((h) => h.trim())
     .filter((h) => h.length > 0);
-  return list.length > 0 ? list : undefined;
+  if (list.length === 0) {
+    throw new ValidationError(
+      "Invalid --allowed-hosts: expected at least one non-empty hostname",
+    );
+  }
+  return list;
 }
 
 export function buildHttpTransportConfig(
@@ -277,7 +287,13 @@ export function createHttpTransportInstance(
       if (!deps.stateless) {
         deps.activeSessionServers.delete(sessionMcpServer);
       }
-      void sessionMcpServer.stop();
+      void sessionMcpServer.stop().catch((err: unknown) => {
+        logger.error("Error stopping closed HTTP session server", {
+          error: sanitizeLogText(
+            err instanceof Error ? err.message : String(err),
+          ),
+        });
+      });
     };
     try {
       await sessionMcpServer.getMcpServer().connect(transport);
@@ -348,9 +364,13 @@ export async function startHttpTransportOrCleanup(deps: {
     await deps.httpTransport.start();
   } catch (err: unknown) {
     unregisterSignals();
-    deps.stopHealthPoller?.();
-    deps.adapter.setSchemaChangeListener(null);
-    deps.sharedSubscriptionManager.dispose();
+    runSyncHttpTeardown(deps, (step, error) => {
+      logger.error(`Error during HTTP startup cleanup (${step})`, {
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : String(error),
+        ),
+      });
+    });
     await deps.httpTransport.stop().catch(() => undefined);
     if (deps.systemDbInitPromise) {
       await deps.systemDbInitPromise.catch(() => undefined);

@@ -13,7 +13,7 @@ import type {
   PgBouncerConfig,
 } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   MAX_CLI_FILE_BYTES,
   readBoundedRegularFile,
@@ -100,7 +100,7 @@ function parsePgBouncerUrl(
   try {
     parsed = new URL(connectionUrl);
   } catch {
-    throw new ValidationError(`Invalid PgBouncer URL: ${redactInlineSecrets(connectionUrl)}`);
+    throw new ValidationError(`Invalid PgBouncer URL: ${sanitizeLogText(connectionUrl)}`);
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new ValidationError(
@@ -163,7 +163,7 @@ export function buildPgBouncerConfig(
     explicitHost !== undefined ||
     options.pgbouncerPort !== undefined ||
     explicitUser !== undefined ||
-    nonEmptyEnv(options.pgbouncerPassword) !== undefined ||
+    options.pgbouncerPassword !== undefined ||
     explicitDatabase !== undefined;
   const connectionUrl =
     explicitUrl ?? (hasExplicitField ? undefined : nonEmptyEnv(env["PGBOUNCER_URL"]));
@@ -210,7 +210,7 @@ function parsePatroniUrls(raw: string): string[] {
       url = new URL(item);
     } catch {
       throw new ValidationError(
-        `Invalid Patroni URL: ${redactInlineSecrets(item)}`,
+        `Invalid Patroni URL: ${sanitizeLogText(item)}`,
       );
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
@@ -364,12 +364,12 @@ export function buildPgBackRestConfig(
 
   if (stanza !== undefined && !CONTAINER_OR_STANZA_RE.test(stanza)) {
     throw new ValidationError(
-      `Invalid pgBackRest stanza name: '${redactInlineSecrets(stanza)}'`,
+      `Invalid pgBackRest stanza name: '${sanitizeLogText(stanza)}'`,
     );
   }
   if (dockerContainer !== undefined && !CONTAINER_OR_STANZA_RE.test(dockerContainer)) {
     throw new ValidationError(
-      `Invalid pgBackRest Docker container name: '${redactInlineSecrets(dockerContainer)}'`,
+      `Invalid pgBackRest Docker container name: '${sanitizeLogText(dockerContainer)}'`,
     );
   }
 

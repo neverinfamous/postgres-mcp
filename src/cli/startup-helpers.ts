@@ -4,7 +4,7 @@
 
 import type { PostgresAdapter } from "../adapters/postgresql/index.js";
 import { getFilterSummary, parseToolFilter } from "../filtering/tool-filter.js";
-import type { TransportType } from "../types/index.js";
+import { ValidationError, type TransportType } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import {
@@ -101,7 +101,12 @@ function parseAllowedHostsList(
     .split(",")
     .map((h) => h.trim())
     .filter((h) => h.length > 0);
-  return parsed.length > 0 ? parsed : undefined;
+  if (parsed.length === 0) {
+    throw new ValidationError(
+      "Invalid --allowed-hosts: expected at least one non-empty hostname",
+    );
+  }
+  return parsed;
 }
 
 function buildStdioMetricsOptions(
