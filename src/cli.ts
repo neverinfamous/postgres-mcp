@@ -25,7 +25,6 @@ import {
   type CliLogLevel,
   type IntBounds,
 } from "./cli/config.js";
-// Lazily imported inside dispatchConfiguredTransport so --version/--help/--dump-config avoid loading server & transport graphs.
 import {
   buildAuditConfigFromOptions,
   registerAuditCliOptions,
