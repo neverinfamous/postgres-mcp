@@ -32,8 +32,8 @@ import {
 function validateListLimit(rawLimit: unknown): number {
   const safeLimit = asNullableNumber(rawLimit);
   if (safeLimit !== null) {
-    if (safeLimit < 0) {
-      throw new ValidationError("limit must be non-negative", {
+    if (!Number.isInteger(safeLimit) || safeLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer", {
         code: "VALIDATION_ERROR",
       });
     }

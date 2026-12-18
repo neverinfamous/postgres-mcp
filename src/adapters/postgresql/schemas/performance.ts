@@ -84,6 +84,11 @@ export const ExplainSchemaBase = z.object({
     .describe("Output format"),
 });
 
+export const ExplainToolInputSchemaBase = ExplainSchemaBase.omit({
+  analyze: true,
+  buffers: true,
+});
+
 // =============================================================================
 // Full Schema (with preprocess - for handler parsing)
 // =============================================================================

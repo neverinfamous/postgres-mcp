@@ -12,6 +12,7 @@ import {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { checkSchemaExists } from "./helpers.js";
 import {
@@ -191,6 +192,15 @@ const RISK_ORDER: Record<"low" | "medium" | "high" | "critical", number> = {
   critical: 3,
 };
 
+function normalizeDdlForRiskScan(stmt: string): string {
+  try {
+    const tokens = tokenizePgSql(stmt);
+    return tokens.map((t) => (t.kind === "string" ? "_" : t.raw)).join(" ");
+  } catch {
+    return stmt;
+  }
+}
+
 function evaluateStatementRisks(
   stmt: string,
   statementIndex: number,
@@ -204,9 +214,10 @@ function evaluateStatementRisks(
   let requiresDowntime = false;
   let highestRiskLevel: "low" | "medium" | "high" | "critical" = "low";
   const preview = stmt.length > 200 ? stmt.slice(0, 200) + "..." : stmt;
+  const normalized = normalizeDdlForRiskScan(stmt);
 
   for (const pattern of DDL_RISK_PATTERNS) {
-    if (!pattern.pattern.test(stmt)) continue;
+    if (!pattern.pattern.test(normalized)) continue;
     risks.push({
       statement: preview,
       statementIndex,

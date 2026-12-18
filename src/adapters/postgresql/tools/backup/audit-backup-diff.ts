@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError, QueryError } from "../../../../types/index.js";
+import { logger } from "../../../../utils/logger.js";
 import {
   quoteCatalogIdentifier,
   sanitizeTableName,
@@ -132,11 +133,19 @@ async function fetchLiveTableDdl(
       objectExists: true,
       currentDdl: prependSequenceIfNeeded(baseDdl, snapshotDdl, schema, target),
     };
-  } catch {
-    return {
-      objectExists: false,
-      currentDdl: `-- Object "${schema}"."${target}" does not exist or cannot be described`,
-    };
+  } catch (error: unknown) {
+    const pgCode =
+      isRecord(error) && typeof error["code"] === "string"
+        ? error["code"]
+        : undefined;
+    const msg = error instanceof Error ? error.message : String(error);
+    if (pgCode === "42P01" || /does not exist/i.test(msg)) {
+      return {
+        objectExists: false,
+        currentDdl: `-- Object "${schema}"."${target}" does not exist or cannot be described`,
+      };
+    }
+    throw error;
   }
 }
 
@@ -244,7 +253,13 @@ async function computeVolumeDrift(
       ...(sizeCurr !== undefined && { sizeBytesCurrent: sizeCurr }),
       summary: buildVolumeSummary(rowSnap, rowCurr, sizeBytesSnapshot, sizeCurr),
     };
-  } catch {
+  } catch (error: unknown) {
+    logger.warn("Failed to compute backup volume drift", {
+      module: "TOOLS" as const,
+      schema,
+      target,
+      error: error instanceof Error ? error.message : String(error),
+    });
     return undefined;
   }
 }

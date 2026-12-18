@@ -10,6 +10,7 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import { logger } from "../../../utils/logger.js";
 
 interface PartitionConfig {
   parent_table: string;
@@ -140,8 +141,14 @@ async function collectAllPartitionSetInfo(
         );
       }
     }
-  } catch {
-    // Individual table error, continue
+  } catch (error: unknown) {
+    logger.warn("Failed to collect pg_partman partition set details", {
+      module: "RESOURCES" as const,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    result.recommendations.push(
+      "Unable to collect per-table partition sizes and default-partition row counts; verify pg_stat_user_tables and relation privileges.",
+    );
   }
 }
 

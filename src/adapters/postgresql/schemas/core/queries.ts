@@ -5,10 +5,11 @@
  */
 
 import { z } from "zod";
+import { isRecord } from "../../../../utils/type-guards.js";
 import {
-  asOptionalString,
-  isRecord,
-} from "../../../../utils/type-guards.js";
+  parseColumnReference,
+  resolveColumnDefault,
+} from "./reference-helpers.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 export const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -313,52 +314,6 @@ function preprocessCreateTableParams(input: unknown): unknown {
   return result;
 }
 
-/**
- * Parse string foreign key reference syntax: "table(column)" or "schema.table(column)"
- */
-function parseStringReference(
-  ref: string,
-): { table: string; column: string } | undefined {
-  // Match patterns like "users(id)" or "public.users(id)"
-  const regex = /^([a-zA-Z_][a-zA-Z0-9_.]*)\(([a-zA-Z_][a-zA-Z0-9_]*)\)$/;
-  const match = regex.exec(ref);
-  if (match?.[1] !== undefined && match[2] !== undefined) {
-    return { table: match[1], column: match[2] };
-  }
-  return undefined;
-}
-
-const FUNCTION_CONVERSIONS: Record<string, string> = {
-  "now()": "CURRENT_TIMESTAMP",
-  "current_date()": "CURRENT_DATE",
-  "current_time()": "CURRENT_TIME",
-  "current_timestamp()": "CURRENT_TIMESTAMP",
-};
-
-function resolveColumnDefault(
-  rawDefault: string | number | boolean | null | undefined,
-): string | undefined {
-  if (rawDefault === undefined || rawDefault === null) return undefined;
-  const defaultValue = String(rawDefault);
-  const converted = FUNCTION_CONVERSIONS[defaultValue.toLowerCase().trim()];
-  if (converted !== undefined) return converted;
-  if (typeof rawDefault !== "string") return defaultValue;
-  const trimmed = defaultValue.trim();
-  const isAlreadyQuoted = trimmed.startsWith("'") && trimmed.endsWith("'");
-  const isSqlExpression =
-    /^[0-9.\-+eE]+$/.test(trimmed) ||
-    /\(.*\)/.test(trimmed) ||
-    trimmed.includes("::") ||
-    /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i.test(
-      trimmed,
-    ) ||
-    /^nextval\s*\(/i.test(trimmed) ||
-    /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i.test(trimmed);
-  return !isAlreadyQuoted && !isSqlExpression
-    ? `'${trimmed.replace(/'/g, "''")}'`
-    : defaultValue;
-}
-
 // Transformed schema with alias resolution and preprocessing
 export const CreateTableSchema = z
   .preprocess(preprocessCreateTableParams, CreateTableSchemaBase)
@@ -382,43 +337,14 @@ export const CreateTableSchema = z
     }[] = [];
 
     for (const col of data.columns ?? []) {
-      type RefType =
-        | {
-            table: string;
-            column: string;
-            onDelete?: string;
-            onUpdate?: string;
-          }
-        | undefined;
-      let references: RefType = undefined;
-
-      if (typeof col.references === "string") {
-        const parsed = parseStringReference(col.references);
-        if (!parsed) {
-          ctx.addIssue({
-            code: "custom",
-            message:
-              `Invalid references format: '${col.references}'. ` +
-              `Use object syntax {table: 'name', column: 'col'} or string syntax 'table(column)'.`,
-            path: ["columns"],
-          });
-          return z.NEVER;
-        }
-        references = parsed;
-      } else if (
-        col.references !== undefined &&
-        isRecord(col.references) &&
-        typeof col.references["table"] === "string" &&
-        typeof col.references["column"] === "string"
-      ) {
-        const onDelete = asOptionalString(col.references["onDelete"]);
-        const onUpdate = asOptionalString(col.references["onUpdate"]);
-        references = {
-          table: col.references["table"],
-          column: col.references["column"],
-          ...(onDelete !== undefined ? { onDelete } : {}),
-          ...(onUpdate !== undefined ? { onUpdate } : {}),
-        };
+      const refResult = parseColumnReference(col.references);
+      if (!refResult.ok) {
+        ctx.addIssue({
+          code: "custom",
+          message: refResult.message,
+          path: ["columns"],
+        });
+        return z.NEVER;
       }
 
       const defaultValue = resolveColumnDefault(
@@ -433,7 +359,7 @@ export const CreateTableSchema = z
         unique: col.unique,
         default: defaultValue,
         check: col.check,
-        references,
+        references: refResult.value,
       });
     }
 

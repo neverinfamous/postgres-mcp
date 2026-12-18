@@ -152,8 +152,9 @@ async function handleUnusedIndexes(
         `SELECT COUNT(*) as total FROM pg_stat_user_indexes WHERE ${whereClause} ${minSizeFilter}`,
         queryParams,
       );
-      response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-      response["truncated"] = true;
+      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+      response["totalCount"] = totalCount;
+      response["truncated"] = (totalCount ?? 0) > limit;
     }
     return response;
   } catch (error: unknown) {
@@ -263,8 +264,9 @@ async function handleDuplicateIndexes(
         `${cte} SELECT COUNT(*) as total ${joinCond}`,
         queryParams,
       );
-      response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-      response["truncated"] = true;
+      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+      response["totalCount"] = totalCount;
+      response["truncated"] = (totalCount ?? 0) > limit;
     }
     return response;
   } catch (error: unknown) {

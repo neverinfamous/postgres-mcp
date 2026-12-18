@@ -37,6 +37,7 @@ import { CodeModeSandbox } from "../codemode/sandbox.js";
 import { CodeModeSecurityManager } from "../codemode/security.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { parseJsonbValue } from "../adapters/postgresql/schemas/jsonb/utils.js";
+import { parseDocFilter } from "../adapters/postgresql/tools/docstore/helpers.js";
 import { getMonitoringTools } from "../adapters/postgresql/tools/monitoring/index.js";
 import { assertJsonShapeBounds } from "../transports/http/body-and-bind.js";
 import { HttpTransport } from "../transports/http/server.js";
@@ -46,6 +47,8 @@ import {
   assertSafeSqlFragment,
   classifySqlForRead,
   classifySqlForWrite,
+  detectsSessionDirtyingSql,
+  extractSqlRelations,
   sanitizeShellDoubleQuotedArg,
 } from "../utils/pg-sql-classifier.js";
 import { validateQuery } from "../utils/query-validation.js";
@@ -595,5 +598,38 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     };
     expect(res.settings[0]?.setting).not.toContain("supersecret");
     expect(res.settings[1]?.setting).toBe("[REDACTED]");
+  });
+
+  it("enforces code-quality audit invariants (extractSqlRelations comma-joins/USING/LATERAL, multi-statement session dirtying, multi-key docstore operator filters)", () => {
+    expect(extractSqlRelations("SELECT * FROM public.allowed, private.secrets")).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "private", table: "secrets" },
+    ]);
+    expect(
+      extractSqlRelations("SELECT * FROM public.allowed a, private.secrets b WHERE a.id = b.id"),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "private", table: "secrets" },
+    ]);
+    expect(
+      extractSqlRelations("DELETE FROM public.allowed USING private.secrets WHERE allowed.id = secrets.id"),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "private", table: "secrets" },
+    ]);
+    expect(
+      extractSqlRelations("SELECT * FROM LATERAL private.secrets"),
+    ).toEqual([{ schema: "private", table: "secrets" }]);
+
+    expect(detectsSessionDirtyingSql("SELECT 1; SET work_mem = '512MB'")).toBe(true);
+    expect(detectsSessionDirtyingSql("SELECT 1; SELECT 2")).toBe(false);
+
+    const f1 = parseDocFilter(JSON.stringify({ age: { $gt: 18 }, status: "inactive" }));
+    expect(f1.where).toContain("AND");
+    expect(f1.params).toEqual(["18", "inactive"]);
+
+    const f2 = parseDocFilter(JSON.stringify({ status: "inactive", age: { $gt: 18 } }));
+    expect(f2.where).toContain("AND");
+    expect(f2.params).toEqual(["inactive", "18"]);
   });
 });

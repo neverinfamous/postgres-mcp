@@ -55,7 +55,7 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
                             AND bl.pid != lk.pid
                         JOIN pg_stat_activity blocking ON lk.pid = blocking.pid
                         WHERE NOT bl.granted
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        LIMIT ${String(limit + 1)}`;
         } else {
           sql = `SELECT l.locktype, l.relation::regclass, l.mode, l.granted,
                         a.pid, a.usename, a.query, a.state
@@ -63,15 +63,18 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
                         JOIN pg_stat_activity a ON l.pid = a.pid
                         WHERE l.pid != pg_backend_pid()
                         ORDER BY l.granted, l.pid
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        LIMIT ${String(limit + 1)}`;
         }
 
         const result = await adapter.executeQuery(sql);
+        const allRows = result.rows ?? [];
+        const truncated = allRows.length > limit;
+        const locks = truncated ? allRows.slice(0, limit) : allRows;
         return {
           success: true as const,
-          locks: result.rows,
-          count: result.rows?.length ?? 0,
-          truncated: limit !== null && (result.rows?.length ?? 0) === limit,
+          locks,
+          count: locks.length,
+          truncated,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_locks" });
@@ -158,8 +161,9 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         if (limit !== null && tables.length === limit) {
           const countSql = `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`;
           const countResult = await adapter.executeQuery(countSql, queryParams);
-          response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-          response["truncated"] = true;
+          const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+          response["totalCount"] = totalCount;
+          response["truncated"] = (totalCount ?? 0) > limit;
         }
         return response;
       } catch (error: unknown) {

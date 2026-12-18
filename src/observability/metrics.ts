@@ -362,14 +362,17 @@ export class MetricsRegistry {
     timestamp: string;
   } {
     const toolsSummary: Record<string, MetricSummary> = {};
+    Object.setPrototypeOf(toolsSummary, null);
     for (const [name, metric] of this.tools.entries()) {
       toolsSummary[name] = metric.getSummary();
     }
     const resourcesSummary: Record<string, ResourceMetricSummary> = {};
+    Object.setPrototypeOf(resourcesSummary, null);
     for (const [uri, metric] of this.resources.entries()) {
       resourcesSummary[uri] = metric.getSummary();
     }
     const httpErrorsSummary: Record<string, number> = {};
+    Object.setPrototypeOf(httpErrorsSummary, null);
     for (const [code, count] of this.httpErrors.getSnapshot().entries()) {
       httpErrorsSummary[String(code)] = count;
     }

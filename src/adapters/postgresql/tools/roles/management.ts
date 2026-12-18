@@ -244,7 +244,7 @@ async function handleRoleCreate(
 
     const attributes = buildRoleAttributes(parsed);
 
-    if (parsed.inRoles !== undefined) {
+    if (parsed.inRoles !== undefined && parsed.inRoles.length > 0) {
       for (const roleName of parsed.inRoles) {
         if (!validateIdentifier(roleName)) {
           return formatHandlerErrorResponse(

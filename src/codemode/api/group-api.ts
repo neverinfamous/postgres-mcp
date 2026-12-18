@@ -189,7 +189,9 @@ function registerPerformanceWrappers(
 
     if (tableName === "") {
       return {
+        success: false,
         error: "Table name required",
+        code: "VALIDATION_ERROR",
         usage:
           'pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
       };

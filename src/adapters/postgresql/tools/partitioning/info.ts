@@ -62,40 +62,39 @@ async function handleAttachPartition(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
-  let parsed: ReturnType<typeof AttachPartitionSchema.parse>;
+  let partitionTableForError: string | undefined;
   try {
-    parsed = AttachPartitionSchema.parse(params);
-  } catch (zodError: unknown) {
-    return formatHandlerErrorResponse(zodError, {
-      tool: "pg_attach_partition",
-    });
-  }
-  const { parent, partition, forValues, schema } = parsed;
-  const resolvedParent = parent ?? "";
-  const resolvedPartition = partition ?? "";
-  const resolvedForValues = forValues ?? "";
+    const parsed = AttachPartitionSchema.parse(params);
+    const { parent, partition, forValues, schema } = parsed;
+    const resolvedParent = parent ?? "";
+    const resolvedPartition = partition ?? "";
+    const resolvedForValues = forValues ?? "";
 
-  const parentErr = await checkParentPartitioned(adapter, resolvedParent, schema);
-  if (parentErr !== null) return parentErr;
+    const parentErr = await checkParentPartitioned(
+      adapter,
+      resolvedParent,
+      schema,
+    );
+    if (parentErr !== null) return parentErr;
 
-  const parsedParent = parseSchemaTable(resolvedParent, schema);
-  const parsedPartition = parseSchemaTable(resolvedPartition, schema);
-  const resolvedPartitionSchema = resolvedPartition.includes(".")
-    ? parsedPartition.schema
-    : (schema ?? parsedParent.schema);
+    const parsedParent = parseSchemaTable(resolvedParent, schema);
+    const parsedPartition = parseSchemaTable(resolvedPartition, schema);
+    partitionTableForError = parsedPartition.table;
+    const resolvedPartitionSchema = resolvedPartition.includes(".")
+      ? parsedPartition.schema
+      : (schema ?? parsedParent.schema);
 
-  const partCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
-    [parsedPartition.table, resolvedPartitionSchema],
-  );
-  if ((partCheckResult.rows ?? []).length === 0) {
-    return {
-      success: false,
-      error: `Partition table "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
-    };
-  }
+    const partCheckResult = await adapter.executeQuery(
+      `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
+      [parsedPartition.table, resolvedPartitionSchema],
+    );
+    if ((partCheckResult.rows ?? []).length === 0) {
+      return {
+        success: false,
+        error: `Partition table "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
+      };
+    }
 
-  try {
     const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
     const partitionName = sanitizeTableName(
       parsedPartition.table,
@@ -123,7 +122,9 @@ async function handleAttachPartition(
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_attach_partition",
-      table: parsedPartition.table,
+      ...(partitionTableForError !== undefined
+        ? { table: partitionTableForError }
+        : {}),
     });
   }
 }
@@ -173,81 +174,82 @@ async function handleDetachPartition(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
-  let parsed: ReturnType<typeof DetachPartitionSchema.parse>;
+  let partitionTableForError: string | undefined;
   try {
-    parsed = DetachPartitionSchema.parse(params);
-  } catch (zodError: unknown) {
-    return formatHandlerErrorResponse(zodError, {
-      tool: "pg_detach_partition",
-    });
-  }
-  const { parent, partition, concurrently, finalize, schema } = parsed;
-  const resolvedParent = parent ?? "";
-  const resolvedPartition = partition ?? "";
+    const parsed = DetachPartitionSchema.parse(params);
+    const { parent, partition, concurrently, finalize, schema } = parsed;
+    const resolvedParent = parent ?? "";
+    const resolvedPartition = partition ?? "";
 
-  const parentErr = await checkParentPartitioned(adapter, resolvedParent, schema);
-  if (parentErr !== null) return parentErr;
+    const parentErr = await checkParentPartitioned(
+      adapter,
+      resolvedParent,
+      schema,
+    );
+    if (parentErr !== null) return parentErr;
 
-  const parsedParent = parseSchemaTable(resolvedParent, schema);
-  const parsedPartition = parseSchemaTable(resolvedPartition, schema);
-  const resolvedPartitionSchema = resolvedPartition.includes(".")
-    ? parsedPartition.schema
-    : (schema ?? parsedParent.schema);
+    const parsedParent = parseSchemaTable(resolvedParent, schema);
+    const parsedPartition = parseSchemaTable(resolvedPartition, schema);
+    partitionTableForError = parsedPartition.table;
+    const resolvedPartitionSchema = resolvedPartition.includes(".")
+      ? parsedPartition.schema
+      : (schema ?? parsedParent.schema);
 
-  const partCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
-    [parsedPartition.table, resolvedPartitionSchema],
-  );
-  if ((partCheckResult.rows ?? []).length === 0) {
-    return {
-      success: false,
-      error: `Partition "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
-    };
-  }
+    const partCheckResult = await adapter.executeQuery(
+      `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+      [parsedPartition.table, resolvedPartitionSchema],
+    );
+    if ((partCheckResult.rows ?? []).length === 0) {
+      return {
+        success: false,
+        error: `Partition "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
+      };
+    }
 
-  const isMember = await verifyPartitionMembership(
-    adapter,
-    parsedPartition.table,
-    resolvedPartitionSchema,
-    parsedParent.table,
-    parsedParent.schema,
-  );
-  if (!isMember) {
-    return {
-      success: false,
-      error: `Table "${resolvedPartitionSchema}.${parsedPartition.table}" is not a partition of "${parsedParent.schema}.${parsedParent.table}". Use pg_list_partitions to see current partitions.`,
-      code: "VALIDATION_ERROR",
-    };
-  }
+    const isMember = await verifyPartitionMembership(
+      adapter,
+      parsedPartition.table,
+      resolvedPartitionSchema,
+      parsedParent.table,
+      parsedParent.schema,
+    );
+    if (!isMember) {
+      return {
+        success: false,
+        error: `Table "${resolvedPartitionSchema}.${parsedPartition.table}" is not a partition of "${parsedParent.schema}.${parsedParent.table}". Use pg_list_partitions to see current partitions.`,
+        code: "VALIDATION_ERROR",
+      };
+    }
 
-  const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
-  const partitionName = sanitizeTableName(
-    parsedPartition.table,
-    resolvedPartitionSchema,
-  );
-  const clause =
-    finalize === true
-      ? " FINALIZE"
-      : concurrently === true
-        ? " CONCURRENTLY"
-        : "";
+    const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
+    const partitionName = sanitizeTableName(
+      parsedPartition.table,
+      resolvedPartitionSchema,
+    );
+    const clause =
+      finalize === true
+        ? " FINALIZE"
+        : concurrently === true
+          ? " CONCURRENTLY"
+          : "";
 
-  try {
     await adapter.executeQuery(
       `ALTER TABLE ${parentName} DETACH PARTITION ${partitionName}${clause}`,
     );
+
+    return {
+      success: true,
+      parent: parsedParent.table,
+      partition: parsedPartition.table,
+    };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_detach_partition",
-      table: parsedPartition.table,
+      ...(partitionTableForError !== undefined
+        ? { table: partitionTableForError }
+        : {}),
     });
   }
-
-  return {
-    success: true,
-    parent: parsedParent.table,
-    partition: parsedPartition.table,
-  };
 }
 
 export function createDetachPartitionTool(
@@ -353,50 +355,46 @@ async function handlePartitionInfo(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
-  let parsed: ReturnType<typeof PartitionInfoSchema.parse>;
   try {
-    parsed = PartitionInfoSchema.parse(params);
-  } catch (zodError: unknown) {
-    return formatHandlerErrorResponse(zodError, {
+    const parsed = PartitionInfoSchema.parse(params);
+
+    const { table: resolvedTable, schema: schemaName } = parseSchemaTable(
+      parsed.table ?? "",
+      parsed.schema,
+    );
+    const tableStatus = await checkTablePartitionStatus(
+      adapter,
+      resolvedTable,
+      schemaName,
+    );
+    if (tableStatus === "not_found") {
+      return {
+        success: false,
+        error: `Table "${schemaName}.${resolvedTable}" does not exist`,
+      };
+    }
+    if (tableStatus === "not_partitioned") {
+      return {
+        success: false,
+        error: `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
+      };
+    }
+
+    const effectiveLimit = parsed.limit ?? 50;
+    if (!Number.isInteger(effectiveLimit) || effectiveLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
+    return await fetchPartitionInfoDetails(
+      adapter,
+      schemaName,
+      resolvedTable,
+      effectiveLimit,
+    );
+  } catch (error: unknown) {
+    return formatHandlerErrorResponse(error, {
       tool: "pg_partition_info",
     });
   }
-
-  const { table: resolvedTable, schema: schemaName } = parseSchemaTable(
-    parsed.table ?? "",
-    parsed.schema,
-  );
-  const tableStatus = await checkTablePartitionStatus(
-    adapter,
-    resolvedTable,
-    schemaName,
-  );
-  if (tableStatus === "not_found") {
-    return {
-      success: false,
-      error: `Table "${schemaName}.${resolvedTable}" does not exist`,
-    };
-  }
-  if (tableStatus === "not_partitioned") {
-    return {
-      success: false,
-      error: `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
-    };
-  }
-
-  const effectiveLimit = parsed.limit ?? 50;
-  if (!Number.isInteger(effectiveLimit) || effectiveLimit < 0) {
-    return formatHandlerErrorResponse(
-      new ValidationError("limit must be a non-negative integer"),
-      { tool: "pg_partition_info" },
-    );
-  }
-  return fetchPartitionInfoDetails(
-    adapter,
-    schemaName,
-    resolvedTable,
-    effectiveLimit,
-  );
 }
 
 export function createPartitionInfoTool(

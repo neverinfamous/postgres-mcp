@@ -16,6 +16,7 @@ import {
   normalizeResourceMetricUri,
 } from "./mcp-metrics-helpers.js";
 import {
+  PostgresMcpError,
   ValidationError,
   type ToolDefinition,
   type ResourceDefinition,
@@ -223,13 +224,30 @@ function formatToolErrorResult(
       isError: true,
     };
   }
-  const errorResult = {
-    success: false,
-    error: errorMessage,
-    code: "INTERNAL_ERROR",
-    category: "internal",
-    recoverable: false,
-  };
+  const errorResult =
+    error instanceof PostgresMcpError
+      ? {
+          success: false,
+          error: errorMessage,
+          code: error.code,
+          category: error.category,
+          recoverable: error.recoverable,
+        }
+      : isOAuthError(error)
+        ? {
+            success: false,
+            error: errorMessage,
+            code: "INSUFFICIENT_SCOPE",
+            category: "permission",
+            recoverable: false,
+          }
+        : {
+            success: false,
+            error: errorMessage,
+            code: "INTERNAL_ERROR",
+            category: "internal",
+            recoverable: false,
+          };
   return {
     content: [
       { type: "text" as const, text: serializeWithTokenEstimate(errorResult) },

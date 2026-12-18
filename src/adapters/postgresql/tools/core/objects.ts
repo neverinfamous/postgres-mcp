@@ -243,7 +243,7 @@ async function fetchSequenceDetails(
     ),
     adapter.executeQuery(
       `SELECT last_value, is_called FROM ${qualifiedSeq}`,
-    ).catch(() => null),
+    ).catch(() => null), // Best-effort sequence value read; unprivileged callers may lack SELECT on the sequence
   ]);
   if (metaResult.rows && metaResult.rows.length > 0) out = { ...out, ...metaResult.rows[0] };
   const seqRow = valueResult?.rows?.[0];

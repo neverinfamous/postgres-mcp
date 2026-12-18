@@ -12,7 +12,6 @@ import {
   open,
   readdir,
   rename,
-  stat,
   unlink,
 } from "node:fs/promises";
 import { join } from "node:path";
@@ -158,7 +157,8 @@ export async function pruneExpiredSnapshots(
     snapshotFiles.map(async (file) => {
       const filePath = join(snapshotDir, file);
       try {
-        const stats = await stat(filePath);
+        const stats = await lstat(filePath);
+        if (stats.isSymbolicLink()) return null;
         return { name: file, mtime: stats.mtime, path: filePath };
       } catch {
         return null;
@@ -223,7 +223,8 @@ export async function collectSnapshotStats(snapshotDir: string): Promise<{
   const statsList = await Promise.all(
     snapshotFiles.map(async (file) => {
       try {
-        return await stat(join(snapshotDir, file));
+        const stats = await lstat(join(snapshotDir, file));
+        return stats.isSymbolicLink() ? null : stats;
       } catch {
         return null;
       }

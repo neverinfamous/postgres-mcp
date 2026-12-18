@@ -183,6 +183,19 @@ export function assertJsonShapeBounds(value: unknown, depth = 0): void {
   }
 }
 
+function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
+  const raw = Buffer.concat(chunks).toString("utf-8");
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new BodyReadError("parse_error", "Invalid JSON in request body");
+  }
+  assertJsonShapeBounds(parsed);
+  return parsed;
+}
+
 /**
  * Read and parse JSON body from an incoming request.
  * Returns undefined for GET/DELETE/OPTIONS (no body expected).
@@ -205,9 +218,22 @@ export async function readBody(
     const chunks: Buffer[] = [];
     let receivedBytes = 0;
     let limitExceeded = false;
+    let settled = false;
+
+    const settleResolve = (value: unknown): void => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+
+    const settleReject = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
 
     req.on("data", (chunk: Buffer) => {
-      if (limitExceeded) return;
+      if (limitExceeded || settled) return;
       receivedBytes += chunk.length;
       if (receivedBytes > maxBodySize) {
         limitExceeded = true;
@@ -221,36 +247,33 @@ export async function readBody(
             }),
           );
         }
-        reject(new BodyReadError("payload_too_large", "Payload too large"));
+        settleReject(new BodyReadError("payload_too_large", "Payload too large"));
         return;
       }
       chunks.push(chunk);
     });
     req.on("end", () => {
-      if (limitExceeded) return;
-      const raw = Buffer.concat(chunks).toString("utf-8");
-      if (!raw) {
-        resolve(undefined);
-        return;
-      }
-      let parsed: unknown;
+      if (limitExceeded || settled) return;
       try {
-        parsed = JSON.parse(raw);
-      } catch {
-        reject(new BodyReadError("parse_error", "Invalid JSON in request body"));
-        return;
-      }
-      try {
-        assertJsonShapeBounds(parsed);
-        resolve(parsed);
+        settleResolve(parseAndValidateBody(chunks));
       } catch (err: unknown) {
-        reject(
+        settleReject(
           err instanceof Error
             ? err
             : new BodyReadError("parse_error", "Invalid JSON in request body"),
         );
       }
     });
-    req.on("error", reject);
+    req.on("close", () => {
+      if (!settled && !req.complete && !limitExceeded) {
+        settleReject(
+          new BodyReadError(
+            "invalid_request",
+            "Request aborted before body completed",
+          ),
+        );
+      }
+    });
+    req.on("error", settleReject);
   });
 }

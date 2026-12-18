@@ -110,8 +110,8 @@ async function handleStatsTopN(
     const { table, column, schema, where, selectColumns } = parsed;
     const nRaw = parsed.n !== undefined ? Number(parsed.n) : 10;
     const n = Number.isNaN(nRaw) ? 10 : nRaw;
-    if (n <= 0) {
-      throw new ValidationError("Parameter 'n' must be greater than 0.");
+    if (!Number.isInteger(n) || n <= 0) {
+      throw new ValidationError("Parameter 'n' must be a positive integer.");
     }
     const finalN = Math.min(n, 100);
     const direction = parsed.direction ?? "desc";
@@ -198,9 +198,9 @@ export function createStatsDistinctTool(
         const limitRaw =
           parsed.limit !== undefined ? Number(parsed.limit) : 100;
         const limit = Number.isNaN(limitRaw) ? 100 : limitRaw;
-        if (limit <= 0) {
+        if (!Number.isInteger(limit) || limit <= 0) {
           throw new ValidationError(
-            "Parameter 'limit' must be greater than 0.",
+            "Parameter 'limit' must be a positive integer.",
           );
         }
         const finalLimit = Math.min(limit, 1000);
@@ -260,9 +260,9 @@ export function createStatsFrequencyTool(
         validateIdentifier(column);
         const limitRaw = parsed.limit !== undefined ? Number(parsed.limit) : 20;
         const limit = Number.isNaN(limitRaw) ? 20 : limitRaw;
-        if (limit <= 0) {
+        if (!Number.isInteger(limit) || limit <= 0) {
           throw new ValidationError(
-            "Parameter 'limit' must be greater than 0.",
+            "Parameter 'limit' must be a positive integer.",
           );
         }
         const finalLimit = Math.min(limit, 1000);

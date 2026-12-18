@@ -1036,6 +1036,10 @@ describe("pg_constraint_analysis", () => {
   });
 
   it("should detect tables without primary keys", async () => {
+    // redundant query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // missing_fk query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // missing_pk query
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ schema: "public", table_name: "audit_logs" }],
@@ -1060,6 +1064,10 @@ describe("pg_constraint_analysis", () => {
   });
 
   it("should detect unindexed foreign keys", async () => {
+    // redundant query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // missing_fk query
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // missing_pk query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     // unindexed_fk query
@@ -1096,8 +1104,46 @@ describe("pg_constraint_analysis", () => {
     expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
   });
 
+  it("should run redundant and missing_fk checks when requested", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          table_name: "orders",
+          redundant_index: "idx_orders_user",
+          covering_index: "idx_orders_user_created",
+        },
+      ],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          table_name: "orders",
+          column_name: "tenant_id",
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_constraint_analysis")!;
+    const result = (await tool.handler(
+      { checks: ["redundant", "missing_fk"] },
+      mockContext,
+    )) as {
+      findings: Array<{ type: string; severity: string }>;
+      summary: { totalFindings: number; byType: Record<string, number> };
+    };
+
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+    expect(result.summary.totalFindings).toBe(2);
+    expect(result.summary.byType["redundant"]).toBe(1);
+    expect(result.summary.byType["missing_fk"]).toBe(1);
+  });
+
   it("should exclude extension schemas by default", async () => {
-    // Mock all 3 check queries
+    // Mock all 5 check queries
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -1105,8 +1151,8 @@ describe("pg_constraint_analysis", () => {
     const tool = tools.find((t) => t.name === "pg_constraint_analysis")!;
     await tool.handler({}, mockContext);
 
-    // All 3 queries should include extension schema exclusion
-    for (let i = 0; i < 3; i++) {
+    // All 5 queries should include extension schema exclusion
+    for (let i = 0; i < 5; i++) {
       const sql = mockAdapter.executeQuery.mock.calls[i]![0] as string;
       expect(sql).toContain("'cron'");
       expect(sql).toContain("'tiger_data'");
@@ -1252,6 +1298,26 @@ describe("pg_migration_risks", () => {
     };
 
     expect(result.summary.requiresDowntime).toBe(true);
+  });
+
+  it("should detect multiline DDL risks and ignore SQL string literals", async () => {
+    const tool = tools.find((t) => t.name === "pg_migration_risks")!;
+    const result = (await tool.handler(
+      {
+        statements: [
+          "ALTER TABLE users\n  ALTER COLUMN email SET NOT NULL",
+          "SELECT 'DROP TABLE users' AS note",
+        ],
+      },
+      mockContext,
+    )) as {
+      risks: Array<{ severity: string; category: string }>;
+      summary: { totalRisks: number };
+    };
+
+    expect(result.summary.totalRisks).toBe(1);
+    expect(result.risks[0]!.category).toBe("constraint");
+    expect(result.risks[0]!.severity).toBe("high");
   });
 });
 

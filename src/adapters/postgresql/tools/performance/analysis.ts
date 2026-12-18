@@ -100,8 +100,9 @@ export function createSeqScanTablesTool(
         if (limit !== null && tables.length === limit) {
           const countSql = `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`;
           const countResult = await adapter.executeQuery(countSql, queryParams);
-          response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-          response["truncated"] = true;
+          const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+          response["totalCount"] = totalCount;
+          response["truncated"] = (totalCount ?? 0) > limit;
         }
         return response;
       } catch (error: unknown) {

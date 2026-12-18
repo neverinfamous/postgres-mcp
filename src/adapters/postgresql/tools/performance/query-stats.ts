@@ -90,8 +90,9 @@ async function handleStatStatements(
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as total FROM pg_stat_statements`,
       );
-      response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-      response["truncated"] = true;
+      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+      response["totalCount"] = totalCount;
+      response["truncated"] = (totalCount ?? 0) > limit;
     } else {
       response["truncated"] = false;
       response["totalCount"] = statements.length;
@@ -158,7 +159,7 @@ export function createStatActivityTool(
                           AND backend_type = 'client backend'
                           ${idleClause}
                         ORDER BY query_start
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        LIMIT ${String(limit + 1)}`;
 
         const [result, bgResult] = await Promise.all([
           adapter.executeQuery(sql),
@@ -168,7 +169,11 @@ export function createStatActivityTool(
           ),
         ]);
 
-        const connections = (result.rows ?? []).map(
+        const allRows = result.rows ?? [];
+        const truncated = allRows.length > limit;
+        const slicedRows = truncated ? allRows.slice(0, limit) : allRows;
+
+        const connections = slicedRows.map(
           (row: Record<string, unknown>) => {
             const queryVal = row["query"];
             const query = typeof queryVal === "string" ? queryVal : "";
@@ -191,7 +196,7 @@ export function createStatActivityTool(
           connections,
           count: connections.length,
           backgroundWorkers: bgCount,
-          truncated: limit !== null && connections.length === limit,
+          truncated,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_stat_activity" });
@@ -262,8 +267,9 @@ async function handleQueryPlanStats(
       const countResult = await adapter.executeQuery(
         `SELECT COUNT(*) as total FROM pg_stat_statements`,
       );
-      response["totalCount"] = toNum(countResult.rows?.[0]?.["total"]);
-      response["truncated"] = true;
+      const totalCount = toNum(countResult.rows?.[0]?.["total"]);
+      response["totalCount"] = totalCount;
+      response["truncated"] = (totalCount ?? 0) > limit;
     }
     return response;
   } catch (error: unknown) {

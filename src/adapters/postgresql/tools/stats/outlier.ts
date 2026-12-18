@@ -119,9 +119,10 @@ async function detectZScoreOutliers(
   adapter: PostgresAdapter,
   parts: QueryParts,
   threshold: number,
-  _limit: number,
+  limit: number,
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
+  const effectiveMax = Math.min(limit, maxOutliers);
   const { table, column, schemaPrefix, whereClause } = parts;
 
   // Get statistics using PostgreSQL aggregate functions
@@ -170,7 +171,7 @@ async function detectZScoreOutliers(
     ${whereClause ? whereClause + " AND" : "WHERE"}
       ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
     ORDER BY ABS("${column}" - ${String(mean)}) DESC
-    LIMIT ${String(maxOutliers)}
+    LIMIT ${String(effectiveMax)}
   `;
 
   const outlierResult = await adapter.executeQuery(outlierSql);
@@ -182,7 +183,7 @@ async function detectZScoreOutliers(
     ctid: asString(row["ctid"]),
   }));
 
-  const truncated = totalOutliers > maxOutliers;
+  const truncated = totalOutliers > effectiveMax;
 
   const response: Record<string, unknown> = {
     success: true,

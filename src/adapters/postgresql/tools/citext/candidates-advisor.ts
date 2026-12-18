@@ -65,8 +65,8 @@ const MEDIUM_CONFIDENCE_PATTERNS = [
 function validateCandidateLimit(rawLimit: unknown): number {
   const safeLimit = asNullableNumber(rawLimit);
   if (safeLimit !== null) {
-    if (safeLimit < 0) {
-      throw new ValidationError("limit must be non-negative", {
+    if (!Number.isInteger(safeLimit) || safeLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer", {
         code: "VALIDATION_ERROR",
       });
     }
@@ -194,7 +194,8 @@ async function handleCitextAnalyzeCandidates(
   const effectiveLimit = validateCandidateLimit(record["limit"]);
 
   await assertTargetExists(adapter, schema, table);
-  const searchPatterns = patterns ?? DEFAULT_PATTERNS;
+  const searchPatterns =
+    patterns && patterns.length > 0 ? patterns : DEFAULT_PATTERNS;
   const { whereClause, queryParams } = buildCandidateWhereClause({
     excludeSystemSchemas, schema, table, searchPatterns,
   });

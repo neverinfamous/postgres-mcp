@@ -135,36 +135,52 @@ function parseJsonObjectFilter(
 
   if (!isRecord(parsed)) return null;
   const keys = Object.keys(parsed);
-  const field = keys[0];
-  if (field === undefined || !IDENTIFIER_RE.test(field)) return null;
+  if (keys.length === 0 || !keys.every((k) => IDENTIFIER_RE.test(k))) {
+    return null;
+  }
 
-  const value = parsed[field];
-  if (isRecord(value)) {
-    const opClause = parseOperatorFilter(field, value, paramOffset);
-    if (opClause !== null) return opClause;
-
-    if (hasNestedOperators(value)) {
-      throw new Error(
-        "Unsupported filter structure: Nested operators are not supported. Use dot-notation (e.g., {'address.city': {'$gt': 'A'}}).",
-      );
+  if (!hasNestedOperators(parsed)) {
+    const firstKey = keys[0];
+    if (keys.length === 1 && firstKey !== undefined) {
+      const firstVal = parsed[firstKey];
+      if (!isRecord(firstVal)) {
+        return {
+          where: `${buildJsonPath(firstKey)} = $${String(paramOffset + 1)}`,
+          params: [String(firstVal)],
+        };
+      }
     }
-
     return {
       where: `doc @> $${String(paramOffset + 1)}::jsonb`,
       params: [JSON.stringify(parsed)],
     };
   }
 
-  if (keys.length > 1) {
-    return {
-      where: `doc @> $${String(paramOffset + 1)}::jsonb`,
-      params: [JSON.stringify(parsed)],
-    };
+  const clauses: string[] = [];
+  const params: unknown[] = [];
+  let currentOffset = paramOffset;
+
+  for (const [field, value] of Object.entries(parsed)) {
+    if (isRecord(value)) {
+      const opClause = parseOperatorFilter(field, value, currentOffset);
+      if (opClause === null) {
+        throw new ValidationError(
+          "Unsupported filter structure: Nested operators are not supported. Use dot-notation (e.g., {'address.city': {'$gt': 'A'}}).",
+        );
+      }
+      clauses.push(opClause.where);
+      params.push(...opClause.params);
+      currentOffset += opClause.params.length;
+    } else {
+      clauses.push(`${buildJsonPath(field)} = $${String(currentOffset + 1)}`);
+      params.push(String(value));
+      currentOffset += 1;
+    }
   }
 
   return {
-    where: `${buildJsonPath(field)} = $${String(paramOffset + 1)}`,
-    params: [String(value)],
+    where: clauses.join(" AND "),
+    params,
   };
 }
 

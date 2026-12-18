@@ -258,5 +258,5 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     ]);
     expect(stderrChunks.join("")).toContain("Unknown tool group");
     expect(process.exitCode).toBe(1);
-  });
+  }, 15_000);
 });

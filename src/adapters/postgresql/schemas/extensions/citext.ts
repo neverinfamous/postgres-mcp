@@ -8,6 +8,7 @@ import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { ErrorResponseFields } from "../error-response-fields.js";
 
 // =============================================================================
 // Compare Schema
@@ -155,10 +156,8 @@ export const CitextListColumnsSchemaBase = z.object({
 export const CitextListColumnsSchema = z
   .preprocess((input) => {
     const obj = preprocessCitextTableParams(normalizeOptionalParams(input));
-    if (typeof obj === "object" && obj !== null && "limit" in obj) {
-      (obj as Record<string, unknown>)["limit"] = coerceNumber(
-        (obj as Record<string, unknown>)["limit"],
-      );
+    if (isRecord(obj) && "limit" in obj) {
+      obj["limit"] = coerceNumber(obj["limit"]);
     }
     return obj;
   }, CitextListColumnsSchemaBase)
@@ -202,10 +201,8 @@ export const CitextAnalyzeCandidatesSchemaBase = z.object({
  */
 export const CitextAnalyzeCandidatesSchema = z.preprocess((input) => {
   const obj = preprocessCitextTableParams(normalizeOptionalParams(input));
-  if (typeof obj === "object" && obj !== null && "limit" in obj) {
-    (obj as Record<string, unknown>)["limit"] = coerceNumber(
-      (obj as Record<string, unknown>)["limit"],
-    );
+  if (isRecord(obj) && "limit" in obj) {
+    obj["limit"] = coerceNumber(obj["limit"]);
   }
   return obj;
 }, CitextAnalyzeCandidatesSchemaBase);
@@ -252,6 +249,7 @@ export const CitextCreateExtensionOutputSchema = z
     usage: z.string().optional().describe("Usage information"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("citext extension creation result");
 
 /**
@@ -284,6 +282,7 @@ export const CitextConvertColumnOutputSchema = z
       .optional()
       .describe("Views affected by conversion"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Column conversion result");
 
 /**
@@ -304,6 +303,7 @@ export const CitextListColumnsOutputSchema = z
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("List of citext columns");
 
 /**
@@ -340,6 +340,7 @@ export const CitextAnalyzeCandidatesOutputSchema = z
       .describe("Search patterns used"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Candidate analysis result");
 
 /**
@@ -360,6 +361,7 @@ export const CitextCompareOutputSchema = z
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Comparison result");
 
 /**
@@ -396,4 +398,5 @@ export const CitextSchemaAdvisorOutputSchema = z
     nextSteps: z.array(z.string()).optional().describe("Suggested next steps"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Schema advisor result");

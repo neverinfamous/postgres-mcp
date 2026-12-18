@@ -94,7 +94,6 @@ export async function prewarmIsolateEnv(
 
 export function releaseIsolateResources(
   refCleanup: ivm.Reference<unknown>[],
-  logRef: ivm.Reference<unknown> | undefined,
   script: ivm.Script | undefined,
   context: ivm.Context | undefined,
   isolate: ivm.Isolate,
@@ -113,7 +112,6 @@ export function releaseIsolateResources(
       /* ignore */
     }
   };
-  releaseTarget(logRef);
   releaseTarget(script);
   releaseTarget(context);
   try {

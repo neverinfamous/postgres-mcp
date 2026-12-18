@@ -43,6 +43,7 @@ export {
 export {
   ExplainSchema,
   ExplainSchemaBase,
+  ExplainToolInputSchemaBase,
   preprocessExplainParams,
   IndexStatsSchemaBase,
   IndexStatsSchema,

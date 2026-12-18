@@ -428,7 +428,6 @@ export async function cleanupTransaction(
   try {
     await record.client.query("ROLLBACK");
     record.client.release();
-    activeTransactions.delete(transactionId);
     logger.warn(
       `Cleaned up orphaned or expired transaction: ${transactionId}`,
       { module: "CODEMODE" as const },
@@ -442,10 +441,12 @@ export async function cleanupTransaction(
     });
     try {
       record.client.release(true);
-      activeTransactions.delete(transactionId);
     } catch {
       // Ignore - connection may be broken
     }
     return false;
+  } finally {
+    activeTransactions.delete(transactionId);
+    executionTxStorage.getStore()?.delete(transactionId);
   }
 }

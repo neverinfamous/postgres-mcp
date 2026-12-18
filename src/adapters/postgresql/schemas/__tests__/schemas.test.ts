@@ -1244,6 +1244,17 @@ describe("CreateTableSchema", () => {
       CreateTableSchema.parse({ name: "test", columns: [] }),
     ).toThrow("columns must not be empty");
   });
+
+  it("should reject malformed object references missing column", () => {
+    expect(() =>
+      CreateTableSchema.parse({
+        name: "orders",
+        columns: [
+          { name: "user_id", type: "int", references: { table: "users" } },
+        ],
+      }),
+    ).toThrow(/Invalid references value/i);
+  });
 });
 
 describe("CreateIndexSchema", () => {

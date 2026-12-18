@@ -154,6 +154,93 @@ async function checkMissingNotNull(
   });
 }
 
+async function checkRedundantIndexes(
+  adapter: PostgresAdapter,
+  filter: ConstraintQueryFilter,
+): Promise<ConstraintFinding[]> {
+  const result = await adapter.executeQuery(
+    `SELECT
+      n.nspname AS schema,
+      t.relname AS table_name,
+      idx1.relname AS redundant_index,
+      idx2.relname AS covering_index
+    FROM pg_index i1
+    JOIN pg_index i2
+      ON i1.indrelid = i2.indrelid
+     AND i1.indexrelid <> i2.indexrelid
+     AND i1.indisprimary = false
+     AND i1.indisunique = false
+     AND i1.indpred IS NULL
+     AND i2.indpred IS NULL
+     AND i1.indkey::int2[] = (i2.indkey::int2[])[1:array_length(i1.indkey::int2[], 1)]
+     AND (array_length(i2.indkey::int2[], 1) > array_length(i1.indkey::int2[], 1) OR i1.indexrelid < i2.indexrelid)
+    JOIN pg_class t ON t.oid = i1.indrelid
+    JOIN pg_namespace n ON n.oid = t.relnamespace
+    JOIN pg_class idx1 ON idx1.oid = i1.indexrelid
+    JOIN pg_class idx2 ON idx2.oid = i2.indexrelid
+    WHERE (t.relkind = 'p' OR (t.relkind = 'r' AND t.relispartition = false))
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND n.nspname !~ '^pg_toast'
+      ${filter.extensionSchemaExclude} ${filter.schemaWhere} ${filter.tableWhere.replace("c.relname", "t.relname")}
+    ORDER BY n.nspname, t.relname, idx1.relname`,
+    filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
+  );
+  return (result.rows ?? []).map((row) => {
+    const schemaName = asString(row["schema"]);
+    const qName = qualifiedName(schemaName, asString(row["table_name"]));
+    const redundant = asString(row["redundant_index"]);
+    const covering = asString(row["covering_index"]);
+    return {
+      type: "redundant",
+      severity: "warning",
+      table: qName,
+      description: `Index '${redundant}' is redundant because its leading columns are covered by '${covering}'`,
+      suggestion: `DROP INDEX IF EXISTS "${schemaName}"."${redundant}"`,
+    };
+  });
+}
+
+async function checkMissingFks(
+  adapter: PostgresAdapter,
+  filter: ConstraintQueryFilter,
+): Promise<ConstraintFinding[]> {
+  const result = await adapter.executeQuery(
+    `SELECT
+      n.nspname AS schema, c.relname AS table_name,
+      a.attname AS column_name
+    FROM pg_attribute a
+    JOIN pg_class c ON c.oid = a.attrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE (c.relkind = 'p' OR (c.relkind = 'r' AND c.relispartition = false))
+      AND a.attnum > 0 AND NOT a.attisdropped
+      AND a.attname ~ '_id$'
+      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+      AND n.nspname !~ '^pg_toast'
+      ${filter.extensionSchemaExclude}
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_constraint fk
+        WHERE fk.conrelid = c.oid AND fk.contype = 'f' AND a.attnum = ANY(fk.conkey)
+      )
+      ${filter.schemaWhere} ${filter.tableWhere}
+    ORDER BY n.nspname, c.relname, a.attname`,
+    filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
+  );
+  return (result.rows ?? []).map((row) => {
+    const qName = qualifiedName(
+      asString(row["schema"]),
+      asString(row["table_name"]),
+    );
+    const colName = asString(row["column_name"]);
+    return {
+      type: "missing_fk",
+      severity: "info",
+      table: qName,
+      description: `Column '${colName}' follows foreign-key naming (*_id) without a foreign key constraint`,
+      suggestion: `Add a FOREIGN KEY constraint on ${qName} ("${colName}") if it references another table`,
+    };
+  });
+}
+
 async function handleConstraintAnalysis(
   adapter: PostgresAdapter,
   params: unknown,
@@ -193,6 +280,12 @@ async function handleConstraintAnalysis(
       schemaParams,
     };
     const checkTasks: Promise<ConstraintFinding[]>[] = [];
+    if (runAll || checks.has("redundant")) {
+      checkTasks.push(checkRedundantIndexes(adapter, filter));
+    }
+    if (runAll || checks.has("missing_fk")) {
+      checkTasks.push(checkMissingFks(adapter, filter));
+    }
     if (runAll || checks.has("missing_pk")) {
       checkTasks.push(checkMissingPks(adapter, filter));
     }

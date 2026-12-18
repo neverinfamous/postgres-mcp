@@ -14,17 +14,7 @@ export const defaultToEmpty = (val: unknown): unknown => val ?? {};
 export const toNum = (val: unknown): number | null =>
   val === null || val === undefined ? null : Number(val);
 
-/**
- * Coerce string-typed numbers to actual numbers for z.preprocess().
- * Returns undefined for non-numeric strings so .optional() defaults kick in.
- * Prevents NaN leaking into SQL via z.coerce.number().
- */
-export const coerceNumber = (val: unknown): unknown =>
-  typeof val === "string"
-    ? isNaN(Number(val))
-      ? undefined
-      : Number(val)
-    : val;
+export { coerceNumber } from "../../../../utils/query-helpers.js";
 
 /**
  * Validate that a table/schema exists before executing performance queries.

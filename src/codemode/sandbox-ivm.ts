@@ -356,7 +356,7 @@ async function bindIsolateContextGlobals(
   logs: string[],
   signal: AbortSignal,
   refCleanup: ivm.Reference<unknown>[],
-): Promise<ivm.Reference<unknown>> {
+): Promise<void> {
   const logRef = createSanitizedLogReference(ivmLib, logs, signal);
   refCleanup.push(logRef);
   const { groupDispatch, manifestJson } = collectDispatchManifest(apiBindings);
@@ -373,7 +373,6 @@ async function bindIsolateContextGlobals(
       : SANDBOX_SETUP_AND_BIND_CLOSURE,
     [logRef, dispatchRef, manifestJson],
   );
-  return logRef;
 }
 
 function resolveCpuTimeout(
@@ -405,7 +404,6 @@ export async function executePgIsolate(
   );
   let isolate: ivm.Isolate | undefined;
   let context: ivm.Context | undefined;
-  let logRef: ivm.Reference<unknown> | undefined;
   let script: ivm.Script | undefined;
   let metricsSnapshot = { cpuTimeMs: 0, memoryUsedMb: 0 };
 
@@ -413,7 +411,7 @@ export async function executePgIsolate(
     const acquired = await acquireIsolateEnv(opts.ivmLib, opts.memoryLimitMb, opts.warmEnvPromise);
     isolate = acquired.isolate;
     context = acquired.context;
-    logRef = await bindIsolateContextGlobals(
+    await bindIsolateContextGlobals(
       opts.ivmLib, context, acquired.hasSnapshot, opts.apiBindings, logs, abortController.signal, refCleanup,
     );
     script = await isolate.compileScript(wrappedSource, {
@@ -439,7 +437,7 @@ export async function executePgIsolate(
   } finally {
     abortController.abort();
     if (isolate !== undefined) {
-      releaseIsolateResources(refCleanup, logRef, script, context, isolate);
+      releaseIsolateResources(refCleanup, script, context, isolate);
     }
   }
 }

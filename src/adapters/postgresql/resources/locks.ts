@@ -117,7 +117,8 @@ export function createLocksResource(
                     a.wait_event,
                     COALESCE(r.relname, l.relation::text) as relation,
                     LEFT(a.query, 100) as query_preview,
-                    EXTRACT(EPOCH FROM age(now(), a.query_start)) as query_duration_seconds
+                    EXTRACT(EPOCH FROM age(now(), a.query_start)) as query_duration_seconds,
+                    COUNT(*) OVER () as total_count
                 FROM pg_locks l
                 LEFT JOIN pg_stat_activity a ON l.pid = a.pid
                 LEFT JOIN pg_class r ON l.relation = r.oid
@@ -132,23 +133,26 @@ export function createLocksResource(
             `),
       ]);
       const locks = (locksResult.rows ?? []).map(mapLockRow);
+      const totalLocks = Number(
+        locksResult.rows?.[0]?.["total_count"] ?? locks.length,
+      );
       const activeSessions = Number(sessionResult.rows?.[0]?.["count"] ?? 0);
 
       const blockingLocks = locks.filter((lock) => !lock.granted);
       const activeLocks = locks.filter((lock) => lock.granted);
-      const warnings = buildLockWarnings(locks.length, blockingLocks.length);
+      const warnings = buildLockWarnings(totalLocks, blockingLocks.length);
 
       const summary =
-        locks.length === 0
+        totalLocks === 0
           ? `No locks detected. ${String(activeSessions)} active sessions. Empty result is normal when queries complete quickly.`
-          : `${String(locks.length)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
+          : `${String(totalLocks)} locks held by ${String(new Set(locks.map((l) => l.pid)).size)} processes. ${String(activeSessions)} active sessions.`;
 
       const untrustedQueries = locks
         .map((l) => l.query_preview)
         .filter((q) => q !== "");
 
       return {
-        totalLocks: locks.length,
+        totalLocks,
         activeLocks: activeLocks.length,
         blockingLocks: blockingLocks.length,
         activeSessions,

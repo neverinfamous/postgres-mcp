@@ -63,7 +63,11 @@ export class CodeModeSecurityManager {
 
     const astError = validateAstOrError(code);
     if (astError !== null) {
-      errors.push(astError.error ?? "Code validation failed");
+      const msg = (astError.error ?? "Code validation failed").replace(
+        /^Code validation failed:\s*/i,
+        "",
+      );
+      errors.push(msg);
       return { valid: false, errors };
     }
 
