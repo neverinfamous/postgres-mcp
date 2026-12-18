@@ -19,7 +19,7 @@ compact JSON summary line to docs/benchmarks.jsonl.
 
 Options:
   --note <str>  Optional note attached to the recorded benchmark entry
-  --commit      Stage and commit docs/benchmarks.jsonl via git (refuses if other files are staged)
+  --no-commit   Skip auto-committing docs/benchmarks.jsonl
   -h, --help    Show this help text and exit
 `);
 }
@@ -39,6 +39,18 @@ function roundNum(val, decimals) {
   return Math.round(val * factor) / factor;
 }
 
+function collectBenchmarkTasks(bm, filepath, groupName, out) {
+  if (bm === null || typeof bm !== 'object' || !Array.isArray(bm.tasks)) return;
+  for (const task of bm.tasks) {
+    if (task === null || typeof task !== 'object' || typeof task.name !== 'string') continue;
+    const hz = roundNum(task.throughput?.mean, 2);
+    const meanMs = roundNum(task.latency?.mean, 4);
+    const rme = roundNum(task.latency?.rme, 2);
+    if (hz === null || meanMs === null) continue;
+    out[`${filepath} :: ${groupName} :: ${task.name}`] = { hz, meanMs, rme: rme ?? 0 };
+  }
+}
+
 function extractBenchmarks(rawJson) {
   const parsed = JSON.parse(rawJson);
   if (parsed === null || typeof parsed !== 'object' || !('testResults' in parsed) || !Array.isArray(parsed.testResults)) {
@@ -56,15 +68,7 @@ function extractBenchmarks(rawJson) {
         : (typeof ar.title === 'string' ? ar.title : 'default');
       const benchmarks = Array.isArray(ar.benchmarks) ? ar.benchmarks : [];
       for (const bm of benchmarks) {
-        if (bm === null || typeof bm !== 'object' || !Array.isArray(bm.tasks)) continue;
-        for (const task of bm.tasks) {
-          if (task === null || typeof task !== 'object' || typeof task.name !== 'string') continue;
-          const hz = roundNum(task.throughput?.mean, 2);
-          const meanMs = roundNum(task.latency?.mean, 4);
-          const rme = roundNum(task.latency?.rme, 2);
-          if (hz === null || meanMs === null) continue;
-          out[`${filepath} :: ${groupName} :: ${task.name}`] = { hz, meanMs, rme: rme ?? 0 };
-        }
+        collectBenchmarkTasks(bm, filepath, groupName, out);
       }
     }
   }
@@ -79,7 +83,8 @@ function printDeltaSummary(current) {
   let prev;
   try {
     prev = JSON.parse(lastLine);
-  } catch {
+  } catch (err) {
+    console.warn(`⚠️ Skipping delta summary: could not parse last line of docs/benchmarks.jsonl (${err instanceof Error ? err.message : String(err)})`);
     return;
   }
   if (prev === null || typeof prev !== 'object' || !('benchmarks' in prev) || prev.benchmarks === null || typeof prev.benchmarks !== 'object') {
@@ -103,12 +108,13 @@ function printDeltaSummary(current) {
   }
 }
 
-function commitBenchmarkLog(note) {
+function assertCleanIndexForCommit() {
   const stagedRes = spawnSync('git', ['diff', '--cached', '--name-only'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     windowsHide: true,
   });
+  if (stagedRes.error !== undefined) throw stagedRes.error;
   if (stagedRes.status !== 0) {
     throw new Error(`Failed to inspect staged files: ${stagedRes.stderr || 'git diff --cached exited non-zero'}`);
   }
@@ -119,12 +125,17 @@ function commitBenchmarkLog(note) {
       `Refusing --commit because other files are already staged (${otherStaged.join(', ')}). Commit or unstage them first.`,
     );
   }
+}
+
+function commitBenchmarkLog(note) {
+  assertCleanIndexForCommit();
 
   const addRes = spawnSync('git', ['add', '--', 'docs/benchmarks.jsonl'], {
     cwd: REPO_ROOT,
     encoding: 'utf8',
     windowsHide: true,
   });
+  if (addRes.error !== undefined) throw addRes.error;
   if (addRes.status !== 0) {
     throw new Error(`Failed to stage docs/benchmarks.jsonl: ${addRes.stderr || 'git add exited non-zero'}`);
   }
@@ -139,6 +150,7 @@ function commitBenchmarkLog(note) {
     stdio: 'inherit',
     windowsHide: true,
   });
+  if (commitRes.error !== undefined) throw commitRes.error;
   if (commitRes.status !== 0) {
     throw new Error('Failed to commit docs/benchmarks.jsonl via git.');
   }
@@ -149,7 +161,7 @@ function main() {
     args: process.argv.slice(2),
     options: {
       note: { type: 'string' },
-      commit: { type: 'boolean', default: false },
+      'no-commit': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h' },
     },
     allowPositionals: true,
@@ -163,6 +175,10 @@ function main() {
 
   if (!fs.existsSync(VITEST_BIN)) {
     throw new Error(`Vitest CLI not found at ${VITEST_BIN}. Run 'pnpm install' first.`);
+  }
+
+  if (values['no-commit'] !== true) {
+    assertCleanIndexForCommit();
   }
 
   const tmpJsonPath = path.join(os.tmpdir(), `vitest-bench-${randomUUID()}.json`);
@@ -195,7 +211,7 @@ function main() {
     fs.mkdirSync(path.dirname(BENCHMARK_LOG_PATH), { recursive: true });
     fs.appendFileSync(BENCHMARK_LOG_PATH, `${JSON.stringify(entry)}\n`, 'utf8');
     console.log(`\nRecorded ${count} benchmarks to docs/benchmarks.jsonl`);
-    if (values.commit === true) {
+    if (values['no-commit'] !== true) {
       commitBenchmarkLog(values.note);
     }
     return 0;
