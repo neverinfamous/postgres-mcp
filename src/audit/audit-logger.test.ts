@@ -435,5 +435,91 @@ describe("AuditLogger", () => {
 
       await logger.close();
     });
+
+    it("should return oldest-first chronological order from systemDb.recent() matching JSONL fallback", async () => {
+      const logPath = join(dir, "audit-sqlite.jsonl");
+      const mockSystemDb = {
+        isReady: () => true,
+        insertAuditBatch: () => undefined,
+        queryRecentAuditLogs: () => [
+          fakeEntry({ requestId: "req-2", timestamp: "2026-01-01T00:00:02.000Z" }),
+          fakeEntry({ requestId: "req-1", timestamp: "2026-01-01T00:00:01.000Z" }),
+        ],
+      };
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 0,
+      });
+      logger.setSystemDb(mockSystemDb as never);
+
+      const recent = await logger.recent(2);
+      expect(recent.map((e) => e.requestId)).toEqual(["req-1", "req-2"]);
+
+      await logger.close();
+    });
+
+    it("should refuse to rotate a symlinked audit log path", async () => {
+      const { symlink, writeFile } = await import("node:fs/promises");
+      const targetPath = join(dir, "real-target.jsonl");
+      const linkPath = join(dir, "symlink-audit.jsonl");
+      await writeFile(targetPath, "x".repeat(512), "utf-8");
+
+      let symlinkCreated = false;
+      try {
+        await symlink(targetPath, linkPath);
+        symlinkCreated = true;
+      } catch {
+        // Windows without Developer Mode/admin cannot create symlinks; skip assertion cleanly
+      }
+      if (!symlinkCreated) return;
+
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath: linkPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 100,
+      });
+
+      logger.log(fakeEntry({ requestId: "sym-1" }));
+      await logger.flush();
+
+      const { lstat } = await import("node:fs/promises");
+      const rotated = await lstat(`${linkPath}.1`).catch(() => null);
+      expect(rotated).toBeNull();
+
+      await logger.close();
+    });
+
+    it("should serialize 3+ concurrent flush() calls without duplicating entries", async () => {
+      const logPath = join(dir, "concurrent-flush.jsonl");
+      const logger = new AuditLogger({
+        enabled: true,
+        logPath,
+        redact: false,
+        auditReads: false,
+        maxSizeBytes: 1024 * 1024,
+      });
+
+      logger.log(fakeEntry({ requestId: "conc-1" }));
+      const p1 = logger.flush();
+      logger.log(fakeEntry({ requestId: "conc-2" }));
+      const p2 = logger.flush();
+      const p3 = logger.flush();
+      await Promise.all([p1, p2, p3]);
+
+      const raw = await readFile(logPath, "utf-8");
+      const parsed = raw
+        .trim()
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line) as { requestId: string });
+      expect(parsed.map((e) => e.requestId)).toEqual(["conc-1", "conc-2"]);
+
+      await logger.close();
+    });
   });
 });

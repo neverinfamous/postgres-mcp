@@ -10,7 +10,7 @@
  */
 
 import { constants as fsConstants } from "node:fs";
-import { chmod, lstat, mkdir, open, rename, stat } from "node:fs/promises";
+import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import {
   asBoolean,
@@ -213,10 +213,12 @@ export class AuditLogger {
    * Safe to call concurrently — serialises via `this.activeFlush` Promise.
    */
   async flush(): Promise<void> {
-      // If a flush is currently running, wait for it to finish
-      if (this.activeFlush) {
-        await this.activeFlush;
-      }
+    // If a flush is currently running, wait for it to finish and re-check
+    // so multiple concurrent waiters serialize rather than racing doFlush()
+    if (this.activeFlush) {
+      await this.activeFlush;
+      return this.flush();
+    }
 
       if (this.buffer.length === 0) {
         this.flushSqliteQueue();
@@ -310,7 +312,7 @@ export class AuditLogger {
 
     if (this.systemDb?.isReady()) {
       try {
-        return this.systemDb.queryRecentAuditLogs(count);
+        return this.systemDb.queryRecentAuditLogs(count).reverse();
       } catch {
         // Fall through to JSONL tail reader
       }
@@ -407,8 +409,15 @@ export class AuditLogger {
   private async rotateIfNeeded(): Promise<void> {
     if (this.stderrMode || !this.config.maxSizeBytes) return;
     try {
-      const info = await stat(this.config.logPath).catch(() => null);
-      if (!info || info.size < this.config.maxSizeBytes) return;
+      await this.assertNotSymlink(this.config.logPath);
+      const info = await lstat(this.config.logPath).catch(() => null);
+      if (
+        !info ||
+        info.isSymbolicLink() ||
+        info.size < this.config.maxSizeBytes
+      ) {
+        return;
+      }
 
       // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups (order matters!)
       await runSequential([4, 3, 2, 1], async (i) => {
