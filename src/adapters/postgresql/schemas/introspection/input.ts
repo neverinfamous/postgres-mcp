@@ -241,14 +241,16 @@ export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
  */
 export const MigrationRisksSchemaBase = z.object({
   statements: z
-    .array(z.string())
+    .array(z.string().max(50_000))
+    .max(500)
     .optional()
     .describe("Array of DDL statements to analyze for risks"),
   statement: z
     .string()
+    .max(50_000)
     .optional()
     .describe("Single DDL statement (alias for statements)"),
-  sql: z.string().optional().describe("Alias for statements/statement"),
+  sql: z.string().max(50_000).optional().describe("Alias for statements/statement"),
   schema: z
     .string()
     .optional()

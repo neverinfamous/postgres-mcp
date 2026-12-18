@@ -257,6 +257,31 @@ export class HttpTransport {
     return false;
   }
 
+  private shouldEnforceRequestLimits(
+    req: IncomingMessage,
+    pathname: string,
+  ): boolean {
+    const exemptFromRateLimit = isRateLimitExemptMetricsRequest(
+      req,
+      pathname,
+      this.config.enableMetrics === true,
+    );
+    if (!exemptFromRateLimit) return true;
+    const hasAuth =
+      this.config.authToken !== undefined ||
+      this.config.resourceServer !== undefined;
+    if (!hasAuth) return false;
+    const hasValidStaticBearer =
+      this.config.authToken !== undefined &&
+      this.config.resourceServer === undefined &&
+      req.headers.authorization?.startsWith("Bearer ") === true &&
+      verifyBearerTokenConstantTime(
+        req.headers.authorization.slice(7),
+        this.config.authToken,
+      );
+    return !hasValidStaticBearer;
+  }
+
   /** Reject requests that exceed rate limit or Content-Length ceiling. */
   private checkRequestLimits(
     req: IncomingMessage,
@@ -369,17 +394,8 @@ export class HttpTransport {
       return;
     }
 
-    const exemptFromRateLimit = isRateLimitExemptMetricsRequest(
-      req,
-      url.pathname,
-      this.config.enableMetrics === true,
-    );
-    const hasAuth =
-      this.config.authToken !== undefined ||
-      this.config.resourceServer !== undefined;
-    // Never exempt unauthenticated /metrics probes when auth is configured
     if (
-      (!exemptFromRateLimit || (hasAuth && !req.headers.authorization)) &&
+      this.shouldEnforceRequestLimits(req, url.pathname) &&
       this.checkRequestLimits(req, res)
     ) {
       return;

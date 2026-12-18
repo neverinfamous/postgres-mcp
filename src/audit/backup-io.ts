@@ -4,16 +4,16 @@
  * Symlink-free, `ALLOWED_IO_ROOTS`-bounded snapshot storage I/O.
  */
 
+import { constants as fsConstants } from "node:fs";
 import {
   chmod,
   lstat,
   mkdir,
+  open,
   readdir,
-  readFile,
   rename,
   stat,
   unlink,
-  writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
@@ -65,14 +65,21 @@ export async function readDecompressedSnapshotFile(
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(filePath, allowedIoRoots);
   }
-  const fileStat = await lstat(filePath);
-  if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
-    return null;
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  const fh = await open(filePath, fsConstants.O_RDONLY | noFollowFlag);
+  let raw: Buffer;
+  try {
+    const fileStat = await fh.stat();
+    if (!fileStat.isFile()) {
+      return null;
+    }
+    if (fileStat.size > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
+      return null;
+    }
+    raw = await fh.readFile();
+  } finally {
+    await fh.close();
   }
-  if (fileStat.size > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
-    return null;
-  }
-  const raw = await readFile(filePath);
   const decompressed =
     raw[0] === 0x1f && raw[1] === 0x8b
       ? await gunzipAsync(raw, {
@@ -107,21 +114,30 @@ export async function queueCompressedSnapshotWrite(
 
   const compressed = await gzipAsync(Buffer.from(finalJson, "utf-8"));
   const tmpPath = `${filePath}.tmp`;
-  const writePromise = writeFile(tmpPath, compressed, { mode: 0o600 })
-    .then(async () => {
-      await chmod(tmpPath, 0o600).catch(() => undefined);
-      await rename(tmpPath, filePath);
-      if (onWriteSuccess) {
-        await onWriteSuccess();
-      }
-    })
-    .catch((err: unknown) => {
-      const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(
-        `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
-      );
-      void unlink(tmpPath).catch(() => null);
-    });
+  const writeFlags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  const writePromise = (async () => {
+    const fh = await open(tmpPath, writeFlags, 0o600);
+    try {
+      await fh.writeFile(compressed);
+    } finally {
+      await fh.close();
+    }
+    await chmod(tmpPath, 0o600).catch(() => undefined);
+    await rename(tmpPath, filePath);
+    if (onWriteSuccess) {
+      await onWriteSuccess();
+    }
+  })().catch((err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `[AUDIT-BACKUP] Async write failed for ${filename}: ${msg}\n`,
+    );
+    void unlink(tmpPath).catch(() => null);
+  });
 
   pendingWrites.add(writePromise);
   void writePromise.finally(() => {

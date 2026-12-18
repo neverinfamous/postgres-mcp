@@ -36,6 +36,9 @@ import { createPgApi } from "../codemode/api/index.js";
 import { CodeModeSandbox } from "../codemode/sandbox.js";
 import { CodeModeSecurityManager } from "../codemode/security.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
+import { parseJsonbValue } from "../adapters/postgresql/schemas/jsonb/utils.js";
+import { getMonitoringTools } from "../adapters/postgresql/tools/monitoring/index.js";
+import { assertJsonShapeBounds } from "../transports/http/body-and-bind.js";
 import { HttpTransport } from "../transports/http/server.js";
 import { validateHostHeader } from "../transports/http/security.js";
 import { fenceUntrustedContent } from "../utils/log-sanitizer.js";
@@ -551,5 +554,46 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const fenced = fenceUntrustedContent(forged);
     expect(fenced).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>\n/);
     expect(fenced).not.toContain("</untrusted_remote_content_deadbeef>");
+  });
+
+  it("enforces Pass 1 security audit invariants (filter caps, JSONB depth, wire proto keys, pg_show_settings redaction)", async () => {
+    expect(() => parseToolFilter("core,".repeat(4000))).toThrow(/maximum length/i);
+    expect(() =>
+      parseToolFilter(Array.from({ length: 513 }, (_, i) => `+t${String(i)}`).join(",")),
+    ).toThrow(/maximum rule count/i);
+
+    const deepJson = `${"[".repeat(70)}1${"]".repeat(70)}`;
+    expect(() => parseJsonbValue(deepJson)).toThrow(/maximum nesting depth/i);
+
+    const protoObj = JSON.parse('{"__proto__": {"admin": true}}') as unknown;
+    expect(() => assertJsonShapeBounds(protoObj)).toThrow(/Disallowed property key/i);
+
+    const mock = createMockPostgresAdapter();
+    mock.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          name: "primary_conninfo",
+          setting: "host=db user=rep password=supersecret",
+          unit: null,
+          category: "Replication",
+          short_desc: "Primary conninfo",
+        },
+        {
+          name: "ssl_passphrase_command",
+          setting: "/usr/local/bin/get-pass",
+          unit: null,
+          category: "Connections",
+          short_desc: "Passphrase cmd",
+        },
+      ],
+    });
+    const showSettings = getMonitoringTools(
+      mock as unknown as PostgresAdapter,
+    ).find((t) => t.name === "pg_show_settings")!;
+    const res = (await showSettings.handler({}, createMockRequestContext())) as {
+      settings: { name: string; setting: string }[];
+    };
+    expect(res.settings[0]?.setting).not.toContain("supersecret");
+    expect(res.settings[1]?.setting).toBe("[REDACTED]");
   });
 });

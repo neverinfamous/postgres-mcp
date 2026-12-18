@@ -27,6 +27,12 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeJsonStringify = JSON.stringify;
   const nativeJsonParse = JSON.parse;
   const nativeObjectKeys = Object.keys;
+  const nativeObjectFromEntries = Object.fromEntries;
+  const nativeSetHas = Set.prototype.has;
+  const nativeSetAdd = Set.prototype.add;
+  const nativeSetDelete = Set.prototype.delete;
+  const nativeSetValues = Set.prototype.values;
+  const nativeMapEntries = Map.prototype.entries;
   const nativeDefineProperty = Object.defineProperty;
   const nativeDefineProperties = Object.defineProperties;
   const nativeSetPrototypeOf = Object.setPrototypeOf;
@@ -81,8 +87,8 @@ ${SANDBOX_POLYFILLS_JS}
       }
       if (typeof v === "bigint") return nativeString(v);
       if (v instanceof Error) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
-      if (v instanceof Map) return Object.fromEntries(v.entries());
-      if (v instanceof Set) return nativeArrayFrom(v.values());
+      if (v instanceof Map) return nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
+      if (v instanceof Set) return nativeArrayFrom(nativeApply(nativeSetValues, v, []));
       if (typeof v === "object" && v !== null && this && this[k] instanceof Uint8Array && !(globalThis.Buffer && this[k] instanceof globalThis.Buffer)) {
         return { type: "Buffer", data: nativeArrayFrom(this[k]) };
       }
@@ -92,13 +98,13 @@ ${SANDBOX_POLYFILLS_JS}
       if (typeof v === "object" && v !== null) {
         while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
           const popped = callArrayPop(ancestors);
-          if (popped !== undefined) ancestorSet.delete(popped);
+          if (popped !== undefined) nativeApply(nativeSetDelete, ancestorSet, [popped]);
         }
-        if (ancestorSet.has(v)) {
+        if (nativeApply(nativeSetHas, ancestorSet, [v])) {
           return "[Circular]";
         }
         callArrayPush(ancestors, v);
-        ancestorSet.add(v);
+        nativeApply(nativeSetAdd, ancestorSet, [v]);
       }
       return v;
     });
@@ -158,7 +164,11 @@ ${SANDBOX_POLYFILLS_JS}
     "}";
   const nullProto = (obj) => nativeSetPrototypeOf(obj, null);
 
+  let sandboxEnded = false;
+  let activeLogRef = null;
   const finalizeResult = function(value, maxSize) {
+    sandboxEnded = true;
+    activeLogRef = null;
     const unwrapped = value;
     if (unwrapped === undefined) {
       return nullProto({ __isIsolateSuccess: true });
@@ -202,6 +212,8 @@ ${SANDBOX_POLYFILLS_JS}
   };
 
   const finalizeError = function(e) {
+    sandboxEnded = true;
+    activeLogRef = null;
     try {
       const rawErr = e && e.message ? nativeString(e.message) : nativeString(e);
       const message = rawErr.length > 16384 ? strSlice(rawErr, 0, 16384) + "...[TRUNCATED]" : rawErr;
@@ -291,9 +303,8 @@ ${SANDBOX_FORMAT_LOG_JS}
     }
   };
 
-  let activeLogRef = null;
   const emitLog = (level, args) => {
-    if (activeLogRef === null) return;
+    if (sandboxEnded || activeLogRef === null) return;
     if (isolateLogCount >= MAX_LOG_ENTRIES) {
       if (isolateLogCount === MAX_LOG_ENTRIES) {
         isolateLogCount++;
@@ -332,6 +343,7 @@ ${SANDBOX_FORMAT_LOG_JS}
   });
 
   globalThis.__installConsole = function(logRef) {
+    sandboxEnded = false;
     activeLogRef = logRef;
   };
 

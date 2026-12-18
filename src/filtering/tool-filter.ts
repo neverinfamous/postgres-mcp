@@ -228,12 +228,22 @@ export function parseToolFilter(
   if (!filterString || filterString.trim() === "") {
     return { raw: "", rules: [], enabledTools: new Set<string>(allTools) };
   }
+  if (filterString.length > 16_384) {
+    throw new ValidationError(
+      "Tool filter string exceeds maximum length (16384 characters)",
+    );
+  }
 
   const rules: ToolFilterConfig["rules"] = [];
   const parts = filterString
     .split(",")
     .map((p) => p.trim())
     .filter((p) => p);
+  if (parts.length > 512) {
+    throw new ValidationError(
+      "Tool filter exceeds maximum rule count (512 rules)",
+    );
+  }
 
   const firstPart = parts[0];
   if (!firstPart) {

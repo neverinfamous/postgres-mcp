@@ -96,15 +96,55 @@ export function normalizePathToString(
   return path;
 }
 
+const MAX_JSONB_STRING_BYTES = 2 * 1024 * 1024;
+const MAX_JSONB_DEPTH = 64;
+
+function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
+  const stack: { val: unknown; depth: number }[] = [{ val: value, depth: 0 }];
+  while (stack.length > 0) {
+    const item = stack.pop();
+    if (!item) continue;
+    if (item.depth > maxDepth) return true;
+    const v = item.val;
+    if (v === null || typeof v !== "object") continue;
+    if (Array.isArray(v)) {
+      for (const el of v) stack.push({ val: el, depth: item.depth + 1 });
+    } else {
+      for (const el of Object.values(v)) {
+        stack.push({ val: el, depth: item.depth + 1 });
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Parse JSON string values for JSONB value parameters
  * MCP clients may send objects as JSON strings
  */
 export function parseJsonbValue(value: unknown): unknown {
   if (typeof value === "string") {
+    if (Buffer.byteLength(value, "utf8") > MAX_JSONB_STRING_BYTES) {
+      throw new Error(
+        `JSONB string value exceeds maximum size of ${String(MAX_JSONB_STRING_BYTES)} bytes`,
+      );
+    }
     try {
-      return JSON.parse(value);
-    } catch {
+      const parsed: unknown = JSON.parse(value);
+      if (exceedsJsonbDepth(parsed, MAX_JSONB_DEPTH)) {
+        throw new Error(
+          `JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
+        );
+      }
+      return parsed;
+    } catch (err: unknown) {
+      if (
+        err instanceof Error &&
+        (err.message.includes("maximum nesting depth") ||
+          err.message.includes("maximum size"))
+      ) {
+        throw err;
+      }
       return value; // Keep as string if not valid JSON
     }
   }

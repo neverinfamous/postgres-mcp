@@ -81,7 +81,10 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
         const sql = `SELECT COUNT(${countExpr}) as count FROM ${qualifiedTable}${whereClause}`;
         let result;
         try {
-          result = await adapter.executeQuery(sql, parsed.params);
+          result =
+            typeof adapter.executeReadOnlyPoolQuery === "function"
+              ? await adapter.executeReadOnlyPoolQuery(sql, parsed.params)
+              : await adapter.executeQuery(sql, parsed.params);
         } catch (error: unknown) {
           return formatHandlerErrorResponse(error, {
             tool: "pg_count",
@@ -134,7 +137,10 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
           : "";
         const sql = `SELECT EXISTS(SELECT 1 FROM ${qualifiedTable}${whereClause}) as exists`;
 
-        const result = await adapter.executeQuery(sql, parsed.params);
+        const result =
+          typeof adapter.executeReadOnlyPoolQuery === "function"
+            ? await adapter.executeReadOnlyPoolQuery(sql, parsed.params)
+            : await adapter.executeQuery(sql, parsed.params);
 
         const exists = result.rows?.[0]?.["exists"] === true;
         return {

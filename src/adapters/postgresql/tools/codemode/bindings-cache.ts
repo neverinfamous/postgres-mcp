@@ -15,7 +15,21 @@ export interface CachedSandboxBindings {
   bindings: Record<string, unknown>;
   totalMethods: number;
   toolNames: readonly string[];
+  enabledToolNames: readonly string[] | null;
   auditInterceptor: unknown;
+}
+
+function sameEnabledTools(
+  cached: readonly string[] | null,
+  current: ReadonlySet<string> | null,
+): boolean {
+  if (cached === null && current === null) return true;
+  if (cached === null || current === null) return false;
+  if (cached.length !== current.size) return false;
+  for (const name of cached) {
+    if (!current.has(name)) return false;
+  }
+  return true;
 }
 
 const adapterBindingsCache = new WeakMap<
@@ -32,13 +46,15 @@ export function getOrBuildSandboxBindings(
   ) => void,
 ): CachedSandboxBindings {
   const tools = adapter.getToolDefinitions();
+  const enabledSet = adapter.getEnabledToolNames?.() ?? null;
   const auditInterceptor = adapter.getAuditInterceptor?.() ?? null;
   let slot = adapterBindingsCache.get(adapter);
   const existing = isReadonlyExec ? slot?.readonly : slot?.readwrite;
   if (
     existing?.auditInterceptor === auditInterceptor &&
     existing.toolNames.length === tools.length &&
-    tools.every((t, idx) => t.name === existing.toolNames[idx])
+    tools.every((t, idx) => t.name === existing.toolNames[idx]) &&
+    sameEnabledTools(existing.enabledToolNames, enabledSet)
   ) {
     return existing;
   }
@@ -57,6 +73,7 @@ export function getOrBuildSandboxBindings(
     bindings,
     totalMethods,
     toolNames: tools.map((t) => t.name),
+    enabledToolNames: enabledSet !== null ? [...enabledSet] : null,
     auditInterceptor,
   };
   if (slot === undefined) {

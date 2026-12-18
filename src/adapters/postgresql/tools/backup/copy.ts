@@ -34,18 +34,19 @@ import { assertSafeIoPath } from "../../../../utils/security-utils.js";
 function formatCsvCell(v: unknown, delim: string): string {
   if (v === null) return "";
   if (v instanceof Date) return v.toISOString();
-  if (typeof v === "object") return JSON.stringify(v);
-  if (
-    typeof v !== "string" &&
-    typeof v !== "number" &&
-    typeof v !== "boolean"
-  ) {
-    return JSON.stringify(v);
-  }
-  const s = String(v);
-  return s.includes(delim) || s.includes('"') || s.includes("\n")
-    ? `"${s.replace(/"/g, '""')}"`
-    : s;
+  const s =
+    typeof v === "object" ||
+    (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")
+      ? JSON.stringify(v)
+      : String(v);
+  const safe =
+    typeof v === "string" && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return safe.includes(delim) ||
+    safe.includes('"') ||
+    safe.includes("\n") ||
+    safe.includes("\r")
+    ? `"${safe.replace(/"/g, '""')}"`
+    : safe;
 }
 
 function formatTextCell(v: unknown): string {

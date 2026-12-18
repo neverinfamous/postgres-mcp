@@ -15,6 +15,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   ShowSettingsSchemaBase,
   ShowSettingsSchema,
@@ -105,7 +106,24 @@ export function createShowSettingsTool(
                         ORDER BY category, name${limitClause}`;
 
         const result = await adapter.executeQuery(sql, queryParams);
-        const rows = result.rows ?? [];
+        const sensitiveSettingRe =
+          /(?:password|passphrase|secret|token|conninfo|archive_command|restore_command|recovery_end_command|archive_cleanup_command)/i;
+        const rows = (result.rows ?? []).map((row) => {
+          const name = asString(row["name"]) ?? "";
+          const setting = asString(row["setting"]);
+          if (setting === undefined) return row;
+          if (sensitiveSettingRe.test(name)) {
+            const sanitized = sanitizeLogText(setting);
+            return {
+              ...row,
+              setting:
+                sanitized === setting && setting !== ""
+                  ? "[REDACTED]"
+                  : sanitized,
+            };
+          }
+          return { ...row, setting: sanitizeLogText(setting) };
+        });
 
         if (rows.length === appliedLimit) {
           const countSql = `SELECT count(*) as total FROM pg_settings ${whereClause}`;

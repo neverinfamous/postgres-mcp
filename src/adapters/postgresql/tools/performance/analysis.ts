@@ -27,6 +27,7 @@ import {
   IndexRecommendationsInputSchema,
 } from "../../schemas/index.js";
 import { validatePerformanceTableExists } from "./helpers.js";
+import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 
 export function createSeqScanTablesTool(
   adapter: PostgresAdapter,
@@ -176,7 +177,7 @@ function extractSeqScanCandidates(
       candidates.push({
         table: relationName,
         column: colMatch[1],
-        indexDDL: `CREATE INDEX ON ${relationName} (${colMatch[1]})`,
+        indexDDL: `CREATE INDEX ON ${quoteCatalogIdentifier(relationName)} (${quoteCatalogIdentifier(colMatch[1])})`,
       });
     }
   }
@@ -206,9 +207,9 @@ async function testHypoPgCandidate(
   baselineCost: number,
 ): Promise<HypoPgRecommendation | null> {
   try {
-    await adapter.executeQuery(
-      `SELECT hypopg_create_index('${candidate.indexDDL.replace(/'/g, "''")}')`,
-    );
+    await adapter.executeQuery("SELECT hypopg_create_index($1)", [
+      candidate.indexDDL,
+    ]);
     const improvedResult = await runReadOnlyExplain(
       adapter,
       `EXPLAIN (FORMAT JSON) ${sqlStr}`,

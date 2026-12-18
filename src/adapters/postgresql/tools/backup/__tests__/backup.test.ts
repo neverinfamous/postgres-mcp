@@ -966,7 +966,7 @@ describe("pg_copy_export", () => {
       mockContext,
     )) as { data: string };
 
-    expect(result.data).toContain('{"key":"value"}');
+    expect(result.data).toContain('"{""key"":""value""}"');
   });
 
   it("should return tab-delimited data for text format", async () => {

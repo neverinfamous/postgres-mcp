@@ -15,6 +15,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  quoteCatalogIdentifier,
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -167,7 +168,7 @@ async function handleGeoTransform(
       [schemaName, parsed.table],
     );
     const nonGeomCols = (colResult.rows ?? [])
-      .map((row) => `"${String(row["column_name"])}"`)
+      .map((row) => quoteCatalogIdentifier(String(row["column_name"])))
       .join(", ");
 
     const transformExpr = `ST_AsGeoJSON(ST_Transform(ST_SetSRID(${columnName}, ${String(fromSrid)}), ${String(parsed.toSrid)})) as transformed_geojson, ${String(parsed.toSrid)} as output_srid`;

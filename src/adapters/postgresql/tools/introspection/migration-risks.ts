@@ -71,7 +71,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE during verification scan",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bADD\s+(?:CONSTRAINT\b.*\b)?FOREIGN\s+KEY\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+(?:CONSTRAINT\b[^;]{0,500}\b)?FOREIGN\s+KEY\b/i,
     category: "constraint",
     riskLevel: "medium",
     description: "Adding a foreign key requires validating all existing rows",
@@ -92,7 +92,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (brief)",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bADD\s+COLUMN\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+COLUMN\b/i,
     category: "schema_change",
     riskLevel: "low",
     description:
@@ -101,7 +101,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (very brief)",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bADD\s+COLUMN\b.*\bDEFAULT\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bADD\s+COLUMN\b[^;]{0,1000}\bDEFAULT\b/i,
     category: "schema_change",
     riskLevel: "medium",
     description:
@@ -112,7 +112,7 @@ const DDL_RISK_PATTERNS: {
     lockImpact: "ACCESS EXCLUSIVE (metadata-only on PG >= 11)",
   },
   {
-    pattern: /\bALTER\s+TABLE\b.*\bALTER\s+COLUMN\b.*\bTYPE\b/i,
+    pattern: /\bALTER\s+TABLE\b[^;]{0,2000}\bALTER\s+COLUMN\b[^;]{0,1000}\bTYPE\b/i,
     category: "schema_change",
     riskLevel: "high",
     description: "Changing column type requires rewriting the entire table",

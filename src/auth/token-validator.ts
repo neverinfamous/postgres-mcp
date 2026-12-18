@@ -90,6 +90,14 @@ export class TokenValidator {
           asOptionalString(payload["azp"])
         )?.trim() ?? "";
 
+      if (rawSub === "" && rawClientId === "") {
+        return {
+          valid: false,
+          error: "Token missing required principal claim (sub or client_id)",
+          errorCode: "INVALID_CLAIMS",
+        };
+      }
+
       const claims: TokenClaims = {
         sub: rawSub,
         scopes: parseScopes(asOptionalString(payload["scope"])),

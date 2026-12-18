@@ -43,8 +43,8 @@ const AggregateSchemaBase = z.object({
     .optional()
     .describe("Truncate large vectors to preview (default: true)"),
   limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Max groups to return (default: 100)"),
+    .preprocess(coerceNumber, z.number().int().min(1).max(1000).optional())
+    .describe("Max groups to return (default: 100, max: 1000)"),
 });
 
 const AggregateSchema = AggregateSchemaBase.transform((data) => ({
@@ -359,8 +359,10 @@ async function lookupColumnDimensions(
 
   let columnDimensions: number | undefined;
   try {
+    const qualifiedTable = sanitizeTableName(table, schemaName);
+    const quotedColumn = sanitizeIdentifier(column);
     const sampleResult = await adapter.executeQuery(
-      `SELECT vector_dims("${column}") as dimensions FROM "${schemaName}"."${table}" WHERE "${column}" IS NOT NULL LIMIT 1`,
+      `SELECT vector_dims(${quotedColumn}) as dimensions FROM ${qualifiedTable} WHERE ${quotedColumn} IS NOT NULL LIMIT 1`,
     );
     const dims = sampleResult.rows?.[0]?.["dimensions"];
     if (dims !== undefined && dims !== null) {

@@ -141,7 +141,7 @@ export function parseRequestUrl(
   }
 }
 
-function assertJsonShapeBounds(value: unknown, depth = 0): void {
+export function assertJsonShapeBounds(value: unknown, depth = 0): void {
   if (depth > MAX_JSON_NESTING_DEPTH) {
     throw new BodyReadError(
       "invalid_request",
@@ -169,6 +169,16 @@ function assertJsonShapeBounds(value: unknown, depth = 0): void {
   }
   for (const key in value) {
     if (!Object.hasOwn(value, key)) continue;
+    if (
+      key === "__proto__" ||
+      key === "constructor" ||
+      key === "prototype"
+    ) {
+      throw new BodyReadError(
+        "invalid_request",
+        `Disallowed property key "${key}" in JSON-RPC body`,
+      );
+    }
     assertJsonShapeBounds(Reflect.get(value, key), depth + 1);
   }
 }

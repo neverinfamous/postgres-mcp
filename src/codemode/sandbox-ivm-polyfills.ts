@@ -331,6 +331,9 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       return safeStr === undefined ? "[]" : safeStr;
     };
     const makeMethod = (groupName, methodName) => (...args) => {
+      if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
+        throw new Error("Sandbox execution has ended");
+      }
       const argsJson = args.length === 0 ? "[]" : serializeRpcArgs(args);
       if (
         argsJson.length > 2097152 ||
