@@ -103,7 +103,7 @@ export function sanitizeJsonbSelectExpr(expr: string): string {
   const tokens = tokenizePgSql(trimmed);
   for (const token of tokens) {
     if (
-      token.kind === "word" &&
+      (token.kind === "word" || token.kind === "ident") &&
       (token.upper === "NEXTVAL" || token.upper === "SETVAL")
     ) {
       throw new ValidationError(

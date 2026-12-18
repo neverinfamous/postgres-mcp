@@ -93,7 +93,8 @@ async function handleJsonbIndexSuggest(
     const { tableName, columnName, sample, whereClause } =
       await prepareJsonbAnalyticsTarget(adapter, parsed, 1000);
 
-    const keyResult = await adapter.executeQuery(
+    const keyResult = await executeReadOnlyQuery(
+      adapter,
       `SELECT key, COUNT(*) as frequency, jsonb_typeof(value) as value_type
        FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
             jsonb_each(${columnName})
@@ -270,7 +271,8 @@ async function queryTopJsonbKeys(
   keyLimit: number,
 ): Promise<{ key: string; frequency: number }[]> {
   try {
-    const keyResult = await adapter.executeQuery(
+    const keyResult = await executeReadOnlyQuery(
+      adapter,
       `SELECT key, COUNT(*) as frequency
        FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t,
             jsonb_object_keys(${columnName}) key

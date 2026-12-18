@@ -181,7 +181,8 @@ async function runNormalizeQuery(
   }
 
   if (mode === "flatten" && rows.length === 0) {
-    const typeResult = await adapter.executeQuery(
+    const typeResult = await executeReadOnlyQuery(
+      adapter,
       checkArraySql,
       checkArrayParams,
     );

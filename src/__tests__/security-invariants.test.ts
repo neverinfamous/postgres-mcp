@@ -700,6 +700,10 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(detected.risks.length).toBeGreaterThanOrEqual(3);
 
     expect(() => sanitizeJsonbSelectExpr("nextval('public.seq')")).toThrow();
+    expect(() => sanitizeJsonbSelectExpr('"nextval"(\'public.seq\')')).toThrow();
+    expect(() =>
+      sanitizeJsonbSelectExpr('U&"\\006Eextval"(\'public.seq\')'),
+    ).toThrow();
     const aliasStart = performance.now();
     const parsedAlias = parseSelectAlias(`col${" ".repeat(20000)}x`);
     expect(performance.now() - aliasStart).toBeLessThan(100);
