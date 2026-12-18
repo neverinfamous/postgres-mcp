@@ -168,6 +168,14 @@ export function createTrigramSimilarityTool(
 // pg_fuzzy_match
 // =============================================================================
 
+const VALID_FUZZY_METHODS: ReadonlySet<string> = new Set([
+  "levenshtein",
+  "damerau-levenshtein",
+  "soundex",
+  "metaphone",
+]);
+const VALID_FUZZY_METHODS_LIST = "levenshtein, damerau-levenshtein, soundex, metaphone";
+
 async function handleFuzzyMatch(
   adapter: PostgresAdapter,
   params: unknown,
@@ -175,16 +183,10 @@ async function handleFuzzyMatch(
   try {
     const parsed = FuzzyMatchSchema.parse(params);
 
-    const VALID_METHODS = [
-      "levenshtein",
-      "damerau-levenshtein",
-      "soundex",
-      "metaphone",
-    ];
     const rawMethod = parsed.method ?? "levenshtein";
-    if (!VALID_METHODS.includes(rawMethod)) {
+    if (!VALID_FUZZY_METHODS.has(rawMethod)) {
       throw new ValidationError(
-        `Invalid method "${rawMethod}". Valid methods: ${VALID_METHODS.join(", ")}`,
+        `Invalid method "${rawMethod}". Valid methods: ${VALID_FUZZY_METHODS_LIST}`,
       );
     }
     const method = rawMethod;

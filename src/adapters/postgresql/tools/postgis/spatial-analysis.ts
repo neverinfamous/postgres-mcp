@@ -55,11 +55,10 @@ function buildIndexRecommendations(
       );
     }
   }
+  const indexedTables = new Set(indexRows.map((idx) => idx["table_name"]));
   for (const table of tableRows) {
     const rowCount = Number(table["row_count"] ?? 0);
-    const hasIndex = indexRows.some(
-      (idx) => idx["table_name"] === table["table_name"],
-    );
+    const hasIndex = indexedTables.has(table["table_name"]);
     if (rowCount > 10000 && !hasIndex) {
       recommendations.push(
         `Table "${String(table["table_name"])}" has ${String(rowCount)} rows but no spatial index. Consider adding a GiST index.`,

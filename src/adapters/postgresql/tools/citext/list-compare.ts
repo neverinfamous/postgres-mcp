@@ -60,34 +60,35 @@ async function assertListTargetExists(
   schema: string | undefined,
   table: string | undefined,
 ): Promise<void> {
-  if (schema !== undefined) {
-    const schemaCheck = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-      [schema],
+  const [schemaCheck, tableCheck] = await Promise.all([
+    schema !== undefined
+      ? adapter.executeQuery(
+          `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
+          [schema],
+        )
+      : Promise.resolve(null),
+    table !== undefined
+      ? adapter.executeQuery(
+          schema !== undefined
+            ? `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2`
+            : `SELECT 1 FROM pg_catalog.pg_class WHERE relname = $1`,
+          schema !== undefined ? [table, schema] : [table],
+        )
+      : Promise.resolve(null),
+  ]);
+  if (schema !== undefined && (!schemaCheck?.rows || schemaCheck.rows.length === 0)) {
+    throw new ValidationError(
+      `Schema "${schema}" does not exist. Verify the schema name.`,
+      { code: "SCHEMA_NOT_FOUND" },
     );
-    if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-      throw new ValidationError(
-        `Schema "${schema}" does not exist. Verify the schema name.`,
-        { code: "SCHEMA_NOT_FOUND" },
-      );
-    }
   }
-  if (table !== undefined) {
-    const schemaCondition = schema !== undefined ? "AND table_schema = $2" : "";
-    const queryParams: unknown[] =
-      schema !== undefined ? [table, schema] : [table];
-    const tableCheck = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables WHERE table_name = $1 ${schemaCondition}`,
-      queryParams,
+  if (table !== undefined && (!tableCheck?.rows || tableCheck.rows.length === 0)) {
+    throw new ValidationError(
+      schema !== undefined
+        ? `Table "${schema}"."${table}" does not exist. Verify the table name and schema.`
+        : `Table "${table}" does not exist. Verify the table name.`,
+      { code: "TABLE_NOT_FOUND" },
     );
-    if (!tableCheck.rows || tableCheck.rows.length === 0) {
-      throw new ValidationError(
-        schema !== undefined
-          ? `Table "${schema}"."${table}" does not exist. Verify the table name and schema.`
-          : `Table "${table}" does not exist. Verify the table name.`,
-        { code: "TABLE_NOT_FOUND" },
-      );
-    }
   }
 }
 
