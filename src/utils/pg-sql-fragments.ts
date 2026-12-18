@@ -336,12 +336,7 @@ function collectCteNames(tokens: readonly PgToken[]): Set<string> {
  * filtering out CTE names declared via `WITH name AS (...)`.
  */
 export function extractSqlRelations(sql: string): ExtractedSqlRelation[] {
-  let tokens: PgToken[];
-  try {
-    tokens = tokenizePgSql(sql);
-  } catch {
-    return [];
-  }
+  const tokens = tokenizePgSql(sql);
   const cteNames = collectCteNames(tokens);
 
   const relations: ExtractedSqlRelation[] = [];

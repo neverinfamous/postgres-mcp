@@ -627,6 +627,9 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(
       extractSqlRelations("SELECT * FROM LATERAL private.secrets"),
     ).toEqual([{ schema: "private", table: "secrets" }]);
+    expect(() =>
+      extractSqlRelations("SELECT 'unterminated FROM private.secrets"),
+    ).toThrow();
 
     expect(detectsSessionDirtyingSql("SELECT 1; SET work_mem = '512MB'")).toBe(true);
     expect(detectsSessionDirtyingSql("SELECT 1; SELECT 2")).toBe(false);
