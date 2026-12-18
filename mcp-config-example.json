@@ -34,8 +34,6 @@
         "AUDIT_REDACT",
         "-e",
         "ALLOWED_IO_ROOTS",
-        "-e",
-        "CODE_MODE_MAX_RESULT_SIZE",
         "writenotenow/postgres-mcp:latest",
         "--tool-filter",
         "codemode",
@@ -56,8 +54,7 @@
         "OAUTH_AUDIENCE": "",
         "AUDIT_BACKUP": "false",
         "AUDIT_REDACT": "false",
-        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs",
-        "CODE_MODE_MAX_RESULT_SIZE": "102400"
+        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs"
       }
     },
     "postgres-mcp-ecosystem": {

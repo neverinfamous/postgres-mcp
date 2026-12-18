@@ -2,17 +2,12 @@
 
 <!-- mcp-name: io.github.neverinfamous/postgres-mcp -->
 
-[![GitHub](https://img.shields.io/badge/GitHub-neverinfamous/postgres--mcp-blue?logo=github)](https://github.com/neverinfamous/postgres-mcp)
 ![GitHub Release](https://img.shields.io/github/v/release/neverinfamous/postgres-mcp)
 [![npm](https://img.shields.io/npm/v/@neverinfamous/postgres-mcp)](https://www.npmjs.com/package/@neverinfamous/postgres-mcp)
 [![Docker Pulls](https://img.shields.io/docker/pulls/writenotenow/postgres-mcp)](https://hub.docker.com/r/writenotenow/postgres-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT) ![E2E](https://img.shields.io/badge/E2E-680%20passing%20%C2%B7%200%20skipped-blue.svg)
-![Status](https://img.shields.io/badge/status-Production%2FStable-brightgreen)
 [![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/postgres-mcp)
-[![Security](https://img.shields.io/badge/Security-Enhanced-green.svg)](SECURITY.md)
-[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue.svg)](https://github.com/neverinfamous/postgres-mcp)
-[![E2E](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml/badge.svg)](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml)
-[![Tests](https://img.shields.io/badge/Tests-3750_passed-success.svg)](https://github.com/neverinfamous/postgres-mcp)
+[![E2E CI Status](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml/badge.svg)](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml)
 [![Coverage](https://img.shields.io/badge/Coverage-81.48%25-yellowgreen.svg)](https://github.com/neverinfamous/postgres-mcp)
 
 **[📚 Full Documentation (Wiki)](https://github.com/neverinfamous/postgres-mcp/wiki)** • **[Changelog](CHANGELOG.md)** • **[Security](SECURITY.md)**
@@ -34,11 +29,11 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows ac
 | **Audit Trails, `SystemDb` & Snapshots**   | JSONL audit logging backed by a `SystemDb` SQLite sidecar (`pg_audit_search`), pre-mutation DDL/data snapshots, and semantic schema/volume drift diffs before safe restore.                                                                  |
 | **25 Resources, 2 Templates & 3 Skills**   | Real-time database meta-awareness via 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 25 prompts. |
 | **Introspection & Migrations**             | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication.                                                                     |
-| **8+ Extension Ecosystems**                | Strictly typed first-class tools for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**.                                                                        |
+| **12 PostgreSQL Extensions**               | Strictly typed first-class tools for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, and **HypoPG**.                                                                        |
 | **Smart Tool Filtering & Meta-Groups**     | Select from 13 workload meta-groups (all `<= 70` tools), `readonly` (192 read-scoped tools), or custom +/- rules across 29 tool groups to stay cleanly within IDE tool limits. |
 | **Enterprise Infrastructure & Telemetry**  | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and opt-in OpenTelemetry.      |
 
-## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc)
+## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc.)
 
 **MCP TOKEN MANAGEMENT**:
 
@@ -121,6 +116,7 @@ pnpm install
 pnpm run build
 node dist/cli.js --transport stdio --postgres postgres://user:password@localhost:5432/database
 ```
+
 ---
 
 ## Code Mode: Maximum Efficiency
@@ -132,7 +128,7 @@ Code executes inside a **hardware-isolated, single-use V8 C++ isolate (`isolated
 - **True V8 heap & realm isolation** — each execution runs in a fresh `ivm.Isolate` (`128 MB` memory limit) with zero Node.js globals (`process`, `require`, `fs`, `fetch`, `WebAssembly` do not exist)
 - **Acorn AST pre-validation** — rejects `with`, dynamic `import()`, `import.meta`, forbidden identifier/member chains, and dynamic computed destructuring before compilation
 - **Readonly & scope enforcement** — `readonly: true` enforces a read-only barrier, and every `pg.<group>.<method>()` call re-verifies OAuth scopes and active `--tool-filter` rules
-- **Hard timeouts & RPC quotas** — unconditional `isolate.dispose()` teardown on wall-clock timeout, plus `200`-call RPC and `100 KB` default result caps (`CODE_MODE_MAX_RESULT_SIZE`)
+- **Hard timeouts & RPC quotas** — unconditional `isolate.dispose()` teardown on wall-clock timeout, plus `200`-call RPC and hardcoded `100 KB` default result caps
 - **Full API access** — enabled tool groups are exposed via `pg.*` (e.g., `pg.core.readQuery()`, `pg.jsonb.extract()`)
 
 ### ⚡ Code Mode Only (Maximum Token Savings)
@@ -448,13 +444,13 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `MCP_HOST`                         | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in)        | `--server-host`                    |
 | `PORT`                             | `3000`      | HTTP port for `http` transport                                                              | `--port`                           |
 | `ALLOWED_IO_ROOTS`                 | —           | Comma-separated/JSON absolute directory roots for host file I/O (required for `http`)       | `--allowed-io-roots`               |
-| `MCP_ALLOWED_HOSTS`                | —           | Comma-separated allowed `Host` header hostnames for HTTP transport                          | `--allowed-hosts`                  |
+| `MCP_ALLOWED_HOSTS`                | —           | Comma-separated allowed `Host` header hostnames for HTTP transport (also `ALLOWED_HOSTS`)   | `--allowed-hosts`                  |
 | `MCP_ALLOW_UNAUTHENTICATED_NETWORK`| `false`     | Permit non-loopback HTTP bind without OAuth or `MCP_AUTH_TOKEN`                             | `--allow-unauthenticated-network`  |
 | `ALLOW_COPY_PROGRAM`               | `false`     | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements                                     | `--allow-copy-program`             |
 | `MCP_AUTH_TOKEN`                   | —           | Simple bearer token for HTTP (and stdio `/metrics`) auth                                    | `--auth-token`                     |
 | `LOG_LEVEL`                        | `info`      | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` | `--log-level`                  |
 | `METADATA_CACHE_TTL_MS`            | `30000`     | Schema cache TTL (ms)                                                                       | —                                  |
-| `POSTGRES_TOOL_FILTER`             | —           | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`)                       | `--tool-filter`                    |
+| `POSTGRES_TOOL_FILTER`             | —           | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`; library `TOOL_FILTER`) | `--tool-filter`                    |
 | `MCP_RATE_LIMIT_MAX`               | `100`       | Rate limit per IP per 1-minute (`60000` ms) window                                          | —                                  |
 | `MCP_REQUEST_TIMEOUT`              | `120000`    | HTTP request timeout (ms, 120s) for Slowloris protection                                    | —                                  |
 | `MCP_HEADERS_TIMEOUT`              | `66000`     | HTTP headers timeout (ms, 66s)                                                              | —                                  |
@@ -479,7 +475,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `AUDIT_BACKUP_MAX_DATA_SIZE`       | `52428800`  | Maximum table size for data capture (bytes)                                                 | `--audit-backup-max-data-size`     |
 | `AUDIT_READS`                      | `false`     | Log read-scoped tool calls (compact entries)                                                | `--audit-reads`                    |
 | `AUDIT_LOG_MAX_SIZE`               | `10485760`  | Max log file size before rotation (bytes). Keeps up to 5 files.                             | `--audit-log-max-size`             |
-| `CODE_MODE_MAX_RESULT_SIZE`        | `102400`    | Max Code Mode serialized result payload in bytes (cap: 50MB)                                | —                                  |
+| `PG_TRANSACTION_IDLE_TIMEOUT_MS`   | `300000`    | Idle timeout in ms before automatic rollback of inactive explicit transactions              | —                                  |
 
 **Opt-In Ecosystem Integrations (PgBouncer, Patroni, pgBackRest):**
 
@@ -496,7 +492,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `PATRONI_URL` / `PATRONI_URLS` | —          | Single or comma-separated Patroni REST API base URLs                               | `--patroni-url` / `--patroni-urls` |
 | `PATRONI_AUTH_TOKEN`         | —            | Patroni REST API Bearer token                                                      | `--patroni-auth-token`           |
 | `PATRONI_USERNAME` / `PATRONI_PASSWORD` | — | Patroni HTTP Basic credentials                                                     | `--patroni-username` / `--patroni-password` |
-| `PATRONI_TLS_CA_FILE` / `CERT_FILE` / `KEY_FILE` | — | mTLS PEM files (read at startup via `O_NOFOLLOW`)                         | `--patroni-tls-ca` / `cert` / `key` |
+| `PATRONI_TLS_CA_FILE` / `PATRONI_TLS_CERT_FILE` / `PATRONI_TLS_KEY_FILE` | — | mTLS PEM files (read at startup via `O_NOFOLLOW`) | `--patroni-tls-ca` / `--patroni-tls-cert` / `--patroni-tls-key` |
 | `PATRONI_ALLOW_HTTP`         | `false`      | Allow plaintext HTTP for non-loopback Patroni endpoints                            | `--patroni-allow-http`           |
 | `PATRONI_ALLOW_PRIVATE_IPS`  | `false`      | Allow RFC1918/ULA cluster IPs (metadata/link-local always blocked)                 | `--patroni-allow-private-ips`    |
 | `PATRONI_TIMEOUT_MS`         | `10000`      | Patroni HTTP request timeout (ms, `1000–60000`)                                    | `--patroni-timeout`              |
@@ -533,6 +529,8 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 > **Pool Tuning for IAM Auth:** For cloud-managed databases with IAM authentication (e.g., AWS RDS, Google Cloud SQL), use `--pool-max` to control pool size.
 
 ### CLI Reference
+
+> **Opt-In Ecosystem CLI Flags:** See the [Opt-In Ecosystem Integrations](#environment-variables) table directly above for `--pgbouncer*`, `--patroni*`, and `--pgbackrest*` flags.
 
 | Flag                                   | Description                                                                                                                                       |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |

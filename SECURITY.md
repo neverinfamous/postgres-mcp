@@ -37,7 +37,7 @@ Code Mode executes JavaScript exclusively inside **hardware-isolated, single-use
 - **RPC Quotas & Tool-Filter / Scope Parity**:
   - `PgApi` only exposes tools enabled by the active `--tool-filter` (preventing sandbox calls from bypassing operator tool filters).
   - Every inner `pg.<group>.<method>()` call re-runs `authorizeToolCall()` against the caller's `AsyncLocalStorage` OAuth context (Captured via `AsyncLocalStorage.snapshot()`).
-  - Enforces a `200`-call RPC quota, `16` max concurrent RPC calls, `2 MB` serialized RPC argument cap, `1,000` log line cap, and `100 KB` default serialized result cap (`CODE_MODE_MAX_RESULT_SIZE`).
+  - Enforces a `200`-call RPC quota, `16` max concurrent RPC calls, `2 MB` serialized RPC argument cap, `1,000` log line cap, and `100 KB` default serialized result cap (`DEFAULT_SECURITY_CONFIG.maxResultSize`).
 
 ---
 

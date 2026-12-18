@@ -6,17 +6,12 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step operations a
 
 **320 Specialized Tools** · **25 Resources + 2 Templates** · **3 Bundled Skills** · **25 AI-Powered Prompts**
 
-[![GitHub](https://img.shields.io/badge/GitHub-neverinfamous/postgres--mcp-blue?logo=github)](https://github.com/neverinfamous/postgres-mcp)
 ![GitHub Release](https://img.shields.io/github/v/release/neverinfamous/postgres-mcp)
 [![Docker Pulls](https://img.shields.io/docker/pulls/writenotenow/postgres-mcp)](https://hub.docker.com/r/writenotenow/postgres-mcp)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT) ![E2E](https://img.shields.io/badge/E2E-680%20passing%20%C2%B7%200%20skipped-blue.svg)
 [![MCP](https://img.shields.io/badge/MCP-Registry-green.svg)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/postgres-mcp)
 [![npm](https://img.shields.io/npm/v/@neverinfamous/postgres-mcp)](https://www.npmjs.com/package/@neverinfamous/postgres-mcp)
-[![Security](https://img.shields.io/badge/Security-Enhanced-green.svg)](https://github.com/neverinfamous/postgres-mcp/blob/main/SECURITY.md)
-![Status](https://img.shields.io/badge/status-Production%2FStable-brightgreen)
-[![TypeScript](https://img.shields.io/badge/TypeScript-Strict-blue.svg)](https://github.com/neverinfamous/postgres-mcp)
-[![E2E](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml/badge.svg)](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml)
-[![Tests](https://img.shields.io/badge/Tests-3750_passed-success.svg)](https://github.com/neverinfamous/postgres-mcp)
+[![E2E CI Status](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml/badge.svg)](https://github.com/neverinfamous/postgres-mcp/actions/workflows/e2e.yml)
 [![Coverage](https://img.shields.io/badge/Coverage-81.48%25-yellowgreen.svg)](https://github.com/neverinfamous/postgres-mcp)
 
 **[GitHub](https://github.com/neverinfamous/postgres-mcp)** • **[npm Package](https://www.npmjs.com/package/@neverinfamous/postgres-mcp)** • **[MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.neverinfamous/postgres-mcp)** • **[Wiki](https://github.com/neverinfamous/postgres-mcp/wiki)** • **[Tool Reference](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Reference)** • **[Changelog](https://github.com/neverinfamous/postgres-mcp/blob/main/CHANGELOG.md)**
@@ -44,11 +39,11 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step operations a
 - **Audit Resource**: Use the `postgres://audit` resource to review session-level token consumption and identify high-cost operations.
 - **Proactive Efficiency**: If operations are consuming high token counts, prefer code mode and proactively use `limit` parameters.
 
-### Extension Support
+## Extension Support
 
 First-class typed tools and graceful availability detection for `pgvector` (16), `PostGIS` (15), `pg_partman` (10), `pgcrypto` (9), `pg_cron` (8), `ltree` (8), `pg_stat_kcache` (7), `citext` (6), `pg_stat_statements`, `pg_trgm`, `fuzzystrmatch`, and `HypoPG`. See the **[Extension Overview Wiki →](https://github.com/neverinfamous/postgres-mcp/wiki/Extension-Overview)**.
 
-### MCP Resources (25 Static + 2 Templates + 3 Bundled Skills)
+## MCP Resources (25 Static + 2 Templates + 3 Bundled Skills)
 
 Real-time database meta-awareness, runtime telemetry, and SEP-2640 bundled skills (`resources/subscribe` supported on `health`, `schema`, `tables`, `table/{name}`):
 
@@ -68,7 +63,7 @@ Real-time database meta-awareness, runtime telemetry, and SEP-2640 bundled skill
 
 **[Full resources list →](https://github.com/neverinfamous/postgres-mcp#-resources-templates--bundled-skills)**
 
-### MCP Prompts (25)
+## MCP Prompts (25)
 
 Guided workflows for complex operations:
 
@@ -172,12 +167,12 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `MCP_HOST` | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in) |
 | `PORT` | `3000` | HTTP port for `http` transport |
 | `ALLOWED_IO_ROOTS` | — | Allowed absolute directory roots for host file I/O (required for `http` transport) |
-| `MCP_ALLOWED_HOSTS` | — | Comma-separated allowed `Host` header hostnames for HTTP transport |
+| `MCP_ALLOWED_HOSTS` | — | Comma-separated allowed `Host` header hostnames for HTTP transport (also `ALLOWED_HOSTS`) |
 | `MCP_ALLOW_UNAUTHENTICATED_NETWORK` | `false` | Permit non-loopback HTTP bind without OAuth or `MCP_AUTH_TOKEN` |
 | `ALLOW_COPY_PROGRAM` | `false` | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements |
 | `LOG_LEVEL` | `info` | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` |
 | `METADATA_CACHE_TTL_MS` | `30000` | Schema cache TTL (ms) |
-| `POSTGRES_TOOL_FILTER` | — | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`) |
+| `POSTGRES_TOOL_FILTER` | — | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`; library `TOOL_FILTER`) |
 | `MCP_RATE_LIMIT_MAX` | `100` | Rate limit per IP per 1-minute window |
 | `MCP_REQUEST_TIMEOUT` | `120000` | HTTP request timeout (ms, 120s) for Slowloris protection |
 | `MCP_HEADERS_TIMEOUT` | `66000` | HTTP headers timeout (ms, 66s) |
@@ -192,7 +187,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `OAUTH_CLOCK_TOLERANCE` | `60` | Clock tolerance in seconds |
 | `MCP_OPENTELEMETRY` | `false` | Enable MCP SDK OpenTelemetry spans, metrics, and `_meta` trace propagation |
 | `MCP_METRICS_EXPORT` | — | Expose Prometheus `/metrics` endpoint (`prometheus` or `true`) |
-| `MCP_METRICS_PORT` | `9464` | Standalone Prometheus `/metrics` port in `stdio` mode (binds to `MCP_HOST`) |
+| `MCP_METRICS_PORT` | `9464` | Standalone Prometheus `/metrics` port in `stdio` mode (binds to `127.0.0.1` or `--server-host`) |
 | `AUDIT_LOG_PATH` | — | Audit log file path (`stderr` for container logs; creates `<path>.sqlite` `SystemDb`) |
 | `AUDIT_READ_PATH` | — | Separate read-only JSONL audit path for Split-Path exporter delta ingestion |
 | `AUDIT_REDACT` | `false` | Omit tool arguments from audit entries |
@@ -203,13 +198,13 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `AUDIT_BACKUP_MAX_DATA_SIZE` | `52428800` | Maximum table size for data capture (bytes) |
 | `AUDIT_READS` | `false` | Log read-scoped tool calls (compact entries) |
 | `AUDIT_LOG_MAX_SIZE` | `10485760` | Max log file size before rotation (bytes). Keeps up to 5 files. |
-| `CODE_MODE_MAX_RESULT_SIZE` | `102400` | Max Code Mode serialized result payload in bytes (cap: 50MB) |
+| `PG_TRANSACTION_IDLE_TIMEOUT_MS` | `300000` | Idle timeout in ms before automatic rollback of inactive explicit transactions |
 
 > **Aliases:** `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE` (and `HOST` for `MCP_HOST`) are also supported.
 
 > **Config Files & Diagnostics:** Mount a YAML (`.yaml`/`.yml`) or JSON (`.json`) configuration file and pass `--config /etc/postgres-mcp/config.yaml` (or `-e MCP_CONFIG_FILE=/etc/postgres-mcp/config.yaml`). Run `docker run --rm writenotenow/postgres-mcp:latest --dump-config` to print the effective secret-redacted configuration as JSON and exit.
 
-> **Opt-In Ecosystem Integrations:** `PGBOUNCER_*` (`PGBOUNCER_URL`/`HOST`/`PORT`/`USER`/`PASSWORD`/`DATABASE`/`SSL`/`TIMEOUT_MS`), `PATRONI_*` (`PATRONI_URL`/`URLS`/`AUTH_TOKEN`/`TLS_*_FILE`/`ALLOW_HTTP`/`ALLOW_PRIVATE_IPS`/`TIMEOUT_MS`), and `PGBACKREST_*` (`PGBACKREST_PATH`/`CONFIG`/`STANZA`/`REPO_PATH`/`DOCKER_CONTAINER`/`TIMEOUT_MS`, `ALLOW_PGBACKREST_RESTORE`) are disabled by default — see the [Configuration Reference](https://github.com/neverinfamous/postgres-mcp#configuration).
+> **Opt-In Ecosystem Integrations:** `PGBOUNCER_*` (`PGBOUNCER_URL`/`HOST`/`PORT`/`USER`/`PASSWORD`/`DATABASE`/`SSL`/`TIMEOUT_MS`), `PATRONI_*` (`PATRONI_URL`/`URLS`/`AUTH_TOKEN`/`USERNAME`/`PASSWORD`/`TLS_*_FILE`/`ALLOW_HTTP`/`ALLOW_PRIVATE_IPS`/`TIMEOUT_MS`), and `PGBACKREST_*` (`PGBACKREST_PATH`/`CONFIG`/`STANZA`/`REPO_PATH`/`DOCKER_CONTAINER`/`TIMEOUT_MS`, `ALLOW_PGBACKREST_RESTORE`) are disabled by default — see the [Configuration Reference](https://github.com/neverinfamous/postgres-mcp#-configuration).
 
 ### OAuth 2.1 Scopes
 
@@ -251,62 +246,45 @@ When `OAUTH_ENABLED=true`, tool calls, Code Mode `pg.*` RPCs, resources, and pro
 | `readonly` | 192 | Built-in preset: all read-scoped tools across every group |
 | `all` | 320 | Built-in preset: all 320 tools across all 29 groups |
 
-### What Can You Filter?
+> **Syntax:** Pass presets, meta-groups, raw groups (`core,jsonb`), tool names (`pg_read_query`), or `+group`/`-tool` modifiers to `--tool-filter` — see the [Tool Filtering Wiki](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering) for all 29 groups.
 
-The `--tool-filter` argument accepts **presets**, **meta-groups**, **raw groups**, or **tool names**:
+## 🏷️ Supported Tags & Variants
 
-| Filter Pattern | Example | Description |
-| --- | --- | --- |
-| Meta-group | `starter` or `dba-monitor` | Curated workload bundle (includes `codemode`) |
-| Raw groups | `core,jsonb,transactions` | Exact group whitelist (add `,codemode` if needed) |
-| Tool names | `pg_read_query,pg_explain` | Custom tool selection |
-| Group + Tool | `core,+pg_stat_statements` | Extend a group |
-| Group - Tool | `starter,-pg_drop_table` | Remove specific tools |
+All tags are multi-arch (`linux/amd64` + `linux/arm64`) built on `node:24-alpine`:
 
-### Tool Groups (29 Available — 320 Tools Total)
+| Tag | Purpose |
+| --- | --- |
+| `vX.Y.Z` (e.g., `v4.0.0`) | Pinned SemVer release (**recommended for production**) |
+| `latest` | Latest stable release from `main` |
+| `sha-<short>` | Immutable commit-pinned build for reproducible rollouts |
 
-| Group | Tools | Description |
-| --- | --- | --- |
-| `codemode` | 1 | Code Mode (`pg_execute_code` — `isolated-vm` V8 isolate) 🌟 **Recommended** |
-| `core` | 24 | Read/write queries (cursor/streaming), tables, indexes, convenience & 4 OCC tools |
-| `transactions` | 8 | BEGIN, COMMIT, ROLLBACK, savepoints, atomic batch execute, status |
-| `jsonb` | 20 | JSONB manipulation, SQL/JSON path queries, indexing, security scan, pretty-print |
-| `text` | 13 | Full-text search (sanitized, paginated, optional `includeFacets`), fuzzy matching |
-| `performance` | 24 | EXPLAIN, query analysis, HypoPG recommendations, diagnostics, anomaly detection |
-| `admin` | 13 | VACUUM, ANALYZE, REINDEX, insights, `pg_server_config`, `pg_audit_search` |
-| `monitoring` | 9 | Database sizes, connections, settings, capacity planning, `pg_system_health` |
-| `replication` | 7 | Physical & logical replication status, lag, slots, WAL, and WAL receiver |
-| `backup` | 12 | pg_dump, COPY, restore validation, pre-mutation audit snapshots & diffs |
-| `schema` | 12 | Schemas, views, sequences, functions, triggers, constraints |
-| `introspection` | 6 | Dependency graphs, topological sort, cascade simulation, schema snapshots |
-| `migration` | 6 | Schema migration tracking, atomic apply, rollback, SHA-256 deduplication |
-| `partitioning` | 6 | Native RANGE, LIST, and HASH partition management |
-| `stats` | 19 | Statistical analysis, regression, window functions, outlier detection |
-| `vector` | 16 | pgvector (AI/ML similarity search, HNSW/IVFFlat, hybrid search, clustering) |
-| `postgis` | 15 | PostGIS (geospatial queries, spatial indexes, transforms, clustering) |
-| `cron` | 8 | pg_cron (job scheduling, cross-DB jobs, execution history) |
-| `partman` | 10 | pg_partman (automated partition lifecycle, retention, health analysis) |
-| `kcache` | 7 | pg_stat_kcache (OS-level CPU and filesystem I/O stats) |
-| `citext` | 6 | citext (case-insensitive text columns and schema advisor) |
-| `ltree` | 8 | ltree (hierarchical tree label queries and GiST indexing) |
-| `pgcrypto` | 9 | pgcrypto (hashing, HMAC, PGP encryption, UUIDs, salts) |
-| `security` | 9 | Security auditing, SSL/TLS, `pg_hba` firewall, PII masking, privilege analysis |
-| `roles` | 12 | Role lifecycle, privileges, memberships, isolated `SET LOCAL ROLE`, RLS |
-| `docstore` | 9 | JSONB document collections (NoSQL-style CRUD and expression indexing) |
-| `pgbouncer` | 11 | Opt-in PgBouncer admin console inspection & graceful pool control |
-| `patroni` | 10 | Opt-in Patroni HA REST API status, health, switchover, failover & pause |
-| `pgbackrest` | 10 | Opt-in pgBackRest CLI backup info, check, verify, expire & guarded restore |
+## 🐳 `docker compose` (`compose.yaml`) Quick Start
 
-### Syntax Reference
+```yaml
+services:
+  postgres-mcp:
+    image: writenotenow/postgres-mcp:v4.0.0
+    ports:
+      - "3000:3000"
+    environment:
+      POSTGRES_URL: postgres://postgres:secret@postgres:5432/app
+      MCP_TRANSPORT: http
+      MCP_HOST: 0.0.0.0
+      MCP_AUTH_TOKEN: change-me-in-production
+      ALLOWED_IO_ROOTS: /var/log/postgres-mcp
+      AUDIT_LOG_PATH: /var/log/postgres-mcp/audit.jsonl
+    volumes:
+      - ./logs:/var/log/postgres-mcp
+    command: ["--tool-filter", "starter"]
+```
 
-| Prefix | Target | Example | Effect |
-| --- | --- | --- | --- |
-| _(none)_ | Group | `core` | **Whitelist Mode:** Enable ONLY this group |
-| _(none)_ | Tool | `pg_read_query` | **Whitelist Mode:** Enable ONLY this tool |
-| `+` | Group | `+vector` | Add tools from this group to current set |
-| `-` | Group | `-admin` | Remove tools in this group from current set |
-| `+` | Tool | `+pg_explain` | Add one specific tool |
-| `-` | Tool | `-pg_drop_table` | Remove one specific tool |
+## 📁 Volumes, Persistence & Non-Root Permissions
+
+The container runs as non-root `appuser` (UID `1001`, GID `1001`). Bind-mounted host directories for `--audit-log`, the `SystemDb` SQLite sidecar (`<audit-log>.sqlite`), pre-mutation snapshots, or `--config` files must be readable/writable by `1001:1001`:
+
+```bash
+mkdir -p ./logs && chown 1001:1001 ./logs
+```
 
 ## 🌐 Streamable HTTP Transport (Remote Access)
 
@@ -353,7 +331,11 @@ docker run --rm -p 3000:3000 \
 
 Stateful sessions use `Mcp-Session-Id` and are managed by `StreamableSessionManager` (principal-bound, `1,000` global / `50` per-principal cap, 30-minute idle timeout, 24-hour TTL, and in-flight request ref-counting). Built-in Docker `HEALTHCHECK` validates `/health` in HTTP mode and runtime health in stdio mode.
 
-## 🛡️ Supply Chain Security
+## 🛡️ Supply Chain & Hardening
+
+- **Non-Root & Stripped Runtime**: Runs as UID `1001` (`appuser`) on `node:24-alpine` with `curl`, `npm`, `npx`, and `corepack` removed from the final image.
+- **Attestations & CVE Gates**: Multi-arch builds include BuildKit SBOM + `provenance: mode=max` attestations, gated by Docker Scout and Trivy zero-fixable-CVE checks before release.
+- **Automated Hub Sync**: This description is synced to Docker Hub on release tags via `peter-evans/dockerhub-description`.
 
 For reproducible builds, use SHA-pinned images:
 

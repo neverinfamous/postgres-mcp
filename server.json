@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.neverinfamous/postgres-mcp",
   "title": "PostgreSQL MCP Server",
-  "description": "PostgreSQL MCP server with connection pooling, tool filtering, and full extension support",
+  "description": "PostgreSQL MCP server with 320 tools, isolated-vm V8 Code Mode, OAuth 2.1, Streamable HTTP, SystemDb audit, Prometheus/OTel, PgBouncer/Patroni/pgBackRest, and 12 extensions",
   "version": "4.0.0",
   "packages": [
     {
@@ -29,7 +29,16 @@
     "model-context-protocol",
     "database",
     "ai",
-    "typescript"
+    "typescript",
+    "code-mode",
+    "oauth2",
+    "pgvector",
+    "postgis",
+    "pgbouncer",
+    "patroni",
+    "pgbackrest",
+    "prometheus",
+    "opentelemetry"
   ],
   "author": {
     "name": "Adamic.tech"

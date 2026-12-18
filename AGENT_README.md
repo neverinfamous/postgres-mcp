@@ -1,6 +1,6 @@
 # Agent Quick Reference: postgres-mcp
 
-> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.5.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering & meta-groups across 29 tool groups (320 tools), `isolated-vm` V8 isolate Code Mode, OAuth 2.1, `ALLOWED_IO_ROOTS` filesystem sandboxing, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, `MetricsRegistry` (`postgres://metrics` + Prometheus `/metrics`), `SystemDb` SQLite sidecar (`pg_audit_search`), opt-in OpenTelemetry, opt-in ecosystem integrations (`PgBouncer`, `Patroni`, `pgBackRest`), dedicated `replication` group, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`).
+> PostgreSQL MCP Server binding the Model Context Protocol (MCP SDK v2.5.0) to a secure PostgreSQL backend with connection pooling, smart tool filtering & meta-groups across 29 tool groups (320 tools), `isolated-vm` V8 isolate Code Mode, OAuth 2.1, `ALLOWED_IO_ROOTS` filesystem sandboxing, SEP-2640 bundled skills (`skill://`), SEP-2549 cache hints, `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, `MetricsRegistry` (`postgres://metrics` + Prometheus `/metrics`), `SystemDb` SQLite sidecar (`pg_audit_search`), opt-in OpenTelemetry, opt-in ecosystem integrations (`PgBouncer`, `Patroni`, `pgBackRest`), dedicated `replication` group, and first-class extension ecosystems (`pgvector`, `PostGIS`, `pg_cron`, `pg_partman`, `pgcrypto`, `citext`, `ltree`, `pg_stat_kcache`, `HypoPG`).
 
 ## Key Commands (`pnpm`)
 
@@ -54,8 +54,8 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (28 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (352 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── __tests__/ (30 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── adapters/ (354 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (10 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (14 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
