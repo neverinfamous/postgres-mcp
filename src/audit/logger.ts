@@ -12,6 +12,7 @@
 import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname } from "node:path";
+import { readRecentAuditJsonl } from "./logger-tail.js";
 import {
   asBoolean,
   asNumber,
@@ -331,61 +332,14 @@ export class AuditLogger {
       }
     }
 
-    try {
-      if (this.allowedIoRoots !== undefined) {
-        assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
-      }
-      const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
-      if (noFollowFlag === 0) {
-        await this.assertNotSymlink(this.config.logPath);
-      }
-      // Open directly — avoids TOCTOU race between stat() and open()
-      let fh: Awaited<ReturnType<typeof open>>;
-      try {
-        fh = await open(
-          this.config.logPath,
-          fsConstants.O_RDONLY | noFollowFlag,
-        );
-      } catch {
-        // File does not exist yet
-        return [];
-      }
-
-      try {
-        // fstat on open descriptor — avoids path-based TOCTOU race
-        const info = await fh.stat();
-        const fileSize = info.size;
-        if (fileSize === 0) return [];
-
-        // Read only the tail of the file — avoids loading entire log into memory
-        const readSize = Math.min(fileSize, TAIL_READ_BYTES);
-        const startOffset = fileSize - readSize;
-
-        const buf = Buffer.alloc(readSize);
-        await fh.read(buf, 0, readSize, startOffset);
-        const chunk = buf.toString("utf-8");
-
-        // Split into lines: if we started mid-file, discard the first
-        // (likely partial) line
-        const rawLines = chunk.split("\n").filter(Boolean);
-        const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
-        const tail = lines.slice(-count);
-
-        return tail.reduce<AuditEntry[]>((acc, line) => {
-          try {
-            const entry = parseAuditEntry(JSON.parse(line));
-            if (entry) acc.push(entry);
-          } catch {
-            // Gracefully ignore corrupted or partial log entries
-          }
-          return acc;
-        }, []);
-      } finally {
-        await fh.close();
-      }
-    } catch {
-      return [];
-    }
+    return readRecentAuditJsonl({
+      logPath: this.config.logPath,
+      count,
+      tailReadBytes: TAIL_READ_BYTES,
+      allowedIoRoots: this.allowedIoRoots,
+      assertNotSymlink: (p) => this.assertNotSymlink(p),
+      parseAuditEntry,
+    });
   }
 
   private async assertNotSymlink(targetPath: string): Promise<Stats | null> {

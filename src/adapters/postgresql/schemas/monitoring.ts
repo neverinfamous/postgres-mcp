@@ -152,20 +152,28 @@ export const CapacityPlanningSchema = z.preprocess(
   defaultToEmpty,
   CapacityPlanningSchemaBase.extend({
     projectionDays: z
-      .preprocess(coerceStrictNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(0, { error: "Projection days must be a non-negative number" })
+          .max(36500)
+          .optional(),
+      )
       .optional(),
-    days: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
+    days: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(0, { error: "Projection days must be a non-negative number" })
+          .max(36500)
+          .optional(),
+      )
+      .optional(),
   })
-    .refine(
-      (data) => {
-        const val = data.projectionDays ?? data.days;
-        return val === undefined || val >= 0;
-      },
-      {
-        error: "Projection days must be a non-negative number",
-        path: ["days"],
-      },
-    )
     .transform((data) => ({
       ...data,
       projectionDays: data.projectionDays ?? data.days ?? 90,

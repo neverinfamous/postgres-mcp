@@ -876,6 +876,52 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       "TRUNCATE allowed_table, public.secret_table CASCADE",
     ).map((r) => `${r.schema ?? ""}.${r.table}`);
     expect(truncTables).toEqual([".allowed_table", "public.secret_table"]);
+
+    // 3-part catalog.schema.table parsing must emit { schema, table }, not { catalog, schema }
+    const threePartSelect = extractSqlRelations(
+      "SELECT * FROM app.secret.credentials",
+    );
+    expect(threePartSelect).toEqual([{ schema: "secret", table: "credentials" }]);
+    const threePartUpdate = extractSqlRelations(
+      "UPDATE app.secret.credentials SET x = 1",
+    );
+    expect(threePartUpdate).toEqual([{ schema: "secret", table: "credentials" }]);
+    const threePartDelete = extractSqlRelations(
+      "DELETE FROM app.secret.credentials",
+    );
+    expect(threePartDelete).toEqual([{ schema: "secret", table: "credentials" }]);
+    const threePartInsert = extractSqlRelations(
+      "INSERT INTO app.secret.credentials VALUES (1)",
+    );
+    expect(threePartInsert).toEqual([{ schema: "secret", table: "credentials" }]);
+    const threePartFn = extractSqlRelations(
+      "SELECT * FROM app.myschema.myfunc(1)",
+    );
+    expect(threePartFn).toEqual([]);
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:app"] },
+        "pg_read_query",
+        { sql: "SELECT * FROM app.secret.credentials" },
+        "app",
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:secret"] },
+        "pg_read_query",
+        { sql: "SELECT * FROM app.secret.credentials" },
+        "app",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:secret:credentials"] },
+        "pg_read_query",
+        { sql: "SELECT * FROM app.secret.credentials" },
+        "app",
+      ),
+    ).not.toThrow();
   });
 
   it("enforces pg.help() call quota in isolated-vm Code Mode", async () => {

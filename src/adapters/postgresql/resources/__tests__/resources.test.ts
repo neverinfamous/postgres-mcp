@@ -4149,10 +4149,14 @@ describe("Activity Resource (Branch Coverage)", () => {
       mockContext,
     )) as {
       total: number;
+      truncated: boolean;
+      connections: unknown[];
       byState: { state: string; count: number }[];
     };
 
-    expect(result.total).toBe(0);
+    expect(result.total).toBe(2);
+    expect(result.truncated).toBe(true);
+    expect(result.connections).toEqual([]);
     expect(result.byState).toHaveLength(1);
   });
 });

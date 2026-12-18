@@ -73,6 +73,9 @@ function parseTableAndSchema(arg0: unknown): {
   if (typeof arg0 === "string") {
     if (arg0.includes(".")) {
       const parts = arg0.split(".");
+      if (parts.length !== 2) {
+        return { tableName: "", schemaName: "public" };
+      }
       schemaName = parts[0] ?? "public";
       tableName = parts[1] ?? "";
     } else {
@@ -86,6 +89,9 @@ function parseTableAndSchema(arg0: unknown): {
     if (typeof tableVal === "string") {
       if (tableVal.includes(".")) {
         const parts = tableVal.split(".");
+        if (parts.length !== 2) {
+          return { tableName: "", schemaName: "public" };
+        }
         schemaName = parts[0] ?? "public";
         tableName = parts[1] ?? "";
       } else {
@@ -116,7 +122,7 @@ function registerLongRunningQueriesWrapper(
   api["longRunningQueries"] = async (...args: unknown[]) => {
     let minSeconds: number | undefined;
     const arg0 = args[0];
-    if (typeof arg0 === "number") {
+    if (typeof arg0 === "number" && Number.isFinite(arg0) && arg0 >= 0) {
       minSeconds = arg0;
     } else if (isRecord(arg0)) {
       const secVal =
@@ -124,10 +130,15 @@ function registerLongRunningQueriesWrapper(
         arg0["threshold"] ??
         arg0["minSeconds"] ??
         arg0["minDuration"];
-      if (typeof secVal === "number") minSeconds = secVal;
+      if (typeof secVal === "number" && Number.isFinite(secVal) && secVal >= 0) {
+        minSeconds = secVal;
+      }
     }
 
     const rawResult = await statActivityFn({ includeIdle: false });
+    if (isRecord(rawResult) && rawResult["success"] === false) {
+      return rawResult;
+    }
     const connections = isRecord(rawResult)
       ? asRecordArray(rawResult["connections"])
       : [];

@@ -133,7 +133,7 @@ export function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   return false;
 }
 
-function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean {
+export function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean {
   let depth = 0;
   let inString = false;
   let escaped = false;

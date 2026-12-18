@@ -4,8 +4,14 @@
  * CLI flag lookup tables and help text constants.
  */
 
+import type { OAuthConfig } from "../types/index.js";
 import { VERSION } from "../utils/version.js";
-import type { IntBounds } from "./config.js";
+import {
+  nonEmptyEnv,
+  parseStrictCliInt,
+  parseStrictEnvBoolean,
+  type IntBounds,
+} from "./config.js";
 
 export interface IntFlagSpec<K extends string> {
   key: K;
@@ -224,4 +230,39 @@ Other:
   --version, -v             Show version
   --help, -h                Show this help
 \n`);
+}
+
+export function buildOAuthFromEnv(
+  acc: ArgAccumulator,
+  env: NodeJS.ProcessEnv,
+): OAuthConfig | undefined {
+  const enabled =
+    acc.oauthEnabled ||
+    (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
+  if (!enabled) return undefined;
+  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
+  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
+  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
+  const resourceUri =
+    acc.oauthResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
+  const rawTolerance = nonEmptyEnv(env["OAUTH_CLOCK_TOLERANCE"]);
+  const clockTolerance =
+    acc.oauthClockTolerance ??
+    (rawTolerance !== undefined
+      ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
+          min: 0,
+          max: 3600,
+        })
+      : undefined);
+
+  const oauth: OAuthConfig = { enabled: true };
+  if (issuer) {
+    oauth.authorizationServerUrl = issuer;
+    oauth.issuer = issuer;
+  }
+  if (audience) oauth.audience = audience;
+  if (jwksUri) oauth.jwksUri = jwksUri;
+  if (resourceUri) oauth.resourceUri = resourceUri;
+  if (clockTolerance !== undefined) oauth.clockTolerance = clockTolerance;
+  return oauth;
 }

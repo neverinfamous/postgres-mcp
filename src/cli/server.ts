@@ -45,7 +45,6 @@ export interface ServerCliOptions {
   allowUnauthenticatedNetwork?: boolean;
   openTelemetry?: boolean;
   metricsExport?: boolean | "prometheus";
-  metricsPort?: number;
 }
 
 export async function startStdioServer(
@@ -259,7 +258,8 @@ export async function startHttpServer(
     throw err;
   }
 
-  logger.info(`PostgreSQL MCP Server started on http://${host}:${String(port)}`);
+  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  logger.info(`PostgreSQL MCP Server started on http://${urlHost}:${String(port)}`);
   if (oauthConfig?.enabled) {
     logger.info(
       "OAuth 2.1 protected resource metadata available at /.well-known/oauth-protected-resource",

@@ -282,7 +282,11 @@ export function buildPatroniConfig(
     options.patroniUsername,
     "--patroni-username",
   );
-  const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
+  // Validate blank CLI TLS options eagerly even if Patroni is unconfigured,
+  // but defer disk reads until rawUrls is confirmed defined.
+  rejectBlankCliOption(options.patroniTlsCa, "--patroni-tls-ca");
+  rejectBlankCliOption(options.patroniTlsCert, "--patroni-tls-cert");
+  rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");
 
   const rawUrls =
     explicitUrls ??
@@ -290,6 +294,8 @@ export function buildPatroniConfig(
     nonEmptyEnv(env["PATRONI_URLS"]) ??
     nonEmptyEnv(env["PATRONI_URL"]);
   if (rawUrls === undefined) return undefined;
+
+  const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
 
   const urls = parsePatroniUrls(rawUrls);
   if (urls.length === 0) {

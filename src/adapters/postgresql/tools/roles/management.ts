@@ -5,7 +5,6 @@
  * 4 tools total.
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { QueryError, ValidationError } from "../../../../types/errors.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -148,9 +147,6 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
           count: roles.length,
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_role_list" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_role_list" });
       }
     },
@@ -250,9 +246,6 @@ async function handleRoleCreate(
       name: parsed.name,
     };
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_role_create" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_role_create" });
   }
 }
@@ -317,16 +310,17 @@ export function createRoleDropTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        await adapter.executeQuery(`DROP ROLE "${parsed.name}"`);
+        await adapter.executeQuery(
+          parsed.ifExists
+            ? `DROP ROLE IF EXISTS "${parsed.name}"`
+            : `DROP ROLE "${parsed.name}"`,
+        );
 
         return {
           success: true,
           name: parsed.name,
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_role_drop" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_role_drop" });
       }
     },
@@ -408,11 +402,6 @@ export function createRoleAttributesTool(
           },
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_role_attributes",
-          });
-        }
         return formatHandlerErrorResponse(err, {
           tool: "pg_role_attributes",
         });

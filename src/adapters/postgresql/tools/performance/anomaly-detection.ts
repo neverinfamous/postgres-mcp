@@ -241,6 +241,7 @@ async function handleDetectBloatRisk(
     }
 
     let schemaFilter: string;
+    let queryParams: unknown[] = [];
     if (schema) {
       validateIdentifier(schema);
       const schemaCheck = await adapter.executeQuery(
@@ -256,12 +257,14 @@ async function handleDetectBloatRisk(
           recoverable: false,
         };
       }
-      schemaFilter = `AND schemaname = '${schema}'`;
+      schemaFilter = `AND schemaname = $1`;
+      queryParams = [schema];
     } else {
       schemaFilter = `AND schemaname NOT IN ('pg_catalog', 'information_schema', 'cron', 'topology', 'tiger', 'tiger_data')`;
     }
 
-    const result = await adapter.executeQuery(`
+    const result = await adapter.executeQuery(
+      `
       WITH top_bloat AS (
         SELECT relid, schemaname AS schema, relname AS table_name,
                n_live_tup AS live_tuples, n_dead_tup AS dead_tuples,
@@ -279,7 +282,9 @@ async function handleDetectBloatRisk(
       SELECT schema, table_name, live_tuples, dead_tuples, dead_pct,
              total_bytes, pg_size_pretty(total_bytes) AS total_size,
              last_vacuum, last_autovacuum, last_analyze, last_autoanalyze, vacuum_count, autovacuum_count, autoanalyze_count, seconds_since_vacuum
-      FROM top_bloat`);
+      FROM top_bloat`,
+      queryParams,
+    );
 
     const tables = (result.rows ?? [])
       .map((row) => scoreBloatRiskRow(row))

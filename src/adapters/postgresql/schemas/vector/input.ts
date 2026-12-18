@@ -66,7 +66,16 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
       resolvedTable = parts[1] ?? resolvedTable;
     }
 
-    const rawLimit = data.limit !== undefined ? Number(data.limit) : undefined;
+    let rawLimit: number | undefined;
+    if (data.limit !== undefined) {
+      if (typeof data.limit === "number") {
+        rawLimit = data.limit;
+      } else if (typeof data.limit === "string" && data.limit.trim() !== "") {
+        rawLimit = Number(data.limit);
+      } else {
+        rawLimit = Number.NaN;
+      }
+    }
 
     if (
       rawLimit !== undefined &&

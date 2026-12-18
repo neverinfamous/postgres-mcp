@@ -186,13 +186,29 @@ function readSingleRelation(
     tokens[idx + 1]?.kind === "dot" &&
     (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
   ) {
-    const tbl = tokens[idx + 2];
+    const second = tokens[idx + 2];
+    if (
+      idx + 4 < end &&
+      tokens[idx + 3]?.kind === "dot" &&
+      (tokens[idx + 4]?.kind === "word" || tokens[idx + 4]?.kind === "ident")
+    ) {
+      const third = tokens[idx + 4];
+      if (allowFunctionCall && tokens[idx + 5]?.kind === "lparen") {
+        const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 5, tokens.length), end);
+        dispatchSubRange(tokens, parenEnd, idx + 6, closeAfter - 1, cteNames, relations, pendingRanges, depth);
+        return closeAfter;
+      }
+      if (second !== undefined && third !== undefined) {
+        relations.push({ schema: second.raw, table: third.raw });
+      }
+      return idx + 5;
+    }
     if (allowFunctionCall && tokens[idx + 3]?.kind === "lparen") {
       const closeAfter = Math.min(skipParenGroup(parenEnd, idx + 3, tokens.length), end);
       dispatchSubRange(tokens, parenEnd, idx + 4, closeAfter - 1, cteNames, relations, pendingRanges, depth);
       return closeAfter;
     }
-    if (tbl !== undefined) relations.push({ schema: first.raw, table: tbl.raw });
+    if (second !== undefined) relations.push({ schema: first.raw, table: second.raw });
     return idx + 3;
   }
   if (!cteNames.has(cteKey(first))) relations.push({ table: first.raw });

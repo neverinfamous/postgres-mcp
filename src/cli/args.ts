@@ -11,12 +11,14 @@ import type {
   EcosystemConfig,
   OAuthConfig,
 } from "../types/index.js";
+import { ValidationError } from "../types/errors.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import {
   nonEmptyEnv,
   parseStrictCliInt,
   parseStrictEnvBoolean,
+  rejectBlankCliOption,
   resolveEnvPostgresUrl,
   resolveLogLevelOption,
   resolveMetricsExportOption,
@@ -28,6 +30,7 @@ import {
   INT_RESULT_FLAGS,
   STRING_ACC_FLAGS,
   STRING_RESULT_FLAGS,
+  buildOAuthFromEnv,
   printHelp,
   printVersion,
   type ArgAccumulator,
@@ -131,47 +134,14 @@ function parseConnectionString(
   return config;
 }
 
-function buildOAuthFromEnv(
-  acc: ArgAccumulator,
-  env: NodeJS.ProcessEnv,
-): OAuthConfig | undefined {
-  const enabled =
-    acc.oauthEnabled ||
-    (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
-  if (!enabled) return undefined;
-  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
-  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
-  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
-  const resourceUri =
-    acc.oauthResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
-  const rawTolerance = nonEmptyEnv(env["OAUTH_CLOCK_TOLERANCE"]);
-  const clockTolerance =
-    acc.oauthClockTolerance ??
-    (rawTolerance !== undefined
-      ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
-          min: 0,
-          max: 3600,
-        })
-      : undefined);
-
-  const oauth: OAuthConfig = { enabled: true };
-  if (issuer) {
-    oauth.authorizationServerUrl = issuer;
-    oauth.issuer = issuer;
-  }
-  if (audience) oauth.audience = audience;
-  if (jwksUri) oauth.jwksUri = jwksUri;
-  if (resourceUri) oauth.resourceUri = resourceUri;
-  if (clockTolerance !== undefined) oauth.clockTolerance = clockTolerance;
-  return oauth;
-}
-
 function buildDatabaseFromAcc(
   acc: ArgAccumulator,
   env: NodeJS.ProcessEnv,
 ): DatabaseConfig | undefined {
   if (acc.pgConnectionString) {
-    return parseConnectionString(acc.pgConnectionString, acc.poolMax);
+    const dbConfig = parseConnectionString(acc.pgConnectionString, acc.poolMax);
+    if (acc.pgSsl) dbConfig.options = { ssl: true };
+    return dbConfig;
   }
   // Mirrors the production resolver: POSTGRES_URL applies only when no explicit connection flag exists.
   const envUrl = resolveEnvPostgresUrl(
@@ -186,7 +156,9 @@ function buildDatabaseFromAcc(
     env,
   );
   if (envUrl !== undefined) {
-    return parseConnectionString(envUrl, acc.poolMax);
+    const dbConfig = parseConnectionString(envUrl, acc.poolMax);
+    if (acc.pgSsl) dbConfig.options = { ssl: true };
+    return dbConfig;
   }
   const host =
     acc.pgHost ?? nonEmptyEnv(env["PGHOST"]) ?? nonEmptyEnv(env["POSTGRES_HOST"]);
@@ -229,25 +201,25 @@ function applyMappedFlag(
 ): number | null {
   const srKey = STRING_RESULT_FLAGS.get(arg);
   if (srKey) {
-    if (!hasValue(nextArg)) return 0;
-    result[srKey] = nextArg;
+    if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
+    result[srKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
     return 1;
   }
   const irSpec = INT_RESULT_FLAGS.get(arg);
   if (irSpec) {
-    if (!hasValue(nextArg)) return 0;
+    if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
     result[irSpec.key] = parseStrictCliInt(nextArg, arg, irSpec.bounds);
     return 1;
   }
   const saKey = STRING_ACC_FLAGS.get(arg);
   if (saKey) {
-    if (!hasValue(nextArg)) return 0;
-    acc[saKey] = nextArg;
+    if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
+    acc[saKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
     return 1;
   }
   const iaSpec = INT_ACC_FLAGS.get(arg);
   if (iaSpec) {
-    if (!hasValue(nextArg)) return 0;
+    if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
     acc[iaSpec.key] = parseStrictCliInt(nextArg, arg, iaSpec.bounds);
     return 1;
   }
@@ -483,6 +455,7 @@ export function parseArgs(
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === undefined) continue;
+    if (arg === "--") break;
     const step = processArg(arg, argv[i + 1], result, acc, env);
     if (step.exit) return result;
     i += step.consumed;

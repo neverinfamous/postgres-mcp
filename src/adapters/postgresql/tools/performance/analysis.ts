@@ -13,6 +13,8 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { classifySqlForWrite } from "../../../../utils/pg-sql-classifier.js";
 import { toNum } from "../../../../utils/query-helpers.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   asOptionalString,
   asRecordArray,
@@ -77,7 +79,7 @@ export function createSeqScanTablesTool(
                         FROM pg_stat_user_tables
                         WHERE ${whereClause}
                         ORDER BY seq_scan DESC
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}`;
+                        LIMIT ${String(limit)}`;
 
         const result = await adapter.executeQuery(sql, queryParams);
         const rowTotal = result.rows?.[0]?.["total_count"];
@@ -102,7 +104,7 @@ export function createSeqScanTablesTool(
         };
 
         // Add totalCount if results were limited
-        if (limit !== null && tables.length === limit) {
+        if (tables.length === limit) {
           const totalCount = await resolveTotalCount(
             adapter,
             rowTotal,
@@ -137,13 +139,22 @@ interface HypoPgRecommendation {
   improvement: string;
 }
 
+function logHypoPgDebug(label: string, error: unknown): void {
+  logger.debug(label, {
+    error: sanitizeLogText(
+      error instanceof Error ? error.message : String(error),
+    ),
+  });
+}
+
 async function checkHypoPG(adapter: PostgresAdapter): Promise<boolean> {
   try {
     const result = await adapter.executeQuery(
       "SELECT 1 FROM pg_extension WHERE extname = 'hypopg'",
     );
     return (result.rows?.length ?? 0) > 0;
-  } catch {
+  } catch (error: unknown) {
+    logHypoPgDebug("HypoPG extension check failed; assuming unavailable", error);
     return false;
   }
 }
@@ -261,8 +272,9 @@ async function testHypoPgCandidate(
         };
       }
       return null;
-    } catch {
+    } catch (error: unknown) {
       destroyClient = true;
+      logHypoPgDebug("HypoPG dedicated-client candidate evaluation failed", error);
       return null;
     } finally {
       await cleanupHypoPgClient(client, pool, destroyClient);
@@ -293,7 +305,8 @@ async function testHypoPgCandidate(
       };
     }
     return null;
-  } catch {
+  } catch (error: unknown) {
+    logHypoPgDebug("HypoPG candidate evaluation failed", error);
     await adapter.executeQuery("SELECT hypopg_reset()").catch(() => {
       /* ignore reset failure */
     });

@@ -262,6 +262,7 @@ export async function collectSnapshotStats(
   const files = await readdir(snapshotDir);
   const snapshotFiles = files.filter(isSnapshotFilename);
   let totalSize = 0;
+  let validCount = 0;
   let oldestMtime: Date | undefined;
 
   const statsList = await mapWithConcurrency(
@@ -278,6 +279,7 @@ export async function collectSnapshotStats(
   );
   for (const stats of statsList) {
     if (!stats) continue;
+    validCount++;
     totalSize += stats.size;
     if (!oldestMtime || stats.mtime < oldestMtime) {
       oldestMtime = stats.mtime;
@@ -285,7 +287,7 @@ export async function collectSnapshotStats(
   }
 
   return {
-    count: snapshotFiles.length,
+    count: validCount,
     ...(oldestMtime && { oldestAge: oldestMtime.toISOString() }),
     totalSizeKB: Math.round(totalSize / 1024),
   };

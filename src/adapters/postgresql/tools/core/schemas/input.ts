@@ -23,13 +23,16 @@ function preprocessListObjectsParams(input: unknown): unknown {
   // Handle 'type' as alias for 'types' (support singular form)
   if (result["types"] === undefined && result["type"] !== undefined) {
     const typeValue = result["type"];
-    // Convert single string to array
     if (typeof typeValue === "string") {
       result["types"] = [typeValue];
+      delete result["type"];
     } else if (Array.isArray(typeValue)) {
       result["types"] = typeValue;
+      delete result["type"];
+    } else {
+      // Preserve invalid non-string/non-array values so Zod rejects them
+      result["types"] = typeValue;
     }
-    delete result["type"];
   }
 
   // If types is a single string, wrap in array
@@ -142,18 +145,7 @@ function preprocessObjectDetailsParams(val: unknown): unknown {
 
 // Base schema for MCP visibility - exported directly without preprocess wrapper
 // so MCP clients can see all input parameters
-export const ObjectDetailsSchemaBase = z.object({
-  name: z
-    .string()
-    .optional()
-    .describe("Object name (supports schema.name format)"),
-  object: z.string().optional().describe("Alias for name"),
-  objectName: z.string().optional().describe("Alias for name (Code Mode API)"),
-  table: z.string().optional().describe("Alias for name"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  type: z.string().optional().describe("Object type hint (case-insensitive)"),
-  objectType: z.string().optional().describe("Alias for type"),
-});
+export const ObjectDetailsSchemaBase = ObjectDetailsInnerSchema;
 
 // Full schema with transform for handler parsing
 export const ObjectDetailsSchema = z
@@ -208,9 +200,9 @@ export const AnalyzeWorkloadIndexesSchemaBase = z.object({
 });
 
 const AnalyzeWorkloadIndexesParseSchema = z.object({
-  topQueries: z.number().optional(),
-  minCalls: z.number().optional(),
-  queryPreviewLength: z.number().optional(),
+  topQueries: z.number().int().min(1).max(1000).optional(),
+  minCalls: z.number().int().min(1).max(1_000_000_000).optional(),
+  queryPreviewLength: z.number().int().min(1).max(100_000).optional(),
 });
 
 export const AnalyzeWorkloadIndexesSchema = z.preprocess(

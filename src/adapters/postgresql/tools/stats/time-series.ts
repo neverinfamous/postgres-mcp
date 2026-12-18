@@ -151,23 +151,24 @@ function buildTimeSeriesGroups(
   effectiveGroupLimit: number,
   effectiveLimit: number,
 ): { groupKey: unknown; buckets: TimeSeriesBucket[] }[] {
-  const groupsMap = new Map<unknown, TimeSeriesBucket[]>();
+  const groupsMap = new Map<
+    string,
+    { groupKey: unknown; buckets: TimeSeriesBucket[] }
+  >();
   for (const row of rows) {
     const key = row["group_key"];
-    let bucketList = groupsMap.get(key);
-    if (bucketList === undefined) {
+    const mapKey = JSON.stringify(key ?? null);
+    let entry = groupsMap.get(mapKey);
+    if (entry === undefined) {
       if (groupsMap.size >= effectiveGroupLimit) continue;
-      bucketList = [];
-      groupsMap.set(key, bucketList);
+      entry = { groupKey: key, buckets: [] };
+      groupsMap.set(mapKey, entry);
     }
-    if (bucketList.length < effectiveLimit) {
-      bucketList.push(mapTimeSeriesBucket(row));
+    if (entry.buckets.length < effectiveLimit) {
+      entry.buckets.push(mapTimeSeriesBucket(row));
     }
   }
-  return Array.from(groupsMap.entries()).map(([key, buckets]) => ({
-    groupKey: key,
-    buckets,
-  }));
+  return Array.from(groupsMap.values());
 }
 
 async function handleGroupedTimeSeries(

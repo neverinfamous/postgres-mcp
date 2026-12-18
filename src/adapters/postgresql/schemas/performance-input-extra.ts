@@ -35,7 +35,9 @@ export const PerformanceBaselineSchemaBase = z.object({
 
 export const PerformanceBaselineSchema = z.preprocess(
   defaultToEmpty,
-  PerformanceBaselineSchemaBase,
+  z.object({
+    name: z.string().optional(),
+  }),
 );
 
 export const ConnectionPoolOptimizeInputSchemaBase = z.object({}).strict();
@@ -47,10 +49,13 @@ export const PartitionStrategySchemaBase = z.object({
   schema: z.unknown().optional().describe("Schema name"),
 });
 
-export const PartitionStrategySchema = z.preprocess((input) => {
-  const defaultObj = defaultToEmpty(input);
-  return preprocessTableAliasParams(defaultObj);
-}, PartitionStrategySchemaBase);
+export const PartitionStrategySchema = z.preprocess(
+  (input) => preprocessTableAliasParams(defaultToEmpty(input)),
+  z.object({
+    table: z.string().optional(),
+    schema: z.string().optional(),
+  }),
+);
 
 export const UnusedIndexesSchemaBase = z.object({
   schema: z
@@ -87,7 +92,7 @@ export const DuplicateIndexesSchemaBase = z.object({
     .optional()
     .describe("Schema to filter (default: all user schemas)"),
   limit: z
-    .number()
+    .unknown()
     .optional()
     .describe("Max rows to return (default: 50, use 0 for all)"),
 });
@@ -157,7 +162,20 @@ export const QueryPlanCompareSchema = z.preprocess((input) => {
       result["query2"] = result["queryB"];
   }
   return result;
-}, QueryPlanCompareSchemaBase);
+}, z.object({
+  query1: z.string().optional(),
+  query2: z.string().optional(),
+  sql1: z.string().optional(),
+  sql2: z.string().optional(),
+  sqlA: z.string().optional(),
+  sqlB: z.string().optional(),
+  queryA: z.string().optional(),
+  queryB: z.string().optional(),
+  params1: z.array(z.unknown()).optional(),
+  params2: z.array(z.unknown()).optional(),
+  analyze: z.boolean().optional(),
+  compact: z.boolean().optional(),
+}));
 
 export const QueryAnomaliesInputBase = z.object({
   threshold: z
@@ -180,8 +198,8 @@ export const QueryAnomaliesInput = z.preprocess(
   defaultToEmpty,
   z.object({
     threshold: z.preprocess(coerceNumber, z.number().optional()),
-    minCalls: z.preprocess(coerceNumber, z.number().optional()),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    minCalls: z.preprocess(coerceNumber, z.number().int().optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(100).optional()),
   }),
 );
 
@@ -200,6 +218,6 @@ export const BloatRiskInput = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    minRows: z.preprocess(coerceNumber, z.number().optional()),
+    minRows: z.preprocess(coerceNumber, z.number().int().optional()),
   }),
 );

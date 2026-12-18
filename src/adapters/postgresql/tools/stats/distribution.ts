@@ -49,14 +49,8 @@ interface HistogramBucket {
 
 async function computeDistributionMoments(
   ctx: DistributionQueryContext,
-  groupFilter?: string,
-  extraParams?: readonly unknown[],
 ): Promise<DistributionMoments | null> {
-  const filterClause = groupFilter
-    ? ctx.whereClause
-      ? `${ctx.whereClause} AND ${groupFilter}`
-      : `WHERE ${groupFilter}`
-    : ctx.whereClause;
+  const filterClause = ctx.whereClause;
 
   const statsQuery = `
     WITH stats AS (
@@ -89,7 +83,7 @@ async function computeDistributionMoments(
     SELECT * FROM moments
   `;
 
-  const boundParams = [...(ctx.queryParams ?? []), ...(extraParams ?? [])];
+  const boundParams = [...(ctx.queryParams ?? [])];
   const result = await executeReadOnlyQuery(
     ctx.adapter,
     statsQuery,
@@ -112,14 +106,8 @@ async function generateDistributionHistogram(
   ctx: DistributionQueryContext,
   minVal: number,
   maxVal: number,
-  groupFilter?: string,
-  extraParams?: readonly unknown[],
 ): Promise<HistogramBucket[]> {
-  const filterClause = groupFilter
-    ? ctx.whereClause
-      ? `${ctx.whereClause} AND ${groupFilter}`
-      : `WHERE ${groupFilter}`
-    : ctx.whereClause;
+  const filterClause = ctx.whereClause;
 
   const histogramQuery = `
     SELECT
@@ -133,7 +121,7 @@ async function generateDistributionHistogram(
     ORDER BY bucket
   `;
 
-  const boundParams = [...(ctx.queryParams ?? []), ...(extraParams ?? [])];
+  const boundParams = [...(ctx.queryParams ?? [])];
   const result = await executeReadOnlyQuery(
     ctx.adapter,
     histogramQuery,

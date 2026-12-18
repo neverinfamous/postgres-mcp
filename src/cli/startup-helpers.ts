@@ -137,6 +137,30 @@ function buildStdioMetricsOptions(
   };
 }
 
+function resolveValidatedMetricsPort(
+  explicitPort: number | undefined,
+  env: NodeJS.ProcessEnv,
+): number | undefined {
+  const envMetricsPort = nonEmptyEnv(env["MCP_METRICS_PORT"]);
+  const metricsPort =
+    explicitPort ??
+    (envMetricsPort !== undefined
+      ? parseStrictCliInt(envMetricsPort, "MCP_METRICS_PORT", {
+          min: 1,
+          max: 65535,
+        })
+      : undefined);
+  if (
+    metricsPort !== undefined &&
+    (!Number.isSafeInteger(metricsPort) || metricsPort < 1 || metricsPort > 65535)
+  ) {
+    throw new ValidationError(
+      `Invalid metricsPort "${String(metricsPort)}": expected integer between 1 and 65535`,
+    );
+  }
+  return metricsPort;
+}
+
 export async function validateStartupOptions(
   options: CliOptions,
   env: NodeJS.ProcessEnv = process.env,
@@ -165,15 +189,7 @@ export async function validateStartupOptions(
       false);
   const transport = resolveTransportOption(options.transport, env);
   const metricsExport = resolveMetricsExportOption(options.metricsExport, env);
-  const envMetricsPort = nonEmptyEnv(env["MCP_METRICS_PORT"]);
-  const metricsPort =
-    options.metricsPort ??
-    (envMetricsPort !== undefined
-      ? parseStrictCliInt(envMetricsPort, "MCP_METRICS_PORT", {
-          min: 1,
-          max: 65535,
-        })
-      : undefined);
+  const metricsPort = resolveValidatedMetricsPort(options.metricsPort, env);
 
   if (transport === "http") {
     const { buildHttpTransportConfig, resolveHttpBindAndIoConfig } =
@@ -181,6 +197,7 @@ export async function validateStartupOptions(
     const {
       allowedIoRoots: _rawIoRoots,
       metricsExport: _rawMetricsExport,
+      metricsPort: _rawMetricsPort,
       ...httpBaseOptions
     } = options;
     const httpOptions = {
@@ -188,7 +205,6 @@ export async function validateStartupOptions(
       openTelemetry,
       ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
       ...(metricsExport !== undefined ? { metricsExport } : {}),
-      ...(metricsPort !== undefined ? { metricsPort } : {}),
     };
     const { port, host } = resolveHttpBindAndIoConfig(httpOptions, env);
     buildHttpTransportConfig(
@@ -257,8 +273,14 @@ export async function dispatchConfiguredTransport(params: {
     const {
       allowedIoRoots: _rawIoRoots,
       metricsExport: _rawMetricsExport,
+      metricsPort: _rawMetricsPort,
       ...httpBaseOptions
     } = options;
+    if (metricsPort !== undefined) {
+      logger.warn(
+        `--metrics-port (${String(metricsPort)}) is ignored under --transport http; /metrics is served on the main HTTP port.`,
+      );
+    }
     await startHttpServer(
       adapter,
       toolFilter,
@@ -268,7 +290,6 @@ export async function dispatchConfiguredTransport(params: {
         openTelemetry,
         ...(allowedIoRoots !== undefined ? { allowedIoRoots } : {}),
         ...(metricsExport !== undefined ? { metricsExport } : {}),
-        ...(metricsPort !== undefined ? { metricsPort } : {}),
       },
       auditConfig,
       env,

@@ -108,8 +108,9 @@ export function initHttpOAuth(
       "OAuth 2.1 is enabled, but issuer, audience, or jwksUri is missing. Refusing to start unauthenticated HTTP server.",
     );
   }
+  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   const resourceIdentifier =
-    oauthConfig.resourceUri ?? `http://${host}:${String(port)}`;
+    oauthConfig.resourceUri ?? `http://${urlHost}:${String(port)}`;
   return {
     resourceServer: new OAuthResourceServer({
       resource: resourceIdentifier,
@@ -146,32 +147,37 @@ export function initSharedHttpAudit(
   }
   const auditLogger = new AuditLogger(auditConfig, allowedIoRoots);
   let backupManager: BackupManager | null = null;
-  if (auditConfig.backup?.enabled && auditConfig.logPath !== "stderr") {
-    backupManager = new BackupManager(
-      auditConfig.backup,
-      auditConfig.logPath,
+  try {
+    if (auditConfig.backup?.enabled && auditConfig.logPath !== "stderr") {
+      backupManager = new BackupManager(
+        auditConfig.backup,
+        auditConfig.logPath,
+        allowedIoRoots,
+      );
+      adapter.setBackupManager(backupManager);
+    }
+    const interceptor = createAuditInterceptor(
+      auditLogger,
+      backupManager ?? undefined,
+      createSnapshotAdapter(adapter),
+    );
+    adapter.setAuditInterceptor(interceptor);
+    adapter.setAuditLogger(auditLogger);
+    const sidecar = startBackgroundSystemDb(
+      auditConfig,
+      auditLogger,
       allowedIoRoots,
     );
-    adapter.setBackupManager(backupManager);
+    return {
+      auditLogger,
+      backupManager,
+      systemDb: sidecar?.systemDb ?? null,
+      systemDbInitPromise: sidecar?.initPromise ?? null,
+    };
+  } catch (err: unknown) {
+    void auditLogger.close().catch(() => undefined);
+    throw err;
   }
-  const interceptor = createAuditInterceptor(
-    auditLogger,
-    backupManager ?? undefined,
-    createSnapshotAdapter(adapter),
-  );
-  adapter.setAuditInterceptor(interceptor);
-  adapter.setAuditLogger(auditLogger);
-  const sidecar = startBackgroundSystemDb(
-    auditConfig,
-    auditLogger,
-    allowedIoRoots,
-  );
-  return {
-    auditLogger,
-    backupManager,
-    systemDb: sidecar?.systemDb ?? null,
-    systemDbInitPromise: sidecar?.initPromise ?? null,
-  };
 }
 
 function parseAllowedHosts(raw: string | undefined): string[] | undefined {

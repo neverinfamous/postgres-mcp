@@ -118,26 +118,34 @@ export const SANDBOX_POLYFILLS_JS = `
   };
 
   globalThis.TextDecoder = class TextDecoder {
-    decode(arr) {
+    decode(input) {
+      const arr = input instanceof Uint8Array
+        ? input
+        : input instanceof ArrayBuffer
+          ? new Uint8Array(input)
+          : ArrayBuffer.isView(input)
+            ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+            : new Uint8Array(0);
       const parts = [];
       const chunk = [];
       for (let i = 0; i < arr.length; i++) {
-        let c = arr[i];
-        if (c < 128) chunk.push(c);
-        else if (c > 191 && c < 224) { chunk.push(((c & 31) << 6) | (arr[++i] & 63)); }
-        else if (c > 223 && c < 240) { chunk.push(((c & 15) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)); }
-        else {
-          c = (((c & 7) << 18) | ((arr[++i] & 63) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)) - 0x10000;
-          chunk.push(0xD800 | (c >> 10), 0xDC00 | (c & 0x3FF));
-        }
+        const c = arr[i];
+        if (c < 0x80) chunk.push(c);
+        else if (c >= 0xC2 && c <= 0xDF && i + 1 < arr.length && (arr[i + 1] & 0xC0) === 0x80) {
+          chunk.push(((c & 31) << 6) | (arr[++i] & 63));
+        } else if (c >= 0xE0 && c <= 0xEF && i + 2 < arr.length && (arr[i + 1] & 0xC0) === 0x80 && (arr[i + 2] & 0xC0) === 0x80) {
+          chunk.push(((c & 15) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63));
+        } else if (c >= 0xF0 && c <= 0xF4 && i + 3 < arr.length && (arr[i + 1] & 0xC0) === 0x80 && (arr[i + 2] & 0xC0) === 0x80 && (arr[i + 3] & 0xC0) === 0x80) {
+          const cp = (((c & 7) << 18) | ((arr[++i] & 63) << 12) | ((arr[++i] & 63) << 6) | (arr[++i] & 63)) - 0x10000;
+          if (cp >= 0 && cp <= 0xFFFFF) chunk.push(0xD800 | (cp >> 10), 0xDC00 | (cp & 0x3FF));
+          else chunk.push(0xFFFD);
+        } else chunk.push(0xFFFD);
         if (chunk.length >= POLY_CHUNK) {
           parts.push(polyApply(polyFromCharCode, null, chunk));
           chunk.length = 0;
         }
       }
-      if (chunk.length > 0) {
-        parts.push(polyApply(polyFromCharCode, null, chunk));
-      }
+      if (chunk.length > 0) parts.push(polyApply(polyFromCharCode, null, chunk));
       return parts.length === 1 ? parts[0] : parts.join("");
     }
   };
@@ -230,8 +238,9 @@ export const SANDBOX_FORMAT_LOG_JS = `
       out += s.length > rem ? strSlice(s, 0, rem) : s;
       return out.length < maxLen;
     };
-    const visit = (v) => {
+    const visit = (v, depth) => {
       if (out.length >= maxLen) return;
+      if (depth >= 32) { pushStr('"[MaxDepth]"'); return; }
       if (v === null) { pushStr("null"); return; }
       const t = typeof v;
       if (t === "boolean" || t === "number") { pushStr(nativeString(v)); return; }
@@ -259,11 +268,35 @@ export const SANDBOX_FORMAT_LOG_JS = `
           pushStr("]}");
           return;
         }
+        if (v instanceof NativeMap) {
+          pushStr('{"__type":"Map","entries":[');
+          let firstM = true;
+          v.forEach((mv, mk) => {
+            if (out.length >= maxLen) return;
+            if (!firstM && !pushStr(",")) return;
+            firstM = false;
+            pushStr("["); visit(mk, depth + 1); pushStr(","); visit(mv, depth + 1); pushStr("]");
+          });
+          pushStr("]}");
+          return;
+        }
+        if (v instanceof NativeSet) {
+          pushStr('{"__type":"Set","values":[');
+          let firstS = true;
+          v.forEach((sv) => {
+            if (out.length >= maxLen) return;
+            if (!firstS && !pushStr(",")) return;
+            firstS = false;
+            visit(sv, depth + 1);
+          });
+          pushStr("]}");
+          return;
+        }
         if (nativeArrayIsArray(v)) {
           pushStr("[");
           for (let i = 0; i < v.length && out.length < maxLen; i++) {
             if (i > 0 && !pushStr(",")) break;
-            visit(v[i] === undefined ? null : v[i]);
+            visit(v[i] === undefined ? null : v[i], depth + 1);
           }
           pushStr("]");
           return;
@@ -278,14 +311,14 @@ export const SANDBOX_FORMAT_LOG_JS = `
           if (!first && !pushStr(",")) break;
           first = false;
           if (!pushStr(nativeJsonStringify(k) + ":")) break;
-          visit(propVal);
+          visit(propVal, depth + 1);
         }
         pushStr("}");
       } finally {
         nativeApply(nativeSetDelete, ancestors, [v]);
       }
     };
-    visit(value);
+    visit(value, 0);
     return out;
   };
 `;

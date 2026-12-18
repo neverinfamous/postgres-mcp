@@ -120,6 +120,30 @@ async function fetchBlockingSummary(
   }
 }
 
+function summarizeConnectionCounts(
+  countRows: readonly Record<string, unknown>[],
+  rows: readonly Record<string, unknown>[],
+): { total: number; activeCount: number; idleCount: number } {
+  if (countRows.length === 0) {
+    return {
+      total: rows.length,
+      activeCount: rows.filter((r) => r["state"] === "active").length,
+      idleCount: rows.filter((r) => r["state"] === "idle").length,
+    };
+  }
+  let total = 0;
+  let activeCount = 0;
+  let idleCount = 0;
+  for (const c of countRows) {
+    const n = Number(c["count"] ?? 0);
+    if (!Number.isFinite(n)) continue;
+    total += n;
+    if (c["state"] === "active") activeCount += n;
+    else if (c["state"] === "idle") idleCount += n;
+  }
+  return { total, activeCount, idleCount };
+}
+
 export function createActivityResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -157,17 +181,17 @@ export function createActivityResource(
         },
       );
       const untrustedQueries = [...rowUntrusted, ...rawUntrusted];
-      const activeCount = rows.filter(
-        (r: Record<string, unknown>) => r["state"] === "active",
-      ).length;
-      const idleCount = rows.filter(
-        (r: Record<string, unknown>) => r["state"] === "idle",
-      ).length;
-      const total = rows.length;
+      const countRows = Array.isArray(counts.rows) ? counts.rows : [];
+      const { total, activeCount, idleCount } = summarizeConnectionCounts(
+        countRows,
+        rows,
+      );
+      const truncated = total > rows.length;
 
       return {
         connections: result.rows == null ? result.rows : rows,
         total,
+        truncated,
         byState: counts.rows,
         activeQueries: activeCount,
         idleConnections: idleCount,

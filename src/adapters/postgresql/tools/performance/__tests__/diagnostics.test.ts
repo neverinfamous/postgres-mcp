@@ -524,8 +524,10 @@ describe("pg_diagnose_database_performance", () => {
     // The top tables queries are now calls 7 and 8 (0-indexed), shifted by the schema existence check
     const sizeQuery = mockAdapter.executeQuery.mock.calls[7]?.[0] as string;
     const activityQuery = mockAdapter.executeQuery.mock.calls[8]?.[0] as string;
-    expect(sizeQuery).toContain("schemaname = 'sales'");
-    expect(activityQuery).toContain("schemaname = 'sales'");
+    expect(sizeQuery).toContain("schemaname = $1");
+    expect(activityQuery).toContain("schemaname = $1");
+    expect(mockAdapter.executeQuery.mock.calls[7]?.[1]).toEqual(["sales"]);
+    expect(mockAdapter.executeQuery.mock.calls[8]?.[1]).toEqual(["sales"]);
   });
 
   it("should accept custom topN parameter", async () => {

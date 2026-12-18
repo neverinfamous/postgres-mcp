@@ -14,11 +14,7 @@ import type {
 
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import {
-  fenceUntrustedContent,
-  sanitizeLogText,
-} from "../../../../utils/log-sanitizer.js";
-import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import { fenceSqlField } from "./helpers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -91,10 +87,6 @@ async function diagnoseSlowQueries(
     LIMIT 20
   `);
 
-  const fenceSqlField = (val: unknown): unknown =>
-    typeof val === "string" && val !== ""
-      ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
-      : val;
   const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
     ...row,
     ...("query_preview" in row
@@ -146,10 +138,6 @@ async function diagnoseBlockingLocks(
     LIMIT 20
   `);
 
-  const fenceSqlField = (val: unknown): unknown =>
-    typeof val === "string" && val !== ""
-      ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
-      : val;
   const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
     ...row,
     ...("blocked_query" in row
@@ -312,16 +300,14 @@ async function diagnoseTopTables(
     byActivity: Record<string, unknown>[];
   }>
 > {
-  let schemaFilter: string;
-  if (schema) {
-    validateIdentifier(schema);
-    schemaFilter = `AND schemaname = '${schema}'`;
-  } else {
-    schemaFilter = `AND schemaname NOT IN ('pg_catalog', 'information_schema', 'cron', 'topology', 'tiger', 'tiger_data')`;
-  }
+  const queryParams = schema ? (validateIdentifier(schema), [schema]) : [];
+  const schemaFilter = schema
+    ? `AND schemaname = $1`
+    : `AND schemaname NOT IN ('pg_catalog', 'information_schema', 'cron', 'topology', 'tiger', 'tiger_data')`;
 
   const [sizeResult, activityResult] = await Promise.all([
-    adapter.executeQuery(`
+    adapter.executeQuery(
+      `
       WITH top_tables AS (
         SELECT schemaname AS schema, relname AS table,
                pg_total_relation_size(relid) AS total_bytes,
@@ -336,8 +322,11 @@ async function diagnoseTopTables(
              estimated_rows
       FROM top_tables
       ORDER BY total_bytes DESC
-    `),
-    adapter.executeQuery(`
+    `,
+      queryParams,
+    ),
+    adapter.executeQuery(
+      `
       SELECT schemaname AS schema, relname AS table,
              seq_scan + idx_scan AS total_scans,
              seq_scan, idx_scan,
@@ -347,7 +336,9 @@ async function diagnoseTopTables(
       WHERE TRUE ${schemaFilter}
       ORDER BY (seq_scan + idx_scan) DESC
       LIMIT ${String(topN)}
-    `),
+    `,
+      queryParams,
+    ),
   ]);
 
   const bySize = sizeResult.rows ?? [];

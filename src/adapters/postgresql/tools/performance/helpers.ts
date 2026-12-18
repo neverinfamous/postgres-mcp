@@ -6,6 +6,17 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+
+/** Redact SQL literals, strip control/BiDi chars, and nonce-fence untrusted query text. */
+export const fenceSqlField = (val: unknown): unknown =>
+  typeof val === "string" && val !== ""
+    ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
+    : val;
 
 /** Helper to handle undefined params (allows tools to be called without {}) */
 export const defaultToEmpty = (val: unknown): unknown => val ?? {};

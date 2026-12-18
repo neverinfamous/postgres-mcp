@@ -31,7 +31,11 @@ import {
   JsonbPrettySchema,
   JsonbPrettyOutputSchema,
 } from "../../schemas/jsonb/pretty.js";
-import { exceedsJsonbDepth, MAX_JSONB_DEPTH } from "../../schemas/jsonb/utils.js";
+import {
+  exceedsJsonBracketDepth,
+  exceedsJsonbDepth,
+  MAX_JSONB_DEPTH,
+} from "../../schemas/jsonb/utils.js";
 
 const MAX_PRETTY_JSON_BYTES = 262_144;
 
@@ -49,6 +53,11 @@ async function handleJsonbPretty(
       if (Buffer.byteLength(rawJson, "utf8") > MAX_PRETTY_JSON_BYTES) {
         throw new ValidationError(
           `JSON input exceeds maximum size of ${String(MAX_PRETTY_JSON_BYTES)} bytes`,
+        );
+      }
+      if (exceedsJsonBracketDepth(rawJson, MAX_JSONB_DEPTH)) {
+        throw new ValidationError(
+          `JSON input exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`,
         );
       }
       let obj: unknown;

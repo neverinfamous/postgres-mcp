@@ -8,6 +8,23 @@
 import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
+
+function isEnoentError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "ENOENT"
+  );
+}
+
+function warnBackupError(op: string, error: unknown): void {
+  const msg = error instanceof Error ? error.message : String(error);
+  process.stderr.write(
+    `[postgres-mcp] BackupManager.${op} failed: ${sanitizeLogText(msg)}\n`,
+  );
+}
 import {
   SNAPSHOT_TOOL_ARGS,
   buildTableDdl,
@@ -168,7 +185,10 @@ export class BackupManager {
       );
       snapshots.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
       return snapshots;
-    } catch {
+    } catch (error: unknown) {
+      if (!isEnoentError(error)) {
+        warnBackupError("listSnapshots", error);
+      }
       return [];
     }
   }
@@ -179,7 +199,11 @@ export class BackupManager {
   async getSnapshot(filename: string): Promise<SnapshotContent | null> {
     try {
       const safe = basename(filename);
-      if (safe !== filename || !isSnapshotFilename(safe)) {
+      if (
+        safe !== filename ||
+        getUnsafeWin32PathReason(filename) !== undefined ||
+        !isSnapshotFilename(safe)
+      ) {
         return null;
       }
       return await readDecompressedSnapshotFile(
@@ -187,7 +211,10 @@ export class BackupManager {
         safe,
         this.allowedIoRoots,
       );
-    } catch {
+    } catch (error: unknown) {
+      if (!isEnoentError(error)) {
+        warnBackupError("getSnapshot", error);
+      }
       return null;
     }
   }
@@ -204,7 +231,10 @@ export class BackupManager {
         this.config.maxCount,
         this.allowedIoRoots,
       );
-    } catch {
+    } catch (error: unknown) {
+      if (!isEnoentError(error)) {
+        warnBackupError("cleanup", error);
+      }
       return 0;
     }
   }
@@ -225,7 +255,10 @@ export class BackupManager {
   }> {
     try {
       return await collectSnapshotStats(this.snapshotDir, this.allowedIoRoots);
-    } catch {
+    } catch (error: unknown) {
+      if (!isEnoentError(error)) {
+        warnBackupError("getStats", error);
+      }
       return { count: 0, totalSizeKB: 0 };
     }
   }

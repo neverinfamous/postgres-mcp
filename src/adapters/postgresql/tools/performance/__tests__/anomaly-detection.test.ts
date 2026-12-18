@@ -378,7 +378,8 @@ describe("pg_detect_bloat_risk", () => {
 
     // Main query should be called second
     const sql = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
-    expect(sql).toContain("schemaname = 'sales'");
+    expect(sql).toContain("schemaname = $1");
+    expect(mockAdapter.executeQuery.mock.calls[1]?.[1]).toEqual(["sales"]);
   });
 
   it("should return error for non-existent schema", async () => {
