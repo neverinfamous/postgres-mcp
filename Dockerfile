@@ -79,12 +79,14 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
 ENTRYPOINT ["node", "dist/cli.js"]
 
 # Labels for Docker Hub & OCI Registry
+ARG GIT_SHA=unknown
 LABEL maintainer="Adamic.tech"
 LABEL description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 320 tools, 25 resources, 25 prompts"
 LABEL version="4.0.0"
 LABEL org.opencontainers.image.title="postgres-mcp"
 LABEL org.opencontainers.image.description="PostgreSQL MCP Server - AI-native PostgreSQL operations with 320 tools, 25 resources, 25 prompts"
 LABEL org.opencontainers.image.version="4.0.0"
+LABEL org.opencontainers.image.revision="${GIT_SHA}"
 LABEL org.opencontainers.image.authors="Adamic.tech"
 LABEL org.opencontainers.image.licenses="MIT"
 LABEL org.opencontainers.image.source="https://github.com/neverinfamous/postgres-mcp"

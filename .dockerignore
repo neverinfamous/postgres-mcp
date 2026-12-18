@@ -76,6 +76,9 @@ docker-compose*.yml
 # Tests and dev scripts (not needed in production image)
 tests/
 __tests__/
+test-server/
+examples/
+.agents/
 *.test.ts
 *.spec.ts
 vitest.config.ts

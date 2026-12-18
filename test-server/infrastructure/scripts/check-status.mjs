@@ -7,6 +7,17 @@
  */
 
 import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const runGit = (args) => {
+  try {
+    return execFileSync("git", ["-C", REPO_ROOT, ...args], { encoding: "utf8", stdio: "pipe" }).trim();
+  } catch {
+    return "";
+  }
+};
 
 const dockerCmd = process.platform === "win32" ? "wsl" : "docker";
 const runDocker = (args, ignoreError = true) => {
@@ -51,7 +62,7 @@ const extCount = runDocker([
 ]);
 console.log(`${Number(extCount) >= 11 ? "✅" : "⚠️"} PostgreSQL Extensions    : ${extCount ?? "0"}/12 loaded`);
 
-// 3. Exporter /metrics
+// 3. Exporter /metrics & image freshness
 const metricsBody = runDocker(["exec", "postgres-mcp-exporter", "wget", "-q", "-O", "-", "http://127.0.0.1:3000/metrics"]);
 if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
   const typeCount = metricsBody.split("\n").filter((l) => l.startsWith("# TYPE ")).length;
@@ -61,6 +72,31 @@ if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
 } else {
   console.log("❌ postgres-mcp-exporter    : /metrics unreachable");
   allOk = false;
+}
+
+const exporterMeta = runDocker([
+  "inspect", "--format", '{{.Created}}|{{index .Config.Labels "org.opencontainers.image.revision"}}', "postgres-mcp-exporter",
+]);
+if (exporterMeta) {
+  const [createdRaw = "", revRaw = ""] = exporterMeta.split("|");
+  const imageRev = revRaw.trim();
+  const gitPaths = ["src/", "Dockerfile", "package.json", "pnpm-lock.yaml"];
+  const latestRev = runGit(["log", "-1", "--format=%H", "--", ...gitPaths]);
+  const latestCommitIso = runGit(["log", "-1", "--format=%cI", "--", ...gitPaths]);
+  if (imageRev && imageRev !== "unknown" && imageRev !== "<no value>" && latestRev) {
+    console.log(
+      imageRev === latestRev
+        ? `✅ exporter image freshness : Fresh (revision ${latestRev.slice(0, 7)})`
+        : `⚠️  exporter image freshness : Revision ${imageRev.slice(0, 7)} trails src/Dockerfile commit ${latestRev.slice(0, 7)}`
+    );
+  } else if (latestCommitIso) {
+    const hoursDiff = (Date.parse(latestCommitIso) - Date.parse(createdRaw.trim())) / (1000 * 60 * 60);
+    console.log(
+      hoursDiff > 1
+        ? `⚠️  exporter image freshness : Built ${Math.round(hoursDiff)}h before latest src/Dockerfile commit`
+        : "✅ exporter image freshness : Fresh (newer than latest src/Dockerfile commit)"
+    );
+  }
 }
 
 // 4. Optional ecosystem profile container (pgbouncer)
