@@ -37,6 +37,33 @@ import {
 // pg_like_search
 // =============================================================================
 
+function resolveSearchLimit(safeLimit: number | undefined): number {
+  if (safeLimit === undefined) return 100;
+  if (!Number.isSafeInteger(safeLimit)) {
+    throw new ValidationError("limit must be a positive integer", {
+      code: "VALIDATION_ERROR",
+    });
+  }
+  if (safeLimit < 0) {
+    throw new ValidationError("limit must be non-negative", {
+      code: "VALIDATION_ERROR",
+    });
+  }
+  if (safeLimit === 0) {
+    throw new ValidationError(
+      "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
+      { code: "VALIDATION_ERROR" },
+    );
+  }
+  if (safeLimit > 100) {
+    throw new ValidationError(
+      "limit must not exceed 100 to prevent large payloads",
+      { code: "VALIDATION_ERROR" },
+    );
+  }
+  return safeLimit;
+}
+
 export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_like_search",
@@ -71,26 +98,7 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
         const additionalWhere = parsed.where
           ? ` AND (${sanitizeWhereClause(parsed.where)})`
           : "";
-        const safeLimit = parsed.limit;
-        let limitVal = 100;
-        if (safeLimit !== undefined) {
-          if (safeLimit < 0) {
-            throw new ValidationError("limit must be non-negative", {
-              code: "VALIDATION_ERROR",
-            });
-          } else if (safeLimit === 0) {
-            throw new ValidationError(
-              "limit must be greater than 0 to prevent large payloads. Max limit is 100.",
-              { code: "VALIDATION_ERROR" },
-            );
-          } else if (safeLimit > 100) {
-            throw new ValidationError(
-              "limit must not exceed 100 to prevent large payloads",
-              { code: "VALIDATION_ERROR" },
-            );
-          }
-          limitVal = safeLimit;
-        }
+        const limitVal = resolveSearchLimit(parsed.limit);
         const limitClause = buildLimitClause(limitVal + 1);
 
         const sql = `SELECT ${selectCols} FROM ${tableName} WHERE ${columnName} ${op} $1${additionalWhere}${limitClause}`;

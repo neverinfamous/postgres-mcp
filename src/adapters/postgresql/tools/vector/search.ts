@@ -383,12 +383,25 @@ function buildVectorIndexConfig(
   const indexNameRaw =
     customIndexName ?? `idx_${table}_${column}_${indexType}${metricSuffix}`;
   const isIvfflat = indexType === "ivfflat";
+  const resolvedLists = lists ?? 100;
+  const resolvedM = m ?? 16;
+  const resolvedEf = efConstruction ?? 64;
+  if (
+    !Number.isSafeInteger(resolvedLists) ||
+    resolvedLists < 1 ||
+    !Number.isSafeInteger(resolvedM) ||
+    resolvedM < 1 ||
+    !Number.isSafeInteger(resolvedEf) ||
+    resolvedEf < 1
+  ) {
+    throw new ValidationError("Index parameters (lists, m, efConstruction) must be positive integers");
+  }
   const appliedParams = isIvfflat
-    ? { lists: lists ?? 100 }
-    : { m: m ?? 16, efConstruction: efConstruction ?? 64 };
+    ? { lists: resolvedLists }
+    : { m: resolvedM, efConstruction: resolvedEf };
   const withClause = isIvfflat
-    ? `WITH(lists = ${String(lists ?? 100)})`
-    : `WITH(m = ${String(m ?? 16)}, ef_construction = ${String(efConstruction ?? 64)})`;
+    ? `WITH(lists = ${String(resolvedLists)})`
+    : `WITH(m = ${String(resolvedM)}, ef_construction = ${String(resolvedEf)})`;
   return {
     indexNameRaw,
     indexName: sanitizeIdentifier(indexNameRaw),

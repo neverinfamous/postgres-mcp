@@ -5,10 +5,11 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
-  ErrorResponse,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
+  type ErrorResponse,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -128,6 +129,21 @@ async function resolveFromSrid(
   };
 }
 
+function validateGeoTransformBounds(
+  fromSrid: number,
+  toSrid: number,
+  limit: number | undefined,
+): number {
+  if (!Number.isSafeInteger(fromSrid) || !Number.isSafeInteger(toSrid)) {
+    throw new ValidationError("fromSrid and toSrid must be integers");
+  }
+  const effectiveLimit = limit ?? 10;
+  if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
+    throw new ValidationError("limit must be a non-negative integer");
+  }
+  return effectiveLimit;
+}
+
 async function handleGeoTransform(
   adapter: PostgresAdapter,
   params: unknown,
@@ -157,7 +173,7 @@ async function handleGeoTransform(
       parsed.where !== undefined
         ? `WHERE ${sanitizeWhereClause(parsed.where)}`
         : "";
-    const effectiveLimit = parsed.limit ?? 10;
+    const effectiveLimit = validateGeoTransformBounds(fromSrid, parsed.toSrid, parsed.limit);
     const limitClause =
       effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit)}` : "";
 

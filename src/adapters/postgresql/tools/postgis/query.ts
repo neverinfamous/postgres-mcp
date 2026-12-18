@@ -70,6 +70,9 @@ async function handlePointInPolygon(
         : `ST_AsText(${columnName}) as geometry_text`;
 
     const effectiveLimit = limit ?? 10;
+    if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
     const limitClause =
       effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit + 1)}` : "";
     const result = await adapter.executeQuery(
@@ -199,6 +202,9 @@ async function handleDistance(
     }
 
     const limitVal = limit ?? 10;
+    if (!Number.isSafeInteger(limitVal) || limitVal <= 0) {
+      throw new ValidationError("limit must be a positive integer");
+    }
     const pointExpr = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography`;
     const dwithinWhere =
       maxDistance !== undefined && maxDistance > 0
@@ -271,6 +277,9 @@ async function handleBuffer(
     );
     const columnName = sanitizeIdentifier(parsed.column);
     const effectiveLimit = parsed.limit ?? 10;
+    if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
+      throw new ValidationError("limit must be a non-negative integer");
+    }
     const nonGeomCols = await getNonGeomColumns(
       adapter,
       schemaName,

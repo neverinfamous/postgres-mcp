@@ -36,6 +36,11 @@ import {
 
 function resolveMatchLimit(safeLimit: number | undefined): number {
   if (safeLimit === undefined) return 100;
+  if (!Number.isSafeInteger(safeLimit)) {
+    throw new ValidationError("limit must be a positive integer", {
+      code: "VALIDATION_ERROR",
+    });
+  }
   if (safeLimit < 0) {
     throw new ValidationError("limit must be non-negative", {
       code: "VALIDATION_ERROR",
@@ -193,6 +198,11 @@ async function handleFuzzyMatch(
     const rawMaxDist = Number(parsed.maxDistance);
     const maxDist =
       parsed.maxDistance === undefined ? 3 : isNaN(rawMaxDist) ? 3 : rawMaxDist;
+    if (!Number.isSafeInteger(maxDist) || maxDist < 0) {
+      throw new ValidationError("maxDistance must be a non-negative integer", {
+        code: "VALIDATION_ERROR",
+      });
+    }
     const limitVal = resolveMatchLimit(parsed.limit);
     const limitClause = buildLimitClause(limitVal + 1);
 
