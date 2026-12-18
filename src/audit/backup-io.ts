@@ -65,6 +65,12 @@ export async function readDecompressedSnapshotFile(
     assertSafeIoPath(filePath, allowedIoRoots);
   }
   const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  if (noFollowFlag === 0) {
+    const linkStat = await lstat(filePath);
+    if (linkStat.isSymbolicLink()) {
+      return null;
+    }
+  }
   const fh = await open(filePath, fsConstants.O_RDONLY | noFollowFlag);
   let raw: Buffer;
   try {
