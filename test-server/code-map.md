@@ -6,6 +6,24 @@
 
 ---
 
+## Architecture & Request Flow
+
+<!-- BEGIN: ARCH_FLOW -->
+```mermaid
+flowchart TD
+    Entry["src/cli.ts -> src/cli/server.ts: CLI config & preloaded SEP-2640 SkillCatalog"] --> Server["src/server/mcp-server.ts: PostgresMcpServer & SEP-2549 cacheHints"]
+    Http["src/transports/http/rpc-scope-guard.ts: raw node:http Streamable HTTP & RPC scope guard"] --> Auth["src/auth/outbound-fetch.ts: DNS-pinned JWKS & OAuth 2.1 validation"]
+    Auth --> Reg["src/adapters/mcp-registry.ts & src/adapters/mcp-prompt-registry.ts: 25k input cap & dual schemas"]
+    Server --> Reg
+    Reg --> CM["src/codemode/sandbox-ivm.ts & src/codemode/ast-validator.ts: isolated-vm + acorn (2 MiB / 16 RPC cap)"]
+    CM --> Reg
+    Reg --> PG["src/adapters/postgresql/: pg pool, pgvector, PostGIS, HypoPG, pg_cron, pg_partman & pg_stat_kcache"]
+    Reg --> Obs["src/audit/backup-manager.ts & src/observability/prometheus.ts: 0o600 JSONL + SystemDb & metrics"]
+```
+<!-- END: ARCH_FLOW -->
+
+---
+
 ## Blast-Radius & Change-Trigger Matrix
 
 <!-- BEGIN: BLAST_RADIUS -->
