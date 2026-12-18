@@ -308,24 +308,49 @@ export function sanitizeShellDoubleQuotedArg(
   return `"${val}"`;
 }
 
+function skipParenGroup(tokens: readonly PgToken[], openIdx: number): number {
+  let depth = 0;
+  for (let i = openIdx; i < tokens.length; i++) {
+    const kind = tokens[i]?.kind;
+    if (kind === "lparen") depth++;
+    else if (kind === "rparen") {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+  }
+  return tokens.length;
+}
+
 function collectCteNames(tokens: readonly PgToken[]): Set<string> {
   const cteNames = new Set<string>();
-  for (let i = 0; i < tokens.length - 2; i++) {
-    const prev = tokens[i - 1];
-    const curr = tokens[i];
-    const next = tokens[i + 1];
-    if (
-      (prev?.kind === "word" &&
-        (prev.upper === "WITH" || prev.upper === "RECURSIVE")) ||
-      prev?.kind === "comma"
-    ) {
-      if (
-        (curr?.kind === "word" || curr?.kind === "ident") &&
-        next?.kind === "word" &&
-        next.upper === "AS"
-      ) {
-        cteNames.add(curr.lower);
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok?.kind !== "word" || tok.upper !== "WITH") continue;
+    let pos = i + 1;
+    if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "RECURSIVE") {
+      pos++;
+    }
+    while (pos < tokens.length) {
+      const nameTok = tokens[pos];
+      if (nameTok?.kind !== "word" && nameTok?.kind !== "ident") break;
+      pos++;
+      if (tokens[pos]?.kind === "lparen") {
+        pos = skipParenGroup(tokens, pos);
       }
+      if (tokens[pos]?.kind !== "word" || tokens[pos]?.upper !== "AS") break;
+      pos++;
+      if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "NOT") pos++;
+      if (tokens[pos]?.kind === "word" && tokens[pos]?.upper === "MATERIALIZED") {
+        pos++;
+      }
+      if (tokens[pos]?.kind !== "lparen") break;
+      cteNames.add(nameTok.lower);
+      pos = skipParenGroup(tokens, pos);
+      if (tokens[pos]?.kind === "comma") {
+        pos++;
+        continue;
+      }
+      break;
     }
   }
   return cteNames;
