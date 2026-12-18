@@ -62,7 +62,7 @@ src/
 │   ├── schema.ts                   # SchemaInfo, IndexInfo
 │   ├── mcp.ts                      # TransportType
 │   ├── oauth.ts                    # OAuthConfig, OAuthScope, TokenClaims, RequestContext
-│   ├── errors.ts                   # PostgresMcpError base + 8 subclasses (see § Error Classes)
+│   ├── errors.ts                   # PostgresMcpError base + 13 subclasses (see § Error Classes)
 │   ├── error-types.ts              # ErrorCategory const object/union, ErrorResponse, ErrorContext
 │   ├── filtering.ts                # ToolGroup, ToolFilterRule, ToolFilterConfig
 │   └── adapters.ts                 # AdapterCapabilities, ToolDefinition, ResourceDefinition, PromptDefinition
@@ -546,7 +546,12 @@ PostgresMcpError (types/errors.ts)                code: string, category: ErrorC
 ├── AuthorizationError           code: AUTHORIZATION_ERROR
 ├── ValidationError              code: VALIDATION_ERROR     (auto-refined → COLUMN_NOT_FOUND, etc.)
 ├── TransactionError             code: TRANSACTION_ERROR
-└── ExtensionNotAvailableError   code: EXTENSION_NOT_AVAILABLE    (unique to postgres-mcp)
+├── ExtensionNotAvailableError   code: EXTENSION_MISSING          (unique to postgres-mcp)
+├── ConfigurationError           code: CONFIG_ERROR
+├── ResourceNotFoundError        code: RESOURCE_NOT_FOUND
+├── TimeoutError                 code: TIMEOUT_ERROR
+├── RateLimitError               code: RATE_LIMIT_ERROR
+└── ConflictError                code: CONFLICT_ERROR
 ```
 
 **Auto-refinement** — `PostgresMcpError` constructor calls `findSuggestion(message)` from `utils/error-suggestions.ts`. Generic codes in `REFINABLE_CODES` (`QUERY_ERROR`, `VALIDATION_ERROR`, `RESOURCE_ERROR`, `UNKNOWN_ERROR`) are auto-refined to specific codes when a pattern match provides one (e.g., `QUERY_ERROR` → `TABLE_NOT_FOUND`). Suggestions are also auto-populated if not explicitly provided.
