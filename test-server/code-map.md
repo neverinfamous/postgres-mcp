@@ -179,7 +179,7 @@ src/
 │   ├── index.ts                    # Barrel
 │   └── api/                        # pg.* API bridge (unique to postgres-mcp)
 │       ├── index.ts                # Main API bridge — exposes tools to sandbox, integrates AuditInterceptor
-│       ├── maps.ts                 # Tool name → handler function mapping (22KB)
+│       ├── maps.ts                 # Tool name → handler function mapping barrel (delegates to maps-*.ts)
 │       ├── maps-aliases.ts         # Alias entries for tool mapping
 │       ├── maps-examples.ts        # Code Mode API usage examples
 │       ├── maps-params.ts          # Parameter metadata for Code Mode API
@@ -566,7 +566,7 @@ throw new ExtensionNotAvailableError("pgvector");
 // Catch at handler boundary → return enriched ErrorResponse
 ```
 
-**Error helpers** — `tools/core/error-helpers.ts` (~4KB) + `tools/core/error-parser.ts` (~14KB):
+**Error helpers** — `tools/core/error-helpers.ts` (~4KB) + `tools/core/error-parser.ts` (~3KB) + `tools/core/error-parser-rules.ts`:
 
 - `formatHandlerError(error, context?)` — returns enriched `ErrorResponse` with `success`, `error`, `code`, `category`, `suggestion`, `recoverable`
 - `error-parser.ts` — PG error code→message mapping (extracted from error-helpers)
@@ -602,7 +602,7 @@ throw new ExtensionNotAvailableError("pgvector");
 | **Schema Cache**      | Metadata caching via `schema-operations/` (describe + list).                                                                                                                                                                                                                                                                            |
 | **Connection Pool**   | `ConnectionPool` wraps `pg` module. Managed lifecycle with health checks, centralized 30,000ms default timeout, and optional `initializationSql` for per-connection session setup.                                                                                                                                                      |
 | **Code Mode Bridge**  | `pg.*` API in strict `isolated-vm` C++ isolate (`sandbox-ivm*.ts` + `acorn` `ast-validator.ts`; `"isolate"`-only `sandbox-factory.ts`, `enforceReadonly()` + `readonly-context.ts`). Unique `api/` subdir with alias resolution + group-api generation. Returns `metrics.tokenEstimate` for per-execution burn-rate feedback. |
-| **Tool Aliases**      | postgres-mcp has a dedicated alias system (`codemode/api/aliases.ts`, 15KB) for Code Mode.                                                                                                                                                                                                                                              |
+| **Tool Aliases**      | postgres-mcp has a dedicated alias system (`codemode/api/aliases.ts`, barrel over `aliases-part1.ts` + `aliases-part2.ts`) for Code Mode.                                                                                                                                                                                           |
 | **Per-Group Schemas** | Zod schemas separated into `schemas/` subdir organized by group (vs mysql-mcp's monolithic file).                                                                                                                                                                                                                                       |
 | **Extension Tools**   | citext, ltree, pgcrypto, kcache, partman, cron, PostGIS, pgvector — each requires extension installation.                                                                                                                                                                                                                               |
 | **Help & Templates**  | Static slim `buildServerInstructions()` (Code Mode block gated by `pg_execute_code`) paired with filter-aware `postgres://help` JSON directory and SDK v2.5.0 `ResourceTemplate`s (`postgres://help/{group}` incl. `gotchas`, and `postgres://table/{name}`) with SEP-2549 `ttlMs`/`cacheScope` hints. |
