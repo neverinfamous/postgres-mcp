@@ -24,17 +24,8 @@ const RELATION_PREDECESSORS = new Set([
   "COPY",
 ]);
 
-const FROM_CLAUSE_BOUNDARIES = new Set([
+const FROM_CLAUSE_END_KEYWORDS = new Set([
   "WHERE",
-  "JOIN",
-  "INNER",
-  "LEFT",
-  "RIGHT",
-  "FULL",
-  "CROSS",
-  "NATURAL",
-  "ON",
-  "USING",
   "GROUP",
   "ORDER",
   "LIMIT",
@@ -50,7 +41,10 @@ const FROM_CLAUSE_BOUNDARIES = new Set([
   "FOR",
   "VALUES",
   "INTO",
+  "SELECT",
 ]);
+
+const FROM_SKIP_MODIFIERS = new Set(["ONLY", "LATERAL", "ROWS", "FROM"]);
 
 function skipParenGroup(tokens: readonly PgToken[], openIdx: number): number {
   let depth = 0;
@@ -103,83 +97,106 @@ function parseWithClause(
   return pos;
 }
 
-function skipOptionalAlias(
+function readSingleRelation(
   tokens: readonly PgToken[],
   idx: number,
   end: number,
+  cteNames: ReadonlySet<string>,
+  relations: ExtractedSqlRelation[],
 ): number {
-  const aliasTok = tokens[idx];
-  if (idx >= end || aliasTok === undefined) return idx;
-  if (aliasTok.kind === "word" && aliasTok.upper === "AS") {
-    const nameTok = tokens[idx + 1];
-    if (
-      idx + 1 < end &&
-      (nameTok?.kind === "word" || nameTok?.kind === "ident")
-    ) {
-      return idx + 2;
-    }
-  } else if (
-    aliasTok.kind === "ident" ||
-    (aliasTok.kind === "word" && !FROM_CLAUSE_BOUNDARIES.has(aliasTok.upper))
-  ) {
+  const first = tokens[idx];
+  if (first === undefined || (first.kind !== "word" && first.kind !== "ident")) {
     return idx + 1;
   }
-  return idx;
+  if (tokens[idx + 1]?.kind === "lparen") {
+    const closeAfter = Math.min(skipParenGroup(tokens, idx + 1), end);
+    extractRelationsFromRange(tokens, idx + 2, closeAfter - 1, cteNames, relations);
+    return closeAfter;
+  }
+  if (
+    idx + 2 < end &&
+    tokens[idx + 1]?.kind === "dot" &&
+    (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
+  ) {
+    const tbl = tokens[idx + 2];
+    if (tokens[idx + 3]?.kind === "lparen") {
+      const closeAfter = Math.min(skipParenGroup(tokens, idx + 3), end);
+      extractRelationsFromRange(tokens, idx + 4, closeAfter - 1, cteNames, relations);
+      return closeAfter;
+    }
+    if (tbl !== undefined) relations.push({ schema: first.raw, table: tbl.raw });
+    return idx + 3;
+  }
+  if (!cteNames.has(first.lower)) relations.push({ table: first.raw });
+  return idx + 1;
 }
 
-function extractRelationClause(
+function extractFromList(
+  tokens: readonly PgToken[],
+  startIdx: number,
+  end: number,
+  cteNames: ReadonlySet<string>,
+  relations: ExtractedSqlRelation[],
+): number {
+  let idx = startIdx;
+  let expectRelation = true;
+  while (idx < end) {
+    const tok = tokens[idx];
+    if (tok === undefined || tok.kind === "semi") break;
+    if (tok.kind === "word" && FROM_CLAUSE_END_KEYWORDS.has(tok.upper)) break;
+    if (tok.kind === "lparen") {
+      const closeAfter = Math.min(skipParenGroup(tokens, idx), end);
+      extractRelationsFromRange(tokens, idx + 1, closeAfter - 1, cteNames, relations);
+      idx = closeAfter;
+      expectRelation = false;
+      continue;
+    }
+    if (tok.kind === "comma" || (tok.kind === "word" && (tok.upper === "JOIN" || tok.upper === "USING"))) {
+      expectRelation = true;
+      idx++;
+      continue;
+    }
+    if (!expectRelation) {
+      idx++;
+      continue;
+    }
+    if (tok.kind === "word" && FROM_SKIP_MODIFIERS.has(tok.upper)) {
+      idx++;
+      continue;
+    }
+    idx = readSingleRelation(tokens, idx, end, cteNames, relations);
+    expectRelation = false;
+  }
+  return idx - 1;
+}
+
+function extractSingleClauseRelation(
   tokens: readonly PgToken[],
   clauseIdx: number,
   end: number,
   cteNames: ReadonlySet<string>,
   relations: ExtractedSqlRelation[],
 ): number {
-  const isListClause =
-    tokens[clauseIdx]?.upper === "FROM" || tokens[clauseIdx]?.upper === "USING";
   let idx = clauseIdx + 1;
-  let advancedTo = clauseIdx;
-
-  while (idx < end) {
-    while (
-      idx < end &&
-      tokens[idx]?.kind === "word" &&
-      (tokens[idx]?.upper === "ONLY" ||
-        tokens[idx]?.upper === "IF" ||
-        tokens[idx]?.upper === "EXISTS" ||
-        tokens[idx]?.upper === "NOT" ||
-        tokens[idx]?.upper === "LATERAL")
-    ) {
-      idx++;
-    }
-    const first = tokens[idx];
-    if (first?.kind === "lparen") {
-      const closeAfter = Math.min(skipParenGroup(tokens, idx), end);
-      extractRelationsFromRange(tokens, idx + 1, closeAfter - 1, cteNames, relations);
-      idx = closeAfter;
-    } else {
-      if (first?.kind !== "word" && first?.kind !== "ident") break;
-      if (first.kind === "word" && RELATION_PREDECESSORS.has(first.upper)) break;
-      if (
-        idx + 2 < end &&
-        tokens[idx + 1]?.kind === "dot" &&
-        (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")
-      ) {
-        const tbl = tokens[idx + 2];
-        if (tbl !== undefined) relations.push({ schema: first.raw, table: tbl.raw });
-        idx += 3;
-      } else {
-        if (!cteNames.has(first.lower)) relations.push({ table: first.raw });
-        idx += 1;
-      }
-    }
-    advancedTo = idx - 1;
-    if (!isListClause) break;
-    idx = skipOptionalAlias(tokens, idx, end);
-    advancedTo = idx - 1;
-    if (idx >= end || tokens[idx]?.kind !== "comma") break;
+  while (
+    idx < end &&
+    tokens[idx]?.kind === "word" &&
+    (tokens[idx]?.upper === "ONLY" ||
+      tokens[idx]?.upper === "IF" ||
+      tokens[idx]?.upper === "EXISTS" ||
+      tokens[idx]?.upper === "NOT" ||
+      tokens[idx]?.upper === "LATERAL")
+  ) {
     idx++;
   }
-  return advancedTo;
+  const first = tokens[idx];
+  if (first === undefined || (first.kind !== "word" && first.kind !== "ident")) {
+    return clauseIdx;
+  }
+  if (first.kind === "word" && RELATION_PREDECESSORS.has(first.upper)) {
+    return clauseIdx;
+  }
+  return readSingleRelation(tokens, idx, end, cteNames, relations) - 1;
 }
 
 function extractRelationsFromRange(
@@ -209,7 +226,10 @@ function extractRelationsFromRange(
       continue;
     }
     if (tok.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) continue;
-    const advancedTo = extractRelationClause(tokens, i, end, cteNames, relations);
+    const advancedTo =
+      tok.upper === "FROM" || tok.upper === "USING"
+        ? extractFromList(tokens, i + 1, end, cteNames, relations)
+        : extractSingleClauseRelation(tokens, i, end, cteNames, relations);
     if (advancedTo > i) i = advancedTo;
   }
 }

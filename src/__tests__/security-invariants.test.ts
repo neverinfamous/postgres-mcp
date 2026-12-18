@@ -666,6 +666,36 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       { table: "secrets" },
     ]);
     expect(
+      extractSqlRelations(
+        "SELECT * FROM public.allowed AS a(c1, c2), private.secrets",
+      ),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "private", table: "secrets" },
+    ]);
+    expect(
+      extractSqlRelations(
+        "SELECT * FROM generate_series(1, 5) WITH ORDINALITY AS g(v, n), private.secrets",
+      ),
+    ).toEqual([{ schema: "private", table: "secrets" }]);
+    expect(
+      extractSqlRelations(
+        "SELECT * FROM public.allowed JOIN public.other ON allowed.id = other.id, private.secrets",
+      ),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "public", table: "other" },
+      { schema: "private", table: "secrets" },
+    ]);
+    expect(
+      extractSqlRelations(
+        "SELECT * FROM public.allowed JOIN public.other ON coalesce(allowed.id, other.id) = 1",
+      ),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "public", table: "other" },
+    ]);
+    expect(
       detectsSessionDirtyingSql('SELECT U&"set\\005fconfig"(\'a\', \'b\', false)'),
     ).toBe(true);
 
