@@ -340,7 +340,6 @@ function processArg(
       }
       return { consumed: 0, exit: false };
     case "--tool-filter":
-    case "-f":
       if (nextArg !== undefined) {
         result.toolFilter = nextArg;
         return { consumed: 1, exit: false };

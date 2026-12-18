@@ -1,7 +1,7 @@
 ---
 name: opentelemetry
 metadata:
-  version: "1.3.0"
+  version: "1.3.1"
   tags: "agent-skill"
 compatibility: "Node >=22.15 (OTel JS SDK 3.2+ / @opentelemetry/sdk-node 0.303+) / runtime-agnostic (@opentelemetry/api 1.10+)"
 description: |
@@ -84,7 +84,7 @@ tracer.startActiveSpan('database.query', (span) => {
 
 ## 7. Security Gates
 
-- **PII / Secrets Scrubbing**: Ensure sensitive PII, API keys, and secrets are scrubbed before logging attributes to spans or metrics. Never include passwords or tokens in trace attributes.
+- **PII / Secrets Scrubbing**: Ensure sensitive PII, API keys, and secrets are scrubbed before logging attributes to spans or metrics. Never include passwords or tokens in trace attributes. When testing tag/label redaction, include space-delimited secret flag strings (e.g., `curl --token <secret>` without `/`) alongside URL credentials so `path.basename()`-style truncation cannot mask leaks.
 - **Audit Logging**: Configure each server's explicit audit log variable cleanly when separating live audit writes from metrics read-back (e.g., `AUDIT_LOG` / `--audit-log` or `AUDIT_LOG_PATH` in MCP servers and telemetry exporters).
 
 ## 8. Related Skills

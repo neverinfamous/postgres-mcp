@@ -160,12 +160,9 @@ export async function validateStartupOptions(
     options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"],
   );
   const openTelemetry =
-    options.opentelemetry === true
-      ? true
-      : (parseStrictEnvBoolean(
-          env["MCP_OPENTELEMETRY"],
-          "MCP_OPENTELEMETRY",
-        ) ?? false);
+    options.opentelemetry ??
+    (parseStrictEnvBoolean(env["MCP_OPENTELEMETRY"], "MCP_OPENTELEMETRY") ??
+      false);
   const transport = resolveTransportOption(options.transport, env);
   const metricsExport = resolveMetricsExportOption(options.metricsExport, env);
   const envMetricsPort = nonEmptyEnv(env["MCP_METRICS_PORT"]);

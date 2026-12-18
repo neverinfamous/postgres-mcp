@@ -1,7 +1,7 @@
 ---
 name: datadog
 metadata:
-  version: "3.2.0"
+  version: "3.2.1"
   tags: "agent-skill"
 compatibility: "pup CLI (local v1.6.2; upstream v3.2.3+), Node.js 22+ for npx @datadog/pup, Docker/WSL2"
 description: |
@@ -68,7 +68,7 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 ## 2. Dashboard Management
 
 ### Backup & Immutable Snapshot Pattern
-Strip API-only response fields cleanly before writing portable backups (`id`, `author_handle`, `author_name`, `created_at`, `modified_at`, `url`). Note that omitting `id` makes backups environment-agnostic, so updates must resolve the target `id` via `pup dashboards list -o json` (and preserve `layout_type`, `reflow_type`, and recursive widget `layout` coordinates):
+Strip API-only response fields cleanly before writing portable backups (`id`, `author_handle`, `author_name`, `created_at`, `modified_at`, `url`), and strip org-specific widget `widgets[].id` (and nested group `definition.widgets[].id`) fields when backing up full `pup dashboards get` JSON. Note that omitting `id` makes backups environment-agnostic, so updates must resolve the target `id` via `pup dashboards list -o json` (and preserve `layout_type`, `reflow_type`, and recursive widget `layout` coordinates):
 
 ```powershell
 $json = pup dashboards get <id> --read-only -o json --jq "{title, description, widgets, template_variables, layout_type, notify_list, pause_auto_refresh, reflow_type}"

@@ -201,7 +201,7 @@ Server Options:
   --port, -p <port>         HTTP port for http transport (default: 3000)
   --server-host <host>      Server bind host for http transport (default: 127.0.0.1)
   --allowed-io-roots <str>  Comma-separated or JSON array of allowed filesystem roots (env: ALLOWED_IO_ROOTS)
-  --tool-filter, -f <str>   Tool filter string (e.g., "starter", "readonly", "-vector,-postgis")
+  --tool-filter <str>       Tool filter string (e.g., "starter", "readonly", "-vector,-postgis")
   --log-level <level>       Log level: debug, info, notice, warning, error, critical, alert, emergency
   --opentelemetry           Enable MCP SDK OpenTelemetry spans and metrics (env: MCP_OPENTELEMETRY)
   --metrics-export [fmt]    Expose Prometheus /metrics endpoint (format: prometheus, env: MCP_METRICS_EXPORT)

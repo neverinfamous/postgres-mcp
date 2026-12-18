@@ -57,7 +57,7 @@ src/
 │   ├── commands.ts                 # Discovery subcommands (list-tools, info)
 │   ├── config.ts                   # DB/OAuth config builders + strict int/boolean parsers
 │   ├── config-dump.ts              # Redacted --dump-config serializer
-│   ├── config-file.ts              # --config JSON loader
+│   ├── config-file.ts              # --config YAML/JSON loader
 │   ├── ecosystem-options.ts        # PgBouncer, Patroni, pgBackRest CLI option builders
 │   ├── ecosystem-options-cli.ts    # CLI flags & parsers for PgBouncer, Patroni, pgBackRest
 │   ├── http-server-helpers.ts      # HTTP transport startup & TLS/OAuth config helpers
@@ -93,7 +93,7 @@ src/
 ├── constants/
 │   ├── server-instructions.ts      # Generated: static slim INSTRUCTIONS, CODE_MODE_INSTRUCTIONS, buildServerInstructions(), HELP_CONTENT
 │   ├── server-instructions-data-{1,2,3}.ts # Generated: chunked help content payloads
-│   └── server-instructions/        # Source .md files for overview + help resources (31 files: overview, gotchas, core, codemode, replication, pgbouncer, patroni, pgbackrest, etc.)
+│   └── server-instructions/        # Source .md files for overview + help resources (31 help/overview .md files + README.md: overview, gotchas, core, codemode, replication, pgbouncer, patroni, pgbackrest, etc.)
 │
 ├── filtering/
 │   ├── tool-constants.ts           # TOOL_GROUPS arrays, group→tools map

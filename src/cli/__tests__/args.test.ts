@@ -405,14 +405,9 @@ describe("parseArgs", () => {
       expect(result.toolFilter).toBe("core,jsonb");
     });
 
-    it("should parse -f short flag", () => {
-      const result = parseArgs(["-f", "core"]);
-      expect(result.toolFilter).toBe("core");
-    });
-
     it("should handle tool filter values that start with dash", () => {
       // Tool filter values can start with '-' (e.g., "-base,-extensions,+starter")
-      const result = parseArgs(["-f", "-base,-extensions,+starter"]);
+      const result = parseArgs(["--tool-filter", "-base,-extensions,+starter"]);
       expect(result.toolFilter).toBe("-base,-extensions,+starter");
     });
 
@@ -430,7 +425,7 @@ describe("parseArgs", () => {
 
     it("should prioritize CLI flag over env var", () => {
       process.env["POSTGRES_TOOL_FILTER"] = "env-filter";
-      const result = parseArgs(["-f", "cli-filter"]);
+      const result = parseArgs(["--tool-filter", "cli-filter"]);
       expect(result.toolFilter).toBe("cli-filter");
     });
   });

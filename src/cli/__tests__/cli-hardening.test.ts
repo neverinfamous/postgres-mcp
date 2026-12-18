@@ -526,10 +526,11 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       }),
     ).toThrow(/HTTP port/);
     const validated = await validateStartupOptions(
-      { allowedIoRoots: tmpdir() },
-      { MCP_TRANSPORT: "http", PORT: "4567" },
+      { allowedIoRoots: tmpdir(), opentelemetry: false },
+      { MCP_TRANSPORT: "http", PORT: "4567", MCP_OPENTELEMETRY: "true" },
     );
     expect(validated.transport).toBe("http");
+    expect(validated.openTelemetry).toBe(false);
     expect(() => parseArgs(["--port", "70000"], {})).toThrow();
     expect(parseArgs([], { MCP_TRANSPORT: "http" }).transport).toBe("http");
     expect(() => parseArgs(["--metrics-export", "bogus"], {})).toThrow();
