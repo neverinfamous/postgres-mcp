@@ -128,6 +128,7 @@ src/
 │   └── types.ts                    # Observability TypeScript types
 │
 ├── pool/
+│   ├── connection-hygiene.ts       # Connection pool hygiene & stale-client cleanup helpers
 │   └── connection-pool.ts          # PostgreSQL connection pool manager (pg), initializationSql support
 │
 ├── auth/                           # OAuth 2.1 implementation (15 files)
@@ -195,11 +196,14 @@ src/
 │   ├── mcp-registry.ts             # Adapter MCP registration helpers (registerSingleTool)
 │   │
 │   └── postgresql/                 # ── PostgreSQL adapter (pg) ──
+│       ├── adapter-cache.ts        # Metadata & capability probe cache helpers
 │       ├── postgres-adapter.ts     # PostgresAdapter class (extends DatabaseAdapter)
+│       ├── tool-registry.ts        # PostgreSQL tool group registration helpers
 │       ├── transaction-operations.ts  # Transaction helper operations (extracted from adapter)
 │       ├── index.ts                # Barrel
 │       ├── schema-operations/      # Schema introspection queries
 │       │   ├── describe.ts         # Table/column metadata queries
+│       │   ├── describe-helpers.ts # Column/constraint/index normalization helpers
 │       │   ├── list.ts             # List tables/schemas/indexes
 │       │   └── index.ts            # Barrel
 │       ├── schemas/                # Zod schemas (see § below)
@@ -398,9 +402,11 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `extension-exports.ts`                                                                                                                                    | Extension schema barrel exports                                                   |
 | `error-response-fields.ts`                                                                                                                                | Shared `ErrorResponseFields` — merged into output schemas via `.extend()`         |
 | `core/queries.ts`                                                                                                                                         | Core read/write query schemas                                                     |
+| `core/reference-helpers.ts`                                                                                                                               | Core reference & identifier validation helpers                                    |
 | `core/transactions.ts`                                                                                                                                    | Transaction schemas                                                               |
 | `core/index-schemas.ts`                                                                                                                                   | Index operation schemas                                                           |
 | `jsonb/basic.ts`                                                                                                                                          | JSONB read/write/transform schemas                                                |
+| `jsonb/basic-extra.ts`                                                                                                                                    | Extended JSONB query/merge schemas                                                |
 | `jsonb/advanced.ts`                                                                                                                                       | JSONB analytics/validation schemas                                                |
 | `jsonb/pretty.ts`                                                                                                                                         | JSONB pretty-print schemas                                                        |
 | `jsonb/utils.ts`                                                                                                                                          | Path normalization, preprocessing helpers                                         |
@@ -413,6 +419,8 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `stats/input.ts`                                                                                                                                          | Statistics input schemas                                                          |
 | `stats/output.ts`                                                                                                                                         | Statistics output schemas                                                         |
 | `stats/preprocessing.ts`                                                                                                                                  | Statistics preprocessing helpers                                                  |
+| `stats/preprocessing-advanced.ts`                                                                                                                         | Advanced statistics preprocessing helpers                                         |
+| `stats/preprocessing-shared.ts`                                                                                                                           | Shared statistics preprocessing helpers                                           |
 | `stats/window.ts`                                                                                                                                         | Window function schemas                                                           |
 | `stats/advanced.ts`                                                                                                                                       | Advanced analysis + outlier detection schemas                                     |
 | `introspection/input.ts`                                                                                                                                  | Introspection input schemas                                                       |
@@ -424,6 +432,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `partitioning/list.ts`                                                                                                                                    | List partitioning schemas                                                         |
 | `partitioning/preprocess.ts`                                                                                                                              | Alias resolution, bounds construction                                             |
 | `postgis/basic.ts`                                                                                                                                        | PostGIS basic schemas                                                             |
+| `postgis/basic-spatial.ts`                                                                                                                                | PostGIS spatial geometry/geography schemas                                        |
 | `postgis/advanced.ts`                                                                                                                                     | PostGIS advanced input schemas                                                    |
 | `postgis/output.ts`                                                                                                                                       | PostGIS output schemas (16 schemas)                                               |
 | `postgis/utils.ts`                                                                                                                                        | Preprocessing, coordinate helpers                                                 |
