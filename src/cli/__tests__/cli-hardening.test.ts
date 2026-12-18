@@ -17,6 +17,7 @@ import {
   buildDatabaseConfig,
   buildOAuthConfig,
   parseStrictCliInt,
+  parseStrictEnvBoolean,
   resolveLogLevelOption,
   resolveMetricsExportOption,
   resolveTransportOption,
@@ -27,10 +28,6 @@ import {
   resolveCliOptionsWithConfigFile,
 } from "../config-file.js";
 import { buildRedactedConfigDump } from "../config-dump.js";
-import {
-  buildDatabaseConfig,
-  parseStrictEnvBoolean,
-} from "../config.js";
 import { buildPgBouncerConfig } from "../ecosystem-options.js";
 import { readBoundedRegularFile } from "../bounded-file-reader.js";
 import { resolveHttpBindAndIoConfig } from "../http-server-helpers.js";
