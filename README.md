@@ -180,22 +180,22 @@ node dist/cli.js --dump-config       # Inspect redacted effective configuration
 
 ### Benchmarks
 
-Run `pnpm run bench` to execute the performance benchmark suite (10 files, 93+ scenarios) powered by [Vitest Bench](https://vitest.dev/guide/features.html#benchmarking). Use `pnpm run bench:verbose` for detailed table output.
+Run `pnpm run bench` to execute the performance benchmark suite (12 files, 159 scenarios) powered by [Vitest Bench](https://vitest.dev/guide/features.html#benchmarking). Use `pnpm run bench:verbose` for detailed table output.
 
-**Performance Highlights** (Node.js 24, Windows 11):
+**Performance Highlights** (Node.js 26, Windows 11):
 
-| Area                        | Benchmark                                | Throughput    |
-| --------------------------- | ---------------------------------------- | ------------- |
-| **Tool Dispatch**           | Map.get() single tool lookup             | ~6.9M ops/sec |
-| **WHERE Validation**        | Simple clause (combined regex fast-path) | ~3.7M ops/sec |
-| **Identifier Sanitization** | validateIdentifier()                     | ~4.4M ops/sec |
-| **Auth — Token Extraction** | extractBearerToken()                     | ~2.7M ops/sec |
-| **Auth — Scope Checking**   | hasScope()                               | ~5.3M ops/sec |
-| **Rate Limiting**           | Single IP check                          | ~2.3M ops/sec |
-| **Logger**                  | Filtered debug (no-op path)              | ~5.4M ops/sec |
-| **Schema Parsing**          | MigrationInitSchema.parse()              | ~2.1M ops/sec |
-| **Metadata Cache**          | Cache hit + miss pattern                 | ~1.7M ops/sec |
-| **Sandbox Creation**        | CodeModeSandbox.create() cold start      | ~863 ops/sec  |
+| Area                        | Benchmark                               | Throughput     |
+| --------------------------- | --------------------------------------- | -------------- |
+| **Tool Dispatch**           | `realRegistry.get()` single tool lookup | ~9.7M ops/sec  |
+| **WHERE Validation**        | `validateWhereClause(simple)` (O(N) lexer) | ~1.35M ops/sec |
+| **Identifier Sanitization** | `validateIdentifier()`                  | ~6.7M ops/sec  |
+| **Auth — Token Extraction** | `extractBearerToken(valid)`             | ~4.3M ops/sec  |
+| **Auth — Scope Checking**   | `hasScope("read")`                      | ~9.4M ops/sec  |
+| **Rate Limiting**           | `checkRateLimit()` (Code Mode)          | ~6.4M ops/sec  |
+| **Logger**                  | `logger.debug` (filtered — no-op path)  | ~9.7M ops/sec  |
+| **Schema Parsing**          | `MigrationInitSchema.parse()`           | ~8.0M ops/sec  |
+| **Metadata Cache**          | `getCached()` hit + miss                | ~7.0M ops/sec  |
+| **Sandbox Creation**        | `CodeModeSandbox.create()` cold start   | ~472 ops/sec   |
 
 > Full benchmark results and methodology are available on the [Performance wiki page](https://github.com/neverinfamous/postgres-mcp/wiki/Performance).
 
