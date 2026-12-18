@@ -255,22 +255,19 @@ describe("Handler Wrapper Pipeline", () => {
     bench,
   }) => {
     const { z } = await import("zod");
-    const pool = Array.from({ length: 600 }, (_, i) =>
-      z.object({
-        table: z.string(),
-        schema: z.string().optional(),
-        limit: z.number().int().min(1).max(1000).default(i + 1),
-      }),
-    );
-    let idx = 0;
+    const strSchema = z.string();
+    const optStrSchema = z.string().optional();
+    const limitSchema = z.number().int().min(1).max(1000).default(10);
     await bench(
       "extractJsonSchema() cold (fresh uncached schemas)",
       () => {
-        const schema = pool[idx++ % pool.length];
-        if (schema) {
-          const out = extractJsonSchema(schema);
-          if (!out) throw new Error("Expected JSON schema");
-        }
+        const schema = z.object({
+          table: strSchema,
+          schema: optStrSchema,
+          limit: limitSchema,
+        });
+        const out = extractJsonSchema(schema);
+        if (!out) throw new Error("Expected JSON schema");
       },
     ).run({ iterations: 500, warmupIterations: 10 });
   });
