@@ -4,6 +4,7 @@
  * Secret-redacted effective configuration assembly for `--dump-config`.
  */
 
+import { ValidationError } from "../types/index.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { buildAuditConfigFromOptions } from "./audit-options.js";
@@ -22,10 +23,16 @@ import {
 
 function parseAllowedHostsList(raw: string | undefined): string[] {
   if (!raw || raw.trim() === "") return [];
-  return raw
+  const parsed = raw
     .split(",")
     .map((h) => h.trim())
     .filter((h) => h.length > 0);
+  if (parsed.length === 0) {
+    throw new ValidationError(
+      "Invalid --allowed-hosts: expected at least one non-empty hostname",
+    );
+  }
+  return parsed;
 }
 
 function resolveDumpPort(

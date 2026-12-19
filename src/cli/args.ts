@@ -183,7 +183,7 @@ function buildDatabaseFromAcc(
     username: user ?? "postgres",
     database: database ?? "postgres",
   };
-  if (password) dbConfig.password = password;
+  if (password !== undefined) dbConfig.password = password;
   if (acc.poolMax !== undefined && acc.poolMax > 0) {
     dbConfig.pool = { max: acc.poolMax };
   }
@@ -211,6 +211,15 @@ function applyMappedFlag(
   }
   const saKey = STRING_ACC_FLAGS.get(arg);
   if (saKey) {
+    const isPassword =
+      saKey === "pgPassword" ||
+      saKey === "pgbouncerPassword" ||
+      saKey === "patroniPassword";
+    if (isPassword) {
+      if (nextArg === undefined) throw new ValidationError(`Missing value for ${arg}`);
+      acc[saKey] = nextArg;
+      return 1;
+    }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
     acc[saKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
     return 1;

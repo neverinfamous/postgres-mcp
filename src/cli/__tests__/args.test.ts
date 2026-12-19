@@ -393,6 +393,25 @@ describe("parseArgs", () => {
       const result = parseArgs([]);
       expect(result.database).toBeUndefined();
     });
+
+    it("should accept empty string passwords and leading-dash passwords", () => {
+      const dbResult = parseArgs(["--host", "localhost", "--password", ""]);
+      expect(dbResult.database?.password).toBe("");
+      const dashResult = parseArgs(["--host", "localhost", "--password", "-secret"]);
+      expect(dashResult.database?.password).toBe("-secret");
+      const ecoResult = parseArgs([
+        "--pgbouncer-host",
+        "localhost",
+        "--pgbouncer-password",
+        "",
+        "--patroni-url",
+        "https://patroni.example.com",
+        "--patroni-password",
+        "",
+      ]);
+      expect(ecoResult.ecosystem?.pgbouncer?.password).toBeUndefined();
+      expect(ecoResult.ecosystem?.patroni?.password).toBeUndefined();
+    });
   });
 
   // ===========================================================================

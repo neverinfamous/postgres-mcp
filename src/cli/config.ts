@@ -384,6 +384,26 @@ export function buildDatabaseConfig(
   return config;
 }
 
+function resolveOAuthClockTolerance(
+  explicit: number | undefined,
+  env: NodeJS.ProcessEnv,
+): number {
+  if (explicit !== undefined) {
+    return parseStrictCliInt(String(explicit), "--oauth-clock-tolerance", {
+      min: 0,
+      max: 3600,
+    });
+  }
+  const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
+  if (rawTolerance !== undefined && rawTolerance.trim() !== "") {
+    return parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
+      min: 0,
+      max: 3600,
+    });
+  }
+  return 60;
+}
+
 /**
  * Build OAuth 2.1 configuration from CLI options and environment.
  *
@@ -424,20 +444,10 @@ export async function buildOAuthConfig(
   let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
   const resourceUri =
     explicitResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
-  const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
-  const clockTolerance =
-    options.oauthClockTolerance !== undefined
-      ? parseStrictCliInt(
-          String(options.oauthClockTolerance),
-          "--oauth-clock-tolerance",
-          { min: 0, max: 3600 },
-        )
-      : rawTolerance !== undefined && rawTolerance.trim() !== ""
-        ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
-            min: 0,
-            max: 3600,
-          })
-        : 60;
+  const clockTolerance = resolveOAuthClockTolerance(
+    options.oauthClockTolerance,
+    env,
+  );
 
   if (!issuer) {
     throw new ValidationError(

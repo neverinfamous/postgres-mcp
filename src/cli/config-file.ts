@@ -55,7 +55,7 @@ export const ConfigFileSchema = z
     metricsExport: z.union([z.boolean(), z.literal("prometheus")]).optional(),
     metricsPort: z.number().int().min(1).max(65535).optional(),
     allowedHosts: z
-      .union([z.string().trim().min(1), z.array(z.string().trim().min(1))])
+      .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
       .optional(),
     allowedIoRoots: z
       .union([z.string().trim().min(1), z.array(z.string().trim().min(1))])
@@ -91,7 +91,9 @@ export const ConfigFileSchema = z
     pgbouncerSsl: z.boolean().optional(),
     pgbouncerTimeout: z.number().int().min(1000).max(60000).optional(),
     patroniUrl: z.string().trim().min(1).optional(),
-    patroniUrls: z.union([z.string().trim().min(1), z.array(z.string().trim().min(1))]).optional(),
+    patroniUrls: z
+      .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
+      .optional(),
     patroniAuthToken: z.string().trim().min(1).optional(),
     patroniUsername: z.string().trim().min(1).optional(),
     patroniPassword: z.string().optional(),

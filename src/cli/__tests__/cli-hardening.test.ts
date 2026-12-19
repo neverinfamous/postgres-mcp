@@ -535,4 +535,58 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(parseArgs([], { MCP_TRANSPORT: "http" }).transport).toBe("http");
     expect(() => parseArgs(["--metrics-export", "bogus"], {})).toThrow();
   });
+
+  it("rejects unauthenticated non-loopback HTTP bind in validateStartupOptions (M1)", async () => {
+    await expect(
+      validateStartupOptions(
+        {
+          transport: "http",
+          serverHost: "0.0.0.0",
+          allowedIoRoots: tmpdir(),
+        },
+        {},
+      ),
+    ).rejects.toThrow(/non-loopback|unauthenticated/i);
+
+    const allowedWithAuth = await validateStartupOptions(
+      {
+        transport: "http",
+        serverHost: "0.0.0.0",
+        authToken: "secret-token",
+        allowedIoRoots: tmpdir(),
+      },
+      {},
+    );
+    expect(allowedWithAuth.transport).toBe("http");
+
+    const allowedWithOAuth = await validateStartupOptions(
+      {
+        transport: "http",
+        serverHost: "0.0.0.0",
+        oauthEnabled: true,
+        allowedIoRoots: tmpdir(),
+      },
+      {},
+    );
+    expect(allowedWithOAuth.transport).toBe("http");
+  });
+
+  it("rejects empty allowedHosts/patroniUrls arrays in config file (L3) and comma-only --allowed-hosts in dump (L4)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-cli-arr-${randomUUID()}-`));
+    try {
+      const hostsPath = join(dir, "empty-hosts.json");
+      writeFileSync(hostsPath, JSON.stringify({ allowedHosts: [] }), "utf-8");
+      expect(() => loadConfigFile(hostsPath)).toThrow();
+
+      const urlsPath = join(dir, "empty-urls.json");
+      writeFileSync(urlsPath, JSON.stringify({ patroniUrls: [] }), "utf-8");
+      expect(() => loadConfigFile(urlsPath)).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    expect(() =>
+      buildRedactedConfigDump({ allowedHosts: " , , " }, {}),
+    ).toThrow(/--allowed-hosts/);
+  });
 });

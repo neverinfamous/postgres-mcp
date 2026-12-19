@@ -4,6 +4,7 @@
 
 import type { PostgresAdapter } from "../adapters/postgresql/index.js";
 import { getFilterSummary, parseToolFilter } from "../filtering/tool-filter.js";
+import { assertHttpBindIsSafe } from "../transports/http/body-and-bind.js";
 import { ValidationError, type TransportType } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
@@ -207,7 +208,7 @@ export async function validateStartupOptions(
       ...(metricsExport !== undefined ? { metricsExport } : {}),
     };
     const { port, host } = resolveHttpBindAndIoConfig(httpOptions, env);
-    buildHttpTransportConfig(
+    const transportConfig = buildHttpTransportConfig(
       port,
       host,
       undefined,
@@ -216,6 +217,12 @@ export async function validateStartupOptions(
       undefined,
       env,
     );
+    const oauthEnabled =
+      options.oauthEnabled ??
+      (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
+    if (!oauthEnabled) {
+      assertHttpBindIsSafe(transportConfig);
+    }
   }
 
   return {

@@ -12,6 +12,7 @@ import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { metrics } from "../observability/index.js";
 import type { AuditConfig, AuditLogger } from "../audit/index.js";
 import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
 import type { HttpTransportConfig } from "../transports/http/index.js";
@@ -129,6 +130,25 @@ async function cleanupHttpStartupRollback(deps: {
     } catch {
       // Best-effort SQLite close during startup rollback
     }
+  }
+  try {
+    metrics.close();
+  } catch {
+    // Best-effort metrics close during startup rollback
+  }
+}
+
+function logHttpServerStarted(
+  host: string,
+  port: number,
+  oauthConfig: OAuthConfig | undefined,
+): void {
+  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  logger.info(`PostgreSQL MCP Server started on http://${urlHost}:${String(port)}`);
+  if (oauthConfig?.enabled) {
+    logger.info(
+      "OAuth 2.1 protected resource metadata available at /.well-known/oauth-protected-resource",
+    );
   }
 }
 
@@ -258,11 +278,5 @@ export async function startHttpServer(
     throw err;
   }
 
-  const urlHost = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
-  logger.info(`PostgreSQL MCP Server started on http://${urlHost}:${String(port)}`);
-  if (oauthConfig?.enabled) {
-    logger.info(
-      "OAuth 2.1 protected resource metadata available at /.well-known/oauth-protected-resource",
-    );
-  }
+  logHttpServerStarted(host, port, oauthConfig);
 }
