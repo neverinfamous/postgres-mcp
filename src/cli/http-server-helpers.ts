@@ -181,6 +181,7 @@ export function initSharedHttpAudit(
   } catch (err: unknown) {
     adapter.setAuditLogger(null);
     adapter.setAuditInterceptor(null);
+    adapter.setBackupManager(null);
     void auditLogger.close().catch((closeErr: unknown) => {
       const msg =
         closeErr instanceof Error ? closeErr.message : String(closeErr);

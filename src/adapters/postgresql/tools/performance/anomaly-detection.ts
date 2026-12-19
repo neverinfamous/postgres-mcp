@@ -204,8 +204,8 @@ function scoreBloatRiskRow(row: Record<string, unknown>): {
   factors: { deadTupleRatio: number; vacuumStaleness: number; tableSizeImpact: number; autovacuumEffectiveness: number };
   recommendations: string[];
 } {
-  const schema = toStr(row["schema"]);
-  const tableName = toStr(row["table_name"]);
+  const schema = sanitizeLogText(toStr(row["schema"]));
+  const tableName = sanitizeLogText(toStr(row["table_name"]));
   const liveTuples = toNum(row["live_tuples"]);
   const deadTuples = toNum(row["dead_tuples"]);
   const totalTuples = liveTuples + deadTuples;

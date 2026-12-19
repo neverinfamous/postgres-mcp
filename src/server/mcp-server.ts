@@ -24,6 +24,7 @@ import type { AuditConfig } from "../audit/index.js";
 import { buildSdkServerOptions } from "./sdk-options.js";
 import {
   closeOwnedAuditResources,
+  hasSetBackupManager,
   rollbackPartialServerInit,
 } from "./mcp-server-lifecycle.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
@@ -84,17 +85,6 @@ export interface ServerConfig {
   precomputedFilter?: ToolFilterConfig | undefined;
   /** Pre-built server instructions (avoids redundant markdown assembly on HTTP instances) */
   precomputedInstructions?: string | undefined;
-}
-
-function hasSetBackupManager(
-  adapter: DatabaseAdapter,
-): adapter is DatabaseAdapter & {
-  setBackupManager: (m: BackupManager) => void;
-} {
-  return (
-    "setBackupManager" in adapter &&
-    typeof adapter.setBackupManager === "function"
-  );
 }
 
 /**
@@ -226,20 +216,29 @@ export class PostgresMcpServer {
     } else {
       mgr = new SubscriptionManager(this.mcpServer);
       this.ownsSubscriptionLifecycle = true;
-      if (!stateless) {
+    }
+    try {
+      if (shared === undefined && !stateless) {
         this.adapter.setSchemaChangeListener((event) => {
           void mgr.notifySchemaSubscribers(event);
         });
         this.stopHealthPoller = startHealthSubscriptionPoller(this.adapter, mgr);
       }
-    }
-    if (!stateless) {
-      setupSubscriptions(
-        this.mcpServer,
-        mgr,
-        () => this.adapter.getConnectedDatabaseName(),
-        { requireSessionId: shared !== undefined },
-      );
+      if (!stateless) {
+        setupSubscriptions(this.mcpServer, mgr, () => this.adapter.getConnectedDatabaseName(), {
+          requireSessionId: shared !== undefined,
+        });
+      }
+    } catch (err: unknown) {
+      if (this.stopHealthPoller !== null) {
+        this.stopHealthPoller();
+        this.stopHealthPoller = null;
+      }
+      if (this.ownsSubscriptionLifecycle) {
+        this.adapter.setSchemaChangeListener(null);
+        mgr.dispose();
+      }
+      throw err;
     }
     return mgr;
   }
@@ -413,6 +412,11 @@ export class PostgresMcpServer {
         });
       }
       if (this.ownsAuditLifecycle) {
+        this.adapter.setAuditLogger(null);
+        this.adapter.setAuditInterceptor(null);
+        if (hasSetBackupManager(this.adapter)) {
+          this.adapter.setBackupManager(null);
+        }
         await this.closeOwnedAuditLifecycle();
       }
       await this.mcpServer.close();

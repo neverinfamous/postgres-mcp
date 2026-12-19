@@ -64,6 +64,17 @@ export async function closeOwnedAuditResources(
   }
 }
 
+export function hasSetBackupManager(
+  adapter: DatabaseAdapter,
+): adapter is DatabaseAdapter & {
+  setBackupManager: (bm: BackupManager | null) => void;
+} {
+  return (
+    "setBackupManager" in adapter &&
+    typeof adapter.setBackupManager === "function"
+  );
+}
+
 export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
   if (refs.stopHealthPoller !== null) {
     refs.stopHealthPoller();
@@ -84,6 +95,9 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
     }
     refs.adapter.setAuditLogger(null);
     refs.adapter.setAuditInterceptor(null);
+    if (hasSetBackupManager(refs.adapter)) {
+      refs.adapter.setBackupManager(null);
+    }
     if (refs.systemDb !== null) {
       const db = refs.systemDb;
       const closeDb = (): void => {

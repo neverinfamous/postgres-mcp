@@ -473,7 +473,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     return this.pool;
   }
 
-  setBackupManager(manager: BackupManager): void {
+  setBackupManager(manager: BackupManager | null): void {
     this.backupManager = manager;
     this.cachedToolDefinitions = null;
     this.cachedPromptDefinitions = null;
