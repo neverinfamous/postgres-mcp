@@ -66,6 +66,7 @@ export async function readRecentAuditJsonlWithMeta(opts: {
     try {
       // fstat on open descriptor — avoids path-based TOCTOU race
       const info = await fh.stat();
+      if (!info.isFile()) return { entries: [], tailTruncated: false };
       const fileSize = info.size;
       if (fileSize === 0) return { entries: [], tailTruncated: false };
 

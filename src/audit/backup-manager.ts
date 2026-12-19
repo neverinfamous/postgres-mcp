@@ -349,7 +349,11 @@ export class BackupManager {
       if (views.rows) {
         ddl += `-- Views: ${views.rows.map((r) => String(r["viewname"])).join(", ")}\n`;
       }
-    } catch {
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      process.stderr.write(
+        `[AUDIT-BACKUP] Failed to enumerate schema objects for ${sanitizeLogText(schema)}: ${sanitizeLogText(msg)}\n`,
+      );
       ddl += "-- Could not enumerate schema objects\n";
     }
     return this.writeSnapshot(toolName, schema, schema, requestId, ddl);

@@ -11,7 +11,7 @@
 
 import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import {
   readRecentAuditJsonl,
   readRecentAuditJsonlWithMeta,
@@ -274,6 +274,7 @@ export class AuditLogger {
             0o600,
           );
           try {
+            if (!(await fh.stat()).isFile()) throw new Error("Refusing to write to non-regular audit log file");
             await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
           } finally {
             await fh.close();
@@ -350,10 +351,13 @@ export class AuditLogger {
   }
 
   private async assertNotSymlink(targetPath: string): Promise<Stats | null> {
-    if (this.allowedIoRoots !== undefined && targetPath === this.config.logPath) {
-      assertSafeIoPath(targetPath, this.allowedIoRoots);
+    if (this.allowedIoRoots !== undefined) {
+      assertSafeIoPath(targetPath, this.allowedIoRoots, { allowDirectory: targetPath !== this.config.logPath });
     }
-    const info = await lstat(targetPath).catch(() => null);
+    const info = await lstat(targetPath).catch((err: unknown) => {
+      if (typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT") return null;
+      throw err;
+    });
     if (info?.isSymbolicLink()) {
       throw new Error(`Refusing to access symlinked audit path: ${targetPath}`);
     }
@@ -365,7 +369,7 @@ export class AuditLogger {
    */
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
-    const dirPath = dirname(this.config.logPath);
+    const dirPath = dirname(resolve(this.config.logPath));
     await this.assertNotSymlink(dirPath);
     try {
       await mkdir(dirPath, { recursive: true, mode: 0o700 });

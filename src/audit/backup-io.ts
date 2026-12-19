@@ -40,6 +40,23 @@ export function isSnapshotFilename(filename: string): boolean {
   );
 }
 
+function isEnoentError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    err.code === "ENOENT"
+  );
+}
+
+function logSnapshotIoWarning(action: string, path: string, err: unknown): void {
+  if (isEnoentError(err)) return;
+  const msg = err instanceof Error ? err.message : String(err);
+  process.stderr.write(
+    `[AUDIT-BACKUP] Failed to ${action} ${sanitizeLogText(path)}: ${sanitizeLogText(msg)}\n`,
+  );
+}
+
 export async function ensureSnapshotDirectory(
   snapshotDir: string,
   allowedIoRoots: readonly string[] | undefined,
@@ -47,7 +64,10 @@ export async function ensureSnapshotDirectory(
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(snapshotDir, allowedIoRoots, { allowDirectory: true });
   }
-  const existing = await lstat(snapshotDir).catch(() => null);
+  const existing = await lstat(snapshotDir).catch((err: unknown) => {
+    if (isEnoentError(err)) return null;
+    throw err;
+  });
   if (existing?.isSymbolicLink()) {
     throw new Error(
       `Refusing to use symlinked snapshot directory: ${snapshotDir}`,
@@ -211,7 +231,8 @@ export async function pruneExpiredSnapshots(
         const stats = await lstat(filePath);
         if (stats.isSymbolicLink() || !stats.isFile()) return null;
         return { name: file, mtime: stats.mtime, path: filePath };
-      } catch {
+      } catch (err: unknown) {
+        logSnapshotIoWarning("stat snapshot", filePath, err);
         return null;
       }
     },
@@ -243,8 +264,8 @@ export async function pruneExpiredSnapshots(
     try {
       await unlink(p);
       deleted++;
-    } catch {
-      // Skip undeletable files
+    } catch (err: unknown) {
+      logSnapshotIoWarning("delete snapshot", p, err);
     }
   });
 
@@ -281,10 +302,12 @@ export async function collectSnapshotStats(
     snapshotFiles,
     SNAPSHOT_IO_CONCURRENCY,
     async (file) => {
+      const filePath = join(snapshotDir, file);
       try {
-        const stats = await lstat(join(snapshotDir, file));
+        const stats = await lstat(filePath);
         return stats.isSymbolicLink() ? null : stats;
-      } catch {
+      } catch (err: unknown) {
+        logSnapshotIoWarning("stat snapshot", filePath, err);
         return null;
       }
     },
