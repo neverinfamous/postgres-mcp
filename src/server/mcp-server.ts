@@ -22,6 +22,10 @@ import {
 } from "../audit/index.js";
 import type { AuditConfig } from "../audit/index.js";
 import { buildSdkServerOptions } from "./sdk-options.js";
+import {
+  closeOwnedAuditResources,
+  rollbackPartialServerInit,
+} from "./mcp-server-lifecycle.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
 import { SubscriptionManager } from "./subscription-manager.js";
 import {
@@ -180,9 +184,34 @@ export class PostgresMcpServer {
       });
     }
 
-    this.initAuditSubsystem(config);
-    if (config.precomputedFilter === undefined) {
-      preRegisterAdapterCatalog(this.adapter);
+    try {
+      this.initAuditSubsystem(config);
+      if (config.precomputedFilter === undefined) {
+        preRegisterAdapterCatalog(this.adapter);
+      }
+    } catch (err: unknown) {
+      this.rollbackPartialInit();
+      throw err;
+    }
+  }
+
+  private rollbackPartialInit(): void {
+    rollbackPartialServerInit({
+      adapter: this.adapter,
+      subscriptionManager: this.subscriptionManager,
+      ownsSubscriptionLifecycle: this.ownsSubscriptionLifecycle,
+      ownsAuditLifecycle: this.ownsAuditLifecycle,
+      stopHealthPoller: this.stopHealthPoller,
+      auditLogger: this.auditLogger,
+      backupManager: this.backupManager,
+      systemDb: this.systemDb,
+      systemDbInitPromise: this.systemDbInitPromise,
+    });
+    this.stopHealthPoller = null;
+    if (this.ownsAuditLifecycle) {
+      this.auditLogger = null;
+      this.systemDb = null;
+      this.systemDbInitPromise = null;
     }
   }
 
@@ -408,41 +437,12 @@ export class PostgresMcpServer {
   }
 
   private async closeOwnedAuditLifecycle(): Promise<void> {
-    if (this.backupManager) {
-      try {
-        await this.backupManager.flush();
-      } catch (error: unknown) {
-        logger.error("Error flushing backup manager during stop", {
-          error: sanitizeLogText(
-            error instanceof Error ? error.message : "Unknown error",
-          ),
-        });
-      }
-    }
-    if (this.systemDbInitPromise !== null) {
-      try {
-        await this.systemDbInitPromise;
-      } catch (error: unknown) {
-        logger.error("Error awaiting SystemDb init during stop", {
-          error: sanitizeLogText(
-            error instanceof Error ? error.message : "Unknown error",
-          ),
-        });
-      } finally {
-        this.systemDbInitPromise = null;
-      }
-    }
-    if (this.auditLogger) {
-      try {
-        await this.auditLogger.close();
-      } catch (error: unknown) {
-        logger.error("Error closing audit logger during stop", {
-          error: sanitizeLogText(
-            error instanceof Error ? error.message : "Unknown error",
-          ),
-        });
-      }
-    }
+    await closeOwnedAuditResources({
+      backupManager: this.backupManager,
+      systemDbInitPromise: this.systemDbInitPromise,
+      auditLogger: this.auditLogger,
+    });
+    this.systemDbInitPromise = null;
   }
 
   /**

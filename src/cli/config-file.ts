@@ -372,6 +372,12 @@ function hasUrlShadowedByFieldOverride(
       (env["PATRONI_URL"] ?? "").trim() !== ""
     );
   }
+  if (key === "patroniUrl") {
+    return (
+      isExplicitCliOption("patroniUrls") ||
+      (env["PATRONI_URLS"] ?? "").trim() !== ""
+    );
+  }
   return false;
 }
 

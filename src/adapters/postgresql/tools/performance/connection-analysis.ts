@@ -55,6 +55,33 @@ function computeConnectionRiskScore(
   return score;
 }
 
+function appendStatusWarnings(
+  warnings: string[],
+  idleTxCounts: { totalIdleTx: number; longIdleTx: number },
+  usagePercent: number,
+): void {
+  const { totalIdleTx, longIdleTx } = idleTxCounts;
+  if (longIdleTx > 0) {
+    warnings.push(
+      `${String(longIdleTx)} connection(s) idle in transaction for >5 minutes — these hold locks and block autovacuum`,
+    );
+  }
+  if (totalIdleTx >= 5) {
+    warnings.push(
+      `${String(totalIdleTx)} total idle-in-transaction connections — check for uncommitted transactions`,
+    );
+  }
+  if (usagePercent >= 90) {
+    warnings.push(
+      `Critical connection pressure: ${String(usagePercent)}% of max_connections in use`,
+    );
+  } else if (usagePercent >= 80) {
+    warnings.push(
+      `High connection pressure: ${String(usagePercent)}% of max_connections in use`,
+    );
+  }
+}
+
 function analyzeConnectionConcentrations(
   userRows: readonly Record<string, unknown>[],
   appRows: readonly Record<string, unknown>[],
@@ -109,31 +136,12 @@ function analyzeConnectionConcentrations(
     }
   }
 
-  const { totalIdleTx, longIdleTx } = idleTxCounts;
-  if (longIdleTx > 0) {
-    warnings.push(
-      `${String(longIdleTx)} connection(s) idle in transaction for >5 minutes — these hold locks and block autovacuum`,
-    );
-  }
-  if (totalIdleTx >= 5) {
-    warnings.push(
-      `${String(totalIdleTx)} total idle-in-transaction connections — check for uncommitted transactions`,
-    );
-  }
-  if (usagePercent >= 90) {
-    warnings.push(
-      `Critical connection pressure: ${String(usagePercent)}% of max_connections in use`,
-    );
-  } else if (usagePercent >= 80) {
-    warnings.push(
-      `High connection pressure: ${String(usagePercent)}% of max_connections in use`,
-    );
-  }
+  appendStatusWarnings(warnings, idleTxCounts, usagePercent);
 
   const riskScore = computeConnectionRiskScore(
     usagePercent,
     concentrations.length,
-    totalIdleTx,
+    idleTxCounts.totalIdleTx,
   );
 
   return { concentrations, warnings, riskScore };

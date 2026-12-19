@@ -27,13 +27,25 @@ async function buildNoQueryData(
   if (hasData) return undefined;
 
   let anyStatsExist = false;
+  let checkFailed = false;
   try {
     const anyStatsResult = await adapter.executeQuery(`
             SELECT EXISTS(SELECT 1 FROM pg_stat_statements WHERE calls > 0 LIMIT 1) as has_any
         `);
     anyStatsExist = Boolean(anyStatsResult.rows?.[0]?.["has_any"]);
   } catch {
-    // permission may be limited
+    checkFailed = true;
+  }
+
+  if (checkFailed) {
+    return {
+      reason:
+        "Unable to verify whether query statistics exist for other users (insufficient privileges or query error)",
+      suggestions: [
+        "Verify current role has access to pg_stat_statements",
+        "Check with superuser privileges or pg_read_all_stats role",
+      ],
+    };
   }
 
   return {

@@ -20,10 +20,11 @@ export const DEFAULT_QUERY_LIMIT = 100;
  */
 export function coerceNumber(val: unknown, _ctx?: unknown): unknown {
   if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return Number.isNaN(val) ? undefined : val;
+  if (typeof val === "number") return Number.isFinite(val) ? val : undefined;
   if (typeof val === "string") {
+    if (val.trim() === "") return undefined;
     const n = Number(val);
-    return Number.isNaN(n) ? undefined : n;
+    return Number.isFinite(n) ? n : undefined;
   }
   return undefined;
 }
@@ -96,6 +97,8 @@ export function coerceLimit(
   defaultLimit: number = DEFAULT_QUERY_LIMIT,
 ): number | null {
   if (raw === undefined || raw === null) return defaultLimit;
+  if (typeof raw !== "number" && typeof raw !== "string") return defaultLimit;
+  if (typeof raw === "string" && raw.trim() === "") return defaultLimit;
   const num = Number(raw);
   if (!Number.isFinite(num)) return defaultLimit;
   const truncated = Math.trunc(num);

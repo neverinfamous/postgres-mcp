@@ -83,8 +83,29 @@ export function serializeAuditLine(entry: AuditEntry): string {
     compactEntry.error.length > MAX_TRUNCATED_ERROR_CHARS
       ? `${compactEntry.error.slice(0, MAX_TRUNCATED_ERROR_CHARS)}...[truncated]`
       : compactEntry.error;
-  return JSON.stringify({
+  const errorTruncatedLine = JSON.stringify({
     ...compactEntry,
     ...(truncatedError !== undefined ? { error: truncatedError } : {}),
+  });
+  if (
+    errorTruncatedLine.length * 3 <= MAX_AUDIT_LINE_BYTES ||
+    Buffer.byteLength(errorTruncatedLine, "utf-8") <= MAX_AUDIT_LINE_BYTES
+  ) {
+    return errorTruncatedLine;
+  }
+  return JSON.stringify({
+    timestamp: compactEntry.timestamp,
+    requestId: compactEntry.requestId.slice(0, 128),
+    tool: compactEntry.tool.slice(0, 128),
+    category: compactEntry.category,
+    scope: compactEntry.scope.slice(0, 128),
+    user:
+      typeof compactEntry.user === "string"
+        ? compactEntry.user.slice(0, 128)
+        : null,
+    scopes: [],
+    durationMs: compactEntry.durationMs,
+    success: compactEntry.success,
+    args: { _truncated: true },
   });
 }

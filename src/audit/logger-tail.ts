@@ -73,8 +73,10 @@ export async function readRecentAuditJsonlWithMeta(opts: {
 
       // Split into lines: if we started mid-file, discard the first
       // (likely partial) line
-      const rawLines = chunk.split("\n").filter(Boolean);
-      const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
+      const rawLines = chunk.split("\n");
+      const lines = (startOffset > 0 ? rawLines.slice(1) : rawLines).filter(
+        Boolean,
+      );
       const tail = lines.slice(-count);
 
       const entries = tail.reduce<AuditEntry[]>((acc, line) => {

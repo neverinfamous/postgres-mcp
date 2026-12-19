@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 
+import { ErrorResponseFields } from "../error-response-fields.js";
 import { StatisticsObjectSchema } from "./input.js";
 
 export const DescriptiveOutputSchema = z
@@ -29,6 +30,7 @@ export const DescriptiveOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Descriptive statistics output");
 
 /**
@@ -62,6 +64,7 @@ export const PercentilesOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Percentiles output");
 
 /**
@@ -117,6 +120,7 @@ export const CorrelationOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Correlation analysis output");
 
 /**
@@ -158,6 +162,7 @@ export const RegressionOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Linear regression output");
 
 /**
@@ -209,6 +214,7 @@ export const TimeSeriesOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Time series analysis output");
 
 /**
@@ -281,6 +287,7 @@ export const DistributionOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if no data"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Distribution analysis output");
 
 /**
@@ -338,6 +345,7 @@ export const HypothesisOutputSchema = z
     error: z.string().optional().describe("Error message if failed"),
     sampleSize: z.number().optional().describe("Sample size (for error case)"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Hypothesis test output");
 
 /**
@@ -364,4 +372,5 @@ export const SamplingOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Random sampling output");

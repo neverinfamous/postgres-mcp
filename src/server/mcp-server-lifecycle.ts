@@ -1,0 +1,94 @@
+/**
+ * postgres-mcp — MCP Server Audit & Init Lifecycle Helpers
+ *
+ * Extracted from `mcp-server.ts` to keep the server wrapper under 450 lines.
+ */
+
+import type { DatabaseAdapter } from "../adapters/database-adapter.js";
+import type { AuditLogger, BackupManager } from "../audit/index.js";
+import type { SystemDb } from "../observability/system-db.js";
+import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import type { SubscriptionManager } from "./subscription-manager.js";
+
+export interface OwnedLifecycleRefs {
+  adapter: DatabaseAdapter;
+  subscriptionManager: SubscriptionManager;
+  ownsSubscriptionLifecycle: boolean;
+  ownsAuditLifecycle: boolean;
+  stopHealthPoller: (() => void) | null;
+  auditLogger: AuditLogger | null;
+  backupManager: BackupManager | null;
+  systemDb: SystemDb | null;
+  systemDbInitPromise: Promise<void> | null;
+}
+
+export async function closeOwnedAuditResources(
+  refs: Pick<
+    OwnedLifecycleRefs,
+    "backupManager" | "systemDbInitPromise" | "auditLogger"
+  >,
+): Promise<void> {
+  if (refs.backupManager) {
+    try {
+      await refs.backupManager.flush();
+    } catch (error: unknown) {
+      logger.error("Error flushing backup manager during stop", {
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
+      });
+    }
+  }
+  if (refs.systemDbInitPromise !== null) {
+    try {
+      await refs.systemDbInitPromise;
+    } catch (error: unknown) {
+      logger.error("Error awaiting SystemDb init during stop", {
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
+      });
+    }
+  }
+  if (refs.auditLogger) {
+    try {
+      await refs.auditLogger.close();
+    } catch (error: unknown) {
+      logger.error("Error closing audit logger during stop", {
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
+      });
+    }
+  }
+}
+
+export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
+  if (refs.stopHealthPoller !== null) {
+    refs.stopHealthPoller();
+  }
+  if (refs.ownsSubscriptionLifecycle) {
+    refs.adapter.setSchemaChangeListener(null);
+    refs.subscriptionManager.dispose();
+  }
+  if (refs.ownsAuditLifecycle) {
+    if (refs.auditLogger !== null) {
+      void refs.auditLogger.close().catch((closeErr: unknown) => {
+        logger.error("Failed to close audit logger during init rollback", {
+          error: sanitizeLogText(
+            closeErr instanceof Error ? closeErr.message : String(closeErr),
+          ),
+        });
+      });
+    }
+    refs.adapter.setAuditLogger(null);
+    if (refs.systemDb !== null) {
+      try {
+        refs.systemDb.close();
+      } catch {
+        // Best-effort SQLite close during init rollback
+      }
+    }
+  }
+}

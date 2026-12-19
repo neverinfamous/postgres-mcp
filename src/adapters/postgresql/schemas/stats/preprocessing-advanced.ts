@@ -60,7 +60,9 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
     let interval = result["interval"].toLowerCase().trim();
 
     // Handle shorthands: daily → day, hourly → hour, etc.
-    const shorthand = INTERVAL_SHORTHANDS[interval];
+    const shorthand = Object.hasOwn(INTERVAL_SHORTHANDS, interval)
+      ? INTERVAL_SHORTHANDS[interval]
+      : undefined;
     if (shorthand !== undefined) {
       interval = shorthand;
     }

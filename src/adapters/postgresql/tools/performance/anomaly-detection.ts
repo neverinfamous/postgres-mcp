@@ -59,6 +59,29 @@ export function riskFromScore(score: number): RiskLevel {
 // 1. pg_detect_query_anomalies
 // =============================================================================
 
+function formatAnomalyRow(row: Record<string, unknown>): {
+  queryPreview: string;
+  calls: number;
+  meanExecTimeMs: number;
+  stddevExecTimeMs: number;
+  zScore: number;
+  totalExecTimeMs: number;
+  rows: number;
+} {
+  const rawPreview = toStr(row["query_preview"]);
+  const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
+  return {
+    queryPreview:
+      cleanPreview === "" ? "" : fenceUntrustedContent(cleanPreview),
+    calls: toNum(row["calls"]),
+    meanExecTimeMs: toNum(row["mean_exec_time_ms"]),
+    stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
+    zScore: toNum(row["z_score"]),
+    totalExecTimeMs: toNum(row["total_exec_time_ms"]),
+    rows: toNum(row["rows"]),
+  };
+}
+
 async function handleDetectQueryAnomalies(
   adapter: PostgresAdapter,
   params: unknown,
@@ -111,20 +134,7 @@ async function handleDetectQueryAnomalies(
     const rawRows = result.rows ?? [];
     const truncated = rawRows.length > limit;
     const anomalies = (truncated ? rawRows.slice(0, limit) : rawRows).map(
-      (row: Record<string, unknown>) => {
-        const rawPreview = toStr(row["query_preview"]);
-        const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
-        return {
-          queryPreview:
-            cleanPreview === "" ? "" : fenceUntrustedContent(cleanPreview),
-          calls: toNum(row["calls"]),
-          meanExecTimeMs: toNum(row["mean_exec_time_ms"]),
-          stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
-          zScore: toNum(row["z_score"]),
-          totalExecTimeMs: toNum(row["total_exec_time_ms"]),
-          rows: toNum(row["rows"]),
-        };
-      },
+      formatAnomalyRow,
     );
     const anomalyCount = anomalies.length;
     const maxZScore = anomalyCount > 0 ? (anomalies[0]?.zScore ?? 0) : 0;
