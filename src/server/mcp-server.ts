@@ -383,12 +383,20 @@ export class PostgresMcpServer {
       logger.info("Stopping MCP Server...");
     }
 
-    if (this.stopHealthPoller !== null) {
-      this.stopHealthPoller();
-      this.stopHealthPoller = null;
-    }
-
     try {
+      if (this.stopHealthPoller !== null) {
+        const stopPoller = this.stopHealthPoller;
+        this.stopHealthPoller = null;
+        try {
+          stopPoller();
+        } catch (error: unknown) {
+          logger.error("Error stopping health poller during stop", {
+            error: sanitizeLogText(
+              error instanceof Error ? error.message : "Unknown error",
+            ),
+          });
+        }
+      }
       this.subscriptionManager.unregisterServer(this.mcpServer);
       if (this.ownsSubscriptionLifecycle) {
         this.adapter.setSchemaChangeListener(null);

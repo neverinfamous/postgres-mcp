@@ -94,7 +94,7 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
         }
       };
       if (refs.systemDbInitPromise !== null) {
-        void refs.systemDbInitPromise.finally(closeDb);
+        void refs.systemDbInitPromise.catch(() => undefined).finally(closeDb);
       } else {
         closeDb();
       }

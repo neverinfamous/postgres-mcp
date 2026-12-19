@@ -100,7 +100,9 @@ function parsePgBouncerUrl(
   try {
     parsed = new URL(connectionUrl);
   } catch {
-    throw new ValidationError(`Invalid PgBouncer URL: ${sanitizeLogText(connectionUrl)}`);
+    throw new ValidationError(
+      "Invalid PgBouncer URL (expected postgres://user:pass@host:port/db)",
+    );
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new ValidationError(
@@ -215,7 +217,7 @@ function parsePatroniUrls(raw: string): string[] {
       url = new URL(item);
     } catch {
       throw new ValidationError(
-        `Invalid Patroni URL: ${sanitizeLogText(item)}`,
+        "Invalid Patroni URL (expected https://host:port or http://host:port)",
       );
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {

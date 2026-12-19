@@ -92,18 +92,31 @@ export function toStr(value: unknown): string {
  * @param defaultLimit - Fallback limit (default: DEFAULT_QUERY_LIMIT)
  * @returns The resolved limit, or `null` for unlimited
  */
+const STRICT_NON_NEGATIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
 export function coerceLimit(
   raw: unknown,
   defaultLimit: number = DEFAULT_QUERY_LIMIT,
 ): number | null {
   if (raw === undefined || raw === null) return defaultLimit;
   if (typeof raw !== "number" && typeof raw !== "string") return defaultLimit;
-  if (typeof raw === "string" && raw.trim() === "") return defaultLimit;
-  const num = Number(raw);
-  if (!Number.isFinite(num) || num < 0) return defaultLimit;
-  if (num === 0) return null;
-  if (num < 1) return defaultLimit;
-  const truncated = Math.trunc(num);
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (trimmed === "" || !STRICT_NON_NEGATIVE_DECIMAL_RE.test(trimmed)) {
+      return defaultLimit;
+    }
+    const num = Number(trimmed);
+    if (!Number.isFinite(num) || num < 0) return defaultLimit;
+    if (num === 0) return null;
+    if (num < 1) return defaultLimit;
+    const truncated = Math.trunc(num);
+    if (!Number.isSafeInteger(truncated)) return defaultLimit;
+    return truncated;
+  }
+  if (!Number.isFinite(raw) || raw < 0) return defaultLimit;
+  if (raw === 0) return null;
+  if (raw < 1) return defaultLimit;
+  const truncated = Math.trunc(raw);
   if (!Number.isSafeInteger(truncated)) return defaultLimit;
   return truncated;
 }

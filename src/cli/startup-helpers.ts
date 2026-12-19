@@ -180,7 +180,7 @@ export async function validateStartupOptions(
   const dbConfig = buildDatabaseConfig(options, env);
   const ecosystemConfig = buildEcosystemConfig(options, env);
   const toolFilter =
-    options.toolFilter ??
+    rejectBlankCliOption(options.toolFilter, "--tool-filter") ??
     nonEmptyEnv(env["POSTGRES_TOOL_FILTER"]) ??
     nonEmptyEnv(env["MCP_TOOL_FILTER"]);
   if (toolFilter) {
