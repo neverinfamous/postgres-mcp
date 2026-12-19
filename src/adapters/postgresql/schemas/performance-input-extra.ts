@@ -112,7 +112,7 @@ export const ConnectionSpikeInputBase = z.object({
 export const ConnectionSpikeInput = z.preprocess(
   defaultToEmpty,
   z.object({
-    warningPercent: z.preprocess(coerceStrictNumber, z.number().optional()),
+    warningPercent: z.preprocess(coerceStrictNumber, z.number().min(0).max(100).optional()),
   }),
 );
 
@@ -195,8 +195,8 @@ export const QueryAnomaliesInputBase = z.object({
 export const QueryAnomaliesInput = z.preprocess(
   defaultToEmpty,
   z.object({
-    threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
-    minCalls: z.preprocess(coerceStrictNumber, z.number().int().optional()),
+    threshold: z.preprocess(coerceStrictNumber, z.number().min(0).max(1000).optional()),
+    minCalls: z.preprocess(coerceStrictNumber, z.number().int().max(1_000_000).optional()),
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(100).optional()),
   }),
 );
@@ -216,6 +216,14 @@ export const BloatRiskInput = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    minRows: z.preprocess(coerceStrictNumber, z.number().int().optional()),
+    minRows: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(0, { error: "minRows must be between 0 and 1000000000" })
+        .max(1_000_000_000, { error: "minRows must be between 0 and 1000000000" })
+        .optional(),
+    ),
   }),
 );

@@ -32,6 +32,14 @@ import {
 // Health Rating Helpers
 // =============================================================================
 
+function sanitizeRowStrings(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...row };
+  for (const k of keys) {
+    if (typeof out[k] === "string") out[k] = sanitizeLogText(out[k]);
+  }
+  return out;
+}
+
 type HealthRating = "healthy" | "warning" | "critical";
 
 interface SectionResult<T> {
@@ -92,7 +100,7 @@ async function diagnoseSlowQueries(
   `);
 
   const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-    ...row,
+    ...sanitizeRowStrings(row, ["usename", "datname"]),
     ...("query_preview" in row
       ? { query_preview: fenceSqlField(row["query_preview"]) }
       : {}),
@@ -143,7 +151,7 @@ async function diagnoseBlockingLocks(
   `);
 
   const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-    ...row,
+    ...sanitizeRowStrings(row, ["blocked_user", "blocking_user"]),
     ...("blocked_query" in row
       ? { blocked_query: fenceSqlField(row["blocked_query"]) }
       : {}),
@@ -345,8 +353,8 @@ async function diagnoseTopTables(
     ),
   ]);
 
-  const bySize = sizeResult.rows ?? [];
-  const byActivity = activityResult.rows ?? [];
+  const bySize = (sizeResult.rows ?? []).map((r) => sanitizeRowStrings(r, ["schema", "table"]));
+  const byActivity = (activityResult.rows ?? []).map((r) => sanitizeRowStrings(r, ["schema", "table"]));
 
   const recommendations: string[] = [];
 

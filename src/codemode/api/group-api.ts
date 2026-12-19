@@ -231,7 +231,7 @@ function registerPerformanceWrappers(
     ) {
       return {
         success: false,
-        error: `Invalid schema or table identifier: ${sanitizeLogText(`${schemaName}.${tableName}`).slice(0, 128)}`,
+        error: `Invalid schema or table identifier: ${sanitizeLogText(`${schemaName}.${tableName}`.slice(0, 128))}`,
         code: "VALIDATION_ERROR",
       };
     }

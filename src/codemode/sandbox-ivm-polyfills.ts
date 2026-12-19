@@ -382,6 +382,9 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       ) {
         throw new NativeError("RPC arguments exceed maximum allowed size (2097152 bytes)");
       }
+      if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
+        throw new NativeError("Sandbox execution has ended");
+      }
       const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
         arguments: { copy: true },
         result: { promise: true, copy: true },
