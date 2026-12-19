@@ -38,25 +38,29 @@ function serializePreviewBounded(value: unknown, maxChars: number): string {
     if (typeof v !== "object") return append("null");
     if (depth > 8 || seen.has(v)) return append('"[...]"');
     seen.add(v);
-    if (Array.isArray(v)) {
-      if (append("[")) return true;
-      for (let i = 0; i < v.length; i++) {
-        if (i > 0 && append(",")) return true;
-        if (visit(v[i], depth + 1)) return true;
+    try {
+      if (Array.isArray(v)) {
+        if (append("[")) return true;
+        for (let i = 0; i < v.length; i++) {
+          if (i > 0 && append(",")) return true;
+          if (visit(v[i], depth + 1)) return true;
+        }
+        return append("]");
       }
-      return append("]");
+      if (append("{")) return true;
+      let first = true;
+      for (const k in v) {
+        if (!Object.hasOwn(v, k)) continue;
+        if (!first && append(",")) return true;
+        first = false;
+        if (append(`${JSON.stringify(k)}:`)) return true;
+        const val: unknown = Reflect.get(v, k);
+        if (visit(val === undefined ? null : val, depth + 1)) return true;
+      }
+      return append("}");
+    } finally {
+      seen.delete(v);
     }
-    if (append("{")) return true;
-    let first = true;
-    for (const k in v) {
-      if (!Object.hasOwn(v, k)) continue;
-      if (!first && append(",")) return true;
-      first = false;
-      if (append(`${JSON.stringify(k)}:`)) return true;
-      const val: unknown = Reflect.get(v, k);
-      if (visit(val === undefined ? null : val, depth + 1)) return true;
-    }
-    return append("}");
   };
   visit(value, 0);
   return out.length > maxChars ? out.slice(0, maxChars) : out;

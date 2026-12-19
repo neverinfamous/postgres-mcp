@@ -102,11 +102,11 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
 
     if (
       rawLimit !== undefined &&
-      (!Number.isSafeInteger(rawLimit) || rawLimit <= 0)
+      (!Number.isSafeInteger(rawLimit) || rawLimit <= 0 || rawLimit > 1000)
     ) {
       ctx.addIssue({
         code: "custom",
-        message: `limit must be a positive integer, received: ${String(data.limit)}`,
+        message: `limit must be an integer between 1 and 1000, received: ${String(data.limit)}`,
         path: ["limit"],
       });
       return z.NEVER;

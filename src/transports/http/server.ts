@@ -61,13 +61,13 @@ import {
 
 export type { HttpTransportConfig } from "./types.js";
 
+const DIGITS_ONLY_RE = /^\d+$/;
+
 /**
  * HTTP Transport for MCP
  *
  * Supports Streamable HTTP (2025-11-25) via `/mcp`.
  */
-const DIGITS_ONLY_RE = /^\d+$/;
-
 export class HttpTransport {
   private server: ReturnType<typeof createServer> | null = null;
   readonly config: HttpTransportConfig;

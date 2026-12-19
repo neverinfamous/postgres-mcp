@@ -313,10 +313,14 @@ async function evaluateHypoPgCandidates(
   try {
     await client.query("BEGIN TRANSACTION READ ONLY");
     return await runSequential(candidates, async (c) => {
+      if (destroyClient) return null;
       try {
-        return await testHypoPgCandidateOnClient(client, c, sqlStr, queryParams, baselineCost);
+        await client.query("SAVEPOINT sp_hypopg");
+        const rec = await testHypoPgCandidateOnClient(client, c, sqlStr, queryParams, baselineCost);
+        await client.query("RELEASE SAVEPOINT sp_hypopg");
+        return rec;
       } catch (err: unknown) {
-        destroyClient = true;
+        await client.query("ROLLBACK TO SAVEPOINT sp_hypopg").catch(() => { destroyClient = true; });
         logHypoPgDebug("HypoPG dedicated-client candidate evaluation failed", err);
         return null;
       }

@@ -163,6 +163,9 @@ export async function readSnapshotMetadataSidecar(
     fh = await open(metaPath, fsConstants.O_RDONLY | noFollowFlag);
   } catch (err: unknown) {
     if (isEnoentError(err)) return null;
+    if (err instanceof Error && "code" in err && (err as { code?: unknown }).code === "ELOOP") {
+      return null;
+    }
     throw err;
   }
   let raw: Buffer;
@@ -175,7 +178,18 @@ export async function readSnapshotMetadataSidecar(
   } finally {
     await fh.close();
   }
-  const parsed: unknown = JSON.parse(raw.toString("utf-8"));
+  return parseSnapshotMetadataSidecar(raw);
+}
+
+function parseSnapshotMetadataSidecar(
+  raw: Buffer,
+): SnapshotContent["metadata"] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.toString("utf-8"));
+  } catch {
+    return null;
+  }
   if (
     typeof parsed !== "object" ||
     parsed === null ||
@@ -414,7 +428,9 @@ export async function pruneExpiredSnapshots(
       await unlink(p);
       deleted++;
       await unlink(getSnapshotMetaPath(p)).catch((metaErr: unknown) => {
-        logSnapshotIoWarning("delete snapshot meta", getSnapshotMetaPath(p), metaErr);
+        if (!isEnoentError(metaErr)) {
+          logSnapshotIoWarning("delete snapshot meta", getSnapshotMetaPath(p), metaErr);
+        }
       });
     } catch (err: unknown) {
       logSnapshotIoWarning("delete snapshot", p, err);

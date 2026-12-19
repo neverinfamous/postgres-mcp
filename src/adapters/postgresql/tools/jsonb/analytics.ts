@@ -58,8 +58,8 @@ async function prepareJsonbAnalyticsTarget(
   }
   const rawSample =
     parsed.sampleSize === undefined ? defaultSample : Number(parsed.sampleSize);
-  if (!Number.isSafeInteger(rawSample) || rawSample < 1) {
-    throw new ValidationError("sampleSize must be a positive integer");
+  if (!Number.isSafeInteger(rawSample) || rawSample < 1 || rawSample > 10_000) {
+    throw new ValidationError("sampleSize must be an integer between 1 and 10000");
   }
   const sample = rawSample;
   const whereClause = parsed.where
@@ -316,8 +316,8 @@ async function handleJsonbStats(
         : parsed.topKeysLimit === undefined
           ? 20
           : Number(parsed.topKeysLimit);
-    if (!Number.isSafeInteger(rawKeyLimit) || rawKeyLimit < 1) {
-      throw new ValidationError("topKeysLimit must be a positive integer");
+    if (!Number.isSafeInteger(rawKeyLimit) || rawKeyLimit < 1 || rawKeyLimit > 1000) {
+      throw new ValidationError("topKeysLimit must be an integer between 1 and 1000");
     }
 
     const [statsAndTypesResult, topKeys] = await Promise.all([

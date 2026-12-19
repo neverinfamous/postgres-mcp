@@ -166,7 +166,7 @@ export class BackupManager {
               this.snapshotDir,
               file,
               this.allowedIoRoots,
-            ).catch(() => null);
+            );
             if (sidecarMeta) {
               return { ...sidecarMeta, filename: file };
             }
