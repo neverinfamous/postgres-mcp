@@ -294,7 +294,11 @@ async function handleStatsTimeSeries(
     }
     const resolvedLimit = limit;
     if (resolvedLimit !== undefined && (!Number.isSafeInteger(resolvedLimit) || resolvedLimit <= 0)) {
-      throw new ValidationError("Parameter 'limit' must be a positive integer greater than 0.");
+      throw new ValidationError(
+        resolvedLimit <= 0
+          ? "Parameter 'limit' must be greater than 0."
+          : "Parameter 'limit' must be a positive integer.",
+      );
     }
     const schemaName = schema ?? "public";
     const effectiveLimit = Math.min(resolvedLimit ?? 100, 10000);
