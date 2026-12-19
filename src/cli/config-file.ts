@@ -49,7 +49,7 @@ export const ConfigFileSchema = z
     transport: z.enum(["stdio", "http"]).optional(),
     port: z.number().int().min(1).max(65535).optional(),
     serverHost: z.string().trim().min(1).optional(),
-    toolFilter: z.string().optional(),
+    toolFilter: z.string().trim().min(1).optional(),
     logLevel: LOG_LEVEL_SCHEMA.optional(),
     opentelemetry: z.boolean().optional(),
     metricsExport: z.union([z.boolean(), z.literal("prometheus")]).optional(),

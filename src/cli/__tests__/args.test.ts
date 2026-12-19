@@ -453,6 +453,10 @@ describe("parseArgs", () => {
       const result = parseArgs(["--tool-filter", "cli-filter"]);
       expect(result.toolFilter).toBe("cli-filter");
     });
+
+    it("should reject blank --tool-filter values (M2)", () => {
+      expect(() => parseArgs(["--tool-filter", "   "])).toThrow(/--tool-filter/);
+    });
   });
 
   // ===========================================================================

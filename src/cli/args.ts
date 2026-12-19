@@ -322,7 +322,7 @@ function processArg(
       if (nextArg === undefined) {
         throw new ValidationError(`Missing value for ${arg}`);
       }
-      result.toolFilter = nextArg;
+      result.toolFilter = rejectBlankCliOption(nextArg, arg) ?? nextArg;
       return { consumed: 1, exit: false };
     case "--log-level": {
       if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);

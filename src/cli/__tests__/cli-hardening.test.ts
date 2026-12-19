@@ -38,6 +38,7 @@ import {
   resolveHttpBindAndIoConfig,
 } from "../http-server-helpers.js";
 import { validateStartupOptions } from "../startup-helpers.js";
+import { assertHttpBindIsSafe } from "../../transports/http/body-and-bind.js";
 import { parseArgs } from "../args.js";
 import {
   registerHttpSignalShutdown,
@@ -631,5 +632,51 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     await expect(
       validateStartupOptions({ transport: "stdio" }, { ALLOW_COPY_PROGRAM: "yes" }),
     ).rejects.toThrow(/ALLOW_COPY_PROGRAM/);
+  });
+
+  it("honors explicit allowUnauthenticatedNetwork: false and isolated env over global process.env (M1)", async () => {
+    const prevUnauth = process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"];
+    process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] = "true";
+    try {
+      expect(() =>
+        assertHttpBindIsSafe({
+          port: 3000,
+          host: "0.0.0.0",
+          allowUnauthenticatedNetwork: false,
+        }),
+      ).toThrow(/unauthenticated/i);
+
+      await expect(
+        validateStartupOptions(
+          {
+            transport: "http",
+            serverHost: "0.0.0.0",
+            allowedIoRoots: tmpdir(),
+          },
+          {},
+        ),
+      ).rejects.toThrow(/unauthenticated/i);
+    } finally {
+      if (prevUnauth === undefined) {
+        delete process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"];
+      } else {
+        process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] = prevUnauth;
+      }
+    }
+  });
+
+  it("rejects blank toolFilter in --dump-config and config file schema (M2)", () => {
+    expect(() => buildRedactedConfigDump({ toolFilter: "   " }, {})).toThrow(
+      ValidationError,
+    );
+
+    const dir = mkdtempSync(join(tmpdir(), "pg-mcp-toolfilter-"));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(cfgPath, JSON.stringify({ toolFilter: "   " }), "utf-8");
+      expect(() => loadConfigFile(cfgPath)).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

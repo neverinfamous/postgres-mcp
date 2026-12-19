@@ -224,7 +224,8 @@ export function buildHttpTransportConfig(
     parseStrictEnvBoolean(
       env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
       "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
-    );
+    ) ??
+    false;
   const transportConfig: HttpTransportConfig = {
     port,
     host,
@@ -236,9 +237,7 @@ export function buildHttpTransportConfig(
       options.trustProxy ??
       (parseStrictEnvBoolean(env["TRUST_PROXY"], "TRUST_PROXY") ?? false),
     ...(allowedHosts !== undefined ? { allowedHosts } : {}),
-    ...(allowUnauthenticatedNetwork !== undefined
-      ? { allowUnauthenticatedNetwork }
-      : {}),
+    allowUnauthenticatedNetwork,
     ...(options.metricsExport === true ||
     options.metricsExport === "prometheus"
       ? { enableMetrics: true }

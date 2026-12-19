@@ -61,7 +61,7 @@ function buildRedactedServerDump(
     nonEmptyEnv(env["HOST"]) ??
     "127.0.0.1";
   const toolFilter =
-    options.toolFilter ??
+    rejectBlankCliOption(options.toolFilter, "--tool-filter") ??
     nonEmptyEnv(env["POSTGRES_TOOL_FILTER"]) ??
     nonEmptyEnv(env["MCP_TOOL_FILTER"]) ??
     null;

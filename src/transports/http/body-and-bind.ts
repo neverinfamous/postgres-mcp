@@ -58,7 +58,7 @@ export function assertHttpBindIsSafe(
   const hasBearerToken =
     typeof config.authToken === "string" && config.authToken.trim().length > 0;
   const allowUnauth =
-    config.allowUnauthenticatedNetwork === true ||
+    config.allowUnauthenticatedNetwork ??
     process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] === "true";
 
   if (
