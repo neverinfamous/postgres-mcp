@@ -1232,15 +1232,18 @@ describe("Cron Resource", () => {
         ],
       })
       .mockResolvedValueOnce({
-        // run statistics
+        // consolidated run statistics + old_count
         rows: [
-          { status: "succeeded", count: 50 },
-          { status: "failed", count: 2 },
+          {
+            total_recent: 52,
+            successful_recent: 50,
+            failed_recent: 2,
+            old_count: 100,
+          },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // last run per job
       .mockResolvedValueOnce({ rows: [] }) // failed jobs
-      .mockResolvedValueOnce({ rows: [{ old_count: 100 }] }); // history check
+      .mockResolvedValueOnce({ rows: [] }); // last run per job
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1271,9 +1274,11 @@ describe("Cron Resource", () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
       .mockResolvedValueOnce({ rows: [] }) // no jobs
-      .mockResolvedValueOnce({ rows: [] }) // runs summary
+      .mockResolvedValueOnce({
+        rows: [{ total_recent: 0, successful_recent: 0, failed_recent: 0, old_count: 2000 }],
+      }) // consolidated runs + old history
       .mockResolvedValueOnce({ rows: [] }) // failed jobs
-      .mockResolvedValueOnce({ rows: [{ old_count: 2000 }] }); // old history
+      .mockResolvedValueOnce({ rows: [] }); // last run per job
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1433,9 +1438,12 @@ describe("Cron Resource", () => {
       })
       .mockResolvedValueOnce({
         rows: [
-          { status: "succeeded", count: 45 },
-          { status: "failed", count: 7 },
-          { status: "running", count: 2 }, // non-succeeded/failed status
+          {
+            total_recent: 54,
+            successful_recent: 45,
+            failed_recent: 7,
+            old_count: 500,
+          },
         ],
       })
       .mockResolvedValueOnce({
@@ -1448,7 +1456,6 @@ describe("Cron Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ old_count: 500 }] })
       .mockResolvedValueOnce({ rows: [] }); // last run per job
 
     const resource = createCronResource(
@@ -1786,44 +1793,34 @@ describe("Kcache Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] }) // kcache
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
-        // summary
         rows: [
           {
             total_queries: 100,
             total_cpu: 50.5,
             total_reads: 1000000,
             total_writes: 500000,
+            top_cpu: [
+              {
+                query: "SELECT * FROM large_table WHERE code = 'cpu_secret'",
+                calls: 50,
+                cpu_time: 10.5,
+                cpu_per_call: 0.21,
+              },
+            ],
+            top_io: [
+              {
+                query: "SELECT * FROM io_heavy WHERE code = 'io_secret'",
+                calls: 20,
+                reads: 500000,
+                writes: 100000,
+              },
+            ],
+            classification: [
+              { classification: "cpu_bound", count: 25 },
+              { classification: "io_bound", count: 65 },
+              { classification: "balanced", count: 10 },
+            ],
           },
-        ],
-      })
-      .mockResolvedValueOnce({
-        // top CPU queries
-        rows: [
-          {
-            query: "SELECT * FROM large_table WHERE code = 'cpu_secret'",
-            calls: 50,
-            cpu_time: 10.5,
-            cpu_per_call: 0.21,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        // top IO queries
-        rows: [
-          {
-            query: "SELECT * FROM io_heavy WHERE code = 'io_secret'",
-            calls: 20,
-            reads: 500000,
-            writes: 100000,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        // resource classification
-        rows: [
-          { classification: "cpu_bound", count: 25 },
-          { classification: "io_bound", count: 65 },
-          { classification: "balanced", count: 10 },
         ],
       });
 
@@ -1867,13 +1864,16 @@ describe("Kcache Resource", () => {
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
-          { total_queries: 50, total_cpu: 10, total_reads: 0, total_writes: 0 },
+          {
+            total_queries: 50,
+            total_cpu: 10,
+            total_reads: 0,
+            total_writes: 0,
+            top_cpu: [],
+            top_io: [],
+            classification: [{ classification: "cpu_bound", count: 50 }],
+          },
         ],
-      })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ classification: "cpu_bound", count: 50 }],
       });
 
     const resource = createKcacheResource(
@@ -1901,22 +1901,18 @@ describe("Kcache Resource", () => {
             total_cpu: 200,
             total_reads: 0,
             total_writes: 0,
+            top_cpu: [
+              {
+                query: "SELECT complex_calculation()",
+                calls: 5,
+                cpu_time: 150.0,
+                cpu_per_call: 30.0,
+              },
+            ],
+            top_io: [],
+            classification: [{ classification: "balanced", count: 50 }],
           },
         ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            query: "SELECT complex_calculation()",
-            calls: 5,
-            cpu_time: 150.0, // > 100 seconds triggers the warning
-            cpu_per_call: 30.0,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({
-        rows: [{ classification: "balanced", count: 50 }],
       });
 
     const resource = createKcacheResource(
@@ -2000,32 +1996,24 @@ describe("Kcache Resource", () => {
             total_cpu: 50.5,
             total_reads: 1000000,
             total_writes: 500000,
+            top_cpu: [
+              {
+                query: 12345,
+                calls: 50,
+                cpu_time: 10.5,
+                cpu_per_call: 0.21,
+              },
+            ],
+            top_io: [
+              {
+                query: null,
+                calls: 20,
+                reads: 500000,
+                writes: 100000,
+              },
+            ],
+            classification: [{ classification: 123, count: 10 }],
           },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            query: 12345, // number — toStr coerces to "12345"
-            calls: 50,
-            cpu_time: 10.5,
-            cpu_per_call: 0.21,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            query: null, // null — toStr returns ""
-            calls: 20,
-            reads: 500000,
-            writes: 100000,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          { classification: 123, count: 10 }, // number classification — toStr coerces to "123"
         ],
       });
 
@@ -6582,29 +6570,32 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
         rows: [{ column_name: "user_time" }, { column_name: "reads" }],
       })
       .mockResolvedValueOnce({
-        rows: [{ total_queries: 1, total_cpu: 1, total_reads: 1, total_writes: 0 }],
-      })
-      .mockResolvedValueOnce({
         rows: [
           {
-            query: "SELECT * FROM secrets WHERE token = 'kcache-secret'",
-            calls: 3,
-            cpu_time: 1,
-            cpu_per_call: 0.33,
+            total_queries: 1,
+            total_cpu: 1,
+            total_reads: 1,
+            total_writes: 0,
+            top_cpu: [
+              {
+                query: "SELECT * FROM secrets WHERE token = 'kcache-secret'",
+                calls: 3,
+                cpu_time: 1,
+                cpu_per_call: 0.33,
+              },
+            ],
+            top_io: [
+              {
+                query: "SELECT * FROM io_table WHERE key = 'io-secret'",
+                calls: 2,
+                reads: 100,
+                writes: 0,
+              },
+            ],
+            classification: [],
           },
         ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            query: "SELECT * FROM io_table WHERE key = 'io-secret'",
-            calls: 2,
-            reads: 100,
-            writes: 0,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] });
+      });
     const kcache = createKcacheResource(
       mockAdapter as unknown as PostgresAdapter,
     );

@@ -120,112 +120,106 @@ function createEmptyKcacheData(): KcacheResourceData {
   };
 }
 
-async function fetchKcacheSummary(
-  adapter: PostgresAdapter,
-  cols: KcacheColumns,
-): Promise<KcacheResourceData["summary"]> {
-  const summaryResult = await adapter.executeQuery(
-    `SELECT COUNT(*)::int as total_queries,
-            COALESCE(SUM(${cols.userTime} + ${cols.systemTime}), 0)::float as total_cpu,
-            COALESCE(SUM(${cols.reads}), 0)::bigint as total_reads,
-            COALESCE(SUM(${cols.writes}), 0)::bigint as total_writes
-     FROM pg_stat_kcache()`,
-  );
-  const row = summaryResult.rows?.[0];
-  return {
-    totalQueries: Number(row?.["total_queries"] ?? 0),
-    totalCpuTime: Number(row?.["total_cpu"] ?? 0),
-    totalReads: Number(row?.["total_reads"] ?? 0),
-    totalWrites: Number(row?.["total_writes"] ?? 0),
-  };
+function asRowArray(val: unknown): Record<string, unknown>[] {
+  return Array.isArray(val)
+    ? val.filter(
+        (item): item is Record<string, unknown> =>
+          typeof item === "object" && item !== null && !Array.isArray(item),
+      )
+    : [];
 }
 
-async function fetchTopCpuQueries(
-  adapter: PostgresAdapter,
-  cols: KcacheColumns,
-  rawUntrusted: string[],
-): Promise<KcacheResourceData["topCpuQueries"]> {
-  const cpuResult = await adapter.executeQuery(
-    `SELECT substring(s.query, 1, 100) as query,
-            s.calls::int,
-            round((k.${cols.userTime} + k.${cols.systemTime})::numeric, 3) as cpu_time,
-            round(((k.${cols.userTime} + k.${cols.systemTime}) / NULLIF(s.calls, 0))::numeric, 6) as cpu_per_call
-     FROM pg_stat_kcache() k
-     JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
-     WHERE s.calls > 0
-     ORDER BY (k.${cols.userTime} + k.${cols.systemTime}) DESC
-     LIMIT 5`,
-  );
-  return (cpuResult.rows ?? []).map((row) => {
-    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(row["query"])));
+function mapKcacheCpuRows(rows: Record<string, unknown>[], rawUntrusted: string[]): KcacheResourceData["topCpuQueries"] {
+  return rows.map((r) => {
+    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(r["query"])));
     if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
       queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
-      calls: Number(row["calls"] ?? 0),
-      cpuTimeSeconds: Number(row["cpu_time"] ?? 0),
-      cpuPerCall: Number(row["cpu_per_call"] ?? 0),
+      calls: Number(r["calls"] ?? 0),
+      cpuTimeSeconds: Number(r["cpu_time"] ?? 0),
+      cpuPerCall: Number(r["cpu_per_call"] ?? 0),
     };
   });
 }
 
-async function fetchTopIoQueries(
-  adapter: PostgresAdapter,
-  cols: KcacheColumns,
-  rawUntrusted: string[],
-): Promise<KcacheResourceData["topIoQueries"]> {
-  const ioResult = await adapter.executeQuery(
-    `SELECT substring(s.query, 1, 100) as query,
-            s.calls::int,
-            k.${cols.reads}::bigint as reads,
-            k.${cols.writes}::bigint as writes
-     FROM pg_stat_kcache() k
-     JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
-     WHERE s.calls > 0
-     ORDER BY k.${cols.reads} DESC
-     LIMIT 5`,
-  );
-  return (ioResult.rows ?? []).map((row) => {
-    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(row["query"])));
+function mapKcacheIoRows(rows: Record<string, unknown>[], rawUntrusted: string[]): KcacheResourceData["topIoQueries"] {
+  return rows.map((r) => {
+    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(r["query"])));
     if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
       queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
-      calls: Number(row["calls"] ?? 0),
-      readsBytes: Number(row["reads"] ?? 0),
-      writesBytes: Number(row["writes"] ?? 0),
+      calls: Number(r["calls"] ?? 0),
+      readsBytes: Number(r["reads"] ?? 0),
+      writesBytes: Number(r["writes"] ?? 0),
     };
   });
 }
 
-async function fetchResourceClassification(
+async function fetchKcacheSnapshot(
   adapter: PostgresAdapter,
   cols: KcacheColumns,
-): Promise<KcacheResourceData["resourceClassification"]> {
-  const classResult = await adapter.executeQuery(
-    `WITH metrics AS (
-        SELECT queryid,
-               (${cols.userTime} + ${cols.systemTime}) as cpu_time,
-               ${cols.reads} + ${cols.writes} as io_bytes
-        FROM pg_stat_kcache()
-        WHERE ${cols.userTime} + ${cols.systemTime} > 0 OR ${cols.reads} + ${cols.writes} > 0
+  cpuUntrusted: string[],
+  ioUntrusted: string[],
+): Promise<{
+  summary: KcacheResourceData["summary"];
+  topCpuQueries: KcacheResourceData["topCpuQueries"];
+  topIoQueries: KcacheResourceData["topIoQueries"];
+  resourceClassification: KcacheResourceData["resourceClassification"];
+}> {
+  const combined = await adapter.executeQuery(
+    `WITH kbase AS MATERIALIZED (
+       SELECT queryid, dbid, userid, ${cols.userTime} as user_time, ${cols.systemTime} as system_time,
+              ${cols.reads} as reads_bytes, ${cols.writes} as writes_bytes
+       FROM pg_stat_kcache()
+     ),
+     kjoined AS MATERIALIZED (
+       SELECT substring(s.query, 1, 100) as query, s.calls::int as calls,
+              (k.user_time + k.system_time) as raw_cpu, k.reads_bytes, k.writes_bytes
+       FROM kbase k JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
+       WHERE s.calls > 0
+     ),
+     top_cpu AS (
+       SELECT query, calls, round(raw_cpu::numeric, 3) as cpu_time, round((raw_cpu / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
+       FROM kjoined ORDER BY raw_cpu DESC LIMIT 5
+     ),
+     top_io AS (
+       SELECT query, calls, reads_bytes::bigint as reads, writes_bytes::bigint as writes
+       FROM kjoined ORDER BY reads_bytes DESC LIMIT 5
+     ),
+     cls AS (
+       SELECT CASE WHEN (user_time + system_time) > (reads_bytes + writes_bytes) / 1000000.0 * 2 THEN 'cpu_bound'
+                   WHEN (reads_bytes + writes_bytes) / 1000000.0 > (user_time + system_time) * 2 THEN 'io_bound'
+                   ELSE 'balanced' END as classification, COUNT(*)::int as count
+       FROM kbase WHERE (user_time + system_time) > 0 OR (reads_bytes + writes_bytes) > 0 GROUP BY 1
      )
-     SELECT CASE
-                WHEN cpu_time > io_bytes / 1000000.0 * 2 THEN 'cpu_bound'
-                WHEN io_bytes / 1000000.0 > cpu_time * 2 THEN 'io_bound'
-                ELSE 'balanced'
-            END as classification,
-            COUNT(*)::int as count
-     FROM metrics
-     GROUP BY 1`,
+     SELECT (SELECT COUNT(*)::int FROM kbase) as total_queries,
+            (SELECT COALESCE(SUM(user_time + system_time), 0)::float FROM kbase) as total_cpu,
+            (SELECT COALESCE(SUM(reads_bytes), 0)::bigint FROM kbase) as total_reads,
+            (SELECT COALESCE(SUM(writes_bytes), 0)::bigint FROM kbase) as total_writes,
+            COALESCE((SELECT json_agg(t) FROM top_cpu t), '[]'::json) as top_cpu,
+            COALESCE((SELECT json_agg(t) FROM top_io t), '[]'::json) as top_io,
+            COALESCE((SELECT json_agg(c) FROM cls c), '[]'::json) as classification`,
   );
-  const counts = { cpuBound: 0, ioBound: 0, balanced: 0 };
-  for (const row of classResult.rows ?? []) {
-    const classification = toStr(row["classification"]);
-    const count = Number(row["count"] ?? 0);
-    if (classification === "cpu_bound") counts.cpuBound = count;
-    else if (classification === "io_bound") counts.ioBound = count;
-    else counts.balanced = count;
+  const row = combined.rows?.[0];
+  const resourceClassification = { cpuBound: 0, ioBound: 0, balanced: 0 };
+  for (const r of asRowArray(row?.["classification"])) {
+    const cls = toStr(r["classification"]);
+    const count = Number(r["count"] ?? 0);
+    if (cls === "cpu_bound") resourceClassification.cpuBound = count;
+    else if (cls === "io_bound") resourceClassification.ioBound = count;
+    else resourceClassification.balanced = count;
   }
-  return counts;
+  return {
+    summary: {
+      totalQueries: Number(row?.["total_queries"] ?? 0),
+      totalCpuTime: Number(row?.["total_cpu"] ?? 0),
+      totalReads: Number(row?.["total_reads"] ?? 0),
+      totalWrites: Number(row?.["total_writes"] ?? 0),
+    },
+    topCpuQueries: mapKcacheCpuRows(asRowArray(row?.["top_cpu"]), cpuUntrusted),
+    topIoQueries: mapKcacheIoRows(asRowArray(row?.["top_io"]), ioUntrusted),
+    resourceClassification,
+  };
 }
 
 function populateKcacheRecommendations(result: KcacheResourceData): void {
@@ -282,13 +276,8 @@ async function populateKcacheData(
     const cols = await getKcacheColumnNames(adapter);
     const cpuUntrusted: string[] = [];
     const ioUntrusted: string[] = [];
-    const [summary, topCpuQueries, topIoQueries, resourceClassification] =
-      await Promise.all([
-        fetchKcacheSummary(adapter, cols),
-        fetchTopCpuQueries(adapter, cols, cpuUntrusted),
-        fetchTopIoQueries(adapter, cols, ioUntrusted),
-        fetchResourceClassification(adapter, cols),
-      ]);
+    const { summary, topCpuQueries, topIoQueries, resourceClassification } =
+      await fetchKcacheSnapshot(adapter, cols, cpuUntrusted, ioUntrusted);
     result.summary = summary;
     result.topCpuQueries = topCpuQueries;
     result.topIoQueries = topIoQueries;

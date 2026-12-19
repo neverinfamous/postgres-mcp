@@ -167,10 +167,11 @@ function buildClusterSql(
     SELECT c.centroid, COUNT(*) as cluster_size, AVG(s.vec) as new_centroid
     FROM sample_vectors s
     CROSS JOIN LATERAL (
-      SELECT centroid, ROW_NUMBER() OVER (ORDER BY s.vec <-> centroid) as rn
+      SELECT centroid
       FROM centroids
+      ORDER BY s.vec <-> centroid
+      LIMIT 1
     ) c
-    WHERE c.rn = 1
     GROUP BY c.centroid
   `;
 }

@@ -98,25 +98,29 @@ async function fetchCronJobs(
   });
 }
 
-async function fetchRecentRunStats(
+async function fetchRunStatsAndOldCount(
   adapter: PostgresAdapter,
-): Promise<{ total: number; successful: number; failed: number }> {
+): Promise<{
+  recentRuns: { total: number; successful: number; failed: number };
+  oldCount: number;
+}> {
   const runsResult = await adapter.executeQuery(
-    `SELECT status, COUNT(*)::int as count
-     FROM cron.job_run_details
-     WHERE start_time > NOW() - INTERVAL '7 days'
-     GROUP BY status`,
+    `SELECT
+       COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int as total_recent,
+       COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'succeeded')::int as successful_recent,
+       COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'failed')::int as failed_recent,
+       COUNT(*) FILTER (WHERE start_time < NOW() - INTERVAL '30 days')::int as old_count
+     FROM cron.job_run_details`,
   );
-  const stats = { total: 0, successful: 0, failed: 0 };
-  if (!runsResult.rows) return stats;
-  for (const row of runsResult.rows) {
-    const count = Number(row["count"] ?? 0);
-    const status = toStr(row["status"]);
-    stats.total += count;
-    if (status === "succeeded") stats.successful += count;
-    else if (status === "failed") stats.failed += count;
-  }
-  return stats;
+  const row = runsResult.rows?.[0];
+  return {
+    recentRuns: {
+      total: Number(row?.["total_recent"] ?? 0),
+      successful: Number(row?.["successful_recent"] ?? 0),
+      failed: Number(row?.["failed_recent"] ?? 0),
+    },
+    oldCount: Number(row?.["old_count"] ?? 0),
+  };
 }
 
 async function fetchLastRunsMap(
@@ -194,21 +198,16 @@ async function populateCronData(
 ): Promise<void> {
   const jobUntrusted: string[] = [];
   const failedUntrusted: string[] = [];
-  const [jobs, recentRuns, failedJobs, historyCheck, lastRunMap] = await Promise.all([
+  const [jobs, runStats, failedJobs, lastRunMap] = await Promise.all([
     fetchCronJobs(adapter, jobUntrusted),
-    fetchRecentRunStats(adapter),
+    fetchRunStatsAndOldCount(adapter),
     fetchFailedJobs(adapter, failedUntrusted),
-    adapter.executeQuery(
-      `SELECT COUNT(*)::int as old_count
-       FROM cron.job_run_details
-       WHERE start_time < NOW() - INTERVAL '30 days'`,
-    ),
     fetchLastRunsMap(adapter),
   ]);
   result.jobs = jobs;
   result.jobCount = result.jobs.length;
   result.activeJobCount = result.jobs.filter((j) => j.active).length;
-  result.recentRuns = recentRuns;
+  result.recentRuns = runStats.recentRuns;
   applyLastRuns(result.jobs, lastRunMap);
   result.failedJobs = failedJobs;
 
@@ -236,7 +235,7 @@ async function populateCronData(
       `${String(inactiveJobs.length)} jobs are inactive. Consider removing them with pg_cron_unschedule.`,
     );
   }
-  const oldCount = Number(historyCheck.rows?.[0]?.["old_count"] ?? 0);
+  const oldCount = runStats.oldCount;
   if (oldCount > 1000) {
     result.recommendations.push(
       `${String(oldCount)} old history records. Use pg_cron_cleanup_history to reduce bloat.`,
