@@ -13,19 +13,11 @@ import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isEnoentError } from "./backup-io.js";
+import { parseAuditEntry, serializeAuditLine } from "./logger-codec.js";
 import {
   readRecentAuditJsonl,
   readRecentAuditJsonlWithMeta,
 } from "./logger-tail.js";
-import {
-  asBoolean,
-  asNumber,
-  asNullableString,
-  asOptionalString,
-  asString,
-  asStringArray,
-  isRecord,
-} from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
@@ -35,79 +27,6 @@ import type {
   SystemDb,
 } from "../observability/system-db.js";
 import type { AuditConfig, AuditEntry } from "./types.js";
-
-const VALID_CATEGORIES = new Set<string>([
-  "read",
-  "write",
-  "admin",
-  "auth",
-  "error",
-]);
-
-function isAuditCategory(val: string): val is AuditEntry["category"] {
-  return VALID_CATEGORIES.has(val);
-}
-
-function parseAuditEntry(raw: unknown): AuditEntry | null {
-  if (!isRecord(raw) || typeof raw["tool"] !== "string") return null;
-  const rawCategory = asString(raw["category"], "write");
-  return {
-    timestamp: asString(raw["timestamp"]),
-    requestId: asString(raw["requestId"]),
-    tool: raw["tool"],
-    caller: asOptionalString(raw["caller"]),
-    category: isAuditCategory(rawCategory) ? rawCategory : "write",
-    scope: asString(raw["scope"]),
-    user: asNullableString(raw["user"]),
-    scopes: asStringArray(raw["scopes"]),
-    durationMs: asNumber(raw["durationMs"]),
-    success: asBoolean(raw["success"]),
-    error: asOptionalString(raw["error"]),
-    args: isRecord(raw["args"]) ? raw["args"] : undefined,
-    backup: asOptionalString(raw["backup"]),
-    tokenEstimate:
-      typeof raw["tokenEstimate"] === "number"
-        ? raw["tokenEstimate"]
-        : undefined,
-    inputTokens:
-      typeof raw["inputTokens"] === "number" ? raw["inputTokens"] : undefined,
-    errorCategory: asOptionalString(raw["errorCategory"]),
-  };
-}
-
-/** Maximum serialized audit line size (48 KiB < TAIL_READ_BYTES 64 KiB) */
-const MAX_AUDIT_LINE_BYTES = 49_152;
-const MAX_TRUNCATED_ERROR_CHARS = 2_048;
-
-function serializeAuditLine(entry: AuditEntry): string {
-  const full = JSON.stringify(entry);
-  if (
-    full.length * 3 <= MAX_AUDIT_LINE_BYTES ||
-    Buffer.byteLength(full, "utf-8") <= MAX_AUDIT_LINE_BYTES
-  ) {
-    return full;
-  }
-  const compactEntry: AuditEntry = {
-    ...entry,
-    ...(entry.args !== undefined ? { args: { _truncated: true } } : {}),
-  };
-  const compactLine = JSON.stringify(compactEntry);
-  if (
-    compactLine.length * 3 <= MAX_AUDIT_LINE_BYTES ||
-    Buffer.byteLength(compactLine, "utf-8") <= MAX_AUDIT_LINE_BYTES
-  ) {
-    return compactLine;
-  }
-  const truncatedError =
-    typeof compactEntry.error === "string" &&
-    compactEntry.error.length > MAX_TRUNCATED_ERROR_CHARS
-      ? `${compactEntry.error.slice(0, MAX_TRUNCATED_ERROR_CHARS)}...[truncated]`
-      : compactEntry.error;
-  return JSON.stringify({
-    ...compactEntry,
-    ...(truncatedError !== undefined ? { error: truncatedError } : {}),
-  });
-}
 
 /** Maximum entries to buffer before forcing a flush */
 const BUFFER_HIGH_WATER = 50;
@@ -243,10 +162,10 @@ export class AuditLogger {
       return this.flush();
     }
 
-      if (this.buffer.length === 0) {
-        this.flushSqliteQueue();
-        return;
-      }
+    if (this.buffer.length === 0) {
+      this.flushSqliteQueue();
+      return;
+    }
 
     const doFlush = async (): Promise<void> => {
       await this.rotateIfNeeded();

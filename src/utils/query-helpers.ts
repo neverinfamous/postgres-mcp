@@ -32,7 +32,8 @@ const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
 
 /**
  * Strict numeric coercion for z.preprocess() in schemas where silent defaulting is not desired.
- * Accepts finite decimal strings only (rejects hex/binary/exponent notation and whitespace).
+ * Trims surrounding whitespace; empty/whitespace-only strings return undefined so `.optional()` defaults apply.
+ * Accepts finite decimal strings only (rejects hex/binary/exponent notation).
  * Returns the original invalid value so Zod or the handler can yield a type/validation error.
  */
 export function coerceStrictNumber(val: unknown, _ctx?: unknown): unknown {

@@ -781,7 +781,9 @@ describe("pg_detect_connection_spike", () => {
 
     expect(result.concentrations.length).toBeGreaterThanOrEqual(1);
     expect(result.concentrations[0]?.dimension).toBe("user");
-    expect(result.concentrations[0]?.value).toBe("monopolizer");
+    expect(result.concentrations[0]?.value).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nmonopolizer\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.warnings.some((w) => w.includes("monopolizer"))).toBe(true);
   });
 
@@ -1077,6 +1079,12 @@ describe("pg_detect_connection_spike", () => {
       concentrations: { dimension: string; value: string }[];
       warnings: string[];
     };
+    const userEntry = result.concentrations.find(
+      (c) => c.dimension === "user",
+    );
+    expect(userEntry?.value).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
     const appEntry = result.concentrations.find(
       (c) => c.dimension === "application",
     );

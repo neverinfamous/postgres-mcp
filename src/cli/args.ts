@@ -93,7 +93,9 @@ function parseConnectionString(
   try {
     url = new URL(connectionString);
   } catch {
-    throw new ValidationError(`Invalid PostgreSQL connection URL: ${sanitizeLogText(connectionString)}`);
+    throw new ValidationError(
+      "Invalid PostgreSQL connection URL (expected postgres://user:pass@host:port/db)",
+    );
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
     throw new ValidationError(`Unsupported protocol in PostgreSQL connection URL: ${sanitizeLogText(url.protocol)}`);

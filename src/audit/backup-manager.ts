@@ -5,6 +5,7 @@
  * Non-throwing by design: snapshot failures log to stderr without blocking tool execution.
  */
 
+import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
@@ -361,7 +362,7 @@ export class BackupManager {
     const timestamp = new Date().toISOString();
     const safeTarget = target.replace(/[^a-zA-Z0-9_-]/g, "_");
     const safeTool = tool.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const filename = `${timestamp.replace(/[:.]/g, "-")}_${safeTool}_${safeTarget}${SNAPSHOT_EXT}`;
+    const filename = `${timestamp.replace(/[:.]/g, "-")}_${safeTool}_${safeTarget}_${randomUUID().slice(0, 8)}${SNAPSHOT_EXT}`;
 
     const content: SnapshotContent = {
       metadata: {

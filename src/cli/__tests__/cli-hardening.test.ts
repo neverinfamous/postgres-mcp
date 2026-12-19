@@ -616,10 +616,17 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     }
   });
 
-  it("normalizes ALLOW_COPY_PROGRAM=1 to 'true' and rejects invalid values at startup (M2)", async () => {
+  it("normalizes ALLOW_COPY_PROGRAM=1 to 'true', overrides env true with false, and rejects invalid values at startup (M2)", async () => {
     const envOk: NodeJS.ProcessEnv = { ALLOW_COPY_PROGRAM: "1" };
     await validateStartupOptions({ transport: "stdio" }, envOk);
     expect(envOk["ALLOW_COPY_PROGRAM"]).toBe("true");
+
+    const envOverrideFalse: NodeJS.ProcessEnv = { ALLOW_COPY_PROGRAM: "true" };
+    await validateStartupOptions(
+      { transport: "stdio", allowCopyProgram: false },
+      envOverrideFalse,
+    );
+    expect(envOverrideFalse["ALLOW_COPY_PROGRAM"]).toBe("false");
 
     await expect(
       validateStartupOptions({ transport: "stdio" }, { ALLOW_COPY_PROGRAM: "yes" }),

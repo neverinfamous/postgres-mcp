@@ -263,7 +263,7 @@ function populateDatabaseFromUrl(
     url = new URL(connectionUrl);
   } catch {
     throw new ValidationError(
-      `Invalid PostgreSQL connection URL${source}: ${sanitizeLogText(connectionUrl)}`,
+      `Invalid PostgreSQL connection URL${source} (expected postgres://user:pass@host:port/db)`,
     );
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {

@@ -83,6 +83,7 @@ async function validateTimeSeriesColumns(
   table: string,
   timeColumn: string,
   valueColumn: string,
+  aggregation: string,
 ): Promise<void> {
   validateIdentifier(schemaName);
   validateIdentifier(table);
@@ -126,6 +127,11 @@ async function validateTimeSeriesColumns(
   if (!TIME_SERIES_NUMERIC_TYPES.includes(valueType)) {
     throw new ValidationError(
       `Column "${valueColumn}" is type "${valueType}" but must be a numeric type for time series aggregation`,
+    );
+  }
+  if (valueType === "money" && aggregation === "avg") {
+    throw new ValidationError(
+      `Column "${valueColumn}" is type "money", which does not support "avg" aggregation in PostgreSQL (use sum, min, max, or count)`,
     );
   }
 }
@@ -269,6 +275,18 @@ async function handleUngroupedTimeSeries(
   };
 }
 
+function assertPositiveSafeIntParam(name: string, val: unknown): number | undefined {
+  if (val === undefined) return undefined;
+  if (typeof val !== "number" || !Number.isSafeInteger(val) || val <= 0) {
+    throw new ValidationError(
+      typeof val === "number" && val <= 0
+        ? `Parameter '${name}' must be greater than 0.`
+        : `Parameter '${name}' must be a positive integer.`,
+    );
+  }
+  return val;
+}
+
 async function handleStatsTimeSeries(
   adapter: PostgresAdapter,
   params: unknown,
@@ -287,28 +305,11 @@ async function handleStatsTimeSeries(
       groupBy,
       groupLimit,
     } = StatsTimeSeriesSchema.parse(params);
-    if (limit !== undefined && typeof limit !== "number") {
-      throw new ValidationError("Parameter 'limit' must be a positive integer.");
-    }
-    const resolvedLimit = limit;
-    if (resolvedLimit !== undefined && (!Number.isSafeInteger(resolvedLimit) || resolvedLimit <= 0)) {
-      throw new ValidationError(
-        resolvedLimit <= 0
-          ? "Parameter 'limit' must be greater than 0."
-          : "Parameter 'limit' must be a positive integer.",
-      );
-    }
+    const resolvedLimit = assertPositiveSafeIntParam("limit", limit);
     const schemaName = schema ?? "public";
     const effectiveLimit = Math.min(resolvedLimit ?? 100, 10000);
     const resolvedTimeCol = timeColumn ?? "";
     const resolvedValueCol = valueColumn ?? "";
-    await validateTimeSeriesColumns(
-      adapter,
-      schemaName,
-      table,
-      resolvedTimeCol,
-      resolvedValueCol,
-    );
     const normalizedInterval = interval.trim().toLowerCase();
     if (!ALLOWED_TIME_INTERVALS.has(normalizedInterval)) {
       throw new ValidationError(`Invalid time interval: '${interval}'`);
@@ -317,6 +318,14 @@ async function handleStatsTimeSeries(
     if (!ALLOWED_TIME_AGGS.has(normalizedAgg)) {
       throw new ValidationError(`Invalid aggregation function: '${String(aggregation)}'`);
     }
+    await validateTimeSeriesColumns(
+      adapter,
+      schemaName,
+      table,
+      resolvedTimeCol,
+      resolvedValueCol,
+      normalizedAgg,
+    );
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);
     }
@@ -333,10 +342,10 @@ async function handleStatsTimeSeries(
       queryParams,
       effectiveLimit,
     };
-    if (groupLimit !== undefined && typeof groupLimit !== "number") {
-      throw new ValidationError("Parameter 'groupLimit' must be a positive integer.");
-    }
-    const resolvedGroupLimit = groupLimit;
+    const resolvedGroupLimit = assertPositiveSafeIntParam(
+      "groupLimit",
+      groupLimit,
+    );
     return groupBy !== undefined
       ? await handleGroupedTimeSeries(ctx, groupBy, resolvedGroupLimit)
       : await handleUngroupedTimeSeries(

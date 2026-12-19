@@ -163,7 +163,9 @@ export async function queueCompressedSnapshotWrite(
       }
     } catch (err: unknown) {
       if (createdTmp) {
-        void unlink(tmpPath).catch(() => null);
+        await unlink(tmpPath).catch((cleanupErr: unknown) => {
+          logSnapshotIoWarning("remove temp snapshot", tmpPath, cleanupErr);
+        });
       }
       throw err;
     }

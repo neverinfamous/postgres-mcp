@@ -179,7 +179,13 @@ export function initSharedHttpAudit(
       systemDbInitPromise: sidecar?.initPromise ?? null,
     };
   } catch (err: unknown) {
-    void auditLogger.close().catch(() => undefined);
+    void auditLogger.close().catch((closeErr: unknown) => {
+      const msg =
+        closeErr instanceof Error ? closeErr.message : String(closeErr);
+      logger.error("Failed to close audit logger after init error", {
+        error: sanitizeLogText(msg),
+      });
+    });
     throw err;
   }
 }

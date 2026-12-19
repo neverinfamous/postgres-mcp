@@ -88,9 +88,7 @@ function applyStartupLogAndEnv(
     options.allowCopyProgram ??
     (parseStrictEnvBoolean(env["ALLOW_COPY_PROGRAM"], "ALLOW_COPY_PROGRAM") ??
       false);
-  if (allowCopyProgram) {
-    env["ALLOW_COPY_PROGRAM"] = "true";
-  }
+  env["ALLOW_COPY_PROGRAM"] = allowCopyProgram ? "true" : "false";
 }
 
 export function splitAllowedHosts(raw: string | undefined): string[] {
@@ -116,13 +114,7 @@ function parseAllowedHostsList(
     nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
     nonEmptyEnv(env["ALLOWED_HOSTS"]);
   if (!raw) return undefined;
-  const parsed = splitAllowedHosts(raw);
-  if (parsed.length === 0) {
-    throw new ValidationError(
-      "Invalid --allowed-hosts: expected at least one non-empty hostname",
-    );
-  }
-  return parsed;
+  return splitAllowedHosts(raw);
 }
 
 function buildStdioMetricsOptions(

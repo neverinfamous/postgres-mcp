@@ -177,7 +177,10 @@ function buildBloatRecommendations(
   autovacuumCount: number,
 ): string[] {
   const recommendations: string[] = [];
-  if (deadPct >= 10) recommendations.push(`Run VACUUM ANALYZE on ${schema}.${tableName}`);
+  if (deadPct >= 10)
+    recommendations.push(
+      `Run VACUUM ANALYZE on ${sanitizeLogText(schema)}.${sanitizeLogText(tableName)}`,
+    );
   if (neverVacuumed && deadTuples > 0) recommendations.push("Table has never been vacuumed — run VACUUM");
   if (autovacuumCount === 0 && deadTuples > 1000) recommendations.push("Autovacuum has never run — check autovacuum settings");
   if (hoursSinceVacuum >= 72 && deadTuples > 0) recommendations.push(`Last vacuum was ${String(Math.round(hoursSinceVacuum))}h ago — schedule more frequent vacuuming`);

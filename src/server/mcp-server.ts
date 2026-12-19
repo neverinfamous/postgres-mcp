@@ -13,6 +13,7 @@ import type { DatabaseAdapter } from "../adapters/database-adapter.js";
 import type { ToolFilterConfig } from "../types/index.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { buildServerInstructions } from "../constants/server-instructions.js";
 import {
   AuditLogger,
@@ -375,16 +376,7 @@ export class PostgresMcpServer {
         });
       }
       if (this.ownsAuditLifecycle) {
-        if (this.backupManager) {
-          await this.backupManager.flush();
-        }
-        if (this.systemDbInitPromise !== null) {
-          await this.systemDbInitPromise;
-          this.systemDbInitPromise = null;
-        }
-        if (this.auditLogger) {
-          await this.auditLogger.close();
-        }
+        await this.closeOwnedAuditLifecycle();
       }
       await this.mcpServer.close();
       if (!this.quietRegistration) {
@@ -392,7 +384,9 @@ export class PostgresMcpServer {
       }
     } catch (error: unknown) {
       logger.error("Error stopping server", {
-        error: error instanceof Error ? error.message : "Unknown error",
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
       });
     } finally {
       if (this.ownsAuditLifecycle) {
@@ -409,6 +403,44 @@ export class PostgresMcpServer {
           }
           this.systemDb = null;
         }
+      }
+    }
+  }
+
+  private async closeOwnedAuditLifecycle(): Promise<void> {
+    if (this.backupManager) {
+      try {
+        await this.backupManager.flush();
+      } catch (error: unknown) {
+        logger.error("Error flushing backup manager during stop", {
+          error: sanitizeLogText(
+            error instanceof Error ? error.message : "Unknown error",
+          ),
+        });
+      }
+    }
+    if (this.systemDbInitPromise !== null) {
+      try {
+        await this.systemDbInitPromise;
+      } catch (error: unknown) {
+        logger.error("Error awaiting SystemDb init during stop", {
+          error: sanitizeLogText(
+            error instanceof Error ? error.message : "Unknown error",
+          ),
+        });
+      } finally {
+        this.systemDbInitPromise = null;
+      }
+    }
+    if (this.auditLogger) {
+      try {
+        await this.auditLogger.close();
+      } catch (error: unknown) {
+        logger.error("Error closing audit logger during stop", {
+          error: sanitizeLogText(
+            error instanceof Error ? error.message : "Unknown error",
+          ),
+        });
       }
     }
   }

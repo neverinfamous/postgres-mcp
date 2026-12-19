@@ -39,6 +39,22 @@ interface ConnectionConcentration {
   percent: number;
 }
 
+function computeConnectionRiskScore(
+  usagePercent: number,
+  concentrationCount: number,
+  totalIdleTx: number,
+): number {
+  let score = 0;
+  if (usagePercent >= 90) score += 40;
+  else if (usagePercent >= 80) score += 25;
+  else if (usagePercent >= 70) score += 10;
+  if (concentrationCount >= 2) score += 30;
+  else if (concentrationCount >= 1) score += 15;
+  if (totalIdleTx >= 5) score += 25;
+  else if (totalIdleTx >= 1) score += 10;
+  return score;
+}
+
 function analyzeConnectionConcentrations(
   userRows: readonly Record<string, unknown>[],
   appRows: readonly Record<string, unknown>[],
@@ -61,7 +77,9 @@ function analyzeConnectionConcentrations(
         ? Math.round((count / totalConnections) * 100 * 10) / 10
         : 0;
     if (percent >= warningPercent) {
-      const user = sanitizeLogText(toStr(row["usename"], "unknown"));
+      const user = fenceUntrustedContent(
+        sanitizeLogText(toStr(row["usename"], "unknown")),
+      );
       concentrations.push({ dimension: "user", value: user, count, percent });
       warnings.push(
         `User '${user}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
@@ -112,14 +130,11 @@ function analyzeConnectionConcentrations(
     );
   }
 
-  let riskScore = 0;
-  if (usagePercent >= 90) riskScore += 40;
-  else if (usagePercent >= 80) riskScore += 25;
-  else if (usagePercent >= 70) riskScore += 10;
-  if (concentrations.length >= 2) riskScore += 30;
-  else if (concentrations.length >= 1) riskScore += 15;
-  if (totalIdleTx >= 5) riskScore += 25;
-  else if (totalIdleTx >= 1) riskScore += 10;
+  const riskScore = computeConnectionRiskScore(
+    usagePercent,
+    concentrations.length,
+    totalIdleTx,
+  );
 
   return { concentrations, warnings, riskScore };
 }
