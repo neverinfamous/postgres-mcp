@@ -1339,16 +1339,22 @@ describe("Cron Resource", () => {
   it("should handle errors accessing pg_cron tables", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
-      .mockRejectedValueOnce(new Error("relation does not exist"));
+      .mockRejectedValueOnce(
+        new Error("permission denied near 'secret_cron_tok'"),
+      );
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
     );
     const resultStr = await resource.handler("postgres://cron", mockContext);
     const result = JSON.parse(resultStr as string) as {
+      error?: string;
       recommendations: string[];
     };
 
+    expect(result.error).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(result.error).not.toContain("secret_cron_tok");
+    expect(result.error).toContain("'***'");
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("Error querying pg_cron data"),
     );
@@ -1955,16 +1961,22 @@ describe("Kcache Resource", () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
       .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
-      .mockRejectedValueOnce(new Error("relation does not exist"));
+      .mockRejectedValueOnce(
+        new Error("permission denied near 'secret_kcache_tok'"),
+      );
 
     const resource = createKcacheResource(
       mockAdapter as unknown as PostgresAdapter,
     );
     const resultStr = await resource.handler("postgres://kcache", mockContext);
     const result = JSON.parse(resultStr as string) as {
+      error?: string;
       recommendations: string[];
     };
 
+    expect(result.error).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(result.error).not.toContain("secret_kcache_tok");
+    expect(result.error).toContain("'***'");
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("Error querying pg_stat_kcache data"),
     );
@@ -3031,6 +3043,31 @@ describe("Activity Resource", () => {
     expect(result.total).toBe(2);
     expect(result.connections).toHaveLength(2);
     expect(result.byState).toHaveLength(2);
+  });
+
+  it("should redact and nonce-fence non-42883 blocking query errors", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(
+        new Error("permission denied near 'secret_blocking_tok'"),
+      );
+
+    const resource = createActivityResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://activity",
+      mockContext,
+    )) as {
+      blockingError?: string;
+    };
+
+    expect(result.blockingError).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.blockingError).not.toContain("secret_blocking_tok");
+    expect(result.blockingError).toContain("'***'");
   });
 
   it("should handle empty connections", async () => {
