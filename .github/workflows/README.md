@@ -35,6 +35,7 @@ flowchart LR
     end
 
     Push --> GK
+    Push --> SS
     GK -->|workflow_call| LT
     GK -->|workflow_call| CQL
     GK -->|workflow_call| SS
@@ -75,22 +76,22 @@ flowchart LR
 
 | File | Trigger | Purpose |
 | :--- | :--- | :--- |
-| [codeql.yml](codeql.yml) | PR / weekly schedule / `workflow_dispatch` / `workflow_call` | GitHub CodeQL static analysis for `javascript-typescript` and `actions` |
-| [secrets-scanning.yml](secrets-scanning.yml) | `push` / PR to `main` / `workflow_call` | Verified-secret detection with TruffleHog and Gitleaks |
-| [security-update.yml](security-update.yml) | PR / weekly schedule / `workflow_dispatch` / `workflow_call` | Trivy container vulnerability scan (`CRITICAL`/`HIGH`/`MEDIUM`), SARIF upload to GitHub Security, and automated issue creation on scheduled failure |
+| [codeql.yml](codeql.yml) | PR / weekly schedule / `workflow_dispatch` / `workflow_call` | GitHub CodeQL static analysis for `javascript-typescript` |
+| [secrets-scanning.yml](secrets-scanning.yml) | `push` (all branches) / PR to `main` / `workflow_call` | Verified-secret detection with TruffleHog and Gitleaks |
+| [security-update.yml](security-update.yml) | PR / weekly schedule / `workflow_dispatch` / `workflow_call` | Trivy container vulnerability scan (`CRITICAL`/`HIGH`/`MEDIUM`), SARIF upload to GitHub Security, and automated issue creation on failure |
 
 ### Release & Publishing
 
 | File | Trigger | Purpose |
 | :--- | :--- | :--- |
 | [docker-publish.yml](docker-publish.yml) | `workflow_call` from `gatekeeper` (`v*` tag push) | Pre-push security scan, multi-arch (`linux/amd64`, `linux/arm64`) Buildx build, HTTP container smoke test (`ALLOWED_IO_ROOTS=/tmp`), manifest push to `writenotenow/postgres-mcp`, SBOM/attestation generation, and downstream trigger of `publish-npm` |
-| [publish-npm.yml](publish-npm.yml) | `workflow_call` from `docker-publish` / `workflow_dispatch` | Verifies package version parity, runs build & unit checks, and publishes `@neverinfamous/postgres-mcp` to npm with `--provenance` (SLSA Build Level 3 OIDC attestation) |
+| [publish-npm.yml](publish-npm.yml) | `workflow_call` from `docker-publish` / `workflow_dispatch` | Checks whether the `package.json` version is already published on npm, runs `pnpm run build`, and publishes `@neverinfamous/postgres-mcp` with `--provenance` (SLSA Build Level 3 OIDC attestation) |
 
 ### Maintenance
 
 | File | Trigger | Purpose |
 | :--- | :--- | :--- |
-| [dockerfile-patch-drift.yml](dockerfile-patch-drift.yml) | schedule / PR / `workflow_dispatch` | Audits `pnpm-workspace.yaml` dependency overrides against upstream npm releases and verifies production `Dockerfile` `npm`/`corepack` removal |
+| [dockerfile-patch-drift.yml](dockerfile-patch-drift.yml) | schedule / PR / `workflow_dispatch` | Audits `pnpm-workspace.yaml` / `package.json` dependency overrides against upstream npm releases and verifies production `Dockerfile` `npm` removal |
 
 ---
 
