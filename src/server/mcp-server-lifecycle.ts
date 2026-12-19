@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — MCP Server Audit & Init Lifecycle Helpers
  *
- * Extracted from `mcp-server.ts` to keep the server wrapper under 450 lines.
+ * Extracted from `mcp-server.ts` to keep the server wrapper under the 500-line ceiling.
  */
 
 import type { DatabaseAdapter } from "../adapters/database-adapter.js";
