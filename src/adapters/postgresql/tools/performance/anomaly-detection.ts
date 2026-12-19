@@ -14,9 +14,10 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import {
   fenceUntrustedContent,
@@ -236,13 +237,7 @@ async function handleDetectBloatRisk(
     const minRows = parsed.minRows ?? 1000;
     const schema = parsed.schema;
     if (minRows < 0 || minRows > 1000000) {
-      return {
-        success: false,
-        error: "Validation error: minRows must be between 0 and 1000000",
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        recoverable: false,
-      };
+      throw new ValidationError("minRows must be between 0 and 1000000");
     }
 
     let schemaFilter: string;
