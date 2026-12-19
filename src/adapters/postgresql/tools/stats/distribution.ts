@@ -47,13 +47,12 @@ interface HistogramBucket {
   rangeMax: number;
 }
 
-async function computeDistributionMoments(
+async function fetchUngroupedDistribution(
   ctx: DistributionQueryContext,
-): Promise<DistributionMoments | null> {
+): Promise<{ moments: DistributionMoments; histogram: HistogramBucket[] } | null> {
   const filterClause = ctx.whereClause;
-
-  const statsQuery = `
-    WITH stats AS (
+  const combinedSql = `
+    WITH stats AS MATERIALIZED (
       SELECT
         MIN("${ctx.column}") as min_val,
         MAX("${ctx.column}") as max_val,
@@ -65,11 +64,7 @@ async function computeDistributionMoments(
     ),
     moments AS (
       SELECT
-        s.min_val,
-        s.max_val,
-        s.mean,
-        s.stddev,
-        s.n,
+        s.min_val, s.max_val,
         CASE WHEN s.stddev > 0 AND s.n > 2 THEN
           (SUM(POWER(("${ctx.column}" - s.mean) / s.stddev, 3)) / s.n)::numeric(10,6)
         ELSE NULL END as skewness,
@@ -79,61 +74,55 @@ async function computeDistributionMoments(
       FROM ${ctx.schemaPrefix}"${ctx.table}" t, stats s
       ${filterClause}
       GROUP BY s.min_val, s.max_val, s.mean, s.stddev, s.n
+    ),
+    hist AS (
+      SELECT
+        WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)}) as bucket,
+        COUNT(*) as frequency,
+        MIN(t."${ctx.column}") as bucket_min,
+        MAX(t."${ctx.column}") as bucket_max
+      FROM ${ctx.schemaPrefix}"${ctx.table}" t, stats s
+      ${filterClause}
+      GROUP BY WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
     )
-    SELECT * FROM moments
+    SELECT 'moment' as row_kind, m.min_val, m.max_val, m.skewness, m.kurtosis,
+           NULL::integer as bucket, NULL::bigint as frequency, NULL::numeric as bucket_min, NULL::numeric as bucket_max
+    FROM moments m
+    UNION ALL
+    SELECT 'hist' as row_kind, NULL::numeric as min_val, NULL::numeric as max_val,
+           NULL::numeric as skewness, NULL::numeric as kurtosis,
+           h.bucket, h.frequency, h.bucket_min, h.bucket_max
+    FROM hist h
+    ORDER BY row_kind DESC, bucket
   `;
-
   const boundParams = [...(ctx.queryParams ?? [])];
   const result = await executeReadOnlyQuery(
     ctx.adapter,
-    statsQuery,
+    combinedSql,
     ...(boundParams.length > 0 ? [boundParams] : []),
   );
-  const row = result.rows?.[0];
-  if (row?.["min_val"] == null || row["max_val"] == null) {
+  const rows = result.rows ?? [];
+  const momentRow = rows.find((r) => r["row_kind"] === "moment");
+  if (momentRow?.["min_val"] == null || momentRow["max_val"] == null) {
     return null;
   }
-
+  const histogram = rows
+    .filter((r) => r["row_kind"] === "hist")
+    .map((row) => ({
+      bucket: Number(row["bucket"]),
+      frequency: Number(row["frequency"]),
+      rangeMin: Number(row["bucket_min"]),
+      rangeMax: Number(row["bucket_max"]),
+    }));
   return {
-    minVal: Number(row["min_val"]),
-    maxVal: Number(row["max_val"]),
-    skewness: row["skewness"] != null ? Number(row["skewness"]) : null,
-    kurtosis: row["kurtosis"] != null ? Number(row["kurtosis"]) : null,
+    moments: {
+      minVal: Number(momentRow["min_val"]),
+      maxVal: Number(momentRow["max_val"]),
+      skewness: momentRow["skewness"] != null ? Number(momentRow["skewness"]) : null,
+      kurtosis: momentRow["kurtosis"] != null ? Number(momentRow["kurtosis"]) : null,
+    },
+    histogram,
   };
-}
-
-async function generateDistributionHistogram(
-  ctx: DistributionQueryContext,
-  minVal: number,
-  maxVal: number,
-): Promise<HistogramBucket[]> {
-  const filterClause = ctx.whereClause;
-
-  const upperBound = maxVal + Math.max(Math.abs(maxVal) * 1e-9, 0.0001);
-  const histogramQuery = `
-    SELECT
-      WIDTH_BUCKET("${ctx.column}", ${String(minVal)}, ${String(upperBound)}, ${String(ctx.numBuckets)}) as bucket,
-      COUNT(*) as frequency,
-      MIN("${ctx.column}") as bucket_min,
-      MAX("${ctx.column}") as bucket_max
-    FROM ${ctx.schemaPrefix}"${ctx.table}"
-    ${filterClause}
-    GROUP BY WIDTH_BUCKET("${ctx.column}", ${String(minVal)}, ${String(upperBound)}, ${String(ctx.numBuckets)})
-    ORDER BY bucket
-  `;
-
-  const boundParams = [...(ctx.queryParams ?? [])];
-  const result = await executeReadOnlyQuery(
-    ctx.adapter,
-    histogramQuery,
-    ...(boundParams.length > 0 ? [boundParams] : []),
-  );
-  return (result.rows ?? []).map((row) => ({
-    bucket: Number(row["bucket"]),
-    frequency: Number(row["frequency"]),
-    rangeMin: Number(row["bucket_min"]),
-    rangeMax: Number(row["bucket_max"]),
-  }));
 }
 
 interface GroupedDistributionRow {
@@ -351,14 +340,14 @@ async function handleStatsDistribution(
       );
     }
 
-    const moments = await computeDistributionMoments(ctx);
-    if (moments === null) {
+    const ungrouped = await fetchUngroupedDistribution(ctx);
+    if (ungrouped === null) {
       throw new ValidationError("No data or all nulls in column");
     }
 
-    const { minVal, maxVal, skewness, kurtosis } = moments;
+    const { minVal, maxVal, skewness, kurtosis } = ungrouped.moments;
     const bucketWidth = Math.round(((maxVal - minVal) / numBuckets) * 1e6) / 1e6;
-    const histogram = await generateDistributionHistogram(ctx, minVal, maxVal);
+    const histogram = ungrouped.histogram;
 
     return {
       success: true,

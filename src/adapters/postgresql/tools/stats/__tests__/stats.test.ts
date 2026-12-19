@@ -825,16 +825,15 @@ describe("pg_stats_distribution", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock actual data
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ min_val: 0, max_val: 100 }] })
-      .mockResolvedValueOnce({
-        rows: [
-          { bucket: 1, frequency: 20, bucket_min: 0, bucket_max: 33 },
-          { bucket: 2, frequency: 50, bucket_min: 33, bucket_max: 66 },
-          { bucket: 3, frequency: 30, bucket_min: 66, bucket_max: 100 },
-        ],
-      });
+    // Mock combined ungrouped CTE (moment + hist rows)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { row_kind: "moment", min_val: 0, max_val: 100 },
+        { row_kind: "hist", bucket: 1, frequency: 20, bucket_min: 0, bucket_max: 33 },
+        { row_kind: "hist", bucket: 2, frequency: 50, bucket_min: 33, bucket_max: 66 },
+        { row_kind: "hist", bucket: 3, frequency: 30, bucket_min: 66, bucket_max: 100 },
+      ],
+    });
 
     const tool = tools.find((t) => t.name === "pg_stats_distribution")!;
     const result = (await tool.handler(
@@ -857,24 +856,19 @@ describe("pg_stats_distribution", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ data_type: "integer" }],
     });
-    // Mock actual data
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            min_val: 0,
-            max_val: 100,
-            mean: 50,
-            stddev: 25,
-            n: 100,
-            skewness: 0.5,
-            kurtosis: -0.3,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ bucket: 1, frequency: 50, bucket_min: 0, bucket_max: 100 }],
-      });
+    // Mock combined ungrouped CTE (moment + hist rows)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          row_kind: "moment",
+          min_val: 0,
+          max_val: 100,
+          skewness: 0.5,
+          kurtosis: -0.3,
+        },
+        { row_kind: "hist", bucket: 1, frequency: 50, bucket_min: 0, bucket_max: 100 },
+      ],
+    });
 
     const tool = tools.find((t) => t.name === "pg_stats_distribution")!;
     const result = (await tool.handler(
