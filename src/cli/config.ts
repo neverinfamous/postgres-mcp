@@ -274,7 +274,7 @@ function populateDatabaseFromUrl(
   config.host = url.hostname || "localhost";
   config.port = parsePortOrDefault(url.port, 5432);
   try {
-    config.username = decodeURIComponent(url.username);
+    config.username = decodeURIComponent(url.username) || "postgres";
     config.password = decodeURIComponent(url.password);
     config.database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
   } catch {

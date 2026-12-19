@@ -100,10 +100,10 @@ export function coerceLimit(
   if (typeof raw !== "number" && typeof raw !== "string") return defaultLimit;
   if (typeof raw === "string" && raw.trim() === "") return defaultLimit;
   const num = Number(raw);
-  if (!Number.isFinite(num)) return defaultLimit;
+  if (!Number.isFinite(num) || num < 0) return defaultLimit;
   const truncated = Math.trunc(num);
   if (truncated === 0) return null;
-  if (truncated < 0 || !Number.isSafeInteger(truncated)) return defaultLimit;
+  if (!Number.isSafeInteger(truncated)) return defaultLimit;
   return truncated;
 }
 

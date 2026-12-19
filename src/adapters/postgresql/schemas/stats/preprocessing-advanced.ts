@@ -23,7 +23,7 @@ function normalizeTimeSeriesInterval(raw: string): string {
   if (shorthand !== undefined) {
     interval = shorthand;
   }
-  const match = /^\d+\s*(\w+?)s?$/.exec(interval);
+  const match = /^\d+\s*([a-z]+?)s?$/.exec(interval);
   if (match?.[1] !== undefined) {
     interval = match[1];
   }

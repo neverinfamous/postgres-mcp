@@ -179,6 +179,8 @@ export function initSharedHttpAudit(
       systemDbInitPromise: sidecar?.initPromise ?? null,
     };
   } catch (err: unknown) {
+    adapter.setAuditLogger(null);
+    adapter.setAuditInterceptor(null);
     void auditLogger.close().catch((closeErr: unknown) => {
       const msg =
         closeErr instanceof Error ? closeErr.message : String(closeErr);

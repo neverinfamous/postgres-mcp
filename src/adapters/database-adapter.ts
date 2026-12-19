@@ -83,7 +83,7 @@ export abstract class DatabaseAdapter {
    * Set the audit interceptor for write/admin tool logging.
    * Called by PostgresMcpServer when audit is enabled.
    */
-  setAuditInterceptor(interceptor: AuditInterceptor): void {
+  setAuditInterceptor(interceptor: AuditInterceptor | null): void {
     this.auditInterceptor = interceptor;
   }
 

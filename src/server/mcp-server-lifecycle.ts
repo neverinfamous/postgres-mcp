@@ -83,6 +83,7 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
       });
     }
     refs.adapter.setAuditLogger(null);
+    refs.adapter.setAuditInterceptor(null);
     if (refs.systemDb !== null) {
       try {
         refs.systemDb.close();
