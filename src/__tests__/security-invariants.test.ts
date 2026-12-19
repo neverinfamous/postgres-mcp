@@ -64,10 +64,10 @@ import { readBoundedRegularFile } from "../cli/bounded-file-reader.js";
 import { ShowSettingsSchema } from "../adapters/postgresql/schemas/monitoring.js";
 import {
   VectorSearchSchema,
-  EmbedSchemaBase,
-  VectorClusterSchemaBase,
-  VectorDimensionReduceSchemaBase,
-  HybridSearchSchemaBase,
+  EmbedSchema,
+  VectorClusterSchema,
+  VectorDimensionReduceSchema,
+  HybridSearchSchema,
 } from "../adapters/postgresql/schemas/vector/input.js";
 import { coerceStrictNumber } from "../utils/query-helpers.js";
 import { createPerformanceResource } from "../adapters/postgresql/resources/performance.js";
@@ -1017,18 +1017,18 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
   });
 
   it("bounds vector scalar parameters and evaluates coerceStrictNumber in linear time", () => {
-    expect(() => EmbedSchemaBase.parse({ text: "a", dimensions: 1_000_000_000 })).toThrow();
-    expect(() => EmbedSchemaBase.parse({ text: "a", dimensions: Infinity })).toThrow();
+    expect(() => EmbedSchema.parse({ text: "a", dimensions: 1_000_000_000 })).toThrow();
+    expect(() => EmbedSchema.parse({ text: "a", dimensions: Infinity })).toThrow();
     expect(() =>
-      VectorClusterSchemaBase.parse({ k: 2, iterations: 1_000_000_000 }),
+      VectorClusterSchema.parse({ k: 2, iterations: 1_000_000_000 }),
     ).toThrow();
     expect(() =>
-      VectorClusterSchemaBase.parse({ k: 2, sampleSize: 1.5 }),
+      VectorClusterSchema.parse({ k: 2, sampleSize: 1.5 }),
     ).toThrow();
     expect(() =>
-      VectorDimensionReduceSchemaBase.parse({ targetDimensions: 1_000_000_000 }),
+      VectorDimensionReduceSchema.parse({ targetDimensions: 1_000_000_000 }),
     ).toThrow();
-    expect(() => HybridSearchSchemaBase.parse({ limit: 10_000 })).toThrow();
+    expect(() => HybridSearchSchema.parse({ limit: 10_000 })).toThrow();
 
     const start = performance.now();
     expect(coerceStrictNumber(`${"1".repeat(50_000)}a`)).toBe(

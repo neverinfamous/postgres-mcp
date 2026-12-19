@@ -246,7 +246,7 @@ export const HybridSearchSchemaBase = z.object({
     .preprocess(coerceNumber, z.number().optional())
     .describe("Weight for vector score (0-1, default: 0.5)"),
   limit: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(1000).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Max results (1-1000, default: 10)"),
   select: z
     .array(z.string())
@@ -254,7 +254,9 @@ export const HybridSearchSchemaBase = z.object({
     .describe("Columns to return (defaults to non-vector columns)"),
 });
 
-export const HybridSearchSchema = HybridSearchSchemaBase.transform((data) => ({
+export const HybridSearchSchema = HybridSearchSchemaBase.extend({
+  limit: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   vectorColumn:
     data.vectorColumn ??
@@ -296,37 +298,26 @@ export const VectorClusterSchemaBase = z.object({
   column: z.string().optional().describe("Vector column"),
   col: z.string().optional().describe("Alias for column"),
   k: z
-    .preprocess(
-      coerceNumber,
-      z
-        .number()
-        .int()
-        .min(1, { error: "k must be at least 1" })
-        .max(100)
-        .optional(),
-    )
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Number of clusters (1-100)"),
   clusters: z
-    .preprocess(
-      coerceNumber,
-      z
-        .number()
-        .int()
-        .min(1, { error: "k must be at least 1" })
-        .max(100)
-        .optional(),
-    )
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Alias for k (number of clusters, 1-100)"),
   iterations: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(100).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Max iterations (1-100, default: 10)"),
   sampleSize: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(100_000).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Sample size for large tables (1-100000)"),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
-export const VectorClusterSchema = VectorClusterSchemaBase.transform((data) => ({
+export const VectorClusterSchema = VectorClusterSchemaBase.extend({
+  k: z.preprocess(coerceNumber, z.number().int().min(1, { error: "k must be at least 1" }).max(100).optional()),
+  clusters: z.preprocess(coerceNumber, z.number().int().min(1, { error: "k must be at least 1" }).max(100).optional()),
+  iterations: z.preprocess(coerceNumber, z.number().int().min(1).max(100).optional()),
+  sampleSize: z.preprocess(coerceNumber, z.number().int().min(1).max(100_000).optional()),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   k: data.k ?? data.clusters,
@@ -367,16 +358,16 @@ export const VectorDimensionReduceSchemaBase = z.object({
     .optional()
     .describe("ID column to include in results (default: id)"),
   limit: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(100).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Max rows to process (default: 5, max: 100)"),
   targetDimensions: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Target number of dimensions (1-16000)"),
   target_dimensions: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Alias for targetDimensions"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Alias for targetDimensions"),
   seed: z
     .preprocess(coerceNumber, z.number().optional())
@@ -390,7 +381,12 @@ export const VectorDimensionReduceSchemaBase = z.object({
 });
 
 export const VectorDimensionReduceSchema =
-  VectorDimensionReduceSchemaBase.transform((data) => ({
+  VectorDimensionReduceSchemaBase.extend({
+    limit: z.preprocess(coerceNumber, z.number().int().min(1).max(100).optional()),
+    targetDimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
+    target_dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
+    dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
+  }).transform((data) => ({
     vector: data.vector,
     table: data.table ?? data.tableName,
     column: data.column ?? data.col,
@@ -405,14 +401,14 @@ export const VectorDimensionReduceSchema =
   });
 
 export const EmbedSchemaBase = z.object({
-  text: z.string().max(100_000).optional().describe("Text to embed"),
-  input: z.string().max(100_000).optional().describe("Alias for text"),
+  text: z.string().optional().describe("Text to embed"),
+  input: z.string().optional().describe("Alias for text"),
   model: z
     .string()
     .optional()
     .describe("Model name (ignored, for compatibility)"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
+    .preprocess(coerceNumber, z.number().optional())
     .describe("Vector dimensions (1-16000, default: 384)"),
   summarize: z
     .boolean()
@@ -420,7 +416,11 @@ export const EmbedSchemaBase = z.object({
     .describe("Truncate embedding for display (default: true)"),
 });
 
-export const EmbedSchema = EmbedSchemaBase.transform((data) => ({
+export const EmbedSchema = EmbedSchemaBase.extend({
+  text: z.string().max(100_000).optional(),
+  input: z.string().max(100_000).optional(),
+  dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
+}).transform((data) => ({
   text: data.text ?? data.input,
   model: data.model,
   dimensions: data.dimensions,
