@@ -127,16 +127,16 @@ export function initHttpOAuth(
   };
 }
 
-export function initSharedHttpAudit(
+export async function initSharedHttpAudit(
   adapter: PostgresAdapter,
   allowedIoRoots: readonly string[],
   auditConfig?: AuditConfig,
-): {
+): Promise<{
   auditLogger: AuditLogger | null;
   backupManager: BackupManager | null;
   systemDb: SystemDb | null;
   systemDbInitPromise: Promise<void> | null;
-} {
+}> {
   adapter.setAllowedIoRoots(allowedIoRoots);
   if (!auditConfig?.enabled) {
     return {
@@ -182,13 +182,15 @@ export function initSharedHttpAudit(
     adapter.setAuditLogger(null);
     adapter.setAuditInterceptor(null);
     adapter.setBackupManager(null);
-    void auditLogger.close().catch((closeErr: unknown) => {
+    try {
+      await auditLogger.close();
+    } catch (closeErr: unknown) {
       const msg =
         closeErr instanceof Error ? closeErr.message : String(closeErr);
       logger.error("Failed to close audit logger after init error", {
         error: sanitizeLogText(msg),
       });
-    });
+    }
     throw err;
   }
 }

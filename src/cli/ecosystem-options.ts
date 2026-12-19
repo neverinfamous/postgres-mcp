@@ -95,6 +95,7 @@ function parsePgBouncerUrl(
   options: CliEcosystemOptions,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
+  fromEnv: boolean,
 ): PgBouncerConfig {
   let parsed: URL;
   try {
@@ -119,9 +120,10 @@ function parsePgBouncerUrl(
     sslMode === "require" ||
     sslMode === "verify-ca" ||
     sslMode === "verify-full";
+  const envSsl = parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL");
   const ssl =
     options.pgbouncerSsl ??
-    parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL") ??
+    (fromEnv ? envSsl : undefined) ??
     sslFromUrl;
   let user: string;
   let password: string;
@@ -182,7 +184,13 @@ export function buildPgBouncerConfig(
         "Cannot combine --pgbouncer URL with individual --pgbouncer-{host,port,user,password,database} options",
       );
     }
-    return parsePgBouncerUrl(connectionUrl, options, env, timeoutMs);
+    return parsePgBouncerUrl(
+      connectionUrl,
+      options,
+      env,
+      timeoutMs,
+      explicitUrl === undefined,
+    );
   }
   const host = explicitHost ?? nonEmptyEnv(env["PGBOUNCER_HOST"]);
   if (host === undefined) return undefined;

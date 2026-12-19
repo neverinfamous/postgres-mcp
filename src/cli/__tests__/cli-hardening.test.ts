@@ -35,6 +35,7 @@ import {
 import { readBoundedRegularFile } from "../bounded-file-reader.js";
 import {
   buildHttpTransportConfig,
+  initSharedHttpAudit,
   resolveHttpBindAndIoConfig,
 } from "../http-server-helpers.js";
 import { validateStartupOptions } from "../startup-helpers.js";
@@ -678,5 +679,43 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("prevents PGBOUNCER_SSL=false env from downgrading explicit --pgbouncer URL sslmode=require (M-A1)", () => {
+    const cfg = buildPgBouncerConfig(
+      { pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer?sslmode=require" },
+      { PGBOUNCER_SSL: "false" },
+    );
+    expect(cfg?.ssl).toBe(true);
+
+    expect(() =>
+      buildPgBouncerConfig(
+        { pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer?sslmode=require" },
+        { PGBOUNCER_SSL: "maybe" },
+      ),
+    ).toThrow(ValidationError);
+  });
+
+  it("awaits auditLogger.close() before rejecting when initSharedHttpAudit fails (M-B1)", async () => {
+    const mockAdapter = {
+      setAllowedIoRoots: vi.fn(),
+      setBackupManager: vi.fn(),
+      setAuditInterceptor: vi.fn((interceptor: unknown) => {
+        if (interceptor !== null) throw new Error("interceptor boom");
+      }),
+      setAuditLogger: vi.fn(),
+    } as unknown as Parameters<typeof initSharedHttpAudit>[0];
+
+    await expect(
+      initSharedHttpAudit(mockAdapter, [], {
+        enabled: true,
+        logPath: "stderr",
+        redact: true,
+        auditReads: false,
+      }),
+    ).rejects.toThrow("interceptor boom");
+    expect(mockAdapter.setAuditLogger).toHaveBeenCalledWith(null);
+    expect(mockAdapter.setAuditInterceptor).toHaveBeenLastCalledWith(null);
+    expect(mockAdapter.setBackupManager).toHaveBeenCalledWith(null);
   });
 });

@@ -223,7 +223,7 @@ export async function startHttpServer(
   } = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options, env);
 
   const { auditLogger, backupManager, systemDb, systemDbInitPromise } =
-    initSharedHttpAudit(adapter, validIoRoots, auditConfig);
+    await initSharedHttpAudit(adapter, validIoRoots, auditConfig);
 
   let stopHealthPoller: (() => void) | null = null;
   let sharedSubscriptionManager:
