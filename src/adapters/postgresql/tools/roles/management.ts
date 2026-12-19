@@ -378,7 +378,7 @@ export function createRoleAttributesTool(
 
         if ((result.rows?.length ?? 0) === 0) {
           return formatHandlerErrorResponse(
-            new QueryError(`Role '${parsed.role}' does not exist`),
+            new QueryError(`Role '${sanitizeLogText(parsed.role)}' does not exist`),
             { tool: "pg_role_attributes" },
           );
         }
@@ -387,7 +387,7 @@ export function createRoleAttributesTool(
 
         if (!row) {
           return formatHandlerErrorResponse(
-            new QueryError(`Role '${parsed.role}' does not exist`),
+            new QueryError(`Role '${sanitizeLogText(parsed.role)}' does not exist`),
             { tool: "pg_role_attributes" },
           );
         }

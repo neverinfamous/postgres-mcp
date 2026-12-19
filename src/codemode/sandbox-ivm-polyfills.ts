@@ -438,7 +438,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     };
 
     const rawPg = {};
-    const pgProps = {};
+    const pgProps = nativeObjectCreate(null);
     const groupNames = nativeObjectKeys(manifest.groups);
     for (let i = 0; i < groupNames.length; i++) {
       const groupName = groupNames[i];

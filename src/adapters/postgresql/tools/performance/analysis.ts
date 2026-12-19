@@ -265,9 +265,9 @@ async function testHypoPgCandidate(
         const improvementPct =
           ((baselineCost - improvedCost) / baselineCost) * 100;
         return {
-          table: candidate.table,
-          column: candidate.column,
-          suggestedIndex: candidate.indexDDL,
+          table: sanitizeLogText(candidate.table),
+          column: sanitizeLogText(candidate.column),
+          suggestedIndex: sanitizeLogText(candidate.indexDDL),
           baselineCost,
           improvedCost,
           improvement: `${improvementPct.toFixed(1)}% cost reduction`,
@@ -299,9 +299,9 @@ async function testHypoPgCandidate(
       const improvementPct =
         ((baselineCost - improvedCost) / baselineCost) * 100;
       return {
-        table: candidate.table,
-        column: candidate.column,
-        suggestedIndex: candidate.indexDDL,
+        table: sanitizeLogText(candidate.table),
+        column: sanitizeLogText(candidate.column),
+        suggestedIndex: sanitizeLogText(candidate.indexDDL),
         baselineCost,
         improvedCost,
         improvement: `${improvementPct.toFixed(1)}% cost reduction`,
@@ -350,9 +350,9 @@ async function analyzeQueryIndexRecommendations(
       hypopgAvailable: false,
       baselineCost,
       recommendations: candidates.map((c) => ({
-        table: c.table,
-        column: c.column,
-        suggestedIndex: c.indexDDL,
+        table: sanitizeLogText(c.table),
+        column: sanitizeLogText(c.column),
+        suggestedIndex: sanitizeLogText(c.indexDDL),
         recommendation:
           "Sequential scan detected - consider adding this index",
       })),

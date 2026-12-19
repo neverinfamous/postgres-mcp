@@ -61,13 +61,13 @@ export async function validatePerformanceTableExists(
 
   // Check schema existence first for granular error messages
   if (schema !== undefined && schema !== "" && schemaResult && (!schemaResult.rows || schemaResult.rows.length === 0)) {
-    throw new ValidationError(`Schema "${schema}" does not exist`);
+    throw new ValidationError(`Schema "${sanitizeLogText(schema)}" does not exist`);
   }
 
   // Check table existence within the schema
   if (table !== undefined && table !== "" && tableResult && (!tableResult.rows || tableResult.rows.length === 0)) {
     throw new ValidationError(
-      `Table "${targetSchema}.${table}" does not exist`,
+      `Table "${sanitizeLogText(targetSchema)}.${sanitizeLogText(table)}" does not exist`,
     );
   }
 }
