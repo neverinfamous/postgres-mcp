@@ -167,6 +167,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         const tables = (result.rows ?? []).map(
           ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
             ...rest,
+            ...(typeof rest["schemaname"] === "string" ? { schemaname: sanitizeLogText(rest["schemaname"]) } : {}), ...(typeof rest["table_name"] === "string" ? { table_name: sanitizeLogText(rest["table_name"]) } : {}),
             live_tuples: toNum(rest["live_tuples"]),
             dead_tuples: toNum(rest["dead_tuples"]),
             dead_pct: toNum(rest["dead_pct"]),

@@ -87,6 +87,7 @@ export function createSeqScanTablesTool(
         const tables = (result.rows ?? []).map(
           ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
             ...rest,
+            ...(typeof rest["schemaname"] === "string" ? { schemaname: sanitizeLogText(rest["schemaname"]) } : {}), ...(typeof rest["table_name"] === "string" ? { table_name: sanitizeLogText(rest["table_name"]) } : {}),
             seq_scan: toNum(rest["seq_scan"]),
             seq_tup_read: toNum(rest["seq_tup_read"]),
             idx_scan: toNum(rest["idx_scan"]),
@@ -443,6 +444,8 @@ async function handleIndexRecommendations(
     const recommendations = (result.rows ?? []).map(
       (row: Record<string, unknown>) => ({
         ...row,
+        ...(typeof row["schemaname"] === "string" ? { schemaname: sanitizeLogText(row["schemaname"]) } : {}),
+        ...(typeof row["table_name"] === "string" ? { table_name: sanitizeLogText(row["table_name"]) } : {}),
         seq_scan: toNum(row["seq_scan"]),
         idx_scan: toNum(row["idx_scan"]),
         row_count: toNum(row["row_count"]),

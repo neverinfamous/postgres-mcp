@@ -17,6 +17,7 @@ import { readOnly, admin, destructive } from "../../../../utils/annotations.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asString } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   RoleListSchemaBase,
   RoleListSchema,
@@ -129,7 +130,7 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
         const result = await adapter.executeQuery(query, queryParams);
         const roles = (result.rows ?? []).map(
           (row: Record<string, unknown>) => ({
-            name: asString(row["name"]),
+            name: sanitizeLogText(asString(row["name"])),
             login: asBoolean(row["login"]),
             superuser: asBoolean(row["superuser"]),
             createdb: asBoolean(row["createdb"]),
@@ -395,7 +396,7 @@ export function createRoleAttributesTool(
           success: true,
           exists: true,
           role: {
-            name: asString(row["name"]),
+            name: sanitizeLogText(asString(row["name"])),
             login: asBoolean(row["login"]),
             superuser: asBoolean(row["superuser"]),
             createdb: asBoolean(row["createdb"]),

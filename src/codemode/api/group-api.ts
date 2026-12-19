@@ -83,7 +83,7 @@ function parseTableAndSchema(arg0: unknown): {
 
   if (typeof arg0 === "string") {
     if (arg0.includes(".")) {
-      const parts = arg0.split(".");
+      const parts = arg0.split(".", 3);
       if (parts.length !== 2) {
         return { tableName: "", schemaName: "public" };
       }
@@ -99,7 +99,7 @@ function parseTableAndSchema(arg0: unknown): {
     const tableVal = arg0["table"] ?? arg0["name"];
     if (typeof tableVal === "string") {
       if (tableVal.includes(".")) {
-        const parts = tableVal.split(".");
+        const parts = tableVal.split(".", 3);
         if (parts.length !== 2) {
           return { tableName: "", schemaName: "public" };
         }
