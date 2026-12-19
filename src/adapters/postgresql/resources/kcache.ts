@@ -191,14 +191,19 @@ async function fetchKcacheSnapshot(
                    WHEN (reads_bytes + writes_bytes) / 1000000.0 > (user_time + system_time) * 2 THEN 'io_bound'
                    ELSE 'balanced' END as classification, COUNT(*)::int as count
        FROM kbase WHERE (user_time + system_time) > 0 OR (reads_bytes + writes_bytes) > 0 GROUP BY 1
+     ),
+     totals AS (
+       SELECT COUNT(*)::int as total_queries,
+              COALESCE(SUM(user_time + system_time), 0)::float as total_cpu,
+              COALESCE(SUM(reads_bytes), 0)::bigint as total_reads,
+              COALESCE(SUM(writes_bytes), 0)::bigint as total_writes
+       FROM kbase
      )
-     SELECT (SELECT COUNT(*)::int FROM kbase) as total_queries,
-            (SELECT COALESCE(SUM(user_time + system_time), 0)::float FROM kbase) as total_cpu,
-            (SELECT COALESCE(SUM(reads_bytes), 0)::bigint FROM kbase) as total_reads,
-            (SELECT COALESCE(SUM(writes_bytes), 0)::bigint FROM kbase) as total_writes,
-            COALESCE((SELECT json_agg(t) FROM top_cpu t), '[]'::json) as top_cpu,
-            COALESCE((SELECT json_agg(t) FROM top_io t), '[]'::json) as top_io,
-            COALESCE((SELECT json_agg(c) FROM cls c), '[]'::json) as classification`,
+     SELECT t.total_queries, t.total_cpu, t.total_reads, t.total_writes,
+            COALESCE((SELECT json_agg(tc) FROM top_cpu tc), '[]'::json) as top_cpu,
+            COALESCE((SELECT json_agg(ti) FROM top_io ti), '[]'::json) as top_io,
+            COALESCE((SELECT json_agg(c) FROM cls c), '[]'::json) as classification
+     FROM totals t`,
   );
   const row = combined.rows?.[0];
   const resourceClassification = { cpuBound: 0, ioBound: 0, balanced: 0 };

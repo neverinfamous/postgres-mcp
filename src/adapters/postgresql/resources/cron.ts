@@ -118,8 +118,17 @@ async function fetchCronRunDetailsSnapshot(
 }> {
   const res = await adapter.executeQuery(
     `WITH runs AS MATERIALIZED (
-       SELECT jobid, status, start_time, return_message
+       SELECT jobid, status, start_time,
+              CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN return_message END as return_message
        FROM cron.job_run_details
+     ),
+     counts AS (
+       SELECT
+         COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int as total_recent,
+         COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'succeeded')::int as successful_recent,
+         COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'failed')::int as failed_recent,
+         COUNT(*) FILTER (WHERE start_time < NOW() - INTERVAL '30 days')::int as old_count
+       FROM runs
      ),
      last_runs AS (
        SELECT DISTINCT ON (jobid) jobid, status as last_status, start_time as last_run_time
@@ -136,12 +145,10 @@ async function fetchCronRunDetailsSnapshot(
        LIMIT 5
      )
      SELECT
-       (SELECT COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int FROM runs) as total_recent,
-       (SELECT COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'succeeded')::int FROM runs) as successful_recent,
-       (SELECT COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'failed')::int FROM runs) as failed_recent,
-       (SELECT COUNT(*) FILTER (WHERE start_time < NOW() - INTERVAL '30 days')::int FROM runs) as old_count,
+       c.total_recent, c.successful_recent, c.failed_recent, c.old_count,
        COALESCE((SELECT json_agg(lr) FROM last_runs lr), '[]'::json) as last_runs,
-       COALESCE((SELECT json_agg(f) FROM failed f), '[]'::json) as failed_jobs`,
+       COALESCE((SELECT json_agg(f) FROM failed f), '[]'::json) as failed_jobs
+     FROM counts c`,
   );
   const row = res.rows?.[0];
   const lastRunMap = new Map<number, { status: string; time: string }>();

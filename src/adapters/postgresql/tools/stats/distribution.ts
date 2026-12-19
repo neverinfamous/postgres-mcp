@@ -178,22 +178,15 @@ async function fetchGroupedDistributionData(
   histograms: Map<string, HistogramBucket[]>;
 }> {
   const combinedSql = `
-    WITH top_groups AS MATERIALIZED (
+    WITH stats AS MATERIALIZED (
       SELECT "${groupBy}" as group_key,
              CASE WHEN "${groupBy}" IS NULL THEN 'N' ELSE 'V:' || "${groupBy}"::text END as group_join_key,
-             COUNT(*) OVER () as total_group_count
+             COUNT(*) OVER () as total_group_count,
+             MIN("${ctx.column}") as min_val, MAX("${ctx.column}") as max_val,
+             AVG("${ctx.column}") as mean_val, STDDEV_POP("${ctx.column}") as stddev_val,
+             COUNT("${ctx.column}") as n
       FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
       GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
-    ),
-    stats AS MATERIALIZED (
-      SELECT t."${groupBy}" as group_key, tg.group_join_key, tg.total_group_count,
-             MIN(t."${ctx.column}") as min_val, MAX(t."${ctx.column}") as max_val,
-             AVG(t."${ctx.column}") as mean_val, STDDEV_POP(t."${ctx.column}") as stddev_val,
-             COUNT(t."${ctx.column}") as n
-      FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN top_groups tg ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = tg.group_join_key
-      ${ctx.whereClause}
-      GROUP BY t."${groupBy}", tg.group_join_key, tg.total_group_count
     ),
     moments AS (
       SELECT s.group_key, s.total_group_count, s.min_val, s.max_val,

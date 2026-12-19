@@ -63,12 +63,13 @@ async function runKMeansIterations(
         return;
       }
       const result = await adapter.executeQuery(clusterSql, [centroids]);
-      const nextCentroids = (result.rows ?? []).map((r: Record<string, unknown>) =>
-        asString(r["new_centroid"]),
-      );
+      const nextCentroids = (result.rows ?? [])
+        .map((r: Record<string, unknown>) => asString(r["new_centroid"]))
+        .sort();
+      const prevSorted = [...centroids].sort();
       const converged =
-        nextCentroids.length === centroids.length &&
-        nextCentroids.every((c, idx) => c === centroids[idx]);
+        nextCentroids.length === prevSorted.length &&
+        nextCentroids.every((c, idx) => c === prevSorted[idx]);
       centroids = nextCentroids;
       await sendProgress(
         progress,
@@ -164,7 +165,7 @@ function buildClusterSql(
     centroids AS (
       SELECT unnest($1::vector[]) as centroid
     )
-    SELECT c.centroid, COUNT(*) as cluster_size, AVG(s.vec) as new_centroid
+    SELECT AVG(s.vec) as new_centroid
     FROM sample_vectors s
     CROSS JOIN LATERAL (
       SELECT centroid
@@ -173,6 +174,7 @@ function buildClusterSql(
       LIMIT 1
     ) c
     GROUP BY c.centroid
+    ORDER BY c.centroid
   `;
 }
 
