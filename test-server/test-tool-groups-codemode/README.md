@@ -15,7 +15,7 @@ When tasked with running tests from this folder, adhere to the following optimiz
 ### 2. Validation Targets
 
 - **Happy Path Parity**: Validate that Code Mode handler execution matches expected database behavior.
-- **Structured Error Path**: Ensure domain errors (e.g. nonexistent table) return an object `{"success": false, "error": "..."}` instead of crashing or leaking raw MCP errors.
+- **Structured Error Path**: Ensure domain errors (e.g., nonexistent table) return a structured object `{ success: false, error, code, category, suggestion, recoverable }` instead of crashing or leaking raw MCP errors.
 - **Zod Resilience**: Pass `{}` missing required parameters or invalid types, and verify that Zod errors are properly caught and formatted, rather than returning raw JSON arrays.
 - **Payload Limits**: If a response payload is excessively large, report it as a 📦 Payload issue to optimize token usage.
 

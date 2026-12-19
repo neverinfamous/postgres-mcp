@@ -14,7 +14,7 @@ When tasked with running tests from this folder, adhere to the following optimiz
 ### 2. Validation Targets
 
 - **Happy Path Consistency**: Validate that each tool outputs exactly what is expected from the explicit checklist items given in the prompt.
-- **Structured Error Path (P154)**: Ensure domain errors (e.g., nonexistent table) return an object `{"success": false, "error": "..."}`. A raw MCP error indicates a missing try/catch in the handler.
+- **Structured Error Path**: Ensure domain errors (e.g., nonexistent table) return a structured object `{ success: false, error, code, category, suggestion, recoverable }`. A raw MCP error indicates a missing try/catch in the handler.
 - **Zod Exceptions**: Pass `{}` missing required parameters or invalid types. The error string must not be a raw JSON array but must be cleaned up by the handler's error formatter.
 - **Payload Limits**: Watch for payload bloat and explicitly log it as a 📦 warning if it risks overflowing context window token limits.
 

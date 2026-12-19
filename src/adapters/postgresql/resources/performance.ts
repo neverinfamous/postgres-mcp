@@ -54,13 +54,18 @@ async function buildNoQueryData(
 
 function sanitizeQueryPreviewRows(
   rows: Record<string, unknown>[] | undefined,
+  digestCollector: string[],
 ): Record<string, unknown>[] {
-  return (rows ?? []).map((row) => ({
-    ...row,
-    ...(typeof row["query_preview"] === "string"
-      ? { query_preview: sanitizeLogText(row["query_preview"]) }
-      : {}),
-  }));
+  return (rows ?? []).map((row) => {
+    const raw = row["query_preview"];
+    if (typeof raw !== "string") return { ...row };
+    const cleaned = sanitizeLogText(raw);
+    if (cleaned !== "") digestCollector.push(cleaned);
+    return {
+      ...row,
+      query_preview: cleaned === "" ? "" : fenceUntrustedContent(cleaned),
+    };
+  });
 }
 
 function buildPerformanceRecommendations(
@@ -146,17 +151,10 @@ async function fetchPerformanceMetrics(
   const { topQueries, slowQueries, highCostQueries, summary } =
     await queryPerformanceStats(adapter);
 
-  const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows);
-  const sanitizedSlow = sanitizeQueryPreviewRows(slowQueries.rows);
-  const sanitizedHighCost = sanitizeQueryPreviewRows(highCostQueries.rows);
-
-  const untrustedQueries = [
-    ...sanitizedTop,
-    ...sanitizedSlow,
-    ...sanitizedHighCost,
-  ]
-    .map((r) => r["query_preview"])
-    .filter((q): q is string => typeof q === "string" && q !== "");
+  const untrustedQueries: string[] = [];
+  const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows, untrustedQueries);
+  const sanitizedSlow = sanitizeQueryPreviewRows(slowQueries.rows, untrustedQueries);
+  const sanitizedHighCost = sanitizeQueryPreviewRows(highCostQueries.rows, untrustedQueries);
 
   const recommendations = buildPerformanceRecommendations(
     sanitizedSlow.length,

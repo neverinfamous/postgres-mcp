@@ -102,6 +102,7 @@ src/
 ├── audit/
 │   ├── types.ts                    # AuditEntry, AuditCategory, AuditConfig, BackupConfig, SnapshotMetadata, SnapshotContent
 │   ├── logger.ts                   # AuditLogger — async-buffered JSONL writer, recent() tail reader
+│   ├── logger-tail.ts              # Split-Path :ro JSONL audit tailing helper
 │   ├── interceptor.ts              # createAuditInterceptor() — wraps tool dispatch for write/admin logging + pre-mutation snapshots
 │   ├── backup-manager.ts           # BackupManager — gzip-compressed async snapshot capture, retention, stats, flush()
 │   ├── backup-capture.ts           # Pre-mutation schema/data snapshot capture helpers

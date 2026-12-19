@@ -51,7 +51,7 @@ Aliases: \`cacheStats\`→\`cacheHitRatio\`, \`queryStats\`→\`statStatements\`
 - \`seqScanTables({ minScans?, schema?, limit? })\`: Default \`minScans: 10\`, \`limit: 20\`, **max 100**. Use \`minScans: 0\` for all tables. \`limit: 0\` returns up to the 100-row cap. Returns \`truncated: true\` + \`totalCount\` when limited
 - \`locks({ showBlocked?, limit? })\`: Default 100 rows, **max 100**. Returns \`count\` + \`truncated\`. \`limit: 0\` returns up to the 100-row cap. \`showBlocked: true\` returns blocking/blocked query pairs instead of the full lock list
 - \`statActivity({ includeIdle?, limit?, truncateQuery? })\`: Default 100 connections (excludes idle), **max 100**, queries truncated to 100 chars. Returns \`count\`, \`truncated\`, and \`backgroundWorkers\`. \`limit: 0\` returns up to the 100-row cap; \`includeIdle: true\` to include idle connections
-- \`detectQueryAnomalies({ threshold?, minCalls?, limit? })\`: \`threshold\` clamped to 0.01–100 (default 2.0); \`minCalls\` clamped to 1–1,000,000 (default 10); \`limit\` clamped to 1–100 (default 20)
+- \`detectQueryAnomalies({ threshold?, minCalls?, limit? })\`: \`threshold\` clamped to 0.01–100 (default 2.0); \`minCalls\` clamped to 1–1,000,000 (default 10); \`limit\` must be 0–100 (default 20; \`0\` returns up to 100; out-of-range returns \`VALIDATION_ERROR\`)
 - \`detectBloatRisk({ minRows?, schema? })\`: \`minRows\` must be 0–1,000,000 (default 1000). Nonexistent \`schema\` returns a structured \`SCHEMA_NOT_FOUND\` error.
 - \`detectConnectionSpike({ warningPercent? })\`: Default 70. Flags users/apps holding ≥ \`warningPercent\`% of connections. Must be 10–100 (out-of-range returns \`VALIDATION_ERROR\`; not \`threshold\` — that key is ignored)
 

@@ -207,25 +207,40 @@ Server Options:
   --transport, -t <type>    Transport type: stdio, http (default: stdio)
   --port, -p <port>         HTTP port for http transport (default: 3000)
   --server-host <host>      Server bind host for http transport (default: 127.0.0.1)
+  --allowed-hosts <hosts>   Comma-separated allowed Host headers for HTTP (env: MCP_ALLOWED_HOSTS)
   --allowed-io-roots <str>  Comma-separated or JSON array of allowed filesystem roots (env: ALLOWED_IO_ROOTS)
-  --tool-filter <str>       Tool filter string (e.g., "starter", "readonly", "-vector,-postgis")
+  --allow-unauthenticated-network
+                            Permit non-loopback HTTP bind without OAuth or --auth-token
+  --allow-copy-program      Permit PostgreSQL COPY ... TO/FROM PROGRAM statements (default: off)
+  --tool-filter <str>       Tool filter string (e.g., "readonly", "starter", "-vector,-postgis")
   --log-level <level>       Log level: debug, info, notice, warning, error, critical, alert, emergency
   --opentelemetry           Enable MCP SDK OpenTelemetry spans and metrics (env: MCP_OPENTELEMETRY)
   --metrics-export [fmt]    Expose Prometheus /metrics endpoint (format: prometheus, env: MCP_METRICS_EXPORT)
   --metrics-port <port>     Standalone Prometheus HTTP port in stdio mode (default: 9464, env: MCP_METRICS_PORT)
+  --trust-proxy             Trust X-Forwarded-For header for client IP (behind reverse proxy)
+  --auth-token <token>      Simple bearer token for HTTP authentication (env: MCP_AUTH_TOKEN)
+  --stateless               Enable stateless HTTP mode (no sessions, no SSE)
+  --enable-hsts             Enable HSTS header for HTTP transport (env: MCP_ENABLE_HSTS)
 
 OAuth Options:
   --oauth-enabled, -o       Enable OAuth 2.1 authentication
   --oauth-issuer <url>      Authorization server URL (issuer)
   --oauth-audience <aud>    Expected token audience
   --oauth-jwks-uri <url>    JWKS URI (auto-discovered from issuer if not set)
+  --oauth-resource-uri <url> Public RFC 9728 resource identifier URI (env: OAUTH_RESOURCE_URI)
   --oauth-clock-tolerance <seconds>  Clock tolerance in seconds (default: 60)
 
 Audit Options:
-  --audit-log <path>        Enable JSONL audit trail for write/admin tool calls
-  --audit-redact            Omit tool arguments from audit entries
-  --audit-reads             Enable audit logging for read-scoped tool calls (default: off)
-  --audit-log-max-size <n>  Maximum log file size before rotation (default: 10485760)
+  --audit-log <path>        Enable JSONL audit trail for write/admin tool calls (env: AUDIT_LOG_PATH)
+  --audit-read-path <path>  Separate read-only JSONL path for Split-Path tailing (env: AUDIT_READ_PATH)
+  --audit-redact            Omit tool arguments from audit entries (env: AUDIT_REDACT)
+  --audit-backup            Enable pre-mutation snapshots for destructive ops (env: AUDIT_BACKUP)
+  --audit-backup-data       Include sample data rows in backup snapshots (env: AUDIT_BACKUP_DATA)
+  --audit-backup-max-age <days>   Max snapshot age in days (default: 30, env: AUDIT_BACKUP_MAX_AGE)
+  --audit-backup-max-count <n>    Max snapshots to retain (default: 1000, env: AUDIT_BACKUP_MAX_COUNT)
+  --audit-backup-max-data-size <bytes>  Max table size for snapshot data (default: 52428800, env: AUDIT_BACKUP_MAX_DATA_SIZE)
+  --audit-reads             Enable audit logging for read-scoped tool calls (default: off, env: AUDIT_READS)
+  --audit-log-max-size <bytes>    Max log file size before rotation (default: 10485760, env: AUDIT_LOG_MAX_SIZE)
 
 Other:
   --version, -v             Show version

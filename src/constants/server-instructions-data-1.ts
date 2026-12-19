@@ -169,8 +169,8 @@ Core: \`createExtension()\`, \`schedule()\`, \`scheduleInDatabase()\`, \`unsched
 12. **pg_get_indexes without table**: Returns ALL database indexes (potentially large). Use \`table\` param for specific table
 13. **pg_upsert/pg_batch_insert RETURNING**: \`returning\` param must be array of column names: \`["id", "name"]\`. ⛔ \`"*"\` wildcard not supported
 14. **Small tables**: Optimizer correctly uses Seq Scan for <1000 rows—this is expected behavior
-15. **Token Payload Bounds**: Global limit constraints (\`n\`, \`limit\`, \`sanitizeResult\`) are strictly clamped to prevent token bloat, generating typically ~30-41% token reductions.
-16. **Structured Errors**: Handler \`ValidationError\` and \`PostgresMcpError\` throws are serialized into structured \`isError: true\` error responses (\`{ success: false, error, code, category, suggestion, recoverable }\`) without leaking raw PostgreSQL syntax.
+15. **Token Payload Bounds**: Global limit and payload size bounds (\`n\`, \`limit\`, response truncation) are strictly enforced to prevent token bloat, typically yielding ~30-41% token reductions.
+16. **Structured Errors**: Validation and domain errors are serialized into structured \`isError: true\` error responses (\`{ success: false, error, code, category, suggestion, recoverable }\`) without leaking raw PostgreSQL syntax.
 17. **Code Mode Cross-Group (Limit Drops)**: \`pg.jsonb.extract\` and similar tools default to \`limit: 100\`. If bridging full datasets natively in a pipeline script, explicitly override \`limit\` to prevent silent truncation.
 18. **Code Mode Cross-Group (JS Arrays → pg.stats)**: \`pg.stats.*\` calculates directly in-DB. You cannot pass them raw extracted JS arrays. You must bridge them via \`pg.core.batchInsert\` into a \`temp_\` table first.
 19. **pg_vector_search Parameter Strictness**: The parameter for nearest-neighbor is strictly named \`vector: [...]\` (a JS array of numbers), not \`query_vector\`.

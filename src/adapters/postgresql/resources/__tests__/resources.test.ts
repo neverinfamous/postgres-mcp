@@ -6403,8 +6403,14 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       untrustedQueryDigest?: string;
     };
     expect(perfRes.topQueries[0]?.query_preview).not.toContain("\x00");
+    expect(perfRes.topQueries[0]?.query_preview).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
     expect(perfRes.untrustedQueryDigest).toMatch(
       /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(perfRes.untrustedQueryDigest).not.toContain(
+      "&lt;untrusted_remote_content_",
     );
 
     mockAdapter.executeQuery

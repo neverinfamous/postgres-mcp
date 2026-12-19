@@ -288,12 +288,12 @@ performance Tool Group (24 tools +1 code mode)
 21. 🔴 `pg_duplicate_indexes({})` → verify returns handler error or valid defaults
 22. 🔴 `pg_diagnose_database_performance({})` → verify returns handler error or valid defaults
 
-**Wrong-type numeric param coercion (🔴):**
+**Wrong-type numeric param validation (🔴):**
 
-23. 🔴 `pg_detect_query_anomalies({threshold: "abc"})` → must NOT return raw MCP error; `threshold` should silently coerce to default 2.0 and return valid results
-24. 🔴 `pg_detect_query_anomalies({minCalls: "abc"})` → must NOT return raw MCP error; `minCalls` should silently coerce to default 10 and return valid results
-25. 🔴 `pg_detect_bloat_risk({minRows: "abc"})` → must NOT return raw MCP error; `minRows` should silently coerce to default 1000 and return valid results
-26. 🔴 `pg_detect_connection_spike({warningPercent: "abc"})` → must NOT return raw MCP error; `warningPercent` should silently coerce to default 70 and return valid results
+23. 🔴 `pg_detect_query_anomalies({threshold: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (strict numeric parsing rejects non-numeric strings; must NOT silently coerce or return a raw MCP error)
+24. 🔴 `pg_detect_query_anomalies({minCalls: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+25. 🔴 `pg_detect_bloat_risk({minRows: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+26. 🔴 `pg_detect_connection_spike({warningPercent: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 
 **Code mode parity (anomaly detection):**
 

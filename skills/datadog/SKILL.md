@@ -3,9 +3,9 @@ name: datadog
 metadata:
   version: "3.2.1"
   tags: "agent-skill"
-compatibility: "pup CLI (local v1.6.2; upstream v3.2.3+), Node.js 22+ for npx @datadog/pup, Docker/WSL2"
+compatibility: "pup CLI (v1.6.x / v3.2.3+), Node.js 22+ for npx @datadog/pup, Docker/WSL2"
 description: |
-  Datadog monitoring, dashboards, APM, logs, RUM, SLOs, Audit Trail, downtimes, WSL2 agent hardening, and `pup` CLI workflows (`v1.6.2` local / `v3.2.3+` vNext). Use when working with Datadog resources, `DD_API_KEY`, `pup`, Datadog app URLs, or Datadog container integrations. Do NOT trigger for generic observability/tracing without Datadog explicitly mentioned (use opentelemetry instead).
+  Datadog monitoring, dashboards, APM, logs, RUM, SLOs, Audit Trail, downtimes, WSL2 agent hardening, and `pup` CLI workflows (`v1.6.x` / `v3.2.3+`). Use when working with Datadog resources, `DD_API_KEY`, `pup`, Datadog app URLs, or Datadog container integrations. Do NOT trigger for generic observability/tracing without Datadog explicitly mentioned (use opentelemetry instead).
 references:
   - dd-pup
   - dd-monitors
@@ -15,7 +15,7 @@ references:
   - dd-apm
 ---
 
-# Datadog Skills (`pup v1.6.2` Local / `v3.2.3+` vNext)
+# Datadog Skills (`pup v1.6.x` / `v3.2.3+`)
 
 Unified guide for interacting with Datadog via the `pup` CLI and hardening Datadog Agent deployments on WSL2 Docker hosts. Core sub-skills: [`dd-pup`](dd-pup/SKILL.md), [`dd-monitors`](dd-monitors/SKILL.md), [`dd-logs`](dd-logs/SKILL.md), [`dd-audit`](dd-audit/SKILL.md), [`dd-docs`](dd-docs/SKILL.md), and [`dd-apm`](dd-apm/SKILL.md) (plus vendored `agent-observability`, `dd-apps`, `dd-browser-sdk`, `dd-security`, and `dd-software-delivery` directories).
 
@@ -28,13 +28,13 @@ Unified guide for interacting with Datadog via the `pup` CLI and hardening Datad
 > - Trusting unlisted hostnames via `--trust-site` or `trusted_sites` (verify the exact hostname first so API credentials never leak to a lookalike host)
 >
 > - **Secrets**: Never log, echo, or commit `DD_API_KEY` or `DD_APP_KEY`; configure secrets via env vars or CI secret stores outside the agent session.
-> - **Agent Auto-Approval Hazard (`pup v1.6.2+ & v2.x/v3.x`)**: When `pup` detects an agent environment (already active in local `1.6.2`), it defaults to JSON output and auto-approves confirmation prompts unless `--no-agent` or `--read-only` is passed. Always pass `--read-only` for read-only investigations and obtain HITL approval before running mutating commands.
+> - **Agent Auto-Approval Hazard (`pup v1.6.2+ & v2.x/v3.x`)**: When `pup` detects an agent environment (active in `v1.6.2+`), it defaults to JSON output and auto-approves confirmation prompts unless `--no-agent` or `--read-only` is passed. Always pass `--read-only` for read-only investigations and obtain HITL approval before running mutating commands.
 
 Required auth env vars (when not using `pup auth login` OAuth2): `DD_API_KEY`, `DD_APP_KEY`, and `DD_SITE` (`datadoghq.com`, `datadoghq.eu`, `us3.datadoghq.com`, `us5.datadoghq.com`, `ap1.datadoghq.com`, `ap2.datadoghq.com`, `uk1.datadoghq.com`, `ddog-gov.com`).
 
-## 1. Using the `pup` CLI (`v1.6.2` Local & `v3.2.3+` vNext)
+## 1. Using the `pup` CLI (`v1.6.x` & `v3.2.3+`)
 
-Check `pup --version` and `pup <command> --help` before assuming subcommand syntax — the local host binary runs **`pup 1.6.2`** while upstream is **`v3.2.3`**.
+Check `pup --version` and `pup <command> --help` before assuming subcommand syntax — command flags differ between **`pup v1.6.x`** and upstream **`v3.2.3+`**.
 
 ### URL Routing & Execution Policy
 
@@ -54,13 +54,12 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 | Audit logs & auth status | `pup audit-logs search --query "@action:deleted" --from 24h` / `pup auth status` |
 
 - **Core Flags (`1.6.2+`)**: `-o json`, `--jq "<expr>"`, `--org <name>`, `--read-only` (blocks create/update/delete), `--no-agent`, `--trust-site`, and `-y` / `--yes` (`v3.2.0+` adds `--enable-pii-redaction` / `PUP_ENABLE_PII_REDACTION` / `DD_ENABLE_PII_REDACTION=true` / `enable_pii_redaction: true` in `config.yaml` to redact PII/secrets via `flare-redact` before `--jq` and output formatting).
-- **Agent-Exec Clarification**: `--agent-bypass` and `--silent` are **not** valid `pup` flags (they belong to `agent-exec` interceptors); do not pass them to `pup`.
 - **Auth Lifecycle**: `pup auth login [--site <site>] [--org <name>]`, `pup auth status`, `pup auth refresh`, `pup auth test` (tokens last ~1h; `401` triggers refresh, `403` means missing scope such as `--extra-scopes`).
 
-### Version Notes (`pup 1.6.2` Local vs `v2.0.0`–`v3.2.3` vNext)
+### Version Notes (`pup 1.6.x` vs `v2.0.0`–`v3.2.3`)
 
 - **Cost Cloud Configs Syntax (`1.6.2+` & `2.x`/`3.x`)**: Always use `pup costs datadog <aws|azure|gcp>-config ...` (`cost` works as an alias of `costs`, while `pup cost aws-config` omitting `datadog` is invalid even in `1.6.2`).
-- **`v2.x+`-Only Commands (Unavailable in Local `1.6.2`)**: `pup docs api`, `pup dashboards diff`, `pup logs patterns`, `pup logs saved-views`, `pup agent schema`, `pup setup` (`v2.1.0+`), and generated security findings triage (`v2.4.4+`) require `pup v2.x+` (`pup monitors diff`, `pup logs-restriction list`, `--read-only`, `--no-agent`, `--trust-site`, and `--yes` already work in `1.6.2`).
+- **`v2.x+`-Only Commands (Unavailable in `v1.6.x`)**: `pup docs api`, `pup dashboards diff`, `pup logs patterns`, `pup logs saved-views`, `pup agent schema`, `pup setup` (`v2.1.0+`), and generated security findings triage (`v2.4.4+`) require `pup v2.x+` (`pup monitors diff`, `pup logs-restriction list`, `--read-only`, `--no-agent`, `--trust-site`, and `--yes` already work in `1.6.2`).
 - **`v2.7`–`v3.0.1` Breaking & Feature Changes**: `v2.7.x` adds shared `--output markdown`, `--read-only` blocking `clone`, local discovery without auth, and `usage monthly-resources`. **`v3.0.0`** introduces a **breaking `pup notebooks` rewrite** (`update` is metadata-only, `edit` append moved to `append`, content commands use Markdown `--file` / `--output markdown`, and legacy cell JSON / `--markdown` flags are rejected) plus the v2 AWS integration API.
 - **`v3.0.2`–`v3.2.3` Additions**: Opt-in `--enable-pii-redaction` (`v3.2.0`); `pup notebooks open <id>` (no auth) and `editor <id>` (`$EDITOR` sync with `--section`/`--strict`, native CLI, respects `--read-only`, `v3.2.2`); `pup inference benchmarks` (`compare`/`datasets`, renamed from `gpu benchmarks`, `v3.1.0`); stable RUM session timeseries (`v3.0.4`), Profiling API support (`v3.2.2`), Live Debugger line probes (`--probe-location` ending with integer line number, `v3.2.1`), IDP multi-hop includes & `kind_counts`/aggregate formulas (`v3.2.2`–`v3.2.3`), `has_more_results` truncation parity (`v3.2.2`), action connection/app-key-registration commands (`v3.0.3`), dynamic zsh completions (`v3.1.0`), and updated default OAuth scopes (RUM delete/archive/recovery/playlist, `monitors_draft_write`, execution policy; dropped `debugger_capture_variables`).
 - **Distribution**: Ships via npm (`npx @datadog/pup`, requires **Node.js 22+**) alongside WASI Preview 2 (`pup_wasi.wasm`) and Browser WASM (`PupClient`) artifacts.
@@ -82,11 +81,11 @@ pup dashboards update <id> --file dashboard.json -y
 ```
 
 > [!CAUTION]
-> **`$scope` Variable Safety**: When constructing dashboard JSON programmatically (e.g., `node -e`), `$scope` inside queries such as `avg:metric{$scope}` can be stripped by PowerShell or `agent-exec` variable expansion. Build it as `String.fromCharCode(36) + 'scope'` or write JSON to a file first.
+> **`$scope` Variable Safety**: When constructing dashboard JSON programmatically (e.g., `node -e`), `$scope` inside queries such as `avg:metric{$scope}` can be stripped by PowerShell or shell variable expansion. Build it as `String.fromCharCode(36) + 'scope'` or write JSON to a file first.
 
 ### Ecosystem Batch Scripts (`backup-dashboards.mjs` & `upload-dashboards.mjs`)
 1. Confirm auth (`pup auth status`).
-2. Run `node <infra_dir>/scripts/backup-dashboards.mjs`, inspect deltas via `get-git-history-json.ts --cwd <repo_path> --uncommitted --stats`, and commit explicit paths via `commit.ts`.
+2. Run `node <infra_dir>/scripts/backup-dashboards.mjs`, inspect deltas via `git diff --stat`, and commit explicit paths via `git commit`.
 3. Upload via `node <infra_dir>/scripts/upload-dashboards.mjs`, verify `-> Successfully uploaded.`, and spot-check live widgets.
 
 ## 3. Integration Configuration Anti-Patterns
@@ -136,7 +135,5 @@ com.datadoghq.ad.instances: |
 ## 6. Related Skills
 
 - **`opentelemetry`**: OTLP HTTP/gRPC export (`:4318`), `gen_ai.*` semantic conventions, cumulative monotonic sum invariants, and Prometheus `/metrics` formatting.
-- **`mysql-mcp-infrastructure`**: Docker Compose topology, `mysql-mcp-exporter`, Alloy/Loki `9p` log routing, and `check-status.mjs` orchestration.
 - **`mysql-router`** & **`proxysql`**: Router REST API (`:8443` `http_check` / `:6446-6447` `tcp_check`) and ProxySQL Admin (`:6032`) integration labels and expected log patterns.
 - **`docker`** & **`wsl`**: Compose v5 schema rules (`daemon.json` `"default-cgroupns-mode": "host"`), container healthchecks, and WSL2 `9p` bind-mount log-tailing behavior.
-- **Workflow counterparts**: `observability-audit` (full pipeline metric/dashboard audit) and `docker-db-ecosystem` (cluster lifecycle & sync).
