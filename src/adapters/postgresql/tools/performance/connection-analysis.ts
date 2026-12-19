@@ -9,9 +9,10 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -122,21 +123,11 @@ async function handleDetectConnectionSpike(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = ConnectionSpikeInput.safeParse(params);
-    if (!parsed.success) {
-      return {
-        success: false,
-        error: `Validation error: ${parsed.error.issues.map((i) => i.message).join(", ")}`,
-      };
-    }
+    const parsed = ConnectionSpikeInput.parse(params);
 
-    const warningPercent = parsed.data.warningPercent ?? 70;
+    const warningPercent = parsed.warningPercent ?? 70;
     if (warningPercent < 10 || warningPercent > 100) {
-      return {
-        success: false,
-        error: "Validation error: warningPercent must be between 10 and 100",
-        code: "VALIDATION_ERROR",
-      };
+      throw new ValidationError("warningPercent must be between 10 and 100");
     }
 
     const [stateResult, userResult, appResult, maxResult, idleTxResult] = await Promise.all([
