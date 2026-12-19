@@ -39,13 +39,18 @@ const HELP_TTL_MS = 3_600_000;
 
 export { registerDynamicTableResource } from "./table-resource.js";
 
+interface CachedHelpEntry {
+  text: string;
+  byteLength: number;
+}
+
 const helpDirectoryCache = new WeakMap<
   ReadonlySet<string>,
-  CachedHelpDirectory
+  { payload: CachedHelpDirectory; byteLength: number }
 >();
 const helpGroupCache = new WeakMap<
   ReadonlySet<string>,
-  Map<string, string>
+  Map<string, CachedHelpEntry>
 >();
 
 function enforceReadAuth(uri: string, connectedDb?: string): void {
@@ -67,7 +72,7 @@ function enforceReadAuth(uri: string, connectedDb?: string): void {
 function buildHelpDirectoryPayload(
   adapter: DatabaseAdapter,
   enabledTools: ReadonlySet<string>,
-): CachedHelpDirectory {
+): { payload: CachedHelpDirectory; byteLength: number } {
   const cached = helpDirectoryCache.get(enabledTools);
   if (cached !== undefined) return cached;
 
@@ -76,21 +81,25 @@ function buildHelpDirectoryPayload(
     enabledTools,
     allTools,
   );
-  const built: CachedHelpDirectory = {
-    contents: [
-      {
-        uri: "postgres://help",
-        mimeType: "application/json",
-        text: stringifyWithTokenEstimate({
-          totalTools: includedToolCount,
-          totalGroups: formattedGroups.length,
-          groups: formattedGroups,
-          hint: "Read postgres://help/gotchas for critical usage rules, or postgres://help/{group} for per-group parameter references.",
-        }),
-      },
-    ],
-    ttlMs: HELP_TTL_MS,
-    cacheScope: "public",
+  const text = stringifyWithTokenEstimate({
+    totalTools: includedToolCount,
+    totalGroups: formattedGroups.length,
+    groups: formattedGroups,
+    hint: "Read postgres://help/gotchas for critical usage rules, or postgres://help/{group} for per-group parameter references.",
+  });
+  const built = {
+    payload: {
+      contents: [
+        {
+          uri: "postgres://help",
+          mimeType: "application/json",
+          text,
+        },
+      ],
+      ttlMs: HELP_TTL_MS,
+      cacheScope: "public" as const,
+    },
+    byteLength: Buffer.byteLength(text, "utf8"),
   };
   helpDirectoryCache.set(enabledTools, built);
   return built;
@@ -102,9 +111,12 @@ function buildHelpGroupPayload(
   uri: URL,
   variables: Variables,
 ): {
-  contents: { uri: string; mimeType: string; text: string }[];
-  ttlMs: number;
-  cacheScope: "public";
+  payload: {
+    contents: { uri: string; mimeType: string; text: string }[];
+    ttlMs: number;
+    cacheScope: "public";
+  };
+  byteLength: number;
 } {
   const rawGroup = variables["group"];
   const group = Array.isArray(rawGroup)
@@ -127,32 +139,17 @@ function buildHelpGroupPayload(
   }
 
   let groupMap = helpGroupCache.get(enabledTools);
-  const cachedText = groupMap?.get(group);
-  if (cachedText !== undefined) {
+  const cachedEntry = groupMap?.get(group);
+  if (cachedEntry !== undefined) {
     return {
-      contents: [
-        { uri: uri.href, mimeType: "application/json", text: cachedText },
-      ],
-      ttlMs: HELP_TTL_MS,
-      cacheScope: "public" as const,
+      payload: { contents: [{ uri: uri.href, mimeType: "application/json", text: cachedEntry.text }], ttlMs: HELP_TTL_MS, cacheScope: "public" as const },
+      byteLength: cachedEntry.byteLength,
     };
   }
 
-  const formattedTools = formatGroupToolsForHelp(
-    group,
-    adapter.getToolDefinitions(),
-    codemodeEnabled,
-    enabledTools,
-  );
-  if (
-    group !== "gotchas" &&
-    group !== "codemode" &&
-    formattedTools.length === 0
-  ) {
-    throw new ProtocolError(
-      ProtocolErrorCode.ResourceNotFound,
-      `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`,
-    );
+  const formattedTools = formatGroupToolsForHelp(group, adapter.getToolDefinitions(), codemodeEnabled, enabledTools);
+  if (group !== "gotchas" && group !== "codemode" && formattedTools.length === 0) {
+    throw new ProtocolError(ProtocolErrorCode.ResourceNotFound, `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`);
   }
 
   const text = stringifyWithTokenEstimate({
@@ -163,16 +160,16 @@ function buildHelpGroupPayload(
     helpContent: content,
   });
 
+  const byteLength = Buffer.byteLength(text, "utf8");
   if (groupMap === undefined) {
-    groupMap = new Map<string, string>();
+    groupMap = new Map<string, CachedHelpEntry>();
     helpGroupCache.set(enabledTools, groupMap);
   }
-  groupMap.set(group, text);
+  groupMap.set(group, { text, byteLength });
 
   return {
-    contents: [{ uri: uri.href, mimeType: "application/json", text }],
-    ttlMs: HELP_TTL_MS,
-    cacheScope: "public" as const,
+    payload: { contents: [{ uri: uri.href, mimeType: "application/json", text }], ttlMs: HELP_TTL_MS, cacheScope: "public" as const },
+    byteLength,
   };
 }
 
@@ -196,12 +193,11 @@ export function registerHelpResources(
     },
     () => {
       enforceReadAuth("postgres://help", adapter.getConnectedDatabaseName());
-      const payload = buildHelpDirectoryPayload(adapter, enabledTools);
-      const text = payload.contents[0]?.text ?? "";
-      metrics.recordResourceRead(
-        "postgres://help",
-        Buffer.byteLength(text, "utf8"),
+      const { payload, byteLength } = buildHelpDirectoryPayload(
+        adapter,
+        enabledTools,
       );
+      metrics.recordResourceRead("postgres://help", byteLength);
       return payload;
     },
   );
@@ -223,17 +219,13 @@ export function registerHelpResources(
     },
     (uri: URL, variables: Variables) => {
       enforceReadAuth(uri.href, adapter.getConnectedDatabaseName());
-      const payload = buildHelpGroupPayload(
+      const { payload, byteLength } = buildHelpGroupPayload(
         adapter,
         enabledTools,
         uri,
         variables,
       );
-      const text = payload.contents[0]?.text ?? "";
-      metrics.recordResourceRead(
-        "postgres://help/{group}",
-        Buffer.byteLength(text, "utf8"),
-      );
+      metrics.recordResourceRead("postgres://help/{group}", byteLength);
       return payload;
     },
   );

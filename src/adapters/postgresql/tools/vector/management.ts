@@ -17,7 +17,11 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import { checkTableAndColumn, truncateVector } from "./data.js";
+import {
+  checkTableAndColumn,
+  checkVectorColumnType,
+  truncateVector,
+} from "./data.js";
 import {
   asNumber,
   asOptionalString,
@@ -93,45 +97,32 @@ async function handleVectorIndexOptimize(
     const columnName = sanitizeIdentifier(parsed.column);
     const schemaName = parsed.schema ?? "public";
 
-    const existenceCheck = await checkTableAndColumn(
+    const typeCheck = await checkVectorColumnType(
       adapter,
       parsed.table,
       parsed.column,
       schemaName,
     );
-    if (existenceCheck) return { success: false, ...existenceCheck };
+    if (!typeCheck.ok) return typeCheck.error;
 
-    const statsResult = await adapter.executeQuery(
-      `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_total_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
-      [parsed.table, schemaName],
-    );
+    const [statsResult, dimResult, indexResult] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_total_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+        [parsed.table, schemaName],
+      ),
+      adapter.executeQuery(
+        `SELECT vector_dims(${columnName}) as dimensions FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
+      ),
+      adapter.executeQuery(
+        `SELECT i.indexname, i.indexdef FROM pg_indexes i WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
+        [parsed.table, schemaName],
+      ),
+    ]);
     const statsRow = statsResult.rows?.[0] ?? {};
     const rows = asNumber(statsRow["estimated_rows"], 0);
     const tableSize = asOptionalString(statsRow["table_size"]);
-
-    const typeResult = await adapter.executeQuery(
-      `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-      [schemaName, parsed.table, parsed.column],
-    );
-    const udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
-    if (udtName !== "vector") {
-      return {
-        success: false,
-        error: `Column '${parsed.column}' is not a vector column (type: ${udtName ?? "unknown"})`,
-        suggestion: "Use a column with vector type for index optimization",
-      };
-    }
-
-    const dimResult = await adapter.executeQuery(
-      `SELECT vector_dims(${columnName}) as dimensions FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
-    );
     const rawDim = dimResult.rows?.[0]?.["dimensions"];
     const dimensions = typeof rawDim === "number" ? rawDim : undefined;
-
-    const indexResult = await adapter.executeQuery(
-      `SELECT i.indexname, i.indexdef FROM pg_indexes i WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
-      [parsed.table, schemaName],
-    );
 
     return {
       success: true,
@@ -178,17 +169,19 @@ function reduceVectorProjection(
       "Projection size (originalDimensions * targetDimensions) exceeds maximum allowed work (10,000,000)",
     );
   }
-  const seededRandom = (s: number): number => {
-    const x = Math.sin(s) * 10000;
-    return x - Math.floor(x);
-  };
   const reduced: number[] = [];
   const scaleFactor = Math.sqrt(originalDim / targetDim);
+  let state = seed | 0;
+  const nextSign = (): number => {
+    state = (state + 0x6d2b79f5) | 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) >= 0x80000000 ? 1 : -1;
+  };
   for (let i = 0; i < targetDim; i++) {
     let sum = 0;
     for (let j = 0; j < originalDim; j++) {
-      const randVal = seededRandom(seed + i * originalDim + j) > 0.5 ? 1 : -1;
-      sum += (vector[j] ?? 0) * randVal;
+      sum += (vector[j] ?? 0) * nextSign();
     }
     reduced.push(sum / scaleFactor);
   }
@@ -218,6 +211,7 @@ function buildReducedTableRows(
     truncated: boolean;
   }[] = [];
   let originalDim = 0;
+  let totalWork = 0;
 
   for (const row of rows) {
     const vectorMatch = /\[([\d.,\s-e]+)\]/.exec(asString(row["vector_text"]));
@@ -225,6 +219,12 @@ function buildReducedTableRows(
     const vector = vectorMatch[1].split(",").map((s) => parseFloat(s.trim()));
     if (originalDim === 0) originalDim = vector.length;
     if (targetDim >= vector.length) continue;
+    totalWork += vector.length * targetDim;
+    if (totalWork > 10_000_000) {
+      throw new ValidationError(
+        "Aggregate projection work (rows * originalDimensions * targetDimensions) exceeds maximum allowed work (10,000,000)",
+      );
+    }
 
     const reducedVector = reduceVectorProjection(vector, targetDim, seed);
     const outputObj = shouldSummarize

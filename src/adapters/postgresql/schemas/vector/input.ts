@@ -29,11 +29,15 @@ export const FiniteNumberArray = z
   .array(z.number())
   .max(16_000)
   .superRefine((arr: number[], ctx) => {
-    const invalidIndexes: number[] = arr
-      .map((n: number, i: number) => (Number.isFinite(n) ? -1 : i))
-      .filter((i: number) => i >= 0);
+    let invalidIndexes: number[] | undefined;
+    for (let i = 0; i < arr.length; i++) {
+      if (!Number.isFinite(arr[i])) {
+        invalidIndexes ??= [];
+        invalidIndexes.push(i);
+      }
+    }
 
-    if (invalidIndexes.length > 0) {
+    if (invalidIndexes !== undefined) {
       const invalidValues = invalidIndexes
         .map((i: number) => String(arr[i]))
         .join(", ");

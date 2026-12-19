@@ -30,6 +30,7 @@ import {
   pruneExpiredSnapshots,
   queueCompressedSnapshotWrite,
   readDecompressedSnapshotFile,
+  readSnapshotMetadataSidecar,
 } from "./backup-io.js";
 import type {
   BackupConfig,
@@ -63,11 +64,15 @@ export interface SnapshotQueryAdapter {
   }>;
 }
 
+const CLEANUP_COOLDOWN_MS = 60_000;
+
 export class BackupManager {
   readonly config: BackupConfig;
   private readonly snapshotDir: string;
   private readonly allowedIoRoots: readonly string[] | undefined;
   private dirEnsured = false;
+  private estimatedCount: number | null = null;
+  private lastCleanupAt = 0;
   private readonly pendingWrites = new Set<Promise<void>>();
 
   constructor(
@@ -157,6 +162,14 @@ export class BackupManager {
         8,
         async (file): Promise<SnapshotMetadata | null> => {
           try {
+            const sidecarMeta = await readSnapshotMetadataSidecar(
+              this.snapshotDir,
+              file,
+              this.allowedIoRoots,
+            ).catch(() => null);
+            if (sidecarMeta) {
+              return { ...sidecarMeta, filename: file };
+            }
             const parsed = await readDecompressedSnapshotFile(
               this.snapshotDir,
               file,
@@ -217,7 +230,7 @@ export class BackupManager {
   /**
    * Apply retention policy — delete oldest snapshots that exceed limits.
    */
-  async cleanup(): Promise<number> {
+  async cleanup(onRemaining?: (remaining: number) => void): Promise<number> {
     if (!this.config.enabled) return 0;
     try {
       return await pruneExpiredSnapshots(
@@ -225,6 +238,7 @@ export class BackupManager {
         this.config.maxAgeDays,
         this.config.maxCount,
         this.allowedIoRoots,
+        onRemaining,
       );
     } catch (error: unknown) {
       if (!isEnoentError(error)) {
@@ -402,7 +416,24 @@ export class BackupManager {
       content,
       this.pendingWrites,
       this.allowedIoRoots,
-      () => this.cleanup().then(() => undefined),
+      async () => {
+        if (this.estimatedCount !== null) {
+          this.estimatedCount += 1;
+        }
+        const now = Date.now();
+        const knownUnderLimit =
+          this.estimatedCount !== null &&
+          this.estimatedCount <= this.config.maxCount;
+        const cooldownElapsed =
+          this.lastCleanupAt === 0 || now - this.lastCleanupAt >= CLEANUP_COOLDOWN_MS;
+        if (knownUnderLimit && !cooldownElapsed) {
+          return;
+        }
+        this.lastCleanupAt = now;
+        await this.cleanup((remaining) => {
+          this.estimatedCount = remaining;
+        });
+      },
     );
     return filename;
   }

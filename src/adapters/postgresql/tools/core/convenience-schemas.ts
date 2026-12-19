@@ -39,20 +39,14 @@ export async function validateTableExists(
     );
   }
 
-  // Check schema and table existence via pg_catalog (bypasses information_schema view overhead)
-  const schemaSql = `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`;
-  const tableSql = `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`;
-  const [schemaResult, result] = client
-    ? [
-        await adapter.executeOnConnection(client, schemaSql, [schema]),
-        await adapter.executeOnConnection(client, tableSql, [schema, table]),
-      ]
-    : await Promise.all([
-        adapter.executeQuery(schemaSql, [schema]),
-        adapter.executeQuery(tableSql, [schema, table]),
-      ]);
+  // Check schema and table existence in a single pg_catalog query (bypasses information_schema view overhead)
+  const existsSql = `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists, EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`;
+  const existsResult = client
+    ? await adapter.executeOnConnection(client, existsSql, [schema, table])
+    : await adapter.executeQuery(existsSql, [schema, table]);
+  const existsRow = existsResult.rows?.[0];
 
-  if (!schemaResult.rows || schemaResult.rows.length === 0) {
+  if (!existsRow || existsRow["schema_exists"] === false) {
     return {
       success: false,
       error: `Schema '${schema}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
@@ -65,7 +59,7 @@ export async function validateTableExists(
     };
   }
 
-  if (!result.rows || result.rows.length === 0) {
+  if (existsRow["table_exists"] === false) {
     return {
       success: false,
       error: `Table '${schema}.${table}' not found. Use pg_list_tables to see available tables.`,
@@ -182,9 +176,17 @@ export const UpsertSchema = z
     error:
       'table (or tableName alias) is required. Usage: pg_upsert({ table: "users", data: { name: "John" }, conflictColumns: ["id"] })',
   })
-  .refine((d) => Object.keys(d.data).length > 0, {
-    error: "data (or values alias) is required",
-  })
+  .refine(
+    (d) => {
+      for (const k in d.data) {
+        if (Object.hasOwn(d.data, k)) return true;
+      }
+      return false;
+    },
+    {
+      error: "data (or values alias) is required",
+    },
+  )
   .refine((d) => d.conflictColumns.length > 0, {
     error:
       "conflictColumns must not be empty - specify columns for ON CONFLICT clause",

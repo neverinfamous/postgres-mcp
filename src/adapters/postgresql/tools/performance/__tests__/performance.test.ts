@@ -1578,10 +1578,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest partition strategy", async () => {
-    // Phase 1: validatePerformanceTableExists (2 queries since schema='public')
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     // Mock the 3 parallel queries
     mockAdapter.executeQuery
@@ -1614,10 +1614,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should recommend partitioning for tables over 1GB", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     // 2GB table with low row count
     mockAdapter.executeQuery
@@ -1647,10 +1647,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should recommend partitioning for tables over 10 million rows", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1689,10 +1689,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest RANGE partitioning for timestamp columns", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1724,10 +1724,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest LIST partitioning for low cardinality columns", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1764,10 +1764,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should suggest HASH partitioning for high cardinality integer columns", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -1804,10 +1804,10 @@ describe("pg_partition_strategy_suggest", () => {
   });
 
   it("should not recommend partitioning for small tables", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -2102,10 +2102,10 @@ describe("Parameter Aliases", () => {
   });
 
   it("pg_partition_strategy_suggest should accept tableName alias", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -2128,10 +2128,10 @@ describe("Parameter Aliases", () => {
   });
 
   it("pg_partition_strategy_suggest should accept name alias", async () => {
-    // Phase 1: validatePerformanceTableExists
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    // Phase 1: validatePerformanceTableExists (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
 
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ relname: "events", n_live_tup: 500 }] })
@@ -3381,9 +3381,10 @@ describe("P154 pre-checks", () => {
   });
 
   it("pg_index_recommendations should return error for nonexistent table (table mode)", async () => {
-    // Schema exists but table does not
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ 1: 1 }] });
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Schema exists but table does not (single combined EXISTS query)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: false }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_index_recommendations")!;
     const result = (await tool.handler(

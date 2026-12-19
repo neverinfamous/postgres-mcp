@@ -238,26 +238,28 @@ async function handleTableNormalize(
   const where = asOptionalString(parsed["where"]);
   const whereClause = where ? ` WHERE ${sanitizeWhereClause(where)}` : "";
   const schemaName = asOptionalString(parsed["schema"]) ?? "public";
-  if (schemaName !== "public") {
-    const schemaResult = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
-      [schemaName],
-    );
-    if (!schemaResult.rows || schemaResult.rows.length === 0) {
-      throw new ValidationError(
-        `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
-      );
-    }
-  }
-
   const tableName = sanitizeTableName(table, schemaName);
   const columnName = sanitizeIdentifier(column);
-  const { rowIdExpr, rowIdAlias } = await resolveRowIdExpr(
-    adapter,
-    schemaName,
-    table,
-    asOptionalString(parsed["idColumn"]),
-  );
+  const [schemaResult, rowIdInfo] = await Promise.all([
+    schemaName !== "public"
+      ? adapter.executeQuery(
+          `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
+          [schemaName],
+        )
+      : Promise.resolve(null),
+    resolveRowIdExpr(
+      adapter,
+      schemaName,
+      table,
+      asOptionalString(parsed["idColumn"]),
+    ),
+  ]);
+  if (schemaResult !== null && (!schemaResult.rows || schemaResult.rows.length === 0)) {
+    throw new ValidationError(
+      `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+    );
+  }
+  const { rowIdExpr, rowIdAlias } = rowIdInfo;
   const sql = buildTableNormalizeSql(
     mode,
     rowIdExpr,

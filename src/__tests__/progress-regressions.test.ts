@@ -162,7 +162,6 @@ describe("AbortSignal cancellation in newly instrumented loops", () => {
     const adapter = createMockAdapter();
     const rec = createRecordingContext();
     adapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ 1: 1 }] })
       .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
       .mockResolvedValueOnce({ rows: [{ vec: "[1,0]" }, { vec: "[0,1]" }] })
       .mockImplementation(async () => {
@@ -176,8 +175,8 @@ describe("AbortSignal cancellation in newly instrumented loops", () => {
     )) as { success?: boolean };
 
     expect(res.success).toBe(true);
-    // 3 setup queries + 1 K-means iteration (remaining 4 skipped)
-    expect(adapter.executeQuery).toHaveBeenCalledTimes(4);
+    // 2 setup queries (single checkVectorColumnType + sample) + 1 K-means iteration (remaining 4 skipped)
+    expect(adapter.executeQuery).toHaveBeenCalledTimes(3);
     expect(rec.events.map((e) => [e.progress, e.total])).toEqual([[0, 5]]);
   });
 

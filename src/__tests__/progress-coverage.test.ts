@@ -197,10 +197,11 @@ describe("Newly instrumented long-running & iterative tools", () => {
   it("pg_vector_cluster emits per-iteration progress", async () => {
     const adapter = createMockAdapter();
     adapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ 1: 1 }] }) // checkTableAndColumn (col exists)
-      .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
+      .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // checkVectorColumnType
       .mockResolvedValueOnce({ rows: [{ vec: "[1,0]" }, { vec: "[0,1]" }] }) // sample
-      .mockResolvedValue({ rows: [{ new_centroid: "[0.5,0.5]" }] });
+      .mockResolvedValueOnce({ rows: [{ new_centroid: "[0.9,0.1]" }] })
+      .mockResolvedValueOnce({ rows: [{ new_centroid: "[0.7,0.3]" }] })
+      .mockResolvedValueOnce({ rows: [{ new_centroid: "[0.5,0.5]" }] });
 
     const rec = createRecordingContext();
     const res = (await createVectorClusterTool(adapter).handler(

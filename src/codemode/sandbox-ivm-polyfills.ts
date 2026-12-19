@@ -181,7 +181,8 @@ export const SANDBOX_POLYFILLS_JS = `
           return buf;
         }
         sharedTextEncoder ??= new globalThis.TextEncoder();
-        return new Buffer(sharedTextEncoder.encode(data));
+        const encoded = sharedTextEncoder.encode(data);
+        return new Buffer(encoded.buffer, encoded.byteOffset, encoded.byteLength);
       }
       if (Array.isArray(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
         return new Buffer(data);

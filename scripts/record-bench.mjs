@@ -45,9 +45,14 @@ function collectBenchmarkTasks(bm, filepath, groupName, out) {
     if (task === null || typeof task !== 'object' || typeof task.name !== 'string') continue;
     const hz = roundNum(task.throughput?.mean, 2);
     const meanMs = roundNum(task.latency?.mean, 4);
+    const p50Ms = roundNum(task.latency?.p50, 4);
+    const p99Ms = roundNum(task.latency?.p99, 4);
     const rme = roundNum(task.latency?.rme, 2);
     if (hz === null || meanMs === null) continue;
-    out[`${filepath} :: ${groupName} :: ${task.name}`] = { hz, meanMs, rme: rme ?? 0 };
+    const entry = { hz, meanMs, rme: rme ?? 0 };
+    if (p50Ms !== null) entry.p50Ms = p50Ms;
+    if (p99Ms !== null) entry.p99Ms = p99Ms;
+    out[`${filepath} :: ${groupName} :: ${task.name}`] = entry;
   }
 }
 

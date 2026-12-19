@@ -21,14 +21,16 @@ const FUNCTION_CONVERSIONS = new Map<string, string>([
   ["current_timestamp()", "CURRENT_TIMESTAMP"],
 ]);
 
+const STRING_REFERENCE_RE =
+  /^([a-zA-Z_][a-zA-Z0-9_.]*)\(([a-zA-Z_][a-zA-Z0-9_]*)\)$/;
+
 /**
  * Parse string foreign key reference syntax: "table(column)" or "schema.table(column)"
  */
 export function parseStringReference(
   ref: string,
 ): { table: string; column: string } | undefined {
-  const regex = /^([a-zA-Z_][a-zA-Z0-9_.]*)\(([a-zA-Z_][a-zA-Z0-9_]*)\)$/;
-  const match = regex.exec(ref);
+  const match = STRING_REFERENCE_RE.exec(ref);
   if (match?.[1] !== undefined && match[2] !== undefined) {
     return { table: match[1], column: match[2] };
   }

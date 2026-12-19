@@ -190,19 +190,17 @@ async function diagnoseConnectionPressure(adapter: PostgresAdapter): Promise<
     byState: Record<string, unknown>[];
   }>
 > {
-  const [connResult, maxResult] = await Promise.all([
-    adapter.executeQuery(`
-      SELECT state, count(*) AS count
-      FROM pg_stat_activity
-      GROUP BY state
-      ORDER BY count DESC
-    `),
-    adapter.executeQuery(`SHOW max_connections`),
-  ]);
+  const connResult = await adapter.executeQuery(`
+    SELECT state, count(*) AS count,
+           current_setting('max_connections')::int AS max_connections
+    FROM pg_stat_activity
+    GROUP BY state
+    ORDER BY count DESC
+  `);
 
   const byState = connResult.rows ?? [];
   const totalActive = byState.reduce((sum, r) => sum + toNum(r["count"]), 0);
-  const maxConnections = toNum(maxResult.rows?.[0]?.["max_connections"]);
+  const maxConnections = toNum(byState[0]?.["max_connections"]);
   const usagePercent =
     maxConnections > 0
       ? Math.round((totalActive / maxConnections) * 100 * 10) / 10
@@ -317,44 +315,39 @@ async function diagnoseTopTables(
     ? `AND schemaname = $1`
     : `AND schemaname NOT IN ('pg_catalog', 'information_schema', 'cron', 'topology', 'tiger', 'tiger_data')`;
 
-  const [sizeResult, activityResult] = await Promise.all([
-    adapter.executeQuery(
-      `
-      WITH top_tables AS (
-        SELECT schemaname AS schema, relname AS table,
-               pg_total_relation_size(relid) AS total_bytes,
-               n_live_tup AS estimated_rows
-        FROM pg_stat_user_tables
-        WHERE TRUE ${schemaFilter}
-        ORDER BY total_bytes DESC
-        LIMIT ${String(topN)}
-      )
-      SELECT schema, "table", total_bytes,
-             pg_size_pretty(total_bytes) AS total_size,
-             estimated_rows
-      FROM top_tables
+  const combinedResult = await adapter.executeQuery(
+    `
+    WITH stats AS MATERIALIZED (
+      SELECT schemaname AS schema, relname AS table, relid, n_live_tup AS estimated_rows,
+             seq_scan, idx_scan, n_tup_ins AS inserts, n_tup_upd AS updates, n_tup_del AS deletes, n_dead_tup AS dead_tuples
+      FROM pg_stat_user_tables WHERE TRUE ${schemaFilter}
+    ),
+    by_size AS (
+      SELECT schema, "table", total_bytes, pg_size_pretty(total_bytes) AS total_size, estimated_rows
+      FROM (SELECT schema, "table", pg_total_relation_size(relid) AS total_bytes, estimated_rows FROM stats ORDER BY total_bytes DESC LIMIT ${String(topN)}) s
       ORDER BY total_bytes DESC
-    `,
-      queryParams,
     ),
-    adapter.executeQuery(
-      `
-      SELECT schemaname AS schema, relname AS table,
-             seq_scan + idx_scan AS total_scans,
-             seq_scan, idx_scan,
-             n_tup_ins AS inserts, n_tup_upd AS updates, n_tup_del AS deletes,
-             n_dead_tup AS dead_tuples
-      FROM pg_stat_user_tables
-      WHERE TRUE ${schemaFilter}
-      ORDER BY (seq_scan + idx_scan) DESC
-      LIMIT ${String(topN)}
-    `,
-      queryParams,
-    ),
-  ]);
+    by_activity AS (
+      SELECT schema, "table", seq_scan + idx_scan AS total_scans, seq_scan, idx_scan, inserts, updates, deletes, dead_tuples
+      FROM stats ORDER BY (seq_scan + idx_scan) DESC LIMIT ${String(topN)}
+    )
+    SELECT COALESCE((SELECT json_agg(t) FROM by_size t), '[]'::json) AS by_size,
+           COALESCE((SELECT json_agg(t) FROM by_activity t), '[]'::json) AS by_activity
+  `,
+    queryParams,
+  );
+  const topRow = combinedResult.rows?.[0];
+  const isObj = (item: unknown): item is Record<string, unknown> =>
+    typeof item === "object" && item !== null && !Array.isArray(item);
+  const rawBySize = Array.isArray(topRow?.["by_size"])
+    ? topRow["by_size"].filter(isObj)
+    : [];
+  const rawByActivity = Array.isArray(topRow?.["by_activity"])
+    ? topRow["by_activity"].filter(isObj)
+    : [];
 
-  const bySize = (sizeResult.rows ?? []).map((r) => sanitizeRowStrings(r, ["schema", "table"]));
-  const byActivity = (activityResult.rows ?? []).map((r) => sanitizeRowStrings(r, ["schema", "table"]));
+  const bySize = rawBySize.map((r) => sanitizeRowStrings(r, ["schema", "table"]));
+  const byActivity = rawByActivity.map((r) => sanitizeRowStrings(r, ["schema", "table"]));
 
   const recommendations: string[] = [];
 

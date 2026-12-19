@@ -94,28 +94,22 @@ function validateHybridSearchInput(
   return null;
 }
 
-async function resolveHybridTextExpression(
-  adapter: PostgresAdapter,
-  schemaName: string,
-  resolvedTable: string,
+interface TableColumnMeta {
+  column_name: string;
+  data_type: string;
+  udt_name: string;
+}
+
+function resolveHybridTextExpressionFromCols(
+  columns: readonly TableColumnMeta[],
   vectorColumn: string,
   textColumn: string,
-): Promise<
-  { ok: true; textExpr: string } | { ok: false; error: Record<string, unknown> }
-> {
-  const colTypeSql = `
-    SELECT data_type, udt_name
-    FROM information_schema.columns
-    WHERE table_schema = $1 AND table_name = $2 AND column_name = $3
-  `;
-  const colTypeResult = await adapter.executeQuery(colTypeSql, [
-    schemaName,
-    resolvedTable,
-    vectorColumn,
-  ]);
-  const colType = colTypeResult.rows?.[0];
-  const vecUdt = asOptionalString(colType?.["udt_name"]);
-  const vecDataType = asOptionalString(colType?.["data_type"]);
+):
+  | { ok: true; textExpr: string }
+  | { ok: false; error: Record<string, unknown> } {
+  const colType = columns.find((c) => c.column_name === vectorColumn);
+  const vecUdt = asOptionalString(colType?.udt_name);
+  const vecDataType = asOptionalString(colType?.data_type);
 
   if (vecUdt === "tsvector" || vecDataType === "tsvector") {
     return {
@@ -145,15 +139,10 @@ async function resolveHybridTextExpression(
     };
   }
 
-  const textColTypeResult = await adapter.executeQuery(colTypeSql, [
-    schemaName,
-    resolvedTable,
-    textColumn,
-  ]);
-  const textColType = textColTypeResult.rows?.[0];
+  const textColType = columns.find((c) => c.column_name === textColumn);
   const isTsvector =
-    asOptionalString(textColType?.["udt_name"]) === "tsvector" ||
-    asOptionalString(textColType?.["data_type"]) === "tsvector";
+    asOptionalString(textColType?.udt_name) === "tsvector" ||
+    asOptionalString(textColType?.data_type) === "tsvector";
 
   const quotedTextCol = sanitizeIdentifier(textColumn);
   return {
@@ -232,20 +221,16 @@ function mapHybridQueryError(
   };
 }
 
-async function resolveHybridSelectCols(
-  adapter: PostgresAdapter,
-  schemaName: string,
-  resolvedTable: string,
+function resolveHybridSelectColsFromCols(
+  columns: readonly TableColumnMeta[],
   select: string[] | undefined,
-): Promise<string> {
+): string {
   if (select !== undefined && select.length > 0) {
     return select.map((c) => `t.${sanitizeIdentifier(c)}`).join(", ");
   }
-  const colsResult = await adapter.executeQuery(
-    `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND udt_name != 'vector' ORDER BY ordinal_position`,
-    [schemaName, resolvedTable],
-  );
-  const cols = (colsResult.rows ?? []).map((r) => asString(r["column_name"]));
+  const cols = columns
+    .filter((c) => c.udt_name !== "vector")
+    .map((c) => c.column_name);
   return cols.length > 0
     ? cols.map((c) => `t.${quoteCatalogIdentifier(c)}`).join(", ")
     : "t.*";
@@ -254,7 +239,6 @@ async function resolveHybridSelectCols(
 function buildHybridSearchSql(
   tableName: string,
   vectorColumn: string,
-  vectorStr: string,
   textExpr: string,
   selectCols: string,
   vectorWeight: number,
@@ -268,10 +252,10 @@ function buildHybridSearchSql(
     .join(", ");
   return `
     WITH vector_scores AS (
-      SELECT ctid, 1 - (${quotedVecCol} <=> '${vectorStr}'::vector) as vector_score
+      SELECT ctid, 1 - (${quotedVecCol} <=> $2::vector) as vector_score
       FROM ${tableName}
       WHERE ${quotedVecCol} IS NOT NULL
-      ORDER BY ${quotedVecCol} <=> '${vectorStr}'::vector
+      ORDER BY ${quotedVecCol} <=> $2::vector
       LIMIT ${String(limitVal * 3)}
     ),
     text_scores AS (
@@ -342,47 +326,32 @@ async function handleHybridSearch(
     const resolvedTable = parts?.[1] ?? parsed.table;
     const tableName = sanitizeTableName(resolvedTable, schemaName);
 
-    const existenceError = await checkTableAndColumn(
-      adapter,
-      resolvedTable,
-      parsed.vectorColumn,
-      schemaName,
+    const allColsResult = await adapter.executeQuery(
+      `SELECT column_name, data_type, udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position`,
+      [schemaName, resolvedTable],
     );
-    if (existenceError !== null) return { success: false, ...existenceError };
+    const tableColumns: TableColumnMeta[] = (allColsResult.rows ?? []).map((r) => ({
+      column_name: asString(r["column_name"]),
+      data_type: asString(r["data_type"]),
+      udt_name: asString(r["udt_name"]),
+    }));
+    if (!tableColumns.some((c) => c.column_name === parsed.vectorColumn)) {
+      const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.vectorColumn, schemaName);
+      if (existenceError !== null) return { success: false, ...existenceError };
+    }
 
-    const typeCheck = await resolveHybridTextExpression(
-      adapter,
-      schemaName,
-      resolvedTable,
-      parsed.vectorColumn,
-      textColumn,
-    );
+    const typeCheck = resolveHybridTextExpressionFromCols(tableColumns, parsed.vectorColumn, textColumn);
     if (!typeCheck.ok) return typeCheck.error;
 
-    const { vectorWeight, textWeight, limitVal } = parseHybridNumericOptions(
-      vector,
-      parsed.vectorWeight,
-      parsed.limit,
-    );
-    const selectCols = await resolveHybridSelectCols(
-      adapter,
-      schemaName,
-      resolvedTable,
-      parsed.select,
-    );
-    const sql = buildHybridSearchSql(
-      tableName,
-      parsed.vectorColumn,
-      `[${vector.join(",")}]`,
-      typeCheck.textExpr,
-      selectCols,
-      vectorWeight,
-      textWeight,
-      limitVal,
-    );
+    const { vectorWeight, textWeight, limitVal } = parseHybridNumericOptions(vector, parsed.vectorWeight, parsed.limit);
+    const selectCols = resolveHybridSelectColsFromCols(tableColumns, parsed.select);
+    const sql = buildHybridSearchSql(tableName, parsed.vectorColumn, typeCheck.textExpr, selectCols, vectorWeight, textWeight, limitVal);
 
     try {
-      const result = await adapter.executeQuery(sql, [textQuery]);
+      const result = await adapter.executeQuery(sql, [
+        textQuery,
+        `[${vector.join(",")}]`,
+      ]);
       return {
         success: true,
         rows: result.rows,

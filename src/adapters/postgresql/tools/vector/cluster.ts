@@ -19,8 +19,8 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import { checkTableAndColumn, truncateVector } from "./data.js";
-import { asOptionalString, asString } from "../../../../utils/type-guards.js";
+import { checkVectorColumnType, truncateVector } from "./data.js";
+import { asString } from "../../../../utils/type-guards.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   buildProgressContext,
@@ -63,15 +63,22 @@ async function runKMeansIterations(
         return;
       }
       const result = await adapter.executeQuery(clusterSql, [centroids]);
-      centroids = (result.rows ?? []).map((r: Record<string, unknown>) =>
+      const nextCentroids = (result.rows ?? []).map((r: Record<string, unknown>) =>
         asString(r["new_centroid"]),
       );
+      const converged =
+        nextCentroids.length === centroids.length &&
+        nextCentroids.every((c, idx) => c === centroids[idx]);
+      centroids = nextCentroids;
       await sendProgress(
         progress,
         iterIndex + 1,
         maxIter,
         `K-means iteration ${String(iterIndex + 1)} of ${String(maxIter)}...`,
       );
+      if (converged) {
+        stopped = true;
+      }
     },
   );
   return centroids;
@@ -187,26 +194,13 @@ async function handleVectorCluster(
     const tableName = sanitizeTableName(parsed.table, parsed.schema);
     const columnName = sanitizeIdentifier(parsed.column);
 
-    const existenceCheck = await checkTableAndColumn(
+    const typeCheck = await checkVectorColumnType(
       adapter,
       parsed.table,
       parsed.column,
       schemaName,
     );
-    if (existenceCheck) return { success: false, ...existenceCheck };
-
-    const typeResult = await adapter.executeQuery(
-      `SELECT udt_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-      [schemaName, parsed.table, parsed.column],
-    );
-    const udtName = asOptionalString(typeResult.rows?.[0]?.["udt_name"]);
-    if (udtName !== "vector") {
-      return {
-        success: false,
-        error: `Column '${parsed.column}' is not a vector column (type: ${udtName ?? "unknown"})`,
-        suggestion: "Use a column with vector type for clustering",
-      };
-    }
+    if (!typeCheck.ok) return typeCheck.error;
 
     const sampleResult = await adapter.executeQuery(
       `SELECT ${columnName} as vec FROM ${tableName} WHERE ${columnName} IS NOT NULL ORDER BY RANDOM() LIMIT ${String(k)}`,

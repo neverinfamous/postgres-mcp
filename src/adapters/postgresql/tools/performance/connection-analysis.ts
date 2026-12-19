@@ -159,37 +159,49 @@ async function handleDetectConnectionSpike(
       throw new ValidationError("warningPercent must be between 10 and 100");
     }
 
-    const [stateResult, userResult, appResult, maxResult, idleTxResult] = await Promise.all([
-      adapter.executeQuery(`SELECT state, count(*) AS count FROM pg_stat_activity WHERE pid != pg_backend_pid() GROUP BY state ORDER BY count DESC`),
-      adapter.executeQuery(`SELECT usename, count(*) AS count FROM pg_stat_activity WHERE pid != pg_backend_pid() GROUP BY usename ORDER BY count DESC`),
-      adapter.executeQuery(`SELECT COALESCE(application_name, '') AS app_name, count(*) AS count FROM pg_stat_activity WHERE pid != pg_backend_pid() GROUP BY application_name ORDER BY count DESC`),
-      adapter.executeQuery(`SHOW max_connections`),
-      adapter.executeQuery(
-        `SELECT count(*) AS total_idle_tx, count(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - state_change)) > 300) AS long_idle_tx FROM pg_stat_activity WHERE state = 'idle in transaction' AND pid != pg_backend_pid()`,
-      ),
-    ]);
+    const combinedResult = await adapter.executeQuery(`
+      WITH act AS (
+        SELECT state, usename, COALESCE(application_name, '') AS app_name, state_change
+        FROM pg_stat_activity
+        WHERE pid != pg_backend_pid()
+      )
+      SELECT
+        current_setting('max_connections')::int AS max_connections,
+        COALESCE((SELECT json_agg(t) FROM (SELECT state, count(*) AS count FROM act GROUP BY state ORDER BY count DESC) t), '[]'::json) AS by_state,
+        COALESCE((SELECT json_agg(t) FROM (SELECT usename, count(*) AS count FROM act GROUP BY usename ORDER BY count DESC) t), '[]'::json) AS by_user,
+        COALESCE((SELECT json_agg(t) FROM (SELECT app_name, count(*) AS count FROM act GROUP BY app_name ORDER BY count DESC) t), '[]'::json) AS by_app,
+        (SELECT count(*) FROM act WHERE state = 'idle in transaction') AS total_idle_tx,
+        (SELECT count(*) FROM act WHERE state = 'idle in transaction' AND EXTRACT(EPOCH FROM (now() - state_change)) > 300) AS long_idle_tx
+    `);
+    const summaryRow = combinedResult.rows?.[0];
+    const asRows = (val: unknown): Record<string, unknown>[] =>
+      Array.isArray(val)
+        ? val.filter(
+            (item): item is Record<string, unknown> =>
+              typeof item === "object" && item !== null && !Array.isArray(item),
+          )
+        : [];
 
-    const byState = stateResult.rows ?? [];
+    const byState = asRows(summaryRow?.["by_state"]);
     const totalConnections = byState.reduce(
       (sum: number, r: Record<string, unknown>) => sum + toNum(r["count"]),
       0,
     );
-    const maxConnections = toNum(maxResult.rows?.[0]?.["max_connections"]);
+    const maxConnections = toNum(summaryRow?.["max_connections"]);
     const usagePercent =
       maxConnections > 0
         ? Math.round((totalConnections / maxConnections) * 100 * 10) / 10
         : 0;
 
-    const idleTxRow = idleTxResult.rows?.[0];
     const idleTxCounts = {
-      totalIdleTx: toNum(idleTxRow?.["total_idle_tx"]),
-      longIdleTx: toNum(idleTxRow?.["long_idle_tx"]),
+      totalIdleTx: toNum(summaryRow?.["total_idle_tx"]),
+      longIdleTx: toNum(summaryRow?.["long_idle_tx"]),
     };
 
     const { concentrations, warnings, riskScore } =
       analyzeConnectionConcentrations(
-        userResult.rows ?? [],
-        appResult.rows ?? [],
+        asRows(summaryRow?.["by_user"]),
+        asRows(summaryRow?.["by_app"]),
         idleTxCounts,
         totalConnections,
         usagePercent,

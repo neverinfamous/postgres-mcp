@@ -285,16 +285,15 @@ describe("Handler Execution", () => {
     });
 
     it("should return high risk level when 3+ issues found", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ count: 10 }] })
-        .mockResolvedValueOnce({
-          rows: [
-            { issue_type: "sensitive_key", key: "password", count: 5 },
-            { issue_type: "sensitive_key", key: "api_key", count: 3 },
-            { issue_type: "sensitive_key", key: "secret", count: 2 },
-            { issue_type: "sql_injection_pattern", key: "query_input", count: 1 },
-          ],
-        });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          { issue_type: "row_count", key: "", count: 10 },
+          { issue_type: "sensitive_key", key: "password", count: 5 },
+          { issue_type: "sensitive_key", key: "api_key", count: 3 },
+          { issue_type: "sensitive_key", key: "secret", count: 2 },
+          { issue_type: "sql_injection_pattern", key: "query_input", count: 1 },
+        ],
+      });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_security_scan")!;
       const result = (await tool.handler(

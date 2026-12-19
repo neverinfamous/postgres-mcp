@@ -311,16 +311,16 @@ describe("Handler Execution", () => {
 
   describe("pg_geo_transform truncation with explicit limit", () => {
     it("should return truncated + totalCount when explicit limit truncates results", async () => {
-      // Call sequence: 1) table check, 2) SRID detect, 3) column query, 4) transform query, 5) count query
+      // Call sequence: 1) table check, 2) column query (parallel with resolveFromSrid), 3) SRID detect, 4) transform query, 5) count query
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
           rows: [{ "?column?": 1 }],
         })
         .mockResolvedValueOnce({
-          rows: [{ srid: 4326 }],
+          rows: [{ column_name: "id" }],
         })
         .mockResolvedValueOnce({
-          rows: [{ column_name: "id" }],
+          rows: [{ srid: 4326 }],
         })
         .mockResolvedValueOnce({
           rows: [
@@ -355,16 +355,16 @@ describe("Handler Execution", () => {
 
   describe("pg_geo_transform SRID auto-detection", () => {
     it("should auto-detect fromSrid from column metadata", async () => {
-      // Call sequence: 1) table check, 2) SRID detect, 3) column query, 4) transform query, 5) count query
+      // Call sequence: 1) table check, 2) column query (parallel with resolveFromSrid), 3) SRID detect, 4) transform query, 5) count query
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
           rows: [{ "?column?": 1 }],
         })
         .mockResolvedValueOnce({
-          rows: [{ srid: 4326 }],
+          rows: [{ column_name: "id" }],
         })
         .mockResolvedValueOnce({
-          rows: [{ column_name: "id" }],
+          rows: [{ srid: 4326 }],
         })
         .mockResolvedValueOnce({
           rows: [
@@ -396,10 +396,13 @@ describe("Handler Execution", () => {
     });
 
     it("should return structured error when SRID cannot be detected", async () => {
-      // Table exists but SRID lookup returns empty
+      // Table exists, column query runs in parallel, SRID lookup returns empty
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
           rows: [{ "?column?": 1 }],
+        })
+        .mockResolvedValueOnce({
+          rows: [{ column_name: "id" }],
         })
         .mockResolvedValueOnce({
           rows: [],

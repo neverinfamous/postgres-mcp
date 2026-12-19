@@ -671,11 +671,12 @@ describe("JSONB Tools", () => {
 
   describe("pg_jsonb_security_scan", () => {
     it("should detect sensitive keys", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ count: 50 }] }) // Count query
-        .mockResolvedValueOnce({
-          rows: [{ issue_type: "sensitive_key", key: "password", count: 5 }],
-        });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          { issue_type: "row_count", key: "", count: 50 },
+          { issue_type: "sensitive_key", key: "password", count: 5 },
+        ],
+      });
 
       const tool = findTool("pg_jsonb_security_scan");
       const result = (await tool!.handler(
@@ -697,13 +698,12 @@ describe("JSONB Tools", () => {
     });
 
     it("should detect SQL injection patterns", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ count: 100 }] }) // Count query
-        .mockResolvedValueOnce({
-          rows: [
-            { issue_type: "sql_injection_pattern", key: "comment", count: 2 },
-          ],
-        });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          { issue_type: "row_count", key: "", count: 100 },
+          { issue_type: "sql_injection_pattern", key: "comment", count: 2 },
+        ],
+      });
 
       const tool = findTool("pg_jsonb_security_scan");
       const result = (await tool!.handler(
@@ -720,9 +720,9 @@ describe("JSONB Tools", () => {
     });
 
     it("should report low risk when no issues", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ count: 100 }] }) // Count query
-        .mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ issue_type: "row_count", key: "", count: 100 }],
+      });
 
       const tool = findTool("pg_jsonb_security_scan");
       const result = (await tool!.handler(
@@ -743,7 +743,17 @@ describe("JSONB Tools", () => {
         .mockResolvedValueOnce({
           rows: [
             {
+              is_total: 1,
+              type: null,
               total_rows: 1000,
+              non_null_count: 950,
+              avg_size_bytes: 256,
+              max_size_bytes: 2048,
+            },
+            {
+              is_total: 0,
+              type: "object",
+              total_rows: 950,
               non_null_count: 950,
               avg_size_bytes: 256,
               max_size_bytes: 2048,
@@ -755,9 +765,6 @@ describe("JSONB Tools", () => {
             { key: "status", frequency: 950 },
             { key: "type", frequency: 900 },
           ],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ type: "object", count: 950 }],
         });
 
       const tool = findTool("pg_jsonb_stats");
@@ -989,6 +996,16 @@ describe("jsonb analytics uncovered branches", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
+          is_total: 1,
+          type: null,
+          total_rows: 10,
+          non_null_count: 10,
+          avg_size_bytes: 50,
+          max_size_bytes: 100,
+        },
+        {
+          is_total: 0,
+          type: "array",
           total_rows: 10,
           non_null_count: 10,
           avg_size_bytes: 50,
@@ -1000,10 +1017,6 @@ describe("jsonb analytics uncovered branches", () => {
     mockAdapter.executeQuery.mockRejectedValueOnce(
       new Error("cannot call jsonb_object_keys on an array"),
     );
-    // type distribution query
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ type: "array", count: 10 }],
-    });
 
     const result = (await tool.handler(
       { table: "users", column: "tags" },

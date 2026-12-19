@@ -192,6 +192,7 @@ async function handleDistance(
       schemaName !== "public" ? schemaName : undefined,
     );
     let columnName = column ? sanitizeIdentifier(column) : "";
+    let nonGeomCols: string;
 
     if (!columnName) {
       const detected = await detectGeometryColumn(adapter, schemaName, table);
@@ -199,6 +200,9 @@ async function handleDistance(
         return detected.response;
       }
       columnName = detected.columnName;
+      nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
+    } else {
+      nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     }
 
     const limitVal = limit ?? 10;
@@ -210,7 +214,6 @@ async function handleDistance(
       maxDistance !== undefined && maxDistance > 0
         ? `WHERE ST_DWithin(${columnName}::geography, ${pointExpr}, ${String(maxDistance)})`
         : "";
-    const nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     const outerCols =
       nonGeomCols.length > 0
         ? `${nonGeomCols}, ST_AsText(${columnName}) as geometry_text, distance_meters`

@@ -66,6 +66,8 @@ export type { HttpTransportConfig } from "./types.js";
  *
  * Supports Streamable HTTP (2025-11-25) via `/mcp`.
  */
+const DIGITS_ONLY_RE = /^\d+$/;
+
 export class HttpTransport {
   private server: ReturnType<typeof createServer> | null = null;
   readonly config: HttpTransportConfig;
@@ -310,12 +312,13 @@ export class HttpTransport {
     const maxBodySize = this.config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
     const rawContentLength = req.headers["content-length"];
     if (rawContentLength !== undefined && rawContentLength !== "") {
-      if (!/^\d+$/.test(rawContentLength.trim())) {
+      const trimmed = rawContentLength.trim();
+      if (!DIGITS_ONLY_RE.test(trimmed)) {
         res.writeHead(400, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "invalid_content_length" }));
         return true;
       }
-      const contentLength = Number(rawContentLength.trim());
+      const contentLength = Number(trimmed);
       if (!Number.isSafeInteger(contentLength) || contentLength > maxBodySize) {
         res.writeHead(413, { "Content-Type": "application/json" });
         res.end(

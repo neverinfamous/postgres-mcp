@@ -238,6 +238,36 @@ async function cleanupHypoPgClient<
   pool.releaseConnection(client, shouldDestroy);
 }
 
+function buildRecommendation(
+  candidate: IndexCandidate,
+  baselineCost: number,
+  improvedCost: number | null,
+): HypoPgRecommendation | null {
+  if (improvedCost === null || improvedCost >= baselineCost) return null;
+  const improvementPct = ((baselineCost - improvedCost) / baselineCost) * 100;
+  return {
+    table: sanitizeLogText(candidate.table),
+    column: sanitizeLogText(candidate.column),
+    suggestedIndex: sanitizeLogText(candidate.indexDDL),
+    baselineCost,
+    improvedCost,
+    improvement: `${improvementPct.toFixed(1)}% cost reduction`,
+  };
+}
+
+async function testHypoPgCandidateOnClient(
+  client: { query: (sql: string, params?: unknown[]) => Promise<{ rows?: unknown[] }> },
+  candidate: IndexCandidate,
+  sqlStr: string,
+  queryParams: readonly unknown[],
+  baselineCost: number,
+): Promise<HypoPgRecommendation | null> {
+  await client.query("SELECT hypopg_reset()");
+  await client.query("SELECT hypopg_create_index($1)", [candidate.indexDDL]);
+  const res = await client.query(`EXPLAIN (FORMAT JSON) ${sqlStr}`, [...queryParams]);
+  return buildRecommendation(candidate, baselineCost, extractCost(extractPlanRoot(asRecordArray(res.rows)?.[0])));
+}
+
 async function testHypoPgCandidate(
   adapter: PostgresAdapter,
   candidate: IndexCandidate,
@@ -245,75 +275,58 @@ async function testHypoPgCandidate(
   queryParams: readonly unknown[],
   baselineCost: number,
 ): Promise<HypoPgRecommendation | null> {
-  const pool =
-    typeof adapter.getPool === "function" ? adapter.getPool() : null;
-  if (pool !== null) {
-    const client = await pool.getConnection();
-    let destroyClient = false;
-    try {
-      await client.query("BEGIN TRANSACTION READ ONLY");
-      await client.query("SELECT hypopg_create_index($1)", [
-        candidate.indexDDL,
-      ]);
-      const improvedResult = await client.query(
-        `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-        [...queryParams],
-      );
-      const rows = asRecordArray(improvedResult.rows);
-      const improvedCost = extractCost(extractPlanRoot(rows?.[0]));
-      if (improvedCost !== null && improvedCost < baselineCost) {
-        const improvementPct =
-          ((baselineCost - improvedCost) / baselineCost) * 100;
-        return {
-          table: sanitizeLogText(candidate.table),
-          column: sanitizeLogText(candidate.column),
-          suggestedIndex: sanitizeLogText(candidate.indexDDL),
-          baselineCost,
-          improvedCost,
-          improvement: `${improvementPct.toFixed(1)}% cost reduction`,
-        };
-      }
-      return null;
-    } catch (error: unknown) {
-      destroyClient = true;
-      logHypoPgDebug("HypoPG dedicated-client candidate evaluation failed", error);
-      return null;
-    } finally {
-      await cleanupHypoPgClient(client, pool, destroyClient);
-    }
-  }
-
   try {
-    await adapter.executeQuery("SELECT hypopg_create_index($1)", [
-      candidate.indexDDL,
-    ]);
-    // Use adapter.executeQuery directly in the pool===null fallback so EXPLAIN
-    // shares the same connection as the session-scoped hypopg_create_index call.
-    const improvedResult = await adapter.executeQuery(
-      `EXPLAIN (FORMAT JSON) ${sqlStr}`,
-      [...queryParams],
-    );
-    const improvedCost = extractCost(extractPlanRoot(improvedResult.rows?.[0]));
+    await adapter.executeQuery("SELECT hypopg_create_index($1)", [candidate.indexDDL]);
+    // Share connection with session-scoped hypopg_create_index in pool===null fallback.
+    const res = await adapter.executeQuery(`EXPLAIN (FORMAT JSON) ${sqlStr}`, [...queryParams]);
+    const improvedCost = extractCost(extractPlanRoot(res.rows?.[0]));
     await adapter.executeQuery("SELECT hypopg_reset()");
-    if (improvedCost !== null && improvedCost < baselineCost) {
-      const improvementPct =
-        ((baselineCost - improvedCost) / baselineCost) * 100;
-      return {
-        table: sanitizeLogText(candidate.table),
-        column: sanitizeLogText(candidate.column),
-        suggestedIndex: sanitizeLogText(candidate.indexDDL),
-        baselineCost,
-        improvedCost,
-        improvement: `${improvementPct.toFixed(1)}% cost reduction`,
-      };
-    }
-    return null;
+    return buildRecommendation(candidate, baselineCost, improvedCost);
   } catch (error: unknown) {
     logHypoPgDebug("HypoPG candidate evaluation failed", error);
-    await adapter.executeQuery("SELECT hypopg_reset()").catch(() => {
-      /* ignore reset failure */
-    });
+    await adapter.executeQuery("SELECT hypopg_reset()").catch(() => undefined);
     return null;
+  }
+}
+
+async function evaluateHypoPgCandidates(
+  adapter: PostgresAdapter,
+  candidates: readonly IndexCandidate[],
+  sqlStr: string,
+  queryParams: readonly unknown[],
+  baselineCost: number,
+): Promise<(HypoPgRecommendation | null)[]> {
+  const pool =
+    typeof adapter.getPool === "function" ? adapter.getPool() : null;
+  if (pool === null) {
+    try {
+      await adapter.executeQuery("SELECT hypopg_reset()");
+      return await runSequential(candidates, (c) =>
+        testHypoPgCandidate(adapter, c, sqlStr, queryParams, baselineCost),
+      );
+    } finally {
+      await adapter.executeQuery("SELECT hypopg_reset()").catch(() => undefined);
+    }
+  }
+  const client = await pool.getConnection();
+  let destroyClient = false;
+  try {
+    await client.query("BEGIN TRANSACTION READ ONLY");
+    return await runSequential(candidates, async (c) => {
+      try {
+        return await testHypoPgCandidateOnClient(client, c, sqlStr, queryParams, baselineCost);
+      } catch (err: unknown) {
+        destroyClient = true;
+        logHypoPgDebug("HypoPG dedicated-client candidate evaluation failed", err);
+        return null;
+      }
+    });
+  } catch (err: unknown) {
+    destroyClient = true;
+    logHypoPgDebug("HypoPG dedicated-client setup failed", err);
+    return [];
+  } finally {
+    await cleanupHypoPgClient(client, pool, destroyClient);
   }
 }
 
@@ -360,17 +373,13 @@ async function analyzeQueryIndexRecommendations(
     };
   }
 
-  let results: (HypoPgRecommendation | null)[];
-  try {
-    await adapter.executeQuery("SELECT hypopg_reset()");
-    results = await runSequential(candidates, (candidate) =>
-      testHypoPgCandidate(adapter, candidate, sqlStr, queryParams, baselineCost),
-    );
-  } finally {
-    await adapter.executeQuery("SELECT hypopg_reset()").catch(() => {
-      /* ignore cleanup failure */
-    });
-  }
+  const results = await evaluateHypoPgCandidates(
+    adapter,
+    candidates,
+    sqlStr,
+    queryParams,
+    baselineCost,
+  );
 
   const recommendations = results
     .filter((r): r is HypoPgRecommendation => r !== null)

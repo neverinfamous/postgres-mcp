@@ -369,15 +369,16 @@ describe("Bug Fixes", () => {
 
   describe("pg_hybrid_search select parameter", () => {
     it("should respect select parameter to limit columns", async () => {
-      // Mock: existence check, vectorColumn type check, textColumn type check, then main query (select specified, no column list needed)
+      // Mock: single information_schema.columns query, then main query (select specified)
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
         .mockResolvedValueOnce({
-          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
-        }) // vectorColumn type check
-        .mockResolvedValueOnce({
-          rows: [{ data_type: "text", udt_name: "text" }],
-        }) // textColumn type check
+          rows: [
+            { column_name: "id", data_type: "integer", udt_name: "int4" },
+            { column_name: "title", data_type: "text", udt_name: "text" },
+            { column_name: "content", data_type: "text", udt_name: "text" },
+            { column_name: "embedding", data_type: "USER-DEFINED", udt_name: "vector" },
+          ],
+        })
         .mockResolvedValueOnce({
           rows: [{ id: 1, title: "test", combined_score: 0.9 }],
         }); // main query
@@ -395,26 +396,23 @@ describe("Bug Fixes", () => {
         mockContext,
       );
 
-      // Main query is the fourth call (after existence check, vectorColumn type check, and textColumn type check)
-      const mainQueryCall = mockAdapter.executeQuery.mock.calls[3][0] as string;
+      // Main query is the second call (after single information_schema.columns query)
+      const mainQueryCall = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(mainQueryCall).toContain('t."id"');
       expect(mainQueryCall).toContain('t."title"');
       expect(mainQueryCall).not.toContain("t.*");
     });
 
     it("should exclude vector columns when select is not provided", async () => {
-      // Mock: existence check, vectorColumn type check, textColumn type check, column list query, then main query
+      // Mock: single information_schema.columns query, then main query
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check (checkTableAndColumn)
         .mockResolvedValueOnce({
-          rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
-        }) // vectorColumn type check
-        .mockResolvedValueOnce({
-          rows: [{ data_type: "text", udt_name: "text" }],
-        }) // textColumn type check
-        .mockResolvedValueOnce({
-          rows: [{ column_name: "id" }, { column_name: "content" }],
-        }) // column list
+          rows: [
+            { column_name: "id", data_type: "integer", udt_name: "int4" },
+            { column_name: "content", data_type: "text", udt_name: "text" },
+            { column_name: "embedding", data_type: "USER-DEFINED", udt_name: "vector" },
+          ],
+        })
         .mockResolvedValueOnce({ rows: [] }); // main query
 
       const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
@@ -429,8 +427,8 @@ describe("Bug Fixes", () => {
         mockContext,
       );
 
-      // Main query is the fifth call (after existence check, vectorColumn type, textColumn type, column list)
-      const mainQueryCall = mockAdapter.executeQuery.mock.calls[4][0] as string;
+      // Main query is the second call (after single information_schema.columns query)
+      const mainQueryCall = mockAdapter.executeQuery.mock.calls[1][0] as string;
       expect(mainQueryCall).toContain('t."id"');
       expect(mainQueryCall).toContain('t."content"');
       // Should NOT use t.* since we now dynamically get non-vector columns
@@ -671,8 +669,7 @@ describe("Bug Fixes", () => {
   describe("pg_vector_cluster clusters alias", () => {
     it("should accept clusters as alias for k", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // checkVectorColumnType
         .mockResolvedValueOnce({
           rows: [
             { vec: "[0.1,0.2,0.3]" },
@@ -1129,6 +1126,7 @@ describe("Object Existence Checks (P154)", () => {
 
   describe("pg_hybrid_search", () => {
     it("should return table-not-found error", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
       mockTableNotFound();
       const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
       const result = (await tool.handler(
@@ -1146,6 +1144,7 @@ describe("Object Existence Checks (P154)", () => {
     });
 
     it("should return column-not-found error when table exists", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
       mockColumnNotFound();
       const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
       const result = (await tool.handler(
@@ -1905,11 +1904,12 @@ describe("Coverage: Hybrid Search Error Paths", () => {
   });
 
   it("should reject tsvector column for vectorColumn", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "tsvector", udt_name: "tsvector" }],
-      }); // type check
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { column_name: "tsv", data_type: "tsvector", udt_name: "tsvector" },
+        { column_name: "c", data_type: "text", udt_name: "text" },
+      ],
+    });
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
       {
@@ -1926,11 +1926,12 @@ describe("Coverage: Hybrid Search Error Paths", () => {
   });
 
   it("should reject non-vector column type", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { column_name: "name", data_type: "text", udt_name: "text" },
+        { column_name: "c", data_type: "text", udt_name: "text" },
+      ],
+    });
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
       {
@@ -1948,14 +1949,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should catch column-not-found error from query execution", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "content", data_type: "text", udt_name: "text" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockRejectedValueOnce(new Error('column "content" does not exist'));
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
@@ -1975,14 +1975,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should catch dimension mismatch from query execution", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "c", data_type: "text", udt_name: "text" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockRejectedValueOnce(
         new Error("different vector dimensions 384 and 3"),
       );
@@ -2003,14 +2002,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should catch relation-not-found from query execution", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "c", data_type: "text", udt_name: "text" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockRejectedValueOnce(new Error('relation "t" does not exist'));
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
@@ -2029,14 +2027,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should return generic error for unexpected Error", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "c", data_type: "text", udt_name: "text" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockRejectedValueOnce(new Error("some generic DB error"));
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
@@ -2054,14 +2051,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should handle non-Error exception", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "c", data_type: "text", udt_name: "text" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockRejectedValueOnce("string error");
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
@@ -2080,14 +2076,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should handle schema.table format", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "c", data_type: "text", udt_name: "text" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "text", udt_name: "text" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockResolvedValueOnce({ rows: [] });
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
@@ -2105,14 +2100,13 @@ describe("Coverage: Hybrid Search Error Paths", () => {
 
   it("should handle tsvector textColumn type", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }],
+        rows: [
+          { column_name: "id", data_type: "integer", udt_name: "int4" },
+          { column_name: "vec", data_type: "USER-DEFINED", udt_name: "vector" },
+          { column_name: "tsv_col", data_type: "tsvector", udt_name: "tsvector" },
+        ],
       })
-      .mockResolvedValueOnce({
-        rows: [{ data_type: "tsvector", udt_name: "tsvector" }],
-      })
-      .mockResolvedValueOnce({ rows: [{ column_name: "id" }] })
       .mockResolvedValueOnce({ rows: [] });
     const tool = tools.find((t) => t.name === "pg_hybrid_search")!;
     const result = (await tool.handler(
@@ -2157,7 +2151,6 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should return error when insufficient data for k clusters", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ vec: "[0.1,0.2]" }] });
       const tool = tools.find((t) => t.name === "pg_vector_cluster")!;
@@ -2171,7 +2164,6 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should return structured error on iteration failure", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ vec: "[0.1]" }, { vec: "[0.2]" }],
@@ -2189,7 +2181,6 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
     it("should handle large vector truncation in centroids", async () => {
       const bigVec = Array.from({ length: 20 }, (_, i) => i * 0.1).join(",");
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ vec: `[${bigVec}]` }, { vec: `[${bigVec}]` }],
@@ -2208,7 +2199,6 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should handle non-parseable centroid vector", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ vec: "baddata" }, { vec: "[0.1]" }] })
         .mockResolvedValueOnce({
@@ -2244,11 +2234,10 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should recommend HNSW for large tables", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "500000", table_size: "2 GB" }],
         })
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ dimensions: 384 }] })
         .mockResolvedValueOnce({ rows: [] });
       const tool = tools.find((t) => t.name === "pg_vector_index_optimize")!;
@@ -2263,11 +2252,10 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should recommend none for small tables", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "100", table_size: "1 MB" }],
         })
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ dimensions: 3 }] })
         .mockResolvedValueOnce({ rows: [] });
       const tool = tools.find((t) => t.name === "pg_vector_index_optimize")!;
@@ -2281,11 +2269,10 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should recommend higher m for high-dim vectors in large tables", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ estimated_rows: "500000", table_size: "5 GB" }],
         })
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [{ dimensions: 1536 }] })
         .mockResolvedValueOnce({ rows: [] });
       const tool = tools.find((t) => t.name === "pg_vector_index_optimize")!;

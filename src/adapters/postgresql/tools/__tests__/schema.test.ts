@@ -1370,7 +1370,7 @@ describe("Parameter Smoothing", () => {
     // Table existence check should use parsed table name (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("table_name = $2"),
+      expect.stringContaining("c.relname = $2"),
       ["custom_schema", "orders"],
     );
     // Main query should filter by parsed table (parameterized)
@@ -1401,7 +1401,7 @@ describe("Parameter Smoothing", () => {
     // Table existence check should use parsed table name (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining("table_name = $2"),
+      expect.stringContaining("c.relname = $2"),
       ["custom_schema", "orders"],
     );
     // Main query should filter by parsed table (parameterized)

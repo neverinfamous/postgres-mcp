@@ -75,9 +75,17 @@ ${SANDBOX_POLYFILLS_JS}
   const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
   const JSON_KEY_RE = pinRegex(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
 
-  const strSlice = (s, start, end) => nativeApply(nativeStrSlice, s, [start, end]);
-  const strReplace = (s, pat, rep) => nativeApply(nativeSymbolReplace, pat, [s, rep]);
-  const regexTest = (re, s) => nativeApply(nativeRegexExec, re, [s]) !== null;
+  const callStrSlice = nativeFnCall.bind(nativeStrSlice);
+  const callSymbolReplace = nativeFnCall.bind(nativeSymbolReplace);
+  const callRegexExec = nativeFnCall.bind(nativeRegexExec);
+  const callSetHas = nativeFnCall.bind(nativeSetHas);
+  const callSetAdd = nativeFnCall.bind(nativeSetAdd);
+  const callSetDelete = nativeFnCall.bind(nativeSetDelete);
+  const callWeakMapGet = nativeFnCall.bind(nativeWeakMapGet);
+  const callWeakMapSet = nativeFnCall.bind(nativeWeakMapSet);
+  const strSlice = (s, start, end) => callStrSlice(s, start, end);
+  const strReplace = (s, pat, rep) => callSymbolReplace(pat, s, rep);
+  const regexTest = (re, s) => callRegexExec(re, s) !== null;
   const callCharCodeAt = nativeFnCall.bind(nativeStrCharCodeAt);
   const callArrayPop = nativeFnCall.bind(nativeArrayPop);
   const callArrayPush = nativeFnCall.bind(nativeArrayPush);
@@ -115,13 +123,13 @@ ${SANDBOX_POLYFILLS_JS}
       if (typeof v === "object" && v !== null) {
         while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
           const popped = callArrayPop(ancestors);
-          if (popped !== undefined) nativeApply(nativeSetDelete, ancestorSet, [popped]);
+          if (popped !== undefined) callSetDelete(ancestorSet, popped);
         }
-        if (nativeApply(nativeSetHas, ancestorSet, [v])) {
+        if (callSetHas(ancestorSet, v)) {
           return "[Circular]";
         }
         callArrayPush(ancestors, v);
-        nativeApply(nativeSetAdd, ancestorSet, [v]);
+        callSetAdd(ancestorSet, v);
       }
       return v;
     });
@@ -374,20 +382,32 @@ ${SANDBOX_FORMAT_LOG_JS}
   nativeDefineProperty(globalThis, "wrapResult", { value: wrapResultFn, writable: false, configurable: false, enumerable: false });
 
   const promiseMethodNames = new WeakMap();
+  const promiseBoundMethods = new WeakMap();
+  const getBoundPromiseMethod = (target, prop) => {
+    let entry = callWeakMapGet(promiseBoundMethods, target);
+    if (!entry) {
+      entry = {};
+      callWeakMapSet(promiseBoundMethods, target, entry);
+    }
+    if (!entry[prop]) {
+      entry[prop] = target[prop].bind(target);
+    }
+    return entry[prop];
+  };
   const promiseProxyHandler = {
     get(target, prop) {
-      if (prop === "then") return target.then.bind(target);
-      if (prop === "catch") return target.catch.bind(target);
-      if (prop === "finally") return target.finally.bind(target);
-      if (typeof prop === "string" && !nativeApply(nativeSetHas, PROMISE_PASSTHROUGH, [prop])) {
-        const methodName = nativeApply(nativeWeakMapGet, promiseMethodNames, [target]) || "method";
+      if (prop === "then" || prop === "catch" || prop === "finally") {
+        return getBoundPromiseMethod(target, prop);
+      }
+      if (typeof prop === "string" && !callSetHas(PROMISE_PASSTHROUGH, prop)) {
+        const methodName = callWeakMapGet(promiseMethodNames, target) || "method";
         throw new NativeError("Attempted to access property '" + prop + "' on a Promise object. Did you forget to 'await' the tool call? (e.g. const result = await pg.group." + methodName + "(...))");
       }
       return nativeReflectGet(target, prop);
     }
   };
   const wrapPromiseFn = function(promise, methodName) {
-    nativeApply(nativeWeakMapSet, promiseMethodNames, [promise, methodName]);
+    callWeakMapSet(promiseMethodNames, promise, methodName);
     return new NativeProxy(promise, promiseProxyHandler);
   };
   nativeDefineProperty(globalThis, "wrapPromise", { value: wrapPromiseFn, writable: false, configurable: false, enumerable: false });

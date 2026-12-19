@@ -112,26 +112,34 @@ async function handleDetectQueryAnomalies(
       };
     }
 
-    const [countResult, result] = await Promise.all([
-      adapter.executeQuery(
-        `SELECT COUNT(*) AS total FROM pg_stat_statements WHERE calls >= ${String(minCalls)}`,
-      ),
-      adapter.executeQuery(`
+    const result = await adapter.executeQuery(`
+      WITH base AS (
         SELECT LEFT(query, 200) AS query_preview, calls,
-               round(mean_exec_time::numeric, 3) AS mean_exec_time_ms,
-               round(stddev_exec_time::numeric, 3) AS stddev_exec_time_ms,
-               round((mean_exec_time / NULLIF(stddev_exec_time, 0))::numeric, 2) AS z_score,
-               round(total_exec_time::numeric, 2) AS total_exec_time_ms, rows
+               mean_exec_time, stddev_exec_time, total_exec_time, rows
         FROM pg_stat_statements
         WHERE calls >= ${String(minCalls)}
-          AND stddev_exec_time > 0
+      ),
+      counted AS (
+        SELECT COUNT(*) AS total_analyzed FROM base
+      )
+      SELECT b.query_preview, b.calls,
+             round(b.mean_exec_time::numeric, 3) AS mean_exec_time_ms,
+             round(b.stddev_exec_time::numeric, 3) AS stddev_exec_time_ms,
+             round((b.mean_exec_time / NULLIF(b.stddev_exec_time, 0))::numeric, 2) AS z_score,
+             round(b.total_exec_time::numeric, 2) AS total_exec_time_ms, b.rows,
+             c.total_analyzed
+      FROM counted c
+      LEFT JOIN LATERAL (
+        SELECT * FROM base
+        WHERE stddev_exec_time > 0
           AND mean_exec_time > (stddev_exec_time * ${String(threshold)})
         ORDER BY (mean_exec_time / NULLIF(stddev_exec_time, 0)) DESC
-        LIMIT ${String(limit + 1)}`),
-    ]);
-    const totalAnalyzed = toNum(countResult.rows?.[0]?.["total"]);
+        LIMIT ${String(limit + 1)}
+      ) b ON TRUE`);
 
-    const rawRows = result.rows ?? [];
+    const allRows = result.rows ?? [];
+    const totalAnalyzed = toNum(allRows[0]?.["total_analyzed"]);
+    const rawRows = allRows.filter((r) => r["query_preview"] !== null && r["query_preview"] !== undefined);
     const truncated = rawRows.length > limit;
     const anomalies = (truncated ? rawRows.slice(0, limit) : rawRows).map(
       formatAnomalyRow,

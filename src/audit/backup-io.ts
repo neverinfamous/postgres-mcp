@@ -33,6 +33,12 @@ export const MAX_SNAPSHOT_DECOMPRESS_BYTES =
   DEFAULT_MAX_DATA_SIZE_BYTES + 2 * 1024 * 1024;
 export const SNAPSHOT_EXT = ".snapshot.json.gz";
 export const SNAPSHOT_EXT_LEGACY = ".snapshot.json";
+export const SNAPSHOT_META_EXT = ".meta.json";
+const MAX_SNAPSHOT_META_BYTES = 64 * 1024;
+
+export function getSnapshotMetaPath(snapshotPath: string): string {
+  return `${snapshotPath}${SNAPSHOT_META_EXT}`;
+}
 
 export function isSnapshotFilename(filename: string): boolean {
   return (
@@ -129,6 +135,128 @@ export async function readDecompressedSnapshotFile(
   return parseSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
 }
 
+/**
+ * Read a snapshot's lightweight JSON metadata sidecar if present.
+ * Returns `null` when absent, oversized, symlinked, or malformed so callers can fall back to full decompression.
+ */
+export async function readSnapshotMetadataSidecar(
+  snapshotDir: string,
+  filename: string,
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<SnapshotContent["metadata"] | null> {
+  const metaPath = getSnapshotMetaPath(join(snapshotDir, filename));
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(metaPath, allowedIoRoots);
+  }
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  if (noFollowFlag === 0) {
+    const linkStat = await lstat(metaPath).catch((err: unknown) => {
+      if (isEnoentError(err)) return null;
+      throw err;
+    });
+    if (!linkStat || linkStat.isSymbolicLink()) {
+      return null;
+    }
+  }
+  let fh;
+  try {
+    fh = await open(metaPath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch (err: unknown) {
+    if (isEnoentError(err)) return null;
+    throw err;
+  }
+  let raw: Buffer;
+  try {
+    const fileStat = await fh.stat();
+    if (!fileStat.isFile() || fileStat.size > MAX_SNAPSHOT_META_BYTES) {
+      return null;
+    }
+    raw = await fh.readFile();
+  } finally {
+    await fh.close();
+  }
+  const parsed: unknown = JSON.parse(raw.toString("utf-8"));
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("timestamp" in parsed) ||
+    typeof parsed.timestamp !== "string" ||
+    !("tool" in parsed) ||
+    typeof parsed.tool !== "string" ||
+    !("target" in parsed) ||
+    typeof parsed.target !== "string" ||
+    !("schema" in parsed) ||
+    typeof parsed.schema !== "string" ||
+    !("type" in parsed) ||
+    (parsed.type !== "ddl" && parsed.type !== "ddl+data") ||
+    !("requestId" in parsed) ||
+    typeof parsed.requestId !== "string" ||
+    !("sizeBytes" in parsed) ||
+    typeof parsed.sizeBytes !== "number"
+  ) {
+    return null;
+  }
+  return {
+    timestamp: parsed.timestamp,
+    tool: parsed.tool,
+    target: parsed.target,
+    schema: parsed.schema,
+    type: parsed.type,
+    requestId: parsed.requestId,
+    sizeBytes: parsed.sizeBytes,
+    ...("rowCount" in parsed && typeof parsed.rowCount === "number"
+      ? { rowCount: parsed.rowCount }
+      : {}),
+    ...("totalSizeBytes" in parsed && typeof parsed.totalSizeBytes === "number"
+      ? { totalSizeBytes: parsed.totalSizeBytes }
+      : {}),
+    ...("dataSkipped" in parsed && typeof parsed.dataSkipped === "boolean"
+      ? { dataSkipped: parsed.dataSkipped }
+      : {}),
+    ...("dataSkippedReason" in parsed &&
+    typeof parsed.dataSkippedReason === "string"
+      ? { dataSkippedReason: parsed.dataSkippedReason }
+      : {}),
+  };
+}
+
+async function writeSnapshotMetadataSidecar(
+  filePath: string,
+  metadata: SnapshotContent["metadata"],
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<void> {
+  const metaPath = getSnapshotMetaPath(filePath);
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(metaPath, allowedIoRoots);
+  }
+  const tmpMetaPath = `${metaPath}.${randomUUID()}.tmp`;
+  const writeFlags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  const payload = JSON.stringify(metadata);
+  let createdTmp = false;
+  try {
+    const fh = await open(tmpMetaPath, writeFlags, 0o600);
+    createdTmp = true;
+    try {
+      await fh.writeFile(payload, "utf-8");
+    } finally {
+      await fh.close();
+    }
+    await safeChmod(tmpMetaPath, 0o600);
+    await rename(tmpMetaPath, metaPath);
+  } catch (err: unknown) {
+    if (createdTmp) {
+      await unlink(tmpMetaPath).catch((cleanupErr: unknown) => {
+        logSnapshotIoWarning("remove temp snapshot meta", tmpMetaPath, cleanupErr);
+      });
+    }
+    logSnapshotIoWarning("write snapshot meta", metaPath, err);
+  }
+}
+
 export async function queueCompressedSnapshotWrite(
   snapshotDir: string,
   filename: string,
@@ -171,6 +299,11 @@ export async function queueCompressedSnapshotWrite(
       }
       await safeChmod(tmpPath, 0o600);
       await rename(tmpPath, filePath);
+      await writeSnapshotMetadataSidecar(
+        filePath,
+        content.metadata,
+        allowedIoRoots,
+      );
       if (onWriteSuccess) {
         await onWriteSuccess();
       }
@@ -225,6 +358,7 @@ export async function pruneExpiredSnapshots(
   maxAgeDays: number,
   maxCount: number,
   allowedIoRoots?: readonly string[],
+  onRemaining?: (remaining: number) => void,
 ): Promise<number> {
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(snapshotDir, allowedIoRoots, { allowDirectory: true });
@@ -279,6 +413,9 @@ export async function pruneExpiredSnapshots(
     try {
       await unlink(p);
       deleted++;
+      await unlink(getSnapshotMetaPath(p)).catch((metaErr: unknown) => {
+        logSnapshotIoWarning("delete snapshot meta", getSnapshotMetaPath(p), metaErr);
+      });
     } catch (err: unknown) {
       logSnapshotIoWarning("delete snapshot", p, err);
     }
@@ -289,6 +426,7 @@ export async function pruneExpiredSnapshots(
       `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,
     );
   }
+  onRemaining?.(fileInfos.length - deleted);
   return deleted;
 }
 

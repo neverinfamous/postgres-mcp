@@ -44,31 +44,47 @@ export async function validatePerformanceTableExists(
   if (!table && !schema) return;
 
   const targetSchema = schema !== undefined && schema !== "" ? schema : "public";
-  const [schemaResult, tableResult] = await Promise.all([
-    schema
-      ? adapter.executeQuery(
-          `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
-          [schema],
-        )
-      : Promise.resolve(null),
-    table
-      ? adapter.executeQuery(
-          `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
-          [targetSchema, table],
-        )
-      : Promise.resolve(null),
-  ]);
+  const hasSchema = schema !== undefined && schema !== "";
+  const hasTable = table !== undefined && table !== "";
 
-  // Check schema existence first for granular error messages
-  if (schema !== undefined && schema !== "" && schemaResult && (!schemaResult.rows || schemaResult.rows.length === 0)) {
-    throw new ValidationError(`Schema "${sanitizeLogText(schema)}" does not exist`);
+  if (hasSchema && hasTable) {
+    const existsRes = await adapter.executeQuery(
+      `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists, EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`,
+      [schema, table],
+    );
+    const row = existsRes.rows?.[0];
+    if (!row || row["schema_exists"] === false) {
+      throw new ValidationError(`Schema "${sanitizeLogText(schema)}" does not exist`);
+    }
+    if (row["table_exists"] === false) {
+      throw new ValidationError(
+        `Table "${sanitizeLogText(targetSchema)}.${sanitizeLogText(table)}" does not exist`,
+      );
+    }
+    return;
   }
 
-  // Check table existence within the schema
-  if (table !== undefined && table !== "" && tableResult && (!tableResult.rows || tableResult.rows.length === 0)) {
-    throw new ValidationError(
-      `Table "${sanitizeLogText(targetSchema)}.${sanitizeLogText(table)}" does not exist`,
+  if (hasSchema) {
+    const schemaResult = await adapter.executeQuery(
+      `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
+      [schema],
     );
+    if (!schemaResult.rows || schemaResult.rows.length === 0) {
+      throw new ValidationError(`Schema "${sanitizeLogText(schema)}" does not exist`);
+    }
+    return;
+  }
+
+  if (hasTable) {
+    const tableResult = await adapter.executeQuery(
+      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+      [targetSchema, table],
+    );
+    if (!tableResult.rows || tableResult.rows.length === 0) {
+      throw new ValidationError(
+        `Table "${sanitizeLogText(targetSchema)}.${sanitizeLogText(table)}" does not exist`,
+      );
+    }
   }
 }
 

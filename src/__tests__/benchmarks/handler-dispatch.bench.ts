@@ -127,7 +127,9 @@ describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
 
   test("exceedsMaxToolInputElements(flat args)", async ({ bench }) => {
     await bench("exceedsMaxToolInputElements(flat args)", () => {
-      exceedsMaxToolInputElements(flatArgs);
+      if (exceedsMaxToolInputElements(flatArgs)) {
+        throw new Error("Expected flatArgs to stay within bounds");
+      }
     }).run({ iterations: 10000, warmupIterations: 100 });
   });
 
@@ -135,7 +137,9 @@ describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
     bench,
   }) => {
     await bench("exceedsMaxToolInputElements(nested 500 elements)", () => {
-      exceedsMaxToolInputElements(nested500Args);
+      if (exceedsMaxToolInputElements(nested500Args)) {
+        throw new Error("Expected nested500Args to stay within bounds");
+      }
     }).run({ iterations: 3000, warmupIterations: 30 });
   });
 
@@ -143,7 +147,9 @@ describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
     bench,
   }) => {
     await bench("exceedsMaxToolInputElements(over-25k early exit)", () => {
-      exceedsMaxToolInputElements(overCapArgs);
+      if (!exceedsMaxToolInputElements(overCapArgs)) {
+        throw new Error("Expected overCapArgs to exceed bounds");
+      }
     }).run({ iterations: 500, warmupIterations: 10 });
   });
 
@@ -193,12 +199,13 @@ describe("Progress Notification Overhead", () => {
     await bench(
       "construct + serialize progress payload",
       () => {
-        void stringifyWithTokenEstimate({
+        const out = stringifyWithTokenEstimate({
           progressToken: "token-123",
           progress: 42,
           total: 100,
           message: "Processing row 42 of 100",
         });
+        if (out.length === 0) throw new Error("Empty progress payload");
       },
     ).run({ iterations: 10000, warmupIterations: 100 });
   });
@@ -208,12 +215,13 @@ describe("Progress Notification Overhead", () => {
       "10 incremental progress updates",
       () => {
         for (let i = 0; i < 10; i++) {
-          void stringifyWithTokenEstimate({
+          const out = stringifyWithTokenEstimate({
             progressToken: "token-123",
             progress: i * 10,
             total: 100,
             message: `Step ${String(i + 1)} of 10`,
           });
+          if (out.length === 0) throw new Error("Empty progress payload");
         }
       },
     ).run({ iterations: 5000, warmupIterations: 50 });
@@ -232,7 +240,8 @@ describe("Handler Wrapper Pipeline", () => {
       () => {
         const def = realRegistry.get("pg_read_query");
         if (def) {
-          void serializeWithTokenEstimate(samplePayload);
+          const out = serializeWithTokenEstimate(samplePayload);
+          if (out.text.length === 0) throw new Error("Empty serialized output");
         }
       },
     ).run({ iterations: 10000, warmupIterations: 100 });

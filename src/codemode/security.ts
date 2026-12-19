@@ -17,6 +17,50 @@ import {
 } from "./types.js";
 
 const MAX_RATE_LIMIT_ENTRIES = 10_000;
+const RATE_LIMIT_SWEEP_COOLDOWN_MS = 1_000;
+
+function serializePreviewBounded(value: unknown, maxChars: number): string {
+  const seen = new WeakSet();
+  let out = "";
+  const append = (chunk: string): boolean => {
+    out += chunk;
+    return out.length >= maxChars;
+  };
+  const visit = (v: unknown, depth: number): boolean => {
+    if (out.length >= maxChars) return true;
+    if (v === null || v === undefined) return append("null");
+    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+      return append(JSON.stringify(v));
+    }
+    if (typeof v === "bigint" || typeof v === "symbol") {
+      return append(JSON.stringify(v.toString()));
+    }
+    if (typeof v !== "object") return append("null");
+    if (depth > 8 || seen.has(v)) return append('"[...]"');
+    seen.add(v);
+    if (Array.isArray(v)) {
+      if (append("[")) return true;
+      for (let i = 0; i < v.length; i++) {
+        if (i > 0 && append(",")) return true;
+        if (visit(v[i], depth + 1)) return true;
+      }
+      return append("]");
+    }
+    if (append("{")) return true;
+    let first = true;
+    for (const k in v) {
+      if (!Object.hasOwn(v, k)) continue;
+      if (!first && append(",")) return true;
+      first = false;
+      if (append(`${JSON.stringify(k)}:`)) return true;
+      const val: unknown = Reflect.get(v, k);
+      if (visit(val === undefined ? null : val, depth + 1)) return true;
+    }
+    return append("}");
+  };
+  visit(value, 0);
+  return out.length > maxChars ? out.slice(0, maxChars) : out;
+}
 
 /**
  * Security manager for Code Mode executions
@@ -29,6 +73,7 @@ export class CodeModeSecurityManager {
   >();
 
   private cleanupTimer: ReturnType<typeof setInterval> | null;
+  private lastRateLimitSweepAt = 0;
 
   constructor(config?: Partial<SecurityConfig>) {
     this.config = { ...DEFAULT_SECURITY_CONFIG, ...config };
@@ -101,7 +146,10 @@ export class CodeModeSecurityManager {
         !this.rateLimitMap.has(clientId) &&
         this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES
       ) {
-        this.cleanupRateLimits();
+        if (now - this.lastRateLimitSweepAt >= RATE_LIMIT_SWEEP_COOLDOWN_MS) {
+          this.lastRateLimitSweepAt = now;
+          this.cleanupRateLimits();
+        }
         if (this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
           const oldestKey = this.rateLimitMap.keys().next().value;
           if (oldestKey !== undefined) {
@@ -171,16 +219,17 @@ export class CodeModeSecurityManager {
 
     try {
       if (Array.isArray(result) && result.length > 500) {
-        const sample = result.slice(0, 500);
-        const serialized = JSON.stringify(sample);
+        const previewText = serializePreviewBounded(
+          result.slice(0, 500),
+          this.config.resultPreviewLength,
+        );
         return {
           truncated: true,
           originalSize: result.length,
           maxSize: 500,
           preview:
-            redactInlineSecrets(
-              serialized.substring(0, this.config.resultPreviewLength),
-            ) + `... (and ${String(result.length - 500)} more rows)`,
+            redactInlineSecrets(previewText) +
+            `... (and ${String(result.length - 500)} more rows)`,
         };
       }
 

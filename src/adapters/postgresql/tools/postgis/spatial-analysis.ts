@@ -226,7 +226,7 @@ async function resolveClusterFunction(
     }
     const countResult = await executeReadOnlyQuery(
       adapter,
-      `SELECT COUNT(*) as cnt FROM ${qualifiedTable} ${whereClause}`,
+      `SELECT COUNT(*) as cnt FROM (SELECT 1 FROM ${qualifiedTable} ${whereClause} LIMIT ${String(effectiveNumClusters)}) t`,
     );
     const rowCount = Number(countResult.rows?.[0]?.["cnt"] ?? 0);
     if (rowCount === 0) {

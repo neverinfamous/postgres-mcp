@@ -157,13 +157,22 @@ async function handleGeoTransform(
     );
     const columnName = sanitizeIdentifier(parsed.column);
 
-    const sridRes = await resolveFromSrid(
-      adapter,
-      schemaName,
-      parsed.table,
-      parsed.column,
-      parsed.fromSrid,
-    );
+    const [sridRes, colResult] = await Promise.all([
+      resolveFromSrid(
+        adapter,
+        schemaName,
+        parsed.table,
+        parsed.column,
+        parsed.fromSrid,
+      ),
+      adapter.executeQuery(
+        `SELECT column_name FROM information_schema.columns
+         WHERE table_schema = $1 AND table_name = $2
+         AND udt_name NOT IN ('geometry', 'geography')
+         ORDER BY ordinal_position`,
+        [schemaName, parsed.table],
+      ),
+    ]);
     if (!sridRes.ok) {
       return sridRes.response;
     }
@@ -177,13 +186,6 @@ async function handleGeoTransform(
     const limitClause =
       effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit)}` : "";
 
-    const colResult = await adapter.executeQuery(
-      `SELECT column_name FROM information_schema.columns
-       WHERE table_schema = $1 AND table_name = $2
-       AND udt_name NOT IN ('geometry', 'geography')
-       ORDER BY ordinal_position`,
-      [schemaName, parsed.table],
-    );
     const nonGeomCols = (colResult.rows ?? [])
       .map((row) => quoteCatalogIdentifier(String(row["column_name"])))
       .join(", ");

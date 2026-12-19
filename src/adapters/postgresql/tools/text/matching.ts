@@ -229,9 +229,9 @@ async function handleFuzzyMatch(
     } else if (method === "metaphone") {
       sql = `SELECT ${selectCols}, metaphone(${columnName}, 10) as code FROM ${tableName} WHERE metaphone(${columnName}, 10) = metaphone($1, 10)${additionalWhere}${limitClause}`;
     } else if (method === "damerau-levenshtein") {
-      sql = `SELECT ${selectCols}, levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) as distance FROM ${tableName} WHERE levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
+      sql = `SELECT ${selectCols}, d.distance FROM ${tableName} CROSS JOIN LATERAL (SELECT levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) as distance) d WHERE d.distance <= ${String(maxDist)}${additionalWhere} ORDER BY d.distance${limitClause}`;
     } else {
-      sql = `SELECT ${selectCols}, levenshtein(${columnName}, $1) as distance FROM ${tableName} WHERE levenshtein(${columnName}, $1) <= ${String(maxDist)}${additionalWhere} ORDER BY distance${limitClause}`;
+      sql = `SELECT ${selectCols}, d.distance FROM ${tableName} CROSS JOIN LATERAL (SELECT levenshtein(${columnName}, $1) as distance) d WHERE d.distance <= ${String(maxDist)}${additionalWhere} ORDER BY d.distance${limitClause}`;
     }
 
     const result = await executeReadOnlyQuery(adapter, sql, [parsed.value]);

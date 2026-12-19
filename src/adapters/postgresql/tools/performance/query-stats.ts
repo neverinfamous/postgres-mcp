@@ -198,7 +198,8 @@ export function createStatActivityTool(
         const sql = `SELECT pid, usename, datname, client_addr, state,
                         query_start, state_change,
                         now() - query_start as duration,
-                        LEFT(query, 4096) as query
+                        LEFT(query, 4096) as query,
+                        (SELECT COUNT(*)::int FROM pg_stat_activity WHERE pid != pg_backend_pid() AND backend_type != 'client backend') as bg_count
                         FROM pg_stat_activity
                         WHERE pid != pg_backend_pid()
                           AND backend_type = 'client backend'
@@ -206,14 +207,7 @@ export function createStatActivityTool(
                         ORDER BY query_start
                         LIMIT ${String(limit + 1)}`;
 
-        const [result, bgResult] = await Promise.all([
-          adapter.executeQuery(sql),
-          adapter.executeQuery(
-            `SELECT COUNT(*)::int as count FROM pg_stat_activity
-           WHERE pid != pg_backend_pid() AND backend_type != 'client backend'`,
-          ),
-        ]);
-
+        const result = await adapter.executeQuery(sql);
         const allRows = result.rows ?? [];
         const truncated = allRows.length > limit;
         const slicedRows = truncated ? allRows.slice(0, limit) : allRows;
@@ -221,7 +215,16 @@ export function createStatActivityTool(
         const connections = slicedRows.map((row: Record<string, unknown>) =>
           formatActivityConnectionRow(row, truncateLen),
         );
-        const bgCount = asNumber(bgResult.rows?.[0]?.["count"]);
+        const bgCount =
+          allRows.length > 0
+            ? asNumber(allRows[0]?.["bg_count"])
+            : asNumber(
+                (
+                  await adapter.executeQuery(
+                    `SELECT COUNT(*)::int as count FROM pg_stat_activity WHERE pid != pg_backend_pid() AND backend_type != 'client backend'`,
+                  )
+                ).rows?.[0]?.["count"],
+              );
 
         return {
           success: true as const,

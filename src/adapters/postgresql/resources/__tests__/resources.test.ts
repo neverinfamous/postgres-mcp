@@ -3284,29 +3284,27 @@ describe("Performance Resource", () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ count: 1 }] }) // Extension check
       .mockResolvedValueOnce({
-        // Top queries
         rows: [
           {
-            query_preview: "SELECT * FROM users",
-            calls: 1000,
-            total_time_ms: 5000,
-            mean_time_ms: 5,
-            stddev_time_ms: 1,
-            rows: 10000,
-            cache_hit_pct: 99,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] }) // Slow queries (none)
-      .mockResolvedValueOnce({ rows: [] }) // High-cost queries (none)
-      .mockResolvedValueOnce({
-        // Summary
-        rows: [
-          {
-            total_queries: 50,
-            total_calls: 10000,
-            total_time_ms: 25000,
-            avg_time_ms: 2.5,
+            top_queries: [
+              {
+                query_preview: "SELECT * FROM users",
+                calls: 1000,
+                total_time_ms: 5000,
+                mean_time_ms: 5,
+                stddev_time_ms: 1,
+                rows: 10000,
+                cache_hit_pct: 99,
+              },
+            ],
+            slow_queries: [],
+            high_cost_queries: [],
+            summary: {
+              total_queries: 50,
+              total_calls: 10000,
+              total_time_ms: 25000,
+              avg_time_ms: 2.5,
+            },
           },
         ],
       });
@@ -3340,25 +3338,25 @@ describe("Performance Resource", () => {
       .mockResolvedValueOnce({
         rows: [
           {
-            query_preview: "ALTER ROLE app WITH PASSWORD 'supersecret'",
-            calls: 1,
-            total_time_ms: 10,
-            mean_time_ms: 10,
-            stddev_time_ms: 0,
-            rows: 0,
-            cache_hit_pct: 100,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] }) // Slow queries
-      .mockResolvedValueOnce({ rows: [] }) // High-cost queries
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            total_queries: 1,
-            total_calls: 1,
-            total_time_ms: 10,
-            avg_time_ms: 10,
+            top_queries: [
+              {
+                query_preview: "ALTER ROLE app WITH PASSWORD 'supersecret'",
+                calls: 1,
+                total_time_ms: 10,
+                mean_time_ms: 10,
+                stddev_time_ms: 0,
+                rows: 0,
+                cache_hit_pct: 100,
+              },
+            ],
+            slow_queries: [],
+            high_cost_queries: [],
+            summary: {
+              total_queries: 1,
+              total_calls: 1,
+              total_time_ms: 10,
+              avg_time_ms: 10,
+            },
           },
         ],
       });
@@ -6475,11 +6473,15 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ count: 1 }] })
       .mockResolvedValueOnce({
-        rows: [{ query_preview: "SELECT 1\x00\x07", calls: 5 }],
-      })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ total_queries: 1, total_calls: 5 }] });
+        rows: [
+          {
+            top_queries: [{ query_preview: "SELECT 1\x00\x07", calls: 5 }],
+            slow_queries: [],
+            high_cost_queries: [],
+            summary: { total_queries: 1, total_calls: 5 },
+          },
+        ],
+      });
     const perf = createPerformanceResource(
       mockAdapter as unknown as PostgresAdapter,
     );

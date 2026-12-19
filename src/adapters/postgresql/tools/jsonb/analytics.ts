@@ -205,22 +205,26 @@ async function handleJsonbSecurityScan(
       UNION ALL
       SELECT 'xss_pattern' AS issue_type, key, COUNT(*) AS count FROM kv
       WHERE value ~* '(<script|javascript:|on(click|load|error|mouseover)\\s*=|<iframe|<object|<embed|<svg[^>]+on|<img[^>]+onerror)'
-      GROUP BY key`;
+      GROUP BY key
+      UNION ALL
+      SELECT 'row_count' AS issue_type, '' AS key, COUNT(*) AS count FROM sample_rows`;
 
-    const [countResult, secResult] = await Promise.all([
-      executeReadOnlyQuery(
-        adapter,
-        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
-      ),
-      executeReadOnlyQuery(adapter, combinedSql),
-    ]);
-    const actualRowsScanned = asNumber(countResult.rows?.[0]?.["count"]);
-    const issues = (secResult.rows ?? []).map((row) => ({
-      type: asNullableString(row["issue_type"]) ?? "unknown",
-      key: asNullableString(row["key"]) ?? "unknown",
-      count: asNumber(row["count"]),
-      severity: "high",
-    }));
+    const secResult = await executeReadOnlyQuery(adapter, combinedSql);
+    let actualRowsScanned = 0;
+    const issues: { type: string; key: string; count: number; severity: string }[] = [];
+    for (const row of secResult.rows ?? []) {
+      const issueType = asNullableString(row["issue_type"]) ?? "unknown";
+      if (issueType === "row_count") {
+        actualRowsScanned = asNumber(row["count"]);
+      } else {
+        issues.push({
+          type: issueType,
+          key: asNullableString(row["key"]) ?? "unknown",
+          count: asNumber(row["count"]),
+          severity: "high",
+        });
+      }
+    }
 
     const response: Record<string, unknown> = {
       success: true,
@@ -316,13 +320,23 @@ async function handleJsonbStats(
       throw new ValidationError("topKeysLimit must be a positive integer");
     }
 
-    const [basicResult, topKeys, typeResult] = await Promise.all([
+    const [statsAndTypesResult, topKeys] = await Promise.all([
       executeReadOnlyQuery(
         adapter,
-        `SELECT COUNT(*) as total_rows, COUNT(${columnName}) as non_null_count,
-                AVG(length(${columnName}::text))::int as avg_size_bytes,
-                MAX(length(${columnName}::text)) as max_size_bytes
-         FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t`,
+        `WITH sample_data AS (
+           SELECT ${columnName} AS col, length(${columnName}::text) AS byte_len
+           FROM ${tableName}${whereClause}
+           LIMIT ${String(sample)}
+         )
+         SELECT
+           GROUPING(jsonb_typeof(col)) AS is_total,
+           jsonb_typeof(col) AS type,
+           COUNT(*) AS total_rows,
+           COUNT(col) AS non_null_count,
+           AVG(byte_len)::int AS avg_size_bytes,
+           MAX(byte_len) AS max_size_bytes
+         FROM sample_data
+         GROUP BY GROUPING SETS ((jsonb_typeof(col)), ())`,
       ),
       queryTopJsonbKeys(
         adapter,
@@ -332,26 +346,20 @@ async function handleJsonbStats(
         sample,
         rawKeyLimit,
       ),
-      executeReadOnlyQuery(
-        adapter,
-        `SELECT jsonb_typeof(${columnName}) as type, COUNT(*) as count
-         FROM (SELECT ${columnName} FROM ${tableName}${whereClause} LIMIT ${String(sample)}) t
-         GROUP BY jsonb_typeof(${columnName})`,
-      ),
     ]);
-    const basics = basicResult.rows?.[0];
-    const basicsNormalized = basics
+    const statsRows = statsAndTypesResult.rows ?? [];
+    const totalRow = statsRows.find((row) => asNumber(row["is_total"]) === 1);
+    const basicsNormalized = totalRow
       ? {
-          total_rows: asNumber(basics["total_rows"]),
-          non_null_count: asNumber(basics["non_null_count"]),
-          avg_size_bytes: asNumber(basics["avg_size_bytes"]),
-          max_size_bytes: asNumber(basics["max_size_bytes"]),
+          total_rows: asNumber(totalRow["total_rows"]),
+          non_null_count: asNumber(totalRow["non_null_count"]),
+          avg_size_bytes: asNumber(totalRow["avg_size_bytes"]),
+          max_size_bytes: asNumber(totalRow["max_size_bytes"]),
         }
       : undefined;
-    const typeDistribution = (typeResult.rows ?? []).map((row) => ({
-      type: asNullableString(row["type"]),
-      count: asNumber(row["count"]),
-    }));
+    const typeDistribution = statsRows
+      .filter((row) => asNumber(row["is_total"]) === 0)
+      .map((row) => ({ type: asNullableString(row["type"]), count: asNumber(row["total_rows"]) }));
 
     const sqlNullCount =
       typeDistribution.find((t) => t.type === null)?.count ?? 0;

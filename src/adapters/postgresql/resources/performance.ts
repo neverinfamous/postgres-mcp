@@ -108,54 +108,68 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
   highCostQueries: QueryResult;
   summary: QueryResult;
 }> {
-  const [topQueries, slowQueries, highCostQueries, summary] = await Promise.all(
-    [
-      adapter.executeQuery(`
-        SELECT LEFT(query, 200) as query_preview, calls,
-               round(total_exec_time::numeric, 2) as total_time_ms,
-               round(mean_exec_time::numeric, 2) as mean_time_ms,
-               round(stddev_exec_time::numeric, 2) as stddev_time_ms,
-               rows,
-               round(100.0 * shared_blks_hit / NULLIF(shared_blks_hit + shared_blks_read, 0), 2) as cache_hit_pct
-        FROM pg_stat_statements
-        WHERE userid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-          AND calls > 0
-        ORDER BY total_exec_time DESC
-        LIMIT 20
-      `),
-      adapter.executeQuery(`
-        SELECT LEFT(query, 200) as query_preview, calls,
-               round(mean_exec_time::numeric, 2) as mean_time_ms,
-               round(total_exec_time::numeric, 2) as total_time_ms
-        FROM pg_stat_statements
-        WHERE userid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-          AND calls > 0
-          AND mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
-        ORDER BY mean_exec_time DESC
-        LIMIT 10
-      `),
-      adapter.executeQuery(`
-        SELECT LEFT(query, 200) as query_preview, calls,
-               round(total_exec_time::numeric, 2) as total_time_ms,
-               round(mean_exec_time::numeric, 2) as mean_time_ms
-        FROM pg_stat_statements
-        WHERE userid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-          AND calls > 0
-          AND total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}
-        ORDER BY total_exec_time DESC
-        LIMIT 10
-      `),
-      adapter.executeQuery(`
-        SELECT COUNT(*) as total_queries, SUM(calls) as total_calls,
-               round(SUM(total_exec_time)::numeric, 2) as total_time_ms,
-               round(AVG(mean_exec_time)::numeric, 2) as avg_time_ms
-        FROM pg_stat_statements
-        WHERE userid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-          AND calls > 0
-      `),
-    ],
-  );
-  return { topQueries, slowQueries, highCostQueries, summary };
+  const combined = await adapter.executeQuery(`
+    WITH base AS MATERIALIZED (
+      SELECT LEFT(query, 200) as query_preview, calls,
+             total_exec_time, mean_exec_time, stddev_exec_time, rows,
+             shared_blks_hit, shared_blks_read
+      FROM pg_stat_statements
+      WHERE userid = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+        AND calls > 0
+    ),
+    top_q AS (
+      SELECT query_preview, calls,
+             round(total_exec_time::numeric, 2) as total_time_ms,
+             round(mean_exec_time::numeric, 2) as mean_time_ms,
+             round(stddev_exec_time::numeric, 2) as stddev_time_ms,
+             rows,
+             round(100.0 * shared_blks_hit / NULLIF(shared_blks_hit + shared_blks_read, 0), 2) as cache_hit_pct
+      FROM base ORDER BY total_exec_time DESC LIMIT 20
+    ),
+    slow_q AS (
+      SELECT query_preview, calls,
+             round(mean_exec_time::numeric, 2) as mean_time_ms,
+             round(total_exec_time::numeric, 2) as total_time_ms
+      FROM base WHERE mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
+      ORDER BY mean_exec_time DESC LIMIT 10
+    ),
+    high_q AS (
+      SELECT query_preview, calls,
+             round(total_exec_time::numeric, 2) as total_time_ms,
+             round(mean_exec_time::numeric, 2) as mean_time_ms
+      FROM base WHERE total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}
+      ORDER BY total_exec_time DESC LIMIT 10
+    ),
+    sum_q AS (
+      SELECT COUNT(*) as total_queries, SUM(calls) as total_calls,
+             round(SUM(total_exec_time)::numeric, 2) as total_time_ms,
+             round(AVG(mean_exec_time)::numeric, 2) as avg_time_ms
+      FROM base
+    )
+    SELECT
+      COALESCE((SELECT json_agg(t) FROM top_q t), '[]'::json) as top_queries,
+      COALESCE((SELECT json_agg(t) FROM slow_q t), '[]'::json) as slow_queries,
+      COALESCE((SELECT json_agg(t) FROM high_q t), '[]'::json) as high_cost_queries,
+      (SELECT row_to_json(s) FROM sum_q s) as summary
+  `);
+  const row = combined.rows?.[0];
+  const asRows = (v: unknown): Record<string, unknown>[] =>
+    Array.isArray(v)
+      ? v.filter(
+          (item): item is Record<string, unknown> =>
+            typeof item === "object" && item !== null && !Array.isArray(item),
+        )
+      : [];
+  const rawSummary = row?.["summary"];
+  const isPlainObj = (item: unknown): item is Record<string, unknown> =>
+    typeof item === "object" && item !== null && !Array.isArray(item);
+  const summaryRow = isPlainObj(rawSummary) ? [rawSummary] : [];
+  return {
+    topQueries: { rows: asRows(row?.["top_queries"]) },
+    slowQueries: { rows: asRows(row?.["slow_queries"]) },
+    highCostQueries: { rows: asRows(row?.["high_cost_queries"]) },
+    summary: { rows: summaryRow },
+  };
 }
 
 async function fetchPerformanceMetrics(

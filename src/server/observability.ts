@@ -159,9 +159,7 @@ export function registerMetricsResource(
       }
 
       const summary = metrics.getSummary();
-      const text = stringifyWithTokenEstimate({
-        ...summary,
-      });
+      const text = stringifyWithTokenEstimate(summary);
       metrics.recordResourceRead(
         "postgres://metrics",
         Buffer.byteLength(text, "utf8"),
