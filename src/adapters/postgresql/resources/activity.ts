@@ -90,6 +90,7 @@ const BLOCKING_QUERY = `
     JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) as blocker_pid ON true
     JOIN pg_stat_activity blocker ON blocker.pid = blocker_pid
     WHERE blocked.pid != pg_backend_pid()
+      AND blocked.wait_event_type = 'Lock'
     LIMIT 21
 `;
 

@@ -156,7 +156,7 @@ function buildClusterSql(
 ): string {
   return `
     WITH sample_vectors AS (
-      SELECT ROW_NUMBER() OVER () as id, ${columnName} as vec
+      SELECT ${columnName} as vec
       FROM ${tableName}
       WHERE ${columnName} IS NOT NULL
       LIMIT ${String(sample)}

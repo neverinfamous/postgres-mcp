@@ -1232,18 +1232,18 @@ describe("Cron Resource", () => {
         ],
       })
       .mockResolvedValueOnce({
-        // consolidated run statistics + old_count
+        // consolidated run details snapshot
         rows: [
           {
             total_recent: 52,
             successful_recent: 50,
             failed_recent: 2,
             old_count: 100,
+            last_runs: [],
+            failed_jobs: [],
           },
         ],
-      })
-      .mockResolvedValueOnce({ rows: [] }) // failed jobs
-      .mockResolvedValueOnce({ rows: [] }); // last run per job
+      });
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1275,10 +1275,17 @@ describe("Cron Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
       .mockResolvedValueOnce({ rows: [] }) // no jobs
       .mockResolvedValueOnce({
-        rows: [{ total_recent: 0, successful_recent: 0, failed_recent: 0, old_count: 2000 }],
-      }) // consolidated runs + old history
-      .mockResolvedValueOnce({ rows: [] }) // failed jobs
-      .mockResolvedValueOnce({ rows: [] }); // last run per job
+        rows: [
+          {
+            total_recent: 0,
+            successful_recent: 0,
+            failed_recent: 0,
+            old_count: 2000,
+            last_runs: [],
+            failed_jobs: [],
+          },
+        ],
+      }); // consolidated run details snapshot
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1314,19 +1321,25 @@ describe("Cron Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ status: "failed", count: 1 }] }) // recentRuns
       .mockResolvedValueOnce({
         rows: [
           {
-            jobid: 7,
-            command: "DELETE FROM tokens WHERE code = 'tok_live_987'",
-            return_message: "permission denied",
-            failure_count: 1,
+            total_recent: 1,
+            successful_recent: 0,
+            failed_recent: 1,
+            old_count: 0,
+            last_runs: [],
+            failed_jobs: [
+              {
+                jobid: 7,
+                command: "DELETE FROM tokens WHERE code = 'tok_live_987'",
+                return_message: "permission denied",
+                failure_count: 1,
+              },
+            ],
           },
         ],
-      }) // failedJobs
-      .mockResolvedValueOnce({ rows: [{ old_count: 0 }] }) // historyCheck
-      .mockResolvedValueOnce({ rows: [] }); // lastRunsMap
+      });
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1443,20 +1456,18 @@ describe("Cron Resource", () => {
             successful_recent: 45,
             failed_recent: 7,
             old_count: 500,
+            last_runs: [],
+            failed_jobs: [
+              {
+                jobid: 1,
+                command: "SELECT problematic_function()",
+                return_message: "ERROR: connection reset",
+                failure_count: 5,
+              },
+            ],
           },
         ],
-      })
-      .mockResolvedValueOnce({
-        rows: [
-          {
-            jobid: 1,
-            command: "SELECT problematic_function()",
-            return_message: "ERROR: connection reset",
-            failure_count: 5,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] }); // last run per job
+      });
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -3734,25 +3745,25 @@ describe("pg_cron Resource (Branch Coverage)", () => {
         ],
       })
       .mockResolvedValueOnce({
-        // runs summary
-        rows: [
-          { status: "succeeded", count: 10 },
-          { status: "failed", count: 2 },
-        ],
-      })
-      .mockResolvedValueOnce({
-        // failed jobs
+        // consolidated run details snapshot
         rows: [
           {
-            jobid: 1,
-            command: "VACUUM ANALYZE",
-            return_message: "ERROR: permission denied",
-            failure_count: 5,
+            total_recent: 12,
+            successful_recent: 10,
+            failed_recent: 2,
+            old_count: 10,
+            last_runs: [],
+            failed_jobs: [
+              {
+                jobid: 1,
+                command: "VACUUM ANALYZE",
+                return_message: "ERROR: permission denied",
+                failure_count: 5,
+              },
+            ],
           },
         ],
-      })
-      .mockResolvedValueOnce({ rows: [{ old_count: 10 }] })
-      .mockResolvedValueOnce({ rows: [] }); // last run per job
+      });
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,

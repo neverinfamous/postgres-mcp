@@ -179,26 +179,28 @@ async function fetchGroupedDistributionData(
 }> {
   const combinedSql = `
     WITH top_groups AS MATERIALIZED (
-      SELECT "${groupBy}" as group_key, COUNT(*) OVER () as total_group_count
+      SELECT "${groupBy}" as group_key,
+             CASE WHEN "${groupBy}" IS NULL THEN 'N' ELSE 'V:' || "${groupBy}"::text END as group_join_key,
+             COUNT(*) OVER () as total_group_count
       FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
       GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
     ),
     stats AS MATERIALIZED (
-      SELECT t."${groupBy}" as group_key, tg.total_group_count,
+      SELECT t."${groupBy}" as group_key, tg.group_join_key, tg.total_group_count,
              MIN(t."${ctx.column}") as min_val, MAX(t."${ctx.column}") as max_val,
              AVG(t."${ctx.column}") as mean_val, STDDEV_POP(t."${ctx.column}") as stddev_val,
              COUNT(t."${ctx.column}") as n
       FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN top_groups tg ON t."${groupBy}" IS NOT DISTINCT FROM tg.group_key
+      JOIN top_groups tg ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = tg.group_join_key
       ${ctx.whereClause}
-      GROUP BY t."${groupBy}", tg.total_group_count
+      GROUP BY t."${groupBy}", tg.group_join_key, tg.total_group_count
     ),
     moments AS (
       SELECT s.group_key, s.total_group_count, s.min_val, s.max_val,
         CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN (SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 3)) / s.n)::numeric(10,6) ELSE NULL END as skewness,
         CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN ((SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4)) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
       FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
+      JOIN stats s ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = s.group_join_key
       ${ctx.whereClause}
       GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.mean_val, s.stddev_val, s.n
     ),
@@ -207,7 +209,7 @@ async function fetchGroupedDistributionData(
         WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)}) as bucket,
         COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max
       FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN stats s ON t."${groupBy}" IS NOT DISTINCT FROM s.group_key
+      JOIN stats s ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = s.group_join_key
       ${ctx.whereClause}
       GROUP BY s.group_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
     )

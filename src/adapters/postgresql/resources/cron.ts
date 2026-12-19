@@ -98,21 +98,76 @@ async function fetchCronJobs(
   });
 }
 
-async function fetchRunStatsAndOldCount(
+function asObjArray(val: unknown): Record<string, unknown>[] {
+  return Array.isArray(val)
+    ? val.filter(
+        (item): item is Record<string, unknown> =>
+          typeof item === "object" && item !== null && !Array.isArray(item),
+      )
+    : [];
+}
+
+async function fetchCronRunDetailsSnapshot(
   adapter: PostgresAdapter,
+  rawUntrusted: string[],
 ): Promise<{
   recentRuns: { total: number; successful: number; failed: number };
   oldCount: number;
+  lastRunMap: Map<number, { status: string; time: string }>;
+  failedJobs: CronResourceData["failedJobs"];
 }> {
-  const runsResult = await adapter.executeQuery(
-    `SELECT
-       COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int as total_recent,
-       COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'succeeded')::int as successful_recent,
-       COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'failed')::int as failed_recent,
-       COUNT(*) FILTER (WHERE start_time < NOW() - INTERVAL '30 days')::int as old_count
-     FROM cron.job_run_details`,
+  const res = await adapter.executeQuery(
+    `WITH runs AS MATERIALIZED (
+       SELECT jobid, status, start_time, return_message
+       FROM cron.job_run_details
+     ),
+     last_runs AS (
+       SELECT DISTINCT ON (jobid) jobid, status as last_status, start_time as last_run_time
+       FROM runs
+       ORDER BY jobid, start_time DESC
+     ),
+     failed AS (
+       SELECT j.jobid, j.command, r.return_message, COUNT(*)::int as failure_count
+       FROM cron.job j
+       JOIN runs r ON j.jobid = r.jobid
+       WHERE r.status = 'failed' AND r.start_time > NOW() - INTERVAL '7 days'
+       GROUP BY j.jobid, j.command, r.return_message
+       ORDER BY failure_count DESC
+       LIMIT 5
+     )
+     SELECT
+       (SELECT COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int FROM runs) as total_recent,
+       (SELECT COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'succeeded')::int FROM runs) as successful_recent,
+       (SELECT COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'failed')::int FROM runs) as failed_recent,
+       (SELECT COUNT(*) FILTER (WHERE start_time < NOW() - INTERVAL '30 days')::int FROM runs) as old_count,
+       COALESCE((SELECT json_agg(lr) FROM last_runs lr), '[]'::json) as last_runs,
+       COALESCE((SELECT json_agg(f) FROM failed f), '[]'::json) as failed_jobs`,
   );
-  const row = runsResult.rows?.[0];
+  const row = res.rows?.[0];
+  const lastRunMap = new Map<number, { status: string; time: string }>();
+  for (const r of asObjArray(row?.["last_runs"])) {
+    lastRunMap.set(Number(r["jobid"]), {
+      status: toStr(r["last_status"]),
+      time: toStr(r["last_run_time"]),
+    });
+  }
+  const failedJobs = asObjArray(row?.["failed_jobs"]).map((r) => {
+    const cleanCommand = sanitizeLogText(
+      redactPgSqlLiterals(toStr(r["command"])).substring(0, 100),
+    );
+    const cleanFailure = sanitizeLogText(
+      redactPgSqlLiterals(toStr(r["return_message"])),
+    );
+    if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
+    if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
+    return {
+      jobid: Number(r["jobid"]),
+      command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
+      lastFailure:
+        cleanFailure === "" ? "" : fenceUntrustedContent(cleanFailure),
+      failureCount: Number(r["failure_count"]),
+    };
+  });
   return {
     recentRuns: {
       total: Number(row?.["total_recent"] ?? 0),
@@ -120,76 +175,9 @@ async function fetchRunStatsAndOldCount(
       failed: Number(row?.["failed_recent"] ?? 0),
     },
     oldCount: Number(row?.["old_count"] ?? 0),
+    lastRunMap,
+    failedJobs,
   };
-}
-
-async function fetchLastRunsMap(
-  adapter: PostgresAdapter,
-): Promise<Map<number, { status: string; time: string }>> {
-  const lastRunResult = await adapter.executeQuery(
-    `SELECT DISTINCT ON (jobid)
-            jobid,
-            status as last_status,
-            start_time as last_run_time,
-            end_time as last_end_time
-     FROM cron.job_run_details
-     ORDER BY jobid, start_time DESC`,
-  );
-  const lastRunMap = new Map<number, { status: string; time: string }>();
-  for (const row of lastRunResult.rows ?? []) {
-    lastRunMap.set(Number(row["jobid"]), {
-      status: toStr(row["last_status"]),
-      time: toStr(row["last_run_time"]),
-    });
-  }
-  return lastRunMap;
-}
-
-function applyLastRuns(
-  jobs: CronJob[],
-  lastRunMap: ReadonlyMap<number, { status: string; time: string }>,
-): void {
-  for (const job of jobs) {
-    const lastRun = lastRunMap.get(job.jobid);
-    if (lastRun) {
-      job.lastRunTime = lastRun.time;
-      job.lastRunStatus = lastRun.status;
-    }
-  }
-}
-
-async function fetchFailedJobs(
-  adapter: PostgresAdapter,
-  rawUntrusted: string[],
-): Promise<CronResourceData["failedJobs"]> {
-  const failedResult = await adapter.executeQuery(
-    `SELECT j.jobid, j.command, d.return_message,
-            COUNT(*)::int as failure_count
-     FROM cron.job j
-     JOIN cron.job_run_details d ON j.jobid = d.jobid
-     WHERE d.status = 'failed'
-       AND d.start_time > NOW() - INTERVAL '7 days'
-     GROUP BY j.jobid, j.command, d.return_message
-     ORDER BY failure_count DESC
-     LIMIT 5`,
-  );
-  return (failedResult.rows ?? []).map((row) => {
-    const cleanCommand = sanitizeLogText(
-      redactPgSqlLiterals(toStr(row["command"])).substring(0, 100),
-    );
-    const cleanFailure = sanitizeLogText(
-      redactPgSqlLiterals(toStr(row["return_message"])),
-    );
-    if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
-    if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
-    return {
-      jobid: Number(row["jobid"]),
-      command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
-      lastFailure:
-        cleanFailure === "" ? "" : fenceUntrustedContent(cleanFailure),
-      failureCount: Number(row["failure_count"]),
-    };
-  });
 }
 
 async function populateCronData(
@@ -198,18 +186,22 @@ async function populateCronData(
 ): Promise<void> {
   const jobUntrusted: string[] = [];
   const failedUntrusted: string[] = [];
-  const [jobs, runStats, failedJobs, lastRunMap] = await Promise.all([
+  const [jobs, runDetails] = await Promise.all([
     fetchCronJobs(adapter, jobUntrusted),
-    fetchRunStatsAndOldCount(adapter),
-    fetchFailedJobs(adapter, failedUntrusted),
-    fetchLastRunsMap(adapter),
+    fetchCronRunDetailsSnapshot(adapter, failedUntrusted),
   ]);
   result.jobs = jobs;
   result.jobCount = result.jobs.length;
   result.activeJobCount = result.jobs.filter((j) => j.active).length;
-  result.recentRuns = runStats.recentRuns;
-  applyLastRuns(result.jobs, lastRunMap);
-  result.failedJobs = failedJobs;
+  result.recentRuns = runDetails.recentRuns;
+  for (const job of result.jobs) {
+    const lastRun = runDetails.lastRunMap.get(job.jobid);
+    if (lastRun) {
+      job.lastRunTime = lastRun.time;
+      job.lastRunStatus = lastRun.status;
+    }
+  }
+  result.failedJobs = runDetails.failedJobs;
 
   const untrustedCommands = [...jobUntrusted, ...failedUntrusted];
   if (untrustedCommands.length > 0) {
@@ -235,7 +227,7 @@ async function populateCronData(
       `${String(inactiveJobs.length)} jobs are inactive. Consider removing them with pg_cron_unschedule.`,
     );
   }
-  const oldCount = runStats.oldCount;
+  const oldCount = runDetails.oldCount;
   if (oldCount > 1000) {
     result.recommendations.push(
       `${String(oldCount)} old history records. Use pg_cron_cleanup_history to reduce bloat.`,
