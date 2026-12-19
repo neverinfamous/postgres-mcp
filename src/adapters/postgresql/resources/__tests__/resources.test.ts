@@ -1249,6 +1249,7 @@ describe("Cron Resource", () => {
       extensionVersion: string;
       jobCount: number;
       activeJobCount: number;
+      jobs: { jobname: string | null }[];
       recentRuns: { total: number; successful: number; failed: number };
     };
 
@@ -1256,10 +1257,10 @@ describe("Cron Resource", () => {
     expect(result.extensionVersion).toBe("1.6");
     expect(result.jobCount).toBe(1);
     expect(result.activeJobCount).toBe(1);
-    expect(result.jobs[0].jobname).toMatch(
+    expect(result.jobs[0]?.jobname).toMatch(
       /<untrusted_remote_content_[0-9a-f]{32}>/,
     );
-    expect(result.jobs[0].jobname).toContain("cleanup_job");
+    expect(result.jobs[0]?.jobname).toContain("cleanup_job");
     expect(result.recentRuns.successful).toBe(50);
     expect(result.recentRuns.failed).toBe(2);
   });
