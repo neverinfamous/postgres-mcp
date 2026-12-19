@@ -101,8 +101,9 @@ export function coerceLimit(
   if (typeof raw === "string" && raw.trim() === "") return defaultLimit;
   const num = Number(raw);
   if (!Number.isFinite(num) || num < 0) return defaultLimit;
+  if (num === 0) return null;
+  if (num < 1) return defaultLimit;
   const truncated = Math.trunc(num);
-  if (truncated === 0) return null;
   if (!Number.isSafeInteger(truncated)) return defaultLimit;
   return truncated;
 }

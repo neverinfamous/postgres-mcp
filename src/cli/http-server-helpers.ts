@@ -391,6 +391,8 @@ export async function startHttpTransportOrCleanup(deps: {
     if (deps.systemDbInitPromise) {
       await deps.systemDbInitPromise.catch(() => undefined);
     }
+    deps.adapter.setAuditLogger(null);
+    deps.adapter.setAuditInterceptor(null);
     if (deps.auditLogger) {
       await deps.auditLogger.close().catch(() => undefined);
     }

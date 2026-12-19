@@ -85,10 +85,18 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
     refs.adapter.setAuditLogger(null);
     refs.adapter.setAuditInterceptor(null);
     if (refs.systemDb !== null) {
-      try {
-        refs.systemDb.close();
-      } catch {
-        // Best-effort SQLite close during init rollback
+      const db = refs.systemDb;
+      const closeDb = (): void => {
+        try {
+          db.close();
+        } catch {
+          // Best-effort SQLite close during init rollback
+        }
+      };
+      if (refs.systemDbInitPromise !== null) {
+        void refs.systemDbInitPromise.finally(closeDb);
+      } else {
+        closeDb();
       }
     }
   }
