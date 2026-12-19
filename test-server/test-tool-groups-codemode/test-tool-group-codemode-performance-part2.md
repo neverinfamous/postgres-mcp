@@ -271,7 +271,7 @@ performance Tool Group (24 tools +1 code mode)
 10. `pg_detect_bloat_risk()` → verify `{tables, highRiskCount, totalAnalyzed, summary}` where `highRiskCount >= 0` and `totalAnalyzed >= 0`
 11. `pg_detect_bloat_risk({schema: "public"})` → verify only `public` schema tables in results
 12. `pg_detect_bloat_risk({minRows: 1})` → lower threshold should include more tables; verify `totalAnalyzed` >= default result's `totalAnalyzed`
-13. 🔴 `pg_detect_bloat_risk({schema: "nonexistent_schema_xyz"})` → should return structured P154 error response natively (`Schema ... does not exist`)
+13. 🔴 `pg_detect_bloat_risk({schema: "nonexistent_schema_xyz"})` → structured `{ success: false, error: 'Schema "nonexistent_schema_xyz" does not exist', code: "SCHEMA_NOT_FOUND", category: "schema", recoverable: false }`
 
 **Anomaly detection tools — pg_detect_connection_spike:**
 
