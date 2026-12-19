@@ -234,12 +234,12 @@ Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS c
 | -------------------------- | -------------------------------------------------------------------------------------------- |
 | `pg_patroni_status`        | Get local Patroni node status (`GET /patroni`).                                              |
 | `pg_patroni_cluster`       | List cluster members, roles, timelines, and lag (`GET /cluster`).                            |
-| `pg_patroni_health`        | Evaluate Patroni health endpoints (`/health`, `/primary`, `/replica`, `/read-only`, `/sync`). |
+| `pg_patroni_health`        | Evaluate Patroni health endpoints (`/health`, `/primary`, `/replica`, `/readiness`, `/liveness`). |
 | `pg_patroni_config`        | Fetch dynamic DCS cluster configuration with secrets redacted (`GET /config`).               |
 | `pg_patroni_history`       | Retrieve Patroni failover timeline history (`GET /history`).                                 |
 | `pg_patroni_switchover`    | Perform a planned leader switchover (`POST /switchover`, admin scope).                       |
 | `pg_patroni_failover`      | Force an emergency failover (`POST /failover`, requires `confirm: true`, admin scope).       |
-| `pg_patroni_reinitialize`  | Reinitialize a lagging/diverged replica (`POST /reinitialize`, requires `confirm: true`).    |
+| `pg_patroni_reinitialize`  | Reinitialize a lagging/diverged replica (`POST /reinitialize`, requires `confirm: true`, admin scope). |
 | `pg_patroni_pause`         | Enable Patroni maintenance mode (`PATCH /config`, `pause: true`, admin scope).               |
 | `pg_patroni_resume`        | Resume Patroni automatic failover (`PATCH /config`, `pause: false`, admin scope).            |
 
