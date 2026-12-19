@@ -62,28 +62,26 @@ async function fetchUngroupedDistribution(
       FROM ${ctx.schemaPrefix}"${ctx.table}"
       ${filterClause}
     ),
-    moments AS (
-      SELECT
-        s.min_val, s.max_val,
-        CASE WHEN s.stddev > 0 AND s.n > 2 THEN
-          (SUM(POWER(("${ctx.column}" - s.mean) / s.stddev, 3)) / s.n)::numeric(10,6)
-        ELSE NULL END as skewness,
-        CASE WHEN s.stddev > 0 AND s.n > 3 THEN
-          ((SUM(POWER(("${ctx.column}" - s.mean) / s.stddev, 4)) / s.n) - 3)::numeric(10,6)
-        ELSE NULL END as kurtosis
-      FROM ${ctx.schemaPrefix}"${ctx.table}" t, stats s
-      ${filterClause}
-      GROUP BY s.min_val, s.max_val, s.mean, s.stddev, s.n
-    ),
-    hist AS (
+    bucketed AS MATERIALIZED (
       SELECT
         WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)}) as bucket,
         COUNT(*) as frequency,
         MIN(t."${ctx.column}") as bucket_min,
-        MAX(t."${ctx.column}") as bucket_max
+        MAX(t."${ctx.column}") as bucket_max,
+        SUM(CASE WHEN s.stddev > 0 AND s.n > 2 THEN POWER((t."${ctx.column}" - s.mean) / s.stddev, 3) ELSE 0 END) as sum_z3,
+        SUM(CASE WHEN s.stddev > 0 AND s.n > 3 THEN POWER((t."${ctx.column}" - s.mean) / s.stddev, 4) ELSE 0 END) as sum_z4
       FROM ${ctx.schemaPrefix}"${ctx.table}" t, stats s
       ${filterClause}
       GROUP BY WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
+    ),
+    moments AS (
+      SELECT
+        s.min_val, s.max_val,
+        CASE WHEN s.stddev > 0 AND s.n > 2 THEN (SUM(b.sum_z3) / s.n)::numeric(10,6) ELSE NULL END as skewness,
+        CASE WHEN s.stddev > 0 AND s.n > 3 THEN ((SUM(b.sum_z4) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
+      FROM stats s
+      LEFT JOIN bucketed b ON TRUE
+      GROUP BY s.min_val, s.max_val, s.stddev, s.n
     )
     SELECT 'moment' as row_kind, m.min_val, m.max_val, m.skewness, m.kurtosis,
            NULL::integer as bucket, NULL::bigint as frequency, NULL::numeric as bucket_min, NULL::numeric as bucket_max
@@ -92,7 +90,7 @@ async function fetchUngroupedDistribution(
     SELECT 'hist' as row_kind, NULL::numeric as min_val, NULL::numeric as max_val,
            NULL::numeric as skewness, NULL::numeric as kurtosis,
            h.bucket, h.frequency, h.bucket_min, h.bucket_max
-    FROM hist h
+    FROM bucketed h
     ORDER BY row_kind DESC, bucket
   `;
   const boundParams = [...(ctx.queryParams ?? [])];
@@ -188,23 +186,24 @@ async function fetchGroupedDistributionData(
       FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
       GROUP BY "${groupBy}" ORDER BY "${groupBy}" LIMIT ${String(effectiveGroupLimit)}
     ),
+    bucketed AS MATERIALIZED (
+      SELECT s.group_key, s.group_join_key,
+        WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)}) as bucket,
+        COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max,
+        SUM(CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 3) ELSE 0 END) as sum_z3,
+        SUM(CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4) ELSE 0 END) as sum_z4
+      FROM ${ctx.schemaPrefix}"${ctx.table}" t
+      JOIN stats s ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = s.group_join_key
+      ${ctx.whereClause}
+      GROUP BY s.group_key, s.group_join_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
+    ),
     moments AS (
       SELECT s.group_key, s.total_group_count, s.min_val, s.max_val,
-        CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN (SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 3)) / s.n)::numeric(10,6) ELSE NULL END as skewness,
-        CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN ((SUM(POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4)) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
-      FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN stats s ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = s.group_join_key
-      ${ctx.whereClause}
-      GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.mean_val, s.stddev_val, s.n
-    ),
-    hist AS (
-      SELECT s.group_key,
-        WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)}) as bucket,
-        COUNT(*) as frequency, MIN(t."${ctx.column}") as bucket_min, MAX(t."${ctx.column}") as bucket_max
-      FROM ${ctx.schemaPrefix}"${ctx.table}" t
-      JOIN stats s ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = s.group_join_key
-      ${ctx.whereClause}
-      GROUP BY s.group_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
+        CASE WHEN s.stddev_val > 0 AND s.n > 2 THEN (SUM(b.sum_z3) / s.n)::numeric(10,6) ELSE NULL END as skewness,
+        CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN ((SUM(b.sum_z4) / s.n) - 3)::numeric(10,6) ELSE NULL END as kurtosis
+      FROM stats s
+      LEFT JOIN bucketed b ON b.group_join_key = s.group_join_key
+      GROUP BY s.group_key, s.total_group_count, s.min_val, s.max_val, s.stddev_val, s.n
     )
     SELECT 'moment' as row_kind, m.group_key, m.total_group_count, m.min_val, m.max_val, m.skewness, m.kurtosis,
            NULL::integer as bucket, NULL::bigint as frequency, NULL::numeric as bucket_min, NULL::numeric as bucket_max
@@ -213,7 +212,7 @@ async function fetchGroupedDistributionData(
     SELECT 'hist' as row_kind, h.group_key, NULL::bigint as total_group_count, NULL::numeric as min_val, NULL::numeric as max_val,
            NULL::numeric as skewness, NULL::numeric as kurtosis,
            h.bucket, h.frequency, h.bucket_min, h.bucket_max
-    FROM hist h
+    FROM bucketed h
     ORDER BY row_kind DESC, group_key, bucket
   `;
   const result = await executeReadOnlyQuery(

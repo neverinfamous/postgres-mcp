@@ -24,6 +24,7 @@ import {
 } from "../../schemas/index.js";
 
 const DEFAULT_TABLESAMPLE_LIMIT = 100;
+const MAX_SAMPLE_SIZE = 10_000;
 
 function buildSamplingQuery(
   schemaPrefix: string,
@@ -35,9 +36,13 @@ function buildSamplingQuery(
   percentage: number | undefined,
 ): { sql: string; note?: string } {
   if (sampleSize !== undefined) {
-    if (!Number.isSafeInteger(sampleSize) || sampleSize <= 0) {
+    if (
+      !Number.isSafeInteger(sampleSize) ||
+      sampleSize <= 0 ||
+      sampleSize > MAX_SAMPLE_SIZE
+    ) {
       throw new ValidationError(
-        "Parameter 'sampleSize' must be a positive integer.",
+        `Parameter 'sampleSize' must be an integer between 1 and ${String(MAX_SAMPLE_SIZE)}.`,
       );
     }
     const sql = `

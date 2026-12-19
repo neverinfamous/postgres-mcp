@@ -195,7 +195,15 @@ async function handleGroupedTimeSeries(
       : [];
   const result = await executeReadOnlyQuery(
     ctx.adapter,
-    `WITH bucketed AS (
+    `WITH top_groups AS MATERIALIZED (
+      SELECT "${groupBy}" as group_key,
+             COUNT(*) OVER () as total_groups
+      FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
+      GROUP BY "${groupBy}"
+      ORDER BY "${groupBy}"
+      LIMIT ${String(effectiveGroupLimit)}
+    ),
+    bucketed AS (
       SELECT "${groupBy}" as group_key,
              DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket,
              ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value,
@@ -204,15 +212,14 @@ async function handleGroupedTimeSeries(
       GROUP BY "${groupBy}", DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}")
     ),
     ranked AS (
-      SELECT *,
-             DENSE_RANK() OVER (ORDER BY group_key) AS _grank,
-             ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY time_bucket DESC) AS _brank,
-             (DENSE_RANK() OVER (ORDER BY group_key) + DENSE_RANK() OVER (ORDER BY group_key DESC) - 1) AS total_groups
-      FROM bucketed
+      SELECT b.group_key, b.time_bucket, b.value, b.count, tg.total_groups,
+             ROW_NUMBER() OVER (PARTITION BY b.group_key ORDER BY b.time_bucket DESC) AS _brank
+      FROM bucketed b
+      JOIN top_groups tg ON (CASE WHEN b.group_key IS NULL THEN 'N' ELSE 'V:' || b.group_key::text END) = (CASE WHEN tg.group_key IS NULL THEN 'N' ELSE 'V:' || tg.group_key::text END)
     )
     SELECT group_key, time_bucket, value, count, total_groups
     FROM ranked
-    WHERE _grank <= ${String(effectiveGroupLimit)} AND _brank <= ${String(ctx.effectiveLimit)}
+    WHERE _brank <= ${String(ctx.effectiveLimit)}
     ORDER BY group_key, time_bucket DESC`,
     ...queryArg,
   );
