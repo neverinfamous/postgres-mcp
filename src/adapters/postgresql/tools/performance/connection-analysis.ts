@@ -16,6 +16,10 @@ import {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   DetectConnectionSpikeOutputSchema,
@@ -38,7 +42,7 @@ interface ConnectionConcentration {
 function analyzeConnectionConcentrations(
   userRows: readonly Record<string, unknown>[],
   appRows: readonly Record<string, unknown>[],
-  idleTxRows: readonly Record<string, unknown>[],
+  idleTxCounts: { totalIdleTx: number; longIdleTx: number },
   totalConnections: number,
   usagePercent: number,
   warningPercent: number,
@@ -57,7 +61,7 @@ function analyzeConnectionConcentrations(
         ? Math.round((count / totalConnections) * 100 * 10) / 10
         : 0;
     if (percent >= warningPercent) {
-      const user = toStr(row["usename"], "unknown");
+      const user = sanitizeLogText(toStr(row["usename"], "unknown"));
       concentrations.push({ dimension: "user", value: user, count, percent });
       warnings.push(
         `User '${user}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
@@ -71,29 +75,31 @@ function analyzeConnectionConcentrations(
       totalConnections > 0
         ? Math.round((count / totalConnections) * 100 * 10) / 10
         : 0;
-    const app = toStr(row["app_name"]);
-    if (percent >= warningPercent && app !== "") {
+    const rawApp = toStr(row["app_name"]);
+    if (percent >= warningPercent && rawApp !== "") {
+      const cleanedApp = sanitizeLogText(rawApp);
+      const fencedApp = fenceUntrustedContent(cleanedApp);
       concentrations.push({
         dimension: "application",
-        value: app,
+        value: fencedApp,
         count,
         percent,
       });
       warnings.push(
-        `Application '${app}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
+        `Application '${fencedApp}' holds ${String(percent)}% of connections (${String(count)}/${String(totalConnections)})`,
       );
     }
   }
 
-  const longIdleTx = idleTxRows.filter((r) => toNum(r["idle_seconds"]) > 300);
-  if (longIdleTx.length > 0) {
+  const { totalIdleTx, longIdleTx } = idleTxCounts;
+  if (longIdleTx > 0) {
     warnings.push(
-      `${String(longIdleTx.length)} connection(s) idle in transaction for >5 minutes — these hold locks and block autovacuum`,
+      `${String(longIdleTx)} connection(s) idle in transaction for >5 minutes — these hold locks and block autovacuum`,
     );
   }
-  if (idleTxRows.length >= 5) {
+  if (totalIdleTx >= 5) {
     warnings.push(
-      `${String(idleTxRows.length)} total idle-in-transaction connections — check for uncommitted transactions`,
+      `${String(totalIdleTx)} total idle-in-transaction connections — check for uncommitted transactions`,
     );
   }
   if (usagePercent >= 90) {
@@ -112,8 +118,8 @@ function analyzeConnectionConcentrations(
   else if (usagePercent >= 70) riskScore += 10;
   if (concentrations.length >= 2) riskScore += 30;
   else if (concentrations.length >= 1) riskScore += 15;
-  if (idleTxRows.length >= 5) riskScore += 25;
-  else if (idleTxRows.length >= 1) riskScore += 10;
+  if (totalIdleTx >= 5) riskScore += 25;
+  else if (totalIdleTx >= 1) riskScore += 10;
 
   return { concentrations, warnings, riskScore };
 }
@@ -135,7 +141,9 @@ async function handleDetectConnectionSpike(
       adapter.executeQuery(`SELECT usename, count(*) AS count FROM pg_stat_activity WHERE pid != pg_backend_pid() GROUP BY usename ORDER BY count DESC`),
       adapter.executeQuery(`SELECT COALESCE(application_name, '') AS app_name, count(*) AS count FROM pg_stat_activity WHERE pid != pg_backend_pid() GROUP BY application_name ORDER BY count DESC`),
       adapter.executeQuery(`SHOW max_connections`),
-      adapter.executeQuery(`SELECT pid, usename, COALESCE(application_name, '') AS app_name, now() - state_change AS idle_duration, EXTRACT(EPOCH FROM (now() - state_change))::int AS idle_seconds FROM pg_stat_activity WHERE state = 'idle in transaction' AND pid != pg_backend_pid() ORDER BY state_change ASC LIMIT 20`),
+      adapter.executeQuery(
+        `SELECT count(*) AS total_idle_tx, count(*) FILTER (WHERE EXTRACT(EPOCH FROM (now() - state_change)) > 300) AS long_idle_tx FROM pg_stat_activity WHERE state = 'idle in transaction' AND pid != pg_backend_pid()`,
+      ),
     ]);
 
     const byState = stateResult.rows ?? [];
@@ -149,11 +157,17 @@ async function handleDetectConnectionSpike(
         ? Math.round((totalConnections / maxConnections) * 100 * 10) / 10
         : 0;
 
+    const idleTxRow = idleTxResult.rows?.[0];
+    const idleTxCounts = {
+      totalIdleTx: toNum(idleTxRow?.["total_idle_tx"]),
+      longIdleTx: toNum(idleTxRow?.["long_idle_tx"]),
+    };
+
     const { concentrations, warnings, riskScore } =
       analyzeConnectionConcentrations(
         userResult.rows ?? [],
         appResult.rows ?? [],
-        idleTxResult.rows ?? [],
+        idleTxCounts,
         totalConnections,
         usagePercent,
         warningPercent,
@@ -190,7 +204,7 @@ export function createDetectConnectionSpikeTool(
     name: "pg_detect_connection_spike",
     description:
       "Detects unusual connection patterns by analyzing concentration " +
-      "by user, application, state, and wait events. Flags when a single " +
+      "by user, application, and state. Flags when a single " +
       "user or application monopolizes the connection pool, or when " +
       "idle-in-transaction connections accumulate.",
     inputSchema: ConnectionSpikeInputBase,

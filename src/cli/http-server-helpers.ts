@@ -50,6 +50,7 @@ import {
   registerHttpSignalShutdown,
   runSyncHttpTeardown,
 } from "./shutdown.js";
+import { splitAllowedHosts } from "./startup-helpers.js";
 
 export interface HttpBindAndIoConfig {
   port: number;
@@ -148,7 +149,10 @@ export function initSharedHttpAudit(
   const auditLogger = new AuditLogger(auditConfig, allowedIoRoots);
   let backupManager: BackupManager | null = null;
   try {
-    if (auditConfig.backup?.enabled && auditConfig.logPath !== "stderr") {
+    if (
+      auditConfig.backup?.enabled &&
+      auditConfig.logPath.toLowerCase() !== "stderr"
+    ) {
       backupManager = new BackupManager(
         auditConfig.backup,
         auditConfig.logPath,
@@ -182,16 +186,8 @@ export function initSharedHttpAudit(
 
 function parseAllowedHosts(raw: string | undefined): string[] | undefined {
   if (!raw || raw.trim() === "") return undefined;
-  const list = raw
-    .split(",")
-    .map((h) => h.trim())
-    .filter((h) => h.length > 0);
-  if (list.length === 0) {
-    throw new ValidationError(
-      "Invalid --allowed-hosts: expected at least one non-empty hostname",
-    );
-  }
-  return list;
+  const list = splitAllowedHosts(raw);
+  return list.length === 0 ? undefined : list;
 }
 
 export function buildHttpTransportConfig(

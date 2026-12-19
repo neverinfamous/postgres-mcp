@@ -8,10 +8,7 @@ import {
   asOptionalString,
   isRecord,
 } from "../../../../utils/type-guards.js";
-import {
-  coerceNumber,
-  coerceStrictNumber,
-} from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import {
   INTERVAL_SHORTHANDS,
   VALID_INTERVALS,
@@ -104,10 +101,10 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
   }
 
   if (result["limit"] !== undefined) {
-    result["limit"] = coerceNumber(result["limit"]);
+    result["limit"] = coerceStrictNumber(result["limit"]);
   }
   if (result["groupLimit"] !== undefined) {
-    result["groupLimit"] = coerceNumber(result["groupLimit"]);
+    result["groupLimit"] = coerceStrictNumber(result["groupLimit"]);
   }
 
   return result;
@@ -229,7 +226,7 @@ export function preprocessDistributionParams(input: unknown): unknown {
     result["buckets"] = coerceStrictNumber(result["buckets"]);
   }
   if (result["groupLimit"] !== undefined) {
-    result["groupLimit"] = coerceNumber(result["groupLimit"]);
+    result["groupLimit"] = coerceStrictNumber(result["groupLimit"]);
   }
 
   return result;

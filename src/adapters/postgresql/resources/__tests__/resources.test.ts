@@ -3289,6 +3289,50 @@ describe("Performance Resource", () => {
     expect(result.highCostQueries).toHaveLength(0);
     expect(result.recommendations).toHaveLength(2); // No slow/high-cost, just the 2 base recommendations
   });
+
+  it("should redact SQL password literals in query_preview (M6)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] }) // Extension check
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            query_preview: "ALTER ROLE app WITH PASSWORD 'supersecret'",
+            calls: 1,
+            total_time_ms: 10,
+            mean_time_ms: 10,
+            stddev_time_ms: 0,
+            rows: 0,
+            cache_hit_pct: 100,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] }) // Slow queries
+      .mockResolvedValueOnce({ rows: [] }) // High-cost queries
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            total_queries: 1,
+            total_calls: 1,
+            total_time_ms: 10,
+            avg_time_ms: 10,
+          },
+        ],
+      });
+
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as {
+      topQueries: { query_preview: string }[];
+      untrustedQueryDigest: string;
+    };
+
+    expect(result.topQueries[0]?.query_preview).not.toContain("supersecret");
+    expect(result.untrustedQueryDigest).not.toContain("supersecret");
+  });
 });
 
 describe("Schema Resource", () => {

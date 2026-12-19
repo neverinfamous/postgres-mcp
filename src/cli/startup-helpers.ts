@@ -84,9 +84,27 @@ function applyStartupLogAndEnv(
   if (logLevel !== undefined) {
     logger.setLevel(logLevel);
   }
-  if (options.allowCopyProgram === true) {
+  const allowCopyProgram =
+    options.allowCopyProgram ??
+    (parseStrictEnvBoolean(env["ALLOW_COPY_PROGRAM"], "ALLOW_COPY_PROGRAM") ??
+      false);
+  if (allowCopyProgram) {
     env["ALLOW_COPY_PROGRAM"] = "true";
   }
+}
+
+export function splitAllowedHosts(raw: string | undefined): string[] {
+  if (!raw || raw.trim() === "") return [];
+  const parsed = raw
+    .split(",")
+    .map((h) => h.trim())
+    .filter((h) => h.length > 0);
+  if (parsed.length === 0) {
+    throw new ValidationError(
+      "Invalid --allowed-hosts: expected at least one non-empty hostname",
+    );
+  }
+  return parsed;
 }
 
 function parseAllowedHostsList(
@@ -98,10 +116,7 @@ function parseAllowedHostsList(
     nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
     nonEmptyEnv(env["ALLOWED_HOSTS"]);
   if (!raw) return undefined;
-  const parsed = raw
-    .split(",")
-    .map((h) => h.trim())
-    .filter((h) => h.length > 0);
+  const parsed = splitAllowedHosts(raw);
   if (parsed.length === 0) {
     throw new ValidationError(
       "Invalid --allowed-hosts: expected at least one non-empty hostname",

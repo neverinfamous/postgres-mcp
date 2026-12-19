@@ -12,6 +12,7 @@
 import { constants as fsConstants, type Stats } from "node:fs";
 import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
+import { isEnoentError } from "./backup-io.js";
 import {
   readRecentAuditJsonl,
   readRecentAuditJsonlWithMeta,
@@ -355,7 +356,7 @@ export class AuditLogger {
       assertSafeIoPath(targetPath, this.allowedIoRoots, { allowDirectory: targetPath !== this.config.logPath });
     }
     const info = await lstat(targetPath).catch((err: unknown) => {
-      if (typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT") return null;
+      if (isEnoentError(err)) return null;
       throw err;
     });
     if (info?.isSymbolicLink()) {
@@ -407,12 +408,7 @@ export class AuditLogger {
         try {
           await rename(oldFile, newFile);
         } catch (err: unknown) {
-          const isEnoent =
-            typeof err === "object" &&
-            err !== null &&
-            "code" in err &&
-            (err as { code?: unknown }).code === "ENOENT";
-          if (!isEnoent) throw err;
+          if (!isEnoentError(err)) throw err;
         }
       });
 

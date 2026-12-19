@@ -30,9 +30,6 @@ const VALID_TIME_TYPES: readonly string[] = [
   "timestamp without time zone",
   "timestamp with time zone",
   "date",
-  "time",
-  "time without time zone",
-  "time with time zone",
 ];
 
 const TIME_SERIES_NUMERIC_TYPES: readonly string[] = [
@@ -48,7 +45,7 @@ const TIME_SERIES_NUMERIC_TYPES: readonly string[] = [
 
 interface TimeSeriesBucket {
   timeBucket: string;
-  value: number;
+  value: number | null;
   count: number;
 }
 
@@ -60,9 +57,10 @@ function mapTimeSeriesBucket(row: Record<string, unknown>): TimeSeriesBucket {
   } else if (typeof timeBucketValue === "string") {
     timeBucket = timeBucketValue;
   }
+  const rawValue = row["value"];
   return {
     timeBucket,
-    value: Number(row["value"]),
+    value: rawValue === null || rawValue === undefined ? null : Number(rawValue),
     count: Number(row["count"]),
   };
 }
@@ -325,7 +323,7 @@ async function handleStatsTimeSeries(
     const ctx: TimeSeriesQueryCtx = {
       adapter,
       schemaName,
-      schemaPrefix: schema ? `"${schema}".` : "",
+      schemaPrefix: `"${schemaName}".`,
       table,
       valueColumn: resolvedValueCol,
       timeColumn: resolvedTimeCol,

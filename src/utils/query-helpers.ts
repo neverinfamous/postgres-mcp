@@ -28,17 +28,22 @@ export function coerceNumber(val: unknown, _ctx?: unknown): unknown {
   return undefined;
 }
 
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
 /**
  * Strict numeric coercion for z.preprocess() in schemas where silent defaulting is not desired.
- * Returns the original invalid value so Zod can catch it and yield a type error.
+ * Accepts finite decimal strings only (rejects hex/binary/exponent notation and whitespace).
+ * Returns the original invalid value so Zod or the handler can yield a type/validation error.
  */
 export function coerceStrictNumber(val: unknown, _ctx?: unknown): unknown {
   if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return Number.isNaN(val) ? val : val;
+  if (typeof val === "number") return val;
   if (typeof val === "string") {
-    if (val.trim() === "") return undefined;
-    const n = Number(val);
-    return Number.isNaN(n) ? val : n;
+    const trimmed = val.trim();
+    if (trimmed === "") return undefined;
+    if (!STRICT_DECIMAL_RE.test(trimmed)) return val;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : val;
   }
   return val;
 }

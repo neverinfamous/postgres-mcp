@@ -10,16 +10,8 @@ import { constants as fsConstants } from "node:fs";
 import { open } from "node:fs/promises";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
+import { isEnoentError } from "./backup-io.js";
 import type { AuditEntry } from "./types.js";
-
-function isEnoentError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
-}
 
 function warnAuditTailError(context: string, error: unknown): void {
   const msg = error instanceof Error ? error.message : String(error);
@@ -41,7 +33,8 @@ export async function readRecentAuditJsonlWithMeta(opts: {
   assertNotSymlink: (targetPath: string) => Promise<unknown>;
   parseAuditEntry: (raw: unknown) => AuditEntry | null;
 }): Promise<AuditTailReadResult> {
-  if (!Number.isFinite(opts.count) || opts.count <= 0) {
+  const count = Math.trunc(opts.count);
+  if (!Number.isFinite(count) || count <= 0) {
     return { entries: [], tailTruncated: false };
   }
   try {
@@ -82,7 +75,7 @@ export async function readRecentAuditJsonlWithMeta(opts: {
       // (likely partial) line
       const rawLines = chunk.split("\n").filter(Boolean);
       const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
-      const tail = lines.slice(-opts.count);
+      const tail = lines.slice(-count);
 
       const entries = tail.reduce<AuditEntry[]>((acc, line) => {
         try {

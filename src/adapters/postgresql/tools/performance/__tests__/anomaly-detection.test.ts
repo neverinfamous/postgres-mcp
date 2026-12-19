@@ -858,31 +858,9 @@ describe("pg_detect_connection_spike", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ max_connections: "100" }],
     });
-    // 2 connections idle > 5 minutes
+    // 3 total idle-in-tx, 2 idle > 5 minutes
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [
-        {
-          pid: 1,
-          usename: "user1",
-          app_name: "app",
-          idle_duration: "00:10:00",
-          idle_seconds: 600,
-        },
-        {
-          pid: 2,
-          usename: "user1",
-          app_name: "app",
-          idle_duration: "00:08:00",
-          idle_seconds: 480,
-        },
-        {
-          pid: 3,
-          usename: "user1",
-          app_name: "app",
-          idle_duration: "00:02:00",
-          idle_seconds: 120,
-        },
-      ],
+      rows: [{ total_idle_tx: 3, long_idle_tx: 2 }],
     });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
@@ -906,24 +884,26 @@ describe("pg_detect_connection_spike", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ max_connections: "100" }],
     });
-    // 6 idle-in-transaction connections (all short)
-    const idleRows = Array.from({ length: 6 }, (_, i) => ({
-      pid: i + 1,
-      usename: "user1",
-      app_name: "app",
-      idle_duration: "00:01:00",
-      idle_seconds: 60,
-    }));
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: idleRows });
+    // 35 idle-in-transaction connections (verifies no LIMIT 20 cap)
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ total_idle_tx: 35, long_idle_tx: 4 }],
+    });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
       warnings: string[];
     };
 
-    expect(result.warnings.some((w) => w.includes("idle-in-transaction"))).toBe(
-      true,
-    );
+    expect(
+      result.warnings.some((w) =>
+        w.includes("35 total idle-in-transaction connections"),
+      ),
+    ).toBe(true);
+    expect(
+      result.warnings.some((w) =>
+        w.includes("4 connection(s) idle in transaction"),
+      ),
+    ).toBe(true);
   });
 
   it("should detect critical connection pressure (>=90%)", async () => {
@@ -1025,14 +1005,9 @@ describe("pg_detect_connection_spike", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ max_connections: "100" }],
     });
-    const idleRows = Array.from({ length: 6 }, (_, i) => ({
-      pid: i + 1,
-      usename: "user1",
-      app_name: "app",
-      idle_duration: "00:01:00",
-      idle_seconds: 60,
-    }));
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: idleRows });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ total_idle_tx: 6, long_idle_tx: 0 }],
+    });
 
     const tool = findTool(tools, "pg_detect_connection_spike");
     const result = (await tool.handler({}, mockContext)) as {
@@ -1078,5 +1053,38 @@ describe("pg_detect_connection_spike", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
+  });
+
+  it("should sanitize and nonce-fence client-controlled application_name (M5)", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ state: "active", count: 10 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ usename: "user1", count: 10 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ app_name: "evil\u202e\napp", count: 10 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ max_connections: "100" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ total_idle_tx: 0, long_idle_tx: 0 }],
+    });
+
+    const tool = findTool(tools, "pg_detect_connection_spike");
+    const result = (await tool.handler({}, mockContext)) as {
+      concentrations: { dimension: string; value: string }[];
+      warnings: string[];
+    };
+    const appEntry = result.concentrations.find(
+      (c) => c.dimension === "application",
+    );
+    expect(appEntry?.value).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(appEntry?.value).not.toContain("\u202e");
+    expect(appEntry?.value).not.toContain("evil\u202e\napp");
+    expect(appEntry?.value).toContain("evil  app");
   });
 });

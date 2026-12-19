@@ -589,4 +589,40 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       buildRedactedConfigDump({ allowedHosts: " , , " }, {}),
     ).toThrow(/--allowed-hosts/);
   });
+
+  it("suppresses config-file pgbouncerHost/Port when CLI --pgbouncer URL is provided (M1)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-cli-pb-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "pb.json");
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ pgbouncerHost: "pb.internal", pgbouncerPort: 6432 }),
+        "utf-8",
+      );
+      const cliOpts = {
+        config: cfgPath,
+        pgbouncer: "postgres://admin:pass@other-pb:6432/pgbouncer",
+      };
+      const merged = resolveCliOptionsWithConfigFile(
+        cliOpts,
+        (opt) => opt === "config" || opt === "pgbouncer",
+        {},
+      );
+      expect(merged.pgbouncer).toBe(cliOpts.pgbouncer);
+      expect(merged.pgbouncerHost).toBeUndefined();
+      expect(merged.pgbouncerPort).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("normalizes ALLOW_COPY_PROGRAM=1 to 'true' and rejects invalid values at startup (M2)", async () => {
+    const envOk: NodeJS.ProcessEnv = { ALLOW_COPY_PROGRAM: "1" };
+    await validateStartupOptions({ transport: "stdio" }, envOk);
+    expect(envOk["ALLOW_COPY_PROGRAM"]).toBe("true");
+
+    await expect(
+      validateStartupOptions({ transport: "stdio" }, { ALLOW_COPY_PROGRAM: "yes" }),
+    ).rejects.toThrow(/ALLOW_COPY_PROGRAM/);
+  });
 });

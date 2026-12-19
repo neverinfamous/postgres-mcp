@@ -232,7 +232,7 @@ export class PostgresMcpServer {
 
     if (
       config.auditConfig.backup?.enabled &&
-      config.auditConfig.logPath !== "stderr"
+      config.auditConfig.logPath.toLowerCase() !== "stderr"
     ) {
       this.backupManager = new BackupManager(
         config.auditConfig.backup,

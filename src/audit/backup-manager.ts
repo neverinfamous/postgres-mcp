@@ -9,22 +9,6 @@ import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
-
-function isEnoentError(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error as { code?: unknown }).code === "ENOENT"
-  );
-}
-
-function warnBackupError(op: string, error: unknown): void {
-  const msg = error instanceof Error ? error.message : String(error);
-  process.stderr.write(
-    `[postgres-mcp] BackupManager.${op} failed: ${sanitizeLogText(msg)}\n`,
-  );
-}
 import {
   SNAPSHOT_TOOL_ARGS,
   buildTableDdl,
@@ -35,7 +19,9 @@ import {
   SNAPSHOT_EXT,
   collectSnapshotStats,
   ensureSnapshotDirectory,
+  isEnoentError,
   isSnapshotFilename,
+  mapWithConcurrency,
   pruneExpiredSnapshots,
   queueCompressedSnapshotWrite,
   readDecompressedSnapshotFile,
@@ -45,6 +31,13 @@ import type {
   SnapshotContent,
   SnapshotMetadata,
 } from "./types.js";
+
+function warnBackupError(op: string, error: unknown): void {
+  const msg = error instanceof Error ? error.message : String(error);
+  process.stderr.write(
+    `[postgres-mcp] BackupManager.${op} failed: ${sanitizeLogText(msg)}\n`,
+  );
+}
 
 export interface SnapshotQueryAdapter {
   executeQuery(
@@ -154,34 +147,24 @@ export class BackupManager {
       await this.ensureDirectory();
       const files = await readdir(this.snapshotDir);
       const snapshotFiles = files.filter(isSnapshotFilename);
-      const results = new Array<SnapshotMetadata | null>(
-        snapshotFiles.length,
-      ).fill(null);
-      let nextIdx = 0;
-      const workerCount = Math.min(8, snapshotFiles.length);
-      const runWorker = async (): Promise<void> => {
-        if (nextIdx >= snapshotFiles.length) return;
-        const idx = nextIdx++;
-        const file = snapshotFiles[idx];
-        if (file !== undefined) {
+      const results = await mapWithConcurrency(
+        snapshotFiles,
+        8,
+        async (file): Promise<SnapshotMetadata | null> => {
           try {
             const parsed = await readDecompressedSnapshotFile(
               this.snapshotDir,
               file,
               this.allowedIoRoots,
             );
-            results[idx] = parsed ? { ...parsed.metadata, filename: file } : null;
+            return parsed ? { ...parsed.metadata, filename: file } : null;
           } catch (error: unknown) {
             if (!isEnoentError(error)) {
               warnBackupError("listSnapshots", error);
             }
-            results[idx] = null;
+            return null;
           }
-        }
-        await runWorker();
-      };
-      await Promise.all(
-        Array.from({ length: workerCount }, () => runWorker()),
+        },
       );
       const snapshots = results.filter(
         (s): s is SnapshotMetadata => s !== null,

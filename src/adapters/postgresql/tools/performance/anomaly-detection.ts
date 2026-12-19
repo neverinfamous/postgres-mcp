@@ -172,13 +172,13 @@ function buildBloatRecommendations(
   tableName: string,
   deadPct: number,
   deadTuples: number,
-  secondsSinceVacuum: number,
+  neverVacuumed: boolean,
   hoursSinceVacuum: number,
   autovacuumCount: number,
 ): string[] {
   const recommendations: string[] = [];
   if (deadPct >= 10) recommendations.push(`Run VACUUM ANALYZE on ${schema}.${tableName}`);
-  if (secondsSinceVacuum === 0 && deadTuples > 0) recommendations.push("Table has never been vacuumed — run VACUUM");
+  if (neverVacuumed && deadTuples > 0) recommendations.push("Table has never been vacuumed — run VACUUM");
   if (autovacuumCount === 0 && deadTuples > 1000) recommendations.push("Autovacuum has never run — check autovacuum settings");
   if (hoursSinceVacuum >= 72 && deadTuples > 0) recommendations.push(`Last vacuum was ${String(Math.round(hoursSinceVacuum))}h ago — schedule more frequent vacuuming`);
   return recommendations;
@@ -199,6 +199,8 @@ function scoreBloatRiskRow(row: Record<string, unknown>): {
   const deadPct = toNum(row["dead_pct"]);
   const sizeMB = toNum(row["total_bytes"]) / (1024 * 1024);
   const secondsSinceVacuum = toNum(row["seconds_since_vacuum"]);
+  const neverVacuumed =
+    row["last_vacuum"] == null && row["last_autovacuum"] == null;
   const hoursSinceVacuum = secondsSinceVacuum / 3600;
   const autovacuumCount = toNum(row["autovacuum_count"]);
   const autoanalyzeCount = toNum(row["autoanalyze_count"]);
@@ -206,7 +208,7 @@ function scoreBloatRiskRow(row: Record<string, unknown>): {
   const ratio = totalTuples > 0 ? deadTuples / totalTuples : 0;
   const deadTupleScore = ratio >= 0.5 ? 100 : ratio >= 0.3 ? 80 : ratio >= 0.1 ? 50 : ratio >= 0.05 ? 25 : 0;
   const vacuumStalenessScore =
-    secondsSinceVacuum === 0 && deadTuples > 0 ? 80 : hoursSinceVacuum >= 168 ? 100 : hoursSinceVacuum >= 72 ? 70 : hoursSinceVacuum >= 24 ? 40 : 0;
+    neverVacuumed && deadTuples > 0 ? 80 : hoursSinceVacuum >= 168 ? 100 : hoursSinceVacuum >= 72 ? 70 : hoursSinceVacuum >= 24 ? 40 : 0;
   const sizeScore = sizeMB >= 10000 ? 100 : sizeMB >= 1000 ? 70 : sizeMB >= 100 ? 40 : 0;
   const autovacuumScore = autovacuumCount === 0 && deadTuples > 0 ? 90 : autoanalyzeCount === 0 && liveTuples > 10000 ? 60 : 0;
   const riskScore = Math.round(deadTupleScore * 0.35 + vacuumStalenessScore * 0.25 + sizeScore * 0.15 + autovacuumScore * 0.25);
@@ -223,7 +225,7 @@ function scoreBloatRiskRow(row: Record<string, unknown>): {
       tableSizeImpact: Math.round(sizeScore * 0.15),
       autovacuumEffectiveness: Math.round(autovacuumScore * 0.25),
     },
-    recommendations: buildBloatRecommendations(schema, tableName, deadPct, deadTuples, secondsSinceVacuum, hoursSinceVacuum, autovacuumCount),
+    recommendations: buildBloatRecommendations(schema, tableName, deadPct, deadTuples, neverVacuumed, hoursSinceVacuum, autovacuumCount),
   };
 }
 

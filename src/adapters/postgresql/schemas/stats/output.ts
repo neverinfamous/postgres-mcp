@@ -165,7 +165,7 @@ export const RegressionOutputSchema = z
  */
 const TimeBucketSchema = z.object({
   timeBucket: z.string().describe("Time bucket start (ISO 8601 string)"),
-  value: z.number().describe("Aggregated value"),
+  value: z.number().nullable().describe("Aggregated value"),
   count: z.number().describe("Number of records in bucket"),
 });
 

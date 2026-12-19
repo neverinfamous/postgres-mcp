@@ -13,6 +13,7 @@ import type {
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
   fenceUntrustedContent,
+  redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
 
@@ -59,7 +60,7 @@ function sanitizeQueryPreviewRows(
   return (rows ?? []).map((row) => {
     const raw = row["query_preview"];
     if (typeof raw !== "string") return { ...row };
-    const cleaned = sanitizeLogText(raw);
+    const cleaned = sanitizeLogText(redactPgSqlLiterals(raw));
     if (cleaned !== "") digestCollector.push(cleaned);
     return {
       ...row,

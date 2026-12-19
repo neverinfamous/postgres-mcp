@@ -40,7 +40,7 @@ export function isSnapshotFilename(filename: string): boolean {
   );
 }
 
-function isEnoentError(err: unknown): boolean {
+export function isEnoentError(err: unknown): boolean {
   return (
     typeof err === "object" &&
     err !== null &&
@@ -182,7 +182,7 @@ export async function queueCompressedSnapshotWrite(
 
 const SNAPSHOT_IO_CONCURRENCY = 8;
 
-async function mapWithConcurrency<T, R>(
+export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,
   fn: (item: T) => Promise<R>,
@@ -305,7 +305,7 @@ export async function collectSnapshotStats(
       const filePath = join(snapshotDir, file);
       try {
         const stats = await lstat(filePath);
-        return stats.isSymbolicLink() ? null : stats;
+        return stats.isSymbolicLink() || !stats.isFile() ? null : stats;
       } catch (err: unknown) {
         logSnapshotIoWarning("stat snapshot", filePath, err);
         return null;

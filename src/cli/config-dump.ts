@@ -4,12 +4,12 @@
  * Secret-redacted effective configuration assembly for `--dump-config`.
  */
 
-import { ValidationError } from "../types/index.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { buildAuditConfigFromOptions } from "./audit-options.js";
 import { buildRedactedEcosystemDump } from "./ecosystem-options.js";
 import type { MergeableCliOptions } from "./config-file.js";
+import { splitAllowedHosts } from "./startup-helpers.js";
 import {
   buildDatabaseConfig,
   nonEmptyEnv,
@@ -22,17 +22,7 @@ import {
 } from "./config.js";
 
 function parseAllowedHostsList(raw: string | undefined): string[] {
-  if (!raw || raw.trim() === "") return [];
-  const parsed = raw
-    .split(",")
-    .map((h) => h.trim())
-    .filter((h) => h.length > 0);
-  if (parsed.length === 0) {
-    throw new ValidationError(
-      "Invalid --allowed-hosts: expected at least one non-empty hostname",
-    );
-  }
-  return parsed;
+  return splitAllowedHosts(raw);
 }
 
 function resolveDumpPort(
