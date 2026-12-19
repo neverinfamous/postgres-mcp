@@ -9,7 +9,7 @@
 import { Command, InvalidArgumentError } from "commander";
 import { logger } from "./utils/logger.js";
 import { VERSION } from "./utils/version.js";
-import { redactInlineSecrets, sanitizeLogText } from "./utils/log-sanitizer.js";
+import { sanitizeLogText } from "./utils/log-sanitizer.js";
 import {
   buildOAuthConfig,
   parseStrictCliInt,
@@ -58,7 +58,7 @@ function resolveStartupOptionsOrExit(
   } catch (error: unknown) {
     const rawMsg = error instanceof Error ? error.message : String(error);
     logger.error("Configuration error", {
-      error: redactInlineSecrets(rawMsg),
+      error: sanitizeLogText(rawMsg),
     });
     process.exit(1);
   }
@@ -78,7 +78,7 @@ async function runStartAction(
   } catch (error: unknown) {
     const rawMsg = error instanceof Error ? error.message : String(error);
     logger.error("Configuration error", {
-      error: redactInlineSecrets(rawMsg),
+      error: sanitizeLogText(rawMsg),
     });
     process.exit(1);
   }
@@ -112,13 +112,13 @@ async function runStartAction(
   } catch (error: unknown) {
     const rawMsg = error instanceof Error ? error.message : String(error);
     logger.error("Failed to start server", {
-      error: redactInlineSecrets(rawMsg),
+      error: sanitizeLogText(rawMsg),
     });
     try {
       await adapter.disconnect();
     } catch (disconnectErr: unknown) {
       logger.debug("Ignoring adapter.disconnect() error after startup failure", {
-        error: redactInlineSecrets(
+        error: sanitizeLogText(
           disconnectErr instanceof Error
             ? disconnectErr.message
             : String(disconnectErr),

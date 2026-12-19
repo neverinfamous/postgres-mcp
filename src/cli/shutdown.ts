@@ -10,7 +10,7 @@ import { metrics, type SystemDb } from "../observability/index.js";
 import type { PostgresMcpServer } from "../server/mcp-server.js";
 import type { SubscriptionManager } from "../server/subscription-manager.js";
 import type { HttpTransport } from "../transports/http/index.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 
 export interface HttpShutdownDeps {
@@ -44,7 +44,7 @@ export function registerStdioSignalShutdown(
         exitCode = 1;
         const rawMsg = error instanceof Error ? error.message : String(error);
         logger.error("Error stopping MCP server during shutdown", {
-          error: redactInlineSecrets(rawMsg),
+          error: sanitizeLogText(rawMsg),
         });
       }
       try {
@@ -53,7 +53,7 @@ export function registerStdioSignalShutdown(
         exitCode = 1;
         const rawMsg = error instanceof Error ? error.message : String(error);
         logger.error("Error disconnecting adapter during shutdown", {
-          error: redactInlineSecrets(rawMsg),
+          error: sanitizeLogText(rawMsg),
         });
       }
       onExit(exitCode);
@@ -105,7 +105,7 @@ async function runHttpShutdownSequence(
     exitCode = 1;
     const rawMsg = error instanceof Error ? error.message : String(error);
     logger.error(`Error during HTTP server shutdown (${step})`, {
-      error: redactInlineSecrets(rawMsg),
+      error: sanitizeLogText(rawMsg),
     });
   };
 

@@ -104,7 +104,7 @@ function parsePgBouncerUrl(
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new ValidationError(
-      `Invalid PgBouncer URL protocol '${parsed.protocol}' (expected postgres: or postgresql:)`,
+      `Invalid PgBouncer URL protocol '${sanitizeLogText(parsed.protocol)}' (expected postgres: or postgresql:)`,
     );
   }
   const port =
@@ -220,7 +220,7 @@ function parsePatroniUrls(raw: string): string[] {
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new ValidationError(
-        `Invalid Patroni URL protocol '${url.protocol}' (expected https: or http:)`,
+        `Invalid Patroni URL protocol '${sanitizeLogText(url.protocol)}' (expected https: or http:)`,
       );
     }
     if (url.username !== "" || url.password !== "") {
