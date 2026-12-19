@@ -68,6 +68,7 @@ src/
 │
 ├── server/
 │   ├── mcp-server.ts               # PostgresMcpServer setup, adapter registration, lifecycle
+│   ├── mcp-server-lifecycle.ts     # Audit resource teardown and partial-init rollback helpers
 │   ├── sdk-options.ts              # Frozen SDK_LOGGER + buildSdkServerOptions (OTel, SEP-2549 cacheHints)
 │   ├── bundled-skills.ts           # Async SEP-2640 SkillCatalog loader (skills/list, skills/get, skill://)
 │   ├── observability.ts            # Registers postgres://metrics & manages non-blocking SystemDb persistence
@@ -102,6 +103,7 @@ src/
 ├── audit/
 │   ├── types.ts                    # AuditEntry, AuditCategory, AuditConfig, BackupConfig, SnapshotMetadata, SnapshotContent
 │   ├── logger.ts                   # AuditLogger — async-buffered JSONL writer, recent() tail reader
+│   ├── logger-codec.ts             # Persisted JSONL audit parser & 48 KiB-bounded line serializer
 │   ├── logger-tail.ts              # Split-Path :ro JSONL audit tailing helper
 │   ├── interceptor.ts              # createAuditInterceptor() — wraps tool dispatch for write/admin logging + pre-mutation snapshots
 │   ├── backup-manager.ts           # BackupManager — gzip-compressed async snapshot capture, retention, stats, flush()
@@ -112,7 +114,7 @@ src/
 ├── utils/
 │   ├── logger.ts                   # Logger class (structured JSON, severity filtering, SENSITIVE_KEY_LIST)
 │   ├── module-logger.ts            # ModuleLogger class (per-module logger wrapper)
-│   ├── query-helpers.ts            # coerceNumber(), coerceLimit(), buildLimitClause(), DEFAULT_QUERY_LIMIT, toStr()
+│   ├── query-helpers.ts            # coerceNumber(), coerceStrictNumber(), coerceLimit(), buildLimitClause(), DEFAULT_QUERY_LIMIT, toStr()
 │   ├── query-validation.ts         # Shared SQL query validation helpers
 │   ├── identifiers.ts              # SQL identifier validation/sanitization
 │   ├── async-helpers.ts            # Retry, concurrency, and async execution helpers

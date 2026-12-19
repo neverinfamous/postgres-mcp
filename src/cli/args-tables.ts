@@ -184,8 +184,7 @@ export function printVersion(stream: NodeJS.WriteStream = process.stdout): void 
   stream.write(`postgres-mcp version ${VERSION}\n`);
 }
 
-export function printHelp(stream: NodeJS.WriteStream = process.stdout): void {
-  stream.write(`
+const HELP_TEXT = `
 postgres-mcp - PostgreSQL MCP Server
 
 Usage: postgres-mcp [options]
@@ -242,10 +241,41 @@ Audit Options:
   --audit-reads             Enable audit logging for read-scoped tool calls (default: off, env: AUDIT_READS)
   --audit-log-max-size <bytes>    Max log file size before rotation (default: 10485760, env: AUDIT_LOG_MAX_SIZE)
 
+Ecosystem Options (opt-in):
+  --pgbouncer <url>               PgBouncer admin connection URL
+  --pgbouncer-host <host>         PgBouncer admin host
+  --pgbouncer-port <port>         PgBouncer admin port (default: 6432)
+  --pgbouncer-user <user>         PgBouncer admin username
+  --pgbouncer-password <pass>     PgBouncer admin password
+  --pgbouncer-database <db>       PgBouncer admin database (default: pgbouncer)
+  --pgbouncer-ssl                 Enable SSL for PgBouncer connection
+  --pgbouncer-timeout <ms>        PgBouncer query timeout in ms (1000-60000)
+  --patroni-url <url>             Patroni REST API base URL
+  --patroni-urls <urls>           Comma-separated Patroni REST API URLs
+  --patroni-auth-token <token>    Patroni bearer auth token
+  --patroni-username <user>       Patroni Basic auth username
+  --patroni-password <pass>       Patroni Basic auth password
+  --patroni-tls-ca <path>         Patroni TLS CA certificate path
+  --patroni-tls-cert <path>       Patroni TLS client certificate path
+  --patroni-tls-key <path>        Patroni TLS client private key path
+  --patroni-allow-http            Allow plain HTTP Patroni URLs
+  --patroni-allow-private-ips     Allow RFC 1918 / loopback Patroni targets
+  --patroni-timeout <ms>          Patroni request timeout in ms (1000-60000)
+  --pgbackrest-path <path>        Path to pgbackrest binary
+  --pgbackrest-config <path>      Path to pgbackrest.conf
+  --pgbackrest-stanza <name>      Default pgBackRest stanza name
+  --pgbackrest-repo-path <path>   pgBackRest repository path
+  --pgbackrest-docker-container <name>  Run pgbackrest inside a Docker container
+  --pgbackrest-timeout <ms>       pgBackRest command timeout in ms (1000-600000)
+  --allow-pgbackrest-restore      Permit live PITR restores via pgBackRest
+
 Other:
   --version, -v             Show version
   --help, -h                Show this help
-\n`);
+\n`;
+
+export function printHelp(stream: NodeJS.WriteStream = process.stdout): void {
+  stream.write(HELP_TEXT);
 }
 
 export function buildOAuthFromEnv(

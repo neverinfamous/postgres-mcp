@@ -8,6 +8,7 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -29,15 +30,25 @@ export const RoleListSchemaBase = z.object({
     .optional()
     .describe("Include system roles (pg_* prefixed, default: false)"),
   limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(1000)
+    .unknown()
     .optional()
     .describe("Maximum number of roles to return (default: 50)"),
 });
 
-export const RoleListSchema = z.preprocess(defaultToEmpty, RoleListSchemaBase);
+export const RoleListSchema = z.preprocess(
+  defaultToEmpty,
+  RoleListSchemaBase.extend({
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(1, { error: "limit must be an integer between 1 and 1000" })
+        .max(1000, { error: "limit must be an integer between 1 and 1000" })
+        .optional(),
+    ),
+  }),
+);
 
 /**
  * pg_role_create — create a new role with optional attributes

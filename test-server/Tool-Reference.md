@@ -146,7 +146,7 @@ Query analysis, execution plans, statistics, index recommendations, diagnostics,
 | `pg_diagnose_database_performance` | Consolidates key performance metrics into a single actionable report with per-section health ratings and an overall score.                                                          |
 | `pg_detect_query_anomalies`        | Detects queries deviating from historical execution time norms using z-score analysis. Returns anomalous queries ranked by deviation severity.                                      |
 | `pg_detect_bloat_risk`             | Scores tables by bloat risk using dead tuple ratio, vacuum staleness, table size, and autovacuum effectiveness. Returns per-table scores (0–100).                                   |
-| `pg_detect_connection_spike`       | Detects unusual connection patterns by analyzing concentration by user, application, state, and wait events.                                                                        |
+| `pg_detect_connection_spike`       | Detects unusual connection patterns by analyzing concentration by user, application, and state.                                                                                     |
 
 ---
 

@@ -154,19 +154,19 @@ export const VectorCreateIndexSchemaBase = z.object({
     .optional()
     .describe("Skip if index already exists (default: false)"),
   lists: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("Number of lists for IVFFlat"),
   m: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("HNSW m parameter"),
   efConstruction: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("HNSW ef_construction parameter"),
   ef_construction: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
     .optional()
     .describe("Alias for efConstruction"),
   schema: z.string().optional().describe("Database schema (default: public)"),
@@ -180,7 +180,12 @@ export const VectorCreateIndexSchemaBase = z.object({
 });
 
 // Transformed schema with alias resolution
-export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.transform(
+export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
+  lists: z.preprocess(coerceNumber, z.number().optional()),
+  m: z.preprocess(coerceNumber, z.number().optional()),
+  efConstruction: z.preprocess(coerceNumber, z.number().optional()),
+  ef_construction: z.preprocess(coerceNumber, z.number().optional()),
+}).transform(
   (data, ctx) => {
     const resolvedType = data.type ?? data.method;
 
@@ -243,10 +248,12 @@ export const HybridSearchSchemaBase = z.object({
   queryText: z.string().optional().describe("Alias for text search query"),
   query: z.string().optional().describe("Alias for text search query"),
   vectorWeight: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Weight for vector score (0-1, default: 0.5)"),
   limit: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Max results (1-1000, default: 10)"),
   select: z
     .array(z.string())
@@ -255,6 +262,7 @@ export const HybridSearchSchemaBase = z.object({
 });
 
 export const HybridSearchSchema = HybridSearchSchemaBase.extend({
+  vectorWeight: z.preprocess(coerceNumber, z.number().optional()),
   limit: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
 }).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
@@ -298,16 +306,20 @@ export const VectorClusterSchemaBase = z.object({
   column: z.string().optional().describe("Vector column"),
   col: z.string().optional().describe("Alias for column"),
   k: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Number of clusters (1-100)"),
   clusters: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Alias for k (number of clusters, 1-100)"),
   iterations: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Max iterations (1-100, default: 10)"),
   sampleSize: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Sample size for large tables (1-100000)"),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
@@ -358,19 +370,24 @@ export const VectorDimensionReduceSchemaBase = z.object({
     .optional()
     .describe("ID column to include in results (default: id)"),
   limit: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Max rows to process (default: 5, max: 100)"),
   targetDimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Target number of dimensions (1-16000)"),
   target_dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Alias for targetDimensions"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Alias for targetDimensions"),
   seed: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Random seed for reproducibility"),
   summarize: z
     .boolean()
@@ -386,6 +403,7 @@ export const VectorDimensionReduceSchema =
     targetDimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
     target_dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
     dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
+    seed: z.preprocess(coerceNumber, z.number().optional()),
   }).transform((data) => ({
     vector: data.vector,
     table: data.table ?? data.tableName,
@@ -408,7 +426,8 @@ export const EmbedSchemaBase = z.object({
     .optional()
     .describe("Model name (ignored, for compatibility)"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .unknown()
+    .optional()
     .describe("Vector dimensions (1-16000, default: 384)"),
   summarize: z
     .boolean()

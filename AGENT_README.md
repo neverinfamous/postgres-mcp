@@ -59,7 +59,7 @@ postgres-mcp/
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (30 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (356 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
-│   ├── audit/ (11 files)                         # JSONL audit logging and snapshot/diff tracking
+│   ├── audit/ (12 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (18 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
 │   ├── codemode/ (27 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
@@ -67,7 +67,7 @@ postgres-mcp/
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (12 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
-│   ├── server/ (14 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
+│   ├── server/ (15 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (14 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (34 files)                         # SQL identifier quoting, error formatting, and token estimation

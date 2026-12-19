@@ -112,7 +112,14 @@ export const ConnectionSpikeInputBase = z.object({
 export const ConnectionSpikeInput = z.preprocess(
   defaultToEmpty,
   z.object({
-    warningPercent: z.preprocess(coerceStrictNumber, z.number().min(0).max(100).optional()),
+    warningPercent: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .min(10, { error: "warningPercent must be between 10 and 100" })
+        .max(100, { error: "warningPercent must be between 10 and 100" })
+        .optional(),
+    ),
   }),
 );
 
@@ -221,8 +228,8 @@ export const BloatRiskInput = z.preprocess(
       z
         .number()
         .int()
-        .min(0, { error: "minRows must be between 0 and 1000000000" })
-        .max(1_000_000_000, { error: "minRows must be between 0 and 1000000000" })
+        .min(0, { error: "minRows must be between 0 and 1000000" })
+        .max(1_000_000, { error: "minRows must be between 0 and 1000000" })
         .optional(),
     ),
   }),

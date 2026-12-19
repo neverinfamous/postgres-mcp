@@ -7,6 +7,12 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { parseArgs, printHelp } from "../args.js";
+import {
+  INT_ACC_FLAGS,
+  INT_RESULT_FLAGS,
+  STRING_ACC_FLAGS,
+  STRING_RESULT_FLAGS,
+} from "../args-tables.js";
 
 describe("parseArgs", () => {
   const originalEnv = process.env;
@@ -704,6 +710,27 @@ describe("parseArgs", () => {
       expect(output).toContain("--postgres");
       expect(output).toContain("--oauth-enabled");
       spy.mockRestore();
+    });
+
+    it("should document every mapped flag and ecosystem boolean flag", () => {
+      const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+      printHelp();
+      const output = spy.mock.calls[0]?.[0] as string;
+      spy.mockRestore();
+
+      const allFlags = [
+        ...STRING_RESULT_FLAGS.keys(),
+        ...INT_RESULT_FLAGS.keys(),
+        ...STRING_ACC_FLAGS.keys(),
+        ...INT_ACC_FLAGS.keys(),
+        "--pgbouncer-ssl",
+        "--patroni-allow-http",
+        "--patroni-allow-private-ips",
+        "--allow-pgbackrest-restore",
+      ];
+      for (const flag of allFlags) {
+        expect(output, `printHelp() missing flag ${flag}`).toContain(flag);
+      }
     });
   });
 });
