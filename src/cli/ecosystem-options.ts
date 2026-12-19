@@ -121,10 +121,7 @@ function parsePgBouncerUrl(
     sslMode === "verify-ca" ||
     sslMode === "verify-full";
   const envSsl = parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL");
-  const ssl =
-    options.pgbouncerSsl ??
-    (fromEnv ? envSsl : undefined) ??
-    sslFromUrl;
+  const ssl = sslFromUrl || options.pgbouncerSsl === true || (fromEnv && envSsl === true);
   let user: string;
   let password: string;
   let database: string;

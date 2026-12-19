@@ -681,12 +681,18 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     }
   });
 
-  it("prevents PGBOUNCER_SSL=false env from downgrading explicit --pgbouncer URL sslmode=require (M-A1)", () => {
-    const cfg = buildPgBouncerConfig(
-      { pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer?sslmode=require" },
+  it("prevents PGBOUNCER_SSL=false and pgbouncerSsl: false from downgrading URL sslmode=require (M-A1)", () => {
+    const cliCfg = buildPgBouncerConfig(
+      { pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer?sslmode=require", pgbouncerSsl: false },
       { PGBOUNCER_SSL: "false" },
     );
-    expect(cfg?.ssl).toBe(true);
+    expect(cliCfg?.ssl).toBe(true);
+
+    const envCfg = buildPgBouncerConfig(
+      {},
+      { PGBOUNCER_URL: "postgres://admin:pass@pb.local:6432/pgbouncer?sslmode=require", PGBOUNCER_SSL: "false" },
+    );
+    expect(envCfg?.ssl).toBe(true);
 
     expect(() =>
       buildPgBouncerConfig(
