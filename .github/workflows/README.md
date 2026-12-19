@@ -16,7 +16,7 @@ flowchart LR
     subgraph CI["CI"]
         GK["gatekeeper (orchestrator)"]
         LT["lint-and-test"]
-        E2E["e2e (Playwright + PG 18)"]
+        E2E["e2e (Playwright + PG 17)"]
     end
 
     subgraph Security["Security"]
@@ -43,7 +43,6 @@ flowchart LR
     DP -->|after image scan and push| NPM
 
     PR --> LT
-    PR --> E2E
     PR --> CQL
     PR --> SS
     PR --> SU
@@ -70,14 +69,14 @@ flowchart LR
 | :--- | :--- | :--- |
 | [gatekeeper.yml](gatekeeper.yml) | `push` to `main` / tag `v*` | Orchestrates parallel CI and security fan-out (`lint`, `codeql`, `secrets`, `trivy`) and gates `docker-publish` strictly on `refs/tags/v*` when all four gates pass |
 | [lint-and-test.yml](lint-and-test.yml) | PR to `main` / `workflow_call` | ESLint, strict `typecheck`, `build`, Vitest unit tests (Node 24.x & 26.x), `pnpm audit`, and container HTTP smoke test (`ALLOWED_IO_ROOTS=/tmp`) |
-| [e2e.yml](e2e.yml) | PR to `main` / `workflow_dispatch` | Full Playwright E2E suite against live PostgreSQL + extensions (`pgvector`, `PostGIS`, `pg_cron`, `pgcrypto`, `citext`, `ltree`, `HypoPG`) |
+| [e2e.yml](e2e.yml) | `workflow_dispatch` / `workflow_call` | Full Playwright E2E suite against stock `postgres:17` |
 
 ### Security Scanning
 
 | File | Trigger | Purpose |
 | :--- | :--- | :--- |
 | [codeql.yml](codeql.yml) | PR / weekly schedule / `workflow_dispatch` / `workflow_call` | GitHub CodeQL static analysis for `javascript-typescript` and `actions` |
-| [secrets-scanning.yml](secrets-scanning.yml) | PR to `main` / `workflow_call` | Verified-secret detection with TruffleHog and Gitleaks |
+| [secrets-scanning.yml](secrets-scanning.yml) | `push` / PR to `main` / `workflow_call` | Verified-secret detection with TruffleHog and Gitleaks |
 | [security-update.yml](security-update.yml) | PR / weekly schedule / `workflow_dispatch` / `workflow_call` | Trivy container vulnerability scan (`CRITICAL`/`HIGH`/`MEDIUM`), SARIF upload to GitHub Security, and automated issue creation on scheduled failure |
 
 ### Release & Publishing
@@ -124,4 +123,3 @@ push tag v*
 | `DOCKER_USERNAME` | `gatekeeper` → `docker-publish` | Docker Hub authentication (`writenotenow/postgres-mcp`) |
 | `DOCKER_PASSWORD` | `gatekeeper` → `docker-publish` | Docker Hub access token |
 | `NPM_TOKEN` | `gatekeeper` → `docker-publish` → `publish-npm` | npm registry publishing (`@neverinfamous/postgres-mcp`) with OIDC provenance |
-| `GITLEAKS_LICENSE` | `secrets-scanning` | Gitleaks license key (if configured for organization repos) |

@@ -2,7 +2,7 @@
 
 Complete reference of all **320 tools** organized by their 29 tool groups. Workload meta-groups and blacklist filters automatically include Code Mode (`pg_execute_code`) for token-efficient operations (add `,codemode` explicitly when whitelisting raw groups).
 
-> Use [Tool Filtering](Tool-Filtering) to select the groups you need. See [Code Mode](Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
+> Use [Tool Filtering](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering) to select the groups you need. See [Code Mode](https://github.com/neverinfamous/postgres-mcp/wiki/Code-Mode) for the `pg.*` API that exposes every tool below through sandboxed JavaScript.
 
 ---
 
