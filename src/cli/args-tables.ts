@@ -219,7 +219,7 @@ OAuth Options:
   --oauth-issuer <url>      Authorization server URL (issuer)
   --oauth-audience <aud>    Expected token audience
   --oauth-jwks-uri <url>    JWKS URI (auto-discovered from issuer if not set)
-  --oauth-clock-tolerance   Clock tolerance in seconds (default: 60)
+  --oauth-clock-tolerance <seconds>  Clock tolerance in seconds (default: 60)
 
 Audit Options:
   --audit-log <path>        Enable JSONL audit trail for write/admin tool calls
