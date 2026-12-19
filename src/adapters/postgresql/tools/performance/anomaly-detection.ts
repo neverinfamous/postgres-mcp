@@ -189,7 +189,7 @@ function buildBloatRecommendations(
   const recommendations: string[] = [];
   if (deadPct >= 10)
     recommendations.push(
-      `Run VACUUM ANALYZE on ${sanitizeLogText(schema)}.${sanitizeLogText(tableName)}`,
+      `Run VACUUM ANALYZE on ${fenceUntrustedContent(`${sanitizeLogText(schema)}.${sanitizeLogText(tableName)}`)}`,
     );
   if (neverVacuumed && deadTuples > 0) recommendations.push("Table has never been vacuumed — run VACUUM");
   if (autovacuumCount === 0 && deadTuples > 1000) recommendations.push("Autovacuum has never run — check autovacuum settings");
@@ -288,7 +288,7 @@ async function handleDetectBloatRisk(
                  ELSE 0 END AS dead_pct,
                last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,
                vacuum_count, autovacuum_count, autoanalyze_count,
-               EXTRACT(EPOCH FROM (now() - COALESCE(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum,
+               EXTRACT(EPOCH FROM (now() - GREATEST(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum,
                pg_total_relation_size(relid) AS total_bytes
         FROM pg_stat_user_tables
         WHERE n_live_tup >= ${String(minRows)} ${schemaFilter}

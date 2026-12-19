@@ -360,8 +360,8 @@ export class BackupManager {
     await this.ensureDirectory();
 
     const timestamp = new Date().toISOString();
-    const safeTarget = target.replace(/[^a-zA-Z0-9_-]/g, "_");
-    const safeTool = tool.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const safeTarget = target.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+    const safeTool = tool.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
     const filename = `${timestamp.replace(/[:.]/g, "-")}_${safeTool}_${safeTarget}_${randomUUID().slice(0, 8)}${SNAPSHOT_EXT}`;
 
     const content: SnapshotContent = {

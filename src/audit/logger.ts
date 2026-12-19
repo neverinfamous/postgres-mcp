@@ -10,9 +10,9 @@
  */
 
 import { constants as fsConstants, type Stats } from "node:fs";
-import { chmod, lstat, mkdir, open, rename } from "node:fs/promises";
+import { lstat, mkdir, open, rename } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { isEnoentError } from "./backup-io.js";
+import { isEnoentError, safeChmod } from "./backup-io.js";
 import { parseAuditEntry, serializeAuditLine } from "./logger-codec.js";
 import {
   readRecentAuditJsonl,
@@ -145,7 +145,7 @@ export class AuditLogger {
       }
     }
 
-    if (this.buffer.length >= BUFFER_HIGH_WATER) {
+    if (this.buffer.length >= BUFFER_HIGH_WATER && this.activeFlush === null) {
       void this.flush();
     }
   }
@@ -293,7 +293,7 @@ export class AuditLogger {
     await this.assertNotSymlink(dirPath);
     try {
       await mkdir(dirPath, { recursive: true, mode: 0o700 });
-      await chmod(dirPath, 0o700).catch(() => undefined);
+      await safeChmod(dirPath, 0o700);
       this.dirEnsured = true;
     } catch (error: unknown) {
       this.dirEnsured = false;

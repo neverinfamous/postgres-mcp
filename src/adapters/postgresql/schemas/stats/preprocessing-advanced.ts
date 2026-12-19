@@ -15,6 +15,27 @@ import {
   parseSchemaTable,
 } from "./preprocessing-shared.js";
 
+function normalizeTimeSeriesInterval(raw: string): string {
+  let interval = raw.toLowerCase().trim();
+  const shorthand = Object.hasOwn(INTERVAL_SHORTHANDS, interval)
+    ? INTERVAL_SHORTHANDS[interval]
+    : undefined;
+  if (shorthand !== undefined) {
+    interval = shorthand;
+  }
+  const match = /^\d+\s*(\w+?)s?$/.exec(interval);
+  if (match?.[1] !== undefined) {
+    interval = match[1];
+  }
+  if (
+    interval.endsWith("s") &&
+    VALID_INTERVALS.some((unit) => unit === interval.slice(0, -1))
+  ) {
+    interval = interval.slice(0, -1);
+  }
+  return interval;
+}
+
 /**
  * Preprocess time series parameters:
  * - Extract interval unit from PostgreSQL-style intervals ('1 day' → 'day', '2 hours' → 'hour')
@@ -57,31 +78,7 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
   }
 
   if (typeof result["interval"] === "string") {
-    let interval = result["interval"].toLowerCase().trim();
-
-    // Handle shorthands: daily → day, hourly → hour, etc.
-    const shorthand = Object.hasOwn(INTERVAL_SHORTHANDS, interval)
-      ? INTERVAL_SHORTHANDS[interval]
-      : undefined;
-    if (shorthand !== undefined) {
-      interval = shorthand;
-    }
-
-    // Extract unit from PostgreSQL-style interval: '1 day', '2 hours', etc.
-    const match = /^\d+\s*(\w+?)s?$/.exec(interval);
-    if (match?.[1] !== undefined) {
-      interval = match[1];
-    }
-
-    // Handle plural forms: 'days' → 'day', 'hours' → 'hour'
-    if (
-      interval.endsWith("s") &&
-      VALID_INTERVALS.some((unit) => unit === interval.slice(0, -1))
-    ) {
-      interval = interval.slice(0, -1);
-    }
-
-    result["interval"] = interval;
+    result["interval"] = normalizeTimeSeriesInterval(result["interval"]);
   } else if (result["interval"] === undefined) {
     // Default interval to 'day' if not provided
     result["interval"] = "day";

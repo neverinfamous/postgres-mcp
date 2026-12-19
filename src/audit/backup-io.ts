@@ -57,6 +57,19 @@ function logSnapshotIoWarning(action: string, path: string, err: unknown): void 
   );
 }
 
+export async function safeChmod(targetPath: string, mode: number): Promise<void> {
+  try {
+    await chmod(targetPath, mode);
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? err.code
+        : undefined;
+    if (code === "ENOSYS" || code === "EINVAL") return;
+    logSnapshotIoWarning("chmod", targetPath, err);
+  }
+}
+
 export async function ensureSnapshotDirectory(
   snapshotDir: string,
   allowedIoRoots: readonly string[] | undefined,
@@ -74,7 +87,7 @@ export async function ensureSnapshotDirectory(
     );
   }
   await mkdir(snapshotDir, { recursive: true, mode: 0o700 });
-  await chmod(snapshotDir, 0o700).catch(() => undefined);
+  await safeChmod(snapshotDir, 0o700);
 }
 
 export async function readDecompressedSnapshotFile(
@@ -156,7 +169,7 @@ export async function queueCompressedSnapshotWrite(
       } finally {
         await fh.close();
       }
-      await chmod(tmpPath, 0o600).catch(() => undefined);
+      await safeChmod(tmpPath, 0o600);
       await rename(tmpPath, filePath);
       if (onWriteSuccess) {
         await onWriteSuccess();
