@@ -78,7 +78,7 @@ export const UnusedIndexesSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     minSize: z.string().optional(),
-    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
     summary: z.boolean().optional(),
   }),
 );
@@ -98,7 +98,7 @@ export const DuplicateIndexesSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 

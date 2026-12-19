@@ -60,7 +60,7 @@ async function handleStatStatements(
       rawTruncate === undefined ? 100 : rawTruncate === 0 ? null : rawTruncate;
 
     const result = await adapter.executeQuery(
-      `SELECT query, calls, total_exec_time as total_time,
+      `SELECT LEFT(query, 4096) as query, calls, total_exec_time as total_time,
               mean_exec_time as mean_time, rows,
               shared_blks_hit, shared_blks_read,
               COUNT(*) OVER() as total_count
@@ -133,16 +133,14 @@ function formatSafeTruncatedQuery(
   truncateLen: number | null,
 ): { query: string; queryTruncated: boolean } {
   const raw = typeof queryVal === "string" ? queryVal : "";
-  const queryTruncated = truncateLen !== null && raw.length > truncateLen;
+  const redacted = raw === "" ? "" : sanitizeLogText(redactPgSqlLiterals(raw));
+  const effectiveMax = truncateLen === null ? 4096 : Math.min(truncateLen, 4096);
+  const queryTruncated = redacted.length > effectiveMax;
   const truncatedQuery = queryTruncated
-    ? raw.substring(0, truncateLen) + "..."
-    : raw;
+    ? redacted.substring(0, effectiveMax) + "..."
+    : redacted;
   const query =
-    truncatedQuery === ""
-      ? ""
-      : fenceUntrustedContent(
-          sanitizeLogText(redactPgSqlLiterals(truncatedQuery)),
-        );
+    truncatedQuery === "" ? "" : fenceUntrustedContent(truncatedQuery);
   return { query, queryTruncated };
 }
 
@@ -194,7 +192,7 @@ export function createStatActivityTool(
         const sql = `SELECT pid, usename, datname, client_addr, state,
                         query_start, state_change,
                         now() - query_start as duration,
-                        query
+                        LEFT(query, 4096) as query
                         FROM pg_stat_activity
                         WHERE pid != pg_backend_pid()
                           AND backend_type = 'client backend'
@@ -248,7 +246,7 @@ async function handleQueryPlanStats(
       rawTruncate === undefined ? 100 : rawTruncate === 0 ? null : rawTruncate;
 
     const result = await adapter.executeQuery(
-      `SELECT query, calls, total_plan_time, mean_plan_time, total_exec_time,
+      `SELECT LEFT(query, 4096) as query, calls, total_plan_time, mean_plan_time, total_exec_time,
               mean_exec_time, rows,
               CASE WHEN total_plan_time + total_exec_time > 0
                 THEN round((100.0 * total_plan_time / (total_plan_time + total_exec_time))::numeric, 2)

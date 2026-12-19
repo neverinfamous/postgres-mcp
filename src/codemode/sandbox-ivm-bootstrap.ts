@@ -17,6 +17,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeFnCall = Function.prototype.call;
   const nativeApply = Reflect.apply;
   const nativeStrSlice = String.prototype.slice;
+  const nativeStrIndexOf = String.prototype.indexOf;
   const nativeStrCharCodeAt = String.prototype.charCodeAt;
   const nativeRegexExec = RegExp.prototype.exec;
   const nativeSymbolReplace = RegExp.prototype[Symbol.replace];
@@ -42,6 +43,9 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeSetAdd = Set.prototype.add;
   const nativeSetDelete = Set.prototype.delete;
   const nativeSetValues = Set.prototype.values;
+  const nativeWeakMapGet = WeakMap.prototype.get;
+  const nativeWeakMapSet = WeakMap.prototype.set;
+  const nativeReflectGet = Reflect.get;
   const nativeMapEntries = Map.prototype.entries;
   const nativeDefineProperty = Object.defineProperty;
   const nativeDefineProperties = Object.defineProperties;
@@ -339,6 +343,7 @@ ${SANDBOX_FORMAT_LOG_JS}
         break;
       }
     }
+    if (sandboxEnded || activeLogRef === null) return;
     activeLogRef.applyIgnored(undefined, [level, msg], { arguments: { copy: true } });
   };
 
@@ -374,15 +379,15 @@ ${SANDBOX_FORMAT_LOG_JS}
       if (prop === "then") return target.then.bind(target);
       if (prop === "catch") return target.catch.bind(target);
       if (prop === "finally") return target.finally.bind(target);
-      if (typeof prop === "string" && !PROMISE_PASSTHROUGH.has(prop)) {
-        const methodName = promiseMethodNames.get(target) || "method";
-        throw new Error("Attempted to access property '" + prop + "' on a Promise object. Did you forget to 'await' the tool call? (e.g. const result = await pg.group." + methodName + "(...))");
+      if (typeof prop === "string" && !nativeApply(nativeSetHas, PROMISE_PASSTHROUGH, [prop])) {
+        const methodName = nativeApply(nativeWeakMapGet, promiseMethodNames, [target]) || "method";
+        throw new NativeError("Attempted to access property '" + prop + "' on a Promise object. Did you forget to 'await' the tool call? (e.g. const result = await pg.group." + methodName + "(...))");
       }
-      return Reflect.get(target, prop);
+      return nativeReflectGet(target, prop);
     }
   };
   const wrapPromiseFn = function(promise, methodName) {
-    promiseMethodNames.set(promise, methodName);
+    nativeApply(nativeWeakMapSet, promiseMethodNames, [promise, methodName]);
     return new NativeProxy(promise, promiseProxyHandler);
   };
   nativeDefineProperty(globalThis, "wrapPromise", { value: wrapPromiseFn, writable: false, configurable: false, enumerable: false });

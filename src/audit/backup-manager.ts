@@ -348,7 +348,7 @@ export class BackupManager {
       );
       ddl += "-- Could not enumerate schema objects\n";
     }
-    return this.writeSnapshot(toolName, safeSchema, schema, requestId, ddl);
+    return this.writeSnapshot(toolName, safeSchema, safeSchema, requestId, ddl);
   }
 
   private async writeSnapshot(

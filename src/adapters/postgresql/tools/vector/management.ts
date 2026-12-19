@@ -443,6 +443,9 @@ export function createVectorEmbedTool(): ToolDefinition {
         if (!Number.isSafeInteger(dims) || dims < 1 || dims > 16_000) {
           return Promise.resolve({ success: false, error: `Validation error: dimensions must be an integer between 1 and 16000, received "${String(parsed.dimensions)}"`, code: "VALIDATION_ERROR", category: "validation", suggestion: "Provide an integer value between 1 and 16000 for dimensions (e.g., 384, 768, 1536)" });
         }
+        if (dims * parsed.text.length > 10_000_000) {
+          return Promise.resolve({ success: false, error: "Validation error: embedding work (dimensions * text length) exceeds maximum allowed (10000000)", code: "VALIDATION_ERROR", category: "validation" });
+        }
         const shouldSummarize = parsed.summarize ?? true;
 
         const vector: number[] = [];

@@ -391,7 +391,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         if (parsed && typeof parsed === "object" && parsed.__isHostError) {
           throw new NativeError(parsed.message);
         }
-        const revived = resJson.indexOf('"Buffer"') !== -1 ? globalThis.__revive_sandbox_buffers(parsed) : parsed;
+        const revived = nativeApply(nativeStrIndexOf, resJson, ['"Buffer"']) !== -1 ? globalThis.__revive_sandbox_buffers(parsed) : parsed;
         return globalThis.wrapResult(revived);
       });
       return globalThis.wrapPromise(promise, methodName);

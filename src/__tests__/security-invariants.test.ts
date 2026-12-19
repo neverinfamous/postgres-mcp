@@ -72,6 +72,8 @@ import {
 import { coerceStrictNumber } from "../utils/query-helpers.js";
 import { createPerformanceResource } from "../adapters/postgresql/resources/performance.js";
 import { getPerformanceTools } from "../adapters/postgresql/tools/performance/index.js";
+import { getVectorTools } from "../adapters/postgresql/tools/vector/index.js";
+import { JsonbPrettySchema } from "../adapters/postgresql/schemas/jsonb/pretty.js";
 import {
   createMockPostgresAdapter,
   createMockRequestContext,
@@ -1057,5 +1059,22 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       mockAdapter.executeQuery.mock.calls.at(-1)?.[0] ?? "",
     );
     expect(executedSql).toContain("LIMIT 100");
+  });
+
+  it("caps pg_vector_embed combined work (dims * text.length) and JsonbPrettySchema.limit", async () => {
+    const mockAdapter = createMockPostgresAdapter();
+    const vecTools = getVectorTools(mockAdapter as unknown as PostgresAdapter);
+    const embedTool = vecTools.find((t) => t.name === "pg_vector_embed");
+    expect(embedTool).toBeDefined();
+    const res = (await embedTool!.handler(
+      { text: "a".repeat(100_000), dimensions: 16_000 },
+      createMockRequestContext(),
+    )) as Record<string, unknown>;
+    expect(res["success"]).toBe(false);
+    expect(String(res["error"])).toContain("embedding work");
+
+    expect(() =>
+      JsonbPrettySchema.parse({ table: "t", column: "c", limit: 10_000 }),
+    ).toThrow();
   });
 });

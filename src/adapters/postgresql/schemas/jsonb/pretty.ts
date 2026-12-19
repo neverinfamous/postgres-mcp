@@ -57,7 +57,7 @@ export const JsonbPrettySchema = z.preprocess(
     limit: z
       .preprocess(
         parseStrictPositiveInt,
-        z.number().int().min(1).refine(Number.isSafeInteger, {
+        z.number().int().min(1).max(1000).refine(Number.isSafeInteger, {
           error: "limit must be a safe positive integer",
         }).optional(),
       )

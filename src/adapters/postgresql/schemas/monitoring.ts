@@ -54,7 +54,7 @@ export const TableSizesSchema = z.preprocess(
     pattern: z.string().optional(),
     table: z.string().optional(),
     name: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()).optional(),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(10_000).optional()).optional(),
   }).transform((data) => ({
     schema: data.schema,
     pattern: data.pattern ?? data.table ?? data.name,
@@ -92,7 +92,7 @@ export const ShowSettingsSchema = z.preprocess(
     like: z.string().optional(),
     setting: z.string().optional(),
     name: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()).optional(),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(10_000).optional()).optional(),
   }).transform((data) => {
     // Resolve alias: like, setting or name → pattern
     const pattern = data.pattern ?? data.like ?? data.setting ?? data.name;

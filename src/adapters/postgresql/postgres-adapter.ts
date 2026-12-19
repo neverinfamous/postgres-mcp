@@ -219,7 +219,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
-        `Query failed: ${message}`,
+        `Query failed: ${sanitizeLogText(message)}`,
         { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
         error instanceof Error ? { cause: error } : undefined,
       );
@@ -256,7 +256,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
-        `Query failed: ${message}`,
+        `Query failed: ${sanitizeLogText(message)}`,
         { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
         error instanceof Error ? { cause: error } : undefined,
       );
@@ -299,7 +299,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
-        `Query failed: ${message}`,
+        `Query failed: ${sanitizeLogText(message)}`,
         { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
         error instanceof Error ? { cause: error } : undefined,
       );
