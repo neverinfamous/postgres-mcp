@@ -11,6 +11,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { fenceSqlField } from "./helpers.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LocksSchemaBase,
@@ -29,6 +30,17 @@ import {
 } from "./helpers.js";
 
 // ─── pg_locks ────────────────────────────────────────────────────────────────
+
+function formatLockRow(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...row,
+    ...(typeof row["usename"] === "string" ? { usename: sanitizeLogText(row["usename"]) } : {}),
+    ...(typeof row["relation"] === "string" ? { relation: sanitizeLogText(row["relation"]) } : {}),
+    ...("query" in row ? { query: fenceSqlField(row["query"]) } : {}),
+    ...("blocked_query" in row ? { blocked_query: fenceSqlField(row["blocked_query"]) } : {}),
+    ...("blocking_query" in row ? { blocking_query: fenceSqlField(row["blocking_query"]) } : {}),
+  };
+}
 
 export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -75,16 +87,7 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
         const allRows = result.rows ?? [];
         const truncated = allRows.length > limit;
         const rawLocks = truncated ? allRows.slice(0, limit) : allRows;
-        const locks = rawLocks.map((row: Record<string, unknown>) => ({
-          ...row,
-          ...("query" in row ? { query: fenceSqlField(row["query"]) } : {}),
-          ...("blocked_query" in row
-            ? { blocked_query: fenceSqlField(row["blocked_query"]) }
-            : {}),
-          ...("blocking_query" in row
-            ? { blocking_query: fenceSqlField(row["blocking_query"]) }
-            : {}),
-        }));
+        const locks = rawLocks.map(formatLockRow);
         return {
           success: true as const,
           locks,

@@ -154,6 +154,12 @@ function formatActivityConnectionRow(
   );
   return {
     ...row,
+    ...(typeof row["usename"] === "string"
+      ? { usename: sanitizeLogText(row["usename"]) }
+      : {}),
+    ...(typeof row["datname"] === "string"
+      ? { datname: sanitizeLogText(row["datname"]) }
+      : {}),
     query,
     queryTruncated,
   };
