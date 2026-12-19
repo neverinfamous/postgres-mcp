@@ -173,6 +173,11 @@ function reduceVectorProjection(
   seed: number,
 ): number[] {
   const originalDim = vector.length;
+  if (originalDim * targetDim > 10_000_000) {
+    throw new ValidationError(
+      "Projection size (originalDimensions * targetDimensions) exceeds maximum allowed work (10,000,000)",
+    );
+  }
   const seededRandom = (s: number): number => {
     const x = Math.sin(s) * 10000;
     return x - Math.floor(x);
@@ -327,14 +332,14 @@ async function handleVectorDimensionReduce(
         "targetDimensions (or dimensions alias) is required",
       );
     }
-    if (isNaN(targetDim) || targetDim <= 0) {
+    if (!Number.isSafeInteger(targetDim) || targetDim < 1 || targetDim > 16_000) {
       return {
         success: false,
-        error: `Validation error: targetDimensions must be a positive number, received "${String(parsed.targetDimensions)}"`,
+        error: `Validation error: targetDimensions must be an integer between 1 and 16000, received "${String(parsed.targetDimensions)}"`,
         code: "VALIDATION_ERROR",
         category: "validation",
         suggestion:
-          "Provide a positive numeric value for targetDimensions (e.g., 128, 256)",
+          "Provide an integer value between 1 and 16000 for targetDimensions (e.g., 128, 256)",
       };
     }
     const seed = parsed.seed ?? 42;
@@ -431,17 +436,12 @@ export function createVectorEmbedTool(): ToolDefinition {
           });
         }
 
+        if (parsed.text.length > 100_000) {
+          return Promise.resolve({ success: false, error: "Validation error: text exceeds maximum length of 100000 characters", code: "VALIDATION_ERROR", category: "validation", suggestion: "Shorten text to at most 100000 characters" });
+        }
         const dims = parsed.dimensions ?? 384;
-
-        if (isNaN(dims) || dims <= 0) {
-          return Promise.resolve({
-            success: false,
-            error: `Validation error: dimensions must be a positive number, received "${String(parsed.dimensions)}"`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            suggestion:
-              "Provide a positive numeric value for dimensions (e.g., 384, 768, 1536)",
-          });
+        if (!Number.isSafeInteger(dims) || dims < 1 || dims > 16_000) {
+          return Promise.resolve({ success: false, error: `Validation error: dimensions must be an integer between 1 and 16000, received "${String(parsed.dimensions)}"`, code: "VALIDATION_ERROR", category: "validation", suggestion: "Provide an integer value between 1 and 16000 for dimensions (e.g., 384, 768, 1536)" });
         }
         const shouldSummarize = parsed.summarize ?? true;
 

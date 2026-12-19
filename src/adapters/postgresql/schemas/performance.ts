@@ -262,7 +262,7 @@ export const BloatCheckSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max rows to return (default: 20, use 0 for all)"),
+    .describe("Max rows to return (default: 20, max: 100; 0 uses max 100)"),
 });
 
 export const BloatCheckSchema = z.preprocess(
@@ -270,7 +270,7 @@ export const BloatCheckSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).optional()),
+    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(100).optional()),
   }),
 );
 

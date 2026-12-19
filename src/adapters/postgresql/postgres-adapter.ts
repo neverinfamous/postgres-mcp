@@ -147,7 +147,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       });
     } catch (error: unknown) {
       this.pool = null;
-      throw new ConnectionError(`Failed to connect: ${String(error)}`);
+      throw new ConnectionError(`Failed to connect: ${sanitizeLogText(String(error))}`);
     }
   }
 
@@ -205,6 +205,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
+    assertNoCopyProgram(sql);
     if (!this.pool) {
       throw new ConnectionError("Not connected to database");
     }
@@ -219,7 +220,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
         `Query failed: ${message}`,
-        { sql: redactPgSqlLiterals(sanitizeLogText(sql)) },
+        { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
         error instanceof Error ? { cause: error } : undefined,
       );
     }
@@ -256,7 +257,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
         `Query failed: ${message}`,
-        { sql: redactPgSqlLiterals(sanitizeLogText(sql)) },
+        { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
         error instanceof Error ? { cause: error } : undefined,
       );
     }
@@ -299,7 +300,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       const message = error instanceof Error ? error.message : String(error);
       throw new QueryError(
         `Query failed: ${message}`,
-        { sql: redactPgSqlLiterals(sanitizeLogText(sql)) },
+        { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
         error instanceof Error ? { cause: error } : undefined,
       );
     }

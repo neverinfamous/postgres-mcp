@@ -15,6 +15,10 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { fenceSqlField } from "./helpers.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -352,7 +356,7 @@ async function diagnoseTopTables(
     const inserts = toNum(row["inserts"]);
     if (deadTuples > 10000 && inserts > 0 && deadTuples / inserts > 0.5) {
       recommendations.push(
-        `Table ${String(row["schema"])}.${String(row["table"])} has high dead tuples (${String(deadTuples)}) — run pg_vacuum_analyze`,
+        `Table ${fenceUntrustedContent(sanitizeLogText(`${String(row["schema"])}.${String(row["table"])}`))} has high dead tuples (${String(deadTuples)}) — run pg_vacuum_analyze`,
       );
       break; // Only recommend once
     }
@@ -364,7 +368,7 @@ async function diagnoseTopTables(
     const idxScan = toNum(row["idx_scan"]);
     if (seqScan > 1000 && idxScan === 0) {
       recommendations.push(
-        `Table ${String(row["schema"])}.${String(row["table"])} has ${String(seqScan)} seq scans and 0 index scans — add indexes`,
+        `Table ${fenceUntrustedContent(sanitizeLogText(`${String(row["schema"])}.${String(row["table"])}`))} has ${String(seqScan)} seq scans and 0 index scans — add indexes`,
       );
       break;
     }

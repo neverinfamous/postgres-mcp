@@ -207,7 +207,7 @@ export function createPerformanceResource(
     description: "Query performance metrics from pg_stat_statements",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const extResult = await adapter.executeQuery(`

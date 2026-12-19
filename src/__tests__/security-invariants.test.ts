@@ -62,7 +62,16 @@ import {
 import { validateQuery } from "../utils/query-validation.js";
 import { readBoundedRegularFile } from "../cli/bounded-file-reader.js";
 import { ShowSettingsSchema } from "../adapters/postgresql/schemas/monitoring.js";
-import { VectorSearchSchema } from "../adapters/postgresql/schemas/vector/input.js";
+import {
+  VectorSearchSchema,
+  EmbedSchemaBase,
+  VectorClusterSchemaBase,
+  VectorDimensionReduceSchemaBase,
+  HybridSearchSchemaBase,
+} from "../adapters/postgresql/schemas/vector/input.js";
+import { coerceStrictNumber } from "../utils/query-helpers.js";
+import { createPerformanceResource } from "../adapters/postgresql/resources/performance.js";
+import { getPerformanceTools } from "../adapters/postgresql/tools/performance/index.js";
 import {
   createMockPostgresAdapter,
   createMockRequestContext,
@@ -978,5 +987,75 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         limit: 1.5,
       }),
     ).toThrow();
+  });
+
+  it("extracts parenthesized DELETE ... USING relations without breaking JOIN ... USING (col)", () => {
+    const delRels = extractSqlRelations(
+      "DELETE FROM allowed_schema.allowed_tbl USING (secret_schema.secret_tbl JOIN allowed_schema.allowed_tbl AS a2 ON true) WHERE false RETURNING secret_schema.secret_tbl.*",
+    );
+    expect(
+      delRels.some(
+        (r) => r.schema === "secret_schema" && r.table === "secret_tbl",
+      ),
+    ).toBe(true);
+
+    const doubleParenRels = extractSqlRelations(
+      "DELETE FROM allowed_schema.allowed_tbl USING ((secret_schema.secret_tbl JOIN allowed_schema.allowed_tbl AS a2 ON true))",
+    );
+    expect(
+      doubleParenRels.some(
+        (r) => r.schema === "secret_schema" && r.table === "secret_tbl",
+      ),
+    ).toBe(true);
+
+    const joinUsingRels = extractSqlRelations(
+      "SELECT * FROM public.orders JOIN public.users USING (id)",
+    );
+    expect(joinUsingRels.some((r) => r.table === "id")).toBe(false);
+  });
+
+  it("bounds vector scalar parameters and evaluates coerceStrictNumber in linear time", () => {
+    expect(() => EmbedSchemaBase.parse({ text: "a", dimensions: 1_000_000_000 })).toThrow();
+    expect(() => EmbedSchemaBase.parse({ text: "a", dimensions: Infinity })).toThrow();
+    expect(() =>
+      VectorClusterSchemaBase.parse({ k: 2, iterations: 1_000_000_000 }),
+    ).toThrow();
+    expect(() =>
+      VectorClusterSchemaBase.parse({ k: 2, sampleSize: 1.5 }),
+    ).toThrow();
+    expect(() =>
+      VectorDimensionReduceSchemaBase.parse({ targetDimensions: 1_000_000_000 }),
+    ).toThrow();
+    expect(() => HybridSearchSchemaBase.parse({ limit: 10_000 })).toThrow();
+
+    const start = performance.now();
+    expect(coerceStrictNumber(`${"1".repeat(50_000)}a`)).toBe(
+      `${"1".repeat(50_000)}a`,
+    );
+    expect(performance.now() - start).toBeLessThan(100);
+  });
+
+  it("sets ttlMs: 0 on postgres://performance and caps pg_bloat_check limit: 0 to LIMIT 100", async () => {
+    const mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeQuery.mockResolvedValue({
+      rows: [],
+      rowsAffected: 0,
+      executionTimeMs: 1,
+    });
+    const perfRes = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    expect(perfRes.ttlMs).toBe(0);
+
+    const perfTools = getPerformanceTools(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const bloatTool = perfTools.find((t) => t.name === "pg_bloat_check");
+    expect(bloatTool).toBeDefined();
+    await bloatTool!.handler({ limit: 0 }, createMockRequestContext());
+    const executedSql = String(
+      mockAdapter.executeQuery.mock.calls.at(-1)?.[0] ?? "",
+    );
+    expect(executedSql).toContain("LIMIT 100");
   });
 });

@@ -77,6 +77,7 @@ services:
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}@postgres-server:5432/postgres
+      # LOCAL DEV ONLY — set --auth-token or OAuth in non-local deployments
       - MCP_ALLOW_UNAUTHENTICATED_NETWORK=true
       - LOG_LEVEL=warning
     ports:

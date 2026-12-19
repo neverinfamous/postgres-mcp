@@ -199,6 +199,27 @@ describe("BackupManager", () => {
       expect(snapshot!.ddl).toContain("Pre-migration schema snapshot");
     });
 
+    it("should redact SQL credentials and strip newlines in migration snapshots", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath);
+
+      const filename = await mgr.createSnapshot(
+        "pg_migration_apply",
+        {
+          sql: "CREATE ROLE app LOGIN PASSWORD 'SuperSecretPassword!'\n-- injected comment",
+        },
+        "req-005b",
+        adapter,
+      );
+
+      expect(filename).toBeDefined();
+      await mgr.flush();
+      const snapshot = await mgr.getSnapshot(filename!);
+      expect(snapshot!.ddl).not.toContain("SuperSecretPassword!");
+      expect(snapshot!.metadata.target).not.toContain("SuperSecretPassword!");
+      expect(snapshot!.metadata.target).not.toContain("\n");
+    });
+
     it("should capture schema drop snapshots", async () => {
       const adapter = mockAdapter({
         executeQuery: vi.fn().mockResolvedValue({

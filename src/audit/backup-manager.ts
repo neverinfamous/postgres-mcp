@@ -8,7 +8,11 @@
 import { randomUUID } from "node:crypto";
 import { readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  redactInlineSecrets,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../utils/pg-sql-redactor.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 import {
   SNAPSHOT_TOOL_ARGS,
@@ -305,8 +309,11 @@ export class BackupManager {
     target: string,
     requestId: string,
   ): Promise<string | undefined> {
-    const ddl = `-- Pre-migration schema snapshot\n-- Tool: ${toolName}\n-- Target: ${target}\n-- Timestamp: ${new Date().toISOString()}\n-- Note: Full schema capture requires pg_dump; this is a marker for audit correlation.`;
-    return this.writeSnapshot(toolName, target, "migration", requestId, ddl);
+    const safeTarget = sanitizeLogText(
+      redactInlineSecrets(redactPgSqlLiterals(target)),
+    );
+    const ddl = `-- Pre-migration schema snapshot\n-- Tool: ${toolName}\n-- Target: ${safeTarget}\n-- Timestamp: ${new Date().toISOString()}\n-- Note: Full schema capture requires pg_dump; this is a marker for audit correlation.`;
+    return this.writeSnapshot(toolName, safeTarget, "migration", requestId, ddl);
   }
 
   private async captureSchemaDropSnapshot(
@@ -315,7 +322,8 @@ export class BackupManager {
     requestId: string,
     adapter: SnapshotQueryAdapter,
   ): Promise<string | undefined> {
-    let ddl = `-- Pre-drop snapshot of schema "${schema}"\n`;
+    const safeSchema = sanitizeLogText(schema);
+    let ddl = `-- Pre-drop snapshot of schema "${safeSchema}"\n`;
     try {
       const [tables, views] = await Promise.all([
         adapter.executeQuery(
@@ -328,19 +336,19 @@ export class BackupManager {
         ),
       ]);
       if (tables.rows) {
-        ddl += `-- Tables: ${tables.rows.map((r) => String(r["tablename"])).join(", ")}\n`;
+        ddl += `-- Tables: ${tables.rows.map((r) => sanitizeLogText(String(r["tablename"]))).join(", ")}\n`;
       }
       if (views.rows) {
-        ddl += `-- Views: ${views.rows.map((r) => String(r["viewname"])).join(", ")}\n`;
+        ddl += `-- Views: ${views.rows.map((r) => sanitizeLogText(String(r["viewname"]))).join(", ")}\n`;
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       process.stderr.write(
-        `[AUDIT-BACKUP] Failed to enumerate schema objects for ${sanitizeLogText(schema)}: ${sanitizeLogText(msg)}\n`,
+        `[AUDIT-BACKUP] Failed to enumerate schema objects for ${safeSchema}: ${sanitizeLogText(msg)}\n`,
       );
       ddl += "-- Could not enumerate schema objects\n";
     }
-    return this.writeSnapshot(toolName, schema, schema, requestId, ddl);
+    return this.writeSnapshot(toolName, safeSchema, schema, requestId, ddl);
   }
 
   private async writeSnapshot(

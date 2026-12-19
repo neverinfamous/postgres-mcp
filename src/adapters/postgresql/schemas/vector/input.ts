@@ -27,6 +27,7 @@ function coerceNumber(val: unknown): unknown {
  */
 export const FiniteNumberArray = z
   .array(z.number())
+  .max(16_000)
   .superRefine((arr: number[], ctx) => {
     const invalidIndexes: number[] = arr
       .map((n: number, i: number) => (Number.isFinite(n) ? -1 : i))
@@ -245,8 +246,8 @@ export const HybridSearchSchemaBase = z.object({
     .preprocess(coerceNumber, z.number().optional())
     .describe("Weight for vector score (0-1, default: 0.5)"),
   limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Max results"),
+    .preprocess(coerceNumber, z.number().int().min(1).max(1000).optional())
+    .describe("Max results (1-1000, default: 10)"),
   select: z
     .array(z.string())
     .optional()
@@ -295,17 +296,33 @@ export const VectorClusterSchemaBase = z.object({
   column: z.string().optional().describe("Vector column"),
   col: z.string().optional().describe("Alias for column"),
   k: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Number of clusters"),
+    .preprocess(
+      coerceNumber,
+      z
+        .number()
+        .int()
+        .min(1, { error: "k must be at least 1" })
+        .max(100)
+        .optional(),
+    )
+    .describe("Number of clusters (1-100)"),
   clusters: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Alias for k (number of clusters)"),
+    .preprocess(
+      coerceNumber,
+      z
+        .number()
+        .int()
+        .min(1, { error: "k must be at least 1" })
+        .max(100)
+        .optional(),
+    )
+    .describe("Alias for k (number of clusters, 1-100)"),
   iterations: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Max iterations (default: 10)"),
+    .preprocess(coerceNumber, z.number().int().min(1).max(100).optional())
+    .describe("Max iterations (1-100, default: 10)"),
   sampleSize: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Sample size for large tables"),
+    .preprocess(coerceNumber, z.number().int().min(1).max(100_000).optional())
+    .describe("Sample size for large tables (1-100000)"),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
@@ -350,16 +367,16 @@ export const VectorDimensionReduceSchemaBase = z.object({
     .optional()
     .describe("ID column to include in results (default: id)"),
   limit: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceNumber, z.number().int().min(1).max(100).optional())
     .describe("Max rows to process (default: 5, max: 100)"),
   targetDimensions: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Target number of dimensions"),
+    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
+    .describe("Target number of dimensions (1-16000)"),
   target_dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
     .describe("Alias for targetDimensions"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
     .describe("Alias for targetDimensions"),
   seed: z
     .preprocess(coerceNumber, z.number().optional())
@@ -388,15 +405,15 @@ export const VectorDimensionReduceSchema =
   });
 
 export const EmbedSchemaBase = z.object({
-  text: z.string().optional().describe("Text to embed"),
-  input: z.string().optional().describe("Alias for text"),
+  text: z.string().max(100_000).optional().describe("Text to embed"),
+  input: z.string().max(100_000).optional().describe("Alias for text"),
   model: z
     .string()
     .optional()
     .describe("Model name (ignored, for compatibility)"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Vector dimensions (default: 384)"),
+    .preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional())
+    .describe("Vector dimensions (1-16000, default: 384)"),
   summarize: z
     .boolean()
     .optional()

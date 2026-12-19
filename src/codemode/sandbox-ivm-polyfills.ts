@@ -271,24 +271,24 @@ export const SANDBOX_FORMAT_LOG_JS = `
         if (v instanceof NativeMap) {
           pushStr('{"__type":"Map","entries":[');
           let firstM = true;
-          v.forEach((mv, mk) => {
-            if (out.length >= maxLen) return;
-            if (!firstM && !pushStr(",")) return;
+          for (const [mk, mv] of nativeApply(nativeMapEntries, v, [])) {
+            if (out.length >= maxLen) break;
+            if (!firstM && !pushStr(",")) break;
             firstM = false;
             pushStr("["); visit(mk, depth + 1); pushStr(","); visit(mv, depth + 1); pushStr("]");
-          });
+          }
           pushStr("]}");
           return;
         }
         if (v instanceof NativeSet) {
           pushStr('{"__type":"Set","values":[');
           let firstS = true;
-          v.forEach((sv) => {
-            if (out.length >= maxLen) return;
-            if (!firstS && !pushStr(",")) return;
+          for (const sv of nativeApply(nativeSetValues, v, [])) {
+            if (out.length >= maxLen) break;
+            if (!firstS && !pushStr(",")) break;
             firstS = false;
             visit(sv, depth + 1);
-          });
+          }
           pushStr("]}");
           return;
         }
@@ -380,7 +380,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         argsJson.length > 2097152 ||
         (argsJson.length * 3 > 2097152 && globalThis.__utf8_byte_length(argsJson, 2097152) > 2097152)
       ) {
-        throw new Error("RPC arguments exceed maximum allowed size (2097152 bytes)");
+        throw new NativeError("RPC arguments exceed maximum allowed size (2097152 bytes)");
       }
       const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
         arguments: { copy: true },
@@ -389,7 +389,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         if (resJson === "") return undefined;
         const parsed = nativeJsonParse(resJson);
         if (parsed && typeof parsed === "object" && parsed.__isHostError) {
-          throw new Error(parsed.message);
+          throw new NativeError(parsed.message);
         }
         const revived = resJson.indexOf('"Buffer"') !== -1 ? globalThis.__revive_sandbox_buffers(parsed) : parsed;
         return globalThis.wrapResult(revived);
@@ -412,7 +412,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     };
     const makeLazyGroup = (groupName, methodNames) => {
       const group = {};
-      const props = {};
+      const props = nativeObjectCreate(null);
       for (let i = 0; i < methodNames.length; i++) {
         const methodName = methodNames[i];
         let cached;
@@ -424,10 +424,14 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
           }
           return cached;
         };
-        props[methodName] = { enumerable: true, configurable: false, get: getFn };
+        const desc = nativeObjectCreate(null);
+        desc.enumerable = true;
+        desc.configurable = false;
+        desc.get = getFn;
+        props[methodName] = desc;
       }
       nativeDefineProperties(group, props);
-      return Object.freeze(group);
+      return nativeObjectFreeze(group);
     };
 
     const rawPg = {};
@@ -458,7 +462,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       pgProps[topName] = { enumerable: true, configurable: false, get: getTopFn };
     }
     nativeDefineProperties(rawPg, pgProps);
-    const frozenPg = Object.freeze(rawPg);
+    const frozenPg = nativeObjectFreeze(rawPg);
     nativeDefineProperty(globalThis, "pg", {
       value: frozenPg,
       writable: false,

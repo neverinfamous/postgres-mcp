@@ -106,13 +106,13 @@ function fenceTableMetadataInPlace(
       isRecord(item) ? fenceRecordFields(item, fields) : item,
     );
   };
-  fenceList("columns", ["defaultValue", "comment", "generatedExpression"]);
-  fenceList("constraints", ["definition", "checkClause"]);
+  fenceList("columns", ["name", "defaultValue", "comment", "generatedExpression"]);
+  fenceList("constraints", ["name", "definition", "checkClause"]);
   const indexes = out["indexes"];
   if (Array.isArray(indexes)) {
     out["indexes"] = indexes.map((item: unknown): unknown => {
       if (!isRecord(item)) return item;
-      const fenced = fenceRecordFields(item, ["definition", "indexdef"]);
+      const fenced = fenceRecordFields(item, ["name", "definition", "indexdef"]);
       return "columns" in fenced
         ? { ...fenced, columns: fenceStringArray(fenced["columns"]) }
         : fenced;

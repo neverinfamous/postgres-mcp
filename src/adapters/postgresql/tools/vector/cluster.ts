@@ -97,6 +97,19 @@ function formatClusterCentroids(
   });
 }
 
+function validateClusterBounds(
+  maxIter: number,
+  sample: number,
+): Record<string, unknown> | null {
+  if (!Number.isSafeInteger(maxIter) || maxIter < 1 || maxIter > 100) {
+    return { success: false, error: `Validation error: iterations must be an integer between 1 and 100, received "${String(maxIter)}"`, code: "VALIDATION_ERROR", category: "validation" };
+  }
+  if (!Number.isSafeInteger(sample) || sample < 1 || sample > 100_000) {
+    return { success: false, error: `Validation error: sampleSize must be an integer between 1 and 100000, received "${String(sample)}"`, code: "VALIDATION_ERROR", category: "validation" };
+  }
+  return null;
+}
+
 function validateClusterParams(
   k: number | undefined,
   table: string,
@@ -105,20 +118,13 @@ function validateClusterParams(
   if (k === undefined) {
     throw new ValidationError("k (or clusters alias) is required");
   }
-  if (!Number.isFinite(k) || isNaN(k)) {
+  if (!Number.isSafeInteger(k) || k < 1 || k > 100) {
     return {
       success: false,
-      error: `Validation error: k must be a finite positive number, received "${String(k)}"`,
+      error: `Validation error: k must be an integer between 1 and 100, received "${String(k)}"`,
       code: "VALIDATION_ERROR",
       category: "validation",
-      suggestion: "Provide a numeric value for k (e.g., 3, 5, 10)",
-    };
-  }
-  if (k < 1) {
-    return {
-      success: false,
-      error: "k must be at least 1 (number of clusters)",
-      suggestion: "Provide k >= 1, typically between 2 and 20",
+      suggestion: "Provide an integer value between 1 and 100 for k (typically between 2 and 20)",
     };
   }
   if (table === "" || column === "") {
@@ -175,6 +181,8 @@ async function handleVectorCluster(
 
     const maxIter = parsed.iterations ?? 10;
     const sample = parsed.sampleSize ?? 10000;
+    const boundsErr = validateClusterBounds(maxIter, sample);
+    if (boundsErr !== null) return boundsErr;
     const schemaName = parsed.schema ?? "public";
     const tableName = sanitizeTableName(parsed.table, parsed.schema);
     const columnName = sanitizeIdentifier(parsed.column);

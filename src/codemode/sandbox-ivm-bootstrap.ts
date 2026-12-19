@@ -30,6 +30,8 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeObjectKeys = Object.keys;
   const nativeObjectHasOwn = Object.hasOwn;
   const nativeObjectFromEntries = Object.fromEntries;
+  const nativeObjectFreeze = Object.freeze;
+  const nativeObjectCreate = Object.create;
   const NativeSet = Set;
   const NativeMap = Map;
   const NativeError = Error;

@@ -29,7 +29,7 @@ export function coerceNumber(val: unknown, _ctx?: unknown): unknown {
   return undefined;
 }
 
-const STRICT_DECIMAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const STRICT_DECIMAL_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 
 /**
  * Strict numeric coercion for z.preprocess() in schemas where silent defaulting is not desired.

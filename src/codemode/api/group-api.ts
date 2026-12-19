@@ -28,6 +28,7 @@ import {
   isRecord,
 } from "../../utils/type-guards.js";
 import { executeWithToolMetrics } from "../../adapters/mcp-metrics-helpers.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 
 function buildCodeModeContext(adapter: PostgresAdapter): RequestContext {
   const cmProgress = getCodeModeProgressContext();
@@ -52,11 +53,21 @@ function registerTextWrappers(
   const fuzzyMatchFn = api["fuzzyMatch"];
   if (fuzzyMatchFn === undefined) return;
   api["soundex"] = async (...args: unknown[]) => {
+    if (exceedsMaxToolInputElements(args, MAX_TOOL_INPUT_ELEMENTS)) {
+      throw new ValidationError(
+        `Tool input for soundex exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+      );
+    }
     const normalized = normalizeParams("soundex", args);
     const params = isRecord(normalized) ? normalized : {};
     return fuzzyMatchFn({ ...params, method: "soundex" });
   };
   api["metaphone"] = async (...args: unknown[]) => {
+    if (exceedsMaxToolInputElements(args, MAX_TOOL_INPUT_ELEMENTS)) {
+      throw new ValidationError(
+        `Tool input for metaphone exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+      );
+    }
     const normalized = normalizeParams("metaphone", args);
     const params = isRecord(normalized) ? normalized : {};
     return fuzzyMatchFn({ ...params, method: "metaphone" });
@@ -220,7 +231,7 @@ function registerPerformanceWrappers(
     ) {
       return {
         success: false,
-        error: `Invalid schema or table identifier: ${schemaName}.${tableName}`,
+        error: `Invalid schema or table identifier: ${sanitizeLogText(`${schemaName}.${tableName}`).slice(0, 128)}`,
         code: "VALIDATION_ERROR",
       };
     }
@@ -265,6 +276,11 @@ export function createGroupApi(
     const methodName = toolNameToMethodName(tool.name, groupName);
 
     api[methodName] = async (...args: unknown[]) => {
+      if (exceedsMaxToolInputElements(args, MAX_TOOL_INPUT_ELEMENTS)) {
+        throw new ValidationError(
+          `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+        );
+      }
       const normalizedParams = normalizeParams(methodName, args) ?? {};
       if (exceedsMaxToolInputElements(normalizedParams, MAX_TOOL_INPUT_ELEMENTS)) {
         throw new ValidationError(

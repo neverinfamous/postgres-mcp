@@ -230,6 +230,24 @@ function readSingleRelation(
   return idx + 1;
 }
 
+function shouldDispatchUsingParen(
+  tokens: readonly PgToken[],
+  innerStart: number,
+  innerEnd: number,
+  seenJoin: boolean,
+): boolean {
+  if (!seenJoin) return true;
+  for (let j = innerStart; j < innerEnd; j++) {
+    const inner = tokens[j];
+    if (inner === undefined) continue;
+    if (inner.kind === "lparen" || inner.kind === "dot") return true;
+    if (inner.kind === "word" && (SUBQUERY_OPENERS.has(inner.upper) || inner.upper === "JOIN")) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function extractFromList(
   tokens: readonly PgToken[],
   parenEnd: Int32Array,
@@ -242,6 +260,7 @@ function extractFromList(
 ): number {
   let idx = startIdx;
   let expectRelation = true;
+  let seenJoin = false;
   while (idx < end) {
     const tok = tokens[idx];
     if (tok === undefined || tok.kind === "semi") break;
@@ -264,23 +283,22 @@ function extractFromList(
       if (tokens[idx + 1]?.kind === "lparen") {
         const grp = parenGroupBounds(parenEnd, idx + 1, tokens.length, end);
         const innerFirst = tokens[idx + 2];
-        const hasSubqueryOrNested =
-          (innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper)) ||
-          (innerFirst?.kind === "lparen") ||
-          tokens[idx + 3]?.kind === "lparen";
-        if (hasSubqueryOrNested) {
-          dispatchSubRange(tokens, parenEnd, idx + 2, grp.innerEnd, cteNames, relations, pendingRanges, depth);
+        const isSubquery = innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
+        if (shouldDispatchUsingParen(tokens, idx + 2, grp.innerEnd, seenJoin)) {
+          dispatchSubRange(tokens, parenEnd, idx + 2, grp.innerEnd, cteNames, relations, pendingRanges, depth, isSubquery ? "dfs" : "fromList");
         }
         idx = grp.nextIdx;
         expectRelation = false;
       } else {
         expectRelation = true;
+        seenJoin = false;
         idx++;
       }
       continue;
     }
     if (tok.kind === "comma" || (tok.kind === "word" && tok.upper === "JOIN")) {
       expectRelation = true;
+      seenJoin = tok.kind === "word" && tok.upper === "JOIN";
       idx++;
       continue;
     }

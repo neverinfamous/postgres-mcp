@@ -51,8 +51,8 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
 
         let sql: string;
         if (showBlocked) {
-          sql = `SELECT blocked.pid as blocked_pid, blocked.query as blocked_query,
-                        blocking.pid as blocking_pid, blocking.query as blocking_query
+          sql = `SELECT blocked.pid as blocked_pid, LEFT(blocked.query, 500) as blocked_query,
+                        blocking.pid as blocking_pid, LEFT(blocking.query, 500) as blocking_query
                         FROM pg_stat_activity blocked
                         JOIN pg_locks bl ON blocked.pid = bl.pid
                         JOIN pg_locks lk ON bl.locktype = lk.locktype
@@ -63,7 +63,7 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
                         LIMIT ${String(limit + 1)}`;
         } else {
           sql = `SELECT l.locktype, l.relation::regclass, l.mode, l.granted,
-                        a.pid, a.usename, a.query, a.state
+                        a.pid, a.usename, LEFT(a.query, 500) as query, a.state
                         FROM pg_locks l
                         JOIN pg_stat_activity a ON l.pid = a.pid
                         WHERE l.pid != pg_backend_pid()
@@ -142,8 +142,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
         await validatePerformanceTableExists(adapter, tableName, schemaName);
 
         const rawLimit = parsed.limit;
-        const limit =
-          rawLimit === undefined ? 20 : rawLimit === 0 ? null : rawLimit;
+        const limit = rawLimit === undefined ? 20 : rawLimit === 0 ? 100 : Math.min(rawLimit, 100);
 
         const sql = `WITH top_bloat AS (
                         SELECT schemaname, relname as table_name,
@@ -153,7 +152,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
                         FROM pg_stat_user_tables
                         WHERE ${whereClause}
                         ORDER BY n_dead_tup DESC
-                        ${limit !== null ? `LIMIT ${String(limit)}` : ""}
+                        LIMIT ${String(limit)}
                       )
                       SELECT schemaname, table_name, live_tuples, dead_tuples, dead_pct,
                              pg_size_pretty(pg_table_size(relid)) as table_size, total_count

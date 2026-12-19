@@ -317,8 +317,8 @@ function parseHybridNumericOptions(
     throw new ValidationError("vectorWeight must be between 0 and 1");
   }
   const limitVal = rawLimit ?? 10;
-  if (!Number.isInteger(limitVal) || limitVal < 1) {
-    throw new ValidationError("limit must be a positive integer");
+  if (!Number.isSafeInteger(limitVal) || limitVal < 1 || limitVal > 1000) {
+    throw new ValidationError("limit must be an integer between 1 and 1000");
   }
   const textWeight = Math.round((1 - vectorWeight) * 1000) / 1000;
   return { vectorWeight, textWeight, limitVal };

@@ -298,7 +298,9 @@ export class AuditLogger {
     } catch (error: unknown) {
       this.dirEnsured = false;
       logger.warn("Failed to create audit log directory", {
-        error: error instanceof Error ? error.message : String(error),
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : String(error),
+        ),
       });
     }
   }
