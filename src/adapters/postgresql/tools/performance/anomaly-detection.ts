@@ -189,7 +189,7 @@ function buildBloatRecommendations(
   const recommendations: string[] = [];
   if (deadPct >= 10)
     recommendations.push(
-      `Run VACUUM ANALYZE on ${fenceUntrustedContent(`${sanitizeLogText(schema)}.${sanitizeLogText(tableName)}`)}`,
+      `Run VACUUM ANALYZE on ${fenceUntrustedContent(`${schema}.${tableName}`)}`,
     );
   if (neverVacuumed && deadTuples > 0) recommendations.push("Table has never been vacuumed — run VACUUM");
   if (autovacuumCount === 0 && deadTuples > 1000) recommendations.push("Autovacuum has never run — check autovacuum settings");
@@ -204,6 +204,7 @@ function scoreBloatRiskRow(row: Record<string, unknown>): {
   factors: { deadTupleRatio: number; vacuumStaleness: number; tableSizeImpact: number; autovacuumEffectiveness: number };
   recommendations: string[];
 } {
+  // [INTENT]: schema/tableName are control-char-stripped (unfenced) for exact caller/test equality; prose recommendations fence them.
   const schema = sanitizeLogText(toStr(row["schema"]));
   const tableName = sanitizeLogText(toStr(row["table_name"]));
   const liveTuples = toNum(row["live_tuples"]);

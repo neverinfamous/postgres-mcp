@@ -77,11 +77,27 @@ export function hasSetBackupManager(
 
 export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
   if (refs.stopHealthPoller !== null) {
-    refs.stopHealthPoller();
+    try {
+      refs.stopHealthPoller();
+    } catch (err: unknown) {
+      logger.error("Error stopping health poller during init rollback", {
+        error: sanitizeLogText(
+          err instanceof Error ? err.message : String(err),
+        ),
+      });
+    }
   }
   if (refs.ownsSubscriptionLifecycle) {
-    refs.adapter.setSchemaChangeListener(null);
-    refs.subscriptionManager.dispose();
+    try {
+      refs.adapter.setSchemaChangeListener(null);
+    } catch {
+      // Best-effort listener clear during init rollback
+    }
+    try {
+      refs.subscriptionManager.dispose();
+    } catch {
+      // Best-effort subscription dispose during init rollback
+    }
   }
   if (refs.ownsAuditLifecycle) {
     if (refs.auditLogger !== null) {

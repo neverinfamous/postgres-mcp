@@ -288,25 +288,25 @@ export function createHttpTransportInstance(
       sharedSkillCatalog: deps.sharedSkillCatalog ?? null,
       sharedSubscriptionManager: deps.sharedSubscriptionManager,
     });
-    sessionMcpServer.registerComponents();
-    if (!deps.stateless) {
-      deps.activeSessionServers.add(sessionMcpServer);
-    }
-    const origOnClose = transport.onclose;
-    transport.onclose = () => {
-      origOnClose?.();
-      if (!deps.stateless) {
-        deps.activeSessionServers.delete(sessionMcpServer);
-      }
-      void sessionMcpServer.stop().catch((err: unknown) => {
-        logger.error("Error stopping closed HTTP session server", {
-          error: sanitizeLogText(
-            err instanceof Error ? err.message : String(err),
-          ),
-        });
-      });
-    };
     try {
+      sessionMcpServer.registerComponents();
+      if (!deps.stateless) {
+        deps.activeSessionServers.add(sessionMcpServer);
+      }
+      const origOnClose = transport.onclose;
+      transport.onclose = () => {
+        origOnClose?.();
+        if (!deps.stateless) {
+          deps.activeSessionServers.delete(sessionMcpServer);
+        }
+        void sessionMcpServer.stop().catch((err: unknown) => {
+          logger.error("Error stopping closed HTTP session server", {
+            error: sanitizeLogText(
+              err instanceof Error ? err.message : String(err),
+            ),
+          });
+        });
+      };
       await sessionMcpServer.getMcpServer().connect(transport);
     } catch (err: unknown) {
       if (!deps.stateless) {
@@ -394,6 +394,7 @@ export async function startHttpTransportOrCleanup(deps: {
     }
     deps.adapter.setAuditLogger(null);
     deps.adapter.setAuditInterceptor(null);
+    deps.adapter.setBackupManager(null);
     if (deps.auditLogger) {
       await deps.auditLogger.close().catch(() => undefined);
     }

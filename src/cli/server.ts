@@ -123,6 +123,7 @@ async function cleanupHttpStartupRollback(deps: {
   }
   deps.adapter.setAuditLogger(null);
   deps.adapter.setAuditInterceptor(null);
+  deps.adapter.setBackupManager(null);
   if (deps.auditLogger) {
     await deps.auditLogger.close().catch(() => undefined);
   }
