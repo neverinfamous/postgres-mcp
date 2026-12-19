@@ -196,26 +196,28 @@ async function handleGroupedTimeSeries(
   const result = await executeReadOnlyQuery(
     ctx.adapter,
     `WITH top_groups AS MATERIALIZED (
-      SELECT "${groupBy}" as group_key,
-             COUNT(*) OVER () as total_groups
+      SELECT "${groupBy}" as _tg_key,
+             COUNT(*) OVER () as _tg_total
       FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
       GROUP BY "${groupBy}"
       ORDER BY "${groupBy}"
       LIMIT ${String(effectiveGroupLimit)}
     ),
     bucketed AS (
-      SELECT "${groupBy}" as group_key,
-             DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}") as time_bucket,
-             ${ctx.agg.toUpperCase()}("${ctx.valueColumn}")::numeric(20,6) as value,
-             COUNT(*) as count
-      FROM ${ctx.schemaPrefix}"${ctx.table}" ${ctx.whereClause}
-      GROUP BY "${groupBy}", DATE_TRUNC('${ctx.interval}', "${ctx.timeColumn}")
+      SELECT t."${groupBy}" as group_key,
+             DATE_TRUNC('${ctx.interval}', t."${ctx.timeColumn}") as time_bucket,
+             ${ctx.agg.toUpperCase()}(t."${ctx.valueColumn}")::numeric(20,6) as value,
+             COUNT(*) as count,
+             tg._tg_total as total_groups
+      FROM ${ctx.schemaPrefix}"${ctx.table}" t
+      JOIN top_groups tg ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = (CASE WHEN tg._tg_key IS NULL THEN 'N' ELSE 'V:' || tg._tg_key::text END)
+      ${ctx.whereClause}
+      GROUP BY t."${groupBy}", DATE_TRUNC('${ctx.interval}', t."${ctx.timeColumn}"), tg._tg_total
     ),
     ranked AS (
-      SELECT b.group_key, b.time_bucket, b.value, b.count, tg.total_groups,
-             ROW_NUMBER() OVER (PARTITION BY b.group_key ORDER BY b.time_bucket DESC) AS _brank
-      FROM bucketed b
-      JOIN top_groups tg ON (CASE WHEN b.group_key IS NULL THEN 'N' ELSE 'V:' || b.group_key::text END) = (CASE WHEN tg.group_key IS NULL THEN 'N' ELSE 'V:' || tg.group_key::text END)
+      SELECT group_key, time_bucket, value, count, total_groups,
+             ROW_NUMBER() OVER (PARTITION BY group_key ORDER BY time_bucket DESC) AS _brank
+      FROM bucketed
     )
     SELECT group_key, time_bucket, value, count, total_groups
     FROM ranked
