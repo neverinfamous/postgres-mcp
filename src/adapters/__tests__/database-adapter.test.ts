@@ -15,6 +15,7 @@ import {
   registerSingleResource,
   registerSinglePrompt,
 } from "../mcp-registry.js";
+import { InsufficientScopeError } from "../../auth/errors.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import type {
   DatabaseConfig,
@@ -1030,6 +1031,44 @@ describe("DatabaseAdapter", () => {
       // structuredContent must stay schema-pure — no _meta
       expect(response.structuredContent).toBeDefined();
       expect(response.structuredContent["_meta"]).toBeUndefined();
+    });
+
+    it("should classify InsufficientScopeError as authorization in structuredContent", async () => {
+      const mockServer = {
+        registerTool: vi.fn(),
+      };
+
+      const mockHandler = vi
+        .fn()
+        .mockRejectedValue(new InsufficientScopeError(["admin"]));
+      const tool: ToolDefinition = {
+        name: "pg_authz_error_tool",
+        description: "Tool throwing InsufficientScopeError",
+        group: "core",
+        tags: [],
+        inputSchema: {},
+        outputSchema: {} as unknown as ToolDefinition["outputSchema"],
+        handler: mockHandler,
+      };
+
+      adapter.testRegisterTool(mockServer, tool);
+
+      const registeredHandler = mockServer.registerTool.mock.calls[0]?.[2] as (
+        params: unknown,
+        extra: unknown,
+      ) => Promise<unknown>;
+      const result = (await registeredHandler({}, {})) as {
+        isError: boolean;
+        structuredContent: Record<string, unknown>;
+      };
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toMatchObject({
+        success: false,
+        code: "AUTH_INSUFFICIENT_SCOPE",
+        category: "authorization",
+        recoverable: false,
+      });
     });
 
     it("should inject _meta.tokenEstimate into standard object responses", async () => {

@@ -1192,6 +1192,8 @@ describe("Cron Resource", () => {
     expect(resource.uri).toBe("postgres://cron");
     expect(resource.name).toBe("pg_cron Status");
     expect(resource.mimeType).toBe("application/json");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
   });
 
   it("should recommend installation when pg_cron is not installed", async () => {
@@ -1727,6 +1729,8 @@ describe("Kcache Resource", () => {
     );
     expect(resource.uri).toBe("postgres://kcache");
     expect(resource.name).toBe("pg_stat_kcache Status");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
   });
 
   it("should recommend installation when not installed", async () => {
@@ -2991,6 +2995,8 @@ describe("Activity Resource", () => {
     expect(resource.uri).toBe("postgres://activity");
     expect(resource.name).toBe("Active Connections");
     expect(resource.mimeType).toBe("application/json");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
   });
 
   it("should return active connections and counts by state", async () => {

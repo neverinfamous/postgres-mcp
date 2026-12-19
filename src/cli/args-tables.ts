@@ -4,7 +4,13 @@
  * CLI flag lookup tables and help text constants.
  */
 
-import type { OAuthConfig } from "../types/index.js";
+import type {
+  DatabaseConfig,
+  EcosystemConfig,
+  OAuthConfig,
+} from "../types/index.js";
+import { ValidationError } from "../types/errors.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 import {
   nonEmptyEnv,
@@ -12,6 +18,7 @@ import {
   parseStrictEnvBoolean,
   type IntBounds,
 } from "./config.js";
+import { buildEcosystemConfig } from "./ecosystem-options.js";
 
 export interface IntFlagSpec<K extends string> {
   key: K;
@@ -311,4 +318,101 @@ export function buildOAuthFromEnv(
   if (resourceUri) oauth.resourceUri = resourceUri;
   if (clockTolerance !== undefined) oauth.clockTolerance = clockTolerance;
   return oauth;
+}
+
+export function parseConnectionString(
+  connectionString: string,
+  poolMax?: number,
+): DatabaseConfig {
+  let url: URL;
+  try {
+    url = new URL(connectionString);
+  } catch {
+    throw new ValidationError(
+      "Invalid PostgreSQL connection URL (expected postgres://user:pass@host:port/db)",
+    );
+  }
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
+    throw new ValidationError(
+      `Unsupported protocol in PostgreSQL connection URL: ${sanitizeLogText(url.protocol)}`,
+    );
+  }
+  let username: string;
+  let password: string;
+  let database: string;
+  try {
+    username = decodeURIComponent(url.username) || "postgres";
+    password = decodeURIComponent(url.password);
+    database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
+  } catch {
+    throw new ValidationError(
+      "Invalid percent-encoding in PostgreSQL connection URL",
+    );
+  }
+  const config: DatabaseConfig = {
+    type: "postgresql",
+    host: url.hostname || "localhost",
+    port:
+      url.port !== ""
+        ? parseStrictCliInt(url.port, "port", { min: 1, max: 65535 })
+        : 5432,
+    username,
+    database,
+  };
+  if (password) config.password = password;
+  const sslMode = url.searchParams.get("sslmode");
+  if (
+    url.searchParams.get("ssl") === "true" ||
+    sslMode === "require" ||
+    sslMode === "verify-ca" ||
+    sslMode === "verify-full"
+  ) {
+    config.options = { ssl: true };
+  }
+  if (poolMax !== undefined && poolMax > 0) {
+    config.pool = { max: poolMax };
+  }
+  return config;
+}
+
+export function buildEcosystemFromAcc(
+  acc: ArgAccumulator,
+  env: NodeJS.ProcessEnv,
+): EcosystemConfig | undefined {
+  const ecosystem = buildEcosystemConfig(
+    {
+      ...(acc.pgbouncer !== undefined ? { pgbouncer: acc.pgbouncer } : {}),
+      ...(acc.pgbouncerHost !== undefined ? { pgbouncerHost: acc.pgbouncerHost } : {}),
+      ...(acc.pgbouncerPort !== undefined ? { pgbouncerPort: acc.pgbouncerPort } : {}),
+      ...(acc.pgbouncerUser !== undefined ? { pgbouncerUser: acc.pgbouncerUser } : {}),
+      ...(acc.pgbouncerPassword !== undefined ? { pgbouncerPassword: acc.pgbouncerPassword } : {}),
+      ...(acc.pgbouncerDatabase !== undefined ? { pgbouncerDatabase: acc.pgbouncerDatabase } : {}),
+      ...(acc.pgbouncerSsl ? { pgbouncerSsl: true } : {}),
+      ...(acc.pgbouncerTimeout !== undefined ? { pgbouncerTimeout: acc.pgbouncerTimeout } : {}),
+      ...(acc.patroniUrl !== undefined ? { patroniUrl: acc.patroniUrl } : {}),
+      ...(acc.patroniUrls !== undefined ? { patroniUrls: acc.patroniUrls } : {}),
+      ...(acc.patroniAuthToken !== undefined ? { patroniAuthToken: acc.patroniAuthToken } : {}),
+      ...(acc.patroniUsername !== undefined ? { patroniUsername: acc.patroniUsername } : {}),
+      ...(acc.patroniPassword !== undefined ? { patroniPassword: acc.patroniPassword } : {}),
+      ...(acc.patroniTlsCa !== undefined ? { patroniTlsCa: acc.patroniTlsCa } : {}),
+      ...(acc.patroniTlsCert !== undefined ? { patroniTlsCert: acc.patroniTlsCert } : {}),
+      ...(acc.patroniTlsKey !== undefined ? { patroniTlsKey: acc.patroniTlsKey } : {}),
+      ...(acc.patroniAllowHttp ? { patroniAllowHttp: true } : {}),
+      ...(acc.patroniAllowPrivateIps ? { patroniAllowPrivateIps: true } : {}),
+      ...(acc.patroniTimeout !== undefined ? { patroniTimeout: acc.patroniTimeout } : {}),
+      ...(acc.pgbackrestPath !== undefined ? { pgbackrestPath: acc.pgbackrestPath } : {}),
+      ...(acc.pgbackrestConfig !== undefined ? { pgbackrestConfig: acc.pgbackrestConfig } : {}),
+      ...(acc.pgbackrestStanza !== undefined ? { pgbackrestStanza: acc.pgbackrestStanza } : {}),
+      ...(acc.pgbackrestRepoPath !== undefined ? { pgbackrestRepoPath: acc.pgbackrestRepoPath } : {}),
+      ...(acc.pgbackrestDockerContainer !== undefined ? { pgbackrestDockerContainer: acc.pgbackrestDockerContainer } : {}),
+      ...(acc.pgbackrestTimeout !== undefined ? { pgbackrestTimeout: acc.pgbackrestTimeout } : {}),
+      ...(acc.allowPgbackrestRestore ? { allowPgbackrestRestore: true } : {}),
+    },
+    env,
+    false,
+  );
+  if (ecosystem.pgbouncer || ecosystem.patroni || ecosystem.pgbackrest) {
+    return ecosystem;
+  }
+  return undefined;
 }

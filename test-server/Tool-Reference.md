@@ -228,7 +228,7 @@ Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + gua
 
 ## patroni (10 tools + Code Mode)
 
-Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS config, and guarded switchover/failover/reinitialize/pause/resume/reload). Requires `--patroni-url` / `PATRONI_URL`.
+Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS config, and guarded switchover/failover/reinitialize/pause/resume). Requires `--patroni-url` / `PATRONI_URL`.
 
 | Tool                       | Description                                                                                  |
 | -------------------------- | -------------------------------------------------------------------------------------------- |

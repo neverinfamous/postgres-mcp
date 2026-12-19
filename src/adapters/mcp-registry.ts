@@ -16,6 +16,7 @@ import {
   normalizeResourceMetricUri,
 } from "./mcp-metrics-helpers.js";
 import {
+  ErrorCategory,
   PostgresMcpError,
   ValidationError,
   type ToolDefinition,
@@ -30,7 +31,7 @@ import {
   authorizeResourceRead,
   authorizeToolCall,
 } from "../auth/scope-enforcement.js";
-import { isOAuthError } from "../auth/errors.js";
+import { InsufficientScopeError, isOAuthError } from "../auth/errors.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
 
 export {
@@ -231,24 +232,24 @@ function formatToolErrorResult(
     };
   }
   const errorResult =
-    error instanceof PostgresMcpError
+    error instanceof InsufficientScopeError
       ? {
           success: false,
           error: errorMessage,
           code: error.code,
-          category: error.category,
-          ...(error.suggestion !== undefined
-            ? { suggestion: sanitizeLogText(error.suggestion) }
-            : {}),
-          recoverable: error.recoverable,
+          category: ErrorCategory.AUTHORIZATION,
+          recoverable: false,
         }
-      : isOAuthError(error)
+      : error instanceof PostgresMcpError
         ? {
             success: false,
             error: errorMessage,
-            code: "INSUFFICIENT_SCOPE",
-            category: "permission",
-            recoverable: false,
+            code: error.code,
+            category: error.category,
+            ...(error.suggestion !== undefined
+              ? { suggestion: sanitizeLogText(error.suggestion) }
+              : {}),
+            recoverable: error.recoverable,
           }
         : {
             success: false,
