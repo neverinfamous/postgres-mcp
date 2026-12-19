@@ -569,7 +569,7 @@ describe("DatabaseAdapter", () => {
         expect.objectContaining({
           description: "Test resource",
           mimeType: "application/json",
-          cacheHint: { cacheScope: "private" },
+          cacheHint: { ttlMs: 0, cacheScope: "private" },
         }),
         expect.any(Function),
       );

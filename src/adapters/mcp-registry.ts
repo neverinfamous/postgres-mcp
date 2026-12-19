@@ -398,6 +398,12 @@ async function invokeResourceSafely(
     if (err instanceof ProtocolError) {
       throw err;
     }
+    if (isOAuthError(err)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidRequest,
+        `Forbidden: ${sanitizeLogText(err.message)}`,
+      );
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
@@ -416,10 +422,11 @@ export function registerSingleResource(
   server: McpServer,
   resource: ResourceDefinition,
 ): void {
-  // [BOUNDARY]: Fail-closed "private" default prevents shared intermediary caching of DB/audit resources.
+  // [BOUNDARY]: Fail-closed "private" + explicit ttlMs=0 defaults prevent shared intermediary caching of DB/audit resources.
   const cacheScope = resource.cacheScope ?? "private";
+  const ttlMs = resource.ttlMs ?? 0;
   const cacheHint = {
-    ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),
+    ttlMs,
     cacheScope,
   };
 
@@ -451,7 +458,7 @@ export function registerSingleResource(
             }),
           },
         ],
-        ...(resource.ttlMs !== undefined ? { ttlMs: resource.ttlMs } : {}),
+        ttlMs,
         cacheScope,
       };
     },

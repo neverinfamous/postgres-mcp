@@ -282,8 +282,10 @@ export function createCronResource(
       try {
         await populateCronData(adapter, result);
       } catch (err: unknown) {
-        result.error = sanitizeLogText(
-          err instanceof Error ? err.message : String(err),
+        result.error = fenceUntrustedContent(
+          redactPgSqlLiterals(
+            sanitizeLogText(err instanceof Error ? err.message : String(err)),
+          ),
         );
         result.recommendations.push(
           "Error querying pg_cron data. Check permissions on cron schema tables.",

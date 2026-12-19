@@ -135,7 +135,11 @@ async function fetchBlockingSummary(
       // pg_blocking_pids is unavailable in PostgreSQL < 9.6
       return { blockingRelationships: [], blockingCount: 0, blockedCount: 0 };
     }
-    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+    const msg = fenceUntrustedContent(
+      redactPgSqlLiterals(
+        sanitizeLogText(err instanceof Error ? err.message : String(err)),
+      ),
+    );
     return {
       blockingRelationships: [],
       blockingCount: 0,
