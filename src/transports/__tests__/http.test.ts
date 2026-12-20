@@ -1300,7 +1300,7 @@ describe("HttpTransport", () => {
 
       const req = createBodyRequest(
         { jsonrpc: "2.0", id: 1, method: "tools/list" },
-        { headers: { "mcp-session-id": "stream-session" } },
+        { headers: { "content-type": "application/json", "mcp-session-id": "stream-session" } },
       );
       const res = createMockResponse();
 
