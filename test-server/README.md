@@ -115,3 +115,8 @@
 5. Clean up temp tables (`DROP TABLE IF EXISTS`).
 6. Report findings returning proper handler errors (`{success: false, error: "..."}`).
 7. (Optional) Run stress tests sequentially from `test-advanced/test-tools-advanced-[name].md`.
+
+## Automated Live E2E Coverage
+
+- **Default `api` project (`pnpm run test:e2e`):** Covers **320 / 320** tools across all 29 groups (enforced mechanically by `src/__tests__/e2e-tool-coverage-gate.test.ts` in default Vitest with zero `test.skip()`). Opt-in ecosystem groups (`pgbouncer`, `patroni`, `pgbackrest`) run against deterministic loopback/container protocol stubs so default E2E requires zero extra containers.
+- **Live ecosystem project (`pnpm run test:e2e:ecosystem`):** Runs `scripts/run-ecosystem-e2e.ts` to boot Docker Compose `profiles: ["ecosystem"]` (`postgres-pgbouncer` on `127.0.0.1:6432`), execute `tests/e2e/ecosystem-live.spec.ts` (plus optional `PATRONI_TEST_URL` / `PGBACKREST_E2E_CONTAINER`), and stop `postgres-pgbouncer` on exit only if started by the runner (or when `--teardown` is passed).

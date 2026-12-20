@@ -17,6 +17,12 @@ export default defineConfig({
   projects: [
     {
       name: "api",
+      testIgnore: /ecosystem-live\.spec\.ts/,
+    },
+    {
+      name: "ecosystem",
+      testMatch: /ecosystem-live\.spec\.ts/,
+      workers: 1,
     },
   ],
 });
