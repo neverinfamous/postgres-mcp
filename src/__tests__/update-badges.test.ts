@@ -72,41 +72,29 @@ describe("update-badges script helpers", () => {
       expect(inv.args).toContain("DOCKER_README.md");
     });
 
-    it("uses local .agents/scripts/commit.ts via bun when present", () => {
+    it("falls back to git commit even when local or sibling .agents/scripts/commit.ts exists", () => {
       const localCommit = path.join(tempDir, ".agents", "scripts", "commit.ts");
-      fs.mkdirSync(path.dirname(localCommit), { recursive: true });
-      fs.writeFileSync(localCommit, "export {};\n", "utf-8");
-
-      const inv = buildCommitInvocation(tempDir, ["README.md"]);
-      expect(inv.command).toBe("bun");
-      expect(inv.args[0]).toBe(localCommit);
-      expect(inv.args).toContain("--no-history");
-      expect(inv.args).toContain("README.md");
-    });
-
-    it("discovers sibling .agents/scripts/commit.ts in sorted order", () => {
-      const siblingB = path.join(
-        parentDir,
-        "z-helper",
-        ".agents",
-        "scripts",
-        "commit.ts",
-      );
-      const siblingA = path.join(
+      const siblingCommit = path.join(
         parentDir,
         "a-helper",
         ".agents",
         "scripts",
         "commit.ts",
       );
-      fs.mkdirSync(path.dirname(siblingB), { recursive: true });
-      fs.mkdirSync(path.dirname(siblingA), { recursive: true });
-      fs.writeFileSync(siblingB, "export {};\n", "utf-8");
-      fs.writeFileSync(siblingA, "export {};\n", "utf-8");
+      fs.mkdirSync(path.dirname(localCommit), { recursive: true });
+      fs.mkdirSync(path.dirname(siblingCommit), { recursive: true });
+      fs.writeFileSync(localCommit, "export {};\n", "utf-8");
+      fs.writeFileSync(siblingCommit, "export {};\n", "utf-8");
 
       const inv = buildCommitInvocation(tempDir, ["README.md"]);
-      expect(inv.command).toBe("bun");
-      expect(inv.args[0]).toBe(siblingA);
+      expect(inv.command).toBe("git");
+      expect(inv.args).toEqual([
+        "commit",
+        "-m",
+        "chore(docs): update test badges",
+        "--",
+        "README.md",
+      ]);
     });
 
     it("falls back to git commit when no commit.ts runner exists", () => {
@@ -125,11 +113,14 @@ describe("update-badges script helpers", () => {
       ]);
     });
 
-    it("ignores symlinked local .agents/scripts/commit.ts", () => {
+    it("ignores symlinked local scripts/commit.ts", () => {
       const outside = path.join(parentDir, "outside-commit.ts");
-      const localCommit = path.join(tempDir, ".agents", "scripts", "commit.ts");
+      const tsxCli = path.join(tempDir, "node_modules", "tsx", "dist", "cli.mjs");
+      const localCommit = path.join(tempDir, "scripts", "commit.ts");
       fs.writeFileSync(outside, "export {};\n", "utf-8");
+      fs.mkdirSync(path.dirname(tsxCli), { recursive: true });
       fs.mkdirSync(path.dirname(localCommit), { recursive: true });
+      fs.writeFileSync(tsxCli, "export {};\n", "utf-8");
       let linked = false;
       try {
         fs.symlinkSync(outside, localCommit, "file");

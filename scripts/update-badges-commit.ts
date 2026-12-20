@@ -13,23 +13,20 @@ export type ExecRunner = (
   cwd: string,
 ) => void;
 
-type CommitRunner =
-  | { readonly kind: "tsx"; readonly cli: string; readonly script: string }
-  | { readonly kind: "bun"; readonly script: string };
+type CommitRunner = {
+  readonly kind: "tsx";
+  readonly cli: string;
+  readonly script: string;
+};
 
 function isRegularNonSymlinkFile(filePath: string): boolean {
   const st = fs.lstatSync(filePath, { throwIfNoEntry: false });
   return st !== undefined && !st.isSymbolicLink() && st.isFile();
 }
 
-function isNonSymlinkDir(dirPath: string): boolean {
-  const st = fs.lstatSync(dirPath, { throwIfNoEntry: false });
-  return st !== undefined && !st.isSymbolicLink() && st.isDirectory();
-}
-
 /**
  * [BOUNDARY]: Symlink-checked commit runner resolution order (`scripts/commit.ts`
- * -> `.agents/scripts/commit.ts` -> sibling `.agents/scripts/commit.ts` -> `git commit`).
+ * via local `tsx` -> `git commit`).
  */
 function resolveCommitRunner(rootDir: string): CommitRunner | null {
   const localScriptsCommit = path.join(rootDir, "scripts", "commit.ts");
@@ -39,44 +36,6 @@ function resolveCommitRunner(rootDir: string): CommitRunner | null {
     isRegularNonSymlinkFile(tsxCli)
   ) {
     return { kind: "tsx", cli: tsxCli, script: localScriptsCommit };
-  }
-
-  const localAgentsCommit = path.join(
-    rootDir,
-    ".agents",
-    "scripts",
-    "commit.ts",
-  );
-  if (
-    isNonSymlinkDir(path.join(rootDir, ".agents")) &&
-    isNonSymlinkDir(path.join(rootDir, ".agents", "scripts")) &&
-    isRegularNonSymlinkFile(localAgentsCommit)
-  ) {
-    return { kind: "bun", script: localAgentsCommit };
-  }
-
-  const parentDir = path.dirname(rootDir);
-  try {
-    const siblings = fs
-      .readdirSync(parentDir, { withFileTypes: true })
-      .filter((entry) => !entry.isSymbolicLink() && entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
-    for (const sibling of siblings) {
-      const siblingRoot = path.join(parentDir, sibling);
-      const agentsDir = path.join(siblingRoot, ".agents");
-      const scriptsDir = path.join(agentsDir, "scripts");
-      const candidate = path.join(scriptsDir, "commit.ts");
-      if (
-        isNonSymlinkDir(agentsDir) &&
-        isNonSymlinkDir(scriptsDir) &&
-        isRegularNonSymlinkFile(candidate)
-      ) {
-        return { kind: "bun", script: candidate };
-      }
-    }
-  } catch {
-    // Ignore unreadable parent directory and fall back to standard git commit
   }
 
   return null;
@@ -146,12 +105,6 @@ export function buildCommitInvocation(
     return {
       command: process.execPath,
       args: [runner.cli, runner.script, ...sharedCommitArgs],
-    };
-  }
-  if (runner?.kind === "bun") {
-    return {
-      command: "bun",
-      args: [runner.script, ...sharedCommitArgs],
     };
   }
   return {
