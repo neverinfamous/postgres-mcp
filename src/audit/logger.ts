@@ -179,14 +179,12 @@ export class AuditLogger {
           process.stderr.write(lines.join("\n") + "\n");
         } else {
           await this.ensureDirectory();
-          let preStat: Stats | null = null;
-          if (!checkedLogPath) {
-            const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
-            if (!hasNoFollow) {
-              preStat = await this.assertNotSymlink(this.config.logPath);
-            } else if (this.allowedIoRoots !== undefined) {
-              assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
-            }
+          const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
+          const preStat = !hasNoFollow
+            ? await this.assertNotSymlink(this.config.logPath)
+            : null;
+          if (!checkedLogPath && hasNoFollow && this.allowedIoRoots !== undefined) {
+            assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
           }
           const fh = await open(
             this.config.logPath,

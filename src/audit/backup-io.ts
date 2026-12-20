@@ -122,7 +122,7 @@ async function readBoundedNoFollowFile(
     if (!fileStat.isFile() || fileStat.size > maxBytes) return null;
     if (linkStat !== null && linkStat.ino !== 0 && (fileStat.dev !== linkStat.dev || fileStat.ino !== linkStat.ino)) return null;
     const chunks: Buffer[] = [];
-    const buf = Buffer.allocUnsafe(Math.min(Math.max(fileStat.size, 1), 65_536));
+    const buf = Buffer.allocUnsafe(Math.min(Math.max(fileStat.size, 4096), 65_536));
     const readLoop = async (total: number): Promise<Buffer | null> => {
       const { bytesRead } = await fh.read(buf, 0, buf.length, null);
       if (bytesRead === 0) return Buffer.concat(chunks, total);
