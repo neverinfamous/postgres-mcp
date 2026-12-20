@@ -367,6 +367,17 @@ describe("parseArgs", () => {
       expect(result.database?.password).toBe("docker-password");
     });
 
+    it("should construct database config when only PGPORT or PGPASSWORD is set", () => {
+      process.env["PGPORT"] = "5433";
+      const portOnly = parseArgs([]);
+      expect(portOnly.database?.port).toBe(5433);
+      delete process.env["PGPORT"];
+
+      process.env["PGPASSWORD"] = "only-pw";
+      const pwOnly = parseArgs([]);
+      expect(pwOnly.database?.password).toBe("only-pw");
+    });
+
     it("should fall back to PGDATABASE", () => {
       process.env["PGHOST"] = "localhost";
       process.env["PGDATABASE"] = "env-db";

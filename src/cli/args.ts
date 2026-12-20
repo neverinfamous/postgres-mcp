@@ -145,7 +145,8 @@ function buildDatabaseFromAcc(
     !user &&
     !database &&
     acc.pgPort === undefined &&
-    acc.pgPassword === undefined &&
+    rawPort === undefined &&
+    password === undefined &&
     !acc.pgSsl
   ) {
     return undefined;
