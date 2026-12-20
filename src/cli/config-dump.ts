@@ -7,7 +7,7 @@
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { buildAuditConfigFromOptions } from "./audit-options.js";
-import { buildRedactedEcosystemDump } from "./ecosystem-options.js";
+import { buildRedactedEcosystemDump } from "./ecosystem-options-cli.js";
 import type { MergeableCliOptions } from "./config-file.js";
 import { splitAllowedHosts } from "./startup-helpers.js";
 import {

@@ -16,7 +16,7 @@ import {
   type IntBounds,
 } from "./cli/config.js";
 import { registerAuditCliOptions } from "./cli/audit-options.js";
-import { registerEcosystemCliOptions } from "./cli/ecosystem-options.js";
+import { registerEcosystemCliOptions } from "./cli/ecosystem-options-cli.js";
 import {
   buildRedactedConfigDump,
   resolveCliOptionsWithConfigFile,

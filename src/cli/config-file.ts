@@ -370,16 +370,10 @@ function hasUrlShadowedByFieldOverride(
     return true;
   }
   if (key === "patroniUrls") {
-    return (
-      isExplicitCliOption("patroniUrl") ||
-      (env["PATRONI_URL"] ?? "").trim() !== ""
-    );
+    return isExplicitCliOption("patroniUrl");
   }
   if (key === "patroniUrl") {
-    return (
-      isExplicitCliOption("patroniUrls") ||
-      (env["PATRONI_URLS"] ?? "").trim() !== ""
-    );
+    return isExplicitCliOption("patroniUrls");
   }
   return false;
 }

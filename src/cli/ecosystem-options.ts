@@ -26,11 +26,6 @@ import {
   type IntBounds,
 } from "./config.js";
 
-export {
-  buildRedactedEcosystemDump,
-  registerEcosystemCliOptions,
-} from "./ecosystem-options-cli.js";
-
 const CONTAINER_OR_STANZA_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 
 export interface CliEcosystemOptions {
@@ -242,6 +237,11 @@ function parsePatroniUrls(raw: string): string[] {
   return validated;
 }
 
+/**
+ * [BOUNDARY]: Rejects explicit blank `--patroni-tls-*` flags fail-closed.
+ * [SIDE-EFFECT]: When `loadTlsFiles` is true, loads operator-configured TLS
+ * CA/cert/key files (including private key material) via `readBoundedRegularFile`.
+ */
 function loadPatroniTlsMaterial(
   options: CliEcosystemOptions,
   env: NodeJS.ProcessEnv,
@@ -297,6 +297,13 @@ function loadPatroniTlsMaterial(
   };
 }
 
+/**
+ * [BOUNDARY]: Fail-closed Patroni REST API configuration builder enforcing
+ * URL/auth validation, eager blank-flag rejection, and `false` defaults for
+ * `allowHttp` and `allowPrivateIps`.
+ * [SIDE-EFFECT]: Conditionally reads mTLS PEM files from disk when configured
+ * and `loadTlsFiles` is true.
+ */
 export function buildPatroniConfig(
   options: CliEcosystemOptions,
   env: NodeJS.ProcessEnv = process.env,
@@ -376,6 +383,11 @@ export function buildPatroniConfig(
   };
 }
 
+/**
+ * [BOUNDARY]: Fail-closed pgBackRest configuration builder enforcing the
+ * `CONTAINER_OR_STANZA_RE` allowlist on `stanza` and `dockerContainer`.
+ * [INVARIANT]: `allowRestore` defaults to `false` unless explicitly enabled.
+ */
 export function buildPgBackRestConfig(
   options: CliEcosystemOptions,
   env: NodeJS.ProcessEnv = process.env,
