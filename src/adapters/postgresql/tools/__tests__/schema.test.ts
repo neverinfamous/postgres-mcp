@@ -670,6 +670,15 @@ describe("pg_list_views", () => {
     expect(result.hasMatViews).toBe(false);
   });
 
+  const unwrapNonceFence = (text: string): string => {
+    const match =
+      /^<untrusted_remote_content_([a-f0-9]{32})>\n([\s\S]*)\n<\/untrusted_remote_content_\1>$/.exec(
+        text,
+      );
+    expect(match).not.toBeNull();
+    return match![2];
+  };
+
   it("should truncate long view definitions by default (500 chars)", async () => {
     const longDef = "SELECT " + "a".repeat(1500);
     mockAdapter.executeQuery.mockResolvedValueOnce({
@@ -684,8 +693,9 @@ describe("pg_list_views", () => {
       truncatedDefinitions: number;
     };
 
-    expect(result.views[0].definition.length).toBeLessThanOrEqual(503); // 500 + "..."
-    expect(result.views[0].definition.endsWith("...")).toBe(true);
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner.length).toBeLessThanOrEqual(514); // 500 + "...[TRUNCATED]"
+    expect(inner.endsWith("...[TRUNCATED]")).toBe(true);
     expect(result.views[0].definitionTruncated).toBe(true);
     expect(result.truncatedDefinitions).toBe(1);
   });
@@ -707,7 +717,8 @@ describe("pg_list_views", () => {
       truncatedDefinitions?: number;
     };
 
-    expect(result.views[0].definition).toBe(longDef);
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner).toBe(longDef);
     expect(result.views[0].definitionTruncated).toBeUndefined();
     expect(result.truncatedDefinitions).toBeUndefined();
   });
@@ -729,7 +740,9 @@ describe("pg_list_views", () => {
       truncatedDefinitions: number;
     };
 
-    expect(result.views[0].definition.length).toBeLessThanOrEqual(103); // 100 + "..."
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner.length).toBeLessThanOrEqual(114); // 100 + "...[TRUNCATED]"
+    expect(inner.endsWith("...[TRUNCATED]")).toBe(true);
     expect(result.views[0].definitionTruncated).toBe(true);
     expect(result.truncatedDefinitions).toBe(1);
   });

@@ -151,7 +151,7 @@ describe("pg_detect_query_anomalies", () => {
     const tool = findTool(tools, "pg_detect_query_anomalies");
 
     const result = (await tool.handler(
-      { threshold: 0.001, minCalls: -5 },
+      { threshold: 0.001, minCalls: 0 },
       mockContext,
     )) as { success: boolean };
 
@@ -160,6 +160,12 @@ describe("pg_detect_query_anomalies", () => {
     const mainQuery = mockAdapter.executeQuery.mock.calls[1]?.[0] as string;
     expect(mainQuery).toContain(">= 1");
     expect(mainQuery).toContain("* 0.01)");
+
+    const negResult = (await tool.handler(
+      { minCalls: -5 },
+      mockContext,
+    )) as { success: boolean };
+    expect(negResult.success).toBe(false);
   });
 
   it("should calculate critical risk for many anomalies with high z-scores", async () => {
