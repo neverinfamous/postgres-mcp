@@ -11,6 +11,7 @@ import { PostgresMcpServer } from "../server/mcp-server.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import type { AuditConfig, AuditLogger } from "../audit/index.js";
 import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
 import type { HttpTransportConfig } from "../transports/http/index.js";
@@ -44,6 +45,7 @@ export interface ServerCliOptions {
   metricsExport?: boolean | "prometheus";
 }
 
+/** [SIDE-EFFECT]: Registers stdio signal handlers and starts `PostgresMcpServer`; unregisters and stops on failure. */
 export async function startStdioServer(
   adapter: PostgresAdapter,
   toolFilter?: string,
@@ -94,7 +96,13 @@ export async function startStdioServer(
     await server.start();
   } catch (err: unknown) {
     unregister();
-    await server.stop().catch(() => undefined);
+    await server.stop().catch((stopErr: unknown) => {
+      logger.error("Error stopping MCP server after startup failure", {
+        error: sanitizeLogText(
+          stopErr instanceof Error ? stopErr.message : String(stopErr),
+        ),
+      });
+    });
     throw err;
   }
 }
@@ -172,6 +180,7 @@ async function prepareHttpServerContext(
   };
 }
 
+/** [BOUNDARY]/[SIDE-EFFECT]: Validates HTTP bind/OAuth/IO roots before mutating `adapter`, starting listener, and rolling back on error. */
 export async function startHttpServer(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,

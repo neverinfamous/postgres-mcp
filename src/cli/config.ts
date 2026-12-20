@@ -187,7 +187,8 @@ function populateDatabaseFromFields(
 
 /**
  * Build database configuration from CLI options and environment.
- * Redacts raw connection strings on URL parse errors so credentials never leak to stderr.
+ * [BOUNDARY]: Eagerly rejects blank `--postgres`/`--host`/`--user`/`--database` flags and redacts raw URLs on parse errors.
+ * [INVARIANT]: Layers `--ssl` additively over connection URLs.
  */
 export function buildDatabaseConfig(
   options: CliConfigOptions,
@@ -256,6 +257,8 @@ function resolveOAuthClockTolerance(
 /**
  * Build OAuth 2.1 configuration from CLI options and environment.
  *
+ * [BOUNDARY]: Eagerly rejects blank OAuth CLI flags before returning `undefined` when disabled.
+ * [SIDE-EFFECT]: Performs outbound RFC 8414 discovery via `AuthorizationServerDiscovery` when `jwksUri` is unset.
  * [INVARIANT]: Fails closed whenever `oauthEnabled` is true and `issuer`,
  * `audience`, or `jwksUri` (explicit or RFC 8414 discovered) is missing or unreachable.
  */

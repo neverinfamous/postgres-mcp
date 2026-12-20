@@ -58,6 +58,7 @@ export interface HttpBindAndIoConfig {
   validIoRoots: string[];
 }
 
+/** [BOUNDARY]: Validates `PORT` bounds, blank `--server-host`/`--auth-token`, and mandatory absolute `ALLOWED_IO_ROOTS`. */
 export function resolveHttpBindAndIoConfig(
   options: ServerCliOptions,
   env: NodeJS.ProcessEnv = process.env,
@@ -82,9 +83,9 @@ export function resolveHttpBindAndIoConfig(
   // Validate --auth-token fail-closed when explicitly passed as blank.
   rejectBlankCliOption(options.authToken, "--auth-token");
 
-  const validIoRoots = (options.allowedIoRoots ?? []).filter(
-    (root) => root.trim() !== "" && isAbsolute(root.trim()),
-  );
+  const validIoRoots = (options.allowedIoRoots ?? [])
+    .map((root) => root.trim())
+    .filter((root) => root !== "" && isAbsolute(root));
   if (validIoRoots.length === 0) {
     throw new ConfigurationError(
       "CRITICAL SECURITY ERROR: HTTP transport requires ALLOWED_IO_ROOTS (--allowed-io-roots) to be configured with at least one absolute directory path.",
@@ -93,6 +94,7 @@ export function resolveHttpBindAndIoConfig(
   return { port, host, validIoRoots };
 }
 
+/** [BOUNDARY]: Fail-closed OAuth 2.1 resource/token validator builder requiring issuer, audience, and jwksUri. */
 export function initHttpOAuth(
   oauthConfig: OAuthConfig | undefined,
   host: string,
@@ -127,6 +129,7 @@ export function initHttpOAuth(
   };
 }
 
+/** [SIDE-EFFECT]: Mutates `adapter` I/O roots and opens shared `AuditLogger`/`BackupManager`/`SystemDb` with rollback on error. */
 export async function initSharedHttpAudit(
   adapter: PostgresAdapter,
   allowedIoRoots: readonly string[],
@@ -201,6 +204,7 @@ function parseAllowedHosts(raw: string | undefined): string[] | undefined {
   return list.length === 0 ? undefined : list;
 }
 
+/** [BOUNDARY]: Validates blank HTTP flags and defaults `trustProxy` and `allowUnauthenticatedNetwork` to `false`. */
 export function buildHttpTransportConfig(
   port: number,
   host: string,
@@ -264,6 +268,7 @@ export interface HttpSessionFactoryDeps {
   activeSessionServers: Set<PostgresMcpServer>;
 }
 
+/** [SIDE-EFFECT]: Mutates `activeSessionServers` per session and wraps `transport.onclose` for cleanup. */
 export function createHttpTransportInstance(
   transportConfig: HttpTransportConfig,
   deps: HttpSessionFactoryDeps,
@@ -325,6 +330,7 @@ export function createHttpTransportInstance(
   });
 }
 
+/** [SIDE-EFFECT]: Attaches `adapter` schema listener and starts the health subscription poller timer. */
 export function initHttpSubscriptionLifecycle(
   adapter: PostgresAdapter,
   stateless: boolean,
@@ -349,6 +355,7 @@ export function initHttpSubscriptionLifecycle(
   return { sharedSubscriptionManager, stopHealthPoller };
 }
 
+/** [SIDE-EFFECT]: Parses tool filter and applies policy via `adapter.setToolFilterPolicy`. */
 export function initHttpFilterAndInstructions(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,
@@ -367,8 +374,8 @@ export function initHttpFilterAndInstructions(
 }
 
 /**
- * Best-effort HTTP startup rollback shared by `startHttpServer` and
- * `startHttpTransportOrCleanup`, logging sanitized teardown errors.
+ * [SIDE-EFFECT]: Stops transport, clears `adapter` hooks, and closes `auditLogger`/`systemDb`/global `metrics`.
+ * Logs sanitized teardown errors without masking the primary startup error.
  */
 export async function runHttpStartupRollback(
   deps: {
@@ -422,6 +429,7 @@ export async function runHttpStartupRollback(
   }
 }
 
+/** [SIDE-EFFECT]: Registers signal handlers, starts HTTP listener, and triggers rollback on startup error. */
 export async function startHttpTransportOrCleanup(deps: {
   httpTransport: HttpTransport;
   activeSessionServers: Set<PostgresMcpServer>;

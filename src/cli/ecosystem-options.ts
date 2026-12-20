@@ -117,11 +117,12 @@ function parsePgBouncerUrl(
     sslMode === "require" ||
     sslMode === "verify-ca" ||
     sslMode === "verify-full";
-  const envSsl = parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL");
+  const envSsl =
+    options.pgbouncerSsl === undefined
+      ? parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL")
+      : undefined;
   const ssl =
-    sslFromUrl ||
-    options.pgbouncerSsl === true ||
-    (options.pgbouncerSsl === undefined && envSsl === true);
+    sslFromUrl || options.pgbouncerSsl === true || envSsl === true;
   let user: string;
   let password: string;
   let database: string;
@@ -143,6 +144,10 @@ function parsePgBouncerUrl(
   };
 }
 
+/**
+ * [BOUNDARY]: Eagerly rejects blank CLI flags and forbids combining `--pgbouncer` with field flags.
+ * [INVARIANT]: Layers `PGBOUNCER_SSL` additively over URLs when `pgbouncerSsl` is unset; returns `undefined` if unconfigured.
+ */
 export function buildPgBouncerConfig(
   options: CliEcosystemOptions,
   env: NodeJS.ProcessEnv = process.env,
