@@ -75,9 +75,9 @@ function whereClause(where?: string): string {
   return `WHERE ${sanitizeWhereClause(where)}`;
 }
 
-function resolveLimit(limit?: number): number {
-  if (limit === undefined || limit === null || Number.isNaN(limit)) return 20;
-  if (!Number.isSafeInteger(limit) || limit <= 0) {
+function resolveLimit(limit?: unknown): number {
+  if (limit === undefined) return 20;
+  if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit <= 0) {
     throw new ValidationError("Parameter 'limit' must be a positive integer.");
   }
   if (limit > 1000) {
@@ -106,7 +106,7 @@ export function createStatsRowNumberTool(
       try {
         const parsed = StatsRowNumberSchema.parse(params);
 
-        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
+        const limit = resolveLimit(parsed.limit);
         const partition = partitionClause(parsed.partitionBy);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
         const windowExpr = `(ROW_NUMBER() OVER(${partition} ORDER BY ${safeOrderBy}))::integer`;
@@ -158,7 +158,7 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
         if (!ALLOWED_RANK_METHODS.has(rankType)) {
           throw new ValidationError(`Invalid rank method: '${rankType}'`);
         }
-        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
+        const limit = resolveLimit(parsed.limit);
         const partition = partitionClause(parsed.partitionBy);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
         const fnName = rankType.toUpperCase();
@@ -235,7 +235,7 @@ export function createStatsLagLeadTool(
           throw new ValidationError(`Invalid direction: '${parsed.direction}'`);
         }
         const offset = resolvePositiveWindowInt(parsed.offset, 1, "offset");
-        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
+        const limit = resolveLimit(parsed.limit);
         const partition = partitionClause(parsed.partitionBy);
         const safeCol = sanitizeIdentifier(parsed.column);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
@@ -300,7 +300,7 @@ export function createStatsRunningTotalTool(
       try {
         const parsed = StatsRunningTotalSchema.parse(params);
 
-        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
+        const limit = resolveLimit(parsed.limit);
         const partition = partitionClause(parsed.partitionBy);
         const safeCol = sanitizeIdentifier(parsed.column);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
@@ -357,7 +357,7 @@ export function createStatsMovingAvgTool(
           3,
           "windowSize",
         );
-        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
+        const limit = resolveLimit(parsed.limit);
         const partition = partitionClause(parsed.partitionBy);
         const safeCol = sanitizeIdentifier(parsed.column);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
@@ -410,7 +410,7 @@ export function createStatsNtileTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = StatsNtileSchema.parse(params);
 
         const buckets = resolvePositiveWindowInt(parsed.buckets, 4, "buckets");
-        const limit = resolveLimit(typeof parsed.limit === "number" ? parsed.limit : undefined);
+        const limit = resolveLimit(parsed.limit);
         const partition = partitionClause(parsed.partitionBy);
         const safeOrderBy = sanitizeIdentifier(parsed.orderBy);
         const windowExpr = `(NTILE(${String(buckets)}) OVER(${partition} ORDER BY ${safeOrderBy}))::integer`;

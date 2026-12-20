@@ -52,7 +52,6 @@ export const GetIndexesSchema = z
  * - Alias: tableName → table
  * - Parse schema.table format (e.g., 'public.users' → schema: 'public', table: 'users')
  * - Parse JSON-encoded columns array
- * - Handle single column string → array
  */
 function preprocessCreateIndexParams(input: unknown): unknown {
   if (!isRecord(input)) return input;

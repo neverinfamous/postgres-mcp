@@ -141,6 +141,7 @@ function extractTargetsFromArgs(
     }
   }
 
+  // [INVARIANT]: Returning [] triggers a fail-closed InsufficientScopeError in authorizeToolCall rather than skipping granular scope checks.
   if (hasTargetlessStatement) {
     return [];
   }

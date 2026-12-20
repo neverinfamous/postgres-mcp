@@ -16,6 +16,7 @@ export const SANDBOX_ESC_REDACT_JS = `
         let j = i;
         while (j < len && callCharCodeAt(s, j) === 92) j++;
         if (j < len && callCharCodeAt(s, j) === 34) {
+          // [INVARIANT]: & 3 === 1 matches JSON-escaped closing quotes (1, 5, 9... backslashes), excluding escaped quote runs (3, 7...).
           if (((j - i) & 3) === 1) return j + 1;
           i = j + 1;
           continue;

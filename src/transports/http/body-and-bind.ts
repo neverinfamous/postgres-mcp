@@ -177,6 +177,7 @@ export function parseRequestUrl(
   }
 }
 
+// [BOUNDARY]: Enforces MAX_JSON_NESTING_DEPTH (32), MAX_JSONRPC_BATCH_SIZE (16), and rejects prototype-pollution keys.
 export function assertJsonShapeBounds(value: unknown, depth = 0): void {
   if (depth > MAX_JSON_NESTING_DEPTH) {
     throw new BodyReadError(
