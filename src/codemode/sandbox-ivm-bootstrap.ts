@@ -246,12 +246,12 @@ ${SANDBOX_POLYFILLS_JS}
       return nullProto({ __isIsolateSuccess: true });
     }
     let rawStr;
-    if (!hasSpecialResultValue(unwrapped, 0, { nodes: 0 })) {
-      try {
+    try {
+      if (!hasSpecialResultValue(unwrapped, 0, { nodes: 0 })) {
         rawStr = nativeJsonStringify(unwrapped);
-      } catch {
-        // Fallback to safeStringify on BigInt/circular/proxy errors
       }
+    } catch {
+      // Fallback to safeStringify on BigInt/circular/proxy/getter errors
     }
     if (rawStr === undefined) {
       rawStr = safeStringify(unwrapped, false);

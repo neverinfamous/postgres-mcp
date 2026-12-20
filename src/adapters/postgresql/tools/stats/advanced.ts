@@ -344,7 +344,7 @@ async function resolveSummaryColumns(
       );
     }
 
-    return requestedColumns;
+    return uniqueColumns;
   }
 
   const colQuery = `
