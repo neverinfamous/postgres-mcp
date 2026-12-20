@@ -238,10 +238,6 @@ function buildHybridSearchSql(
   limitVal: number,
 ): string {
   const quotedVecCol = sanitizeIdentifier(vectorColumn);
-  const outerCols = selectCols
-    .split(", ")
-    .map((c) => (c.includes(".") ? c : `t.${c}`))
-    .join(", ");
   return `
     WITH vector_scores AS (
       SELECT ctid, 1 - (${quotedVecCol} <=> $2::vector) as vector_score
@@ -270,7 +266,7 @@ function buildHybridSearchSql(
       LIMIT ${String(limitVal)}
     )
     SELECT
-      ${outerCols},
+      ${selectCols},
       c.combined_score,
       c.vector_score,
       c.text_score
