@@ -254,7 +254,9 @@ export const PointInPolygonSchemaBase = z.object({
   limit: z
     .preprocess(coerceNumber, z.number().optional())
     .optional()
-    .describe("Maximum rows to return (default: 10 to prevent large payloads)"),
+    .describe(
+      "Maximum rows to return (default: 10 to prevent large payloads, max: 1000; 0 = up to 1000)",
+    ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 

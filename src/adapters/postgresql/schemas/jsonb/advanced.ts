@@ -36,7 +36,7 @@ export const JsonbNormalizeSchemaBase = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "Maximum number of rows to return (default: 100). Use 0 for all rows.",
+      "Maximum number of rows to return (default: 100, max: 1000; 0 = up to 1000).",
     ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });

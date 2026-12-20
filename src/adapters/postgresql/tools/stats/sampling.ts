@@ -124,7 +124,6 @@ function formatSamplingResponse(
     sampleSize: number;
     rows: unknown[];
     truncated?: boolean;
-    totalSampled?: number;
     note?: string;
   } = {
     success: true,

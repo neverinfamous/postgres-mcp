@@ -39,7 +39,7 @@ export const GeoTransformSchemaBase = z.object({
   limit: z
     .preprocess(coerceNumber, z.number().optional())
     .optional()
-    .describe("Maximum rows to return"),
+    .describe("Maximum rows to return (max: 1000; 0 = up to 1000)"),
 });
 
 export const GeoTransformSchema = z
@@ -139,7 +139,10 @@ export const GeoClusterSchemaBase = z.object({
     .optional()
     .describe("Algorithm parameters object (top-level params take precedence)"),
   where: z.string().optional().describe("WHERE clause filter"),
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: z
+    .preprocess(coerceNumber, z.number().optional())
+    .optional()
+    .describe("Maximum rows to return (max: 1000; 0 = up to 1000)"),
 });
 
 export const GeoClusterSchema = z

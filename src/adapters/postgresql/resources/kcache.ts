@@ -305,6 +305,7 @@ async function populateKcacheData(
       redactPgSqlLiterals(
         sanitizeLogText(err instanceof Error ? err.message : String(err)),
       ),
+      4096,
     );
     result.recommendations.push(
       "Error querying pg_stat_kcache data. Check permissions on pg_stat_kcache() function.",

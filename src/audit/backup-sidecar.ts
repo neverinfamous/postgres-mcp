@@ -1,0 +1,231 @@
+/**
+ * postgres-mcp — Snapshot Metadata Sidecar & Bounded File Helpers
+ *
+ * Symlink-free, `ALLOWED_IO_ROOTS`-bounded sidecar I/O and shared FS helpers
+ * extracted from `backup-io.ts` to keep both modules well below the line ceiling.
+ */
+
+import { randomUUID } from "node:crypto";
+import { constants as fsConstants } from "node:fs";
+import { chmod, lstat, open, rename, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { assertSafeIoPath } from "../utils/security-utils.js";
+import type { SnapshotContent } from "./types.js";
+
+export const SNAPSHOT_META_EXT = ".meta.json";
+const MAX_SNAPSHOT_META_BYTES = 64 * 1024;
+
+export function getSnapshotMetaPath(snapshotPath: string): string {
+  return `${snapshotPath}${SNAPSHOT_META_EXT}`;
+}
+
+export function isEnoentError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    "code" in err &&
+    err.code === "ENOENT"
+  );
+}
+
+export function logSnapshotIoWarning(
+  action: string,
+  path: string,
+  err: unknown,
+): void {
+  if (isEnoentError(err)) return;
+  const msg = err instanceof Error ? err.message : String(err);
+  process.stderr.write(
+    `[AUDIT-BACKUP] Failed to ${action} ${sanitizeLogText(path)}: ${sanitizeLogText(msg)}\n`,
+  );
+}
+
+export async function safeChmod(
+  targetPath: string,
+  mode: number,
+): Promise<void> {
+  try {
+    await chmod(targetPath, mode);
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" && err !== null && "code" in err
+        ? err.code
+        : undefined;
+    if (code === "ENOSYS" || code === "EINVAL") return;
+    logSnapshotIoWarning("chmod", targetPath, err);
+  }
+}
+
+export async function readBoundedNoFollowFile(
+  filePath: string,
+  maxBytes: number,
+  allowEnoent: boolean,
+): Promise<Buffer | null> {
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  const linkStat =
+    noFollowFlag === 0
+      ? await lstat(filePath).catch((err: unknown) => {
+          if (allowEnoent && isEnoentError(err)) return null;
+          throw err;
+        })
+      : null;
+  if (noFollowFlag === 0 && (!linkStat || linkStat.isSymbolicLink())) {
+    return null;
+  }
+  let fh;
+  try {
+    fh = await open(filePath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch (err: unknown) {
+    if (allowEnoent && isEnoentError(err)) return null;
+    if (
+      err instanceof Error &&
+      "code" in err &&
+      (err as { code?: unknown }).code === "ELOOP"
+    ) {
+      return null;
+    }
+    throw err;
+  }
+  try {
+    const fileStat = await fh.stat();
+    if (!fileStat.isFile() || fileStat.size > maxBytes) return null;
+    if (
+      linkStat !== null &&
+      linkStat.ino !== 0 &&
+      (fileStat.dev !== linkStat.dev || fileStat.ino !== linkStat.ino)
+    ) {
+      return null;
+    }
+    const chunks: Buffer[] = [];
+    const buf = Buffer.allocUnsafe(
+      Math.min(Math.max(fileStat.size, 65_536), 1_048_576),
+    );
+    const readLoop = async (total: number): Promise<Buffer | null> => {
+      const { bytesRead } = await fh.read(buf, 0, buf.length, null);
+      if (bytesRead === 0) return Buffer.concat(chunks, total);
+      const nextTotal = total + bytesRead;
+      if (nextTotal > maxBytes) return null;
+      chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
+      return readLoop(nextTotal);
+    };
+    return await readLoop(0);
+  } finally {
+    await fh.close();
+  }
+}
+
+/**
+ * Read a snapshot's lightweight JSON metadata sidecar if present.
+ * Returns `null` when absent, oversized, symlinked, or malformed so callers can fall back to full decompression.
+ */
+export async function readSnapshotMetadataSidecar(
+  snapshotDir: string,
+  filename: string,
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<SnapshotContent["metadata"] | null> {
+  const metaPath = getSnapshotMetaPath(join(snapshotDir, filename));
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(metaPath, allowedIoRoots);
+  }
+  const raw = await readBoundedNoFollowFile(
+    metaPath,
+    MAX_SNAPSHOT_META_BYTES,
+    true,
+  );
+  return raw === null ? null : parseSnapshotMetadataSidecar(raw);
+}
+
+function parseSnapshotMetadataSidecar(
+  raw: Buffer,
+): SnapshotContent["metadata"] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw.toString("utf-8"));
+  } catch {
+    return null;
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    !("timestamp" in parsed) ||
+    typeof parsed.timestamp !== "string" ||
+    !("tool" in parsed) ||
+    typeof parsed.tool !== "string" ||
+    !("target" in parsed) ||
+    typeof parsed.target !== "string" ||
+    !("schema" in parsed) ||
+    typeof parsed.schema !== "string" ||
+    !("type" in parsed) ||
+    (parsed.type !== "ddl" && parsed.type !== "ddl+data") ||
+    !("requestId" in parsed) ||
+    typeof parsed.requestId !== "string" ||
+    !("sizeBytes" in parsed) ||
+    typeof parsed.sizeBytes !== "number"
+  ) {
+    return null;
+  }
+  return {
+    timestamp: parsed.timestamp,
+    tool: parsed.tool,
+    target: parsed.target,
+    schema: parsed.schema,
+    type: parsed.type,
+    requestId: parsed.requestId,
+    sizeBytes: parsed.sizeBytes,
+    ...("rowCount" in parsed && typeof parsed.rowCount === "number"
+      ? { rowCount: parsed.rowCount }
+      : {}),
+    ...("totalSizeBytes" in parsed && typeof parsed.totalSizeBytes === "number"
+      ? { totalSizeBytes: parsed.totalSizeBytes }
+      : {}),
+    ...("dataSkipped" in parsed && typeof parsed.dataSkipped === "boolean"
+      ? { dataSkipped: parsed.dataSkipped }
+      : {}),
+    ...("dataSkippedReason" in parsed &&
+    typeof parsed.dataSkippedReason === "string"
+      ? { dataSkippedReason: parsed.dataSkippedReason }
+      : {}),
+  };
+}
+
+export async function writeSnapshotMetadataSidecar(
+  filePath: string,
+  metadata: SnapshotContent["metadata"],
+  allowedIoRoots: readonly string[] | undefined,
+): Promise<void> {
+  const metaPath = getSnapshotMetaPath(filePath);
+  if (allowedIoRoots !== undefined) {
+    assertSafeIoPath(metaPath, allowedIoRoots);
+  }
+  const tmpMetaPath = `${metaPath}.${randomUUID()}.tmp`;
+  const writeFlags =
+    fsConstants.O_WRONLY |
+    fsConstants.O_CREAT |
+    fsConstants.O_EXCL |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  const payload = JSON.stringify(metadata);
+  let createdTmp = false;
+  try {
+    const fh = await open(tmpMetaPath, writeFlags, 0o600);
+    createdTmp = true;
+    try {
+      await fh.writeFile(payload, "utf-8");
+    } finally {
+      await fh.close();
+    }
+    await safeChmod(tmpMetaPath, 0o600);
+    await rename(tmpMetaPath, metaPath);
+  } catch (err: unknown) {
+    if (createdTmp) {
+      await unlink(tmpMetaPath).catch((cleanupErr: unknown) => {
+        logSnapshotIoWarning(
+          "remove temp snapshot meta",
+          tmpMetaPath,
+          cleanupErr,
+        );
+      });
+    }
+    logSnapshotIoWarning("write snapshot meta", metaPath, err);
+  }
+}

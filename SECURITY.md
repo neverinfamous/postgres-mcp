@@ -29,7 +29,7 @@ Read-only tools and OAuth `read`-scoped requests enforce four independent bounda
 
 ## 🧪 Code Mode V8 Isolate Security (`pg_execute_code`)
 
-Code Mode executes JavaScript exclusively inside **hardware-isolated, single-use V8 isolates** via **`isolated-vm`** (`node:vm` and `node:worker_threads` are prohibited in `src/codemode/` via ESLint AST gates):
+Code Mode executes JavaScript exclusively inside **memory-isolated, single-use V8 isolates** via **`isolated-vm`** (`node:vm` and `node:worker_threads` are prohibited in `src/codemode/` via ESLint AST gates):
 
 - **True V8 Heap & Realm Separation**: Each execution creates a fresh `ivm.Isolate({ memoryLimit: 128 })` and `ivm.Context` with zero Node.js globals (`process`, `require`, `Buffer`, `fs`, `child_process`, `fetch`, `WebAssembly` do not exist in the isolate). Host objects never cross into the isolate; only JSON-serialized RPC arguments and results cross via `ivm.Reference`.
 - **Unconditional Teardown**: Wall-clock timeout triggers `isolate.dispose()` immediately, terminating infinite `while(true){}` CPU loops and freeing native V8 memory in `finally`.

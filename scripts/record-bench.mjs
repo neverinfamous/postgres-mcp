@@ -127,7 +127,7 @@ function assertCleanIndexForCommit() {
   const otherStaged = stagedFiles.filter((f) => f !== 'docs/benchmarks.jsonl');
   if (otherStaged.length > 0) {
     throw new Error(
-      `Refusing --commit because other files are already staged (${otherStaged.join(', ')}). Commit or unstage them first.`,
+      `Refusing to auto-commit (pass --no-commit to skip) because other files are already staged (${otherStaged.join(', ')}). Commit or unstage them first.`,
     );
   }
 }

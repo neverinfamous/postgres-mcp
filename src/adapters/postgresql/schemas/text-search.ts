@@ -248,7 +248,7 @@ export const FuzzyMatchSchemaBase = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "Max Levenshtein distance (default: 3, use 5+ for longer strings)",
+      "Max Levenshtein distance (default: 3, range: 0-100; use 5+ for longer strings)",
     ),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z

@@ -140,6 +140,7 @@ async function fetchBlockingSummary(
       redactPgSqlLiterals(
         sanitizeLogText(err instanceof Error ? err.message : String(err)),
       ),
+      4096,
     );
     return {
       blockingRelationships: [],

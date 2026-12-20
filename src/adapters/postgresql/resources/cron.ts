@@ -91,7 +91,7 @@ async function fetchCronJobs(
       jobid: Number(row["jobid"]),
       jobname:
         cleanJobname !== null && cleanJobname !== ""
-          ? fenceUntrustedContent(cleanJobname)
+          ? fenceUntrustedContent(cleanJobname, 256)
           : cleanJobname,
       schedule: sanitizeLogText(toStr(row["schedule"])),
       command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
@@ -296,6 +296,7 @@ export function createCronResource(
           redactPgSqlLiterals(
             sanitizeLogText(err instanceof Error ? err.message : String(err)),
           ),
+          4096,
         );
         result.recommendations.push(
           "Error querying pg_cron data. Check permissions on cron schema tables.",

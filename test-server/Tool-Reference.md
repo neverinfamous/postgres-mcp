@@ -300,7 +300,7 @@ DDL management for schemas, views, sequences, functions, triggers, and constrain
 | `pg_list_views`       | List all views and materialized views.                                                                                              |
 | `pg_create_view`      | Create a view or materialized view.                                                                                                 |
 | `pg_drop_view`        | Drop a view or materialized view. Supports `IF EXISTS` and `CASCADE`.                                                               |
-| `pg_list_functions`   | List user-defined functions with optional filtering. Use `exclude` (array) to filter out extension functions. Default `limit: 500`. |
+| `pg_list_functions`   | List user-defined functions with optional filtering. Use `exclude` (array) to filter out extension functions. Default `limit: 50` (max `10000`). |
 | `pg_list_triggers`    | List all triggers.                                                                                                                  |
 | `pg_list_constraints` | List table constraints (primary keys, foreign keys, unique, check).                                                                 |
 
