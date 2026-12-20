@@ -7,6 +7,34 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
 import { preprocessBasicStatsParams } from "./preprocessing.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+
+const StrictWindowLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer")
+      .min(1, "limit must be a positive safe integer")
+      .max(1000, "limit cannot exceed 1000")
+      .refine(Number.isSafeInteger, "limit must be a positive safe integer")
+      .optional(),
+  )
+  .optional();
+
+const strictPosInt = (name: string, max: number): z.ZodType<number | undefined> =>
+  z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int(`${name} must be an integer`)
+        .min(1, `${name} must be a positive safe integer`)
+        .max(max, `${name} cannot exceed ${String(max)}`)
+        .refine(Number.isSafeInteger, `${name} must be a positive safe integer`)
+        .optional(),
+    )
+    .optional();
 
 // =============================================================================
 // Base Schemas (for MCP visibility)
@@ -149,32 +177,41 @@ export const StatsNtileSchemaBase = z.object({
 
 export const StatsRowNumberSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsRowNumberSchemaBase,
+  StatsRowNumberSchemaBase.extend({ limit: StrictWindowLimitSchema }),
 );
 
 export const StatsRankSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsRankSchemaBase,
+  StatsRankSchemaBase.extend({ limit: StrictWindowLimitSchema }),
 );
 
 export const StatsLagLeadSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsLagLeadSchemaBase,
+  StatsLagLeadSchemaBase.extend({
+    offset: strictPosInt("offset", 10000),
+    limit: StrictWindowLimitSchema,
+  }),
 );
 
 export const StatsRunningTotalSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsRunningTotalSchemaBase,
+  StatsRunningTotalSchemaBase.extend({ limit: StrictWindowLimitSchema }),
 );
 
 export const StatsMovingAvgSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsMovingAvgSchemaBase,
+  StatsMovingAvgSchemaBase.extend({
+    windowSize: strictPosInt("windowSize", 1000),
+    limit: StrictWindowLimitSchema,
+  }),
 );
 
 export const StatsNtileSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsNtileSchemaBase,
+  StatsNtileSchemaBase.extend({
+    buckets: strictPosInt("buckets", 1000),
+    limit: StrictWindowLimitSchema,
+  }),
 );
 
 // =============================================================================

@@ -139,10 +139,9 @@ async function diagnoseBlockingLocks(
       LEFT(blocking.query, 200) AS blocking_query,
       blocked.wait_event_type
     FROM pg_stat_activity blocked
-    JOIN pg_locks bl ON bl.pid = blocked.pid
-    JOIN pg_locks kl ON kl.transactionid = bl.transactionid AND kl.pid != bl.pid
-    JOIN pg_stat_activity blocking ON blocking.pid = kl.pid
-    WHERE NOT bl.granted
+    CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS blocker_pid
+    JOIN pg_stat_activity blocking ON blocking.pid = blocker_pid
+    WHERE blocked.wait_event_type = 'Lock'
     LIMIT 20
   `);
 

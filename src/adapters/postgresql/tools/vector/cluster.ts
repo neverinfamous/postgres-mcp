@@ -42,37 +42,48 @@ async function runKMeansIterations(
   initialCentroids: string[],
   maxIter: number,
   progress: ProgressContext | undefined,
-): Promise<string[]> {
+): Promise<{
+  centroids: string[];
+  iterationsRun: number;
+  converged: boolean;
+  aborted: boolean;
+}> {
   let centroids = initialCentroids;
   let stopped = false;
+  let iterationsRun = 0;
+  let converged = false;
+  let aborted = false;
   await runSequential(
     Array.from({ length: maxIter }, (_, i) => i),
     async (iterIndex) => {
       if (stopped || progress?.signal?.aborted === true) {
+        if (progress?.signal?.aborted === true && !converged) aborted = true;
         stopped = true;
         return;
       }
       const result = await adapter.executeQuery(clusterSql, [centroids]);
+      iterationsRun = iterIndex + 1;
       const nextCentroids = (result.rows ?? [])
         .map((r: Record<string, unknown>) => asString(r["new_centroid"]))
         .sort();
       const prevSorted = [...centroids].sort();
-      const converged =
+      const iterConverged =
         nextCentroids.length === prevSorted.length &&
         nextCentroids.every((c, idx) => c === prevSorted[idx]);
       centroids = nextCentroids;
       await sendProgress(
         progress,
-        iterIndex + 1,
+        iterationsRun,
         maxIter,
-        `K-means iteration ${String(iterIndex + 1)} of ${String(maxIter)}...`,
+        `K-means iteration ${String(iterationsRun)} of ${String(maxIter)}...`,
       );
-      if (converged) {
+      if (iterConverged) {
+        converged = true;
         stopped = true;
       }
     },
   );
-  return centroids;
+  return { centroids, iterationsRun, converged, aborted };
 }
 
 function formatClusterCentroids(
@@ -212,19 +223,31 @@ async function handleVectorCluster(
     const progress = buildProgressContext(context);
     await sendProgress(progress, 0, maxIter, "Starting K-means clustering...");
 
-    const finalCentroids = await runKMeansIterations(
+    const run = await runKMeansIterations(
       adapter,
       buildClusterSql(tableName, columnName, sample),
       vectors.slice(0, k),
       maxIter,
       progress,
     );
+    if (run.aborted) {
+      return {
+        success: false,
+        error: "K-means clustering was aborted before completing.",
+        code: "ABORTED",
+        category: "internal",
+        suggestion: "Retry with a smaller sampleSize or fewer iterations.",
+        recoverable: true,
+        iterations: run.iterationsRun,
+      };
+    }
     return {
       success: true,
       k,
-      iterations: maxIter,
+      iterations: run.iterationsRun,
+      converged: run.converged,
       sampleSize: sample,
-      centroids: formatClusterCentroids(finalCentroids),
+      centroids: formatClusterCentroids(run.centroids),
       note: "For production clustering, consider using specialized libraries",
     };
   } catch (error: unknown) {

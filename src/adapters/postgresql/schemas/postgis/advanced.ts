@@ -14,6 +14,31 @@ const StrictFiniteNumSchema = z
   .preprocess(coerceStrictNumber, z.number().optional())
   .optional();
 
+const StrictLimitZeroToThousandSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer")
+      .min(0, "limit must be between 0 and 1000")
+      .max(1000, "limit must be between 0 and 1000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const StrictPosIntSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("must be an integer")
+      .min(1, "must be greater than 0")
+      .refine(Number.isSafeInteger, "must be a positive safe integer")
+      .optional(),
+  )
+  .optional();
+
 const StrictSridSchema = z
   .preprocess(
     coerceStrictNumber,
@@ -66,7 +91,7 @@ export const GeoTransformSchema = z
       sourceSrid: StrictSridSchema,
       toSrid: StrictSridSchema,
       targetSrid: StrictSridSchema,
-      limit: StrictFiniteNumSchema,
+      limit: StrictLimitZeroToThousandSchema,
     }),
   )
   .transform((data) => ({
@@ -153,19 +178,19 @@ export const GeoClusterSchema = z
       distance: StrictFiniteNumSchema,
       radius: StrictFiniteNumSchema,
       epsg: StrictFiniteNumSchema,
-      minPoints: StrictFiniteNumSchema,
-      numClusters: StrictFiniteNumSchema,
-      k: StrictFiniteNumSchema,
-      clusters: StrictFiniteNumSchema,
+      minPoints: StrictPosIntSchema,
+      numClusters: StrictPosIntSchema,
+      k: StrictPosIntSchema,
+      clusters: StrictPosIntSchema,
       params: z
         .object({
           eps: StrictFiniteNumSchema,
-          minPoints: StrictFiniteNumSchema,
-          numClusters: StrictFiniteNumSchema,
-          k: StrictFiniteNumSchema,
+          minPoints: StrictPosIntSchema,
+          numClusters: StrictPosIntSchema,
+          k: StrictPosIntSchema,
         })
         .optional(),
-      limit: StrictFiniteNumSchema,
+      limit: StrictLimitZeroToThousandSchema,
     }),
   )
   .transform((data) => {

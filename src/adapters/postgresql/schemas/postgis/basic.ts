@@ -22,6 +22,32 @@ const StrictFiniteNumSchema = z
   .preprocess(coerceStrictNumber, z.number().optional())
   .optional();
 
+const StrictLimitZeroToThousandSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer")
+      .min(0, "limit must be between 0 and 1000")
+      .max(1000, "limit must be between 0 and 1000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const StrictLimitOneToThousandSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer")
+      .min(1, "limit must be between 1 and 1000")
+      .max(1000, "limit must be between 1 and 1000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
 // =============================================================================
 // pg_geometry_column
 // =============================================================================
@@ -142,7 +168,7 @@ export const GeometryDistanceSchema = z
       longitude: StrictFiniteNumSchema,
       x: StrictFiniteNumSchema,
       y: StrictFiniteNumSchema,
-      limit: StrictFiniteNumSchema,
+      limit: StrictLimitOneToThousandSchema,
       maxDistance: StrictFiniteNumSchema,
       radius: StrictFiniteNumSchema,
       distance: StrictFiniteNumSchema,
@@ -249,7 +275,7 @@ export const PointInPolygonSchema = z
       longitude: StrictFiniteNumSchema,
       x: StrictFiniteNumSchema,
       y: StrictFiniteNumSchema,
-      limit: StrictFiniteNumSchema,
+      limit: StrictLimitZeroToThousandSchema,
     }),
   )
   .transform((data) => {

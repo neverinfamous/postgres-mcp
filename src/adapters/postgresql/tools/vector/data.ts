@@ -6,9 +6,10 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { z } from "zod";
 import { adminIdempotent, write } from "../../../../utils/annotations.js";
@@ -97,6 +98,11 @@ export async function checkTableAndColumn(
   const client = transactionId
     ? adapter.getTransactionConnection(transactionId)
     : undefined;
+  if (transactionId !== undefined && client === undefined) {
+    throw new ValidationError(
+      `Invalid or expired transactionId: ${transactionId}`,
+    );
+  }
 
   // Step 1: check column existence (fast path — covers the common success case)
   const colSql = `
