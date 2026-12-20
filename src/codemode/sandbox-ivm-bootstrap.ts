@@ -386,7 +386,7 @@ ${SANDBOX_FORMAT_LOG_JS}
   const getBoundPromiseMethod = (target, prop) => {
     let entry = callWeakMapGet(promiseBoundMethods, target);
     if (!entry) {
-      entry = {};
+      entry = nativeObjectCreate(null);
       callWeakMapSet(promiseBoundMethods, target, entry);
     }
     if (!entry[prop]) {

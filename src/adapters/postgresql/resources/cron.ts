@@ -33,6 +33,7 @@ interface CronResourceData {
   extensionInstalled: boolean;
   extensionVersion: string | null;
   jobs: CronJob[];
+  truncated?: boolean;
   jobCount: number;
   activeJobCount: number;
   recentRuns: {
@@ -67,13 +68,18 @@ function createEmptyCronData(): CronResourceData {
 async function fetchCronJobs(
   adapter: PostgresAdapter,
   rawUntrusted: string[],
-): Promise<CronJob[]> {
+): Promise<{ jobs: CronJob[]; truncated: boolean }> {
+  const MAX_CRON_JOBS = 100;
   const jobsResult = await adapter.executeQuery(
     `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active
-     FROM cron.job ORDER BY jobid`,
+     FROM cron.job ORDER BY jobid LIMIT ${String(MAX_CRON_JOBS + 1)}`,
   );
-  if (!jobsResult.rows) return [];
-  return jobsResult.rows.map((row) => {
+  if (!jobsResult.rows) return { jobs: [], truncated: false };
+  const truncated = jobsResult.rows.length > MAX_CRON_JOBS;
+  const sliced = truncated
+    ? jobsResult.rows.slice(0, MAX_CRON_JOBS)
+    : jobsResult.rows;
+  const jobs = sliced.map((row) => {
     const rawJobname = row["jobname"];
     const cleanJobname =
       typeof rawJobname === "string" ? sanitizeLogText(rawJobname) : null;
@@ -96,6 +102,7 @@ async function fetchCronJobs(
       active: Boolean(row["active"]),
     };
   });
+  return { jobs, truncated };
 }
 
 function asObjArray(val: unknown): Record<string, unknown>[] {
@@ -160,8 +167,8 @@ async function fetchCronRunDetailsSnapshot(
   }
   const failedJobs = asObjArray(row?.["failed_jobs"]).map((r) => {
     const cleanCommand = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["command"])).substring(0, 100),
-    );
+      redactPgSqlLiterals(toStr(r["command"])),
+    ).substring(0, 100);
     const cleanFailure = sanitizeLogText(
       redactPgSqlLiterals(toStr(r["return_message"])),
     );
@@ -193,11 +200,12 @@ async function populateCronData(
 ): Promise<void> {
   const jobUntrusted: string[] = [];
   const failedUntrusted: string[] = [];
-  const [jobs, runDetails] = await Promise.all([
+  const [jobSnapshot, runDetails] = await Promise.all([
     fetchCronJobs(adapter, jobUntrusted),
     fetchCronRunDetailsSnapshot(adapter, failedUntrusted),
   ]);
-  result.jobs = jobs;
+  result.jobs = jobSnapshot.jobs;
+  if (jobSnapshot.truncated) result.truncated = true;
   result.jobCount = result.jobs.length;
   result.activeJobCount = result.jobs.filter((j) => j.active).length;
   result.recentRuns = runDetails.recentRuns;

@@ -66,9 +66,21 @@ import {
   VectorSearchSchema,
   EmbedSchema,
   VectorClusterSchema,
+  VectorCreateIndexSchema,
   VectorDimensionReduceSchema,
   HybridSearchSchema,
 } from "../adapters/postgresql/schemas/vector/input.js";
+import {
+  ListFunctionsSchema,
+  ListTriggersSchema,
+  ListConstraintsSchema,
+} from "../adapters/postgresql/schemas/schema-mgmt-list.js";
+import { getJsonbTools } from "../adapters/postgresql/tools/jsonb/index.js";
+import { getPostgisTools } from "../adapters/postgresql/tools/postgis/index.js";
+import { getTextTools } from "../adapters/postgresql/tools/text/index.js";
+import { createActivityResource } from "../adapters/postgresql/resources/activity.js";
+import { createCronResource } from "../adapters/postgresql/resources/cron.js";
+import { createKcacheResource } from "../adapters/postgresql/resources/kcache.js";
 import { coerceStrictNumber } from "../utils/query-helpers.js";
 import { createPerformanceResource } from "../adapters/postgresql/resources/performance.js";
 import { getPerformanceTools } from "../adapters/postgresql/tools/performance/index.js";
@@ -1076,5 +1088,93 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(() =>
       JsonbPrettySchema.parse({ table: "t", column: "c", limit: 10_000 }),
     ).toThrow();
+  });
+
+  it("bounds catalog/jsonb/postgis/vector/text limits and depth (M2-M5, L5-L7)", async () => {
+    expect(() => ListFunctionsSchema.parse({ limit: 1e21 })).toThrow();
+    expect(() => ListTriggersSchema.parse({ limit: 10_001 })).toThrow();
+    expect(() => ListConstraintsSchema.parse({ limit: 10_001 })).toThrow();
+    expect(() => VectorCreateIndexSchema.parse({ table: "t", column: "v", lists: 1e9 })).toThrow();
+    expect(() => VectorCreateIndexSchema.parse({ table: "t", column: "v", m: 1000 })).toThrow();
+    expect(() => VectorCreateIndexSchema.parse({ table: "t", column: "v", efConstruction: 1e6 })).toThrow();
+
+    const mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeQuery.mockResolvedValue({ rows: [], rowsAffected: 0, executionTimeMs: 1 });
+    const ctx = createMockRequestContext();
+
+    const schemaTools = getSchemaTools(mockAdapter as unknown as PostgresAdapter);
+    const listFns = schemaTools.find((t) => t.name === "pg_list_functions");
+    await listFns!.handler({ limit: 0 }, ctx);
+    expect(String(mockAdapter.executeQuery.mock.calls.at(-1)?.[0] ?? "")).toContain("LIMIT 10001");
+
+    const jsonbTools = getJsonbTools(mockAdapter as unknown as PostgresAdapter);
+    const norm = jsonbTools.find((t) => t.name === "pg_jsonb_normalize");
+    const deepJson = `${'{"a":'.repeat(65)}1${"}".repeat(65)}`;
+    const deepRes = (await norm!.handler({ json: deepJson, mode: "flatten" }, ctx)) as Record<string, unknown>;
+    expect(deepRes["success"]).toBe(false);
+    mockAdapter.executeQuery.mockClear();
+    await norm!.handler({ json: '{"a":{"b":1}}', mode: "flatten", limit: 0 }, ctx);
+    const normSql = mockAdapter.executeQuery.mock.calls
+      .map((c) => String(c[0] ?? ""))
+      .find((s) => s.includes("WITH RECURSIVE")) ?? "";
+    expect(normSql).toContain("f.depth < 64");
+    expect(normSql).toContain("LIMIT 1001");
+
+    const pgisTools = getPostgisTools(mockAdapter as unknown as PostgresAdapter);
+    const cluster = pgisTools.find((t) => t.name === "pg_geo_cluster");
+    expect(((await cluster!.handler({ table: "loc", column: "geom", method: "kmeans", numClusters: 1e20 }, ctx)) as Record<string, unknown>)["success"]).toBe(false);
+    expect(((await cluster!.handler({ table: "loc", column: "geom", method: "dbscan", minPoints: 100_000 }, ctx)) as Record<string, unknown>)["success"]).toBe(false);
+    expect(((await cluster!.handler({ table: "loc", column: "geom", limit: 5_000 }, ctx)) as Record<string, unknown>)["success"]).toBe(false);
+
+    const dist = pgisTools.find((t) => t.name === "pg_distance");
+    expect(((await dist!.handler({ table: "loc", column: "geom", point: { lat: 0, lng: 0 }, maxDistance: 1e308, unit: "miles" }, ctx)) as Record<string, unknown>)["success"]).toBe(false);
+
+    const textTools = getTextTools(mockAdapter as unknown as PostgresAdapter);
+    const fuzzy = textTools.find((t) => t.name === "pg_fuzzy_match");
+    expect(((await fuzzy!.handler({ table: "docs", column: "title", value: "abc", maxDistance: 256 }, ctx)) as Record<string, unknown>)["success"]).toBe(false);
+  });
+
+  it("redacts before truncating in live DB resources and bounds cron jobs (M6, L8)", async () => {
+    const mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeQuery.mockImplementation((sql: string) => {
+      if (sql.includes("pg_extension")) {
+        return Promise.resolve({ rows: [{ extversion: "1.0" }], rowsAffected: 1, executionTimeMs: 1 });
+      }
+      if (sql.includes("FROM cron.job")) {
+        return Promise.resolve({ rows: [], rowsAffected: 0, executionTimeMs: 1 });
+      }
+      return Promise.resolve({
+        rows: [
+          {
+            pid: 1,
+            usename: "u\u0000ser",
+            datname: "d\u202eb",
+            query_preview: "SELECT 'postgres://u:supersecret@host/db'",
+          },
+        ],
+        rowsAffected: 1,
+        executionTimeMs: 1,
+      });
+    });
+
+    const ctx = createMockRequestContext();
+    const act = createActivityResource(mockAdapter as unknown as PostgresAdapter);
+    const actRes = (await act.handler("postgres://activity", ctx)) as { connections: Record<string, unknown>[] };
+    expect(actRes.connections[0]?.["usename"]).toBe("u ser");
+    expect(actRes.connections[0]?.["datname"]).toBe("d b");
+    expect(String(actRes.connections[0]?.["usename"])).not.toContain("\u0000");
+    expect(String(actRes.connections[0]?.["datname"])).not.toContain("\u202e");
+    expect(String(actRes.connections[0]?.["query_preview"])).not.toContain("supersecret");
+    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(query, 4096)"))).toBe(true);
+
+    mockAdapter.executeQuery.mockClear();
+    const cron = createCronResource(mockAdapter as unknown as PostgresAdapter);
+    await cron.handler("postgres://cron", ctx);
+    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LIMIT 101"))).toBe(true);
+
+    mockAdapter.executeQuery.mockClear();
+    const kcache = createKcacheResource(mockAdapter as unknown as PostgresAdapter);
+    await kcache.handler("postgres://kcache", ctx);
+    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(s.query, 4096)"))).toBe(true);
   });
 });

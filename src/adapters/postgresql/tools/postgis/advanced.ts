@@ -137,11 +137,18 @@ function validateGeoTransformBounds(
   if (!Number.isSafeInteger(fromSrid) || !Number.isSafeInteger(toSrid)) {
     throw new ValidationError("fromSrid and toSrid must be integers");
   }
-  const effectiveLimit = limit ?? 10;
-  if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
-    throw new ValidationError("limit must be a non-negative integer");
+  const MAX_GEO_TRANSFORM_LIMIT = 1_000;
+  const rawLimit = limit ?? 10;
+  if (
+    !Number.isSafeInteger(rawLimit) ||
+    rawLimit < 0 ||
+    rawLimit > MAX_GEO_TRANSFORM_LIMIT
+  ) {
+    throw new ValidationError(
+      `limit must be an integer between 0 and ${String(MAX_GEO_TRANSFORM_LIMIT)}`,
+    );
   }
-  return effectiveLimit;
+  return rawLimit === 0 ? MAX_GEO_TRANSFORM_LIMIT : rawLimit;
 }
 
 async function handleGeoTransform(

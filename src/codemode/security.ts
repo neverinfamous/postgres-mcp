@@ -29,7 +29,11 @@ function serializePreviewBounded(value: unknown, maxChars: number): string {
   const visit = (v: unknown, depth: number): boolean => {
     if (out.length >= maxChars) return true;
     if (v === null || v === undefined) return append("null");
-    if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") {
+    if (typeof v === "string") {
+      const remaining = Math.max(0, maxChars - out.length + 2);
+      return append(JSON.stringify(v.slice(0, remaining)));
+    }
+    if (typeof v === "number" || typeof v === "boolean") {
       return append(JSON.stringify(v));
     }
     if (typeof v === "bigint" || typeof v === "symbol") {

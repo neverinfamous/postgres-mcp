@@ -131,7 +131,9 @@ function asRowArray(val: unknown): Record<string, unknown>[] {
 
 function mapKcacheCpuRows(rows: Record<string, unknown>[], rawUntrusted: string[]): KcacheResourceData["topCpuQueries"] {
   return rows.map((r) => {
-    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(r["query"])));
+    const cleanQuery = sanitizeLogText(
+      redactPgSqlLiterals(toStr(r["query"])),
+    ).substring(0, 100);
     if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
       queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
@@ -144,7 +146,9 @@ function mapKcacheCpuRows(rows: Record<string, unknown>[], rawUntrusted: string[
 
 function mapKcacheIoRows(rows: Record<string, unknown>[], rawUntrusted: string[]): KcacheResourceData["topIoQueries"] {
   return rows.map((r) => {
-    const cleanQuery = sanitizeLogText(redactPgSqlLiterals(toStr(r["query"])));
+    const cleanQuery = sanitizeLogText(
+      redactPgSqlLiterals(toStr(r["query"])),
+    ).substring(0, 100);
     if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
       queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
@@ -173,7 +177,7 @@ async function fetchKcacheSnapshot(
        FROM pg_stat_kcache()
      ),
      kjoined AS MATERIALIZED (
-       SELECT substring(s.query, 1, 100) as query, s.calls::int as calls,
+       SELECT LEFT(s.query, 4096) as query, s.calls::int as calls,
               (k.user_time + k.system_time) as raw_cpu, k.reads_bytes, k.writes_bytes
        FROM kbase k JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
        WHERE s.calls > 0

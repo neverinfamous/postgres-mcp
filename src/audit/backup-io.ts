@@ -96,6 +96,39 @@ export async function ensureSnapshotDirectory(
   await safeChmod(snapshotDir, 0o700);
 }
 
+async function readBoundedNoFollowFile(
+  filePath: string,
+  maxBytes: number,
+  allowEnoent: boolean,
+): Promise<Buffer | null> {
+  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
+  const linkStat = noFollowFlag === 0
+    ? await lstat(filePath).catch((err: unknown) => {
+        if (allowEnoent && isEnoentError(err)) return null;
+        throw err;
+      })
+    : null;
+  if (noFollowFlag === 0 && (!linkStat || linkStat.isSymbolicLink())) return null;
+  let fh;
+  try {
+    fh = await open(filePath, fsConstants.O_RDONLY | noFollowFlag);
+  } catch (err: unknown) {
+    if (allowEnoent && isEnoentError(err)) return null;
+    if (err instanceof Error && "code" in err && (err as { code?: unknown }).code === "ELOOP") return null;
+    throw err;
+  }
+  try {
+    const fileStat = await fh.stat();
+    if (!fileStat.isFile() || fileStat.size > maxBytes) return null;
+    if (linkStat !== null && linkStat.ino !== 0 && (fileStat.dev !== linkStat.dev || fileStat.ino !== linkStat.ino)) {
+      return null;
+    }
+    return await fh.readFile();
+  } finally {
+    await fh.close();
+  }
+}
+
 export async function readDecompressedSnapshotFile(
   snapshotDir: string,
   filename: string,
@@ -105,27 +138,12 @@ export async function readDecompressedSnapshotFile(
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(filePath, allowedIoRoots);
   }
-  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
-  if (noFollowFlag === 0) {
-    const linkStat = await lstat(filePath);
-    if (linkStat.isSymbolicLink()) {
-      return null;
-    }
-  }
-  const fh = await open(filePath, fsConstants.O_RDONLY | noFollowFlag);
-  let raw: Buffer;
-  try {
-    const fileStat = await fh.stat();
-    if (!fileStat.isFile()) {
-      return null;
-    }
-    if (fileStat.size > MAX_SNAPSHOT_DECOMPRESS_BYTES) {
-      return null;
-    }
-    raw = await fh.readFile();
-  } finally {
-    await fh.close();
-  }
+  const raw = await readBoundedNoFollowFile(
+    filePath,
+    MAX_SNAPSHOT_DECOMPRESS_BYTES,
+    false,
+  );
+  if (raw === null) return null;
   const decompressed =
     raw[0] === 0x1f && raw[1] === 0x8b
       ? await gunzipAsync(raw, {
@@ -148,37 +166,12 @@ export async function readSnapshotMetadataSidecar(
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(metaPath, allowedIoRoots);
   }
-  const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
-  if (noFollowFlag === 0) {
-    const linkStat = await lstat(metaPath).catch((err: unknown) => {
-      if (isEnoentError(err)) return null;
-      throw err;
-    });
-    if (!linkStat || linkStat.isSymbolicLink()) {
-      return null;
-    }
-  }
-  let fh;
-  try {
-    fh = await open(metaPath, fsConstants.O_RDONLY | noFollowFlag);
-  } catch (err: unknown) {
-    if (isEnoentError(err)) return null;
-    if (err instanceof Error && "code" in err && (err as { code?: unknown }).code === "ELOOP") {
-      return null;
-    }
-    throw err;
-  }
-  let raw: Buffer;
-  try {
-    const fileStat = await fh.stat();
-    if (!fileStat.isFile() || fileStat.size > MAX_SNAPSHOT_META_BYTES) {
-      return null;
-    }
-    raw = await fh.readFile();
-  } finally {
-    await fh.close();
-  }
-  return parseSnapshotMetadataSidecar(raw);
+  const raw = await readBoundedNoFollowFile(
+    metaPath,
+    MAX_SNAPSHOT_META_BYTES,
+    true,
+  );
+  return raw === null ? null : parseSnapshotMetadataSidecar(raw);
 }
 
 function parseSnapshotMetadataSidecar(

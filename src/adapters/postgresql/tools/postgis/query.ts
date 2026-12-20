@@ -69,12 +69,16 @@ async function handlePointInPolygon(
         ? `${nonGeomCols}, ST_AsText(${columnName}) as geometry_text`
         : `ST_AsText(${columnName}) as geometry_text`;
 
-    const effectiveLimit = limit ?? 10;
-    if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
-      throw new ValidationError("limit must be a non-negative integer");
+    const rawLimit = limit ?? 10;
+    if (
+      !Number.isSafeInteger(rawLimit) ||
+      rawLimit < 0 ||
+      rawLimit > 1_000
+    ) {
+      throw new ValidationError("limit must be an integer between 0 and 1000");
     }
-    const limitClause =
-      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit + 1)}` : "";
+    const effectiveLimit = rawLimit === 0 ? 1_000 : rawLimit;
+    const limitClause = ` LIMIT ${String(effectiveLimit + 1)}`;
     const result = await adapter.executeQuery(
       `SELECT ${selectCols}
        FROM ${tableName}
@@ -206,8 +210,11 @@ async function handleDistance(
     }
 
     const limitVal = limit ?? 10;
-    if (!Number.isSafeInteger(limitVal) || limitVal <= 0) {
-      throw new ValidationError("limit must be a positive integer");
+    if (!Number.isSafeInteger(limitVal) || limitVal <= 0 || limitVal > 1_000) {
+      throw new ValidationError("limit must be an integer between 1 and 1000");
+    }
+    if (maxDistance !== undefined && !Number.isFinite(maxDistance)) {
+      throw new ValidationError("maxDistance must be a finite number");
     }
     const pointExpr = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography`;
     const dwithinWhere =
@@ -279,16 +286,24 @@ async function handleBuffer(
       schemaName !== "public" ? schemaName : undefined,
     );
     const columnName = sanitizeIdentifier(parsed.column);
-    const effectiveLimit = parsed.limit ?? 10;
-    if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
-      throw new ValidationError("limit must be a non-negative integer");
+    const rawLimit = parsed.limit ?? 10;
+    if (
+      !Number.isSafeInteger(rawLimit) ||
+      rawLimit < 0 ||
+      rawLimit > 1_000
+    ) {
+      throw new ValidationError("limit must be an integer between 0 and 1000");
     }
+    const effectiveLimit = rawLimit === 0 ? 1_000 : rawLimit;
     const nonGeomCols = await getNonGeomColumns(
       adapter,
       schemaName,
       parsed.table,
     );
     const effectiveSimplify = parsed.simplify ?? 10;
+    if (!Number.isFinite(effectiveSimplify) || effectiveSimplify < 0) {
+      throw new ValidationError("simplify must be a non-negative finite number");
+    }
     let bufferExpr = `ST_Buffer(${columnName}::geography, $1)::geometry`;
     if (effectiveSimplify > 0) {
       bufferExpr = `ST_SimplifyPreserveTopology(${bufferExpr}, ${String(effectiveSimplify)})`;
@@ -297,8 +312,7 @@ async function handleBuffer(
       nonGeomCols.length > 0
         ? `${nonGeomCols}, ST_AsGeoJSON(${bufferExpr}) as buffer_geojson`
         : `ST_AsGeoJSON(${bufferExpr}) as buffer_geojson`;
-    const limitClause =
-      effectiveLimit > 0 ? ` LIMIT ${String(effectiveLimit + 1)}` : "";
+    const limitClause = ` LIMIT ${String(effectiveLimit + 1)}`;
     const result = await executeReadOnlyQuery(
       adapter,
       `SELECT ${selectCols} FROM ${qualifiedTable}${whereClause}${limitClause}`,

@@ -32,8 +32,12 @@ import {
   JsonbNormalizeSchemaBase,
   JsonbNormalizeSchema,
 } from "../../schemas/index.js";
+import { exceedsJsonBracketDepth } from "../../schemas/jsonb/utils.js";
 
 const VALID_NORMALIZE_MODES = ["keys", "array", "pairs", "flatten"];
+const MAX_JSONB_NORMALIZE_BYTES = 2 * 1024 * 1024;
+const MAX_JSONB_NORMALIZE_DEPTH = 64;
+const MAX_NORMALIZE_LIMIT = 1_000;
 
 interface NormalizeSqlParts {
   baseSql: string;
@@ -52,12 +56,12 @@ function buildRawNormalizeSql(mode: string): NormalizeSqlParts {
       WITH RECURSIVE
       source_rows AS (SELECT 'raw_json' as source_id, $1::jsonb as doc),
       flattened AS (
-        SELECT sr.source_id, kv.key as path, kv.value, jsonb_typeof(kv.value) as value_type
+        SELECT sr.source_id, kv.key as path, kv.value, jsonb_typeof(kv.value) as value_type, 1 as depth
         FROM source_rows sr, jsonb_each(sr.doc) kv
         UNION ALL
-        SELECT f.source_id, f.path || '.' || kv.key, kv.value, jsonb_typeof(kv.value)
+        SELECT f.source_id, f.path || '.' || kv.key, kv.value, jsonb_typeof(kv.value), f.depth + 1
         FROM flattened f, jsonb_each(f.value) kv
-        WHERE jsonb_typeof(f.value) = 'object'
+        WHERE jsonb_typeof(f.value) = 'object' AND f.depth < ${String(MAX_JSONB_NORMALIZE_DEPTH)}
       )
       SELECT source_id, path as key, value, value_type FROM flattened
       WHERE value_type != 'object' OR value = '{}'::jsonb`,
@@ -96,12 +100,12 @@ function buildTableNormalizeSql(
         FROM ${tableName}${whereClause}
       ),
       flattened AS (
-        SELECT sr.${rowIdAlias}, kv.key as path, kv.value, jsonb_typeof(kv.value) as value_type
+        SELECT sr.${rowIdAlias}, kv.key as path, kv.value, jsonb_typeof(kv.value) as value_type, 1 as depth
         FROM source_rows sr, jsonb_each(sr.doc) kv
         UNION ALL
-        SELECT f.${rowIdAlias}, f.path || '.' || kv.key, kv.value, jsonb_typeof(kv.value)
+        SELECT f.${rowIdAlias}, f.path || '.' || kv.key, kv.value, jsonb_typeof(kv.value), f.depth + 1
         FROM flattened f, jsonb_each(f.value) kv
-        WHERE jsonb_typeof(f.value) = 'object'
+        WHERE jsonb_typeof(f.value) = 'object' AND f.depth < ${String(MAX_JSONB_NORMALIZE_DEPTH)}
       )
       SELECT ${rowIdAlias}, path as key, value, value_type FROM flattened
       WHERE value_type != 'object' OR value = '{}'::jsonb`,
@@ -297,10 +301,24 @@ async function handleJsonbNormalize(
       typeof rawLimit === "number" || typeof rawLimit === "string"
         ? rawLimit
         : undefined;
-    const effectiveLimit = coerceLimit(limitInput, DEFAULT_QUERY_LIMIT) ?? 0;
+    const coercedLimit = coerceLimit(limitInput, DEFAULT_QUERY_LIMIT);
+    const effectiveLimit =
+      coercedLimit === null || coercedLimit === 0
+        ? MAX_NORMALIZE_LIMIT
+        : Math.min(coercedLimit, MAX_NORMALIZE_LIMIT);
 
     const json = asOptionalString(parsed["json"]);
     if (json) {
+      if (Buffer.byteLength(json, "utf8") > MAX_JSONB_NORMALIZE_BYTES) {
+        throw new ValidationError(
+          `pg_jsonb_normalize: JSON payload exceeds maximum size of ${String(MAX_JSONB_NORMALIZE_BYTES)} bytes`,
+        );
+      }
+      if (exceedsJsonBracketDepth(json, MAX_JSONB_NORMALIZE_DEPTH)) {
+        throw new ValidationError(
+          `pg_jsonb_normalize: JSON nesting depth exceeds maximum of ${String(MAX_JSONB_NORMALIZE_DEPTH)}`,
+        );
+      }
       return await runNormalizeQuery(
         adapter,
         buildRawNormalizeSql(mode),

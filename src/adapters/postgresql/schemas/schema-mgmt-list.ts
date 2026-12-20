@@ -114,7 +114,7 @@ export const ListFunctionsSchema = z.preprocess(
     schema: z.string().optional(),
     exclude: z.array(z.string()).optional(),
     language: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -138,7 +138,7 @@ export const ListTriggersSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     table: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -169,6 +169,6 @@ export const ListConstraintsSchema = z.preprocess(
     table: z.string().optional(),
     schema: z.string().optional(),
     type: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );

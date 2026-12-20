@@ -99,9 +99,11 @@ export function resolveColumnDefault(
   const trimmed = defaultValue.trim();
   const isAlreadyQuoted =
     trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'");
+  const lp = trimmed.indexOf("(");
+  const hasParenPair = lp !== -1 && trimmed.includes(")", lp + 1);
   const isSqlExpression =
     /^[0-9.\-+eE]+$/.test(trimmed) ||
-    /\(.*\)/.test(trimmed) ||
+    hasParenPair ||
     trimmed.includes("::") ||
     /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i.test(
       trimmed,

@@ -185,10 +185,10 @@ export const VectorCreateIndexSchemaBase = z.object({
 
 // Transformed schema with alias resolution
 export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
-  lists: z.preprocess(coerceNumber, z.number().optional()),
-  m: z.preprocess(coerceNumber, z.number().optional()),
-  efConstruction: z.preprocess(coerceNumber, z.number().optional()),
-  ef_construction: z.preprocess(coerceNumber, z.number().optional()),
+  lists: z.preprocess(coerceNumber, z.number().int().min(1).max(1_000_000).optional()),
+  m: z.preprocess(coerceNumber, z.number().int().min(2).max(100).optional()),
+  efConstruction: z.preprocess(coerceNumber, z.number().int().min(4).max(1000).optional()),
+  ef_construction: z.preprocess(coerceNumber, z.number().int().min(4).max(1000).optional()),
 }).transform(
   (data, ctx) => {
     const resolvedType = data.type ?? data.method;

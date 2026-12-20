@@ -57,7 +57,7 @@ const ACTIVITY_QUERY = `
                    EXTRACT(EPOCH FROM (now() - query_start))::int / 3600 || 'h ' ||
                    (EXTRACT(EPOCH FROM (now() - query_start))::int % 3600) / 60 || 'm'
            END as duration_formatted,
-           LEFT(query, 200) as query_preview,
+           LEFT(query, 4096) as query_preview,
            wait_event_type,
            wait_event
     FROM pg_stat_activity
@@ -76,9 +76,9 @@ const STATE_COUNTS_QUERY = `
 const BLOCKING_QUERY = `
     SELECT 
         blocker.pid as blocker_pid,
-        LEFT(blocker.query, 100) as blocker_query,
+        LEFT(blocker.query, 4096) as blocker_query,
         blocked.pid as blocked_pid,
-        LEFT(blocked.query, 100) as blocked_query,
+        LEFT(blocked.query, 4096) as blocked_query,
         CASE 
             WHEN now() - blocked.query_start < interval '1 second' THEN '<1s'
             WHEN now() - blocked.query_start < interval '1 minute' THEN 
@@ -109,7 +109,7 @@ async function fetchBlockingSummary(
       : blockingResult.rows;
 
     const fencePeerSql = (raw: unknown): string => {
-      const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw)));
+      const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw))).substring(0, 100);
       if (sanitized === "") return "";
       rawUntrusted.push(sanitized);
       return fenceUntrustedContent(sanitized);
@@ -174,6 +174,25 @@ function summarizeConnectionCounts(
   return { total, activeCount, idleCount };
 }
 
+function sanitizeActivityRow(
+  r: Record<string, unknown>,
+  rowUntrusted: string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...r };
+  if (typeof out["usename"] === "string") {
+    out["usename"] = sanitizeLogText(out["usename"]);
+  }
+  if (typeof out["datname"] === "string") {
+    out["datname"] = sanitizeLogText(out["datname"]);
+  }
+  const rawPreview = out["query_preview"];
+  if (typeof rawPreview !== "string") return out;
+  const cleaned = sanitizeLogText(redactPgSqlLiterals(rawPreview)).substring(0, 200);
+  if (cleaned !== "") rowUntrusted.push(cleaned);
+  out["query_preview"] = cleaned === "" ? "" : fenceUntrustedContent(cleaned);
+  return out;
+}
+
 export function createActivityResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -203,17 +222,8 @@ export function createActivityResource(
 
       const rawRows = result.rows ?? [];
       const rowUntrusted: string[] = [];
-      const rows: Record<string, unknown>[] = rawRows.map(
-        (r: Record<string, unknown>): Record<string, unknown> => {
-          const rawPreview = r["query_preview"];
-          if (typeof rawPreview !== "string") return { ...r };
-          const cleaned = sanitizeLogText(redactPgSqlLiterals(rawPreview));
-          if (cleaned !== "") rowUntrusted.push(cleaned);
-          return {
-            ...r,
-            query_preview: cleaned === "" ? "" : fenceUntrustedContent(cleaned),
-          };
-        },
+      const rows = rawRows.map((r: Record<string, unknown>) =>
+        sanitizeActivityRow(r, rowUntrusted),
       );
       const untrustedQueries = [...rowUntrusted, ...rawUntrusted];
       const countRows = Array.isArray(counts.rows) ? counts.rows : [];

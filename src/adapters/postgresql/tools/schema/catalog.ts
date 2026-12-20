@@ -28,12 +28,16 @@ import {
   ListConstraintsOutputSchema,
 } from "../../schemas/index.js";
 
+const MAX_CATALOG_LIMIT = 10_000;
+
 function resolveCatalogLimit(raw: number | undefined): number {
   if (raw === undefined) return 50;
-  if (!Number.isInteger(raw) || raw < 0) {
-    throw new ValidationError("limit must be a non-negative integer");
+  if (!Number.isSafeInteger(raw) || raw < 0 || raw > MAX_CATALOG_LIMIT) {
+    throw new ValidationError(
+      `limit must be a non-negative safe integer up to ${String(MAX_CATALOG_LIMIT)}`,
+    );
   }
-  return raw;
+  return raw === 0 ? MAX_CATALOG_LIMIT : raw;
 }
 
 /**

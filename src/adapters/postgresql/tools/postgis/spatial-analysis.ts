@@ -198,6 +198,10 @@ export function createGeoIndexOptimizeTool(
 // pg_geo_cluster
 // =============================================================================
 
+const MAX_GEO_CLUSTERS = 1_000;
+const MAX_GEO_MIN_POINTS = 10_000;
+const MAX_GEO_CLUSTER_LIMIT = 1_000;
+
 async function resolveClusterFunction(
   adapter: PostgresAdapter,
   method: string,
@@ -217,11 +221,12 @@ async function resolveClusterFunction(
   if (method === "kmeans") {
     let effectiveNumClusters = numClusters ?? 5;
     if (
-      !Number.isInteger(effectiveNumClusters) ||
-      effectiveNumClusters <= 0
+      !Number.isSafeInteger(effectiveNumClusters) ||
+      effectiveNumClusters <= 0 ||
+      effectiveNumClusters > MAX_GEO_CLUSTERS
     ) {
       throw new ValidationError(
-        `numClusters must be greater than 0 (received: ${String(effectiveNumClusters)}).`,
+        `numClusters must be an integer between 1 and ${String(MAX_GEO_CLUSTERS)} (received: ${String(effectiveNumClusters)}).`,
       );
     }
     const countResult = await executeReadOnlyQuery(
@@ -252,9 +257,13 @@ async function resolveClusterFunction(
       `eps must be a positive number (received: ${String(effectiveEps)}). Use a value in meters, e.g., eps: 100 for 100m clustering radius.`,
     );
   }
-  if (!Number.isSafeInteger(effectiveMinPoints) || effectiveMinPoints <= 0) {
+  if (
+    !Number.isSafeInteger(effectiveMinPoints) ||
+    effectiveMinPoints <= 0 ||
+    effectiveMinPoints > MAX_GEO_MIN_POINTS
+  ) {
     throw new ValidationError(
-      `minPoints must be a positive integer (received: ${String(effectiveMinPoints)}). Minimum is 1.`,
+      `minPoints must be an integer between 1 and ${String(MAX_GEO_MIN_POINTS)} (received: ${String(effectiveMinPoints)}).`,
     );
   }
   return {
@@ -347,11 +356,18 @@ async function handleGeoCluster(
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName !== "public" ? schemaName : undefined);
     const whereClause = parsed.where !== undefined ? `WHERE ${sanitizeWhereClause(parsed.where)}` : "";
     const quotedCol = sanitizeIdentifier(parsed.column);
-    const effectiveLimit = parsed.limit ?? 50;
-    if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 0) {
-      throw new ValidationError("limit must be a non-negative integer");
+    const rawLimit = parsed.limit ?? 50;
+    if (
+      !Number.isSafeInteger(rawLimit) ||
+      rawLimit < 0 ||
+      rawLimit > MAX_GEO_CLUSTER_LIMIT
+    ) {
+      throw new ValidationError(
+        `limit must be an integer between 0 and ${String(MAX_GEO_CLUSTER_LIMIT)}`,
+      );
     }
-    const limitClause = effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit)}` : "";
+    const effectiveLimit = rawLimit === 0 ? MAX_GEO_CLUSTER_LIMIT : rawLimit;
+    const limitClause = `LIMIT ${String(effectiveLimit)}`;
     const { clusterFunction, effectiveNumClusters, warning } = await resolveClusterFunction(
       adapter, method, qualifiedTable, parsed.table, parsed.column,
       whereClause, parsed.numClusters, parsed.eps, parsed.minPoints,

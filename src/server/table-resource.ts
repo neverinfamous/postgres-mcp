@@ -102,18 +102,57 @@ function fenceTableMetadataInPlace(
   const rawParts: string[] = [qualifiedName];
   const fenced = fenceRecordFields(
     sanitized,
-    ["comment", "description", "partitionKey"],
+    ["owner", "comment", "description", "partitionKey"],
     rawParts,
   );
-  const fenceList = (key: string, fields: readonly string[]): void => {
-    const list = fenced[key];
-    if (!Array.isArray(list)) return;
-    fenced[key] = list.map((item: unknown): unknown =>
-      isRecord(item) ? fenceRecordFields(item, fields, rawParts) : item,
+  if ("primaryKey" in fenced) {
+    fenced["primaryKey"] = fenceStringArray(fenced["primaryKey"], rawParts);
+  }
+  const columns = fenced["columns"];
+  if (Array.isArray(columns)) {
+    fenced["columns"] = columns.map((item: unknown): unknown => {
+      if (!isRecord(item)) return item;
+      const itemFenced = fenceRecordFields(
+        item,
+        ["name", "type", "defaultValue", "comment", "generatedExpression"],
+        rawParts,
+      );
+      if (isRecord(itemFenced["foreignKey"])) {
+        itemFenced["foreignKey"] = fenceRecordFields(
+          itemFenced["foreignKey"],
+          ["table", "schema", "column"],
+          rawParts,
+        );
+      }
+      return itemFenced;
+    });
+  }
+  const constraints = fenced["constraints"];
+  if (Array.isArray(constraints)) {
+    fenced["constraints"] = constraints.map((item: unknown): unknown => {
+      if (!isRecord(item)) return item;
+      const itemFenced = fenceRecordFields(
+        item,
+        ["name", "definition", "checkClause"],
+        rawParts,
+      );
+      return "columns" in itemFenced
+        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawParts) }
+        : itemFenced;
+    });
+  }
+  const foreignKeys = fenced["foreignKeys"];
+  if (Array.isArray(foreignKeys)) {
+    fenced["foreignKeys"] = foreignKeys.map((item: unknown): unknown =>
+      isRecord(item)
+        ? fenceRecordFields(
+            item,
+            ["name", "column", "referencedTable", "referencedSchema", "referencedColumn"],
+            rawParts,
+          )
+        : item,
     );
-  };
-  fenceList("columns", ["name", "defaultValue", "comment", "generatedExpression"]);
-  fenceList("constraints", ["name", "definition", "checkClause"]);
+  }
   const indexes = fenced["indexes"];
   if (Array.isArray(indexes)) {
     fenced["indexes"] = indexes.map((item: unknown): unknown => {

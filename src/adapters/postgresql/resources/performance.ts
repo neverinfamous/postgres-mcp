@@ -72,7 +72,7 @@ function sanitizeQueryPreviewRows(
   return (rows ?? []).map((row) => {
     const raw = row["query_preview"];
     if (typeof raw !== "string") return { ...row };
-    const cleaned = sanitizeLogText(redactPgSqlLiterals(raw));
+    const cleaned = sanitizeLogText(redactPgSqlLiterals(raw)).substring(0, 200);
     if (cleaned !== "") digestCollector.push(cleaned);
     return {
       ...row,
@@ -110,7 +110,7 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
 }> {
   const combined = await adapter.executeQuery(`
     WITH base AS MATERIALIZED (
-      SELECT LEFT(query, 200) as query_preview, calls,
+      SELECT LEFT(query, 4096) as query_preview, calls,
              total_exec_time, mean_exec_time, stddev_exec_time, rows,
              shared_blks_hit, shared_blks_read
       FROM pg_stat_statements
