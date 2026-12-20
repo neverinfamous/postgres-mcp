@@ -76,11 +76,11 @@ export function startBackgroundSystemDb(
       const loader = new JsonlDeltaLoader(auditConfig.readPath, allowedIoRoots);
       metrics.enableJsonlDeltaSync(loader);
       logger.info("Split-Path JSONL delta telemetry sync enabled", {
-        readPath: auditConfig.readPath,
+        readPath: sanitizeLogText(auditConfig.readPath),
       });
     } catch (err: unknown) {
       logger.error("Failed to initialize Split-Path JSONL delta loader", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
     }
     auditLogger.disableSqliteQueue();
@@ -108,7 +108,7 @@ export function startBackgroundSystemDb(
     .catch((err: unknown) => {
       auditLogger.disableSqliteQueue();
       logger.error("Failed to initialize SystemDb SQLite sidecar", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
     });
 

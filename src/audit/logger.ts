@@ -179,10 +179,11 @@ export class AuditLogger {
           process.stderr.write(lines.join("\n") + "\n");
         } else {
           await this.ensureDirectory();
+          let preStat: Stats | null = null;
           if (!checkedLogPath) {
             const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
             if (!hasNoFollow) {
-              await this.assertNotSymlink(this.config.logPath);
+              preStat = await this.assertNotSymlink(this.config.logPath);
             } else if (this.allowedIoRoots !== undefined) {
               assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
             }
@@ -196,7 +197,15 @@ export class AuditLogger {
             0o600,
           );
           try {
-            if (!(await fh.stat()).isFile()) throw new Error("Refusing to write to non-regular audit log file");
+            const fileStat = await fh.stat();
+            if (!fileStat.isFile()) throw new Error("Refusing to write to non-regular audit log file");
+            if (
+              preStat !== null &&
+              preStat.ino !== 0 &&
+              (fileStat.dev !== preStat.dev || fileStat.ino !== preStat.ino)
+            ) {
+              throw new Error("Refusing to write to audit log file replaced between lstat and open");
+            }
             await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
           } finally {
             await fh.close();

@@ -159,7 +159,7 @@ function fenceTableMetadataInPlace(
       if (!isRecord(item)) return item;
       const itemFenced = fenceRecordFields(
         item,
-        ["name", "definition", "indexdef"],
+        ["name", "type", "definition", "indexdef"],
         rawParts,
       );
       return "columns" in itemFenced

@@ -31,7 +31,7 @@ export const ListSequencesSchema = z.preprocess(
   },
   z.object({
     schema: z.string().optional(),
-    limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -71,8 +71,8 @@ export const ListViewsSchema = z.preprocess(
     schema: z.string().optional(),
     exclude: z.array(z.string()).optional(),
     includeMaterialized: z.boolean().optional(),
-    truncateDefinition: z.preprocess(coerceStrictNumber, z.number().optional()),
-    limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+    truncateDefinition: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(1_000_000).optional()),
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 

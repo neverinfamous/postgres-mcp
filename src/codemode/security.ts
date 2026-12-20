@@ -159,10 +159,7 @@ export class CodeModeSecurityManager {
           this.cleanupRateLimits();
         }
         if (this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {
-          const oldestKey = this.rateLimitMap.keys().next().value;
-          if (oldestKey !== undefined) {
-            this.rateLimitMap.delete(oldestKey);
-          }
+          return false;
         }
       }
       this.rateLimitMap.set(clientId, {

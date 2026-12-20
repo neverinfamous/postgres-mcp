@@ -246,11 +246,11 @@ async function handleListSequences(
       : "";
 
     const rawLimit = parsed.limit ?? 50;
-    if (!Number.isInteger(rawLimit) || rawLimit < 0) {
-      throw new ValidationError("limit must be a non-negative integer");
+    if (!Number.isSafeInteger(rawLimit) || rawLimit < 0 || rawLimit > 10_000) {
+      throw new ValidationError("limit must be a non-negative safe integer up to 10000");
     }
-    const limitVal = rawLimit;
-    const limitClause = limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : "";
+    const limitVal = rawLimit === 0 ? 10_000 : rawLimit;
+    const limitClause = `LIMIT ${String(limitVal + 1)}`;
 
     const sql = `SELECT n.nspname as schema, c.relname as name,
                           (SELECT tc.relname || '.' || a.attname

@@ -71,7 +71,7 @@ async function fetchCronJobs(
 ): Promise<{ jobs: CronJob[]; truncated: boolean }> {
   const MAX_CRON_JOBS = 100;
   const jobsResult = await adapter.executeQuery(
-    `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active
+    `SELECT jobid, jobname, schedule, LEFT(command, 4096) as command, nodename, nodeport, database, username, active
      FROM cron.job ORDER BY jobid LIMIT ${String(MAX_CRON_JOBS + 1)}`,
   );
   if (!jobsResult.rows) return { jobs: [], truncated: false };
@@ -95,10 +95,10 @@ async function fetchCronJobs(
           : cleanJobname,
       schedule: sanitizeLogText(toStr(row["schedule"])),
       command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
-      nodename: toStr(row["nodename"]),
+      nodename: sanitizeLogText(toStr(row["nodename"])),
       nodeport: Number(row["nodeport"]),
-      database: toStr(row["database"]),
-      username: toStr(row["username"]),
+      database: sanitizeLogText(toStr(row["database"])),
+      username: sanitizeLogText(toStr(row["username"])),
       active: Boolean(row["active"]),
     };
   });
@@ -126,7 +126,7 @@ async function fetchCronRunDetailsSnapshot(
   const res = await adapter.executeQuery(
     `WITH runs AS MATERIALIZED (
        SELECT jobid, status, start_time,
-              CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN return_message END as return_message
+              CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN LEFT(return_message, 4096) END as return_message
        FROM cron.job_run_details
      ),
      counts AS (
@@ -143,11 +143,11 @@ async function fetchCronRunDetailsSnapshot(
        ORDER BY jobid, start_time DESC
      ),
      failed AS (
-       SELECT j.jobid, j.command, r.return_message, COUNT(*)::int as failure_count
+       SELECT j.jobid, LEFT(j.command, 4096) as command, r.return_message, COUNT(*)::int as failure_count
        FROM cron.job j
        JOIN runs r ON j.jobid = r.jobid
        WHERE r.status = 'failed' AND r.start_time > NOW() - INTERVAL '7 days'
-       GROUP BY j.jobid, j.command, r.return_message
+       GROUP BY j.jobid, LEFT(j.command, 4096), r.return_message
        ORDER BY failure_count DESC
        LIMIT 5
      )

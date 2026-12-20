@@ -266,7 +266,7 @@ export const HybridSearchSchemaBase = z.object({
 });
 
 export const HybridSearchSchema = HybridSearchSchemaBase.extend({
-  vectorWeight: z.preprocess(coerceNumber, z.number().optional()),
+  vectorWeight: z.preprocess(coerceNumber, z.number().min(0).max(1).optional()),
   limit: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
 }).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
