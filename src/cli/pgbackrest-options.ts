@@ -59,6 +59,18 @@ export function resolveEcosystemIntOption(
   return fallback;
 }
 
+function assertValidPgBackRestIdentifier(
+  value: string | undefined,
+  label: string,
+  source: string,
+): void {
+  if (value !== undefined && !CONTAINER_OR_STANZA_RE.test(value)) {
+    throw new ValidationError(
+      `Invalid ${source} ${label}: '${sanitizeLogText(value)}'`,
+    );
+  }
+}
+
 /**
  * [BOUNDARY]: Fail-closed pgBackRest configuration builder enforcing the
  * `CONTAINER_OR_STANZA_RE` allowlist on `stanza` and `dockerContainer`.
@@ -74,17 +86,20 @@ export function buildPgBackRestConfig(
   const configPath =
     rejectBlankCliOption(options.pgbackrestConfig, "--pgbackrest-config") ??
     nonEmptyEnv(env["PGBACKREST_CONFIG"]);
-  const stanza =
-    rejectBlankCliOption(options.pgbackrestStanza, "--pgbackrest-stanza") ??
-    nonEmptyEnv(env["PGBACKREST_STANZA"]);
+  const explicitStanza = rejectBlankCliOption(
+    options.pgbackrestStanza,
+    "--pgbackrest-stanza",
+  );
+  const stanza = explicitStanza ?? nonEmptyEnv(env["PGBACKREST_STANZA"]);
   const repoPath =
     rejectBlankCliOption(options.pgbackrestRepoPath, "--pgbackrest-repo-path") ??
     nonEmptyEnv(env["PGBACKREST_REPO_PATH"]);
+  const explicitDockerContainer = rejectBlankCliOption(
+    options.pgbackrestDockerContainer,
+    "--pgbackrest-docker-container",
+  );
   const dockerContainer =
-    rejectBlankCliOption(
-      options.pgbackrestDockerContainer,
-      "--pgbackrest-docker-container",
-    ) ?? nonEmptyEnv(env["PGBACKREST_DOCKER_CONTAINER"]);
+    explicitDockerContainer ?? nonEmptyEnv(env["PGBACKREST_DOCKER_CONTAINER"]);
 
   if (
     binPath === undefined &&
@@ -96,19 +111,18 @@ export function buildPgBackRestConfig(
     return undefined;
   }
 
-  if (stanza !== undefined && !CONTAINER_OR_STANZA_RE.test(stanza)) {
-    throw new ValidationError(
-      `Invalid pgBackRest stanza name: '${sanitizeLogText(stanza)}'`,
-    );
-  }
-  if (
-    dockerContainer !== undefined &&
-    !CONTAINER_OR_STANZA_RE.test(dockerContainer)
-  ) {
-    throw new ValidationError(
-      `Invalid pgBackRest Docker container name: '${sanitizeLogText(dockerContainer)}'`,
-    );
-  }
+  assertValidPgBackRestIdentifier(
+    stanza,
+    "stanza name",
+    explicitStanza !== undefined ? "--pgbackrest-stanza" : "PGBACKREST_STANZA",
+  );
+  assertValidPgBackRestIdentifier(
+    dockerContainer,
+    "Docker container name",
+    explicitDockerContainer !== undefined
+      ? "--pgbackrest-docker-container"
+      : "PGBACKREST_DOCKER_CONTAINER",
+  );
 
   const timeoutMs = resolveEcosystemIntOption(
     options.pgbackrestTimeout,
