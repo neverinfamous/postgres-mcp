@@ -2323,9 +2323,9 @@ describe("pg_unused_indexes comprehensive", () => {
     };
 
     expect(result.unusedIndexes).toHaveLength(100);
-    // Should not have LIMIT clause
+    // Documented contract: limit=0 caps at 10000
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.not.stringContaining("LIMIT"),
+      expect.stringContaining("LIMIT 10000"),
       expect.any(Array),
     );
   });

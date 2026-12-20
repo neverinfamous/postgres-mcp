@@ -172,9 +172,11 @@ describe("AbortSignal cancellation in newly instrumented loops", () => {
     const res = (await createVectorClusterTool(adapter).handler(
       { table: "items", column: "embedding", k: 2, iterations: 5 },
       rec.context,
-    )) as { success?: boolean };
+    )) as { success?: boolean; code?: string; iterations?: number };
 
-    expect(res.success).toBe(true);
+    expect(res.success).toBe(false);
+    expect(res.code).toBe("ABORTED");
+    expect(res.iterations).toBe(1);
     // 2 setup queries (single checkVectorColumnType + sample) + 1 K-means iteration (remaining 4 skipped)
     expect(adapter.executeQuery).toHaveBeenCalledTimes(3);
     expect(rec.events.map((e) => [e.progress, e.total])).toEqual([[0, 5]]);
