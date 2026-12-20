@@ -168,7 +168,7 @@ export class AuditLogger {
     }
 
     const doFlush = async (): Promise<void> => {
-      const checkedLogPath = await this.rotateIfNeeded();
+      const rotation = await this.rotateIfNeeded();
 
       // Swap the buffer so new entries can accumulate while we write
       const lines = this.buffer;
@@ -181,9 +181,11 @@ export class AuditLogger {
           await this.ensureDirectory();
           const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
           const preStat = !hasNoFollow
-            ? await this.assertNotSymlink(this.config.logPath)
+            ? rotation.checked && rotation.stat !== null
+              ? rotation.stat
+              : await this.assertNotSymlink(this.config.logPath)
             : null;
-          if (!checkedLogPath && hasNoFollow && this.allowedIoRoots !== undefined) {
+          if (!rotation.checked && hasNoFollow && this.allowedIoRoots !== undefined) {
             assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
           }
           const fh = await open(
@@ -319,8 +321,13 @@ export class AuditLogger {
    * Keeps up to 5 rotated files (`.1` through `.5`); older data is discarded.
    * Rotation failure is non-fatal — audit must not block tool execution.
    */
-  private async rotateIfNeeded(): Promise<boolean> {
-    if (this.stderrMode || !this.config.maxSizeBytes) return false;
+  private async rotateIfNeeded(): Promise<{
+    checked: boolean;
+    stat: Stats | null;
+  }> {
+    if (this.stderrMode || !this.config.maxSizeBytes) {
+      return { checked: false, stat: null };
+    }
     try {
       const info = await this.assertNotSymlink(this.config.logPath);
       if (
@@ -328,7 +335,7 @@ export class AuditLogger {
         info.isSymbolicLink() ||
         info.size < this.config.maxSizeBytes
       ) {
-        return true;
+        return { checked: true, stat: info };
       }
 
       // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups (order matters!)
@@ -344,14 +351,14 @@ export class AuditLogger {
 
       const rotatedPath = `${this.config.logPath}.1`;
       await rename(this.config.logPath, rotatedPath);
-      return true;
+      return { checked: true, stat: null };
     } catch (err: unknown) {
       // Rotation failure must not block logging
       const msg = err instanceof Error ? err.message : String(err);
       process.stderr.write(
         `[postgres-mcp] audit log rotation failed: ${sanitizeLogText(msg)}\n`,
       );
-      return false;
+      return { checked: false, stat: null };
     }
   }
 

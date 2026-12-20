@@ -63,7 +63,9 @@ const toolNames = allTools.slice(0, 28).map((def) => def.name);
 describe("Tool Lookup by Name", () => {
   test("getToolGroup() single — pg_read_query", async ({ bench }) => {
     await bench("getToolGroup() single — pg_read_query", () => {
-      return getToolGroup("pg_read_query");
+      if (getToolGroup("pg_read_query") !== "core") {
+        throw new Error("Unexpected tool group for pg_read_query");
+      }
     }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
@@ -73,20 +75,26 @@ describe("Tool Lookup by Name", () => {
       for (const name of toolNames) {
         last = getToolGroup(name);
       }
-      return last;
+      if (last === undefined) {
+        throw new Error("Expected resolved tool group");
+      }
     }).run({ iterations: 10000, warmupIterations: 100 });
   });
 
   test("getToolGroup() unknown tool", async ({ bench }) => {
     await bench("getToolGroup() unknown tool", () => {
-      return getToolGroup("pg_nonexistent_tool");
+      if (getToolGroup("pg_nonexistent_tool") !== undefined) {
+        throw new Error("Expected undefined for unknown tool");
+      }
     }).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test("realRegistry.get() → definition access", async ({ bench }) => {
     await bench("realRegistry.get() → definition access", () => {
       const def = realRegistry.get("pg_read_query");
-      return def ? `${def.name}:${def.group}` : undefined;
+      if (!def || def.name !== "pg_read_query") {
+        throw new Error("Expected pg_read_query definition");
+      }
     }).run({ iterations: 30000, warmupIterations: 300 });
   });
 });
@@ -175,18 +183,26 @@ describe("Pre-Dispatch Bounds, Error Parser & Audit Interceptor", () => {
     await bench(
       "AuditInterceptor.around(read tool, auditReads=false)",
       async () => {
-        await interceptor.around("pg_read_query", flatArgs, "req-1", () =>
-          Promise.resolve(okResult),
+        const res = await interceptor.around(
+          "pg_read_query",
+          flatArgs,
+          "req-1",
+          () => Promise.resolve(okResult),
         );
+        if (res !== okResult) throw new Error("Unexpected interceptor result");
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
   });
 
   test("AuditInterceptor.around(write tool, audited)", async ({ bench }) => {
     await bench("AuditInterceptor.around(write tool, audited)", async () => {
-      await interceptor.around("pg_write_query", flatArgs, "req-2", () =>
-        Promise.resolve(okResult),
+      const res = await interceptor.around(
+        "pg_write_query",
+        flatArgs,
+        "req-2",
+        () => Promise.resolve(okResult),
       );
+      if (res !== okResult) throw new Error("Unexpected interceptor result");
     }).run({ iterations: 3000, warmupIterations: 30 });
   });
 });
@@ -254,7 +270,9 @@ describe("Handler Wrapper Pipeline", () => {
       "extractJsonSchema() across PostgresAdapter tools (WeakMap cached)",
       () => {
         for (const def of allTools) {
-          void extractJsonSchema(def.inputSchema);
+          if (!extractJsonSchema(def.inputSchema)) {
+            throw new Error(`Missing JSON schema for ${def.name}`);
+          }
         }
       },
     ).run({ iterations: 3000, warmupIterations: 30 });

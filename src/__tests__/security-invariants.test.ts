@@ -1142,6 +1142,16 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const mockAdapter = createMockPostgresAdapter();
     mockAdapter.executeQuery.mockImplementation((sql: string) => {
       if (sql.includes("pg_extension")) {
+        if (sql.includes("IN ('pg_stat_statements', 'pg_stat_kcache')")) {
+          return Promise.resolve({
+            rows: [
+              { extname: "pg_stat_statements", extversion: "1.0" },
+              { extname: "pg_stat_kcache", extversion: "1.0" },
+            ],
+            rowsAffected: 2,
+            executionTimeMs: 1,
+          });
+        }
         return Promise.resolve({ rows: [{ extversion: "1.0" }], rowsAffected: 1, executionTimeMs: 1 });
       }
       if (sql.includes("FROM cron.job")) {

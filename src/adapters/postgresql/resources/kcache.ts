@@ -327,16 +327,15 @@ export function createKcacheResource(
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyKcacheData();
-      const [stmtCheck, extCheck] = await Promise.all([
-        adapter.executeQuery(
-          `SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_statements'`,
-        ),
-        adapter.executeQuery(
-          `SELECT extversion FROM pg_extension WHERE extname = 'pg_stat_kcache'`,
-        ),
-      ]);
-      result.pgStatStatementsInstalled = (stmtCheck.rows?.length ?? 0) > 0;
-      if (!extCheck.rows || extCheck.rows.length === 0) {
+      const extQuery = await adapter.executeQuery(
+        `SELECT extname, extversion FROM pg_extension WHERE extname IN ('pg_stat_statements', 'pg_stat_kcache')`,
+      );
+      const extRows = extQuery.rows ?? [];
+      const kcacheRow = extRows.find((r) => r["extname"] === "pg_stat_kcache");
+      result.pgStatStatementsInstalled = extRows.some(
+        (r) => r["extname"] === "pg_stat_statements",
+      );
+      if (!kcacheRow) {
         result.recommendations.push(
           "pg_stat_kcache extension is not installed. Use pg_kcache_create_extension to enable OS-level performance monitoring.",
         );
@@ -349,7 +348,7 @@ export function createKcacheResource(
       }
 
       result.extensionInstalled = true;
-      const extVersion = extCheck.rows[0]?.["extversion"];
+      const extVersion = kcacheRow["extversion"];
       result.extensionVersion =
         typeof extVersion === "string" ? extVersion : null;
 

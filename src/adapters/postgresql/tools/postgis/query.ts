@@ -57,13 +57,14 @@ async function handlePointInPolygon(
     );
     const columnName = sanitizeIdentifier(column);
 
-    const typeResult = await adapter.executeQuery(
-      `SELECT DISTINCT GeometryType(${columnName}) as geom_type FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
-    );
+    const [typeResult, nonGeomCols] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT GeometryType(${columnName}) as geom_type FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
+      ),
+      getNonGeomColumns(adapter, schemaName, table),
+    ]);
     const geomType = asOptionalString(typeResult.rows?.[0]?.["geom_type"]);
     const isPolygonType = geomType?.toUpperCase().includes("POLYGON") ?? false;
-
-    const nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     const selectCols =
       nonGeomCols.length > 0
         ? `${nonGeomCols}, ST_AsText(${columnName}) as geometry_text`
@@ -138,49 +139,68 @@ export function createPointInPolygonTool(
   };
 }
 
-async function detectGeometryColumn(
+async function detectGeometryAndNonGeomColumns(
   adapter: PostgresAdapter,
   schemaName: string,
   table: string,
 ): Promise<
-  { ok: true; columnName: string } | { ok: false; response: Record<string, unknown> }
+  | { ok: true; columnName: string; nonGeomCols: string }
+  | { ok: false; response: Record<string, unknown> }
 > {
-  const tableCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-    [schemaName, table],
-  );
-  if ((tableCheckResult.rows?.length ?? 0) === 0) {
-    return {
-      ok: false,
-      response: {
-        success: false,
-        error: `Table "${schemaName}.${table}" does not exist.`,
-        code: "TABLE_NOT_FOUND",
-        category: "query",
-        suggestion: "Use pg_list_tables to see available tables.",
-        recoverable: false,
-      },
-    };
-  }
-  const geoColResult = await adapter.executeQuery(
-    `SELECT column_name FROM information_schema.columns
+  const colsResult = await adapter.executeQuery(
+    `SELECT column_name, udt_name FROM information_schema.columns
      WHERE table_schema = $1 AND table_name = $2
-     AND udt_name IN ('geometry', 'geography')`,
+     ORDER BY ordinal_position`,
     [schemaName, table],
   );
-  const geoRows = geoColResult.rows ?? [];
-  if (geoRows.length === 0) {
+  const cols = colsResult.rows ?? [];
+  if (cols.length === 0) {
+    const tableCheckResult = await adapter.executeQuery(
+      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      [schemaName, table],
+    );
+    if ((tableCheckResult.rows?.length ?? 0) === 0) {
+      return {
+        ok: false,
+        response: {
+          success: false,
+          error: `Table "${schemaName}.${table}" does not exist.`,
+          code: "TABLE_NOT_FOUND",
+          category: "query",
+          suggestion: "Use pg_list_tables to see available tables.",
+          recoverable: false,
+        },
+      };
+    }
+  }
+  const geoCols: string[] = [];
+  const nonGeomNames: string[] = [];
+  for (const row of cols) {
+    const name = asOptionalString(row["column_name"]);
+    if (!name) continue;
+    const udt = asOptionalString(row["udt_name"]);
+    if (udt === "geometry" || udt === "geography") {
+      geoCols.push(name);
+    } else {
+      nonGeomNames.push(sanitizeIdentifier(name));
+    }
+  }
+  if (geoCols.length === 0) {
     throw new ValidationError(
       `No geometry/geography column found in table '${table}'. Add a geometry column or specify 'column' explicitly.`,
     );
   }
-  if (geoRows.length > 1) {
+  if (geoCols.length > 1) {
     throw new ValidationError(
       `Multiple geometry columns found in table '${table}'. Please specify 'column' explicitly.`,
     );
   }
-  const detectedCol = asOptionalString(geoRows[0]?.["column_name"]) ?? "";
-  return { ok: true, columnName: sanitizeIdentifier(detectedCol) };
+  const detectedCol = geoCols[0] ?? "";
+  return {
+    ok: true,
+    columnName: sanitizeIdentifier(detectedCol),
+    nonGeomCols: nonGeomNames.join(", "),
+  };
 }
 
 async function handleDistance(
@@ -206,14 +226,21 @@ async function handleDistance(
       throw new ValidationError("maxDistance must be a non-negative finite number");
     }
     let columnName = column ? sanitizeIdentifier(column) : "";
+    let nonGeomCols: string;
     if (!columnName) {
-      const detected = await detectGeometryColumn(adapter, schemaName, table);
+      const detected = await detectGeometryAndNonGeomColumns(
+        adapter,
+        schemaName,
+        table,
+      );
       if (!detected.ok) {
         return detected.response;
       }
       columnName = detected.columnName;
+      nonGeomCols = detected.nonGeomCols;
+    } else {
+      nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     }
-    const nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     const pointExpr = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography`;
     const dwithinWhere =
       maxDistance !== undefined

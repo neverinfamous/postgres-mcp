@@ -196,7 +196,7 @@ async function handleVectorCluster(
     if (!typeCheck.ok) return typeCheck.error;
 
     const sampleResult = await adapter.executeQuery(
-      `SELECT ${columnName} as vec FROM ${tableName} WHERE ${columnName} IS NOT NULL ORDER BY RANDOM() LIMIT ${String(k)}`,
+      `SELECT vec FROM (SELECT ${columnName} as vec FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT ${String(sample)}) sub ORDER BY RANDOM() LIMIT ${String(k)}`,
     );
     const vectors = (sampleResult.rows ?? []).map((r) => asString(r["vec"]));
     if (vectors.length < k) {

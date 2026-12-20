@@ -40,6 +40,8 @@ function isTransportType(val: string): val is TransportType {
   return VALID_TRANSPORTS.has(val);
 }
 
+const DIGITS_ONLY_RE = /^\d+$/;
+
 export interface IntBounds {
   min?: number;
   max?: number;
@@ -58,7 +60,7 @@ export function parseStrictCliInt(
   const min = bounds?.min ?? 0;
   const max = bounds?.max;
   const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) {
+  if (!DIGITS_ONLY_RE.test(trimmed)) {
     const kind = min >= 1 ? "positive integer" : "non-negative integer";
     throw new ValidationError(
       `Invalid ${label}: '${sanitizeLogText(raw)}' (expected ${kind})`,

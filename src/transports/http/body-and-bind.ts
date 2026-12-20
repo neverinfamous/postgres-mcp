@@ -6,6 +6,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isLoopbackHost } from "../../auth/ip-cidr.js";
+import { isRecord } from "../../utils/type-guards.js";
 import type { HttpTransportConfig } from "./types.js";
 
 export const MAX_JSON_NESTING_DEPTH = 32;
@@ -191,6 +192,9 @@ export function assertJsonShapeBounds(value: unknown, depth = 0): void {
     }
     return;
   }
+  if (!isRecord(value)) {
+    return;
+  }
   for (const key in value) {
     if (!Object.hasOwn(value, key)) continue;
     if (
@@ -203,7 +207,7 @@ export function assertJsonShapeBounds(value: unknown, depth = 0): void {
         `Disallowed property key "${key}" in JSON-RPC body`,
       );
     }
-    assertJsonShapeBounds(Reflect.get(value, key), depth + 1);
+    assertJsonShapeBounds(value[key], depth + 1);
   }
 }
 

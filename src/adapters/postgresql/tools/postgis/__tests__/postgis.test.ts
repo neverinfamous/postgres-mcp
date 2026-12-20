@@ -311,16 +311,13 @@ describe("Handler Execution", () => {
 
   describe("pg_geo_transform truncation with explicit limit", () => {
     it("should return truncated + totalCount when explicit limit truncates results", async () => {
-      // Call sequence: 1) table check, 2) column query (parallel with resolveFromSrid), 3) SRID detect, 4) transform query, 5) count query
+      // Call sequence: 1) SRID detect, 2) column query (parallel with resolveFromSrid), 3) transform query, 4) count query
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
-          rows: [{ "?column?": 1 }],
+          rows: [{ srid: 4326 }],
         })
         .mockResolvedValueOnce({
           rows: [{ column_name: "id" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ srid: 4326 }],
         })
         .mockResolvedValueOnce({
           rows: [
@@ -355,16 +352,13 @@ describe("Handler Execution", () => {
 
   describe("pg_geo_transform SRID auto-detection", () => {
     it("should auto-detect fromSrid from column metadata", async () => {
-      // Call sequence: 1) table check, 2) column query (parallel with resolveFromSrid), 3) SRID detect, 4) transform query, 5) count query
+      // Call sequence: 1) SRID detect, 2) column query (parallel with resolveFromSrid), 3) transform query, 4) count query
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
-          rows: [{ "?column?": 1 }],
+          rows: [{ srid: 4326 }],
         })
         .mockResolvedValueOnce({
           rows: [{ column_name: "id" }],
-        })
-        .mockResolvedValueOnce({
-          rows: [{ srid: 4326 }],
         })
         .mockResolvedValueOnce({
           rows: [
@@ -396,16 +390,16 @@ describe("Handler Execution", () => {
     });
 
     it("should return structured error when SRID cannot be detected", async () => {
-      // Table exists, column query runs in parallel, SRID lookup returns empty
+      // SRID lookup returns empty, column query runs in parallel, fallback table existence check succeeds
       mockAdapter.executeQuery
         .mockResolvedValueOnce({
-          rows: [{ "?column?": 1 }],
+          rows: [],
         })
         .mockResolvedValueOnce({
           rows: [{ column_name: "id" }],
         })
         .mockResolvedValueOnce({
-          rows: [],
+          rows: [{ "?column?": 1 }],
         });
 
       const tool = tools.find((t) => t.name === "pg_geo_transform")!;
@@ -619,8 +613,11 @@ describe("Structured Error Handling (parsePostgresError)", () => {
   });
 
   it("pg_geo_transform should return structured error for nonexistent table", async () => {
-    // Table existence check returns empty rows (table doesn't exist)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // SRID lookup returns empty, column query runs in parallel, fallback table check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
     const tool = tools.find((t) => t.name === "pg_geo_transform")!;
     const result = (await tool.handler(
       { table: "nonexistent_xyz", column: "geom", toSrid: 3857 },

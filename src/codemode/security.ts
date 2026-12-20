@@ -45,7 +45,8 @@ function serializePreviewBounded(value: unknown, maxChars: number): string {
     try {
       if (Array.isArray(v)) {
         if (append("[")) return true;
-        for (let i = 0; i < v.length; i++) {
+        const limit = Math.min(v.length, 500);
+        for (let i = 0; i < limit; i++) {
           if (i > 0 && append(",")) return true;
           if (visit(v[i], depth + 1)) return true;
         }
@@ -151,8 +152,8 @@ export class CodeModeSecurityManager {
 
     if (!existing || now >= existing.resetTime) {
       if (
-        !this.rateLimitMap.has(clientId) &&
-        this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES
+        this.rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES &&
+        !existing
       ) {
         if (now - this.lastRateLimitSweepAt >= RATE_LIMIT_SWEEP_COOLDOWN_MS) {
           this.lastRateLimitSweepAt = now;
@@ -225,7 +226,7 @@ export class CodeModeSecurityManager {
     try {
       if (Array.isArray(result) && result.length > 500) {
         const previewText = serializePreviewBounded(
-          result.slice(0, 500),
+          result,
           this.config.resultPreviewLength,
         );
         return {
@@ -243,6 +244,9 @@ export class CodeModeSecurityManager {
       }
 
       const serialized = JSON.stringify(result);
+      if (serialized.length * 3 <= this.config.maxResultSize) {
+        return result;
+      }
       const byteSize = Buffer.byteLength(serialized, "utf8");
       if (byteSize > this.config.maxResultSize) {
         return {

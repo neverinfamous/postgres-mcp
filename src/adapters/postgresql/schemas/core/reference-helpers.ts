@@ -85,6 +85,12 @@ export function parseColumnReference(
   };
 }
 
+const NUMERIC_DEFAULT_RE = /^[0-9.\-+eE]+$/;
+const SQL_KEYWORD_DEFAULT_RE =
+  /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i;
+const NEXTVAL_DEFAULT_RE = /^nextval\s*\(/i;
+const UUID_FUNC_DEFAULT_RE = /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i;
+
 /**
  * Normalize a column default value (handling SQL functions vs string literals).
  */
@@ -93,23 +99,21 @@ export function resolveColumnDefault(
 ): string | undefined {
   if (rawDefault === undefined || rawDefault === null) return undefined;
   const defaultValue = String(rawDefault);
-  const converted = FUNCTION_CONVERSIONS.get(defaultValue.toLowerCase().trim());
+  const trimmed = defaultValue.trim();
+  const converted = FUNCTION_CONVERSIONS.get(trimmed.toLowerCase());
   if (converted !== undefined) return converted;
   if (typeof rawDefault !== "string") return defaultValue;
-  const trimmed = defaultValue.trim();
   const isAlreadyQuoted =
     trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'");
   const lp = trimmed.indexOf("(");
   const hasParenPair = lp !== -1 && trimmed.includes(")", lp + 1);
   const isSqlExpression =
-    /^[0-9.\-+eE]+$/.test(trimmed) ||
+    NUMERIC_DEFAULT_RE.test(trimmed) ||
     hasParenPair ||
     trimmed.includes("::") ||
-    /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i.test(
-      trimmed,
-    ) ||
-    /^nextval\s*\(/i.test(trimmed) ||
-    /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i.test(trimmed);
+    SQL_KEYWORD_DEFAULT_RE.test(trimmed) ||
+    NEXTVAL_DEFAULT_RE.test(trimmed) ||
+    UUID_FUNC_DEFAULT_RE.test(trimmed);
   return !isAlreadyQuoted && !isSqlExpression
     ? `'${trimmed.replace(/'/g, "''")}'`
     : defaultValue;

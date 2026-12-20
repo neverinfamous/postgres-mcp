@@ -46,7 +46,6 @@ import {
 
 const VIEW_EXTENSION_ALIASES: Record<string, string> = {
   pgvector: "vector",
-  vector: "vector",
   partman: "pg_partman",
   fuzzymatch: "fuzzystrmatch",
   fuzzy: "fuzzystrmatch",
@@ -62,7 +61,7 @@ function appendViewExcludeConditions(
     const alias = Object.hasOwn(VIEW_EXTENSION_ALIASES, str)
       ? VIEW_EXTENSION_ALIASES[str]
       : undefined;
-    return alias !== undefined ? [str, alias] : [str];
+    return alias !== undefined && alias !== str ? [str, alias] : [str];
   });
   const excludePlaceholders = normalizedExclude.map((s: string) => {
     queryParams.push(s);
@@ -74,6 +73,8 @@ function appendViewExcludeConditions(
                       SELECT 1 FROM pg_depend d
                       JOIN pg_extension e ON d.refobjid = e.oid
                       WHERE d.objid = c.oid
+                      AND d.classid = 'pg_class'::regclass
+                      AND d.refclassid = 'pg_extension'::regclass
                       AND d.deptype = 'e'
                       AND e.extname IN (${excludeList})
                   )`);
@@ -157,12 +158,21 @@ async function handleListViews(
       throw new ValidationError("limit must be a non-negative safe integer up to 10000");
     }
     const limitVal = rawLimit === 0 ? 10_000 : rawLimit;
+    const effectiveLimit =
+      truncateLimit > 0
+        ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
+        : MAX_VIEW_DEF_CHARS;
+    const scanCap = Math.max(effectiveLimit * 2, 16_384);
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
-    const sql = `SELECT n.nspname as schema, c.relname as name,
-      CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
-      TRIM(pg_get_viewdef(c.oid, true)) as definition
+    const sql = `WITH page AS (
+      SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE ${conditions.join(" AND ")} ORDER BY n.nspname, c.relname ${limitClause}`;
+      WHERE ${conditions.join(" AND ")} ORDER BY n.nspname, c.relname ${limitClause}
+    )
+    SELECT schema, name,
+      CASE relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
+      LEFT(TRIM(pg_get_viewdef(oid, true)), ${String(scanCap + 1)}) as definition
+      FROM page ORDER BY schema, name`;
     const result = queryParams.length > 0 ? await adapter.executeQuery(sql, queryParams) : await adapter.executeQuery(sql);
     const rawViews = result.rows ?? [];
     const hasMore = limitVal > 0 && rawViews.length > limitVal;

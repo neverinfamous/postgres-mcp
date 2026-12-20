@@ -270,17 +270,21 @@ export class HttpTransport {
   private shouldEnforceRequestLimits(
     req: IncomingMessage,
     pathname: string,
-  ): boolean {
+  ): { enforce: boolean; staticBearerVerified: boolean } {
     const exemptFromRateLimit = isRateLimitExemptMetricsRequest(
       req,
       pathname,
       this.config.enableMetrics === true,
     );
-    if (!exemptFromRateLimit) return true;
+    if (!exemptFromRateLimit) {
+      return { enforce: true, staticBearerVerified: false };
+    }
     const hasAuth =
       this.config.authToken !== undefined ||
       this.config.resourceServer !== undefined;
-    if (!hasAuth) return false;
+    if (!hasAuth) {
+      return { enforce: false, staticBearerVerified: false };
+    }
     const hasValidStaticBearer =
       this.config.authToken !== undefined &&
       this.config.resourceServer === undefined &&
@@ -289,7 +293,10 @@ export class HttpTransport {
         req.headers.authorization.slice(7),
         this.config.authToken,
       );
-    return !hasValidStaticBearer;
+    return {
+      enforce: !hasValidStaticBearer,
+      staticBearerVerified: hasValidStaticBearer,
+    };
   }
 
   /** Reject requests that exceed rate limit or Content-Length ceiling. */
@@ -402,10 +409,8 @@ export class HttpTransport {
       return;
     }
 
-    if (
-      this.shouldEnforceRequestLimits(req, url.pathname) &&
-      this.checkRequestLimits(req, res)
-    ) {
+    const limitCheck = this.shouldEnforceRequestLimits(req, url.pathname);
+    if (limitCheck.enforce && this.checkRequestLimits(req, res)) {
       return;
     }
     if (url.pathname === "/.well-known/oauth-protected-resource") {
@@ -416,7 +421,12 @@ export class HttpTransport {
       handleRootInfo(res, this.config.enableMetrics === true);
       return;
     }
-    if (this.checkBearerAuth(req, res, url.pathname)) return;
+    if (
+      !limitCheck.staticBearerVerified &&
+      this.checkBearerAuth(req, res, url.pathname)
+    ) {
+      return;
+    }
 
     const authResult = await this.resolveOAuthContext(req, res, url.pathname);
     if (authResult.rejected) return;

@@ -252,20 +252,17 @@ async function handleListSequences(
     const limitVal = rawLimit === 0 ? 10_000 : rawLimit;
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
 
-    const sql = `SELECT n.nspname as schema, c.relname as name,
-                          (SELECT tc.relname || '.' || a.attname
-                           FROM pg_depend d
-                           JOIN pg_class tc ON tc.oid = d.refobjid
-                           JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = d.refobjsubid
-                           WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'a'
-                           LIMIT 1) as owned_by
-                          FROM pg_class c
-                          JOIN pg_namespace n ON n.oid = c.relnamespace
-                          WHERE c.relkind = 'S'
-                          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-                          ${schemaClause}
-                          ORDER BY n.nspname, c.relname
-                          ${limitClause}`;
+    const sql = `WITH page AS (
+      SELECT c.oid, n.nspname as schema, c.relname as name
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema') ${schemaClause}
+      ORDER BY n.nspname, c.relname ${limitClause}
+    )
+    SELECT schema, name, (SELECT tc.relname || '.' || a.attname
+      FROM pg_depend d JOIN pg_class tc ON tc.oid = d.refobjid
+      JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = d.refobjsubid
+      WHERE d.objid = page.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'a' LIMIT 1) as owned_by
+    FROM page ORDER BY schema, name`;
 
     const result =
       queryParams.length > 0

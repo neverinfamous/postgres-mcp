@@ -6,7 +6,7 @@
  * rejection, dump-config parity, idempotent shutdown, and subcommand --json output.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -951,5 +951,21 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(() =>
       buildDatabaseConfig({ postgres: url, database: "  " }, {}),
     ).toThrow(/Invalid --database: must be a non-empty value/);
+  });
+
+  it("keeps heavy auth, yaml, and config-file imports lazy in CLI entrypoints (AG1)", () => {
+    const cliSource = readFileSync(
+      join(process.cwd(), "src", "cli.ts"),
+      "utf8",
+    );
+    const configSource = readFileSync(
+      join(process.cwd(), "src", "cli", "config.ts"),
+      "utf8",
+    );
+    expect(cliSource).not.toMatch(/^\s*import\b[^;]*from\s+["']\.\/cli\/config-file\.js["']/m);
+    expect(cliSource).not.toMatch(/^\s*import\b[^;]*from\s+["']\.\/cli\/config-dump\.js["']/m);
+    expect(cliSource).not.toMatch(/^\s*import\b[^;]*from\s+["'](?:yaml|jose)["']/m);
+    expect(configSource).not.toMatch(/^\s*import\b[^;]*from\s+["']\.\.\/auth\/index\.js["']/m);
+    expect(configSource).not.toMatch(/^\s*import\b[^;]*from\s+["'](?:yaml|jose)["']/m);
   });
 });

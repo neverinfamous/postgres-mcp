@@ -85,23 +85,6 @@ async function resolveFromSrid(
   if (explicitSrid !== 0) {
     return { ok: true, srid: explicitSrid };
   }
-  const tableCheckResult = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-    [schemaName, table],
-  );
-  if ((tableCheckResult.rows?.length ?? 0) === 0) {
-    return {
-      ok: false,
-      response: {
-        success: false,
-        error: `Table "${schemaName}.${table}" does not exist. Use pg_list_tables to see available tables.`,
-        code: "TABLE_NOT_FOUND",
-        category: "resource",
-        suggestion: "Use pg_list_tables to see available tables.",
-        recoverable: false,
-      },
-    };
-  }
   const sridQuery = `
     SELECT srid FROM geometry_columns
     WHERE f_table_schema = $1 AND f_table_name = $2 AND f_geometry_column = $3
@@ -118,6 +101,23 @@ async function resolveFromSrid(
   const sridValue = sridResult.rows?.[0]?.["srid"];
   if (sridValue !== undefined && sridValue !== null) {
     return { ok: true, srid: Number(sridValue) };
+  }
+  const tableCheckResult = await adapter.executeQuery(
+    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+    [schemaName, table],
+  );
+  if ((tableCheckResult.rows?.length ?? 0) === 0) {
+    return {
+      ok: false,
+      response: {
+        success: false,
+        error: `Table "${schemaName}.${table}" does not exist. Use pg_list_tables to see available tables.`,
+        code: "TABLE_NOT_FOUND",
+        category: "resource",
+        suggestion: "Use pg_list_tables to see available tables.",
+        recoverable: false,
+      },
+    };
   }
   return {
     ok: false,

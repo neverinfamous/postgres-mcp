@@ -1809,9 +1809,7 @@ describe("Kcache Resource", () => {
   });
 
   it("should recommend installation when not installed", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] }) // pg_stat_statements not installed
-      .mockResolvedValueOnce({ rows: [] }); // kcache not installed
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] }); // neither extension installed
 
     const resource = createKcacheResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1834,9 +1832,9 @@ describe("Kcache Resource", () => {
   });
 
   it("should detect when pg_stat_statements is missing", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [] }) // pg_stat_statements not installed
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] }); // kcache installed
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ extname: "pg_stat_kcache", extversion: "2.2" }],
+    }); // kcache only
 
     const resource = createKcacheResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1857,8 +1855,12 @@ describe("Kcache Resource", () => {
 
   it("should return CPU and IO statistics when fully installed", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] }) // pg_stat_statements
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] }) // kcache
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      }) // both extensions
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
@@ -1927,8 +1929,12 @@ describe("Kcache Resource", () => {
 
   it("should recommend when CPU-bound workload detected", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
@@ -1959,8 +1965,12 @@ describe("Kcache Resource", () => {
 
   it("should recommend analysis for queries with very high CPU time", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
@@ -1998,8 +2008,12 @@ describe("Kcache Resource", () => {
 
   it("should recommend when no queries collected yet (totalQueries === 0)", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
@@ -2032,8 +2046,12 @@ describe("Kcache Resource", () => {
 
   it("should handle error accessing pg_stat_kcache tables", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockRejectedValueOnce(
         new Error("permission denied near 'secret_kcache_tok'"),
       );
@@ -2059,8 +2077,12 @@ describe("Kcache Resource", () => {
     // When row values are numbers/null instead of strings, toStr now coerces
     // numbers to strings and returns "" for null/undefined (shared helper).
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
@@ -2116,8 +2138,12 @@ describe("Kcache Resource", () => {
 
   it("should handle undefined summary row (lines 112-118 branch)", async () => {
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({ rows: [] }); // empty summary rows
 
@@ -6780,8 +6806,12 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     );
 
     mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
-      .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { extname: "pg_stat_statements", extversion: "1.10" },
+          { extname: "pg_stat_kcache", extversion: "2.2" },
+        ],
+      })
       .mockResolvedValueOnce({
         rows: [{ column_name: "user_time" }, { column_name: "reads" }],
       })

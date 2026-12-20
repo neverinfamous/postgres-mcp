@@ -9,7 +9,6 @@ import type { DatabaseConfig, OAuthConfig } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
-import { AuthorizationServerDiscovery } from "../auth/index.js";
 import {
   nonEmptyEnv,
   parsePortOrDefault,
@@ -313,6 +312,9 @@ export async function buildOAuthConfig(
   }
 
   if (!jwksUri) {
+    const { AuthorizationServerDiscovery } = await import(
+      "../auth/authorization-server-discovery.js"
+    );
     const discovery = new AuthorizationServerDiscovery({
       authServerUrl: issuer,
     });

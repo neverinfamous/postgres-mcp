@@ -8,6 +8,7 @@
 import { z } from "zod";
 
 const STRICT_DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
 
 function coerceNumber(val: unknown): unknown {
   if (val === undefined || val === null) return undefined;
@@ -92,7 +93,7 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
         rawLimit = data.limit;
       } else if (
         typeof data.limit === "string" &&
-        /^[1-9]\d*$/.test(data.limit.trim())
+        POSITIVE_INT_RE.test(data.limit.trim())
       ) {
         rawLimit = Number(data.limit.trim());
       } else {

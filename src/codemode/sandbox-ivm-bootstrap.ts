@@ -33,6 +33,8 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeObjectFromEntries = Object.fromEntries;
   const nativeObjectFreeze = Object.freeze;
   const nativeObjectCreate = Object.create;
+  const nativeGetPrototypeOf = Object.getPrototypeOf;
+  const NativeObjectPrototype = Object.prototype;
   const NativeSet = Set;
   const NativeMap = Map;
   const NativeWeakMap = WeakMap;
@@ -104,7 +106,7 @@ ${SANDBOX_POLYFILLS_JS}
   const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
     const ancestorSet = new NativeSet();
-    const convertedToOrig = new NativeWeakMap();
+    let convertedToOrig = null;
     return nativeJsonStringify(value, function(k, v) {
       if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
         return "[REDACTED]";
@@ -116,8 +118,10 @@ ${SANDBOX_POLYFILLS_JS}
           const popped = callArrayPop(ancestors);
           if (popped !== undefined) {
             callSetDelete(ancestorSet, popped);
-            const origPopped = callWeakMapGet(convertedToOrig, popped);
-            if (origPopped !== undefined) callSetDelete(ancestorSet, origPopped);
+            if (convertedToOrig !== null) {
+              const origPopped = callWeakMapGet(convertedToOrig, popped);
+              if (origPopped !== undefined) callSetDelete(ancestorSet, origPopped);
+            }
           }
         }
         if (callSetHas(ancestorSet, v)) {
@@ -126,6 +130,7 @@ ${SANDBOX_POLYFILLS_JS}
       }
       if (v instanceof NativeMap) {
         const obj = nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
+        if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
         callArrayPush(ancestors, obj);
         callSetAdd(ancestorSet, obj);
         callSetAdd(ancestorSet, v);
@@ -134,6 +139,7 @@ ${SANDBOX_POLYFILLS_JS}
       }
       if (v instanceof NativeSet) {
         const arr = nativeArrayFrom(nativeApply(nativeSetValues, v, []));
+        if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
         callArrayPush(ancestors, arr);
         callSetAdd(ancestorSet, arr);
         callSetAdd(ancestorSet, v);
@@ -215,23 +221,27 @@ ${SANDBOX_POLYFILLS_JS}
     if (typeof val === "bigint") return true;
     if (typeof val !== "object" || val === null) return false;
     if (depth > 32 || ++state.nodes > 5000) return true;
-    if (
-      val instanceof NativeError ||
-      val instanceof NativeMap ||
-      val instanceof NativeSet ||
-      (val instanceof NativeUint8Array && !(NativeBuffer && val instanceof NativeBuffer))
-    ) {
-      return true;
-    }
     if (nativeArrayIsArray(val)) {
       for (let i = 0; i < val.length; i++) {
         if (hasSpecialResultValue(val[i], depth + 1, state)) return true;
       }
       return false;
     }
-    const keys = nativeObjectKeys(val);
-    for (let i = 0; i < keys.length; i++) {
-      if (hasSpecialResultValue(val[keys[i]], depth + 1, state)) return true;
+    const proto = nativeGetPrototypeOf(val);
+    if (
+      proto !== NativeObjectPrototype &&
+      proto !== null &&
+      (val instanceof NativeError ||
+        val instanceof NativeMap ||
+        val instanceof NativeSet ||
+        (val instanceof NativeUint8Array && !(NativeBuffer && val instanceof NativeBuffer)))
+    ) {
+      return true;
+    }
+    for (const k in val) {
+      if (nativeObjectHasOwn(val, k) && hasSpecialResultValue(val[k], depth + 1, state)) {
+        return true;
+      }
     }
     return false;
   };
@@ -247,7 +257,9 @@ ${SANDBOX_POLYFILLS_JS}
     }
     let rawStr;
     try {
-      if (!hasSpecialResultValue(unwrapped, 0, { nodes: 0 })) {
+      const isPlainPrimitive =
+        unwrapped === null || (typeof unwrapped !== "object" && typeof unwrapped !== "bigint");
+      if (isPlainPrimitive || !hasSpecialResultValue(unwrapped, 0, { nodes: 0 })) {
         rawStr = nativeJsonStringify(unwrapped);
       }
     } catch {

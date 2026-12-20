@@ -104,7 +104,8 @@ describe("SandboxPool Lifecycle", () => {
       await bench(
         "getStats() overhead",
         () => {
-          sandboxPool.getStats();
+          const stats = sandboxPool.getStats();
+          if (stats.available < 0) throw new Error("Invalid pool stats");
         },
       ).run({ iterations: 5000, warmupIterations: 20 });
     });
@@ -206,6 +207,19 @@ describe("Sandbox Execution", () => {
       },
     ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
   });
+
+  test("100-row object return (finalizeResult)", async ({ bench }) => {
+    await bench(
+      "100-row object return (finalizeResult)",
+      async () => {
+        const res = await sandbox.execute(
+          'return { rows: Array.from({ length: 100 }, (_, i) => ({ id: i, name: "user_" + i, active: i % 2 === 0 })) };',
+          {},
+        );
+        if (!res.success) throw new Error(res.error ?? "sandbox execution failed");
+      },
+    ).run({ iterations: 100, warmupIterations: 10, time: 5000 });
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -292,7 +306,9 @@ describe("Security Validation", () => {
 
   test("checkRateLimit() throughput", async ({ bench }) => {
     await bench("checkRateLimit() throughput", () => {
-      secManager.checkRateLimit("client-1");
+      if (!secManager.checkRateLimit("client-1")) {
+        throw new Error("Expected rate limit to allow");
+      }
     }).run({ iterations: 5000, warmupIterations: 50 });
   });
 
@@ -300,14 +316,16 @@ describe("Security Validation", () => {
     await bench(
       "sanitizeResult() small payload",
       () => {
-        security.sanitizeResult({ users: [{ id: 1, name: "test" }] });
+        const out = security.sanitizeResult({ users: [{ id: 1, name: "test" }] });
+        if (out === undefined) throw new Error("Expected sanitized result");
       },
     ).run({ iterations: 3000, warmupIterations: 30 });
   });
 
   test("sanitizeResult() medium payload (100 rows)", async ({ bench }) => {
     await bench("sanitizeResult() medium payload (100 rows)", () => {
-      security.sanitizeResult(mediumPayload);
+      const out = security.sanitizeResult(mediumPayload);
+      if (out !== mediumPayload) throw new Error("Expected pass-through result");
     }).run({ iterations: 1000, warmupIterations: 10 });
   });
 });

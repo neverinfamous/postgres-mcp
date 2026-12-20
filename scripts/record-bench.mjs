@@ -81,8 +81,16 @@ function extractBenchmarks(rawJson) {
 }
 
 function printDeltaSummary(current) {
-  if (!fs.existsSync(BENCHMARK_LOG_PATH)) return;
-  const lines = fs.readFileSync(BENCHMARK_LOG_PATH, 'utf8').trim().split(/\r?\n/).filter(Boolean);
+  let raw;
+  try {
+    raw = fs.readFileSync(BENCHMARK_LOG_PATH, 'utf8');
+  } catch (err) {
+    if (err && typeof err === 'object' && 'code' in err && err.code === 'ENOENT') {
+      return;
+    }
+    throw err;
+  }
+  const lines = raw.trim().split(/\r?\n/).filter(Boolean);
   const lastLine = lines[lines.length - 1];
   if (lastLine === undefined) return;
   let prev;

@@ -10,17 +10,10 @@ import { Command, InvalidArgumentError } from "commander";
 import { logger } from "./utils/logger.js";
 import { VERSION } from "./utils/version.js";
 import { sanitizeLogText } from "./utils/log-sanitizer.js";
-import {
-  buildOAuthConfig,
-  parseStrictCliInt,
-  type IntBounds,
-} from "./cli/config.js";
+import { buildOAuthConfig, type IntBounds } from "./cli/config.js";
+import { parseStrictCliInt } from "./cli/option-parsers.js";
 import { registerAuditCliOptions } from "./cli/audit-options.js";
 import { registerEcosystemCliOptions } from "./cli/ecosystem-options-cli.js";
-import {
-  buildRedactedConfigDump,
-  resolveCliOptionsWithConfigFile,
-} from "./cli/config-file.js";
 import { registerCliSubcommands } from "./cli/commands.js";
 import {
   dispatchConfiguredTransport,
@@ -40,16 +33,26 @@ const makeCommanderIntParser =
     }
   };
 
-function resolveStartupOptionsOrExit(
+async function resolveStartupOptionsOrExit(
   rawOptions: CliOptions,
   command: Command,
-): CliOptions | null {
+): Promise<CliOptions | null> {
   try {
-    const options = resolveCliOptionsWithConfigFile(
-      rawOptions,
-      (name) => command.getOptionValueSource(name) === "cli",
-    );
+    let options = rawOptions;
+    if (
+      rawOptions.config !== undefined ||
+      process.env["MCP_CONFIG_FILE"] !== undefined
+    ) {
+      const { resolveCliOptionsWithConfigFile } = await import(
+        "./cli/config-file.js"
+      );
+      options = resolveCliOptionsWithConfigFile(
+        rawOptions,
+        (name) => command.getOptionValueSource(name) === "cli",
+      );
+    }
     if (options.dumpConfig === true) {
+      const { buildRedactedConfigDump } = await import("./cli/config-dump.js");
       const dump = buildRedactedConfigDump(options);
       process.stdout.write(`${JSON.stringify(dump, null, 2)}\n`);
       return null;
@@ -69,7 +72,7 @@ async function runStartAction(
   rawOptions: CliOptions,
   command: Command,
 ): Promise<void> {
-  const options = resolveStartupOptionsOrExit(rawOptions, command);
+  const options = await resolveStartupOptionsOrExit(rawOptions, command);
   if (options === null) return;
 
   // Validate all CLI/env/transport/HTTP options BEFORE opening OAuth or DB connections.

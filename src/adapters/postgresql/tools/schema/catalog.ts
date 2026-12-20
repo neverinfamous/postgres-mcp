@@ -47,10 +47,16 @@ function resolveCatalogLimit(raw: number | undefined): number {
  */
 const EXTENSION_ALIASES: Record<string, string> = {
   pgvector: "vector",
-  vector: "vector",
   partman: "pg_partman",
   fuzzymatch: "fuzzystrmatch",
   fuzzy: "fuzzystrmatch",
+};
+
+const CONSTRAINT_TYPE_MAP: Record<string, string> = {
+  primary_key: "p",
+  foreign_key: "f",
+  unique: "u",
+  check: "c",
 };
 
 const VALID_CONSTRAINT_TYPES = new Set<string>([
@@ -116,7 +122,7 @@ function appendExcludeConditions(
     const alias = Object.hasOwn(EXTENSION_ALIASES, s)
       ? EXTENSION_ALIASES[s]
       : undefined;
-    return alias !== undefined ? [s, alias] : [s];
+    return alias !== undefined && alias !== s ? [s, alias] : [s];
   });
   const excludePlaceholders = normalizedExclude.map((s) => {
     queryParams.push(s);
@@ -128,6 +134,8 @@ function appendExcludeConditions(
                       SELECT 1 FROM pg_depend d
                       JOIN pg_extension e ON d.refobjid = e.oid
                       WHERE d.objid = p.oid
+                      AND d.classid = 'pg_proc'::regclass
+                      AND d.refclassid = 'pg_extension'::regclass
                       AND d.deptype = 'e'
                       AND e.extname IN (${excludeList})
                   )`);
@@ -170,17 +178,22 @@ async function handleListFunctions(
 
     const limitVal = resolveCatalogLimit(parsed.limit);
 
-    const sql = `SELECT n.nspname as schema, p.proname as name,
-                          pg_get_function_arguments(p.oid) as arguments,
-                          pg_get_function_result(p.oid) as returns,
-                          l.lanname as language,
-                          p.provolatile as volatility
+    const sql = `WITH page AS (
+                          SELECT p.oid, n.nspname as schema, p.proname as name,
+                                 l.lanname as language, p.provolatile as volatility
                           FROM pg_proc p
                           JOIN pg_namespace n ON n.oid = p.pronamespace
                           JOIN pg_language l ON l.oid = p.prolang
                           WHERE ${conditions.join(" AND ")}
                           ORDER BY n.nspname, p.proname
-                          ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}`;
+                          ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
+                        )
+                        SELECT schema, name,
+                          pg_get_function_arguments(oid) as arguments,
+                          pg_get_function_result(oid) as returns,
+                          language, volatility
+                        FROM page
+                        ORDER BY schema, name`;
 
     const result =
       queryParams.length > 0
@@ -346,13 +359,7 @@ function buildConstraintWhereClause(
     whereClause += ` AND c.relname = $${String(queryParams.length)}`;
   }
   if (type !== undefined && type !== "") {
-    const typeMap: Record<string, string> = {
-      primary_key: "p",
-      foreign_key: "f",
-      unique: "u",
-      check: "c",
-    };
-    queryParams.push(typeMap[type] ?? "");
+    queryParams.push(CONSTRAINT_TYPE_MAP[type] ?? "");
     whereClause += ` AND con.contype = $${String(queryParams.length)}`;
   }
   return whereClause;
@@ -400,23 +407,14 @@ async function handleListConstraints(
       queryParams,
     );
 
-    const sql = `SELECT n.nspname as schema, c.relname as table_name, con.conname as name,
-                          CASE con.contype
-                              WHEN 'p' THEN 'primary_key'
-                              WHEN 'f' THEN 'foreign_key'
-                              WHEN 'u' THEN 'unique'
-                              WHEN 'c' THEN 'check'
-                          END as type,
-                          pg_get_constraintdef(con.oid) as definition
-                          FROM pg_constraint con
-                          JOIN pg_class c ON c.oid = con.conrelid
-                          JOIN pg_namespace n ON n.oid = c.relnamespace
-                          WHERE ${whereClause}
-                          ORDER BY n.nspname, c.relname, con.conname`;
-
     const limitVal = resolveCatalogLimit(parsed.limit);
-    const finalSql =
-      limitVal > 0 ? `${sql} LIMIT ${String(limitVal + 1)}` : sql;
+    const finalSql = `WITH page AS (
+      SELECT con.oid, n.nspname as schema, c.relname as table_name, con.conname as name, con.contype
+      FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE ${whereClause} ORDER BY n.nspname, c.relname, con.conname ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
+    )
+    SELECT schema, table_name, name, CASE contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key' WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' END as type,
+      pg_get_constraintdef(oid) as definition FROM page ORDER BY schema, table_name, name`;
 
     const result =
       queryParams.length > 0

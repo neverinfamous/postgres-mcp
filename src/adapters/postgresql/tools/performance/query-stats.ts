@@ -62,22 +62,19 @@ async function handleStatStatements(
     const result = await adapter.executeQuery(
       `SELECT LEFT(query, 4096) as query, calls, total_exec_time as total_time,
               mean_exec_time as mean_time, rows,
-              shared_blks_hit, shared_blks_read,
-              COUNT(*) OVER() as total_count
+              shared_blks_hit, shared_blks_read
        FROM pg_stat_statements
        ORDER BY ${orderBy === "total_time" ? "total_exec_time" : orderBy} DESC
        LIMIT ${String(limit)}`,
     );
-    const rowTotal = result.rows?.[0]?.["total_count"];
     const statements = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
-        const { total_count: _tc, ...rest } = row;
         const { query, queryTruncated } = formatSafeTruncatedQuery(
           row["query"],
           truncateLen,
         );
         return {
-          ...rest,
+          ...row,
           query,
           queryTruncated,
           calls: toNum(row["calls"]),
@@ -96,8 +93,8 @@ async function handleStatStatements(
     if (statements.length === limit) {
       const totalCount = await resolveTotalCount(
         adapter,
-        rowTotal,
-        `SELECT COUNT(*) as total FROM pg_stat_statements`,
+        undefined,
+        `SELECT COUNT(*)::int as total FROM pg_stat_statements(false)`,
       );
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;
@@ -264,13 +261,11 @@ async function handleQueryPlanStats(
               shared_blks_hit, shared_blks_read,
               CASE WHEN shared_blks_hit + shared_blks_read > 0
                 THEN round((100.0 * shared_blks_hit / (shared_blks_hit + shared_blks_read))::numeric, 2)
-                ELSE 100 END as cache_hit_pct,
-              COUNT(*) OVER() as total_count
+                ELSE 100 END as cache_hit_pct
        FROM pg_stat_statements
        ORDER BY total_plan_time + total_exec_time DESC
        LIMIT ${String(limit)}`,
     );
-    const rowTotal = result.rows?.[0]?.["total_count"];
     const queryPlanStats = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
         const { query, queryTruncated } = formatSafeTruncatedQuery(
@@ -302,8 +297,8 @@ async function handleQueryPlanStats(
     if (queryPlanStats.length === limit) {
       const totalCount = await resolveTotalCount(
         adapter,
-        rowTotal,
-        `SELECT COUNT(*) as total FROM pg_stat_statements`,
+        undefined,
+        `SELECT COUNT(*)::int as total FROM pg_stat_statements(false)`,
       );
       response["totalCount"] = totalCount;
       response["truncated"] = (totalCount ?? 0) > limit;

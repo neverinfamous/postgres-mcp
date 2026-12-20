@@ -6,7 +6,6 @@
  */
 
 import { z } from "zod";
-import { isRecord } from "../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 
 // =============================================================================
@@ -24,11 +23,7 @@ export const ListSequencesSchemaBase = z.object({
 });
 
 export const ListSequencesSchema = z.preprocess(
-  (input: unknown) => {
-    const val = input ?? {};
-    if (!isRecord(val)) return val;
-    return { ...val };
-  },
+  (input: unknown) => input ?? {},
   z.object({
     schema: z.string().optional(),
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
@@ -62,11 +57,7 @@ export const ListViewsSchemaBase = z.object({
 });
 
 export const ListViewsSchema = z.preprocess(
-  (input: unknown) => {
-    const val = input ?? {};
-    if (!isRecord(val)) return val;
-    return { ...val };
-  },
+  (input: unknown) => input ?? {},
   z.object({
     schema: z.string().optional(),
     exclude: z.array(z.string()).optional(),
