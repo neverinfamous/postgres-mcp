@@ -8,13 +8,25 @@
 import { randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { chmod, lstat, open, rename, unlink } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import type { SnapshotContent } from "./types.js";
 
 export const SNAPSHOT_META_EXT = ".meta.json";
 const MAX_SNAPSHOT_META_BYTES = 64 * 1024;
+
+export function assertSafeSnapshotFilename(filename: string): void {
+  if (
+    filename === "" ||
+    filename !== basename(filename) ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("..")
+  ) {
+    throw new Error(`Invalid snapshot filename: ${sanitizeLogText(filename)}`);
+  }
+}
 
 export function getSnapshotMetaPath(snapshotPath: string): string {
   return `${snapshotPath}${SNAPSHOT_META_EXT}`;
@@ -125,6 +137,7 @@ export async function readSnapshotMetadataSidecar(
   filename: string,
   allowedIoRoots: readonly string[] | undefined,
 ): Promise<SnapshotContent["metadata"] | null> {
+  assertSafeSnapshotFilename(filename);
   const metaPath = getSnapshotMetaPath(join(snapshotDir, filename));
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(metaPath, allowedIoRoots);

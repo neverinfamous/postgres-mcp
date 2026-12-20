@@ -14,7 +14,7 @@ import {
   rename,
   unlink,
 } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
 import { promisify } from "node:util";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
@@ -24,6 +24,7 @@ import {
   parseSnapshotContent,
 } from "./backup-capture.js";
 import {
+  assertSafeSnapshotFilename,
   getSnapshotMetaPath,
   isEnoentError,
   logSnapshotIoWarning,
@@ -36,6 +37,7 @@ import {
 import type { SnapshotContent } from "./types.js";
 
 export {
+  assertSafeSnapshotFilename,
   getSnapshotMetaPath,
   isEnoentError,
   readSnapshotMetadataSidecar,
@@ -75,18 +77,6 @@ export async function ensureSnapshotDirectory(
   }
   await mkdir(snapshotDir, { recursive: true, mode: 0o700 });
   await safeChmod(snapshotDir, 0o700);
-}
-
-export function assertSafeSnapshotFilename(filename: string): void {
-  if (
-    filename === "" ||
-    filename !== basename(filename) ||
-    filename.includes("/") ||
-    filename.includes("\\") ||
-    filename.includes("..")
-  ) {
-    throw new Error(`Invalid snapshot filename: ${sanitizeLogText(filename)}`);
-  }
 }
 
 export async function readDecompressedSnapshotFile(
