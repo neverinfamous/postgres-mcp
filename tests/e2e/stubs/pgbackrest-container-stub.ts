@@ -76,15 +76,27 @@ function runDocker(args: readonly string[], input?: Buffer): void {
   });
 }
 
+const DOCKER_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
+
 export function stagePgBackRestContainerStub(
   containerName = "postgres-server",
 ): PgBackRestContainerStub {
-  const id = randomUUID().slice(0, 8).replace(/-/g, "");
+  if (!DOCKER_NAME_RE.test(containerName)) {
+    throw new Error(`Invalid Docker container name: '${containerName}'`);
+  }
+  const id = randomUUID().replace(/-/g, "").slice(0, 16);
   const containerScriptPath = `/tmp/pgbackrest-e2e-${id}.sh`;
   const scriptBytes = Buffer.from(POSIX_STUB_SCRIPT, "utf8");
 
   runDocker(
-    ["exec", "-i", containerName, "sh", "-c", `cat > "${containerScriptPath}" && chmod 0755 "${containerScriptPath}"`],
+    [
+      "exec",
+      "-i",
+      containerName,
+      "sh",
+      "-c",
+      `set -C; cat > "${containerScriptPath}" && chmod 0755 "${containerScriptPath}"`,
+    ],
     scriptBytes,
   );
 

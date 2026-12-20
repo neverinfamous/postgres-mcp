@@ -61,6 +61,9 @@ export default defineConfig({
   test: {
     maxWorkers: 4,
     fileParallelism: true,
+    env: {
+      LOG_LEVEL: "error",
+    },
     reporters: ["default"],
     exclude: [
       "**/node_modules/**",

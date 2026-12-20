@@ -253,9 +253,10 @@ export async function startServer(
 
   serverProcesses.set(port, proc);
 
-  // Wait for server readiness (bumped to 60s to prevent flakes under heavy parallel load)
-  const maxAttempts = 120;
-  for (let i = 0; i < maxAttempts; i++) {
+  // Wait for server readiness with adaptive backoff (50ms -> 100ms -> 250ms, 60s cap)
+  const deadline = Date.now() + 60_000;
+  let attempt = 0;
+  while (Date.now() < deadline) {
     if (proc.exitCode !== null) {
       serverProcesses.delete(port);
       throw new Error(
@@ -266,17 +267,21 @@ export async function startServer(
       const res = await fetch(`http://127.0.0.1:${port}/health`, {
         signal: AbortSignal.timeout(1000),
       });
-      if (res.ok) return;
+      if (res.ok) {
+        await res.body?.cancel();
+        return;
+      }
+      await res.body?.cancel();
     } catch {
       // Not ready yet
     }
-    await delay(500);
+    const waitMs = attempt < 4 ? 50 : attempt < 10 ? 100 : 250;
+    attempt++;
+    await delay(waitMs);
   }
 
   stopServer(port);
-  throw new Error(
-    `[${label}] Server on port ${port} did not start within ${maxAttempts * 500}ms`,
-  );
+  throw new Error(`[${label}] Server on port ${port} did not start within 60000ms`);
 }
 
 /**
@@ -288,4 +293,11 @@ export function stopServer(port: number): void {
     serverProcesses.delete(port);
     killProcessTreeSync(proc);
   }
+}
+
+/**
+ * Stop multiple servers concurrently without throwing on already-exited processes.
+ */
+export async function stopServers(ports: readonly number[]): Promise<void> {
+  await Promise.allSettled(ports.map((port) => Promise.resolve(stopServer(port))));
 }

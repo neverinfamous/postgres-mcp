@@ -155,6 +155,7 @@ export async function startPatroniHttpStub(
     port: addr.port,
     requests,
     async close(): Promise<void> {
+      server.closeAllConnections();
       await new Promise<void>((resolve) => {
         server.close(() => {
           resolve();

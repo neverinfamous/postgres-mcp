@@ -1,9 +1,10 @@
 /**
  * Minimal loopback PostgreSQL v3 Simple Query wire-protocol stub for PgBouncer E2E tests.
  *
- * [BOUNDARY]: Binds strictly to `127.0.0.1:0` and answers only PgBouncer console verbs
- * (`SHOW *`, `RELOAD`, `PAUSE`, `RESUME`, `RECONNECT`) with deterministic synthetic rows,
- * including sensitive `CONFIG` entries so secret redaction is verified end-to-end.
+ * [BOUNDARY]: Binds strictly to `127.0.0.1:0`. Returns deterministic synthetic rows
+ * for known PgBouncer `SHOW *` verbs (including sensitive `CONFIG` entries for
+ * redaction checks) and an empty `CommandComplete` tagged with the leading verb
+ * for other console commands (`RELOAD`, `PAUSE`, `RESUME`, `RECONNECT`, etc.).
  */
 
 import * as net from "node:net";
@@ -187,6 +188,10 @@ function attachProtocolHandler(socket: net.Socket, commands: string[]): void {
       if (!started) {
         if (buffer.length < 8) return;
         const msgLen = buffer.readInt32BE(0);
+        if (msgLen < 8 || msgLen > 1_048_576) {
+          socket.destroy();
+          return;
+        }
         const code = buffer.readInt32BE(4);
         if (buffer.length < msgLen) return;
         buffer = buffer.subarray(msgLen);
@@ -201,6 +206,10 @@ function attachProtocolHandler(socket: net.Socket, commands: string[]): void {
       if (buffer.length < 5) return;
       const type = buffer.subarray(0, 1).toString("ascii");
       const msgLen = buffer.readInt32BE(1);
+      if (msgLen < 4 || msgLen > 1_048_576) {
+        socket.destroy();
+        return;
+      }
       if (buffer.length < msgLen + 1) return;
       const body = buffer.subarray(5, msgLen + 1);
       buffer = buffer.subarray(msgLen + 1);
@@ -221,6 +230,9 @@ export async function startPgBouncerWireStub(): Promise<PgBouncerWireStub> {
   const sockets = new Set<net.Socket>();
   const server = net.createServer((socket) => {
     sockets.add(socket);
+    socket.on("error", () => {
+      socket.destroy();
+    });
     socket.on("close", () => {
       sockets.delete(socket);
     });
