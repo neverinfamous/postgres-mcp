@@ -7,8 +7,37 @@
 
 import { z } from "zod";
 
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import {
+  coerceNumber,
+  coerceStrictNumber,
+} from "../../../../utils/query-helpers.js";
 import { preprocessJsonbParams } from "./utils.js";
+
+const JsonbSampleSizeSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("sampleSize must be an integer between 1 and 10000")
+      .min(1, "sampleSize must be an integer between 1 and 10000")
+      .max(10_000, "sampleSize must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "sampleSize must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const JsonbTopKeysLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("topKeysLimit must be an integer between 1 and 1000")
+      .min(1, "topKeysLimit must be an integer between 1 and 1000")
+      .max(1000, "topKeysLimit must be an integer between 1 and 1000")
+      .refine(Number.isSafeInteger, "topKeysLimit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 // ============== NORMALIZE SCHEMA ==============
 // Base schema (for MCP inputSchema visibility - no preprocess)
@@ -97,7 +126,8 @@ export const JsonbStatsSchemaBase = z.object({
 
 // Internal schema with refine (for handler validation)
 const JsonbStatsSchemaRefined = JsonbStatsSchemaBase.extend({
-  sampleSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  sampleSize: JsonbSampleSizeSchema,
+  topKeysLimit: JsonbTopKeysLimitSchema,
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
     error: "Either 'table' or 'tableName' is required",
@@ -133,7 +163,7 @@ export const JsonbIndexSuggestSchemaBase = z.object({
 
 // Internal schema with refine (for handler validation)
 const JsonbIndexSuggestSchemaRefined = JsonbIndexSuggestSchemaBase.extend({
-  sampleSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  sampleSize: JsonbSampleSizeSchema,
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
     error: "Either 'table' or 'tableName' is required",
@@ -169,7 +199,7 @@ export const JsonbSecurityScanSchemaBase = z.object({
 
 // Internal schema with refine (for handler validation)
 const JsonbSecurityScanSchemaRefined = JsonbSecurityScanSchemaBase.extend({
-  sampleSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  sampleSize: JsonbSampleSizeSchema,
 })
   .refine((data) => data.table !== undefined || data.tableName !== undefined, {
     error: "Either 'table' or 'tableName' is required",

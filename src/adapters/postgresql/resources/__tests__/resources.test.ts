@@ -1270,6 +1270,55 @@ describe("Cron Resource", () => {
     expect(result.recentRuns.failed).toBe(2);
   });
 
+  it("uses total_jobs and active_jobs window aggregates when cron.job is truncated", async () => {
+    const rows = Array.from({ length: 101 }, (_, idx) => ({
+      jobid: idx + 1,
+      jobname: `job_${String(idx + 1)}`,
+      schedule: "0 * * * *",
+      command: "SELECT 1",
+      nodename: "localhost",
+      nodeport: 5432,
+      database: "postgres",
+      username: "postgres",
+      active: idx < 80,
+      total_jobs: 150,
+      active_jobs: 120,
+    }));
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
+      .mockResolvedValueOnce({ rows })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            total_recent: 0,
+            successful_recent: 0,
+            failed_recent: 0,
+            old_count: 0,
+            last_runs: [],
+            failed_jobs: [],
+          },
+        ],
+      });
+
+    const resource = createCronResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://cron", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      truncated?: boolean;
+      jobCount: number;
+      activeJobCount: number;
+      jobs: unknown[];
+      recommendations: string[];
+    };
+
+    expect(result.truncated).toBe(true);
+    expect(result.jobs).toHaveLength(100);
+    expect(result.jobCount).toBe(150);
+    expect(result.activeJobCount).toBe(120);
+    expect(result.recommendations.some((r) => r.includes("30 jobs are inactive"))).toBe(true);
+  });
+
   it("should detect failed jobs and generate recommendations", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })

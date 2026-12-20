@@ -844,4 +844,16 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       /Invalid PATRONI_URLS:/,
     );
   });
+
+  it("rejects conflicting --patroni-url and --patroni-urls flags (L1)", () => {
+    expect(() =>
+      buildPatroniConfig(
+        {
+          patroniUrl: "https://node1:8008",
+          patroniUrls: "https://node2:8008",
+        },
+        {},
+      ),
+    ).toThrow(/Cannot specify both --patroni-urls and --patroni-url/);
+  });
 });

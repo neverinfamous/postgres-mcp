@@ -68,13 +68,33 @@ function createEmptyCronData(): CronResourceData {
 async function fetchCronJobs(
   adapter: PostgresAdapter,
   rawUntrusted: string[],
-): Promise<{ jobs: CronJob[]; truncated: boolean }> {
+): Promise<{
+  jobs: CronJob[];
+  truncated: boolean;
+  totalJobs: number | null;
+  activeJobs: number | null;
+}> {
   const MAX_CRON_JOBS = 100;
   const jobsResult = await adapter.executeQuery(
-    `SELECT jobid, jobname, schedule, LEFT(command, 4096) as command, nodename, nodeport, database, username, active
+    `SELECT jobid, jobname, schedule, LEFT(command, 4096) as command, nodename, nodeport, database, username, active,
+            COUNT(*) OVER ()::int as total_jobs,
+            COUNT(*) FILTER (WHERE active) OVER ()::int as active_jobs
      FROM cron.job ORDER BY jobid LIMIT ${String(MAX_CRON_JOBS + 1)}`,
   );
-  if (!jobsResult.rows) return { jobs: [], truncated: false };
+  if (!jobsResult.rows || jobsResult.rows.length === 0) {
+    return { jobs: [], truncated: false, totalJobs: 0, activeJobs: 0 };
+  }
+  const firstRow = jobsResult.rows[0];
+  const rawTotal = firstRow?.["total_jobs"];
+  const rawActive = firstRow?.["active_jobs"];
+  const totalJobs =
+    rawTotal !== undefined && rawTotal !== null && Number.isFinite(Number(rawTotal))
+      ? Number(rawTotal)
+      : null;
+  const activeJobs =
+    rawActive !== undefined && rawActive !== null && Number.isFinite(Number(rawActive))
+      ? Number(rawActive)
+      : null;
   const truncated = jobsResult.rows.length > MAX_CRON_JOBS;
   const sliced = truncated
     ? jobsResult.rows.slice(0, MAX_CRON_JOBS)
@@ -102,7 +122,7 @@ async function fetchCronJobs(
       active: Boolean(row["active"]),
     };
   });
-  return { jobs, truncated };
+  return { jobs, truncated, totalJobs, activeJobs };
 }
 
 function asObjArray(val: unknown): Record<string, unknown>[] {
@@ -210,8 +230,9 @@ async function populateCronData(
   ]);
   result.jobs = jobSnapshot.jobs;
   if (jobSnapshot.truncated) result.truncated = true;
-  result.jobCount = result.jobs.length;
-  result.activeJobCount = result.jobs.filter((j) => j.active).length;
+  result.jobCount = jobSnapshot.totalJobs ?? result.jobs.length;
+  result.activeJobCount =
+    jobSnapshot.activeJobs ?? result.jobs.filter((j) => j.active).length;
   result.recentRuns = runDetails.recentRuns;
   for (const job of result.jobs) {
     const lastRun = runDetails.lastRunMap.get(job.jobid);
@@ -240,10 +261,10 @@ async function populateCronData(
       `${String(result.failedJobs.length)} jobs have failed recently. Review job_run_details for errors.`,
     );
   }
-  const inactiveJobs = result.jobs.filter((j) => !j.active);
-  if (inactiveJobs.length > 0) {
+  const inactiveJobCount = Math.max(0, result.jobCount - result.activeJobCount);
+  if (inactiveJobCount > 0) {
     result.recommendations.push(
-      `${String(inactiveJobs.length)} jobs are inactive. Consider removing them with pg_cron_unschedule.`,
+      `${String(inactiveJobCount)} jobs are inactive. Consider removing them with pg_cron_unschedule.`,
     );
   }
   const oldCount = runDetails.oldCount;

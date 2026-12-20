@@ -354,14 +354,12 @@ function hasUrlShadowedByFieldOverride(
   }
   if (
     PGBOUNCER_CONNECTION_FILE_KEYS.has(key) &&
-    key !== "pgbouncerSsl" &&
     (isExplicitCliOption("pgbouncer") || hasActiveEnvOverride("pgbouncer", env))
   ) {
     return true;
   }
   if (
     DB_CONNECTION_FILE_KEYS.has(key) &&
-    key !== "ssl" &&
     (isExplicitCliOption("postgres") || hasActiveEnvOverride("postgres", env))
   ) {
     return true;

@@ -1196,10 +1196,10 @@ describe("JSONB Validation and Error Paths", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      // coerceNumber silently defaults
+      // Strict integer validation rejects non-numeric sampleSize instead of silently defaulting
       expect(result).toBeDefined();
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBeDefined();
     });
 
     it("pg_jsonb_contains should coerce non-numeric limit", async () => {

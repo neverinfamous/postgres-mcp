@@ -312,6 +312,11 @@ export function buildPatroniConfig(
 ): PatroniConfig | undefined {
   const explicitUrls = rejectBlankCliOption(options.patroniUrls, "--patroni-urls");
   const explicitUrl = rejectBlankCliOption(options.patroniUrl, "--patroni-url");
+  if (explicitUrls !== undefined && explicitUrl !== undefined) {
+    throw new ValidationError(
+      "Cannot specify both --patroni-urls and --patroni-url",
+    );
+  }
   const explicitAuthToken = rejectBlankCliOption(
     options.patroniAuthToken,
     "--patroni-auth-token",

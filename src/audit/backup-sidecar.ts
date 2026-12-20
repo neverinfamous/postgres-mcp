@@ -20,13 +20,17 @@ export function getSnapshotMetaPath(snapshotPath: string): string {
   return `${snapshotPath}${SNAPSHOT_META_EXT}`;
 }
 
-export function isEnoentError(err: unknown): boolean {
+function hasErrorCode(err: unknown, code: string): boolean {
   return (
     typeof err === "object" &&
     err !== null &&
     "code" in err &&
-    err.code === "ENOENT"
+    err.code === code
   );
+}
+
+export function isEnoentError(err: unknown): boolean {
+  return hasErrorCode(err, "ENOENT");
 }
 
 export function logSnapshotIoWarning(
@@ -83,11 +87,7 @@ export async function readBoundedNoFollowFile(
     fh = await open(filePath, fsConstants.O_RDONLY | noFollowFlag);
   } catch (err: unknown) {
     if (allowEnoent && isEnoentError(err)) return null;
-    if (
-      err instanceof Error &&
-      "code" in err &&
-      (err as { code?: unknown }).code === "ELOOP"
-    ) {
+    if (hasErrorCode(err, "ELOOP")) {
       return null;
     }
     throw err;

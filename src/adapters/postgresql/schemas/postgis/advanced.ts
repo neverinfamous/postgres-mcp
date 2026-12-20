@@ -7,7 +7,22 @@
 import { z } from "zod";
 
 import { preprocessPostgisParams, convertToMeters } from "./utils.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import {
+  coerceNumber,
+  coerceStrictNumber,
+} from "../../../../utils/query-helpers.js";
+
+const StrictSridSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("SRID must be an integer")
+      .min(1, "SRID must be a positive safe integer")
+      .refine(Number.isSafeInteger, "SRID must be a positive safe integer")
+      .optional(),
+  )
+  .optional();
 
 // =============================================================================
 // pg_geo_transform
@@ -216,12 +231,15 @@ export const GeometryBufferSchemaBase = z.object({
       "Simplification tolerance in meters (default: none). Higher values = fewer points. Set to reduce payload size.",
     ),
   srid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Spatial Reference ID (default: 4326 for WGS84)"),
 });
 
-export const GeometryBufferSchema = GeometryBufferSchemaBase.transform(
+export const GeometryBufferSchema = GeometryBufferSchemaBase.extend({
+  srid: StrictSridSchema,
+})
+  .transform(
   (data) => {
     const rawDistance = data.distance ?? data.radius ?? data.meters ?? 0;
     return {
@@ -282,24 +300,30 @@ export const GeometryTransformSchemaBase = z.object({
   wkt: z.string().optional().describe("Alias for geometry"),
   geojson: z.string().optional().describe("Alias for geometry"),
   fromSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Source SRID (e.g., 4326 for WGS84)"),
   sourceSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Alias for fromSrid"),
   toSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Target SRID (e.g., 3857 for Web Mercator)"),
   targetSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Alias for toSrid"),
 });
 
-export const GeometryTransformSchema = GeometryTransformSchemaBase.transform(
+export const GeometryTransformSchema = GeometryTransformSchemaBase.extend({
+  fromSrid: StrictSridSchema,
+  sourceSrid: StrictSridSchema,
+  toSrid: StrictSridSchema,
+  targetSrid: StrictSridSchema,
+})
+  .transform(
   (data) => ({
     geometry: data.geometry ?? data.wkt ?? data.geojson ?? "",
     fromSrid: data.fromSrid ?? data.sourceSrid ?? 4326,

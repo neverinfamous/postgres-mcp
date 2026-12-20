@@ -103,7 +103,7 @@ function formatPromptResult(result: unknown): {
           text:
             typeof result === "string"
               ? result
-              : JSON.stringify(result, null, 2),
+              : (JSON.stringify(result, null, 2) ?? ""),
         },
       },
     ],

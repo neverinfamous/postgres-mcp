@@ -77,16 +77,7 @@ async function handleTrigramSimilarity(
 ): Promise<unknown> {
   try {
     const parsed = TrigramSimilaritySchema.parse(params);
-    // Coerce numeric params: wrong-type values silently default
-    const rawThresh = Number(parsed.threshold);
-    const thresh =
-      parsed.threshold === undefined ? 0.3 : isNaN(rawThresh) ? 0.3 : rawThresh;
-
-    if (thresh < 0 || thresh > 1) {
-      throw new ValidationError("threshold must be between 0 and 1", {
-        code: "VALIDATION_ERROR",
-      });
-    }
+    const thresh = parsed.threshold ?? 0.3;
     const limitVal = resolveMatchLimit(parsed.limit);
     const limitClause = buildLimitClause(limitVal + 1);
 
@@ -301,7 +292,16 @@ async function handleRegexpMatch(
       parsed.select !== undefined && parsed.select.length > 0
         ? sanitizeIdentifiers(parsed.select).join(", ")
         : "*";
-    const op = parsed.flags?.includes("i") ? "~*" : "~";
+    if (
+      parsed.flags !== undefined &&
+      parsed.flags !== "" &&
+      parsed.flags !== "i"
+    ) {
+      throw new ValidationError(
+        'Invalid flags: only "i" (case-insensitive) is supported',
+      );
+    }
+    const op = parsed.flags === "i" ? "~*" : "~";
     const additionalWhere = parsed.where
       ? ` AND (${sanitizeWhereClause(parsed.where)})`
       : "";

@@ -181,19 +181,35 @@ export async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   if (items.length === 0) return [];
   const results = new Array<R>(items.length);
+  const limit = Math.max(
+    1,
+    Math.min(Number.isFinite(concurrency) ? Math.floor(concurrency) : 1, items.length),
+  );
   let nextIdx = 0;
+  let aborted = false;
   const worker = async (): Promise<void> => {
+    if (aborted || nextIdx >= items.length) return;
     const idx = nextIdx++;
-    if (idx >= items.length) return;
     const item = items[idx];
     if (item !== undefined) {
-      results[idx] = await fn(item);
+      try {
+        results[idx] = await fn(item);
+      } catch (err: unknown) {
+        aborted = true;
+        throw err;
+      }
     }
     return worker();
   };
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, items.length) }, () => worker()),
+  const settled = await Promise.allSettled(
+    Array.from({ length: limit }, () => worker()),
   );
+  const firstRejected = settled.find(
+    (s): s is PromiseRejectedResult => s.status === "rejected",
+  );
+  if (firstRejected) {
+    throw firstRejected.reason;
+  }
   return results;
 }
 

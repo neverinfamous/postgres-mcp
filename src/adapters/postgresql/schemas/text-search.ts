@@ -10,6 +10,7 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { isRecord } from "../../../utils/type-guards.js";
 
 /**
@@ -347,10 +348,37 @@ export const RegexpMatchSchema = z.preprocess(
   }),
 );
 
+const HeadlineWordsSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("Headline word count must be an integer")
+      .min(1, "Headline word count must be at least 1")
+      .max(1000, "Headline word count must not exceed 1000")
+      .refine(Number.isSafeInteger, "Headline word count must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const TextRankNormalizationSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("normalization must be an integer bitmask between 0 and 63")
+      .min(0, "normalization must be an integer bitmask between 0 and 63")
+      .max(63, "normalization must be an integer bitmask between 0 and 63")
+      .refine(Number.isSafeInteger, "normalization must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
 export const TextRankSchema = z.preprocess(
   preprocessTextParams,
   TextRankSchemaBase.extend({
     limit: TextLimitSchema,
+    normalization: TextRankNormalizationSchema,
   }),
 );
 
@@ -358,6 +386,8 @@ export const HeadlineSchema = z.preprocess(
   preprocessTextParams,
   HeadlineSchemaBase.extend({
     limit: TextLimitSchema,
+    maxWords: HeadlineWordsSchema,
+    minWords: HeadlineWordsSchema,
   }),
 );
 

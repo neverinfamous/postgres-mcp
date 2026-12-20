@@ -2085,4 +2085,45 @@ describe("text matching uncovered branches", () => {
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
   });
+
+  it("should reject unsupported flags on pg_regexp_match", async () => {
+    const tool = tools.find((t) => t.name === "pg_regexp_match")!;
+    const result = (await tool.handler(
+      {
+        table: "articles",
+        column: "title",
+        pattern: "^a",
+        flags: "invalid",
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('only "i"');
+  });
+
+  it("should reject non-integer maxWords and hex normalization on headline/rank", async () => {
+    const headlineTool = tools.find((t) => t.name === "pg_text_headline")!;
+    const badHeadline = (await headlineTool.handler(
+      {
+        table: "articles",
+        column: "body",
+        query: "pg",
+        maxWords: 1.5,
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(badHeadline.success).toBe(false);
+
+    const rankTool = tools.find((t) => t.name === "pg_text_rank")!;
+    const badRank = (await rankTool.handler(
+      {
+        table: "articles",
+        column: "body",
+        query: "pg",
+        normalization: "0x10",
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(badRank.success).toBe(false);
+  });
 });
