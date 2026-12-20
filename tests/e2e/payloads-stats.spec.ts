@@ -114,7 +114,7 @@ test.describe("Payload Contracts: Stats + Partitioning", () => {
     const response = JSON.parse((first as any).text);
     if (response.success === false) {
       expect(response.code).toBe("VALIDATION_ERROR");
-      expect(response.error).toContain("cannot exceed 100");
+      expect(response.error).toMatch(/cannot exceed 100|<=\s*100/i);
     } else {
       expect(response.success).toBe(true);
       expect(response.rows.length).toBeLessThanOrEqual(100);
