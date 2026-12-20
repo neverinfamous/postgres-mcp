@@ -26,6 +26,7 @@ import { isOAuthError } from "../auth/errors.js";
 import {
   fenceUntrustedContent,
   redactPgSqlLiterals,
+  redactSensitiveValue,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
@@ -284,8 +285,14 @@ function fenceAuditEntry(
     fenced["user"] = fenceUntrustedContent(sanitizeLogText(entry.user), 256);
   }
   if (entry.args !== undefined) {
+    let serialized: string;
+    try {
+      serialized = JSON.stringify(redactSensitiveValue(entry.args)) ?? "";
+    } catch {
+      serialized = "[unserializable]";
+    }
     fenced["args"] = fenceUntrustedContent(
-      redactPgSqlLiterals(sanitizeLogText(JSON.stringify(entry.args) ?? "")),
+      redactPgSqlLiterals(sanitizeLogText(serialized)),
       4096,
     );
   }

@@ -276,7 +276,7 @@ async function handleCreateView(
       const normalizedCheck = checkOption.trim().toUpperCase();
       if (normalizedCheck !== "CASCADED" && normalizedCheck !== "LOCAL") {
         throw new ValidationError(
-          `Invalid checkOption "${checkOption}". Allowed: none, local, cascaded`,
+          `Invalid checkOption "${sanitizeLogText(checkOption)}". Allowed: none, local, cascaded`,
         );
       }
       checkClause = ` WITH ${normalizedCheck} CHECK OPTION`;

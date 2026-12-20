@@ -100,27 +100,61 @@ export const StatsSummarySchemaBase = z.object({
 
 export const StatsOutliersSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsOutliersSchemaBase,
+  StatsOutliersSchemaBase.extend({
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(1)
+        .max(10_000)
+        .refine(Number.isSafeInteger)
+        .optional(),
+    ),
+    maxOutliers: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(1)
+        .max(1000)
+        .refine(Number.isSafeInteger)
+        .optional(),
+    ),
+    threshold: z.preprocess(
+      coerceStrictNumber,
+      z.number().positive().optional(),
+    ),
+  }),
 );
 
 export const StatsTopNSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsTopNSchemaBase.extend({
-    n: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()),
+    n: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(100).refine(Number.isSafeInteger).optional(),
+    ),
   }),
 );
 
 export const StatsDistinctSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsDistinctSchemaBase.extend({
-    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
+    ),
   }),
 );
 
 export const StatsFrequencySchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsFrequencySchemaBase.extend({
-    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
+    ),
   }),
 );
 
