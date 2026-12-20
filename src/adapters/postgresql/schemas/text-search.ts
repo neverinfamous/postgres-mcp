@@ -317,14 +317,14 @@ export const TextSearchConfigSchemaBase = z.object({}).strict();
 export const TextSearchSchema = z.preprocess(
   preprocessTextParams,
   TextSearchSchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
   }),
 );
 
 export const TrigramSimilaritySchema = z.preprocess(
   preprocessTextParams,
   TrigramSimilaritySchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
     threshold: z.number().optional(),
   }),
 );
@@ -332,21 +332,21 @@ export const TrigramSimilaritySchema = z.preprocess(
 export const RegexpMatchSchema = z.preprocess(
   preprocessTextParams,
   RegexpMatchSchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
   }),
 );
 
 export const TextRankSchema = z.preprocess(
   preprocessTextParams,
   TextRankSchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
   }),
 );
 
 export const HeadlineSchema = z.preprocess(
   preprocessTextParams,
   HeadlineSchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
   }),
 );
 
@@ -358,7 +358,7 @@ export const FtsIndexSchema = z.preprocess(
 export const FuzzyMatchSchema = z.preprocess(
   preprocessTextParams,
   FuzzyMatchSchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
     maxDistance: z.number().optional(),
   }),
 );
@@ -366,7 +366,7 @@ export const FuzzyMatchSchema = z.preprocess(
 export const LikeSearchSchema = z.preprocess(
   preprocessTextParams,
   LikeSearchSchemaBase.extend({
-    limit: z.number().optional(),
+    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
   }),
 );
 

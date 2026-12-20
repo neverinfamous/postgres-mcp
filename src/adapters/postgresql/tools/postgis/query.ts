@@ -199,8 +199,11 @@ async function handleDistance(
     if (!Number.isSafeInteger(limitVal) || limitVal <= 0 || limitVal > 1_000) {
       throw new ValidationError("limit must be an integer between 1 and 1000");
     }
-    if (maxDistance !== undefined && !Number.isFinite(maxDistance)) {
-      throw new ValidationError("maxDistance must be a finite number");
+    if (
+      maxDistance !== undefined &&
+      (!Number.isFinite(maxDistance) || maxDistance < 0)
+    ) {
+      throw new ValidationError("maxDistance must be a non-negative finite number");
     }
     let columnName = column ? sanitizeIdentifier(column) : "";
     if (!columnName) {
@@ -213,7 +216,7 @@ async function handleDistance(
     const nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     const pointExpr = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography`;
     const dwithinWhere =
-      maxDistance !== undefined && maxDistance > 0
+      maxDistance !== undefined
         ? `WHERE ST_DWithin(${columnName}::geography, ${pointExpr}, ${String(maxDistance)})`
         : "";
     const outerCols =
