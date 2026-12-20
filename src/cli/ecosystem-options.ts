@@ -185,7 +185,7 @@ export function buildPgBouncerConfig(
 
 // [INVARIANT]: Rejects embedded credentials and normalizes each Patroni URL to
 // `url.origin` so paths/queries cannot escape operator-configured base endpoints.
-function parsePatroniUrls(raw: string): string[] {
+function parsePatroniUrls(raw: string, urlSource: string): string[] {
   const parts = raw
     .split(",")
     .map((u) => u.trim())
@@ -197,17 +197,17 @@ function parsePatroniUrls(raw: string): string[] {
       url = new URL(item);
     } catch {
       throw new ValidationError(
-        "Invalid Patroni URL (expected https://host:port or http://host:port)",
+        `Invalid ${urlSource} URL (expected https://host:port or http://host:port)`,
       );
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       throw new ValidationError(
-        `Invalid Patroni URL protocol '${sanitizeLogText(url.protocol)}' (expected https: or http:)`,
+        `Invalid ${urlSource} URL protocol '${sanitizeLogText(url.protocol)}' (expected https: or http:)`,
       );
     }
     if (url.username !== "" || url.password !== "") {
       throw new ValidationError(
-        "Patroni URL must not contain embedded credentials; use --patroni-auth-token or --patroni-username/--patroni-password",
+        `${urlSource} URL must not contain embedded credentials; use --patroni-auth-token or --patroni-username/--patroni-password`,
       );
     }
     validated.push(url.origin);
@@ -302,7 +302,7 @@ function resolvePatroniUrls(
         : envUrls !== undefined
           ? "PATRONI_URLS"
           : "PATRONI_URL";
-  const urls = parsePatroniUrls(rawUrls);
+  const urls = parsePatroniUrls(rawUrls, urlSource);
   if (urls.length === 0) {
     throw new ValidationError(
       `Invalid ${urlSource}: expected at least one non-empty URL`,
