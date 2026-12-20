@@ -189,6 +189,7 @@ function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError
       redactPgSqlLiterals(
         sanitizeLogText(err instanceof Error ? err.message : String(err)),
       ),
+      4096,
     ),
   );
 }

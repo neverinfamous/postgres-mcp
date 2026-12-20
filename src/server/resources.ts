@@ -23,7 +23,11 @@ import {
   authorizeResourceRead,
 } from "../auth/scope-enforcement.js";
 import { isOAuthError } from "../auth/errors.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { getResourceIcons } from "../utils/icons.js";
 import { metrics } from "../observability/index.js";
@@ -295,7 +299,7 @@ async function readAuditPayload(
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
-      `Audit log read failed: ${sanitizeLogText(msg)}`,
+      `Audit log read failed: ${fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(msg)), 4096)}`,
     );
   }
 }
