@@ -21,6 +21,8 @@ import {
 import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   CreateViewSchemaBase,
   CreateViewSchema,
@@ -215,7 +217,13 @@ async function recreateViewAtomically(
     await adapter.executeOnConnection(client, retrySql);
     await adapter.commitTransaction(txId);
   } catch (txErr: unknown) {
-    await adapter.rollbackTransaction(txId).catch(() => undefined);
+    await adapter.rollbackTransaction(txId).catch((rollbackErr: unknown) => {
+      const msg =
+        rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr);
+      logger.warning(
+        `Failed to roll back view replacement transaction ${sanitizeLogText(txId)}: ${sanitizeLogText(msg)}`,
+      );
+    });
     throw txErr;
   }
 }

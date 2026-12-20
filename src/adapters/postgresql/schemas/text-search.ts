@@ -99,7 +99,7 @@ export const TextSearchSchemaBase = z.object({
     .optional()
     .describe("Text search config (default: english)"),
   select: z.array(z.string()).optional().describe("Columns to return"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
+  limit: z.number().optional().describe("Max results"),
   cursor: z
     .string()
     .optional()
@@ -117,14 +117,14 @@ export const TrigramSimilaritySchemaBase = z.object({
   column: z.string().optional().describe("Column to compare"),
   value: z.string().optional().describe("Value to compare against"),
   threshold: z
-    .union([z.number(), z.string()])
+    .number()
     .optional()
     .describe(
       "Similarity threshold (0-1, default 0.3; use 0.1-0.2 for partial matches)",
     ),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
-    .union([z.number(), z.string()])
+    .number()
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
@@ -142,7 +142,7 @@ export const RegexpMatchSchemaBase = z.object({
     .describe("Regex flags (only 'i' case-insensitive is supported)"),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
-    .union([z.number(), z.string()])
+    .number()
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
@@ -161,7 +161,7 @@ export const TextRankSchemaBase = z.object({
   config: z.string().optional(),
   normalization: z.union([z.number(), z.string()]).optional(),
   select: z.array(z.string()).optional().describe("Columns to return"),
-  limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
+  limit: z.number().optional().describe("Max results"),
   cursor: z
     .string()
     .optional()
@@ -205,7 +205,7 @@ export const HeadlineSchemaBase = z.object({
     .array(z.string())
     .optional()
     .describe('Columns to return for row identification (e.g., ["id"])'),
-  limit: z.union([z.number(), z.string()]).optional().describe("Max results"),
+  limit: z.number().optional().describe("Max results"),
   cursor: z
     .string()
     .optional()
@@ -242,14 +242,14 @@ export const FuzzyMatchSchemaBase = z.object({
       "Fuzzy match method (default: levenshtein). Valid: soundex, levenshtein, damerau-levenshtein, metaphone",
     ),
   maxDistance: z
-    .union([z.number(), z.string()])
+    .number()
     .optional()
     .describe(
       "Max Levenshtein distance (default: 3, use 5+ for longer strings)",
     ),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
-    .union([z.number(), z.string()])
+    .number()
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
@@ -267,7 +267,7 @@ export const LikeSearchSchemaBase = z.object({
     .describe("Use case-sensitive LIKE (default: false, uses ILIKE)"),
   select: z.array(z.string()).optional(),
   limit: z
-    .union([z.number(), z.string()])
+    .number()
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
