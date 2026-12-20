@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — Snapshot Metadata Sidecar & Bounded File Helpers
  *
- * Symlink-free, `ALLOWED_IO_ROOTS`-bounded sidecar I/O and shared FS helpers
- * extracted from `backup-io.ts` to keep both modules well below the line ceiling.
+ * Symlink-free, `ALLOWED_IO_ROOTS`-bounded sidecar I/O and shared FS helpers.
  */
 
 import { randomUUID } from "node:crypto";

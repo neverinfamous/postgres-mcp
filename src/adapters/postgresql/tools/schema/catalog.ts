@@ -176,7 +176,6 @@ async function handleListFunctions(
   params: unknown,
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
-    // Use full schema with preprocessing for validation
     const parsed = ListFunctionsSchema.parse(params);
     const queryParams: unknown[] = [];
 

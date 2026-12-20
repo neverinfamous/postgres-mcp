@@ -345,7 +345,6 @@ export const VectorClusterSchema = VectorClusterSchemaBase.extend({
   error: "k (or clusters alias) is required",
 });
 
-// Management schemas
 export const IndexOptimizeSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),

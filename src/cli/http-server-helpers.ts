@@ -80,7 +80,6 @@ export function resolveHttpBindAndIoConfig(
     nonEmptyEnv(env["HOST"]) ??
     "127.0.0.1";
 
-  // Validate --auth-token fail-closed when explicitly passed as blank.
   rejectBlankCliOption(options.authToken, "--auth-token");
 
   const validIoRoots = (options.allowedIoRoots ?? [])

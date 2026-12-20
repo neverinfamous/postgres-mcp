@@ -22,10 +22,6 @@ const coerceLimitFallback = (val: unknown): unknown => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-// =============================================================================
-// Migrated Input Schemas (from handlers)
-// =============================================================================
-
 export const PerformanceBaselineSchemaBase = z.object({
   name: z.unknown().optional().describe("Baseline name for reference"),
 });

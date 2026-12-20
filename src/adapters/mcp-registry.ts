@@ -90,6 +90,7 @@ export function registerAdapterTools(
   enabledTools: Set<string>,
 ): void {
   const tools = adapter.getToolDefinitions();
+  // [INVARIANT]: Register scope metadata for all adapter tools before enabledTools filtering so indirect/Code Mode dispatch preserves OAuth scope floors.
   registerToolScopeMetadata(tools);
   metrics.preRegisterTools(tools.map((t) => t.name));
   let registered = 0;
@@ -184,9 +185,12 @@ export function serializeWithTokenEstimate(
   payload: Record<string, unknown>,
   pretty = false,
 ): string {
+  const envelope: Record<string, unknown> = { ...payload };
+  delete envelope["_meta"];
+  envelope["_meta"] = { tokenEstimate: 0 };
   const placeholderJson = pretty
-    ? JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } }, null, 2)
-    : JSON.stringify({ ...payload, _meta: { tokenEstimate: 0 } });
+    ? JSON.stringify(envelope, null, 2)
+    : JSON.stringify(envelope);
   const tokenEstimate = estimateTokens(placeholderJson, "json");
   const needle = pretty ? '"tokenEstimate": 0' : '"tokenEstimate":0';
   const idx = placeholderJson.lastIndexOf(needle);

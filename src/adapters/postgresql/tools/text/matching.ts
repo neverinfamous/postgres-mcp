@@ -111,6 +111,7 @@ async function handleTrigramSimilarity(
     if (pool !== null) {
       const client = await pool.getConnection();
       try {
+        // [INVARIANT]: Transaction-local set_config(..., true) + ROLLBACK prevents pg_trgm.similarity_threshold from leaking across pooled connections.
         await client.query("BEGIN TRANSACTION READ ONLY");
         await client.query(
           "SELECT set_config('pg_trgm.similarity_threshold', $1::text, true)",

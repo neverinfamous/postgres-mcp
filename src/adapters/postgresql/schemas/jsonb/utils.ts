@@ -213,7 +213,7 @@ export function parseJsonbValue(value: unknown): unknown {
  * Exported so tools can apply it in their handlers.
  *
  * SPLIT SCHEMA PATTERN:
- * - Base schemas use optional table/tableName with .refine() for MCP visibility
+ * - Base schemas are plain `z.object()` without `.refine()`; refinements live on handler schemas (`jsonb/advanced.ts`, `jsonb/pretty.ts`)
  * - Handlers use z.preprocess(preprocessJsonbParams, BaseSchema) for alias resolution
  */
 export function preprocessJsonbParams(input: unknown): unknown {

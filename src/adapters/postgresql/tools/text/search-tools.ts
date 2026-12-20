@@ -78,7 +78,7 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = LikeSearchSchema.parse(params);
 
-        // The preprocessor guarantees table is set (converts tableName → table)
+        // preprocessTextParams maps tableName → table when provided; table may still be undefined
         const resolvedTable = parsed.table ?? parsed.tableName;
         if (!resolvedTable) {
           throw new ValidationError(

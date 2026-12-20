@@ -14,6 +14,7 @@ import {
 const SANDBOX_BOOTSTRAP_BODY = `
 ${SANDBOX_POLYFILLS_JS}
 
+  // [INVARIANT]: Capture intrinsics and pin regexes before user code runs to prevent prototype-tampering bypasses on host egress redaction/caps.
   const nativeFnCall = Function.prototype.call;
   const nativeApply = Reflect.apply;
   const nativeStrSlice = String.prototype.slice;

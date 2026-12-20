@@ -266,7 +266,7 @@ export class HttpTransport {
     return false;
   }
 
-  // [INVARIANT]: Exempt /health and /metrics from rate limits only when unauthenticated or carrying a valid static bearer token so OAuth JWKS verification stays rate-limited.
+  // [INVARIANT]: Exempt /metrics from rate limits only when unauthenticated or carrying a valid static bearer token so OAuth JWKS verification stays rate-limited.
   private shouldEnforceRequestLimits(
     req: IncomingMessage,
     pathname: string,

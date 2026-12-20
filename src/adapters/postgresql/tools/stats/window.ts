@@ -49,12 +49,10 @@ import {
 const ALLOWED_RANK_METHODS = new Set(["rank", "dense_rank", "percent_rank"]);
 const ALLOWED_LAG_DIRECTIONS = new Set(["lag", "lead"]);
 
-/** Build SQL identifier: "schema"."table" */
 function qualifiedTable(table: string, schema?: string): string {
   return sanitizeTableName(table, schema);
 }
 
-/** Build SELECT column list */
 function selectList(
   selectColumns: string[] | undefined,
   windowExpr: string,
@@ -67,19 +65,16 @@ function selectList(
   return `${cols}, ${windowExpr} AS ${sanitizeIdentifier(windowAlias)}`;
 }
 
-/** Build PARTITION BY clause */
 function partitionClause(partitionBy?: string): string {
   if (!partitionBy) return "";
   return `PARTITION BY ${sanitizeIdentifier(partitionBy)}`;
 }
 
-/** Build WHERE clause */
 function whereClause(where?: string): string {
   if (!where) return "";
   return `WHERE ${sanitizeWhereClause(where)}`;
 }
 
-/** Coerce limit with default */
 function resolveLimit(limit?: number): number {
   if (limit === undefined || limit === null || Number.isNaN(limit)) return 20;
   if (!Number.isSafeInteger(limit) || limit <= 0) {

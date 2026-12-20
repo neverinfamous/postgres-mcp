@@ -77,6 +77,8 @@ export function toStr(value: unknown): string {
   return "";
 }
 
+const STRICT_NON_NEGATIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
+
 /**
  * Coerce a raw limit parameter into a usable value.
  *
@@ -85,15 +87,13 @@ export function toStr(value: unknown): string {
  * - `undefined` → defaultLimit
  * - `NaN` / non-numeric strings → defaultLimit
  * - `0` → `null` (no limit — return all rows)
- * - Positive number → that number
+ * - Positive number `>= 1` → truncated safe integer (`< 1` or non-safe → defaultLimit)
  * - Negative / other → defaultLimit
  *
  * @param raw - Raw limit value from parsed Zod schema (may be any type)
  * @param defaultLimit - Fallback limit (default: DEFAULT_QUERY_LIMIT)
  * @returns The resolved limit, or `null` for unlimited
  */
-const STRICT_NON_NEGATIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
-
 export function coerceLimit(
   raw: unknown,
   defaultLimit: number = DEFAULT_QUERY_LIMIT,

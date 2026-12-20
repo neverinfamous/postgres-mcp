@@ -97,6 +97,7 @@ export function runSyncHttpTeardown(
   }
 }
 
+// [INVARIANT]: Settle systemDbInitPromise and finish auditLogger.close() before systemDb.close() and adapter.disconnect() so buffered audit entries flush cleanly.
 async function runHttpShutdownSequence(
   deps: HttpShutdownDeps,
 ): Promise<number> {

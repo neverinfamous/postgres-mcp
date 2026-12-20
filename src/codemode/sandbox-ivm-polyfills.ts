@@ -474,6 +474,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       enumerable: true,
     });
     delete globalThis.__bindPgManifest;
+    // [INVARIANT]: Run wipeIntrinsics after bootstrap captures NativeProxy and before user code executes to block Proxy/Wasm/timing/GC-observability escapes.
     const wipeIntrinsics = ["Proxy", "SharedArrayBuffer", "WebAssembly", "Atomics", "WeakRef", "FinalizationRegistry"];
     for (let i = 0; i < wipeIntrinsics.length; i++) {
       const k = wipeIntrinsics[i];

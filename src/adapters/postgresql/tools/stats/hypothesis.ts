@@ -240,7 +240,7 @@ async function handleStatsHypothesis(
       table: `${schemaName}.${table}`,
       column,
       testType,
-      hypothesizedMean,
+      hypothesizedMean: resolvedHypothesizedMean,
       results: testResults,
     };
   } catch (error: unknown) {

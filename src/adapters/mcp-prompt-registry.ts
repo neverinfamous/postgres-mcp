@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - MCP Prompt Registration Helpers (SDK v2.5.0)
  *
- * Wraps `server.registerPrompt` with WeakMap-memoized Zod 4 `z.object()`
+ * Wraps `server.registerPrompt` with WeakMap-memoized Zod 4 `z.strictObject()`
  * `argsSchema`s, null-prototype argument maps, and OAuth `read` scope checks.
  */
 

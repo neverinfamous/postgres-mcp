@@ -159,6 +159,7 @@ function parseWithClause(
     }
     if (tokens[pos]?.kind !== "lparen") break;
     const bodyBounds = parenGroupBounds(parenEnd, pos, tokens.length, end);
+    // [INVARIANT]: WITH RECURSIVE scopes the CTE name before scanning its own body, while non-recursive WITH adds it after so self-named real tables stay extracted for OAuth scope checks.
     if (isRecursive) {
       cteNames.add(cteKey(nameTok));
       dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, cteNames, relations, pendingRanges, depth);

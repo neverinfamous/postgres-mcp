@@ -1,7 +1,5 @@
 /**
  * postgres-mcp — HTTP Bind Safety, Content-Type, URL & Body Parsing
- *
- * Bind-safety assertions, content-type validation, and depth-capped JSON body reading.
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";

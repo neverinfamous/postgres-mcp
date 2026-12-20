@@ -64,7 +64,7 @@ export function preprocessTextParams(input: unknown): unknown {
     result["columns"] = [result["column"]];
   }
 
-  // Parse schema.table format (embedded schema takes priority)
+  // Parse schema.table format (explicit schema takes priority)
   if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
     if (parts.length === 2 && parts[0] && parts[1]) {

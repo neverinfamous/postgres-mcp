@@ -20,7 +20,7 @@ import type { CliEcosystemOptions } from "./ecosystem-options.js";
 
 export { buildRedactedConfigDump } from "./config-dump.js";
 
-/** Config-file keys that describe an individual connection part (replaced by `POSTGRES_URL`). */
+/** Config-file keys that describe an individual connection part (replaced by `POSTGRES_URL`, except `ssl` which layers additively). */
 const DB_CONNECTION_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> =
   new Set(["host", "pgPort", "user", "password", "database", "ssl"]);
 const SUPPORTED_CONFIG_EXTENSIONS = new Set([".json", ".yaml", ".yml"]);

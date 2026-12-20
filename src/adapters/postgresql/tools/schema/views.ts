@@ -357,8 +357,6 @@ export function createCreateViewTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_drop_view
 // =============================================================================
 
-// DropViewSchema is now imported from schemas/schema-mgmt.js
-
 export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_drop_view",

@@ -2,7 +2,7 @@
  * PostgreSQL pgvector - Data Operations
  *
  * Write tools: extension, addColumn.
- * Also exports shared utilities: parseVector, truncateVector, checkTableAndColumn.
+ * Also exports shared utilities: parseVector, truncateVector, checkTableAndColumn, checkVectorColumnType.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -63,7 +63,7 @@ export function truncateVector(
 }
 
 /**
- * Two-step existence check: table first, then column.
+ * Two-step existence check: column first (fast path), then table to disambiguate missing table vs column.
  * Returns null if both exist, or {error, suggestion} if either is missing.
  */
 export async function checkTableAndColumn(

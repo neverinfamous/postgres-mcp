@@ -1,8 +1,7 @@
 /**
  * PostgreSQL pgvector - Dimension Reduction Helpers
  *
- * Pure random-projection helpers extracted from management.ts to keep
- * modules well below the 500-line ceiling.
+ * Pure seeded Rademacher random-projection helpers for pg_vector_dimension_reduce.
  */
 
 import { ValidationError } from "../../../../types/index.js";

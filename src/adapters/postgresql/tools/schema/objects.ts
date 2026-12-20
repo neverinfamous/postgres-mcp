@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Schema Tools - Object Management
  *
- * Schema DDL operations: schemas, sequences, and constraint listing.
+ * Schema and sequence DDL/listing operations.
  * 6 tools total.
  */
 
@@ -437,8 +437,6 @@ export function createCreateSequenceTool(
 // =============================================================================
 // pg_drop_sequence
 // =============================================================================
-
-// DropSequenceSchema is now imported from schemas/schema-mgmt.js
 
 export function createDropSequenceTool(
   adapter: PostgresAdapter,

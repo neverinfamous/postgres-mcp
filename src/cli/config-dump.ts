@@ -1,7 +1,5 @@
 /**
  * postgres-mcp — Secret-Redacted Effective Configuration Dump (`--dump-config`)
- *
- * Secret-redacted effective configuration assembly for `--dump-config`.
  */
 
 import { sanitizeLogText } from "../utils/log-sanitizer.js";

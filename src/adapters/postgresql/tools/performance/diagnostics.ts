@@ -70,10 +70,6 @@ const statusWeight: Record<HealthRating, number> = {
   critical: 20,
 };
 
-// =============================================================================
-// Helper: safe numeric coercion
-// =============================================================================
-
 const toNum = (val: unknown): number =>
   val === null || val === undefined ? 0 : Number(val);
 

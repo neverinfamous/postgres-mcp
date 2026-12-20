@@ -1,7 +1,5 @@
 /**
  * postgres-mcp — CLI Argument Tables & Help Text
- *
- * CLI flag lookup tables and help text constants.
  */
 
 import type {
