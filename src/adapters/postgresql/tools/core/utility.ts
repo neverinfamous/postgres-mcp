@@ -72,7 +72,9 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
         const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
         const countExpr =
-          parsed.column !== undefined ? sanitizeIdentifier(parsed.column) : "*";
+          parsed.column !== undefined && parsed.column !== "*"
+            ? sanitizeIdentifier(parsed.column)
+            : "*";
         // Treat empty where string as no where clause
         const whereClause =
           parsed.where !== undefined && parsed.where.trim() !== ""
