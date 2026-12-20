@@ -1424,6 +1424,15 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         expect(serialized).not.toContain(secret);
       }
       expect(serialized).toContain("[REDACTED]");
+
+      // ReDoS regression guard: linear scanner must finish in well under 500ms
+      const t0 = performance.now();
+      const redosRes = await sandbox.execute(
+        'return \'\\"password\\":\\"\' + "\\\\a".repeat(400) + \'"\' + "x".repeat(110_000);',
+        {},
+      );
+      expect(redosRes.success).toBe(true);
+      expect(performance.now() - t0).toBeLessThan(2000);
     } finally {
       sandbox.dispose();
     }

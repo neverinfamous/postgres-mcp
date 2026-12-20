@@ -10,6 +10,7 @@ import {
   SANDBOX_FORMAT_LOG_JS,
   SANDBOX_MANIFEST_BINDER_JS,
 } from "./sandbox-ivm-polyfills.js";
+import { SANDBOX_ESC_REDACT_JS } from "./sandbox-ivm-redact.js";
 
 const SANDBOX_BOOTSTRAP_BODY = `
 ${SANDBOX_POLYFILLS_JS}
@@ -78,10 +79,11 @@ ${SANDBOX_POLYFILLS_JS}
   const CRED_PORT_RE = pinRegex(/^\\d{1,5}$/);
   const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
   const KV_SECRET_RE = pinRegex(
-    /\\b(sslpassword|oauth_client_secret|password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token)\\s*([=:])\\s*(?:\\\\"(?:[^"\\\\]|\\\\\\\\(?:\\\\"|[^\\\\])|\\\\(?!"))*(?:\\\\"|$)|"(?:[^"\\\\]|\\\\.)*(?:"|$)|'(?:[^'\\\\]|\\\\.)*(?:'|$)|[^\\s,;)"']+)/gi,
+    /\\b(sslpassword|oauth_client_secret|password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token)\\s*([=:])\\s*(?:"(?:[^"\\\\]|\\\\.)*(?:"|$)|'(?:[^'\\\\]|\\\\.)*(?:'|$)|[^\\s,;)"']+)/gi,
   );
+  const KV_ESC_PREFIX_RE = pinRegex(/\\b(sslpassword|oauth_client_secret|password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token)\\s*([=:])\\s*\\\\"/gi);
   const JSON_KEY_RE = pinRegex(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
-  const JSON_ESC_KEY_RE = pinRegex(/\\\\"([a-zA-Z0-9_-]{1,64})\\\\"\\s*:\\s*\\\\"((?:[^"\\\\]|\\\\\\\\(?:\\\\"|[^\\\\])|\\\\(?!"))*)(?:\\\\"|$)/g);
+  const JSON_ESC_PREFIX_RE = pinRegex(/\\\\"([a-zA-Z0-9_-]{1,64})\\\\"\\s*:\\s*\\\\"/g);
 
   const callStrSlice = nativeFnCall.bind(nativeStrSlice);
   const callSymbolReplace = nativeFnCall.bind(nativeSymbolReplace);
@@ -100,11 +102,10 @@ ${SANDBOX_POLYFILLS_JS}
 
   const credUriReplacer = (full, p, cred, suf) =>
     suf && suf[0] === "@" ? p + "[REDACTED]" + suf : (regexTest(CRED_PORT_RE, cred) ? full : p + "[REDACTED]" + suf);
-  const jsonKeyReplacer = (full, key) =>
-    regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '"' + key + '":"[REDACTED]"';
-  const jsonEscKeyReplacer = (full, key) =>
-    regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '\\\\"' + key + '\\\\":\\\\"[REDACTED]\\\\"';
-  const redactPreviewStr = (s) => strReplace(strReplace(strReplace(strReplace(strReplace(s, CRED_URI_RE, credUriReplacer), AUTH_HDR_RE, "$1 [REDACTED]"), JSON_KEY_RE, jsonKeyReplacer), JSON_ESC_KEY_RE, jsonEscKeyReplacer), KV_SECRET_RE, "$1$2[REDACTED]");
+  const jsonKeyReplacer = (full, key) => regexTest(SAFE_TOKEN_KEYS_RE, key) || !regexTest(SENSITIVE_KEY_RE, key) ? full : '"' + key + '":"[REDACTED]"';
+  const skipSafeEscKey = (m) => regexTest(SAFE_TOKEN_KEYS_RE, m[1]) || !regexTest(SENSITIVE_KEY_RE, m[1]);
+${SANDBOX_ESC_REDACT_JS}
+  const redactPreviewStr = (s) => strReplace(redactEscapedByPrefix(redactEscapedByPrefix(strReplace(strReplace(strReplace(s, CRED_URI_RE, credUriReplacer), AUTH_HDR_RE, "$1 [REDACTED]"), JSON_KEY_RE, jsonKeyReplacer), JSON_ESC_PREFIX_RE, skipSafeEscKey), KV_ESC_PREFIX_RE, null), KV_SECRET_RE, "$1$2[REDACTED]");
 
   const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
