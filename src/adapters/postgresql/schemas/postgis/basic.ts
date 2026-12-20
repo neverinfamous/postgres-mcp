@@ -30,7 +30,7 @@ export const GeometryColumnSchemaBase = z.object({
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
   srid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Spatial Reference ID (default: 4326 for WGS84)"),
   type: z

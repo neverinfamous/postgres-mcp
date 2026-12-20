@@ -46,7 +46,7 @@ export const ListViewsSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Max length for view definitions (number, default: 100). Use 0 for no truncation.",
+      "Max length for view definitions (number, default: 100, max: 4096; 0 = up to 4096).",
     ),
   limit: z
     .unknown()
@@ -62,7 +62,7 @@ export const ListViewsSchema = z.preprocess(
     schema: z.string().optional(),
     exclude: z.array(z.string()).optional(),
     includeMaterialized: z.boolean().optional(),
-    truncateDefinition: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(1_000_000).optional()),
+    truncateDefinition: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).optional()),
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );

@@ -8,7 +8,7 @@ Complete reference of all **320 tools** organized by their 29 tool groups. Workl
 
 ## codemode (1 tool)
 
-Sandboxed JavaScript execution that exposes all 29 tool groups through the `pg.*` API.
+Sandboxed JavaScript execution that exposes all 28 underlying tool groups (319 tools) through the `pg.*` API.
 
 | Tool              | Description                                                                                                                                                                                                                                      |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -146,7 +146,7 @@ Query analysis, execution plans, statistics, index recommendations, diagnostics,
 | `pg_diagnose_database_performance` | Consolidates key performance metrics into a single actionable report with per-section health ratings and an overall score.                                                          |
 | `pg_detect_query_anomalies`        | Detects queries deviating from historical execution time norms using z-score analysis. Returns anomalous queries ranked by deviation severity.                                      |
 | `pg_detect_bloat_risk`             | Scores tables by bloat risk using dead tuple ratio, vacuum staleness, table size, and autovacuum effectiveness. Returns per-table scores (0–100).                                   |
-| `pg_detect_connection_spike`       | Detects unusual connection patterns by analyzing concentration by user, application, and state.                                                                                     |
+| `pg_detect_connection_spike`       | Detects unusual connection patterns by analyzing concentration by user, application, state, and wait events.                                                                        |
 
 ---
 
@@ -208,7 +208,7 @@ PostgreSQL streaming replication, recovery state, lag metrics, replication slots
 
 ## pgbouncer (11 tools + Code Mode)
 
-Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + guarded `RELOAD`/`PAUSE`/`RESUME`/`RECONNECT`). Requires `--pgbouncer` / `PGBOUNCER_URL`.
+Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + guarded `RELOAD`/`PAUSE`/`RESUME`/`RECONNECT`). Requires `--pgbouncer` / `PGBOUNCER_URL` (or `--pgbouncer-host` / `PGBOUNCER_HOST`).
 
 | Tool                    | Description                                                                             |
 | ----------------------- | --------------------------------------------------------------------------------------- |
@@ -228,7 +228,7 @@ Opt-in PgBouncer connection pooler admin console tools (`SHOW` diagnostics + gua
 
 ## patroni (10 tools + Code Mode)
 
-Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS config, and guarded switchover/failover/reinitialize/pause/resume). Requires `--patroni-url` / `PATRONI_URL`.
+Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS config, and guarded switchover/failover/reinitialize/pause/resume). Requires `--patroni-url` / `PATRONI_URL` (or `--patroni-urls` / `PATRONI_URLS`).
 
 | Tool                       | Description                                                                                  |
 | -------------------------- | -------------------------------------------------------------------------------------------- |
@@ -247,7 +247,7 @@ Opt-in Patroni HA cluster REST API tools (cluster topology, health probes, DCS c
 
 ## pgbackrest (10 tools + Code Mode)
 
-Opt-in pgBackRest backup & recovery CLI tools (stanza info, integrity verification, backup/expire/stanza lifecycle, and triple-gated PITR restore). Requires `--pgbackrest-stanza` / `PGBACKREST_STANZA`.
+Opt-in pgBackRest backup & recovery CLI tools (stanza info, integrity verification, backup/expire/stanza lifecycle, and triple-gated PITR restore). Requires opt-in pgBackRest CLI config (e.g., `--pgbackrest-stanza` / `PGBACKREST_STANZA` or `--pgbackrest-config`).
 
 | Tool                        | Description                                                                                             |
 | --------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -258,7 +258,7 @@ Opt-in pgBackRest backup & recovery CLI tools (stanza info, integrity verificati
 | `pg_backrest_archive_status`| Inspect pgBackRest WAL archive status and retention summary (`pgbackrest --output=json info`).          |
 | `pg_backrest_backup`        | Execute a `full`, `diff`, or `incr` pgBackRest backup (admin scope).                                    |
 | `pg_backrest_expire`        | Run backup retention expiration (`pgbackrest expire`, admin scope).                                     |
-| `pg_backrest_restore`       | Plan (`dryRun: true` default) or execute triple-gated PITR restore (`--allow-pgbackrest-restore`).      |
+| `pg_backrest_restore`       | Plan (`dryRun: true` default) or execute triple-gated PITR restore (`--allow-pgbackrest-restore`, `confirm: true`, `ALLOWED_IO_ROOTS` `targetPath`; admin scope). |
 | `pg_backrest_stanza_create` | Initialize a new pgBackRest stanza (`stanza-create`, admin scope).                                      |
 | `pg_backrest_stanza_upgrade`| Upgrade an existing stanza after major PG upgrade (`stanza-upgrade`, admin scope).                      |
 
@@ -474,7 +474,7 @@ pg_stat_kcache extension — OS-level CPU and I/O performance metrics.
 | `pg_kcache_query_stats`       | Get query statistics with OS-level CPU and I/O metrics. Joins `pg_stat_statements` with `pg_stat_kcache`. `orderBy`: `total_time`, `cpu_time`, `reads`, `writes`. |
 | `pg_kcache_top_cpu`           | Get top CPU-consuming queries. Shows user CPU (application code) vs system CPU (kernel operations).                                                               |
 | `pg_kcache_top_io`            | Get top I/O-consuming queries. Shows filesystem-level reads and writes (actual disk access, not just shared buffer hits).                                         |
-| `pg_kcache_database_stats`    | Get aggregated OS-level statistics for a database (total CPU time, I/O, page faults).                                                                             |
+| `pg_kcache_database_stats`    | Get aggregated OS-level statistics for a database (total CPU time, I/O, page faults; all databases when `database` is omitted).                             |
 | `pg_kcache_resource_analysis` | Analyze queries to classify them as CPU-bound, I/O-bound, or balanced. Helps identify root cause of performance issues.                                           |
 | `pg_kcache_reset`             | Reset pg_stat_kcache statistics. Note: also resets `pg_stat_statements` statistics.                                                                               |
 

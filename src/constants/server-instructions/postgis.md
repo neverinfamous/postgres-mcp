@@ -15,8 +15,8 @@
 
 **Geometry Operations (Table-based):**
 
-- `pg_buffer`: Create buffer zone around table geometries. Default limit: 10 rows. Default simplify: 10m (set `simplify: 0` to disable). Returns `truncated: true` + `totalCount` when results are truncated. Use `limit: 0` for all rows
-- `pg_geo_transform`: Transform table geometries between SRIDs. Default limit: 10 rows. Returns `truncated: true` + `totalCount` when results are truncated. Use `limit: 0` for all rows. Auto-detects `fromSrid` from column metadata if not provided (returns `autoDetectedSrid: true`). `fromSrid`/`sourceSrid` and `toSrid`/`targetSrid` aliases
+- `pg_buffer`: Create buffer zone around table geometries. Default limit: 10 rows. Default simplify: 10m (set `simplify: 0` to disable). Returns `truncated: true` + `totalCount` when results are truncated. Use `limit: 0` for up to 1,000 rows
+- `pg_geo_transform`: Transform table geometries between SRIDs. Default limit: 10 rows. Returns `truncated: true` + `totalCount` when results are truncated. Use `limit: 0` for up to 1,000 rows. Auto-detects `fromSrid` from column metadata if not provided (returns `autoDetectedSrid: true`). `fromSrid`/`sourceSrid` and `toSrid`/`targetSrid` aliases
 - `pg_geo_cluster`: Spatial clustering (DBSCAN/K-Means). K-Means: If `numClusters` exceeds row count, automatically clamps to available rows with `warning` field. DBSCAN: Returns contextual `hints` array explaining parameter effects (e.g., "All points formed single cluster—decrease eps") and `parameterGuide` explaining eps/minPoints trade-offs
 
 **Geometry Operations (Standalone WKT/GeoJSON):**

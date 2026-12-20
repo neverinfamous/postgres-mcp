@@ -24,6 +24,14 @@ import {
   BloatRiskInput,
   ConnectionSpikeInput,
 } from "../performance-input-extra.js";
+import {
+  GeometryColumnSchema,
+  GeometryColumnSchemaBase,
+} from "../postgis/basic.js";
+import {
+  ListViewsSchema,
+  ListViewsSchemaBase,
+} from "../schema-mgmt-list.js";
 import { createRoleListTool } from "../../tools/roles/management.js";
 import {
   createMockPostgresAdapter,
@@ -142,5 +150,31 @@ describe("dual-schema registration vs. handler bounds", () => {
         "warningPercent must be between 10 and 100",
       );
     }
+  });
+
+  it("relaxes GeometryColumnSchemaBase.srid and aligns ListViewsSchema.truncateDefinition cap to 4096", () => {
+    expect(GeometryColumnSchemaBase.safeParse({ srid: "abc" }).success).toBe(
+      true,
+    );
+    expect(
+      GeometryColumnSchema.safeParse({
+        table: "t",
+        column: "g",
+        srid: "abc",
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ListViewsSchemaBase.safeParse({ truncateDefinition: 5000 }).success,
+    ).toBe(true);
+    expect(
+      ListViewsSchema.safeParse({ truncateDefinition: 4096 }).success,
+    ).toBe(true);
+    expect(
+      ListViewsSchema.safeParse({ truncateDefinition: 0 }).success,
+    ).toBe(true);
+    expect(
+      ListViewsSchema.safeParse({ truncateDefinition: 4097 }).success,
+    ).toBe(false);
   });
 });
