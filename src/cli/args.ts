@@ -117,7 +117,7 @@ function buildDatabaseFromAcc(
     env,
   );
   if (envUrl !== undefined) {
-    return parseConnectionString(envUrl, acc.poolMax);
+    return parseConnectionString(envUrl, acc.poolMax, true);
   }
   const host =
     acc.pgHost ?? nonEmptyEnv(env["PGHOST"]) ?? nonEmptyEnv(env["POSTGRES_HOST"]);

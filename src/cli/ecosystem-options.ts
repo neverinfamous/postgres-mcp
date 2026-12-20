@@ -93,22 +93,23 @@ function parsePgBouncerUrl(
   timeoutMs: number,
   fromEnv: boolean,
 ): PgBouncerConfig {
+  const source = fromEnv ? "PGBOUNCER_URL" : "--pgbouncer";
   let parsed: URL;
   try {
     parsed = new URL(connectionUrl);
   } catch {
     throw new ValidationError(
-      "Invalid PgBouncer URL (expected postgres://user:pass@host:port/db)",
+      `Invalid ${source} URL (expected postgres://user:pass@host:port/db)`,
     );
   }
   if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
     throw new ValidationError(
-      `Invalid PgBouncer URL protocol '${sanitizeLogText(parsed.protocol)}' (expected postgres: or postgresql:)`,
+      `Invalid ${source} URL protocol '${sanitizeLogText(parsed.protocol)}' (expected postgres: or postgresql:)`,
     );
   }
   const port =
     parsed.port !== ""
-      ? parseStrictCliInt(parsed.port, "PgBouncer port", { min: 1, max: 65535 })
+      ? parseStrictCliInt(parsed.port, `${source} port`, { min: 1, max: 65535 })
       : 6432;
   const sslMode = parsed.searchParams.get("sslmode");
   const sslFromUrl =
@@ -126,7 +127,7 @@ function parsePgBouncerUrl(
     password = decodeURIComponent(parsed.password);
     database = decodeURIComponent(parsed.pathname.slice(1)) || "pgbouncer";
   } catch {
-    throw new ValidationError("Invalid percent-encoding in PgBouncer URL");
+    throw new ValidationError(`Invalid percent-encoding in ${source} URL`);
   }
   return {
     host: parsed.hostname || "localhost",

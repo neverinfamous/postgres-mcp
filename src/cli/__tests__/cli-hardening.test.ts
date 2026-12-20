@@ -278,6 +278,13 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
 
     stderrChunks.length = 0;
     process.exitCode = undefined;
+
+    await expect(
+      program.parseAsync(["node", "postgres-mcp", "list-tools", "--filter", ""]),
+    ).rejects.toThrow(/Invalid --filter/);
+    await expect(
+      program.parseAsync(["node", "postgres-mcp", "list-tools", "--filter", "   "]),
+    ).rejects.toThrow(/Invalid --filter/);
     await program.parseAsync([
       "node",
       "postgres-mcp",

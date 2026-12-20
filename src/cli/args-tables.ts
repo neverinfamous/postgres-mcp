@@ -323,18 +323,21 @@ export function buildOAuthFromEnv(
 export function parseConnectionString(
   connectionString: string,
   poolMax?: number,
+  fromEnv = false,
 ): DatabaseConfig {
+  const source = fromEnv ? " in POSTGRES_URL" : "";
+  const portLabel = fromEnv ? "POSTGRES_URL port" : "--postgres port";
   let url: URL;
   try {
     url = new URL(connectionString);
   } catch {
     throw new ValidationError(
-      "Invalid PostgreSQL connection URL (expected postgres://user:pass@host:port/db)",
+      `Invalid PostgreSQL connection URL${source} (expected postgres://user:pass@host:port/db)`,
     );
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
     throw new ValidationError(
-      `Unsupported protocol in PostgreSQL connection URL: ${sanitizeLogText(url.protocol)}`,
+      `Unsupported protocol in PostgreSQL connection URL${source}: ${sanitizeLogText(url.protocol)}`,
     );
   }
   let username: string;
@@ -346,7 +349,7 @@ export function parseConnectionString(
     database = decodeURIComponent(url.pathname.slice(1)) || "postgres";
   } catch {
     throw new ValidationError(
-      "Invalid percent-encoding in PostgreSQL connection URL",
+      `Invalid percent-encoding in PostgreSQL connection URL${source}`,
     );
   }
   const config: DatabaseConfig = {
@@ -354,7 +357,7 @@ export function parseConnectionString(
     host: url.hostname || "localhost",
     port:
       url.port !== ""
-        ? parseStrictCliInt(url.port, "port", { min: 1, max: 65535 })
+        ? parseStrictCliInt(url.port, portLabel, { min: 1, max: 65535 })
         : 5432,
     username,
     database,

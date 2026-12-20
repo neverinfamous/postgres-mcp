@@ -247,12 +247,9 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
   );
   let parsedRaw: unknown;
   try {
-    const jsonContent = content.startsWith("\uFEFF")
-      ? content.slice(1)
-      : content;
     parsedRaw =
       ext === ".json"
-        ? JSON.parse(jsonContent)
+        ? JSON.parse(content.startsWith("\uFEFF") ? content.slice(1) : content)
         : parseYaml(content, { maxAliasCount: 50 });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

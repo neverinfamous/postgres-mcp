@@ -46,7 +46,7 @@ async function runListToolsCommand(options: ListToolsOptions): Promise<void> {
     const payload = {
       total: tools.length,
       filtered: filteredTools.length,
-      filter: options.filter ?? null,
+      filter: filter ?? null,
       group: options.group ?? null,
       tools: filteredTools.map((t) => ({
         name: t.name,

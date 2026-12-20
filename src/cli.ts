@@ -60,7 +60,8 @@ function resolveStartupOptionsOrExit(
     logger.error("Configuration error", {
       error: sanitizeLogText(rawMsg),
     });
-    process.exit(1);
+    process.exitCode = 1;
+    return null;
   }
 }
 
@@ -80,7 +81,8 @@ async function runStartAction(
     logger.error("Configuration error", {
       error: sanitizeLogText(rawMsg),
     });
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   const { PostgresAdapter } = await import("./adapters/postgresql/index.js");
@@ -125,7 +127,8 @@ async function runStartAction(
         ),
       });
     }
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 }
 
