@@ -77,6 +77,9 @@ ${SANDBOX_POLYFILLS_JS}
   );
   const CRED_PORT_RE = pinRegex(/^\\d{1,5}$/);
   const AUTH_HDR_RE = pinRegex(/\\b(Bearer|Basic)\\s+[A-Za-z0-9._~+/=-]+/gi);
+  const KV_SECRET_RE = pinRegex(
+    /\\b(sslpassword|oauth_client_secret|password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token)\\s*([=:])\\s*(?:"(?:[^"\\\\]|\\\\.)*(?:"|$)|'(?:[^'\\\\]|\\\\.)*(?:'|$)|[^\\s,;)"']+)/gi,
+  );
   const JSON_KEY_RE = pinRegex(/"([a-zA-Z0-9_-]{1,64})"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/g);
 
   const callStrSlice = nativeFnCall.bind(nativeStrSlice);
@@ -101,7 +104,8 @@ ${SANDBOX_POLYFILLS_JS}
   const redactPreviewStr = (s) => {
     const r1 = strReplace(s, CRED_URI_RE, credUriReplacer);
     const r2 = strReplace(r1, AUTH_HDR_RE, "$1 [REDACTED]");
-    return strReplace(r2, JSON_KEY_RE, jsonKeyReplacer);
+    const r3 = strReplace(r2, JSON_KEY_RE, jsonKeyReplacer);
+    return strReplace(r3, KV_SECRET_RE, "$1$2[REDACTED]");
   };
 
   const safeStringify = function(value, redactSensitive) {

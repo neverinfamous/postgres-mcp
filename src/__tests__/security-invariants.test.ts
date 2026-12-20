@@ -1395,4 +1395,36 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(String(optRes.existingIndexes[0]?.["indexdef"])).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
     expect(String(optRes.existingIndexes[0]?.["indexdef"])).not.toContain("secret_idx");
   });
+
+  it("rejects args.schema spoofing on raw SQL tools (Pass 2 A2) and redacts KV secrets in truncated isolate previews (Pass 2 B1)", async () => {
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:analytics"] },
+        "pg_read_query",
+        { sql: "SELECT * FROM users", schema: "analytics" },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:analytics:users"] },
+        "pg_transaction_execute",
+        { statements: [{ sql: "SELECT * FROM users" }], schema: "analytics" },
+      ),
+    ).toThrow();
+
+    const sandbox = CodeModeSandbox.create({ timeoutMs: 5000 });
+    try {
+      const res = await sandbox.execute(
+        'return "host=db password=super_secret_kv api_key=sk_live_123 " + "x".repeat(110_000);',
+        {},
+      );
+      expect(res.success).toBe(true);
+      const serialized = JSON.stringify(res.result);
+      expect(serialized).not.toContain("super_secret_kv");
+      expect(serialized).not.toContain("sk_live_123");
+      expect(serialized).toContain("[REDACTED]");
+    } finally {
+      sandbox.dispose();
+    }
+  });
 });

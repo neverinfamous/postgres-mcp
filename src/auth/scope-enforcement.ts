@@ -111,8 +111,9 @@ function extractTargetsFromArgs(
     const sqlVal = args[sqlKey];
     if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
       for (const rel of extractSqlRelations(sqlVal)) {
+        // [INVARIANT]: Raw SQL ignores args.schema; unqualified relations resolve against "public".
         targets.push({
-          schema: rel.schema ?? defaultSchema,
+          schema: rel.schema ?? "public",
           table: rel.table,
         });
       }
@@ -132,7 +133,7 @@ function extractTargetsFromArgs(
         }
         for (const rel of extracted) {
           targets.push({
-            schema: rel.schema ?? defaultSchema,
+            schema: rel.schema ?? "public",
             table: rel.table,
           });
         }
