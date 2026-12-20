@@ -121,11 +121,13 @@ function buildDatabaseFromAcc(
   }
   const host =
     acc.pgHost ?? nonEmptyEnv(env["PGHOST"]) ?? nonEmptyEnv(env["POSTGRES_HOST"]);
-  const rawPort = nonEmptyEnv(env["PGPORT"]) ?? nonEmptyEnv(env["POSTGRES_PORT"]);
+  const pgPort = nonEmptyEnv(env["PGPORT"]);
+  const rawPort = pgPort ?? nonEmptyEnv(env["POSTGRES_PORT"]);
+  const portLabel = pgPort !== undefined ? "PGPORT" : "POSTGRES_PORT";
   const port =
     acc.pgPort ??
     (rawPort !== undefined
-      ? parseStrictCliInt(rawPort, "PGPORT", { min: 1, max: 65535 })
+      ? parseStrictCliInt(rawPort, portLabel, { min: 1, max: 65535 })
       : 5432);
   const user =
     acc.pgUser ?? nonEmptyEnv(env["PGUSER"]) ?? nonEmptyEnv(env["POSTGRES_USER"]);
