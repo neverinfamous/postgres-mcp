@@ -778,4 +778,63 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       ),
     ).not.toThrow(/PGBOUNCER_PORT/);
   });
+
+  it("parses UTF-8 BOM prefixed JSON config files (L2)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-bom-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(
+        cfgPath,
+        `\uFEFF${JSON.stringify({ port: 4321 })}`,
+        "utf8",
+      );
+      const loaded = loadConfigFile(cfgPath);
+      expect(loaded.port).toBe(4321);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("cites winning CLI flag vs env var labels in option-parser and database port errors (L3)", () => {
+    expect(() => resolveLogLevelOption("bogus", {})).toThrow(/Invalid --log-level:/);
+    expect(() => resolveLogLevelOption(undefined, { LOG_LEVEL: "bogus" })).toThrow(
+      /Invalid LOG_LEVEL:/,
+    );
+    expect(() => resolveTransportOption("ws", {})).toThrow(/Invalid --transport:/);
+    expect(() => resolveTransportOption(undefined, { MCP_TRANSPORT: "ws" })).toThrow(
+      /Invalid MCP_TRANSPORT:/,
+    );
+    expect(() => resolveMetricsExportOption("otel", {})).toThrow(
+      /Invalid --metrics-export:/,
+    );
+    expect(() =>
+      resolveMetricsExportOption(undefined, { MCP_METRICS_EXPORT: "otel" }),
+    ).toThrow(/Invalid MCP_METRICS_EXPORT:/);
+    expect(() => buildDatabaseConfig({}, { PGPORT: "99999" })).toThrow(/PGPORT/);
+    expect(() => buildDatabaseConfig({}, { POSTGRES_PORT: "99999" })).toThrow(
+      /POSTGRES_PORT/,
+    );
+  });
+
+  it("cites winning source labels in Patroni TLS and URL-list validation errors (L4)", () => {
+    const missingPath = join(tmpdir(), `missing-patroni-ca-${randomUUID()}.pem`);
+    expect(() =>
+      buildPatroniConfig(
+        { patroniUrl: "https://patroni.example:8008", patroniTlsCa: missingPath },
+        {},
+      ),
+    ).toThrow(/--patroni-tls-ca/);
+    expect(() =>
+      buildPatroniConfig(
+        { patroniUrl: "https://patroni.example:8008" },
+        { PATRONI_TLS_CA_FILE: missingPath },
+      ),
+    ).toThrow(/PATRONI_TLS_CA_FILE/);
+    expect(() => buildPatroniConfig({ patroniUrl: " , , " }, {})).toThrow(
+      /Invalid --patroni-url:/,
+    );
+    expect(() => buildPatroniConfig({}, { PATRONI_URLS: " , , " })).toThrow(
+      /Invalid PATRONI_URLS:/,
+    );
+  });
 });

@@ -6,6 +6,7 @@ import type { Command } from "commander";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
+import { rejectBlankCliOption } from "./config.js";
 
 interface ListToolsOptions {
   filter?: string;
@@ -32,7 +33,8 @@ async function runListToolsCommand(options: ListToolsOptions): Promise<void> {
     return;
   }
 
-  const filterConfig = parseToolFilter(options.filter);
+  const filter = rejectBlankCliOption(options.filter, "--filter");
+  const filterConfig = parseToolFilter(filter);
   let filteredTools = options.group
     ? tools.filter((t) => t.group === options.group)
     : tools;

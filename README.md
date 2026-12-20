@@ -545,8 +545,8 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 | `--database <db>`                      | Database name                                                                                                                                     |
 | `--ssl`                                | Enable SSL                                                                                                                                        |
 | `--pool-max <n>`                       | Max pool connections (default: `10`)                                                                                                              |
-| `--transport, -t <type>`               | `stdio` \| `http` (default: `stdio`)                                                                                                              |
-| `--port, -p <n>`                       | HTTP port (default: `3000`)                                                                                                                       |
+| `-t, --transport <type>`               | `stdio` \| `http` (default: `stdio`)                                                                                                              |
+| `-p, --port <n>`                       | HTTP port (default: `3000`)                                                                                                                       |
 | `--server-host <host>`                 | Server bind host for HTTP and stdio `/metrics` (default: `127.0.0.1`)                                                                             |
 | `--allowed-io-roots <roots>`           | Allowed absolute directory roots for host file I/O (required for `--transport http`)                                                              |
 | `--allowed-hosts <hosts>`              | Comma-separated allowed `Host` header hostnames for HTTP transport                                                                                |
@@ -560,7 +560,7 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 | `--opentelemetry`                      | Enable MCP SDK OpenTelemetry spans, metrics, and `_meta` trace propagation                                                                        |
 | `--metrics-export [format]`            | Expose Prometheus `/metrics` endpoint (`prometheus`)                                                                                              |
 | `--metrics-port <port>`                | Standalone Prometheus HTTP port in `stdio` mode (default: `9464`)                                                                                 |
-| `--oauth-enabled, -o`                  | Enable OAuth 2.1                                                                                                                                  |
+| `-o, --oauth-enabled`                  | Enable OAuth 2.1                                                                                                                                  |
 | `--oauth-issuer <url>`                 | Authorization server URL (issuer)                                                                                                                 |
 | `--oauth-audience <aud>`               | Expected token audience                                                                                                                           |
 | `--oauth-jwks-uri <url>`               | JWKS URI (auto-discovered from issuer if omitted)                                                                                                 |

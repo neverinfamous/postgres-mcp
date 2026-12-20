@@ -264,15 +264,31 @@ function loadPatroniTlsMaterial(
   const keyFile = explicitTlsKey ?? nonEmptyEnv(env["PATRONI_TLS_KEY_FILE"]);
   const tlsCa =
     loadTlsFiles && caFile
-      ? readBoundedRegularFile(caFile, MAX_CLI_FILE_BYTES, "PATRONI_TLS_CA_FILE")
+      ? readBoundedRegularFile(
+          caFile,
+          MAX_CLI_FILE_BYTES,
+          explicitTlsCa !== undefined ? "--patroni-tls-ca" : "PATRONI_TLS_CA_FILE",
+        )
       : undefined;
   const tlsCert =
     loadTlsFiles && certFile
-      ? readBoundedRegularFile(certFile, MAX_CLI_FILE_BYTES, "PATRONI_TLS_CERT_FILE")
+      ? readBoundedRegularFile(
+          certFile,
+          MAX_CLI_FILE_BYTES,
+          explicitTlsCert !== undefined
+            ? "--patroni-tls-cert"
+            : "PATRONI_TLS_CERT_FILE",
+        )
       : undefined;
   const tlsKey =
     loadTlsFiles && keyFile
-      ? readBoundedRegularFile(keyFile, MAX_CLI_FILE_BYTES, "PATRONI_TLS_KEY_FILE")
+      ? readBoundedRegularFile(
+          keyFile,
+          MAX_CLI_FILE_BYTES,
+          explicitTlsKey !== undefined
+            ? "--patroni-tls-key"
+            : "PATRONI_TLS_KEY_FILE",
+        )
       : undefined;
   return {
     ...(tlsCa !== undefined ? { tlsCa } : {}),
@@ -302,17 +318,26 @@ export function buildPatroniConfig(
   rejectBlankCliOption(options.patroniTlsCert, "--patroni-tls-cert");
   rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");
 
+  const envUrls = nonEmptyEnv(env["PATRONI_URLS"]);
   const rawUrls =
     explicitUrls ??
     explicitUrl ??
-    nonEmptyEnv(env["PATRONI_URLS"]) ??
+    envUrls ??
     nonEmptyEnv(env["PATRONI_URL"]);
   if (rawUrls === undefined) return undefined;
 
+  const urlSource =
+    explicitUrls !== undefined
+      ? "--patroni-urls"
+      : explicitUrl !== undefined
+        ? "--patroni-url"
+        : envUrls !== undefined
+          ? "PATRONI_URLS"
+          : "PATRONI_URL";
   const urls = parsePatroniUrls(rawUrls);
   if (urls.length === 0) {
     throw new ValidationError(
-      "Invalid --patroni-urls: expected at least one non-empty URL",
+      `Invalid ${urlSource}: expected at least one non-empty URL`,
     );
   }
 

@@ -178,11 +178,11 @@ program
   )
   // Server options
   .option(
-    "--transport, -t <type>",
+    "-t, --transport <type>",
     "Transport type: stdio, http (default: stdio)",
   )
   .option(
-    "--port, -p <port>",
+    "-p, --port <port>",
     "HTTP port for http transport (default: 3000)",
     makeCommanderIntParser("--port", { min: 1, max: 65535 }),
   )
@@ -228,7 +228,7 @@ program
     makeCommanderIntParser("--metrics-port", { min: 1, max: 65535 }),
   )
   // OAuth options
-  .option("--oauth-enabled, -o", "Enable OAuth 2.1 authentication")
+  .option("-o, --oauth-enabled", "Enable OAuth 2.1 authentication")
   .option("--oauth-issuer <url>", "Authorization server URL (issuer)")
   .option("--oauth-audience <aud>", "Expected token audience")
   .option(

@@ -135,7 +135,7 @@ describe("parseArgs", () => {
     });
 
     it("should fail closed on retired sse transport value", () => {
-      expect(() => parseArgs(["-t", "sse"])).toThrow(/Invalid transport/);
+      expect(() => parseArgs(["-t", "sse"])).toThrow(/Invalid --transport/);
     });
 
     it("should parse --port flag", () => {
