@@ -179,7 +179,7 @@ node dist/cli.js --dump-config       # Inspect redacted effective configuration
 
 Run `pnpm run bench` to execute the performance benchmark suite (12 files, 160 scenarios) powered by [Vitest Bench](https://vitest.dev/guide/features.html#benchmarking), or `pnpm run bench:verbose` for detailed table output. Use `pnpm run bench:record -- --note "<label>"` to run sequentially (`--no-file-parallelism`), append a compact JSON summary to `docs/benchmarks.jsonl`, print any `>= 10%` shifts vs the previous recorded run, and auto-commit `docs/benchmarks.jsonl` (pass `--no-commit` to skip committing).
 
-**Performance Highlights** (Node.js 26, Windows 11, idle baseline `8b2ad089`):
+**Performance Highlights** (Node.js 26, Windows 11, idle baseline `85a2d280`, recorded in `8b2ad089`):
 
 | Area                        | Benchmark                                        | Throughput     |
 | --------------------------- | ------------------------------------------------ | -------------- |

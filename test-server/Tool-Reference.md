@@ -414,7 +414,7 @@ PostGIS extension — geospatial queries, distance calculations, spatial indexin
 | `pg_geometry_column`          | Add a geometry column to a table. Returns `alreadyExists: true` if column exists.                                                              |
 | `pg_point_in_polygon`         | Check if a point is within any polygon in a table. The geometry column should contain POLYGON or MULTIPOLYGON geometries.                      |
 | `pg_distance`                 | Find nearby geometries within a distance from a point. Output `distance_meters` is always in meters; `unit` only affects the filter threshold. |
-| `pg_buffer`                   | Create a buffer zone around geometries. Default limit: 50 rows, default simplify: 10m (set `simplify: 0` to disable).                          |
+| `pg_buffer`                   | Create a buffer zone around geometries. Default limit: 10 rows, default simplify: 10m (set `simplify: 0` to disable).                          |
 | `pg_intersection`             | Find geometries that intersect with a given geometry. Auto-detects SRID from target column if not specified.                                   |
 | `pg_bounding_box`             | Find geometries within a bounding box. Swapped min/max values are auto-corrected.                                                              |
 | `pg_spatial_index`            | Create a GiST spatial index for geometry column. Uses `IF NOT EXISTS` to avoid errors on duplicate names.                                      |
