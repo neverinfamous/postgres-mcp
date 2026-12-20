@@ -196,7 +196,7 @@ export function createUnusedIndexesTool(
 function buildDuplicateIndexesCte(schemaFilter: string): string {
   return `WITH index_cols AS (
     SELECT n.nspname as schemaname, t.relname as tablename, i.relname as indexname,
-           i.oid as index_oid,
+           i.oid as index_oid, i.relam as relam,
            array_agg(a.attname ORDER BY k.n) as columns
     FROM pg_class t
     JOIN pg_namespace n ON t.relnamespace = n.oid
@@ -205,7 +205,7 @@ function buildDuplicateIndexesCte(schemaFilter: string): string {
     CROSS JOIN LATERAL unnest(idx.indkey) WITH ORDINALITY AS k(attnum, n)
     JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.attnum
     WHERE t.relkind = 'r' AND idx.indexprs IS NULL AND idx.indpred IS NULL ${schemaFilter}
-    GROUP BY n.nspname, t.relname, i.relname, i.oid
+    GROUP BY n.nspname, t.relname, i.relname, i.oid, i.relam
   )`;
 }
 
@@ -237,7 +237,7 @@ export async function handleDuplicateIndexes(
     const cte = buildDuplicateIndexesCte(schemaFilter);
     const joinCond = `FROM index_cols a
       JOIN index_cols b ON a.schemaname = b.schemaname
-        AND a.tablename = b.tablename
+        AND a.tablename = b.tablename AND a.relam = b.relam
         AND a.indexname < b.indexname
         AND (a.columns = b.columns
           OR a.columns[1:array_length(b.columns, 1)] = b.columns

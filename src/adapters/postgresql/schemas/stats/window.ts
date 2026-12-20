@@ -201,7 +201,7 @@ export const StatsRunningTotalSchema = z.preprocess(
 export const StatsMovingAvgSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsMovingAvgSchemaBase.extend({
-    windowSize: strictPosInt("windowSize", 1000),
+    windowSize: strictPosInt("windowSize", 10000),
     limit: StrictWindowLimitSchema,
   }),
 );
@@ -209,7 +209,7 @@ export const StatsMovingAvgSchema = z.preprocess(
 export const StatsNtileSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsNtileSchemaBase.extend({
-    buckets: strictPosInt("buckets", 1000),
+    buckets: strictPosInt("buckets", 10000),
     limit: StrictWindowLimitSchema,
   }),
 );
