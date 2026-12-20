@@ -226,7 +226,7 @@ async function resolveClusterFunction(
       effectiveNumClusters > MAX_GEO_CLUSTERS
     ) {
       throw new ValidationError(
-        `numClusters must be an integer between 1 and ${String(MAX_GEO_CLUSTERS)} (received: ${String(effectiveNumClusters)}).`,
+        `numClusters must be greater than 0 and at most ${String(MAX_GEO_CLUSTERS)} (received: ${String(effectiveNumClusters)}).`,
       );
     }
     const countResult = await executeReadOnlyQuery(
