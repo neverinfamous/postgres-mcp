@@ -198,9 +198,13 @@ async function diagnoseConnectionPressure(adapter: PostgresAdapter): Promise<
     ORDER BY count DESC
   `);
 
-  const byState = connResult.rows ?? [];
-  const totalActive = byState.reduce((sum, r) => sum + toNum(r["count"]), 0);
-  const maxConnections = toNum(byState[0]?.["max_connections"]);
+  const rawRows = connResult.rows ?? [];
+  const byState = rawRows.map((r) => ({
+    state: typeof r["state"] === "string" ? r["state"] : "null",
+    count: toNum(r["count"]),
+  }));
+  const totalActive = byState.reduce((sum, r) => sum + r.count, 0);
+  const maxConnections = toNum(rawRows[0]?.["max_connections"]);
   const usagePercent =
     maxConnections > 0
       ? Math.round((totalActive / maxConnections) * 100 * 10) / 10

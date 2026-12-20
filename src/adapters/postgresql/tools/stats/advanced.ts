@@ -319,19 +319,20 @@ async function resolveSummaryColumns(
         AND table_name = $2
         AND column_name = ANY($3)
     `;
+    const uniqueColumns = [...new Set(requestedColumns)];
     const colResult = await adapter.executeQuery(colQuery, [
       schemaName,
       table,
-      requestedColumns,
+      uniqueColumns,
     ]);
     const foundCols = (colResult.rows ?? []).map((r) => ({
       columnName: asString(r["column_name"]),
       dataType: asString(r["data_type"]).toLowerCase(),
     }));
 
-    if (foundCols.length !== requestedColumns.length) {
+    if (foundCols.length !== uniqueColumns.length) {
       const foundNames = new Set(foundCols.map((r) => r.columnName));
-      const missing = requestedColumns.filter((c) => !foundNames.has(c));
+      const missing = uniqueColumns.filter((c) => !foundNames.has(c));
       throw new ValidationError(`Columns do not exist: ${missing.join(", ")}`);
     }
 

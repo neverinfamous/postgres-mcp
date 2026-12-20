@@ -152,8 +152,9 @@ function formatActivityConnectionRow(
     row["query"],
     truncateLen,
   );
+  const { bg_count: _bg, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     ...(typeof row["usename"] === "string"
       ? { usename: sanitizeLogText(row["usename"]) }
       : {}),

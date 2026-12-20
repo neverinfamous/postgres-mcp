@@ -2071,7 +2071,8 @@ describe("Coverage: Hybrid Search Error Paths", () => {
       mockContext,
     )) as Record<string, unknown>;
     expect(result.success).toBe(false);
-    expect(result.error).toBe("An unexpected error occurred");
+    expect(result.error).toBe("string error");
+    expect(result.code).toBe("QUERY_ERROR");
   });
 
   it("should handle schema.table format", async () => {
@@ -2477,6 +2478,54 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       >;
       expect(result.success).toBe(false);
       expect(result.error).toContain("text");
+    });
+
+    it("should guard zero-magnitude embedding against NaN (L7)", async () => {
+      const tool = tools.find((t) => t.name === "pg_vector_embed")!;
+      const result = (await tool.handler(
+        { text: "\0", dimensions: 1, summarize: false },
+        mockContext,
+      )) as Record<string, unknown>;
+      const emb = result.embedding as { preview: number[] };
+      expect(result.success).toBe(true);
+      expect(emb.preview).toEqual([0]);
+    });
+  });
+
+  describe("Pass 1 code-quality regressions", () => {
+    it("pg_vector_dimension_reduce parses scientific-notation vectors (M5)", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({
+          rows: [{ id: 1, vector_text: "[1e+05, 2E-05, 3, 4]" }],
+        });
+      const tool = tools.find((t) => t.name === "pg_vector_dimension_reduce")!;
+      const result = (await tool.handler(
+        { table: "docs", column: "vec", targetDimensions: 2, summarize: false },
+        mockContext,
+      )) as { success: boolean; rows?: unknown[]; originalDimensions?: number };
+      expect(result.success).toBe(true);
+      expect(result.originalDimensions).toBe(4);
+      expect(result.rows?.length).toBe(1);
+    });
+
+    it("pg_vector_cluster reports configured sampleSize instead of k (M6)", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({
+          rows: [{ vec: "[1,0]" }, { vec: "[0,1]" }],
+        })
+        .mockResolvedValueOnce({
+          rows: [{ new_centroid: "[1,0]" }, { new_centroid: "[0,1]" }],
+        });
+      const tool = tools.find((t) => t.name === "pg_vector_cluster")!;
+      const result = (await tool.handler(
+        { table: "docs", column: "vec", k: 2, sampleSize: 50, iterations: 1 },
+        mockContext,
+      )) as { success: boolean; k: number; sampleSize: number };
+      expect(result.success).toBe(true);
+      expect(result.k).toBe(2);
+      expect(result.sampleSize).toBe(50);
     });
   });
 });

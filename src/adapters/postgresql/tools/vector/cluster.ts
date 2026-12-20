@@ -19,7 +19,7 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import { checkVectorColumnType, truncateVector } from "./data.js";
+import { checkVectorColumnType, parseVector, truncateVector } from "./data.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
@@ -34,18 +34,8 @@ import {
 } from "../../schemas/index.js";
 
 /**
- * Parse a PostgreSQL vector string to a number array.
+ * Execute K-means iterations until convergence or maxIter.
  */
-function parseVector(vecStr: unknown): number[] | null {
-  if (typeof vecStr !== "string") return null;
-  try {
-    const cleaned = vecStr.replace(/[[\]()]/g, "");
-    return cleaned.split(",").map(Number);
-  } catch {
-    return null;
-  }
-}
-
 async function runKMeansIterations(
   adapter: PostgresAdapter,
   clusterSql: string,
@@ -233,7 +223,7 @@ async function handleVectorCluster(
       success: true,
       k,
       iterations: maxIter,
-      sampleSize: vectors.length,
+      sampleSize: sample,
       centroids: formatClusterCentroids(finalCentroids),
       note: "For production clustering, consider using specialized libraries",
     };

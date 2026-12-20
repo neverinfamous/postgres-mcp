@@ -135,7 +135,6 @@ function formatSamplingResponse(
   };
   if (needsTruncate) {
     response.truncated = true;
-    response.totalSampled = rawRows.length;
   }
   if (note !== undefined) response.note = note;
   if (sampleSize !== undefined && rows.length < sampleSize) {
@@ -145,6 +144,32 @@ function formatSamplingResponse(
       `Requested ${String(sampleSize)} rows but only ${String(rows.length)} available.`;
   }
   return response;
+}
+
+function validateSamplingBounds(
+  sampleSize: unknown,
+  percentage: unknown,
+): { sampleSize: number | undefined; percentage: number | undefined } {
+  if (
+    sampleSize !== undefined &&
+    (typeof sampleSize !== "number" ||
+      !Number.isSafeInteger(sampleSize) ||
+      sampleSize <= 0)
+  ) {
+    throw new ValidationError("sampleSize must be a positive integer");
+  }
+  if (
+    percentage !== undefined &&
+    (typeof percentage !== "number" ||
+      !Number.isFinite(percentage) ||
+      percentage <= 0 ||
+      percentage > 100)
+  ) {
+    throw new ValidationError(
+      "percentage must be a finite number between 0 (exclusive) and 100",
+    );
+  }
+  return { sampleSize, percentage };
 }
 
 async function handleStatsSampling(
@@ -181,16 +206,15 @@ async function handleStatsSampling(
         `Invalid sampling method: '${String(samplingMethod)}'`,
       );
     }
-    const resolvedSampleSize =
-      typeof sampleSize === "number" ? sampleSize : undefined;
+    const validated = validateSamplingBounds(sampleSize, percentage);
     const { sql, note } = buildSamplingQuery(
       schemaPrefix,
       table,
       columns,
       whereClause,
       samplingMethod,
-      resolvedSampleSize,
-      typeof percentage === "number" ? percentage : undefined,
+      validated.sampleSize,
+      validated.percentage,
     );
     const result = await executeReadOnlyQuery(
       adapter,
@@ -203,7 +227,7 @@ async function handleStatsSampling(
       schemaName,
       table,
       samplingMethod,
-      resolvedSampleSize,
+      validated.sampleSize,
       result.rows ?? [],
       note,
     );

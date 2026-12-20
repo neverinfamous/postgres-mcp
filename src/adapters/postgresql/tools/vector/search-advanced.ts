@@ -162,11 +162,7 @@ function mapHybridQueryError(
   providedDim: number,
 ): Record<string, unknown> {
   if (!(error instanceof Error)) {
-    return {
-      success: false,
-      error: "An unexpected error occurred",
-      details: String(error),
-    };
+    return formatHandlerErrorResponse(error, { tool: "pg_hybrid_search" });
   }
   const colMatch = /column "([^"]+)" does not exist/.exec(error.message);
   if (colMatch) {
@@ -214,11 +210,7 @@ function mapHybridQueryError(
       suggestion: "Use pg_list_tables to find available tables",
     };
   }
-  return {
-    success: false,
-    error: error.message,
-    suggestion: "Check your query parameters and table structure",
-  };
+  return formatHandlerErrorResponse(error, { tool: "pg_hybrid_search" });
 }
 
 function resolveHybridSelectColsFromCols(
@@ -321,7 +313,14 @@ async function handleHybridSearch(
     const vector = parsed.vector ?? [];
     const textQuery = parsed.textQuery ?? "";
 
-    const parts = parsed.table.includes(".") ? parsed.table.split(".") : null;
+    const rawParts = parsed.table.includes(".") ? parsed.table.split(".") : null;
+    const parts =
+      rawParts !== null &&
+      rawParts.length === 2 &&
+      rawParts[0] !== "" &&
+      rawParts[1] !== ""
+        ? rawParts
+        : null;
     const schemaName = parts?.[0] ?? "public";
     const resolvedTable = parts?.[1] ?? parsed.table;
     const tableName = sanitizeTableName(resolvedTable, schemaName);

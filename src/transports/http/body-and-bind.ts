@@ -11,6 +11,27 @@ import type { HttpTransportConfig } from "./types.js";
 export const MAX_JSON_NESTING_DEPTH = 32;
 export const MAX_JSONRPC_BATCH_SIZE = 16;
 
+/**
+ * Strict boolean env parser for programmatic HTTP transport fallbacks.
+ * Mirrors CLI `parseStrictEnvBoolean` without importing `src/cli/`.
+ */
+export function parseTransportEnvBoolean(
+  raw: string | undefined,
+  envVarName: string,
+): boolean {
+  if (raw === undefined) return false;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "" || normalized === "false" || normalized === "0") {
+    return false;
+  }
+  if (normalized === "true" || normalized === "1") {
+    return true;
+  }
+  throw new Error(
+    `Invalid boolean value for ${envVarName} (expected 'true', 'false', '1', or '0').`,
+  );
+}
+
 export type BodyReadErrorKind =
   | "payload_too_large"
   | "invalid_request"
@@ -59,7 +80,10 @@ export function assertHttpBindIsSafe(
     typeof config.authToken === "string" && config.authToken.trim().length > 0;
   const allowUnauth =
     config.allowUnauthenticatedNetwork ??
-    process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] === "true";
+    parseTransportEnvBoolean(
+      process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
+      "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
+    );
 
   if (
     (config.corsOrigins ?? []).includes("*") &&

@@ -9,6 +9,7 @@ import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   ErrorCategory,
   type ErrorResponse,
@@ -49,7 +50,7 @@ export async function validateTableExists(
   if (!existsRow || existsRow["schema_exists"] === false) {
     return {
       success: false,
-      error: `Schema '${schema}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+      error: `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
       code: "SCHEMA_NOT_FOUND",
       category: ErrorCategory.RESOURCE,
       suggestion:
@@ -62,7 +63,7 @@ export async function validateTableExists(
   if (existsRow["table_exists"] === false) {
     return {
       success: false,
-      error: `Table '${schema}.${table}' not found. Use pg_list_tables to see available tables.`,
+      error: `Table '${sanitizeLogText(schema)}.${sanitizeLogText(table)}' not found. Use pg_list_tables to see available tables.`,
       code: "TABLE_NOT_FOUND",
       category: ErrorCategory.RESOURCE,
       suggestion:
@@ -101,7 +102,7 @@ export function preprocessTableParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["table"] = parts[1];
     }
@@ -138,6 +139,7 @@ export const UpsertSchemaBase = z.object({
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   data: z
     .record(z.string(), z.unknown())
@@ -203,6 +205,7 @@ export const BatchInsertSchemaBase = z.object({
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   rows: z
     .array(z.record(z.string(), z.unknown()))
@@ -242,6 +245,7 @@ export const CountSchemaBase = z.object({
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z
     .string()
@@ -327,6 +331,7 @@ export const ExistsSchemaBase = z.object({
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z
     .string()
@@ -401,6 +406,7 @@ export const TruncateSchemaBase = z.object({
     .optional()
     .describe("Table name (supports schema.table format)"),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   cascade: z
     .boolean()

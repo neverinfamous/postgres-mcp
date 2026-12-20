@@ -43,6 +43,8 @@ export const ConnectionPoolOptimizeInputSchema =
 
 export const PartitionStrategySchemaBase = z.object({
   table: z.unknown().optional().describe("Table to analyze"),
+  tableName: z.unknown().optional().describe("Alias for table"),
+  name: z.unknown().optional().describe("Alias for table"),
   schema: z.unknown().optional().describe("Schema name"),
 });
 

@@ -562,3 +562,60 @@ describe("SandboxPool Cleanup Interval", () => {
     pool.dispose();
   });
 });
+
+describe("CodeModeSandbox bootstrap serialization regressions (Pass 1)", () => {
+  let sandbox: CodeModeSandbox;
+
+  beforeEach(() => {
+    sandbox = CodeModeSandbox.create();
+  });
+
+  afterEach(() => {
+    sandbox.dispose();
+  });
+
+  it("serializes nested Map, Set, Error, and Uint8Array values (M1)", async () => {
+    const res = await sandbox.execute(
+      `return {
+        ids: new Set([1, 2]),
+        map: new Map([["a", 1]]),
+        err: new Error("boom"),
+        bytes: new Uint8Array([3, 4])
+      };`,
+      {},
+    );
+    expect(res.success).toBe(true);
+    const data = res.result as Record<string, unknown>;
+    expect(data["ids"]).toEqual([1, 2]);
+    expect(data["map"]).toEqual({ a: 1 });
+    expect((data["err"] as Record<string, unknown>)["message"]).toBe("boom");
+    expect(data["bytes"]).toEqual({ type: "Buffer", data: [3, 4] });
+  });
+
+  it("emits [Circular] for self-referential Map and Set (L1)", async () => {
+    const mRes = await sandbox.execute(
+      `const m = new Map(); m.set("self", m); return m;`,
+      {},
+    );
+    expect(mRes.success).toBe(true);
+    expect((mRes.result as Record<string, unknown>)["self"]).toBe("[Circular]");
+
+    const sRes = await sandbox.execute(
+      `const s = new Set(); s.add(s); return s;`,
+      {},
+    );
+    expect(sRes.success).toBe(true);
+    expect(sRes.result).toEqual(["[Circular]"]);
+  });
+
+  it("handles throwing toString in console.log without escaping (L3)", async () => {
+    const res = await sandbox.execute(
+      `const bad = { get toString() { throw new Error("nope"); } };
+       console.log(bad);
+       return "ok";`,
+      {},
+    );
+    expect(res.success).toBe(true);
+    expect(res.result).toBe("ok");
+  });
+});

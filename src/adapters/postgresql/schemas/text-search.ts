@@ -136,7 +136,10 @@ export const RegexpMatchSchemaBase = z.object({
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("Column to match"),
   pattern: z.string().optional().describe("POSIX regex pattern"),
-  flags: z.string().optional().describe("Regex flags (i, g, etc.)"),
+  flags: z
+    .string()
+    .optional()
+    .describe("Regex flags (only 'i' case-insensitive is supported)"),
   select: z.array(z.string()).optional().describe("Columns to return"),
   limit: z
     .union([z.number(), z.string()])

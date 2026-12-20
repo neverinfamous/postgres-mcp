@@ -434,5 +434,19 @@ describe("Convenience Tools - Table Existence Pre-checks", () => {
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/Unique constraint violated/);
     });
+
+    it("should sanitize control characters in missing schema/table errors (M2)", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ schema_exists: false, table_exists: false }],
+      });
+      const tool = tools.find((t) => t.name === "pg_count")!;
+      const result = (await tool.handler(
+        { table: "events", schema: "bad\u001b[31mschema\n" },
+        mockContext,
+      )) as { success: boolean; error: string };
+      expect(result.success).toBe(false);
+      expect(result.error).not.toContain("\u001b");
+      expect(result.error).not.toContain("\n");
+    });
   });
 });

@@ -219,7 +219,8 @@ async function resolveClusterFunction(
 }> {
   const quotedCol = sanitizeIdentifier(column);
   if (method === "kmeans") {
-    let effectiveNumClusters = numClusters ?? 5;
+    const requestedClusters = numClusters ?? 5;
+    let effectiveNumClusters = requestedClusters;
     if (
       !Number.isSafeInteger(effectiveNumClusters) ||
       effectiveNumClusters <= 0 ||
@@ -241,7 +242,7 @@ async function resolveClusterFunction(
     }
     let warning: string | undefined;
     if (effectiveNumClusters > rowCount) {
-      warning = `Requested ${String(numClusters)} clusters but only ${String(rowCount)} rows available. Using ${String(rowCount)} clusters instead.`;
+      warning = `Requested ${String(requestedClusters)} clusters but only ${String(rowCount)} rows available. Using ${String(rowCount)} clusters instead.`;
       effectiveNumClusters = rowCount;
     }
     return {
@@ -325,7 +326,7 @@ function buildGeoClusterResponse(
   }
   if (warning !== undefined) {
     response["warning"] = warning;
-    response["requestedClusters"] = parsed.numClusters;
+    response["requestedClusters"] = parsed.numClusters ?? 5;
     response["actualClusters"] = effectiveNumClusters;
   }
   if (method === "dbscan") {
@@ -351,7 +352,7 @@ async function handleGeoCluster(
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = GeoClusterSchema.parse(params ?? {});
-    const method = parsed.method ?? "dbscan";
+    const method = (parsed.method ?? "dbscan").toLowerCase();
     const schemaName = parsed.schema ?? "public";
     const qualifiedTable = sanitizeTableName(parsed.table, schemaName !== "public" ? schemaName : undefined);
     const whereClause = parsed.where !== undefined ? `WHERE ${sanitizeWhereClause(parsed.where)}` : "";

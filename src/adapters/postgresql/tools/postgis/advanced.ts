@@ -124,7 +124,10 @@ async function resolveFromSrid(
     response: {
       success: false,
       error: `Could not auto-detect SRID for column "${column}" on table "${table}". Provide fromSrid (or sourceSrid) explicitly.`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
       suggestion: `Use fromSrid: 4326 for WGS84/GPS coordinates, or fromSrid: 3857 for Web Mercator`,
+      recoverable: true,
     },
   };
 }

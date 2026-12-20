@@ -52,6 +52,7 @@ import { StreamableSessionManager } from "./session-manager.js";
 import {
   assertHttpBindIsSafe,
   parseRequestUrl,
+  parseTransportEnvBoolean,
 } from "./body-and-bind.js";
 import {
   attachHttpMetricsListener,
@@ -101,7 +102,11 @@ export class HttpTransport {
         ),
       maxBodySize: config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE,
       enableHSTS:
-        config.enableHSTS ?? process.env["MCP_ENABLE_HSTS"] === "true",
+        config.enableHSTS ??
+        parseTransportEnvBoolean(
+          process.env["MCP_ENABLE_HSTS"],
+          "MCP_ENABLE_HSTS",
+        ),
       hstsMaxAge: config.hstsMaxAge ?? DEFAULTS.HSTS_MAX_AGE,
       trustProxy: config.trustProxy ?? false,
       stateless: config.stateless ?? false,

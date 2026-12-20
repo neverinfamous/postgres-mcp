@@ -1231,4 +1231,30 @@ describe("PostGIS Basic Tool DB-Error Paths", () => {
 
     expect(result).toBeDefined();
   });
+
+  it("pg_geo_cluster normalizes uppercase KMEANS method and defaults requestedClusters (M3, M4)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ cnt: "2" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { cluster_id: 0, point_count: 1, centroid_lat: 0, centroid_lng: 0 },
+          { cluster_id: 1, point_count: 1, centroid_lat: 1, centroid_lng: 1 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [{ num_clusters: 2, noise_points: 0, total_points: 2 }],
+      });
+
+    const tool = tools.find((t) => t.name === "pg_geo_cluster")!;
+    const result = (await tool.handler(
+      { table: "locations", column: "geom", method: "KMEANS" },
+      mockContext,
+    )) as Record<string, unknown>;
+
+    expect(result["success"]).toBe(true);
+    expect(result["method"]).toBe("kmeans");
+    expect(result["requestedClusters"]).toBe(5);
+    expect(String(result["warning"])).toContain("Requested 5 clusters");
+    expect(String(result["notes"])).toContain("K-Means");
+  });
 });

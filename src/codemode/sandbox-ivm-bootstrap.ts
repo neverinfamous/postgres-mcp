@@ -35,6 +35,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeObjectCreate = Object.create;
   const NativeSet = Set;
   const NativeMap = Map;
+  const NativeWeakMap = WeakMap;
   const NativeError = Error;
   const NativeUint8Array = Uint8Array;
   const NativeBuffer = globalThis.Buffer;
@@ -103,14 +104,42 @@ ${SANDBOX_POLYFILLS_JS}
   const safeStringify = function(value, redactSensitive) {
     const ancestors = [];
     const ancestorSet = new NativeSet();
+    const convertedToOrig = new NativeWeakMap();
     return nativeJsonStringify(value, function(k, v) {
       if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
         return "[REDACTED]";
       }
       if (typeof v === "bigint") return nativeString(v);
       if (v instanceof NativeError) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
-      if (v instanceof NativeMap) return nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
-      if (v instanceof NativeSet) return nativeArrayFrom(nativeApply(nativeSetValues, v, []));
+      if (typeof v === "object" && v !== null) {
+        while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+          const popped = callArrayPop(ancestors);
+          if (popped !== undefined) {
+            callSetDelete(ancestorSet, popped);
+            const origPopped = callWeakMapGet(convertedToOrig, popped);
+            if (origPopped !== undefined) callSetDelete(ancestorSet, origPopped);
+          }
+        }
+        if (callSetHas(ancestorSet, v)) {
+          return "[Circular]";
+        }
+      }
+      if (v instanceof NativeMap) {
+        const obj = nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
+        callArrayPush(ancestors, obj);
+        callSetAdd(ancestorSet, obj);
+        callSetAdd(ancestorSet, v);
+        callWeakMapSet(convertedToOrig, obj, v);
+        return obj;
+      }
+      if (v instanceof NativeSet) {
+        const arr = nativeArrayFrom(nativeApply(nativeSetValues, v, []));
+        callArrayPush(ancestors, arr);
+        callSetAdd(ancestorSet, arr);
+        callSetAdd(ancestorSet, v);
+        callWeakMapSet(convertedToOrig, arr, v);
+        return arr;
+      }
       if (typeof v === "object" && v !== null && this) {
         const rawVal = this[k];
         if (rawVal instanceof NativeUint8Array && !(NativeBuffer && rawVal instanceof NativeBuffer)) {
@@ -121,13 +150,6 @@ ${SANDBOX_POLYFILLS_JS}
         return redactPreviewStr(v);
       }
       if (typeof v === "object" && v !== null) {
-        while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
-          const popped = callArrayPop(ancestors);
-          if (popped !== undefined) callSetDelete(ancestorSet, popped);
-        }
-        if (callSetHas(ancestorSet, v)) {
-          return "[Circular]";
-        }
         callArrayPush(ancestors, v);
         callSetAdd(ancestorSet, v);
       }
@@ -189,6 +211,31 @@ ${SANDBOX_POLYFILLS_JS}
     "}";
   const nullProto = (obj) => nativeSetPrototypeOf(obj, null);
 
+  const hasSpecialResultValue = (val, depth, state) => {
+    if (typeof val === "bigint") return true;
+    if (typeof val !== "object" || val === null) return false;
+    if (depth > 32 || ++state.nodes > 5000) return true;
+    if (
+      val instanceof NativeError ||
+      val instanceof NativeMap ||
+      val instanceof NativeSet ||
+      (val instanceof NativeUint8Array && !(NativeBuffer && val instanceof NativeBuffer))
+    ) {
+      return true;
+    }
+    if (nativeArrayIsArray(val)) {
+      for (let i = 0; i < val.length; i++) {
+        if (hasSpecialResultValue(val[i], depth + 1, state)) return true;
+      }
+      return false;
+    }
+    const keys = nativeObjectKeys(val);
+    for (let i = 0; i < keys.length; i++) {
+      if (hasSpecialResultValue(val[keys[i]], depth + 1, state)) return true;
+    }
+    return false;
+  };
+
   let sandboxEnded = false;
   let activeLogRef = null;
   const finalizeResult = function(value, maxSize) {
@@ -199,17 +246,7 @@ ${SANDBOX_POLYFILLS_JS}
       return nullProto({ __isIsolateSuccess: true });
     }
     let rawStr;
-    if (
-      !(unwrapped instanceof NativeError) &&
-      !(unwrapped instanceof NativeMap) &&
-      !(unwrapped instanceof NativeSet) &&
-      !(
-        typeof unwrapped === "object" &&
-        unwrapped !== null &&
-        unwrapped instanceof NativeUint8Array &&
-        !(NativeBuffer && unwrapped instanceof NativeBuffer)
-      )
-    ) {
+    if (!hasSpecialResultValue(unwrapped, 0, { nodes: 0 })) {
       try {
         rawStr = nativeJsonStringify(unwrapped);
       } catch {
@@ -277,7 +314,14 @@ ${SANDBOX_POLYFILLS_JS}
       return cloned === null ? obj : cloned;
     }
     if (obj.type === "Buffer" && nativeArrayIsArray(obj.data) && nativeBufferFrom) {
-      return nativeBufferFrom(obj.data);
+      let allNumbers = true;
+      for (let i = 0; i < obj.data.length; i++) {
+        if (typeof obj.data[i] !== "number") {
+          allNumbers = false;
+          break;
+        }
+      }
+      if (allNumbers) return nativeBufferFrom(obj.data);
     }
     let revived = null;
     const keys = nativeObjectKeys(obj);
@@ -324,7 +368,11 @@ ${SANDBOX_FORMAT_LOG_JS}
       }
       return truncateLogStr(nativeString(a), MAX_LOG_LINE_LENGTH);
     } catch {
-      return truncateLogStr(nativeString(a), MAX_LOG_LINE_LENGTH);
+      try {
+        return truncateLogStr(nativeString(a), MAX_LOG_LINE_LENGTH);
+      } catch {
+        return "[unserializable]";
+      }
     }
   };
 

@@ -3898,4 +3898,39 @@ describe("pg_stats_summary", () => {
     expect(result.success).toBe(false);
     expect(result.code).toBe("VALIDATION_ERROR");
   });
+
+  it("pg_stats_sampling rejects non-numeric percentage/sampleSize values (M10)", async () => {
+    mockAdapter.executeQuery.mockResolvedValue({ rows: [{ "?column?": 1 }] });
+    const tool = tools.find((t) => t.name === "pg_stats_sampling")!;
+    const r1 = (await tool.handler(
+      { table: "orders", method: "bernoulli", percentage: false },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(r1.success).toBe(false);
+    expect(r1.code).toBe("VALIDATION_ERROR");
+
+    const r2 = (await tool.handler(
+      { table: "orders", method: "random", sampleSize: true },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(r2.success).toBe(false);
+    expect(r2.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("pg_stats_sampling omits totalSampled on truncated lookahead (M9)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({
+        rows: Array.from({ length: 101 }, (_, i) => ({ id: i })),
+      });
+    const tool = tools.find((t) => t.name === "pg_stats_sampling")!;
+    const result = (await tool.handler(
+      { table: "orders", method: "bernoulli", percentage: 10 },
+      mockContext,
+    )) as { success: boolean; truncated?: boolean; totalSampled?: number; sampleSize: number };
+    expect(result.success).toBe(true);
+    expect(result.truncated).toBe(true);
+    expect(result.sampleSize).toBe(100);
+    expect(result.totalSampled).toBeUndefined();
+  });
 });
