@@ -140,7 +140,7 @@ export function preprocessTableParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["table"] = parts[1];
     }
@@ -298,7 +298,7 @@ function preprocessCreateTableParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = tableName.split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       // Update the correct field based on which was provided
       if (result["table"] !== undefined) {

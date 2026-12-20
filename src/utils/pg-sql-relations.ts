@@ -393,13 +393,11 @@ function processRangeDfs(
   depth: number,
 ): void {
   let mutableCtes: Set<string> | null = null;
+  let afterExplain = false;
   for (let i = start; i < end; i++) {
     const tok = tokens[i];
     if (tok === undefined) continue;
-    if (tok.kind === "semi") {
-      mutableCtes = null;
-      continue;
-    }
+    if (tok.kind === "semi") { mutableCtes = null; afterExplain = false; continue; }
     const activeCtes: ReadonlySet<string> = mutableCtes ?? inheritedCtes;
     if (tok.kind === "lparen") {
       const grp = parenGroupBounds(parenEnd, i, tokens.length, end);
@@ -430,7 +428,12 @@ function processRangeDfs(
       }
       continue;
     }
-    if (tok.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) continue;
+    if (tok.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) {
+      if (tok.kind === "word") afterExplain = tok.upper === "EXPLAIN";
+      continue;
+    }
+    if (afterExplain && (tok.upper === "ANALYZE" || tok.upper === "ANALYSE")) { afterExplain = false; continue; }
+    afterExplain = false;
     const advancedTo =
       tok.upper === "FROM" || tok.upper === "USING"
         ? extractFromList(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth)

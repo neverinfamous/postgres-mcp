@@ -8,7 +8,7 @@
 
 **Spatial Queries:**
 
-- `pg_distance`: Find geometries within distance from point. Returns `{results, count}` with `distance_meters`. ⚠️ Validates point bounds
+- `pg_distance`: Find geometries within distance from point. Returns `{rows, count}` with `distance_meters`. ⚠️ Validates point bounds
 - `pg_bounding_box`: Find geometries within lat/lng bounding box. Use `select` array for specific columns
 - `pg_intersection`: Find geometries intersecting a WKT/GeoJSON geometry. Auto-detects SRID from column
 - `pg_point_in_polygon`: Check if point is within table polygons. Returns `{containingPolygons, count}`. ⚠️ Validates point bounds. Returns `warning` field if column contains non-POLYGON geometry (e.g., POINT)
@@ -28,6 +28,6 @@
 **Administration:**
 
 - `pg_postgis_create_extension`: Enable PostGIS extension (idempotent). Returns `{alreadyExists: true}` when already installed
-- `pg_geo_index_optimize`: Analyze spatial indexes. Without `table` param, analyzes all spatial indexes. Returns structured error (`TABLE_NOT_FOUND`) if specified table has no spatial columns or indexes
+- `pg_geo_index_optimize`: Analyze spatial indexes. Without `table` param, analyzes all spatial indexes. Returns structured error (`COLUMN_NOT_FOUND`) if specified table exists without spatial columns (or `TABLE_NOT_FOUND` if missing)
 
 **Code Mode Aliases:** `pg.postgis.addColumn()` → `geometryColumn`, `pg.postgis.indexOptimize()` → `geoIndexOptimize`, `pg.postgis.geoCluster()` → `pg_geo_cluster`, `pg.postgis.geoTransform()` → `pg_geo_transform`. Note: `pg.{group}.help()` returns `{methods, methodAliases, examples}`

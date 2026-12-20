@@ -24,7 +24,17 @@ import { getStatsTools } from "../adapters/postgresql/tools/stats/index.js";
 import { getBackupTools } from "../adapters/postgresql/tools/backup/index.js";
 import { getSchemaTools } from "../adapters/postgresql/tools/schema/index.js";
 import { getVectorTools } from "../adapters/postgresql/tools/vector/index.js";
-import { GetIndexesSchema } from "../adapters/postgresql/schemas/core/index-schemas.js";
+import {
+  CreateIndexSchema,
+  GetIndexesSchema,
+} from "../adapters/postgresql/schemas/core/index-schemas.js";
+import { DropIndexSchema } from "../adapters/postgresql/tools/core/indexes.js";
+import {
+  handleDuplicateIndexes,
+  handleUnusedIndexes,
+} from "../adapters/postgresql/tools/performance/index-analysis.js";
+import { GeometryDistanceSchema } from "../adapters/postgresql/schemas/postgis/basic.js";
+import { registerSingleResource } from "../adapters/mcp-registry.js";
 import { buildTableDdl } from "../audit/backup-capture.js";
 import { assertSafeSnapshotFilename } from "../audit/backup-sidecar.js";
 import { GeometryBufferSchema } from "../adapters/postgresql/schemas/postgis/advanced.js";
@@ -1436,5 +1446,197 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     } finally {
       sandbox.dispose();
     }
+  });
+
+  it("enforces SQL alias & multi-SQL targetless fail-closed parity (C1/C2) and fixes EXPLAIN ANALYZE extraction (M1)", () => {
+    // C1: sqlA/sqlB/queryA/queryB aliases on pg_query_plan_compare must be scope-checked
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_query_plan_compare",
+        {
+          query1: "SELECT 1 FROM public.allowed",
+          sqlB: "SELECT * FROM secret_schema.secret_table",
+          analyze: true,
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_query_plan_compare",
+        {
+          queryA: "SELECT 1 FROM public.allowed",
+          queryB: "SELECT * FROM secret_schema.secret_table",
+        },
+      ),
+    ).toThrow();
+
+    // C2: dual SQL params with a targetless query must fail closed under granular scope
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_read_query",
+        {
+          sql: "SELECT current_setting('config_file'), current_user",
+          query: "SELECT 1 FROM public.allowed",
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:allowed"] },
+        "pg_write_query",
+        {
+          sql: "DO $$ BEGIN PERFORM 1; END $$",
+          query: "INSERT INTO public.allowed VALUES (1)",
+        },
+      ),
+    ).toThrow();
+
+    // Schema-key parity invariant: every SQL-bearing alias key in registered tool schemas must be recognized
+    const adapter = new PostgresAdapter();
+    const tools = adapter.getToolDefinitions();
+    const knownSqlKeys = new Set([
+      "sql",
+      "query",
+      "query1",
+      "query2",
+      "sql1",
+      "sql2",
+      "sqlA",
+      "sqlB",
+      "queryA",
+      "queryB",
+      "statements",
+    ]);
+    for (const tool of tools) {
+      const shape = (tool.inputSchema as { shape?: Record<string, unknown> })
+        ?.shape;
+      if (!shape) continue;
+      for (const key of Object.keys(shape)) {
+        if (/^(?:sql|query)(?:[12AB])?$/i.test(key) && tool.name !== "pg_create_view") {
+          expect(
+            knownSqlKeys.has(key),
+            `Tool ${tool.name} exposes SQL key '${key}' not tracked in SQL_ARG_KEYS`,
+          ).toBe(true);
+        }
+      }
+    }
+
+    // M1: EXPLAIN ANALYZE SELECT / WITH must not treat SELECT or WITH as relation names
+    const selectRels = extractSqlRelations(
+      "EXPLAIN ANALYZE SELECT * FROM public.users",
+    );
+    expect(selectRels).toEqual([{ schema: "public", table: "users" }]);
+    const cteRels = extractSqlRelations(
+      "EXPLAIN ANALYZE WITH cte AS (SELECT * FROM public.users) SELECT * FROM cte",
+    );
+    expect(cteRels).toEqual([{ schema: "public", table: "users" }]);
+    const optRels = extractSqlRelations(
+      "EXPLAIN (FORMAT JSON) ANALYZE SELECT * FROM public.orders",
+    );
+    expect(optRels).toEqual([{ schema: "public", table: "orders" }]);
+  });
+
+  it("handles undefined resource returns (M2), index/schema preprocessing (M3/M4), limit=0 cap (M5), and strict PostGIS numbers (M6)", async () => {
+    // M2: undefined resource handler return must not throw TypeError in Buffer.byteLength
+    let capturedReadHandler:
+      | ((uri: URL) => Promise<{ contents: { text: string }[] }>)
+      | undefined;
+    const fakeServer = {
+      registerResource: (
+        _name: string,
+        _uri: string,
+        _meta: unknown,
+        cb: (uri: URL) => Promise<{ contents: { text: string }[] }>,
+      ) => {
+        capturedReadHandler = cb;
+      },
+    };
+    const mockAdapter = createMockPostgresAdapter();
+    registerSingleResource(
+      { ...mockAdapter, createContext: () => createMockRequestContext() } as unknown as PostgresAdapter,
+      fakeServer as never,
+      {
+        name: "undef-test",
+        uri: "postgres://undef-test",
+        description: "test",
+        handler: async () => undefined,
+      },
+    );
+    const readRes = await capturedReadHandler?.(new URL("postgres://undef-test"));
+    expect(readRes?.contents[0]?.text).toBe("");
+
+    // M3: uppercase method alias should normalize and pass enum validation
+    const parsedIdx = CreateIndexSchema.parse({
+      table: "users",
+      columns: ["id"],
+      method: "BTREE",
+    });
+    expect(parsedIdx.type).toBe("btree");
+
+    // M4: leading-dot names must not split into schema: ""
+    const parsedCreateDot = CreateIndexSchema.parse({
+      table: ".users",
+      columns: ["id"],
+    });
+    expect(parsedCreateDot.schema).toBeUndefined();
+    expect(parsedCreateDot.table).toBe(".users");
+
+    const parsedDropDot = DropIndexSchema.parse({ name: ".my_idx" });
+    expect(parsedDropDot.schema).toBeUndefined();
+    expect(parsedDropDot.name).toBe(".my_idx");
+
+    // M5: limit: 0 must emit LIMIT 10000 instead of unbounded SQL
+    mockAdapter.executeQuery.mockResolvedValue({
+      rows: [],
+      rowsAffected: 0,
+      executionTimeMs: 1,
+    });
+    await handleUnusedIndexes(
+      mockAdapter as unknown as PostgresAdapter,
+      { limit: 0 },
+    );
+    expect(String(mockAdapter.executeQuery.mock.calls.at(-1)?.[0])).toContain(
+      "LIMIT 10000",
+    );
+    await handleDuplicateIndexes(
+      mockAdapter as unknown as PostgresAdapter,
+      { limit: 0 },
+    );
+    expect(String(mockAdapter.executeQuery.mock.calls.at(-1)?.[0])).toContain(
+      "LIMIT 10000",
+    );
+
+    // M6: PostGIS strict numeric parsing rejects invalid strings instead of dropping them
+    expect(
+      GeometryDistanceSchema.safeParse({
+        table: "places",
+        point: { lat: 37.77, lng: -122.41 },
+        maxDistance: "500m",
+      }).success,
+    ).toBe(false);
+    expect(
+      GeometryDistanceSchema.safeParse({
+        table: "places",
+        point: { lat: 37.77, lng: -122.41 },
+        maxDistance: "0x10",
+      }).success,
+    ).toBe(false);
+    expect(
+      GeometryDistanceSchema.safeParse({
+        table: "places",
+        point: { lat: 37.77, lng: -122.41 },
+        maxDistance: "1e2",
+      }).success,
+    ).toBe(false);
+    expect(
+      GeometryDistanceSchema.safeParse({
+        table: "places",
+        point: { lat: 37.77, lng: -122.41 },
+        maxDistance: "500",
+      }).success,
+    ).toBe(true);
   });
 });

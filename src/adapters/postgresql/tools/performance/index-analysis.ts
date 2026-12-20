@@ -93,7 +93,7 @@ function buildUnusedIndexesFilters(parsed: {
   return { whereClause, minSizeFilter, queryParams };
 }
 
-async function handleUnusedIndexes(
+export async function handleUnusedIndexes(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
@@ -106,7 +106,7 @@ async function handleUnusedIndexes(
     ) {
       throw new ValidationError("limit must be a non-negative integer");
     }
-    const limit = rawLimit === undefined ? 20 : rawLimit === 0 ? null : rawLimit;
+    const limit = rawLimit === undefined ? 20 : rawLimit === 0 ? 10_000 : rawLimit;
 
     if (parsed.schema !== undefined) {
       await validatePerformanceTableExists(adapter, undefined, parsed.schema);
@@ -209,7 +209,7 @@ function buildDuplicateIndexesCte(schemaFilter: string): string {
   )`;
 }
 
-async function handleDuplicateIndexes(
+export async function handleDuplicateIndexes(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
@@ -222,7 +222,7 @@ async function handleDuplicateIndexes(
     ) {
       throw new ValidationError("limit must be a non-negative integer");
     }
-    const limit = rawLimit === undefined ? 50 : rawLimit === 0 ? null : rawLimit;
+    const limit = rawLimit === undefined ? 50 : rawLimit === 0 ? 10_000 : rawLimit;
 
     if (parsed.schema !== undefined) {
       await validatePerformanceTableExists(adapter, undefined, parsed.schema);

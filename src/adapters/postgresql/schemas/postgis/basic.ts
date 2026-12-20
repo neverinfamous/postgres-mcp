@@ -15,10 +15,12 @@ import {
   convertToMeters,
   PointSchemaBase,
 } from "./utils.js";
-import {
-  coerceNumber,
-  coerceStrictNumber,
-} from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+
+const OptionalNumInput = z.union([z.number(), z.string()]).optional();
+const StrictFiniteNumSchema = z
+  .preprocess(coerceStrictNumber, z.number().optional())
+  .optional();
 
 // =============================================================================
 // pg_geometry_column
@@ -109,50 +111,17 @@ export const GeometryDistanceSchemaBase = z.object({
   point: PointSchemaBase.optional().describe(
     "Reference point (supports lat/lng, latitude/longitude, or x/y)",
   ),
-  lat: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Latitude (-90 to 90)"),
-  latitude: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lat"),
-  lng: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Longitude (-180 to 180)"),
-  lon: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lng"),
-  longitude: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lng"),
-  x: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("X coordinate"),
-  y: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Y coordinate"),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Max results"),
-  maxDistance: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Max distance (in meters by default)"),
-  radius: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for maxDistance"),
-  distance: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for maxDistance"),
+  lat: OptionalNumInput.describe("Latitude (-90 to 90)"),
+  latitude: OptionalNumInput.describe("Alias for lat"),
+  lng: OptionalNumInput.describe("Longitude (-180 to 180)"),
+  lon: OptionalNumInput.describe("Alias for lng"),
+  longitude: OptionalNumInput.describe("Alias for lng"),
+  x: OptionalNumInput.describe("X coordinate"),
+  y: OptionalNumInput.describe("Y coordinate"),
+  limit: OptionalNumInput.describe("Max results"),
+  maxDistance: OptionalNumInput.describe("Max distance (in meters by default)"),
+  radius: OptionalNumInput.describe("Alias for maxDistance"),
+  distance: OptionalNumInput.describe("Alias for maxDistance"),
   unit: z
     .string()
     .optional()
@@ -163,7 +132,22 @@ export const GeometryDistanceSchemaBase = z.object({
 });
 
 export const GeometryDistanceSchema = z
-  .preprocess(preprocessPostgisParams, GeometryDistanceSchemaBase)
+  .preprocess(
+    preprocessPostgisParams,
+    GeometryDistanceSchemaBase.extend({
+      lat: StrictFiniteNumSchema,
+      latitude: StrictFiniteNumSchema,
+      lng: StrictFiniteNumSchema,
+      lon: StrictFiniteNumSchema,
+      longitude: StrictFiniteNumSchema,
+      x: StrictFiniteNumSchema,
+      y: StrictFiniteNumSchema,
+      limit: StrictFiniteNumSchema,
+      maxDistance: StrictFiniteNumSchema,
+      radius: StrictFiniteNumSchema,
+      distance: StrictFiniteNumSchema,
+    }),
+  )
   .transform((data) => {
     let point = preprocessPoint(data.point, false);
     if (!point) {
@@ -241,45 +225,33 @@ export const PointInPolygonSchemaBase = z.object({
   point: PointSchemaBase.optional().describe(
     "Point to check (supports lat/lng, latitude/longitude, or x/y)",
   ),
-  lat: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Latitude (-90 to 90)"),
-  latitude: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lat"),
-  lng: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Longitude (-180 to 180)"),
-  lon: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lng"),
-  longitude: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lng"),
-  x: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("X coordinate"),
-  y: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Y coordinate"),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe(
-      "Maximum rows to return (default: 10 to prevent large payloads, max: 1000; 0 = up to 1000)",
-    ),
+  lat: OptionalNumInput.describe("Latitude (-90 to 90)"),
+  latitude: OptionalNumInput.describe("Alias for lat"),
+  lng: OptionalNumInput.describe("Longitude (-180 to 180)"),
+  lon: OptionalNumInput.describe("Alias for lng"),
+  longitude: OptionalNumInput.describe("Alias for lng"),
+  x: OptionalNumInput.describe("X coordinate"),
+  y: OptionalNumInput.describe("Y coordinate"),
+  limit: OptionalNumInput.describe(
+    "Maximum rows to return (default: 10 to prevent large payloads, max: 1000; 0 = up to 1000)",
+  ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
 export const PointInPolygonSchema = z
-  .preprocess(preprocessPostgisParams, PointInPolygonSchemaBase)
+  .preprocess(
+    preprocessPostgisParams,
+    PointInPolygonSchemaBase.extend({
+      lat: StrictFiniteNumSchema,
+      latitude: StrictFiniteNumSchema,
+      lng: StrictFiniteNumSchema,
+      lon: StrictFiniteNumSchema,
+      longitude: StrictFiniteNumSchema,
+      x: StrictFiniteNumSchema,
+      y: StrictFiniteNumSchema,
+      limit: StrictFiniteNumSchema,
+    }),
+  )
   .transform((data) => {
     let point = preprocessPoint(data.point, false);
     if (!point) {

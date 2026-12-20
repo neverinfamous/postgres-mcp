@@ -69,7 +69,7 @@ function preprocessCreateIndexParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["table"] = parts[1];
     }
@@ -93,6 +93,9 @@ function preprocessCreateIndexParams(input: unknown): unknown {
   // Support 'method' as alias for 'type' (common terminology)
   if (result["method"] !== undefined && result["type"] === undefined) {
     result["type"] = result["method"];
+  }
+  if (typeof result["method"] === "string") {
+    result["method"] = result["method"].toLowerCase();
   }
 
   // Normalize type to lowercase

@@ -52,7 +52,18 @@ const RELATION_TOOLS_USING_NAME = new Set([
   "pg_doc_drop_collection",
 ]);
 
-const SQL_ARG_KEYS = ["sql", "query", "query1", "query2", "sql1", "sql2"] as const;
+const SQL_ARG_KEYS = [
+  "sql",
+  "query",
+  "query1",
+  "query2",
+  "sql1",
+  "sql2",
+  "sqlA",
+  "sqlB",
+  "queryA",
+  "queryB",
+] as const;
 
 function splitQualifiedRelation(
   rawTable: string,
@@ -107,10 +118,15 @@ function extractTargetsFromArgs(
     }
   }
 
+  let hasTargetlessStatement = false;
   for (const sqlKey of SQL_ARG_KEYS) {
     const sqlVal = args[sqlKey];
     if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
-      for (const rel of extractSqlRelations(sqlVal)) {
+      const extracted = extractSqlRelations(sqlVal);
+      if (extracted.length === 0) {
+        hasTargetlessStatement = true;
+      }
+      for (const rel of extracted) {
         // [INVARIANT]: Raw SQL ignores args.schema; unqualified relations resolve against "public".
         targets.push({
           schema: rel.schema ?? "public",
@@ -120,7 +136,6 @@ function extractTargetsFromArgs(
     }
   }
 
-  let hasTargetlessStatement = false;
   if (Array.isArray(args["statements"])) {
     for (const stmt of args["statements"]) {
       const stmtSql = isRecord(stmt)

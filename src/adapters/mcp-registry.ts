@@ -293,7 +293,7 @@ function formatPlainToolResult(result: unknown): {
       {
         type: "text" as const,
         text:
-          typeof result === "string" ? result : JSON.stringify(result, null, 2),
+          typeof result === "string" ? result : (JSON.stringify(result, null, 2) ?? ""),
       },
     ],
   };
@@ -423,7 +423,7 @@ async function invokeResourceSafely(
     ? result
     : isRecord(result)
       ? serializeWithTokenEstimate(result, true)
-      : JSON.stringify(result, null, 2);
+      : (JSON.stringify(result, null, 2) ?? "");
 }
 
 export function registerSingleResource(

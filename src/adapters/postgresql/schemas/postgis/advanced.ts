@@ -7,10 +7,12 @@
 import { z } from "zod";
 
 import { preprocessPostgisParams, convertToMeters } from "./utils.js";
-import {
-  coerceNumber,
-  coerceStrictNumber,
-} from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+
+const OptionalNumInput = z.union([z.number(), z.string()]).optional();
+const StrictFiniteNumSchema = z
+  .preprocess(coerceStrictNumber, z.number().optional())
+  .optional();
 
 const StrictSridSchema = z
   .preprocess(
@@ -51,10 +53,9 @@ export const GeoTransformSchemaBase = z.object({
     .optional()
     .describe("Alias for toSrid"),
   where: z.string().optional().describe("Filter condition"),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Maximum rows to return (max: 1000; 0 = up to 1000)"),
+  limit: OptionalNumInput.describe(
+    "Maximum rows to return (max: 1000; 0 = up to 1000)",
+  ),
 });
 
 export const GeoTransformSchema = z
@@ -65,6 +66,7 @@ export const GeoTransformSchema = z
       sourceSrid: StrictSridSchema,
       toSrid: StrictSridSchema,
       targetSrid: StrictSridSchema,
+      limit: StrictFiniteNumSchema,
     }),
   )
   .transform((data) => ({
@@ -120,56 +122,52 @@ export const GeoClusterSchemaBase = z.object({
     .optional()
     .describe("Clustering method (dbscan, kmeans - default: dbscan)"),
   algorithm: z.string().optional().describe("Alias for method"),
-  eps: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("DBSCAN: Distance threshold"),
-  distance: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for eps"),
-  radius: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for eps"),
-  epsg: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for eps (user typo fallback)"),
-  minPoints: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("DBSCAN: Minimum points per cluster"),
-  numClusters: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("K-Means: Number of clusters"),
-  k: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for numClusters"),
-  clusters: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for numClusters"),
+  eps: OptionalNumInput.describe("DBSCAN: Distance threshold"),
+  distance: OptionalNumInput.describe("Alias for eps"),
+  radius: OptionalNumInput.describe("Alias for eps"),
+  epsg: OptionalNumInput.describe("Alias for eps (user typo fallback)"),
+  minPoints: OptionalNumInput.describe("DBSCAN: Minimum points per cluster"),
+  numClusters: OptionalNumInput.describe("K-Means: Number of clusters"),
+  k: OptionalNumInput.describe("Alias for numClusters"),
+  clusters: OptionalNumInput.describe("Alias for numClusters"),
   params: z
     .object({
-      eps: z.preprocess(coerceNumber, z.number().optional()).optional(),
-      minPoints: z.preprocess(coerceNumber, z.number().optional()).optional(),
-      numClusters: z.preprocess(coerceNumber, z.number().optional()).optional(),
-      k: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      eps: OptionalNumInput,
+      minPoints: OptionalNumInput,
+      numClusters: OptionalNumInput,
+      k: OptionalNumInput,
     })
     .optional()
     .describe("Algorithm parameters object (top-level params take precedence)"),
   where: z.string().optional().describe("WHERE clause filter"),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Maximum rows to return (max: 1000; 0 = up to 1000)"),
+  limit: OptionalNumInput.describe(
+    "Maximum rows to return (max: 1000; 0 = up to 1000)",
+  ),
 });
 
 export const GeoClusterSchema = z
-  .preprocess(preprocessPostgisParams, GeoClusterSchemaBase)
+  .preprocess(
+    preprocessPostgisParams,
+    GeoClusterSchemaBase.extend({
+      eps: StrictFiniteNumSchema,
+      distance: StrictFiniteNumSchema,
+      radius: StrictFiniteNumSchema,
+      epsg: StrictFiniteNumSchema,
+      minPoints: StrictFiniteNumSchema,
+      numClusters: StrictFiniteNumSchema,
+      k: StrictFiniteNumSchema,
+      clusters: StrictFiniteNumSchema,
+      params: z
+        .object({
+          eps: StrictFiniteNumSchema,
+          minPoints: StrictFiniteNumSchema,
+          numClusters: StrictFiniteNumSchema,
+          k: StrictFiniteNumSchema,
+        })
+        .optional(),
+      limit: StrictFiniteNumSchema,
+    }),
+  )
   .transform((data) => {
     const paramsObj = data.params ?? {};
     return {
@@ -214,30 +212,20 @@ export const GeometryBufferSchemaBase = z.object({
     .string()
     .optional()
     .describe("Alias for geometry (GeoJSON format)"),
-  distance: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Buffer distance (in meters by default)"),
-  radius: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for distance"),
-  meters: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Alias for distance"),
+  distance: OptionalNumInput.describe(
+    "Buffer distance (in meters by default)",
+  ),
+  radius: OptionalNumInput.describe("Alias for distance"),
+  meters: OptionalNumInput.describe("Alias for distance"),
   unit: z
     .string()
     .optional()
     .describe(
       "Distance unit (meters, kilometers, miles, m, km, mi - default: meters)",
     ),
-  simplify: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe(
-      "Simplification tolerance in meters (default: none). Higher values = fewer points. Set to reduce payload size.",
-    ),
+  simplify: OptionalNumInput.describe(
+    "Simplification tolerance in meters (default: none). Higher values = fewer points. Set to reduce payload size.",
+  ),
   srid: z
     .union([z.number(), z.string()])
     .optional()
@@ -245,6 +233,10 @@ export const GeometryBufferSchemaBase = z.object({
 });
 
 export const GeometryBufferSchema = GeometryBufferSchemaBase.extend({
+  distance: StrictFiniteNumSchema,
+  radius: StrictFiniteNumSchema,
+  meters: StrictFiniteNumSchema,
+  simplify: StrictFiniteNumSchema,
   srid: StrictSridSchema,
 })
   .transform(

@@ -277,7 +277,7 @@ function preprocessDropIndexParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = result["name"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["name"] = parts[1];
     }
@@ -310,7 +310,7 @@ export const DropIndexSchemaBase = z.object({
 });
 
 // Transformed schema for handler validation
-const DropIndexSchema = z
+export const DropIndexSchema = z
   .preprocess(preprocessDropIndexParams, DropIndexSchemaBase)
   .transform((data) => ({
     ...data,
