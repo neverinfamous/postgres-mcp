@@ -164,7 +164,7 @@ export function createStatsTopNTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_stats_top_n",
     description:
-      "Get the top N rows ranked by a column. Auto-excludes long-content columns (text, json, bytea) from output unless selectColumns is specified. Warning: Using a large 'n' (e.g., > 1000) will result in massive JSON payloads.",
+      "Get the top N rows ranked by a column (default 10, capped at 100). Auto-excludes long-content columns (text, json, bytea) from output unless selectColumns is specified.",
     group: "stats",
     inputSchema: StatsTopNSchemaBase.partial(),
     outputSchema: StatsTopNOutputSchema,
