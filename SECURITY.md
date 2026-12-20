@@ -59,7 +59,7 @@ Code Mode executes JavaScript exclusively inside **memory-isolated, single-use V
 - **Constant-Time Bearer Auth**: Simple `--auth-token` checks compare SHA-256 digests via `crypto.timingSafeEqual`.
 - **Strict Host, Body & Session Isolation**:
   - `validateHostHeader()` runs on every HTTP request and rejects path/userinfo/query characters (`@`, `/`, `\`, `?`, `#`).
-  - `readBody()` enforces `maxBodySize` (default `1 MB`), JSON nesting depth `<= 32`, and JSON-RPC batch size `<= 16`.
+  - `readBody()` enforces `maxBodySize` (default `1 MB`), JSON nesting depth `<= 32`, and JSON-RPC batch size `<= 16`; `validatePostContentType()` rejects missing, empty, or non-JSON `Content-Type` headers on `POST /mcp` with HTTP `415`.
   - Stateful `Mcp-Session-Id` sessions are managed by `StreamableSessionManager`: bound to the authenticated principal (returning `403` on cross-principal reuse), isolated via per-session `PostgresMcpServer` instances (`bindGlobalLogger: false`), capped at `1,000` global / `50` per-principal sessions, swept every `1 minute` with a `30-minute` idle timeout and `24-hour` absolute TTL, and protected by `inFlightRequests` reference counting so active streaming tools are never evicted mid-call.
   - Rate limiting extracts the rightmost non-private `X-Forwarded-For` hop when `trustProxy: true` and caps tracked IP buckets at `10,000`.
 - **Docker Container (`Dockerfile`)**: Multi-stage `node:24-alpine` + `pnpm --frozen-lockfile` build running as non-root `appuser` (`UID 1001`) with `ENV HOST=127.0.0.1` by default.

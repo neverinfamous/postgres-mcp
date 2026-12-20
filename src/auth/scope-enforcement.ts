@@ -119,13 +119,18 @@ function extractTargetsFromArgs(
     }
   }
 
+  let hasTargetlessStatement = false;
   if (Array.isArray(args["statements"])) {
     for (const stmt of args["statements"]) {
       const stmtSql = isRecord(stmt)
         ? (stmt["sql"] ?? stmt["query"])
         : undefined;
       if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
-        for (const rel of extractSqlRelations(stmtSql)) {
+        const extracted = extractSqlRelations(stmtSql);
+        if (extracted.length === 0) {
+          hasTargetlessStatement = true;
+        }
+        for (const rel of extracted) {
           targets.push({
             schema: rel.schema ?? defaultSchema,
             table: rel.table,
@@ -133,6 +138,10 @@ function extractTargetsFromArgs(
         }
       }
     }
+  }
+
+  if (hasTargetlessStatement) {
+    return [];
   }
 
   if (targets.length === 0 && explicitSchema !== undefined) {

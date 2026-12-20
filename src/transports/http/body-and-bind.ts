@@ -112,14 +112,27 @@ export function assertHttpBindIsSafe(
 
 /**
  * Validate `Content-Type` on POST requests. Returns `false` and writes `415`
- * when a non-JSON media type is supplied.
+ * when the header is missing, empty, or not a JSON media type.
  */
 export function validatePostContentType(
   req: IncomingMessage,
   res: ServerResponse,
 ): boolean {
   const rawHeader = req.headers["content-type"];
-  if (typeof rawHeader !== "string" || rawHeader.trim() === "") return true;
+  if (typeof rawHeader !== "string" || rawHeader.trim() === "") {
+    res.writeHead(415, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: {
+          code: -32600,
+          message: "Unsupported Media Type: expected application/json",
+        },
+        id: null,
+      }),
+    );
+    return false;
+  }
 
   const mediaType = (rawHeader.split(";")[0] ?? "").trim().toLowerCase();
   if (

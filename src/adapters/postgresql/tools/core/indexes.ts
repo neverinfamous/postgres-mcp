@@ -31,6 +31,21 @@ import {
   IndexOperationOutputSchema,
 } from "./schemas/index.js";
 
+const MAX_INDEX_LIMIT = 10_000;
+
+function resolveIndexLimit(
+  raw: number | undefined,
+  defaultLimit: number,
+): number {
+  if (raw === undefined) return defaultLimit;
+  if (!Number.isSafeInteger(raw) || raw < 1 || raw > MAX_INDEX_LIMIT) {
+    throw new ValidationError(
+      `limit must be a positive safe integer up to ${String(MAX_INDEX_LIMIT)}`,
+    );
+  }
+  return raw;
+}
+
 /**
  * Get indexes for a table
  */
@@ -56,7 +71,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
               : indexes;
 
           // Apply limit (default 100 for all-indexes query to avoid overwhelming results)
-          const effectiveLimit = limit ?? 100;
+          const effectiveLimit = resolveIndexLimit(limit, 100);
           const limited = filtered.slice(0, effectiveLimit);
           const totalCount = filtered.length;
 
@@ -99,7 +114,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
 
         // Apply limit (default 1000)
         const totalCount = indexes.length;
-        const effectiveLimit = limit ?? 1000;
+        const effectiveLimit = resolveIndexLimit(limit, 1000);
         const limited = indexes.slice(0, effectiveLimit);
 
         return {

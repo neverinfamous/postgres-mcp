@@ -61,7 +61,7 @@ export const StatsLagLeadSchemaBase = z.object({
   offset: z
     .unknown()
     .optional()
-    .describe("Number of rows to look back/ahead (default: 1)"),
+    .describe("Number of rows to look back/ahead (default: 1, max: 10000)"),
   defaultValue: z
     .string()
     .optional()
@@ -108,7 +108,7 @@ export const StatsMovingAvgSchemaBase = z.object({
   windowSize: z
     .unknown()
     .optional()
-    .describe("Number of rows in the moving window"),
+    .describe("Number of rows in the moving window (default: 3, max: 10000)"),
   partitionBy: z.string().optional().describe("Column(s) to partition by"),
   selectColumns: z
     .array(z.string())
@@ -129,7 +129,7 @@ export const StatsNtileSchemaBase = z.object({
   buckets: z
     .unknown()
     .optional()
-    .describe("Number of buckets (e.g., 4 for quartiles)"),
+    .describe("Number of buckets (e.g., 4 for quartiles, default: 4, max: 10000)"),
   partitionBy: z.string().optional().describe("Column(s) to partition by"),
   selectColumns: z
     .array(z.string())

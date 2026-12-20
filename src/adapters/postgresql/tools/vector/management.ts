@@ -18,6 +18,11 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import {
   checkTableAndColumn,
   checkVectorColumnType,
   truncateVector,
@@ -127,6 +132,22 @@ async function handleVectorIndexOptimize(
     const rawDim = dimResult.rows?.[0]?.["dimensions"];
     const dimensions = typeof rawDim === "number" ? rawDim : undefined;
 
+    const existingIndexes = (indexResult.rows ?? []).map((row) => {
+      const next: Record<string, unknown> = { ...row };
+      if (typeof next["indexname"] === "string") {
+        next["indexname"] = sanitizeLogText(next["indexname"]);
+      }
+      if (typeof next["indexdef"] === "string") {
+        const rawDef = next["indexdef"];
+        const bounded = rawDef.length > 8_192 ? rawDef.slice(0, 8_192) : rawDef;
+        next["indexdef"] = fenceUntrustedContent(
+          redactPgSqlLiterals(sanitizeLogText(bounded)),
+          4_096,
+        );
+      }
+      return next;
+    });
+
     return {
       success: true,
       table: parsed.table,
@@ -134,7 +155,7 @@ async function handleVectorIndexOptimize(
       dimensions,
       estimatedRows: rows,
       tableSize,
-      existingIndexes: indexResult.rows,
+      existingIndexes,
       recommendations: buildIndexRecommendations(rows, dimensions),
     };
   } catch (error: unknown) {

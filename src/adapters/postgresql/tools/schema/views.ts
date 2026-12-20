@@ -292,7 +292,8 @@ async function handleCreateView(
           `Invalid checkOption "${sanitizeLogText(checkOption)}". Allowed: none, local, cascaded`,
         );
       }
-      checkClause = ` WITH ${normalizedCheck} CHECK OPTION`;
+      // [INVARIANT]: Leading newline prevents a trailing `--` comment in `query` from commenting out CHECK OPTION.
+      checkClause = `\nWITH ${normalizedCheck} CHECK OPTION`;
     }
 
     const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;

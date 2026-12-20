@@ -228,6 +228,26 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
         ),
       ).toBe(true);
     });
+
+    it("rejects missing or empty Content-Type with 415", () => {
+      const resMissing = createMockResponse();
+      expect(
+        validatePostContentType(
+          createMockRequest({ method: "POST", headers: {} }),
+          resMissing,
+        ),
+      ).toBe(false);
+      expect(resMissing._statusCode).toBe(415);
+
+      const resEmpty = createMockResponse();
+      expect(
+        validatePostContentType(
+          createMockRequest({ method: "POST", headers: { "content-type": "   " } }),
+          resEmpty,
+        ),
+      ).toBe(false);
+      expect(resEmpty._statusCode).toBe(415);
+    });
   });
 
   describe("Unified batch limit & BodyReadError JSON-RPC code", () => {

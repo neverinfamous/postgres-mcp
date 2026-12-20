@@ -7,50 +7,26 @@
  */
 
 import { tokenizePgSql, type PgToken } from "./pg-sql-lexer.js";
+import {
+  CLAUSE_SKIP_MODIFIERS,
+  FROM_CLAUSE_END_KEYWORDS,
+  FROM_SKIP_MODIFIERS,
+  MAINTENANCE_OPTION_KEYWORDS,
+  MULTI_RELATION_CLAUSE_KEYWORDS,
+  MULTI_RELATION_TERMINATORS,
+  NON_RELATION_ON_TARGETS,
+  RELATION_PREDECESSORS,
+  SUBQUERY_OPENERS,
+} from "./pg-sql-relations-keywords.js";
 
 export interface ExtractedSqlRelation {
   readonly schema?: string;
   readonly table: string;
 }
 
-const RELATION_PREDECESSORS = new Set([
-  "FROM",
-  "USING",
-  "JOIN",
-  "INTO",
-  "UPDATE",
-  "TABLE",
-  "TRUNCATE",
-  "COPY",
-]);
-
-const FROM_CLAUSE_END_KEYWORDS = new Set([
-  "WHERE",
-  "GROUP",
-  "ORDER",
-  "LIMIT",
-  "OFFSET",
-  "FETCH",
-  "HAVING",
-  "WINDOW",
-  "UNION",
-  "INTERSECT",
-  "EXCEPT",
-  "RETURNING",
-  "SET",
-  "FOR",
-  "VALUES",
-  "INTO",
-  "SELECT",
-]);
-
-const SUBQUERY_OPENERS = new Set(["SELECT", "WITH", "VALUES", "TABLE"]);
-
 function cteKey(tok: PgToken): string {
   return tok.kind === "ident" ? tok.raw : tok.lower;
 }
-
-const FROM_SKIP_MODIFIERS = new Set(["ONLY", "LATERAL", "ROWS", "FROM"]);
 
 type RangeMode = "dfs" | "fromList";
 
@@ -249,6 +225,29 @@ function shouldDispatchUsingParen(
   return false;
 }
 
+function handleFromUsing(
+  tokens: readonly PgToken[],
+  parenEnd: Int32Array,
+  idx: number,
+  end: number,
+  seenJoin: boolean,
+  cteNames: ReadonlySet<string>,
+  relations: ExtractedSqlRelation[],
+  pendingRanges: RelationRange[],
+  depth: number,
+): { nextIdx: number; expectRelation: boolean; seenJoin: boolean } {
+  if (tokens[idx + 1]?.kind === "lparen") {
+    const grp = parenGroupBounds(parenEnd, idx + 1, tokens.length, end);
+    const innerFirst = tokens[idx + 2];
+    const isSubquery = innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
+    if (shouldDispatchUsingParen(tokens, idx + 2, grp.innerEnd, seenJoin)) {
+      dispatchSubRange(tokens, parenEnd, idx + 2, grp.innerEnd, cteNames, relations, pendingRanges, depth, isSubquery ? "dfs" : "fromList");
+    }
+    return { nextIdx: grp.nextIdx, expectRelation: false, seenJoin };
+  }
+  return { nextIdx: idx + 1, expectRelation: true, seenJoin: false };
+}
+
 function extractFromList(
   tokens: readonly PgToken[],
   parenEnd: Int32Array,
@@ -262,10 +261,25 @@ function extractFromList(
   let idx = startIdx;
   let expectRelation = true;
   let seenJoin = false;
+  let afterAs = false;
+  let prevWasDot = false;
   while (idx < end) {
     const tok = tokens[idx];
     if (tok === undefined || tok.kind === "semi") break;
-    if (tok.kind === "word" && FROM_CLAUSE_END_KEYWORDS.has(tok.upper)) break;
+    if (afterAs) {
+      afterAs = false;
+      prevWasDot = false;
+      expectRelation = false;
+      idx++;
+      continue;
+    }
+    if (!prevWasDot && tok.kind === "word" && FROM_CLAUSE_END_KEYWORDS.has(tok.upper)) break;
+    if (!expectRelation && tok.kind === "word" && tok.upper === "AS") {
+      afterAs = true;
+      prevWasDot = false;
+      idx++;
+      continue;
+    }
     if (tok.kind === "lparen") {
       const grp = parenGroupBounds(parenEnd, idx, tokens.length, end);
       const innerFirst = tokens[idx + 1];
@@ -278,51 +292,40 @@ function extractFromList(
       }
       idx = grp.nextIdx;
       expectRelation = false;
+      prevWasDot = false;
       continue;
     }
     if (tok.kind === "word" && tok.upper === "USING") {
-      if (tokens[idx + 1]?.kind === "lparen") {
-        const grp = parenGroupBounds(parenEnd, idx + 1, tokens.length, end);
-        const innerFirst = tokens[idx + 2];
-        const isSubquery = innerFirst?.kind === "word" && SUBQUERY_OPENERS.has(innerFirst.upper);
-        if (shouldDispatchUsingParen(tokens, idx + 2, grp.innerEnd, seenJoin)) {
-          dispatchSubRange(tokens, parenEnd, idx + 2, grp.innerEnd, cteNames, relations, pendingRanges, depth, isSubquery ? "dfs" : "fromList");
-        }
-        idx = grp.nextIdx;
-        expectRelation = false;
-      } else {
-        expectRelation = true;
-        seenJoin = false;
-        idx++;
-      }
+      const nextState = handleFromUsing(tokens, parenEnd, idx, end, seenJoin, cteNames, relations, pendingRanges, depth);
+      idx = nextState.nextIdx;
+      expectRelation = nextState.expectRelation;
+      seenJoin = nextState.seenJoin;
+      prevWasDot = false;
       continue;
     }
     if (tok.kind === "comma" || (tok.kind === "word" && tok.upper === "JOIN")) {
       expectRelation = true;
       seenJoin = tok.kind === "word" && tok.upper === "JOIN";
+      prevWasDot = false;
       idx++;
       continue;
     }
     if (!expectRelation) {
+      prevWasDot = tok.kind === "dot";
       idx++;
       continue;
     }
     if (tok.kind === "word" && FROM_SKIP_MODIFIERS.has(tok.upper)) {
+      prevWasDot = false;
       idx++;
       continue;
     }
     idx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, true, pendingRanges, depth);
     expectRelation = false;
+    prevWasDot = false;
   }
   return idx - 1;
 }
-
-const MULTI_RELATION_TERMINATORS = new Set([
-  "RESTART",
-  "CONTINUE",
-  "CASCADE",
-  "RESTRICT",
-]);
 
 function extractClauseRelations(
   tokens: readonly PgToken[],
@@ -334,18 +337,27 @@ function extractClauseRelations(
   pendingRanges: RelationRange[],
   depth: number,
   allowCommaList: boolean,
+  allowOptionsParen = false,
 ): number {
   let idx = clauseIdx + 1;
   let lastValidEnd = clauseIdx;
+  if (allowOptionsParen) {
+    while (
+      idx < end &&
+      tokens[idx]?.kind === "word" &&
+      CLAUSE_SKIP_MODIFIERS.has(tokens[idx]?.upper ?? "")
+    ) {
+      idx++;
+    }
+    if (tokens[idx]?.kind === "lparen") {
+      idx = Math.min(skipParenGroup(parenEnd, idx, tokens.length), end);
+    }
+  }
   while (idx < end) {
     while (
       idx < end &&
       tokens[idx]?.kind === "word" &&
-      (tokens[idx]?.upper === "ONLY" ||
-        tokens[idx]?.upper === "IF" ||
-        tokens[idx]?.upper === "EXISTS" ||
-        tokens[idx]?.upper === "NOT" ||
-        tokens[idx]?.upper === "LATERAL")
+      CLAUSE_SKIP_MODIFIERS.has(tokens[idx]?.upper ?? "")
     ) {
       idx++;
     }
@@ -410,21 +422,19 @@ function processRangeDfs(
       if (afterWith > i + 1) i = afterWith - 1;
       continue;
     }
+    if (tok.kind === "word" && tok.upper === "ON") {
+      const next = tokens[i + 1];
+      if (next !== undefined && !(next.kind === "word" && NON_RELATION_ON_TARGETS.has(next.upper))) {
+        const advancedTo = extractClauseRelations(tokens, parenEnd, i, end, activeCtes, relations, pendingRanges, depth, true, false);
+        if (advancedTo > i) i = advancedTo;
+      }
+      continue;
+    }
     if (tok.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) continue;
     const advancedTo =
       tok.upper === "FROM" || tok.upper === "USING"
         ? extractFromList(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth)
-        : extractClauseRelations(
-            tokens,
-            parenEnd,
-            i,
-            end,
-            activeCtes,
-            relations,
-            pendingRanges,
-            depth,
-            tok.upper === "TRUNCATE" || tok.upper === "TABLE",
-          );
+        : extractClauseRelations(tokens, parenEnd, i, end, activeCtes, relations, pendingRanges, depth, MULTI_RELATION_CLAUSE_KEYWORDS.has(tok.upper), MAINTENANCE_OPTION_KEYWORDS.has(tok.upper));
     if (advancedTo > i) i = advancedTo;
   }
 }

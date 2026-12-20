@@ -24,9 +24,12 @@ export const GetIndexesSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
   limit: z
     .number()
+    .int()
+    .min(1)
+    .max(10_000)
     .optional()
     .describe(
-      "Maximum indexes to return (default: 100 when no table specified)",
+      "Maximum indexes to return (default: 100 when no table specified, max: 10000)",
     ),
 });
 

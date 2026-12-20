@@ -23,6 +23,8 @@ import { extractSqlRelations } from "../utils/pg-sql-relations.js";
 import { getStatsTools } from "../adapters/postgresql/tools/stats/index.js";
 import { getBackupTools } from "../adapters/postgresql/tools/backup/index.js";
 import { getSchemaTools } from "../adapters/postgresql/tools/schema/index.js";
+import { getVectorTools } from "../adapters/postgresql/tools/vector/index.js";
+import { GetIndexesSchema } from "../adapters/postgresql/schemas/core/index-schemas.js";
 import { buildTableDdl } from "../audit/backup-capture.js";
 import { assertSafeSnapshotFilename } from "../audit/backup-sidecar.js";
 import { GeometryBufferSchema } from "../adapters/postgresql/schemas/postgis/advanced.js";
@@ -1245,5 +1247,152 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(() =>
       StatsTopNSchema.parse({ table: "t", column: "c", n: true }),
     ).toThrow();
+  });
+
+  it("blocks SET/VALUES alias bypasses (C1) and DDL/maintenance target omissions (H1) in extractSqlRelations & authorizeToolCall", () => {
+    const aliasSet = extractSqlRelations("SELECT * FROM public.allowed AS set, private.secrets");
+    expect(aliasSet).toContainEqual({ schema: "private", table: "secrets" });
+    const aliasBareSet = extractSqlRelations("SELECT * FROM public.allowed set, private.secrets");
+    expect(aliasBareSet).toContainEqual({ schema: "private", table: "secrets" });
+    const aliasValues = extractSqlRelations("SELECT * FROM public.allowed AS values, private.secrets");
+    expect(aliasValues).toContainEqual({ schema: "private", table: "secrets" });
+
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_read_query",
+        { sql: "SELECT * FROM public.allowed AS set, private.secrets" },
+      ),
+    ).toThrow();
+
+    expect(extractSqlRelations("CREATE INDEX idx ON private.secrets (id)")).toContainEqual({
+      schema: "private",
+      table: "secrets",
+    });
+    expect(extractSqlRelations("ALTER TABLE public.allowed INHERIT private.secrets")).toContainEqual({
+      schema: "private",
+      table: "secrets",
+    });
+    expect(extractSqlRelations("DROP MATERIALIZED VIEW IF EXISTS private.secret_view, public.v")).toContainEqual({
+      schema: "private",
+      table: "secret_view",
+    });
+    expect(extractSqlRelations("VACUUM (ANALYZE, VERBOSE) private.secrets")).toContainEqual({
+      schema: "private",
+      table: "secrets",
+    });
+    expect(extractSqlRelations("CREATE TABLE public.c (LIKE private.secrets)")).toContainEqual({
+      schema: "private",
+      table: "secrets",
+    });
+
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:allowed"] },
+        "pg_transaction_execute",
+        { statements: [{ sql: "SELECT 1 FROM public.allowed" }, { sql: "CREATE INDEX idx ON private.secrets (id)" }] },
+      ),
+    ).toThrow();
+
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:allowed"] },
+        "pg_transaction_execute",
+        { statements: [{ sql: "SELECT 1 FROM public.allowed" }, { sql: "SELECT 1" }] },
+      ),
+    ).toThrow();
+  });
+
+  it("bounds GetIndexesSchema.limit (M2), stats window ints (M6), fences catalog/vector SQL (M3/M4/M7), and newline-protects view CHECK OPTION (M5)", async () => {
+    expect(() => GetIndexesSchema.parse({ limit: -1 })).toThrow();
+    expect(() => GetIndexesSchema.parse({ limit: 100_000 })).toThrow();
+    expect(GetIndexesSchema.parse({ limit: 100 }).limit).toBe(100);
+
+    const mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "pub\u202elic",
+          name: "f\u0000n",
+          arguments: "p text DEFAULT 'secret_arg'",
+          returns: "text",
+          language: "sql",
+          volatility: "s",
+        },
+      ],
+    });
+    const listFns = getSchemaTools(mockAdapter as unknown as PostgresAdapter).find(
+      (t) => t.name === "pg_list_functions",
+    )!;
+    const fnRes = (await listFns.handler({}, createMockRequestContext())) as {
+      functions: Record<string, unknown>[];
+    };
+    expect(fnRes.functions[0]?.["schema"]).toBe("pub lic");
+    expect(String(fnRes.functions[0]?.["arguments"])).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(String(fnRes.functions[0]?.["arguments"])).not.toContain("secret_arg");
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          table_name: "t",
+          name: "chk",
+          type: "check",
+          definition: "CHECK ((col <> 'secret_chk'))",
+        },
+      ],
+    });
+    const listConstraints = getSchemaTools(mockAdapter as unknown as PostgresAdapter).find(
+      (t) => t.name === "pg_list_constraints",
+    )!;
+    const cRes = (await listConstraints.handler({}, createMockRequestContext())) as {
+      constraints: Record<string, unknown>[];
+    };
+    expect(String(cRes.constraints[0]?.["definition"])).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(String(cRes.constraints[0]?.["definition"])).not.toContain("secret_chk");
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const createView = getSchemaTools(mockAdapter as unknown as PostgresAdapter).find(
+      (t) => t.name === "pg_create_view",
+    )!;
+    await createView.handler(
+      { name: "v_safe", query: "SELECT 1 -- trailing comment", checkOption: "cascaded" },
+      createMockRequestContext(),
+    );
+    const viewSql = String(mockAdapter.executeQuery.mock.calls.at(-1)?.[0] ?? "");
+    expect(viewSql).toContain("\nWITH CASCADED CHECK OPTION");
+
+    const lagTool = getStatsTools(mockAdapter as unknown as PostgresAdapter).find(
+      (t) => t.name === "pg_stats_lag_lead",
+    )!;
+    const lagRes = (await lagTool.handler(
+      { table: "t", column: "v", orderBy: "id", direction: "lag", offset: 50_000 },
+      createMockRequestContext(),
+    )) as { success: boolean; error?: string };
+    expect(lagRes.success).toBe(false);
+    expect(lagRes.error).toMatch(/10000/);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ data_type: "USER-DEFINED", udt_name: "vector" }] })
+      .mockResolvedValueOnce({ rows: [{ estimated_rows: 100, table_size: "8 kB" }] })
+      .mockResolvedValueOnce({ rows: [{ dimensions: 3 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            indexname: "idx\u0000_vec",
+            indexdef: "CREATE INDEX idx_vec ON t USING hnsw (emb vector_cosine_ops) WHERE tag = 'secret_idx'",
+          },
+        ],
+      });
+    const optTool = getVectorTools(mockAdapter as unknown as PostgresAdapter).find(
+      (t) => t.name === "pg_vector_index_optimize",
+    )!;
+    const optRes = (await optTool.handler(
+      { table: "t", column: "emb" },
+      createMockRequestContext(),
+    )) as { existingIndexes: Record<string, unknown>[] };
+    expect(optRes.existingIndexes[0]?.["indexname"]).toBe("idx _vec");
+    expect(String(optRes.existingIndexes[0]?.["indexdef"])).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(String(optRes.existingIndexes[0]?.["indexdef"])).not.toContain("secret_idx");
   });
 });

@@ -16,6 +16,11 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import {
   ListFunctionsSchemaBase,
   ListFunctionsSchema,
   ListTriggersSchemaBase,
@@ -29,6 +34,26 @@ import {
 } from "../../schemas/index.js";
 
 const MAX_CATALOG_LIMIT = 10_000;
+const MAX_CATALOG_SQL_CHARS = 4_096;
+
+function sanitizeAndFenceSqlField(raw: unknown): unknown {
+  if (typeof raw !== "string") return raw;
+  const bounded = raw.length > MAX_CATALOG_SQL_CHARS * 2 ? raw.slice(0, MAX_CATALOG_SQL_CHARS * 2) : raw;
+  return fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(bounded)), MAX_CATALOG_SQL_CHARS);
+}
+
+function sanitizeCatalogRow(
+  row: Record<string, unknown>,
+  identKeys: readonly string[],
+  sqlKeys: readonly string[],
+): Record<string, unknown> {
+  const next: Record<string, unknown> = { ...row };
+  for (const k of identKeys) {
+    if (typeof next[k] === "string") next[k] = sanitizeLogText(next[k]);
+  }
+  for (const k of sqlKeys) next[k] = sanitizeAndFenceSqlField(next[k]);
+  return next;
+}
 
 function resolveCatalogLimit(raw: number | undefined): number {
   if (raw === undefined) return 50;
@@ -226,7 +251,9 @@ async function handleListFunctions(
         : await adapter.executeQuery(sql);
     const allRows = result.rows ?? [];
     const truncated = limitVal > 0 && allRows.length > limitVal;
-    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
+    const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
+      sanitizeCatalogRow(r, ["schema", "name", "language"], ["arguments", "returns"]),
+    );
     return {
       functions: rows,
       count: rows.length,
@@ -434,7 +461,9 @@ async function handleListConstraints(
 
     const allRows = result.rows ?? [];
     const truncated = limitVal > 0 && allRows.length > limitVal;
-    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
+    const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
+      sanitizeCatalogRow(r, ["schema", "table_name", "name"], ["definition"]),
+    );
     return {
       constraints: rows,
       count: rows.length,

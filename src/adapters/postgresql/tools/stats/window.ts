@@ -193,14 +193,24 @@ export function createStatsRankTool(adapter: PostgresAdapter): ToolDefinition {
 // LAG / LEAD
 // =============================================================================
 
+const MAX_WINDOW_INT = 10_000;
+
 function resolvePositiveWindowInt(
   val: unknown,
   defaultVal: number,
   paramName: string,
+  maxVal = MAX_WINDOW_INT,
 ): number {
   if (val === undefined) return defaultVal;
-  if (typeof val !== "number" || !Number.isSafeInteger(val) || val < 1) {
-    throw new ValidationError(`${paramName} must be a positive integer`);
+  if (
+    typeof val !== "number" ||
+    !Number.isSafeInteger(val) ||
+    val < 1 ||
+    val > maxVal
+  ) {
+    throw new ValidationError(
+      `${paramName} must be a positive integer up to ${String(maxVal)}`,
+    );
   }
   return val;
 }
