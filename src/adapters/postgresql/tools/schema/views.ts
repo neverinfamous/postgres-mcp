@@ -100,8 +100,11 @@ function truncateViewDefinitions(
     }
     const def = v["definition"];
     if (typeof def === "string") {
-      const redacted = redactPgSqlLiterals(sanitizeLogText(def));
-      const isTruncated = redacted.length > effectiveLimit;
+      // Bound input before full regex/literal redaction while leaving margin for literal masking
+      const scanCap = Math.max(effectiveLimit * 2, 16_384);
+      const bounded = def.length > scanCap ? def.slice(0, scanCap) : def;
+      const redacted = redactPgSqlLiterals(sanitizeLogText(bounded));
+      const isTruncated = def.length > scanCap || redacted.length > effectiveLimit;
       if (isTruncated) {
         truncatedCount++;
         next["definitionTruncated"] = true;

@@ -49,7 +49,11 @@ export interface CliConfigOptions {
   oauthClockTolerance?: number;
 }
 
-/** Connection-related options considered when deciding whether `POSTGRES_URL` applies. */
+/**
+ * Connection-related options considered when deciding whether `POSTGRES_URL` applies.
+ * Note: `ssl` is not consulted by `resolveEnvPostgresUrl` — it layers additively
+ * on top of `POSTGRES_URL` rather than disabling it.
+ */
 export interface EnvUrlResolutionOptions {
   postgres?: string | undefined;
   host?: string | undefined;

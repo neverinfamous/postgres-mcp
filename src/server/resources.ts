@@ -291,10 +291,7 @@ function fenceAuditEntry(
     } catch {
       serialized = "[unserializable]";
     }
-    fenced["args"] = fenceUntrustedContent(
-      redactPgSqlLiterals(sanitizeLogText(serialized)),
-      4096,
-    );
+    fenced["args"] = fenceUntrustedContent(serialized, 4096);
   }
   return fenced;
 }

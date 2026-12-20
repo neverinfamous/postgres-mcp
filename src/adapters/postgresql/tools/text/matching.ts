@@ -16,6 +16,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   sanitizeIdentifier,
@@ -119,7 +120,10 @@ async function handleTrigramSimilarity(
         await client.query("ROLLBACK");
         resultRows = queryResult.rows as Record<string, unknown>[] | undefined;
       } catch (txErr: unknown) {
-        await client.query("ROLLBACK").catch(() => undefined);
+        await client.query("ROLLBACK").catch((rbErr: unknown) => {
+          const msg = rbErr instanceof Error ? rbErr.message : String(rbErr);
+          logger.warning(`Failed to roll back read-only trigram transaction: ${sanitizeLogText(msg)}`);
+        });
         throw txErr;
       } finally {
         pool.releaseConnection(client);
