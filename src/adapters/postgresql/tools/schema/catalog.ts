@@ -81,19 +81,45 @@ async function assertSchemaExists(
   }
 }
 
-async function assertTableExists(
+async function assertSchemaAndTableExist(
   adapter: PostgresAdapter,
-  schema: string,
-  table: string,
+  schema: string | undefined,
+  resolvedSchema: string,
+  table: string | undefined,
 ): Promise<void> {
-  const tableCheck = await adapter.executeQuery(
-    `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
-    [schema, table],
-  );
-  if ((tableCheck.rows?.length ?? 0) === 0) {
-    throw new ValidationError(
-      `Table '${schema}.${table}' not found. Use pg_list_tables to see available tables.`,
+  const hasSchema = schema !== undefined && schema !== "";
+  const hasTable = table !== undefined && table !== "";
+  if (hasSchema && hasTable) {
+    const res = await adapter.executeQuery(
+      `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists,
+              EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`,
+      [schema, table],
     );
+    const row = res.rows?.[0];
+    if (row?.["schema_exists"] !== true) {
+      throw new ValidationError(
+        `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+      );
+    }
+    if (row["table_exists"] !== true) {
+      throw new ValidationError(
+        `Table '${resolvedSchema}.${table}' not found. Use pg_list_tables to see available tables.`,
+      );
+    }
+    return;
+  }
+  if (hasSchema) {
+    await assertSchemaExists(adapter, schema);
+  } else if (hasTable) {
+    const tableCheck = await adapter.executeQuery(
+      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+      [resolvedSchema, table],
+    );
+    if ((tableCheck.rows?.length ?? 0) === 0) {
+      throw new ValidationError(
+        `Table '${resolvedSchema}.${table}' not found. Use pg_list_tables to see available tables.`,
+      );
+    }
   }
 }
 
@@ -251,14 +277,7 @@ async function handleListTriggers(
     );
     const resolvedSchema = schemaName ?? "public";
 
-    await Promise.all([
-      schemaName !== undefined && schemaName !== ""
-        ? assertSchemaExists(adapter, schemaName)
-        : Promise.resolve(),
-      tableName !== undefined && tableName !== ""
-        ? assertTableExists(adapter, resolvedSchema, tableName)
-        : Promise.resolve(),
-    ]);
+    await assertSchemaAndTableExist(adapter, schemaName, resolvedSchema, tableName);
 
     const effectiveSchema =
       schemaName !== undefined && schemaName !== ""
@@ -384,14 +403,7 @@ async function handleListConstraints(
     const { schema, table } = splitSchemaTable(parsed.table, parsed.schema);
     const schemaName = schema ?? "public";
 
-    await Promise.all([
-      schema !== undefined && schema !== ""
-        ? assertSchemaExists(adapter, schema)
-        : Promise.resolve(),
-      table !== undefined && table !== ""
-        ? assertTableExists(adapter, schemaName, table)
-        : Promise.resolve(),
-    ]);
+    await assertSchemaAndTableExist(adapter, schema, schemaName, table);
 
     const effectiveSchema =
       schema !== undefined && schema !== ""

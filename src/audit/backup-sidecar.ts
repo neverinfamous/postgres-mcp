@@ -117,26 +117,65 @@ export async function readBoundedNoFollowFile(
     ) {
       return null;
     }
-    const chunks: Buffer[] = [];
-    const buf = Buffer.allocUnsafe(
-      Math.min(Math.max(fileStat.size + 1, 512), 1_048_576),
-    );
-    const readLoop = async (total: number): Promise<Buffer | null> => {
-      const { bytesRead } = await fh.read(buf, 0, buf.length, null);
-      if (bytesRead === 0) {
-        return chunks.length === 1
-          ? (chunks[0] ?? Buffer.alloc(0))
-          : Buffer.concat(chunks, total);
-      }
-      const nextTotal = total + bytesRead;
-      if (nextTotal > maxBytes) return null;
-      chunks.push(Buffer.from(buf.subarray(0, bytesRead)));
-      return readLoop(nextTotal);
+    const expectedSize = fileStat.size;
+    if (expectedSize === 0) {
+      const probe = Buffer.allocUnsafe(1);
+      const { bytesRead } = await fh.read(probe, 0, 1, null);
+      if (bytesRead === 0) return Buffer.alloc(0);
+      if (maxBytes < 1) return null;
+      return await readRemainingChunks(
+        fh,
+        [Buffer.from(probe.subarray(0, bytesRead))],
+        bytesRead,
+        maxBytes,
+      );
+    }
+    const buf = Buffer.allocUnsafe(expectedSize);
+    const fillBuffer = async (total: number): Promise<number> => {
+      if (total >= expectedSize) return total;
+      const { bytesRead } = await fh.read(buf, total, expectedSize - total, null);
+      if (bytesRead === 0) return total;
+      return fillBuffer(total + bytesRead);
     };
-    return await readLoop(0);
+    let total = await fillBuffer(0);
+    if (total < expectedSize) return buf.subarray(0, total);
+    const overflow = Buffer.allocUnsafe(1);
+    const { bytesRead: extra } = await fh.read(overflow, 0, 1, null);
+    if (extra === 0) return buf;
+    total += extra;
+    if (total > maxBytes) return null;
+    return await readRemainingChunks(
+      fh,
+      [buf, Buffer.from(overflow.subarray(0, extra))],
+      total,
+      maxBytes,
+    );
   } finally {
     await fh.close();
   }
+}
+
+async function readRemainingChunks(
+  fh: Awaited<ReturnType<typeof open>>,
+  initial: Buffer[],
+  initialTotal: number,
+  maxBytes: number,
+): Promise<Buffer | null> {
+  const chunks = [...initial];
+  const tail = Buffer.allocUnsafe(Math.min(512, maxBytes));
+  const readMore = async (total: number): Promise<Buffer | null> => {
+    const res = await fh.read(tail, 0, tail.length, null);
+    if (res.bytesRead === 0) {
+      return chunks.length === 1
+        ? (chunks[0] ?? Buffer.alloc(0))
+        : Buffer.concat(chunks, total);
+    }
+    const nextTotal = total + res.bytesRead;
+    if (nextTotal > maxBytes) return null;
+    chunks.push(Buffer.from(tail.subarray(0, res.bytesRead)));
+    return readMore(nextTotal);
+  };
+  return readMore(initialTotal);
 }
 
 /**

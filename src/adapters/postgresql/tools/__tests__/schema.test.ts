@@ -1364,62 +1364,50 @@ describe("Parameter Smoothing", () => {
   });
 
   it("pg_list_triggers should parse schema.table format", async () => {
-    // First call: schema existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Second call: table existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Third call: main query
+    // Combined schema + table existence check
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
+    // Main query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_triggers")!;
     await tool.handler({ table: "custom_schema.orders" }, mockContext);
 
-    // Schema existence check should use parsed schema (parameterized)
+    // Combined existence check should use parsed schema + table (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       1,
       expect.stringContaining("nspname = $1"),
-      ["custom_schema"],
-    );
-    // Table existence check should use parsed table name (parameterized)
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("c.relname = $2"),
       ["custom_schema", "orders"],
     );
     // Main query should filter by parsed table (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      3,
+      2,
       expect.stringContaining("c.relname = $"),
       expect.arrayContaining(["orders"]),
     );
   });
 
   it("pg_list_constraints should parse schema.table format", async () => {
-    // First call: schema existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Second call: table existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ exists: 1 }] });
-    // Third call: main query
+    // Combined schema + table existence check
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: true }],
+    });
+    // Main query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_list_constraints")!;
     await tool.handler({ table: "custom_schema.orders" }, mockContext);
 
-    // Schema existence check should use parsed schema (parameterized)
+    // Combined existence check should use parsed schema + table (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       1,
       expect.stringContaining("nspname = $1"),
-      ["custom_schema"],
-    );
-    // Table existence check should use parsed table name (parameterized)
-    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining("c.relname = $2"),
       ["custom_schema", "orders"],
     );
     // Main query should filter by parsed table (parameterized)
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      3,
+      2,
       expect.stringContaining("c.relname = $"),
       expect.arrayContaining(["orders"]),
     );
