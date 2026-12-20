@@ -159,6 +159,12 @@ async function invokePromptSafely(
     if (err instanceof ProtocolError) {
       throw err;
     }
+    if (isOAuthError(err)) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidRequest,
+        `Forbidden: ${sanitizeLogText(err.message)}`,
+      );
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,

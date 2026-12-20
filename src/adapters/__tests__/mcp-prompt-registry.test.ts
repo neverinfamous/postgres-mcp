@@ -10,6 +10,7 @@ import {
   InMemoryTransport,
   McpServer,
   ProtocolError,
+  ProtocolErrorCode,
 } from "@modelcontextprotocol/server";
 import { Client } from "@modelcontextprotocol/client";
 import {
@@ -19,6 +20,7 @@ import {
 import { createMockPostgresAdapter } from "../../__tests__/mocks/index.js";
 import type { DatabaseAdapter } from "../database-adapter.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
+import { InsufficientScopeError } from "../../auth/errors.js";
 import type { PromptDefinition, ResourceDefinition } from "../../types/index.js";
 
 describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
@@ -212,6 +214,27 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
           { topic: "safe" },
           expect.objectContaining({ requestId: "test-req" }),
         );
+      },
+    );
+  });
+
+  it("maps OAuth errors thrown from prompt handlers to InvalidRequest Forbidden", async () => {
+    const prompt: PromptDefinition = {
+      name: "test_oauth_err_prompt",
+      description: "Throws InsufficientScopeError from handler",
+      handler: () =>
+        Promise.reject(new InsufficientScopeError(["admin"])),
+    };
+
+    await withClientServer(
+      (server) => registerSinglePrompt(adapter, server, prompt),
+      async (client) => {
+        await expect(
+          client.getPrompt({ name: "test_oauth_err_prompt" }),
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidRequest,
+          message: expect.stringContaining("Forbidden:") as unknown,
+        });
       },
     );
   });

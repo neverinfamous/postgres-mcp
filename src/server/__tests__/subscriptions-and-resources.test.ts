@@ -689,4 +689,55 @@ describe("enforceHttpRpcScopeGuard", () => {
       await server.close();
     }
   });
+
+  it("handles undefined non-record fallback and fences/redacts DB errors in mapDescribeTableError", async () => {
+    const adapter = new PostgresAdapter();
+    vi.spyOn(adapter, "describeTable")
+      .mockResolvedValueOnce(
+        undefined as unknown as Awaited<
+          ReturnType<typeof adapter.describeTable>
+        >,
+      )
+      .mockRejectedValueOnce(
+        new Error("syntax error near 'secret_table_tok'"),
+      );
+
+    const server = new McpServer({ name: "test", version: "1.0.0" });
+    registerDynamicTableResource(server, adapter, true);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      const res = await client.readResource({
+        uri: "postgres://table/public.undef",
+      });
+      const text = (res.contents[0] as { text?: string }).text ?? "";
+      const parsed = JSON.parse(text) as {
+        value: string;
+        _meta: { tokenEstimate: number };
+      };
+      expect(parsed.value).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(parsed.value).toContain("null");
+      expect(parsed._meta.tokenEstimate).toBeGreaterThan(0);
+
+      let caughtMessage = "";
+      try {
+        await client.readResource({ uri: "postgres://table/public.errcase" });
+      } catch (err: unknown) {
+        caughtMessage = err instanceof Error ? err.message : String(err);
+      }
+      expect(caughtMessage).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(caughtMessage).not.toContain("secret_table_tok");
+      expect(caughtMessage).toContain("'***'");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });
