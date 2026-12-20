@@ -246,10 +246,7 @@ export const GeometryBufferSchema = GeometryBufferSchemaBase.extend({
       geometry: data.geometry ?? data.wkt ?? data.geojson ?? "",
       distance: convertToMeters(rawDistance, data.unit),
       unit: data.unit,
-      simplify:
-        data.simplify !== undefined
-          ? convertToMeters(data.simplify, data.unit)
-          : undefined,
+      simplify: data.simplify,
       srid: data.srid,
     };
   },
