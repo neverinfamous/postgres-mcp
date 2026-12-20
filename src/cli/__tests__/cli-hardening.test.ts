@@ -709,6 +709,36 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     ).toThrow(ValidationError);
   });
 
+  it("layers PGBOUNCER_SSL=true additively over --pgbouncer and config-file URLs when pgbouncerSsl is unset", () => {
+    const cliEnvSsl = buildPgBouncerConfig(
+      { pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer" },
+      { PGBOUNCER_SSL: "true" },
+    );
+    expect(cliEnvSsl?.ssl).toBe(true);
+
+    const explicitFalse = buildPgBouncerConfig(
+      { pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer", pgbouncerSsl: false },
+      { PGBOUNCER_SSL: "true" },
+    );
+    expect(explicitFalse?.ssl).toBeUndefined();
+
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-pb-ssl-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ pgbouncer: "postgres://admin:pass@pb.local:6432/pgbouncer" }),
+        "utf8",
+      );
+      const env = { PGBOUNCER_SSL: "true" };
+      const merged = resolveCliOptionsWithConfigFile({ config: cfgPath }, () => false, env);
+      const cfg = buildPgBouncerConfig(merged, env);
+      expect(cfg?.ssl).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("awaits auditLogger.close() before rejecting when initSharedHttpAudit fails (M-B1)", async () => {
     const mockAdapter = {
       setAllowedIoRoots: vi.fn(),

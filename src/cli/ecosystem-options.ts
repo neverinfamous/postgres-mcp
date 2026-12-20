@@ -118,7 +118,10 @@ function parsePgBouncerUrl(
     sslMode === "verify-ca" ||
     sslMode === "verify-full";
   const envSsl = parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL");
-  const ssl = sslFromUrl || options.pgbouncerSsl === true || (fromEnv && envSsl === true);
+  const ssl =
+    sslFromUrl ||
+    options.pgbouncerSsl === true ||
+    (options.pgbouncerSsl === undefined && envSsl === true);
   let user: string;
   let password: string;
   let database: string;
@@ -298,18 +301,10 @@ function loadPatroniTlsMaterial(
   };
 }
 
-/**
- * [BOUNDARY]: Fail-closed Patroni REST API configuration builder enforcing
- * URL/auth validation, eager blank-flag rejection, and `false` defaults for
- * `allowHttp` and `allowPrivateIps`.
- * [SIDE-EFFECT]: Conditionally reads mTLS PEM files from disk when configured
- * and `loadTlsFiles` is true.
- */
-export function buildPatroniConfig(
+function resolvePatroniUrls(
   options: CliEcosystemOptions,
-  env: NodeJS.ProcessEnv = process.env,
-  loadTlsFiles = true,
-): PatroniConfig | undefined {
+  env: NodeJS.ProcessEnv,
+): string[] | undefined {
   const explicitUrls = rejectBlankCliOption(options.patroniUrls, "--patroni-urls");
   const explicitUrl = rejectBlankCliOption(options.patroniUrl, "--patroni-url");
   if (explicitUrls !== undefined && explicitUrl !== undefined) {
@@ -317,20 +312,6 @@ export function buildPatroniConfig(
       "Cannot specify both --patroni-urls and --patroni-url",
     );
   }
-  const explicitAuthToken = rejectBlankCliOption(
-    options.patroniAuthToken,
-    "--patroni-auth-token",
-  );
-  const explicitUsername = rejectBlankCliOption(
-    options.patroniUsername,
-    "--patroni-username",
-  );
-  // Validate blank CLI TLS options eagerly even if Patroni is unconfigured,
-  // but defer disk reads until rawUrls is confirmed defined.
-  rejectBlankCliOption(options.patroniTlsCa, "--patroni-tls-ca");
-  rejectBlankCliOption(options.patroniTlsCert, "--patroni-tls-cert");
-  rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");
-
   const envUrls = nonEmptyEnv(env["PATRONI_URLS"]);
   const rawUrls =
     explicitUrls ??
@@ -353,6 +334,37 @@ export function buildPatroniConfig(
       `Invalid ${urlSource}: expected at least one non-empty URL`,
     );
   }
+  return urls;
+}
+
+/**
+ * [BOUNDARY]: Fail-closed Patroni REST API configuration builder enforcing
+ * URL/auth validation, eager blank-flag rejection, and `false` defaults for
+ * `allowHttp` and `allowPrivateIps`.
+ * [SIDE-EFFECT]: Conditionally reads mTLS PEM files from disk when configured
+ * and `loadTlsFiles` is true.
+ */
+export function buildPatroniConfig(
+  options: CliEcosystemOptions,
+  env: NodeJS.ProcessEnv = process.env,
+  loadTlsFiles = true,
+): PatroniConfig | undefined {
+  const explicitAuthToken = rejectBlankCliOption(
+    options.patroniAuthToken,
+    "--patroni-auth-token",
+  );
+  const explicitUsername = rejectBlankCliOption(
+    options.patroniUsername,
+    "--patroni-username",
+  );
+  // Validate blank CLI TLS options eagerly even if Patroni is unconfigured,
+  // but defer disk reads until urls is confirmed defined.
+  rejectBlankCliOption(options.patroniTlsCa, "--patroni-tls-ca");
+  rejectBlankCliOption(options.patroniTlsCert, "--patroni-tls-cert");
+  rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");
+
+  const urls = resolvePatroniUrls(options, env);
+  if (urls === undefined) return undefined;
 
   const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
 
