@@ -162,7 +162,7 @@ async function readRemainingChunks(
   maxBytes: number,
 ): Promise<Buffer | null> {
   const chunks = [...initial];
-  const tail = Buffer.allocUnsafe(Math.min(512, maxBytes));
+  const tail = Buffer.allocUnsafe(Math.min(64 * 1024, maxBytes));
   const readMore = async (total: number): Promise<Buffer | null> => {
     const res = await fh.read(tail, 0, tail.length, null);
     if (res.bytesRead === 0) {
