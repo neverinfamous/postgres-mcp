@@ -962,10 +962,16 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       join(process.cwd(), "src", "cli", "config.ts"),
       "utf8",
     );
+    const serverSource = readFileSync(
+      join(process.cwd(), "src", "cli", "server.ts"),
+      "utf8",
+    );
     expect(cliSource).not.toMatch(/^\s*import\b[^;]*from\s+["']\.\/cli\/config-file\.js["']/m);
     expect(cliSource).not.toMatch(/^\s*import\b[^;]*from\s+["']\.\/cli\/config-dump\.js["']/m);
     expect(cliSource).not.toMatch(/^\s*import\b[^;]*from\s+["'](?:yaml|jose)["']/m);
     expect(configSource).not.toMatch(/^\s*import\b[^;]*from\s+["']\.\.\/auth\/index\.js["']/m);
     expect(configSource).not.toMatch(/^\s*import\b[^;]*from\s+["'](?:yaml|jose)["']/m);
+    expect(serverSource).not.toMatch(/^\s*(?:import|export)\b(?!\s+type\b)[^;]*from\s+["']\.\/http-server-helpers\.js["']/m);
+    expect(serverSource).not.toMatch(/^\s*(?:import|export)\b(?!\s+type\b)[^;]*from\s+["']\.\.\/(?:auth|transports\/http)\/index\.js["']/m);
   });
 });

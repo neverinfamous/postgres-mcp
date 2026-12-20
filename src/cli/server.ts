@@ -16,20 +16,10 @@ import type { AuditConfig, AuditLogger } from "../audit/index.js";
 import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
 import type { HttpTransportConfig } from "../transports/http/index.js";
 import { VERSION } from "../utils/version.js";
-import {
-  buildHttpTransportConfig,
-  createHttpTransportInstance,
-  initHttpFilterAndInstructions,
-  initHttpOAuth,
-  initHttpSubscriptionLifecycle,
-  initSharedHttpAudit,
-  resolveHttpBindAndIoConfig,
-  runHttpStartupRollback,
-  startHttpTransportOrCleanup,
-} from "./http-server-helpers.js";
+import type * as HttpServerHelpersModule from "./http-server-helpers.js";
 import { registerStdioSignalShutdown } from "./shutdown.js";
 
-export { initHttpOAuth } from "./http-server-helpers.js";
+type HttpServerHelpers = typeof HttpServerHelpersModule;
 
 export interface ServerCliOptions {
   port?: number;
@@ -107,14 +97,17 @@ export async function startStdioServer(
   }
 }
 
-async function cleanupHttpStartupRollback(deps: {
-  stopHealthPoller: (() => void) | null;
-  adapter: PostgresAdapter;
-  sharedSubscriptionManager: { dispose(): void } | null;
-  systemDbInitPromise: Promise<void> | null;
-  systemDb: { close(): void } | null;
-  auditLogger: AuditLogger | null;
-}): Promise<void> {
+async function cleanupHttpStartupRollback(
+  runHttpStartupRollback: HttpServerHelpers["runHttpStartupRollback"],
+  deps: {
+    stopHealthPoller: (() => void) | null;
+    adapter: PostgresAdapter;
+    sharedSubscriptionManager: { dispose(): void } | null;
+    systemDbInitPromise: Promise<void> | null;
+    systemDb: { close(): void } | null;
+    auditLogger: AuditLogger | null;
+  },
+): Promise<void> {
   await runHttpStartupRollback(deps, "HTTP startup rollback");
 }
 
@@ -139,6 +132,7 @@ async function prepareHttpServerContext(
   options: ServerCliOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{
+  httpHelpers: HttpServerHelpers;
   port: number;
   host: string;
   validIoRoots: string[];
@@ -148,13 +142,14 @@ async function prepareHttpServerContext(
   precomputedInstructions: string;
   sharedSkillCatalog: Awaited<ReturnType<typeof loadBundledSkillCatalog>> | null;
 }> {
-  const { port, host, validIoRoots } = resolveHttpBindAndIoConfig(options, env);
-  const { resourceServer, tokenValidator } = initHttpOAuth(
+  const httpHelpers = await import("./http-server-helpers.js");
+  const { port, host, validIoRoots } = httpHelpers.resolveHttpBindAndIoConfig(options, env);
+  const { resourceServer, tokenValidator } = httpHelpers.initHttpOAuth(
     oauthConfig,
     host,
     port,
   );
-  const transportConfig = buildHttpTransportConfig(
+  const transportConfig = httpHelpers.buildHttpTransportConfig(
     port,
     host,
     oauthConfig,
@@ -165,10 +160,11 @@ async function prepareHttpServerContext(
   );
   const stateless = options.stateless === true;
   const { precomputedFilter, precomputedInstructions } =
-    initHttpFilterAndInstructions(adapter, toolFilter);
+    httpHelpers.initHttpFilterAndInstructions(adapter, toolFilter);
   preRegisterAdapterCatalog(adapter);
   const sharedSkillCatalog = (await loadBundledSkillCatalog()) ?? null;
   return {
+    httpHelpers,
     port,
     host,
     validIoRoots,
@@ -189,48 +185,39 @@ export async function startHttpServer(
   auditConfig?: AuditConfig,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<void> {
-  const {
-    port,
-    host,
-    validIoRoots,
-    transportConfig,
-    stateless,
-    precomputedFilter,
-    precomputedInstructions,
-    sharedSkillCatalog,
-  } = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options, env);
-
+  const ctx = await prepareHttpServerContext(adapter, toolFilter, oauthConfig, options, env);
+  const { httpHelpers, port, host, validIoRoots, transportConfig, stateless } = ctx;
   const { auditLogger, backupManager, systemDb, systemDbInitPromise } =
-    await initSharedHttpAudit(adapter, validIoRoots, auditConfig);
+    await httpHelpers.initSharedHttpAudit(adapter, validIoRoots, auditConfig);
 
   let stopHealthPoller: (() => void) | null = null;
   let sharedSubscriptionManager:
-    | ReturnType<typeof initHttpSubscriptionLifecycle>["sharedSubscriptionManager"]
+    | ReturnType<HttpServerHelpers["initHttpSubscriptionLifecycle"]>["sharedSubscriptionManager"]
     | null = null;
   let transportCleanupHandled = false;
 
   try {
-    const lifecycle = initHttpSubscriptionLifecycle(adapter, stateless);
+    const lifecycle = httpHelpers.initHttpSubscriptionLifecycle(adapter, stateless);
     stopHealthPoller = lifecycle.stopHealthPoller;
     sharedSubscriptionManager = lifecycle.sharedSubscriptionManager;
 
     const activeSessionServers = new Set<PostgresMcpServer>();
-    const httpTransport = createHttpTransportInstance(transportConfig, {
+    const httpTransport = httpHelpers.createHttpTransportInstance(transportConfig, {
       adapter,
       toolFilter,
-      precomputedFilter,
-      precomputedInstructions,
+      precomputedFilter: ctx.precomputedFilter,
+      precomputedInstructions: ctx.precomputedInstructions,
       stateless,
       openTelemetry: options.openTelemetry,
       auditLogger,
       backupManager,
-      sharedSkillCatalog,
+      sharedSkillCatalog: ctx.sharedSkillCatalog,
       sharedSubscriptionManager,
       activeSessionServers,
     });
 
     try {
-      await startHttpTransportOrCleanup({
+      await httpHelpers.startHttpTransportOrCleanup({
         httpTransport,
         activeSessionServers,
         adapter,
@@ -247,7 +234,7 @@ export async function startHttpServer(
     }
   } catch (err: unknown) {
     if (!transportCleanupHandled) {
-      await cleanupHttpStartupRollback({
+      await cleanupHttpStartupRollback(httpHelpers.runHttpStartupRollback, {
         stopHealthPoller,
         adapter,
         sharedSubscriptionManager,
