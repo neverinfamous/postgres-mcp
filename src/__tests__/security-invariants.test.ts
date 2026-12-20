@@ -33,6 +33,7 @@ import {
   handleDuplicateIndexes,
   handleUnusedIndexes,
 } from "../adapters/postgresql/tools/performance/index-analysis.js";
+import { ListTablesSchema } from "../adapters/postgresql/schemas/core/queries.js";
 import { GeometryDistanceSchema } from "../adapters/postgresql/schemas/postgis/basic.js";
 import { registerSingleResource } from "../adapters/mcp-registry.js";
 import { buildTableDdl } from "../audit/backup-capture.js";
@@ -1537,6 +1538,10 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       "EXPLAIN (FORMAT JSON) ANALYZE SELECT * FROM public.orders",
     );
     expect(optRels).toEqual([{ schema: "public", table: "orders" }]);
+    const optBoolRels = extractSqlRelations(
+      "EXPLAIN (ANALYZE true) SELECT * FROM public.orders",
+    );
+    expect(optBoolRels).toEqual([{ schema: "public", table: "orders" }]);
   });
 
   it("handles undefined resource returns (M2), index/schema preprocessing (M3/M4), limit=0 cap (M5), and strict PostGIS numbers (M6)", async () => {
@@ -1638,5 +1643,24 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         maxDistance: "500",
       }).success,
     ).toBe(true);
+    // Pass 2 regressions: flat PostGIS hex/exp coords & ListTablesSchema.limit bounds
+    expect(
+      GeometryDistanceSchema.safeParse({
+        table: "places",
+        lat: "0x10",
+        lng: "0",
+      }).success,
+    ).toBe(false);
+    expect(
+      GeometryDistanceSchema.safeParse({
+        table: "places",
+        lat: "1e1",
+        lng: "0",
+      }).success,
+    ).toBe(false);
+    expect(ListTablesSchema.safeParse({ limit: -1 }).success).toBe(false);
+    expect(ListTablesSchema.safeParse({ limit: 2.5 }).success).toBe(false);
+    expect(ListTablesSchema.safeParse({ limit: Number.NaN }).success).toBe(false);
+    expect(ListTablesSchema.safeParse({ limit: 0 }).success).toBe(true);
   });
 });

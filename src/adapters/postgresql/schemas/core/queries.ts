@@ -157,8 +157,11 @@ export const ListTablesSchemaBase = z.object({
     .describe("Schema name (default: all user schemas)"),
   limit: z
     .number()
+    .int()
+    .min(0)
+    .max(10_000)
     .optional()
-    .describe("Maximum number of tables to return (default: 20)"),
+    .describe("Maximum number of tables to return (default: 20, 0 = all)"),
   exclude: z
     .array(z.string())
     .optional()

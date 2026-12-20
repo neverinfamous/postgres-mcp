@@ -401,7 +401,7 @@ function processRangeDfs(
     const activeCtes: ReadonlySet<string> = mutableCtes ?? inheritedCtes;
     if (tok.kind === "lparen") {
       const grp = parenGroupBounds(parenEnd, i, tokens.length, end);
-      dispatchSubRange(tokens, parenEnd, i + 1, grp.innerEnd, activeCtes, relations, pendingRanges, depth);
+      if (!afterExplain) dispatchSubRange(tokens, parenEnd, i + 1, grp.innerEnd, activeCtes, relations, pendingRanges, depth);
       i = grp.nextIdx - 1;
       continue;
     }

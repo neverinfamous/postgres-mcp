@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { asNullableNumber, isRecord } from "../../../../utils/type-guards.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 
 /**
@@ -134,12 +134,16 @@ export function convertToMeters(distance: number, unit?: string): number {
 // =============================================================================
 // Point schema (reused across multiple tools)
 // =============================================================================
+const StrictCoordSchema = z
+  .preprocess(coerceStrictNumber, z.number().optional())
+  .optional();
+
 export const PointSchemaBase = z.object({
-  lat: z.preprocess(coerceNumber, z.number().optional()).optional(),
-  latitude: z.preprocess(coerceNumber, z.number().optional()).optional(),
-  y: z.preprocess(coerceNumber, z.number().optional()).optional(),
-  lng: z.preprocess(coerceNumber, z.number().optional()).optional(),
-  lon: z.preprocess(coerceNumber, z.number().optional()).optional(),
-  longitude: z.preprocess(coerceNumber, z.number().optional()).optional(),
-  x: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  lat: StrictCoordSchema,
+  latitude: StrictCoordSchema,
+  y: StrictCoordSchema,
+  lng: StrictCoordSchema,
+  lon: StrictCoordSchema,
+  longitude: StrictCoordSchema,
+  x: StrictCoordSchema,
 });
