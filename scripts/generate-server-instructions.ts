@@ -74,7 +74,6 @@ const groupHelpKeys = helpEntries
 // Use backtick char for building string to avoid nesting issues
 const BT = "`";
 
-// Build the TypeScript file using string concatenation
 const lines: string[] = [];
 
 lines.push("/**");

@@ -117,7 +117,7 @@ export async function checkTableAndColumn(
 }
 
 /**
- * Single-query existence + `udt_name === 'vector'` validation for search & aggregate tools.
+ * Fast-path single-query existence + `udt_name === 'vector'` validation (with table lookup fallback when the column is missing).
  */
 export async function checkVectorColumnType(
   adapter: PostgresAdapter,

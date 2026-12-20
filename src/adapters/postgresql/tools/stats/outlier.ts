@@ -76,7 +76,6 @@ export function createStatsOutliersTool(
         const schemaPrefix = schema ? `"${schema}".` : "";
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
-        // Validate column exists and is numeric
         await validateNumericColumn(adapter, table, column, schemaName);
 
         if (method === "zscore") {
