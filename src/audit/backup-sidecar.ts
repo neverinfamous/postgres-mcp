@@ -57,6 +57,11 @@ export async function safeChmod(
   }
 }
 
+/**
+ * Read a regular file up to `maxBytes` without following symlinks.
+ * [BOUNDARY] Callers must validate `filePath` with `assertSafeIoPath()` against `ALLOWED_IO_ROOTS` before invoking.
+ * [INVARIANT] Uses `O_NOFOLLOW` when supported (falling back to `lstat` + `dev`/`ino` check on Windows where `O_NOFOLLOW === 0`); returns `null` on symlink, non-file, oversized file, or `ENOENT` when `allowEnoent` is true.
+ */
 export async function readBoundedNoFollowFile(
   filePath: string,
   maxBytes: number,
@@ -189,6 +194,11 @@ function parseSnapshotMetadataSidecar(
   };
 }
 
+/**
+ * Write a snapshot's lightweight JSON metadata sidecar atomically (`0o600` temp file + rename).
+ * [SIDE-EFFECT] Validates `metaPath` against `allowedIoRoots` when provided and writes via `O_CREAT | O_EXCL | O_NOFOLLOW`.
+ * [INVARIANT] Best-effort non-throwing contract: logs failures via `logSnapshotIoWarning` and unlinks any temp file created.
+ */
 export async function writeSnapshotMetadataSidecar(
   filePath: string,
   metadata: SnapshotContent["metadata"],

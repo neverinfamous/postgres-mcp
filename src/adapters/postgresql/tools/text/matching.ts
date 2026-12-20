@@ -201,9 +201,7 @@ async function handleFuzzyMatch(
       );
     }
     const method = rawMethod;
-    const rawMaxDist = Number(parsed.maxDistance);
-    const maxDist =
-      parsed.maxDistance === undefined ? 3 : isNaN(rawMaxDist) ? 3 : rawMaxDist;
+    const maxDist = parsed.maxDistance ?? 3;
     if (!Number.isSafeInteger(maxDist) || maxDist < 0 || maxDist > 100) {
       throw new ValidationError(
         "maxDistance must be an integer between 0 and 100",
