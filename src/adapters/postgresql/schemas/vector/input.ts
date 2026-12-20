@@ -423,8 +423,8 @@ export const VectorDimensionReduceSchema =
   });
 
 export const EmbedSchemaBase = z.object({
-  text: z.string().optional().describe("Text to embed"),
-  input: z.string().optional().describe("Alias for text"),
+  text: z.string().max(100_000).optional().describe("Text to embed"),
+  input: z.string().max(100_000).optional().describe("Alias for text"),
   model: z
     .string()
     .optional()

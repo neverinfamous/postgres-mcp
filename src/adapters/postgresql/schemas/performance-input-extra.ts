@@ -66,7 +66,7 @@ export const UnusedIndexesSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max indexes to return (default: 20, use 0 for all)"),
+    .describe("Max indexes to return (default: 20, 0 = up to 10000)"),
   summary: z
     .unknown()
     .optional()
@@ -91,7 +91,7 @@ export const DuplicateIndexesSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Max rows to return (default: 50, use 0 for all)"),
+    .describe("Max rows to return (default: 50, 0 = up to 10000)"),
 });
 
 export const DuplicateIndexesSchema = z.preprocess(

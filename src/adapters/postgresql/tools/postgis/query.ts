@@ -195,20 +195,6 @@ async function handleDistance(
       table,
       schemaName !== "public" ? schemaName : undefined,
     );
-    let columnName = column ? sanitizeIdentifier(column) : "";
-    let nonGeomCols: string;
-
-    if (!columnName) {
-      const detected = await detectGeometryColumn(adapter, schemaName, table);
-      if (!detected.ok) {
-        return detected.response;
-      }
-      columnName = detected.columnName;
-      nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
-    } else {
-      nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
-    }
-
     const limitVal = limit ?? 10;
     if (!Number.isSafeInteger(limitVal) || limitVal <= 0 || limitVal > 1_000) {
       throw new ValidationError("limit must be an integer between 1 and 1000");
@@ -216,6 +202,15 @@ async function handleDistance(
     if (maxDistance !== undefined && !Number.isFinite(maxDistance)) {
       throw new ValidationError("maxDistance must be a finite number");
     }
+    let columnName = column ? sanitizeIdentifier(column) : "";
+    if (!columnName) {
+      const detected = await detectGeometryColumn(adapter, schemaName, table);
+      if (!detected.ok) {
+        return detected.response;
+      }
+      columnName = detected.columnName;
+    }
+    const nonGeomCols = await getNonGeomColumns(adapter, schemaName, table);
     const pointExpr = `ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography`;
     const dwithinWhere =
       maxDistance !== undefined && maxDistance > 0

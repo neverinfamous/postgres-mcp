@@ -61,7 +61,7 @@ function buildRawNormalizeSql(mode: string): NormalizeSqlParts {
         UNION ALL
         SELECT f.source_id, f.path || '.' || kv.key, kv.value, jsonb_typeof(kv.value), f.depth + 1
         FROM flattened f, jsonb_each(f.value) kv
-        WHERE jsonb_typeof(f.value) = 'object' AND f.depth < ${String(MAX_JSONB_NORMALIZE_DEPTH)}
+        WHERE f.value_type = 'object' AND f.depth < ${String(MAX_JSONB_NORMALIZE_DEPTH)}
       )
       SELECT source_id, path as key, value, value_type FROM flattened
       WHERE value_type != 'object' OR value = '{}'::jsonb`,
@@ -105,7 +105,7 @@ function buildTableNormalizeSql(
         UNION ALL
         SELECT f.${rowIdAlias}, f.path || '.' || kv.key, kv.value, jsonb_typeof(kv.value), f.depth + 1
         FROM flattened f, jsonb_each(f.value) kv
-        WHERE jsonb_typeof(f.value) = 'object' AND f.depth < ${String(MAX_JSONB_NORMALIZE_DEPTH)}
+        WHERE f.value_type = 'object' AND f.depth < ${String(MAX_JSONB_NORMALIZE_DEPTH)}
       )
       SELECT ${rowIdAlias}, path as key, value, value_type FROM flattened
       WHERE value_type != 'object' OR value = '{}'::jsonb`,

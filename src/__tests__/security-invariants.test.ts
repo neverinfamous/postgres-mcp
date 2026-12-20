@@ -1175,6 +1175,6 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     mockAdapter.executeQuery.mockClear();
     const kcache = createKcacheResource(mockAdapter as unknown as PostgresAdapter);
     await kcache.handler("postgres://kcache", ctx);
-    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(s.query, 4096)"))).toBe(true);
+    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(query, 4096)"))).toBe(true);
   });
 });

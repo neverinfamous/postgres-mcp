@@ -23,6 +23,12 @@ import {
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { buildLimitClause } from "../../../../utils/query-helpers.js";
+
+function formatMatchLimitHint(limitVal: number): string {
+  return limitVal < 100
+    ? `Results limited to ${String(limitVal)}. Use a higher limit (max 100) or refine your query.`
+    : "Results capped at maximum limit of 100. Refine your query.";
+}
 import {
   TrigramSimilaritySchema,
   TrigramSimilaritySchemaBase,
@@ -141,7 +147,7 @@ async function handleTrigramSimilarity(
       ...(truncated
         ? {
             truncated: true,
-            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+            hint: formatMatchLimitHint(limitVal),
           }
         : {}),
     };
@@ -248,7 +254,7 @@ async function handleFuzzyMatch(
       ...(truncated
         ? {
             truncated: true,
-            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+            hint: formatMatchLimitHint(limitVal),
           }
         : {}),
     };
@@ -316,7 +322,7 @@ async function handleRegexpMatch(
       ...(truncated
         ? {
             truncated: true,
-            hint: `Results limited to ${String(limitVal)}. Use a higher limit or refine your query.`,
+            hint: formatMatchLimitHint(limitVal),
           }
         : {}),
     };

@@ -194,7 +194,9 @@ async function handleListFunctions(
       count: rows.length,
       limit: limitVal,
       note: truncated
-        ? `Results limited to ${String(limitVal)}. Use 'limit' param for more, or 'exclude' to filter out extension schemas.`
+        ? limitVal < MAX_CATALOG_LIMIT
+          ? `Results limited to ${String(limitVal)}. Use 'limit' param (max ${String(MAX_CATALOG_LIMIT)}) for more, or 'exclude' to filter out extension schemas.`
+          : `Results capped at ${String(MAX_CATALOG_LIMIT)}. Use 'exclude' or 'schema' to filter results.`
         : undefined,
     };
   } catch (error: unknown) {
@@ -297,7 +299,9 @@ async function handleListTriggers(
       count: rows.length,
       limit: limitVal,
       note: truncated
-        ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
+        ? limitVal < MAX_CATALOG_LIMIT
+          ? `Results limited to ${String(limitVal)}. Use 'limit' param (max ${String(MAX_CATALOG_LIMIT)}) for more.`
+          : `Results capped at ${String(MAX_CATALOG_LIMIT)}. Use 'schema' or 'table' to filter results.`
         : undefined,
     };
   } catch (error: unknown) {
@@ -427,7 +431,9 @@ async function handleListConstraints(
       count: rows.length,
       limit: limitVal,
       note: truncated
-        ? `Results limited to ${String(limitVal)}. Use 'limit' param for more.`
+        ? limitVal < MAX_CATALOG_LIMIT
+          ? `Results limited to ${String(limitVal)}. Use 'limit' param (max ${String(MAX_CATALOG_LIMIT)}) for more.`
+          : `Results capped at ${String(MAX_CATALOG_LIMIT)}. Use 'schema' or 'table' to filter results.`
         : undefined,
     };
   } catch (error: unknown) {

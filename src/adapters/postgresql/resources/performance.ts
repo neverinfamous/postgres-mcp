@@ -110,7 +110,7 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
 }> {
   const combined = await adapter.executeQuery(`
     WITH base AS MATERIALIZED (
-      SELECT LEFT(query, 4096) as query_preview, calls,
+      SELECT query, calls,
              total_exec_time, mean_exec_time, stddev_exec_time, rows,
              shared_blks_hit, shared_blks_read
       FROM pg_stat_statements
@@ -118,7 +118,7 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
         AND calls > 0
     ),
     top_q AS (
-      SELECT query_preview, calls,
+      SELECT LEFT(query, 4096) as query_preview, calls,
              round(total_exec_time::numeric, 2) as total_time_ms,
              round(mean_exec_time::numeric, 2) as mean_time_ms,
              round(stddev_exec_time::numeric, 2) as stddev_time_ms,
@@ -127,14 +127,14 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
       FROM base ORDER BY total_exec_time DESC LIMIT 20
     ),
     slow_q AS (
-      SELECT query_preview, calls,
+      SELECT LEFT(query, 4096) as query_preview, calls,
              round(mean_exec_time::numeric, 2) as mean_time_ms,
              round(total_exec_time::numeric, 2) as total_time_ms
       FROM base WHERE mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
       ORDER BY mean_exec_time DESC LIMIT 10
     ),
     high_q AS (
-      SELECT query_preview, calls,
+      SELECT LEFT(query, 4096) as query_preview, calls,
              round(total_exec_time::numeric, 2) as total_time_ms,
              round(mean_exec_time::numeric, 2) as mean_time_ms
       FROM base WHERE total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}

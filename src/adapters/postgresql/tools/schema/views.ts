@@ -159,7 +159,10 @@ async function handleListViews(
       const countSql = `SELECT COUNT(*)::int as total FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${conditions.join(" AND ")}`;
       const countResult = queryParams.length > 0 ? await adapter.executeQuery(countSql, queryParams) : await adapter.executeQuery(countSql);
       response["totalCount"] = countResult.rows?.[0]?.["total"] ?? views.length;
-      response["note"] = `Results limited to ${String(limitVal)}. Use 'limit: 0' for all views.`;
+      response["note"] =
+        limitVal < 10_000
+          ? `Results limited to ${String(limitVal)}. Increase 'limit' (max 10000) for more.`
+          : `Results capped at maximum limit of 10000 views.`;
     }
     return response;
   } catch (error: unknown) {

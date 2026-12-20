@@ -291,7 +291,9 @@ async function handleListSequences(
         sequences.length,
       );
       response["note"] =
-        `Results limited to ${String(limitVal)}. Use 'limit: 0' for all sequences.`;
+        limitVal < 10_000
+          ? `Results limited to ${String(limitVal)}. Increase 'limit' (max 10000) for more.`
+          : `Results capped at maximum limit of 10000 sequences.`;
     }
 
     return response;

@@ -114,17 +114,7 @@ function asObjArray(val: unknown): Record<string, unknown>[] {
     : [];
 }
 
-async function fetchCronRunDetailsSnapshot(
-  adapter: PostgresAdapter,
-  rawUntrusted: string[],
-): Promise<{
-  recentRuns: { total: number; successful: number; failed: number };
-  oldCount: number;
-  lastRunMap: Map<number, { status: string; time: string }>;
-  failedJobs: CronResourceData["failedJobs"];
-}> {
-  const res = await adapter.executeQuery(
-    `WITH runs AS MATERIALIZED (
+const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
        SELECT jobid, status, start_time,
               CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN LEFT(return_message, 4096) END as return_message
        FROM cron.job_run_details
@@ -142,21 +132,35 @@ async function fetchCronRunDetailsSnapshot(
        FROM runs
        ORDER BY jobid, start_time DESC
      ),
-     failed AS (
-       SELECT j.jobid, LEFT(j.command, 4096) as command, r.return_message, COUNT(*)::int as failure_count
-       FROM cron.job j
-       JOIN runs r ON j.jobid = r.jobid
+     failed_top AS (
+       SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
+       FROM runs r
        WHERE r.status = 'failed' AND r.start_time > NOW() - INTERVAL '7 days'
-       GROUP BY j.jobid, LEFT(j.command, 4096), r.return_message
+       GROUP BY r.jobid, r.return_message
        ORDER BY failure_count DESC
        LIMIT 5
+     ),
+     failed AS (
+       SELECT f.jobid, LEFT(j.command, 4096) as command, f.return_message, f.failure_count
+       FROM failed_top f
+       JOIN cron.job j ON j.jobid = f.jobid
      )
      SELECT
        c.total_recent, c.successful_recent, c.failed_recent, c.old_count,
        COALESCE((SELECT json_agg(lr) FROM last_runs lr), '[]'::json) as last_runs,
        COALESCE((SELECT json_agg(f) FROM failed f), '[]'::json) as failed_jobs
-     FROM counts c`,
-  );
+     FROM counts c`;
+
+async function fetchCronRunDetailsSnapshot(
+  adapter: PostgresAdapter,
+  rawUntrusted: string[],
+): Promise<{
+  recentRuns: { total: number; successful: number; failed: number };
+  oldCount: number;
+  lastRunMap: Map<number, { status: string; time: string }>;
+  failedJobs: CronResourceData["failedJobs"];
+}> {
+  const res = await adapter.executeQuery(CRON_RUN_DETAILS_SQL);
   const row = res.rows?.[0];
   const lastRunMap = new Map<number, { status: string; time: string }>();
   for (const r of asObjArray(row?.["last_runs"])) {

@@ -19,7 +19,7 @@ export const ListSequencesSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of sequences to return (number, default: 50). Use 0 for all.",
+      "Maximum number of sequences to return (number, default: 50, 0 = up to 10000).",
     ),
 });
 
@@ -57,7 +57,7 @@ export const ListViewsSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of views to return (number, default: 50). Use 0 for all views.",
+      "Maximum number of views to return (number, default: 50, 0 = up to 10000).",
     ),
 });
 
@@ -129,7 +129,7 @@ export const ListTriggersSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of triggers to return (number, default: 50). Use 0 for all.",
+      "Maximum number of triggers to return (number, default: 50, 0 = up to 10000).",
     ),
 });
 
@@ -159,7 +159,7 @@ export const ListConstraintsSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of constraints to return (number, default: 50). Use 0 for all.",
+      "Maximum number of constraints to return (number, default: 50, 0 = up to 10000).",
     ),
 });
 
