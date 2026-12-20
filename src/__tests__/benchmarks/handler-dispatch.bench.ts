@@ -241,7 +241,7 @@ describe("Handler Wrapper Pipeline", () => {
         const def = realRegistry.get("pg_read_query");
         if (def) {
           const out = serializeWithTokenEstimate(samplePayload);
-          if (out.text.length === 0) throw new Error("Empty serialized output");
+          if (out.length === 0) throw new Error("Empty serialized output");
         }
       },
     ).run({ iterations: 10000, warmupIterations: 100 });
