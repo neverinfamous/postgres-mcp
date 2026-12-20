@@ -238,7 +238,7 @@ export function createCreateIndexTool(
   return {
     name: "pg_create_index",
     description:
-      "Create an index on a table. Supports btree, hash, gin, gist, brin index types.",
+      "Create an index on a table. Supports btree, hash, gin, gist, spgist, brin, hnsw, and ivfflat index types.",
     group: "core",
     inputSchema: CreateIndexSchemaBase,
     outputSchema: IndexOperationOutputSchema,

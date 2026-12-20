@@ -63,7 +63,18 @@ const SQL_ARG_KEYS = [
   "sqlB",
   "queryA",
   "queryB",
+  "definition",
 ] as const;
+
+const RELATION_NAME_ALIASES = [
+  "name",
+  "viewName",
+  "view",
+  "sequenceName",
+  "sequence",
+] as const;
+
+const SCHEMA_NAME_ALIASES = ["name", "schemaName", "schema"] as const;
 
 function splitQualifiedRelation(
   rawTable: string,
@@ -97,18 +108,20 @@ function extractTargetsFromArgs(
   const defaultSchema = explicitSchema ?? "public";
   const targets: ScopedTarget[] = [];
 
-  if (
-    SCHEMA_TOOLS_USING_NAME.has(toolName) &&
-    typeof args["name"] === "string" &&
-    args["name"].trim() !== ""
-  ) {
-    targets.push({ schema: args["name"].replace(/"/g, "").trim() });
-  } else if (
-    RELATION_TOOLS_USING_NAME.has(toolName) &&
-    typeof args["name"] === "string" &&
-    args["name"].trim() !== ""
-  ) {
-    targets.push(splitQualifiedRelation(args["name"], defaultSchema));
+  if (SCHEMA_TOOLS_USING_NAME.has(toolName)) {
+    for (const key of SCHEMA_NAME_ALIASES) {
+      const val = args[key];
+      if (typeof val === "string" && val.trim() !== "") {
+        targets.push({ schema: val.replace(/"/g, "").trim() });
+      }
+    }
+  } else if (RELATION_TOOLS_USING_NAME.has(toolName)) {
+    for (const key of RELATION_NAME_ALIASES) {
+      const val = args[key];
+      if (typeof val === "string" && val.trim() !== "") {
+        targets.push(splitQualifiedRelation(val, defaultSchema));
+      }
+    }
   }
 
   for (const key of TABLE_ARG_KEYS) {
@@ -255,6 +268,8 @@ export function authorizeToolCall(
 
 /**
  * Authorize an MCP resource read (`postgres://audit` -> `admin`, all others -> `read`).
+ * For non-`admin`/`full` tokens, `db:{name}` requires matching `connectedDatabase`, and
+ * `schema:*`/`table:*:*` tokens require `admin` for any URI outside `postgres://help` and `skill://`.
  */
 export function authorizeResourceRead(
   context: AuthenticatedContext,

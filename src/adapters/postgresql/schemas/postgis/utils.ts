@@ -74,7 +74,7 @@ export function preprocessPostgisParams(input: unknown): unknown {
  * - x/y -> lng/lat
  *
  * Also validates coordinate bounds when validateBounds is true (default).
- * Throws ZodError-compatible error for consistency with schema validation.
+ * Throws ValidationError (PostgresMcpError subclass) when coordinate bounds fail.
  */
 export function preprocessPoint(
   point: unknown,

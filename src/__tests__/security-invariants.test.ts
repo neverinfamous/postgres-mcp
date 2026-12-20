@@ -1495,6 +1495,42 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       ),
     ).toThrow();
 
+    // Cross-axis security regressions: viewName/sequenceName/schemaName/definition aliases
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:ok"] },
+        "pg_create_view",
+        {
+          viewName: "secret.evil_view",
+          query: "SELECT * FROM public.ok",
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"] },
+        "pg_create_view",
+        {
+          name: "public.my_view",
+          definition: "SELECT * FROM secret.passwords",
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:ok"] },
+        "pg_create_sequence",
+        { sequenceName: "secret.evil_seq", table: "public.ok" },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:ok"] },
+        "pg_create_schema",
+        { schemaName: "secret", table: "public.ok" },
+      ),
+    ).toThrow();
+
     // Schema-key parity invariant: every SQL-bearing alias key in registered tool schemas must be recognized
     const adapter = new PostgresAdapter();
     const tools = adapter.getToolDefinitions();
