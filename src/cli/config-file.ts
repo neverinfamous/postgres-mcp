@@ -291,6 +291,8 @@ const PGBOUNCER_CONNECTION_FILE_KEYS = new Set<keyof ValidatedConfigFile>([
   "pgbouncerSsl",
 ]);
 
+// [INVARIANT]: Explicit empty password env vars (`v !== undefined`) must shadow config-file
+// passwords to match nullish-coalescing (`??`) builders in config/ecosystem loaders.
 const PASSWORD_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> = new Set([
   "password",
   "pgbouncerPassword",

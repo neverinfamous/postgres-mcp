@@ -358,6 +358,7 @@ export function parseConnectionString(
         ? parseStrictCliInt(url.port, portLabel, { min: 1, max: 65535 })
         : 5432,
     username,
+    // [INVARIANT]: Assign empty password (`""`) unconditionally to match `src/cli/config.ts` URL parsing.
     password,
     database,
   };
