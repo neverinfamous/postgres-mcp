@@ -1409,10 +1409,18 @@ describe("Cron Resource", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [] }) // runs summary
-      .mockResolvedValueOnce({ rows: [] }) // last run per job (new query)
-      .mockResolvedValueOnce({ rows: [] }) // failed jobs
-      .mockResolvedValueOnce({ rows: [{ old_count: 0 }] }); // history
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            total_recent: 0,
+            successful_recent: 0,
+            failed_recent: 0,
+            old_count: 0,
+            last_runs: [],
+            failed_jobs: [],
+          },
+        ],
+      }); // consolidated run details CTE
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -1946,12 +1954,17 @@ describe("Kcache Resource", () => {
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
       .mockResolvedValueOnce({
         rows: [
-          { total_queries: 0, total_cpu: 0, total_reads: 0, total_writes: 0 },
+          {
+            total_queries: 0,
+            total_cpu: 0,
+            total_reads: 0,
+            total_writes: 0,
+            top_cpu: [],
+            top_io: [],
+            classification: [],
+          },
         ],
-      })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] });
+      });
 
     const resource = createKcacheResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -2057,10 +2070,7 @@ describe("Kcache Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "1.10" }] })
       .mockResolvedValueOnce({ rows: [{ extversion: "2.2" }] })
       .mockResolvedValueOnce({ rows: [{ column_name: "exec_user_time" }] }) // column detection
-      .mockResolvedValueOnce({ rows: [] }) // empty summary rows
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [] });
+      .mockResolvedValueOnce({ rows: [] }); // empty summary rows
 
     const resource = createKcacheResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -3253,6 +3263,142 @@ describe("Performance Resource", () => {
     expect(resource.uri).toBe("postgres://performance");
     expect(resource.name).toBe("Query Performance");
     expect(resource.mimeType).toBe("application/json");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
+  });
+
+  it("should return slow and high-cost recommendations when thresholds are exceeded", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            top_queries: [
+              {
+                query_preview: "SELECT * FROM large_table",
+                calls: 10,
+                total_time_ms: 15000,
+                mean_time_ms: 1500,
+              },
+            ],
+            slow_queries: [
+              {
+                query_preview: "SELECT * FROM large_table",
+                calls: 10,
+                mean_time_ms: 1500,
+                total_time_ms: 15000,
+              },
+            ],
+            high_cost_queries: [
+              {
+                query_preview: "SELECT * FROM large_table",
+                calls: 10,
+                total_time_ms: 15000,
+                mean_time_ms: 1500,
+              },
+            ],
+            summary: {
+              total_queries: 1,
+              total_calls: 10,
+              total_time_ms: 15000,
+              avg_time_ms: 1500,
+            },
+          },
+        ],
+      });
+
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { recommendations: string[]; noQueryData?: unknown };
+
+    expect(result.recommendations).toContainEqual(
+      expect.stringContaining("mean time > 1000ms"),
+    );
+    expect(result.recommendations).toContainEqual(
+      expect.stringContaining("total time > 5000ms"),
+    );
+    expect(result.noQueryData).toBeUndefined();
+  });
+
+  it("should handle buildNoQueryData branches when topQueries is empty", async () => {
+    const emptyStatsRow = {
+      rows: [
+        {
+          top_queries: [],
+          slow_queries: [],
+          high_cost_queries: [],
+          summary: null,
+        },
+      ],
+    };
+
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce(emptyStatsRow)
+      .mockResolvedValueOnce({ rows: [{ has_any: true }] });
+    const otherUsers = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { noQueryData: { reason: string } };
+    expect(otherUsers.noQueryData.reason).toContain("no queries found for current user");
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce(emptyStatsRow)
+      .mockResolvedValueOnce({ rows: [{ has_any: false }] });
+    const noStats = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { noQueryData: { reason: string } };
+    expect(noStats.noQueryData.reason).toContain("No query statistics with calls > 0");
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce(emptyStatsRow)
+      .mockRejectedValueOnce(new Error("permission denied"));
+    const checkErr = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { noQueryData: { reason: string } };
+    expect(checkErr.noQueryData.reason).toContain("Unable to verify");
+  });
+
+  it("should handle query errors after extension check gracefully", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockRejectedValueOnce(new Error("pg_stat_statements must be loaded"));
+
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as {
+      extensionStatus: string;
+      error: string;
+      summary: Record<string, unknown>;
+      topQueries: unknown[];
+      slowQueries: unknown[];
+      highCostQueries: unknown[];
+      recommendations: string[];
+    };
+
+    expect(result.extensionStatus).toBe("installed");
+    expect(result.error).toContain("Error querying pg_stat_statements data");
+    expect(result.summary).toEqual({});
+    expect(result.topQueries).toEqual([]);
+    expect(result.slowQueries).toEqual([]);
+    expect(result.highCostQueries).toEqual([]);
+    expect(result.recommendations.length).toBeGreaterThanOrEqual(2);
   });
 
   it("should return installation recommendation when pg_stat_statements is not installed", async () => {
@@ -3823,10 +3969,18 @@ describe("pg_cron Resource (Branch Coverage)", () => {
           },
         ],
       })
-      .mockResolvedValueOnce({ rows: [{ status: "succeeded", count: 10 }] }) // runs
-      .mockResolvedValueOnce({ rows: [] }) // last run per job (new query)
-      .mockResolvedValueOnce({ rows: [] }) // no failed jobs
-      .mockResolvedValueOnce({ rows: [{ old_count: 10 }] }); // history
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            total_recent: 10,
+            successful_recent: 10,
+            failed_recent: 0,
+            old_count: 10,
+            last_runs: [],
+            failed_jobs: [],
+          },
+        ],
+      }); // consolidated run details CTE
 
     const resource = createCronResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -4111,29 +4265,27 @@ describe("Performance Resource (Branch Coverage)", () => {
   });
 
   it("should return query statistics when pg_stat_statements IS installed", async () => {
-    // Mock extension check returning count > 0
+    // Mock extension check returning count > 0 and consolidated CTE row
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ count: 1 }] }) // extension installed
       .mockResolvedValueOnce({
-        // top queries
         rows: [
           {
-            query_preview: "SELECT * FROM users",
-            calls: 100,
-            total_time_ms: 500,
-          },
-        ],
-      })
-      .mockResolvedValueOnce({ rows: [] }) // slow queries (none)
-      .mockResolvedValueOnce({ rows: [] }) // high-cost queries (none)
-      .mockResolvedValueOnce({
-        // summary
-        rows: [
-          {
-            total_queries: 50,
-            total_calls: 1000,
-            total_time_ms: 2500,
-            avg_time_ms: 2.5,
+            top_queries: [
+              {
+                query_preview: "SELECT * FROM users",
+                calls: 100,
+                total_time_ms: 500,
+              },
+            ],
+            slow_queries: [],
+            high_cost_queries: [],
+            summary: {
+              total_queries: 50,
+              total_calls: 1000,
+              total_time_ms: 2500,
+              avg_time_ms: 2.5,
+            },
           },
         ],
       });
@@ -4147,23 +4299,24 @@ describe("Performance Resource (Branch Coverage)", () => {
     )) as {
       extensionStatus: string;
       summary: { total_queries?: number };
-      topQueries: unknown[];
+      topQueries: { query_preview: string }[];
       recommendations: string[];
     };
 
     expect(result.extensionStatus).toBe("installed");
-    expect(result.summary).toBeDefined();
-    expect(result.topQueries).toBeDefined();
+    expect(result.summary.total_queries).toBe(50);
+    expect(result.topQueries).toHaveLength(1);
+    expect(result.topQueries[0]?.query_preview).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
     expect(result.recommendations).toHaveLength(2);
   });
 
   it("should handle null rows gracefully (null coalescing branches)", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ count: 1 }] })
-      .mockResolvedValueOnce({ rows: null }) // null rows for topQueries
-      .mockResolvedValueOnce({ rows: null }) // null rows for slowQueries
-      .mockResolvedValueOnce({ rows: null }) // null rows for highCostQueries
-      .mockResolvedValueOnce({ rows: null }); // null rows for summary
+      .mockResolvedValueOnce({ rows: null })
+      .mockResolvedValueOnce({ rows: [{ has_any: false }] });
 
     const resource = createPerformanceResource(
       mockAdapter as unknown as PostgresAdapter,
@@ -4177,12 +4330,15 @@ describe("Performance Resource (Branch Coverage)", () => {
       topQueries: unknown[];
       slowQueries: unknown[];
       highCostQueries: unknown[];
+      noQueryData?: { reason: string };
     };
 
     expect(result.extensionStatus).toBe("installed");
+    expect(result.summary).toEqual({});
     expect(result.topQueries).toEqual([]);
     expect(result.slowQueries).toEqual([]);
     expect(result.highCostQueries).toEqual([]);
+    expect(result.noQueryData).toBeDefined();
   });
 });
 

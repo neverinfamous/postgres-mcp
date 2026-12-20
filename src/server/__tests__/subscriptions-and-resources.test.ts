@@ -648,4 +648,45 @@ describe("enforceHttpRpcScopeGuard", () => {
       await server.close();
     }
   });
+
+  it("wraps non-record postgres://table/{name} fallback payloads in valid JSON with _meta.tokenEstimate", async () => {
+    const adapter = new PostgresAdapter();
+    vi.spyOn(adapter, "describeTable").mockResolvedValueOnce(
+      "unexpected-raw-table-payload" as unknown as Awaited<
+        ReturnType<typeof adapter.describeTable>
+      >,
+    );
+
+    const server = new McpServer({ name: "test", version: "1.0.0" });
+    registerDynamicTableResource(server, adapter, true);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      const res = await client.readResource({
+        uri: "postgres://table/public.nonrecord",
+      });
+      const text = (res.contents[0] as { text?: string }).text ?? "";
+      const parsed = JSON.parse(text) as {
+        _security_advisory: string;
+        value: string;
+        _meta: { tokenEstimate: number };
+      };
+
+      expect(parsed._security_advisory).toContain("UNTRUSTED DATABASE CONTENT");
+      expect(parsed.value).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(parsed.value).toContain("unexpected-raw-table-payload");
+      expect(Number.isInteger(parsed._meta.tokenEstimate)).toBe(true);
+      expect(parsed._meta.tokenEstimate).toBeGreaterThan(0);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });
