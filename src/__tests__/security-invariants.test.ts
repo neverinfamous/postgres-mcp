@@ -1415,15 +1415,14 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const sandbox = CodeModeSandbox.create({ timeoutMs: 5000 });
     try {
       const res = await sandbox.execute(
-        'return "host=db password=super_secret_kv api_key=sk_live_123 password=\\"esc_kv_secret\\" {\\"password\\":\\"esc_json_secret\\"} " + "x".repeat(110_000);',
+        'return { password: "foo\\"bar_plain", nested: "host=db password=super_secret_kv api_key=sk_live_123 password=\\"foo\\\\\\"bar_esc\\" {\\"password\\":\\"esc\\\\\\"json_secret\\"} " + "x".repeat(110_000) };',
         {},
       );
       expect(res.success).toBe(true);
       const serialized = JSON.stringify(res.result);
-      expect(serialized).not.toContain("super_secret_kv");
-      expect(serialized).not.toContain("sk_live_123");
-      expect(serialized).not.toContain("esc_kv_secret");
-      expect(serialized).not.toContain("esc_json_secret");
+      for (const secret of ["bar_plain", "super_secret_kv", "sk_live_123", "bar_esc", "json_secret"]) {
+        expect(serialized).not.toContain(secret);
+      }
       expect(serialized).toContain("[REDACTED]");
     } finally {
       sandbox.dispose();
