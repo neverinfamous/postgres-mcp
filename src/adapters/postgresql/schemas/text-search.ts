@@ -314,39 +314,47 @@ export const TextSearchConfigSchemaBase = z.object({}).strict();
 // Full Schemas (with preprocess - for handler parsing)
 // =============================================================================
 
+const TextLimitSchema = z
+  .number()
+  .int()
+  .min(1, "limit must be greater than 0")
+  .max(100, "limit must not exceed 100")
+  .refine(Number.isSafeInteger, "limit must be a safe integer")
+  .optional();
+
 export const TextSearchSchema = z.preprocess(
   preprocessTextParams,
   TextSearchSchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
+    limit: TextLimitSchema,
   }),
 );
 
 export const TrigramSimilaritySchema = z.preprocess(
   preprocessTextParams,
   TrigramSimilaritySchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
-    threshold: z.number().optional(),
+    limit: TextLimitSchema,
+    threshold: z.number().min(0).max(1).optional(),
   }),
 );
 
 export const RegexpMatchSchema = z.preprocess(
   preprocessTextParams,
   RegexpMatchSchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
+    limit: TextLimitSchema,
   }),
 );
 
 export const TextRankSchema = z.preprocess(
   preprocessTextParams,
   TextRankSchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
+    limit: TextLimitSchema,
   }),
 );
 
 export const HeadlineSchema = z.preprocess(
   preprocessTextParams,
   HeadlineSchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
+    limit: TextLimitSchema,
   }),
 );
 
@@ -358,15 +366,21 @@ export const FtsIndexSchema = z.preprocess(
 export const FuzzyMatchSchema = z.preprocess(
   preprocessTextParams,
   FuzzyMatchSchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
-    maxDistance: z.number().optional(),
+    limit: TextLimitSchema,
+    maxDistance: z
+      .number()
+      .int()
+      .min(0)
+      .max(100)
+      .refine(Number.isSafeInteger, "maxDistance must be a safe integer")
+      .optional(),
   }),
 );
 
 export const LikeSearchSchema = z.preprocess(
   preprocessTextParams,
   LikeSearchSchemaBase.extend({
-    limit: z.number().int().refine(Number.isSafeInteger, "limit must be a safe integer").optional(),
+    limit: TextLimitSchema,
   }),
 );
 
