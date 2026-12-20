@@ -7,11 +7,21 @@
 
 import { z } from "zod";
 
-import {
-  coerceNumber,
-  coerceStrictNumber,
-} from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { preprocessJsonbParams } from "./utils.js";
+
+const JsonbNormalizeLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 0 and 1000")
+      .min(0, "limit must be an integer between 0 and 1000")
+      .max(1000, "limit must be an integer between 0 and 1000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 const JsonbSampleSizeSchema = z
   .preprocess(
@@ -72,7 +82,7 @@ export const JsonbNormalizeSchemaBase = z.object({
 
 // Internal schema with refine (for handler validation)
 const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: JsonbNormalizeLimitSchema,
 })
   .refine(
     (data) =>

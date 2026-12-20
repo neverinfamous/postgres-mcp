@@ -52,11 +52,7 @@ export async function safeChmod(
   try {
     await chmod(targetPath, mode);
   } catch (err: unknown) {
-    const code =
-      typeof err === "object" && err !== null && "code" in err
-        ? err.code
-        : undefined;
-    if (code === "ENOSYS" || code === "EINVAL") return;
+    if (hasErrorCode(err, "ENOSYS") || hasErrorCode(err, "EINVAL")) return;
     logSnapshotIoWarning("chmod", targetPath, err);
   }
 }

@@ -176,7 +176,8 @@ function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError
   if (
     err instanceof ResourceNotFoundError ||
     (err instanceof ValidationError &&
-      (err.code === "TABLE_NOT_FOUND" || /not found/i.test(err.message)))
+      (err.code === "TABLE_NOT_FOUND" ||
+        err.details?.["code"] === "TABLE_NOT_FOUND"))
   ) {
     return new McpResourceNotFoundError(
       resourceUri,

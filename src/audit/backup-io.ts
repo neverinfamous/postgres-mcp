@@ -14,7 +14,7 @@ import {
   rename,
   unlink,
 } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { gunzip as gunzipCb, gzip as gzipCb, type ZlibOptions } from "node:zlib";
 import { promisify } from "node:util";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
@@ -77,11 +77,24 @@ export async function ensureSnapshotDirectory(
   await safeChmod(snapshotDir, 0o700);
 }
 
+export function assertSafeSnapshotFilename(filename: string): void {
+  if (
+    filename === "" ||
+    filename !== basename(filename) ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("..")
+  ) {
+    throw new Error(`Invalid snapshot filename: ${sanitizeLogText(filename)}`);
+  }
+}
+
 export async function readDecompressedSnapshotFile(
   snapshotDir: string,
   filename: string,
   allowedIoRoots: readonly string[] | undefined,
 ): Promise<SnapshotContent | null> {
+  assertSafeSnapshotFilename(filename);
   const filePath = join(snapshotDir, filename);
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(filePath, allowedIoRoots);
@@ -109,6 +122,7 @@ export async function queueCompressedSnapshotWrite(
   allowedIoRoots: readonly string[] | undefined,
   onWriteSuccess?: () => Promise<void>,
 ): Promise<void> {
+  assertSafeSnapshotFilename(filename);
   const filePath = join(snapshotDir, filename);
   if (allowedIoRoots !== undefined) {
     assertSafeIoPath(filePath, allowedIoRoots);

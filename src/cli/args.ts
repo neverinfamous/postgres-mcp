@@ -138,7 +138,16 @@ function buildDatabaseFromAcc(
     nonEmptyEnv(env["PGDATABASE"]) ??
     nonEmptyEnv(env["POSTGRES_DATABASE"]);
 
-  if (!host && !user && !database) return undefined;
+  if (
+    !host &&
+    !user &&
+    !database &&
+    acc.pgPort === undefined &&
+    acc.pgPassword === undefined &&
+    !acc.pgSsl
+  ) {
+    return undefined;
+  }
   const dbConfig: DatabaseConfig = {
     type: "postgresql",
     host: host ?? "localhost",

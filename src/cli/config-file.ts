@@ -342,7 +342,7 @@ function hasUrlShadowedByFieldOverride(
 ): boolean {
   if (key === "postgres") {
     return [...DB_CONNECTION_FILE_KEYS].some(
-      (k) => k !== "ssl" && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env)),
+      (k) => isExplicitCliOption(k) || hasActiveEnvOverride(k, env),
     );
   }
   if (key === "pgbouncer") {

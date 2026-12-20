@@ -221,7 +221,13 @@ function main() {
     }
     return 0;
   } finally {
-    try { fs.rmSync(tmpJsonPath, { force: true }); } catch { /* ignore */ }
+    try {
+      fs.rmSync(tmpJsonPath, { force: true });
+    } catch (err) {
+      console.warn(
+        `[record-bench] Failed to remove temp file ${tmpJsonPath}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   }
 }
 

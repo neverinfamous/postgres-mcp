@@ -319,11 +319,16 @@ export const TextSearchConfigSchemaBase = z.object({}).strict();
 // =============================================================================
 
 const TextLimitSchema = z
-  .number()
-  .int()
-  .min(1, "limit must be greater than 0")
-  .max(100, "limit must not exceed 100")
-  .refine(Number.isSafeInteger, "limit must be a safe integer")
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int()
+      .min(1, "limit must be greater than 0")
+      .max(100, "limit must not exceed 100")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
   .optional();
 
 export const TextSearchSchema = z.preprocess(
@@ -337,7 +342,9 @@ export const TrigramSimilaritySchema = z.preprocess(
   preprocessTextParams,
   TrigramSimilaritySchemaBase.extend({
     limit: TextLimitSchema,
-    threshold: z.number().min(0).max(1).optional(),
+    threshold: z
+      .preprocess(coerceStrictNumber, z.number().min(0).max(1).optional())
+      .optional(),
   }),
 );
 
@@ -401,11 +408,16 @@ export const FuzzyMatchSchema = z.preprocess(
   FuzzyMatchSchemaBase.extend({
     limit: TextLimitSchema,
     maxDistance: z
-      .number()
-      .int()
-      .min(0)
-      .max(100)
-      .refine(Number.isSafeInteger, "maxDistance must be a safe integer")
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(0)
+          .max(100)
+          .refine(Number.isSafeInteger, "maxDistance must be a safe integer")
+          .optional(),
+      )
       .optional(),
   }),
 );

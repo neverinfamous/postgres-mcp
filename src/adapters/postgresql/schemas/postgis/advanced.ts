@@ -35,19 +35,19 @@ export const GeoTransformSchemaBase = z.object({
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
   fromSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Source SRID"),
   sourceSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Alias for fromSrid"),
   toSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Target SRID"),
   targetSrid: z
-    .preprocess(coerceNumber, z.number().optional())
+    .union([z.number(), z.string()])
     .optional()
     .describe("Alias for toSrid"),
   where: z.string().optional().describe("Filter condition"),
@@ -58,7 +58,15 @@ export const GeoTransformSchemaBase = z.object({
 });
 
 export const GeoTransformSchema = z
-  .preprocess(preprocessPostgisParams, GeoTransformSchemaBase)
+  .preprocess(
+    preprocessPostgisParams,
+    GeoTransformSchemaBase.extend({
+      fromSrid: StrictSridSchema,
+      sourceSrid: StrictSridSchema,
+      toSrid: StrictSridSchema,
+      targetSrid: StrictSridSchema,
+    }),
+  )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
     schema: data.schema,
