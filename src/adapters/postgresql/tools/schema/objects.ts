@@ -92,7 +92,6 @@ export function createCreateSchemaTool(
         } = CreateSchemaSchema.parse(params);
         const name = rawName ?? "";
 
-        // Check if schema already exists when ifNotExists is true
         let alreadyExists: boolean | undefined;
         if (ifNotExists === true) {
           const existsResult = await adapter.executeQuery(

@@ -28,7 +28,6 @@ import {
   LikeSearchSchemaBase,
   SentimentSchema,
   SentimentSchemaBase,
-  // Output schemas
   TextRowsOutputSchema,
   TextSentimentOutputSchema,
 } from "../../schemas/index.js";

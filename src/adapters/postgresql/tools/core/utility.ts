@@ -147,7 +147,6 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
         return {
           exists,
           table: `${schemaName}.${parsed.table}`,
-          // Add clarifying context based on usage
           mode: hasWhere ? "filtered" : "any_rows",
           ...(hasWhere && { where: whereValue }),
           ...(!hasWhere && {

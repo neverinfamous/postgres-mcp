@@ -28,7 +28,6 @@ import {
   PointInPolygonSchema,
   BufferSchemaBase,
   BufferSchema,
-  // Output schemas
   PointInPolygonOutputSchema,
   DistanceOutputSchema,
   BufferOutputSchema,

@@ -38,7 +38,6 @@ import {
   RegexpMatchSchemaBase,
   FuzzyMatchSchema,
   FuzzyMatchSchemaBase,
-  // Output schemas
   TextRowsOutputSchema,
 } from "../../schemas/index.js";
 

@@ -48,10 +48,8 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { table, schema, limit } = GetIndexesSchema.parse(params);
 
-        // If no table specified, list all indexes in the database
         if (table === undefined || table === "") {
           const indexes = await adapter.getAllIndexes();
-          // Optionally filter by schema
           const filtered =
             schema !== undefined
               ? indexes.filter((idx) => idx.schemaName === schema)
@@ -66,7 +64,6 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
             indexes: limited,
             count: limited.length,
             totalCount,
-            // Add hint about pagination/filtering
             ...(totalCount > effectiveLimit && {
               truncated: true,
               hint: `Showing ${String(effectiveLimit)} of ${String(totalCount)} indexes. Use 'limit' to see more, 'schema' to filter, or 'table' for specific table.`,
@@ -100,7 +97,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
 
         const indexes = await adapter.getTableIndexes(table, schema);
 
-        // Apply limit if specified
+        // Apply limit (default 1000)
         const totalCount = indexes.length;
         const effectiveLimit = limit ?? 1000;
         const limited = indexes.slice(0, effectiveLimit);

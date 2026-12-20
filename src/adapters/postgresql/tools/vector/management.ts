@@ -342,7 +342,6 @@ export function createVectorEmbedTool(): ToolDefinition {
       try {
         const parsed = EmbedSchema.parse(params ?? {});
 
-        // Validate required text parameter
         if (!parsed.text || parsed.text === "") {
           return Promise.resolve({
             success: false,

@@ -1,5 +1,5 @@
 /**
- * Generates src/constants/server-instructions.ts from per-group markdown files.
+ * Generates src/constants/server-instructions{,-data-*}.ts from per-group markdown files.
  *
  * Reads server-instructions/*.md, escapes for template literals, and wraps them
  * in a TypeScript module with:

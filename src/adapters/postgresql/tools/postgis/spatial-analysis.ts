@@ -27,7 +27,6 @@ import {
   GeoIndexOptimizeSchema,
   GeoClusterSchemaBase,
   GeoClusterSchema,
-  // Output schemas
   GeoIndexOptimizeOutputSchema,
   GeoClusterOutputSchema,
 } from "../../schemas/index.js";
