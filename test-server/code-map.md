@@ -109,6 +109,7 @@ src/
 │   ├── backup-manager.ts           # BackupManager — gzip-compressed async snapshot capture, retention, stats, flush()
 │   ├── backup-capture.ts           # Pre-mutation schema/data snapshot capture helpers
 │   ├── backup-io.ts                # Snapshot file I/O, compression, and SNAPSHOT_EXT helpers
+│   ├── backup-sidecar.ts           # Snapshot metadata sidecar and bounded no-follow I/O helpers
 │   └── index.ts                    # Barrel
 │
 ├── utils/

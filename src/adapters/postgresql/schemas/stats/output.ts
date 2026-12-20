@@ -364,10 +364,6 @@ export const SamplingOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether results were truncated"),
-    totalSampled: z
-      .number()
-      .optional()
-      .describe("Total sampled before truncation"),
     note: z.string().optional().describe("Additional notes about sampling"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
