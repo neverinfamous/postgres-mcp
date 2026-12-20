@@ -35,12 +35,12 @@ export const SANDBOX_ESC_REDACT_JS = `
     while ((m = callRegexExec(re, s)) !== null) {
       if (m.index < last) continue;
       const valStart = m.index + m[0].length;
-      const end = scanEscapedQuoteEnd(s, valStart);
       out += strSlice(s, last, m.index);
       if (skipMatch !== null && skipMatch(m)) {
         out += m[0];
         last = valStart;
       } else {
+        const end = scanEscapedQuoteEnd(s, valStart);
         const closed = end <= s.length && end >= 2 && callCharCodeAt(s, end - 1) === 34 && callCharCodeAt(s, end - 2) === 92;
         out += m[0] + "[REDACTED]" + (closed ? '\\\\"' : "");
         last = end;
