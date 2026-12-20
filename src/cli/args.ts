@@ -3,6 +3,15 @@
  *
  * Standalone (non-Commander) argument parser used exclusively by unit tests.
  * The production entry point is `cli.ts` which uses Commander.js.
+ *
+ * Note: `applyEnvFallbacks` intentionally covers the unit-test subset of env
+ * fallbacks (`POSTGRES_URL`/`PG*`/`POSTGRES_*`, `POSTGRES_TOOL_FILTER`/`MCP_TOOL_FILTER`,
+ * `MCP_TRANSPORT`, `LOG_LEVEL`, `MCP_HOST`/`HOST`, `OAUTH_*`, ecosystem vars,
+ * `ALLOWED_IO_ROOTS`, `MCP_METRICS_*`, `MCP_OPENTELEMETRY`). Production `cli.ts`,
+ * `startup-helpers.ts`, `config-dump.ts`, and `audit-options.ts` handle the full
+ * set including `PORT`, `MCP_CONFIG_FILE`, `MCP_AUTH_TOKEN`, `MCP_ALLOWED_HOSTS`,
+ * `MCP_ENABLE_HSTS`, `TRUST_PROXY`, `MCP_ALLOW_UNAUTHENTICATED_NETWORK`,
+ * `ALLOW_COPY_PROGRAM`, and `AUDIT_*`.
  */
 
 import type {
@@ -297,7 +306,7 @@ function processArg(
       result.metricsExport = "prometheus";
       return { consumed: 0, exit: false };
     case "--version":
-    case "-v":
+    case "-V":
       printVersion(process.stdout);
       result.shouldExit = true;
       return { consumed: 0, exit: true };

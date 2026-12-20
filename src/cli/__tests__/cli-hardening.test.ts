@@ -724,4 +724,58 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(mockAdapter.setAuditInterceptor).toHaveBeenLastCalledWith(null);
     expect(mockAdapter.setBackupManager).toHaveBeenCalledWith(null);
   });
+
+  it("records teardown failure (exit 1) when systemDb.close throws while still disconnecting adapter (L1)", async () => {
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const onExit = vi.fn();
+    const unregister = registerHttpSignalShutdown(
+      {
+        httpTransport: { stop: vi.fn().mockResolvedValue(undefined) } as never,
+        activeSessionServers: new Set(),
+        adapter: {
+          setSchemaChangeListener: vi.fn(),
+          disconnect,
+        } as never,
+        auditLogger: null,
+        backupManager: null,
+        systemDb: {
+          close: () => {
+            throw new Error("sqlite close boom");
+          },
+        } as never,
+        systemDbInitPromise: null,
+        stopHealthPoller: vi.fn(),
+        sharedSubscriptionManager: { dispose: vi.fn() } as never,
+      },
+      onExit,
+    );
+    try {
+      process.emit("SIGTERM");
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith(1);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("cites CLI flag labels instead of env var names for explicit out-of-range options (L4)", () => {
+    expect(() => buildRedactedConfigDump({ port: 99999 }, {})).toThrow(/--port/);
+    expect(() => buildRedactedConfigDump({ port: 99999 }, {})).not.toThrow(/\bPORT\b/);
+    expect(() => buildRedactedConfigDump({ metricsPort: 0 }, {})).toThrow(
+      /--metrics-port/,
+    );
+    expect(() =>
+      buildPgBouncerConfig(
+        { pgbouncerHost: "localhost", pgbouncerPort: 99999 },
+        {},
+      ),
+    ).toThrow(/--pgbouncer-port/);
+    expect(() =>
+      buildPgBouncerConfig(
+        { pgbouncerHost: "localhost", pgbouncerPort: 99999 },
+        {},
+      ),
+    ).not.toThrow(/PGBOUNCER_PORT/);
+  });
 });

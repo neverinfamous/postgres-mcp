@@ -622,9 +622,9 @@ describe("parseArgs", () => {
       spy.mockRestore();
     });
 
-    it("should set shouldExit for -v", () => {
+    it("should set shouldExit for -V", () => {
       const spy = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-      const result = parseArgs(["-v"]);
+      const result = parseArgs(["-V"]);
       expect(result.shouldExit).toBe(true);
       spy.mockRestore();
     });

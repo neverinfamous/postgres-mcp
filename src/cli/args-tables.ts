@@ -277,7 +277,7 @@ Ecosystem Options (opt-in):
   --allow-pgbackrest-restore      Permit live PITR restores via pgBackRest
 
 Other:
-  --version, -v             Show version
+  --version, -V             Show version
   --help, -h                Show this help
 \n`;
 

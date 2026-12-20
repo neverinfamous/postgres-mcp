@@ -28,14 +28,15 @@ function parseAllowedHostsList(raw: string | undefined): string[] {
 function resolveDumpPort(
   explicit: number | undefined,
   rawEnv: string | undefined,
-  label: string,
+  cliLabel: string,
+  envLabel: string,
   fallback: number,
 ): number {
   if (explicit !== undefined) {
-    return parseStrictCliInt(String(explicit), label, { min: 1, max: 65535 });
+    return parseStrictCliInt(String(explicit), cliLabel, { min: 1, max: 65535 });
   }
   if (rawEnv !== undefined && rawEnv.trim() !== "") {
-    return parseStrictCliInt(rawEnv, label, { min: 1, max: 65535 });
+    return parseStrictCliInt(rawEnv, envLabel, { min: 1, max: 65535 });
   }
   return fallback;
 }
@@ -67,7 +68,7 @@ function buildRedactedServerDump(
     null;
   return {
     transport: resolveTransportOption(options.transport, env),
-    port: resolveDumpPort(options.port, env["PORT"], "PORT", 3000),
+    port: resolveDumpPort(options.port, env["PORT"], "--port", "PORT", 3000),
     serverHost: sanitizeLogText(serverHost),
     toolFilter: toolFilter !== null ? sanitizeLogText(toolFilter) : null,
     logLevel: resolveLogLevelOption(options.logLevel, env) ?? "info",
@@ -81,6 +82,7 @@ function buildRedactedServerDump(
     metricsPort: resolveDumpPort(
       options.metricsPort,
       env["MCP_METRICS_PORT"],
+      "--metrics-port",
       "MCP_METRICS_PORT",
       9464,
     ),

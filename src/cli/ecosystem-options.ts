@@ -68,7 +68,8 @@ export interface CliEcosystemOptions {
 function resolveIntOption(
   explicit: number | undefined,
   rawEnv: string | undefined,
-  label: string,
+  cliLabel: string,
+  envLabel: string,
   bounds: IntBounds,
   fallback: number,
 ): number {
@@ -79,13 +80,13 @@ function resolveIntOption(
       explicit < min ||
       (bounds.max !== undefined && explicit > bounds.max)
     ) {
-      throw new ValidationError(`Out-of-range ${label}: ${String(explicit)}`);
+      throw new ValidationError(`Out-of-range ${cliLabel}: ${String(explicit)}`);
     }
     return explicit;
   }
   const envVal = nonEmptyEnv(rawEnv);
   if (envVal !== undefined) {
-    return parseStrictCliInt(envVal, label, bounds);
+    return parseStrictCliInt(envVal, envLabel, bounds);
   }
   return fallback;
 }
@@ -171,6 +172,7 @@ export function buildPgBouncerConfig(
   const timeoutMs = resolveIntOption(
     options.pgbouncerTimeout,
     env["PGBOUNCER_TIMEOUT_MS"],
+    "--pgbouncer-timeout",
     "PGBOUNCER_TIMEOUT_MS",
     { min: 1000, max: 60000 },
     5000,
@@ -192,7 +194,7 @@ export function buildPgBouncerConfig(
   const host = explicitHost ?? nonEmptyEnv(env["PGBOUNCER_HOST"]);
   if (host === undefined) return undefined;
   const port = resolveIntOption(
-    options.pgbouncerPort, env["PGBOUNCER_PORT"], "PGBOUNCER_PORT", { min: 1, max: 65535 }, 6432,
+    options.pgbouncerPort, env["PGBOUNCER_PORT"], "--pgbouncer-port", "PGBOUNCER_PORT", { min: 1, max: 65535 }, 6432,
   );
   const user = explicitUser ?? nonEmptyEnv(env["PGBOUNCER_USER"]) ?? "pgbouncer";
   const password = options.pgbouncerPassword ?? env["PGBOUNCER_PASSWORD"];
@@ -331,6 +333,7 @@ export function buildPatroniConfig(
   const timeoutMs = resolveIntOption(
     options.patroniTimeout,
     env["PATRONI_TIMEOUT_MS"],
+    "--patroni-timeout",
     "PATRONI_TIMEOUT_MS",
     { min: 1000, max: 60000 },
     10000,
@@ -394,6 +397,7 @@ export function buildPgBackRestConfig(
   const timeoutMs = resolveIntOption(
     options.pgbackrestTimeout,
     env["PGBACKREST_TIMEOUT_MS"],
+    "--pgbackrest-timeout",
     "PGBACKREST_TIMEOUT_MS",
     { min: 1000, max: 600000 },
     60000,

@@ -157,14 +157,14 @@ async function runHttpShutdownSequence(
 
   try {
     metrics.close();
-  } catch {
-    // Best-effort flush/timer teardown
+  } catch (error: unknown) {
+    recordTeardownFailure("metrics.close", error);
   }
   if (deps.systemDb) {
     try {
       deps.systemDb.close();
-    } catch {
-      // Best-effort SQLite close
+    } catch (error: unknown) {
+      recordTeardownFailure("systemDb.close", error);
     }
   }
 

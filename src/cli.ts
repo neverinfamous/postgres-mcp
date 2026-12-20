@@ -130,6 +130,11 @@ async function runStartAction(
 }
 
 const program = new Command();
+program.configureOutput({
+  outputError: (str, write) => {
+    write(`${sanitizeLogText(str).trimEnd()}\n`);
+  },
+});
 
 program
   .name("postgres-mcp")
