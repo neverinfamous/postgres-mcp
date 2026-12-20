@@ -1,0 +1,137 @@
+/**
+ * postgres-mcp - CLI pgBackRest Configuration Builder
+ *
+ * Opt-in configuration builder for pgBackRest subprocess integration.
+ * [INVARIANT]: Never connects or spawns subprocesses at startup; returns
+ * `undefined` when unconfigured and defaults `allowRestore` to `false`.
+ */
+
+import type { PgBackRestConfig } from "../types/index.js";
+import { ValidationError } from "../types/index.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  nonEmptyEnv,
+  parseStrictCliInt,
+  parseStrictEnvBoolean,
+  rejectBlankCliOption,
+  type IntBounds,
+} from "./config.js";
+
+const CONTAINER_OR_STANZA_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
+
+export interface PgBackRestCliOptions {
+  pgbackrestPath?: string;
+  pgbackrestConfig?: string;
+  pgbackrestStanza?: string;
+  pgbackrestRepoPath?: string;
+  pgbackrestDockerContainer?: string;
+  pgbackrestTimeout?: number;
+  allowPgbackrestRestore?: boolean;
+}
+
+/**
+ * [BOUNDARY]: Resolves an integer option from explicit CLI value or env var,
+ * validating safe-integer bounds and citing the winning source label on error.
+ */
+export function resolveEcosystemIntOption(
+  explicit: number | undefined,
+  rawEnv: string | undefined,
+  cliLabel: string,
+  envLabel: string,
+  bounds: IntBounds,
+  fallback: number,
+): number {
+  if (explicit !== undefined) {
+    const min = bounds.min ?? 0;
+    if (
+      !Number.isSafeInteger(explicit) ||
+      explicit < min ||
+      (bounds.max !== undefined && explicit > bounds.max)
+    ) {
+      throw new ValidationError(`Out-of-range ${cliLabel}: ${String(explicit)}`);
+    }
+    return explicit;
+  }
+  const envVal = nonEmptyEnv(rawEnv);
+  if (envVal !== undefined) {
+    return parseStrictCliInt(envVal, envLabel, bounds);
+  }
+  return fallback;
+}
+
+/**
+ * [BOUNDARY]: Fail-closed pgBackRest configuration builder enforcing the
+ * `CONTAINER_OR_STANZA_RE` allowlist on `stanza` and `dockerContainer`.
+ * [INVARIANT]: `allowRestore` defaults to `false` unless explicitly enabled.
+ */
+export function buildPgBackRestConfig(
+  options: PgBackRestCliOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): PgBackRestConfig | undefined {
+  const binPath =
+    rejectBlankCliOption(options.pgbackrestPath, "--pgbackrest-path") ??
+    nonEmptyEnv(env["PGBACKREST_PATH"]);
+  const configPath =
+    rejectBlankCliOption(options.pgbackrestConfig, "--pgbackrest-config") ??
+    nonEmptyEnv(env["PGBACKREST_CONFIG"]);
+  const stanza =
+    rejectBlankCliOption(options.pgbackrestStanza, "--pgbackrest-stanza") ??
+    nonEmptyEnv(env["PGBACKREST_STANZA"]);
+  const repoPath =
+    rejectBlankCliOption(options.pgbackrestRepoPath, "--pgbackrest-repo-path") ??
+    nonEmptyEnv(env["PGBACKREST_REPO_PATH"]);
+  const dockerContainer =
+    rejectBlankCliOption(
+      options.pgbackrestDockerContainer,
+      "--pgbackrest-docker-container",
+    ) ?? nonEmptyEnv(env["PGBACKREST_DOCKER_CONTAINER"]);
+
+  if (
+    binPath === undefined &&
+    configPath === undefined &&
+    stanza === undefined &&
+    repoPath === undefined &&
+    dockerContainer === undefined
+  ) {
+    return undefined;
+  }
+
+  if (stanza !== undefined && !CONTAINER_OR_STANZA_RE.test(stanza)) {
+    throw new ValidationError(
+      `Invalid pgBackRest stanza name: '${sanitizeLogText(stanza)}'`,
+    );
+  }
+  if (
+    dockerContainer !== undefined &&
+    !CONTAINER_OR_STANZA_RE.test(dockerContainer)
+  ) {
+    throw new ValidationError(
+      `Invalid pgBackRest Docker container name: '${sanitizeLogText(dockerContainer)}'`,
+    );
+  }
+
+  const timeoutMs = resolveEcosystemIntOption(
+    options.pgbackrestTimeout,
+    env["PGBACKREST_TIMEOUT_MS"],
+    "--pgbackrest-timeout",
+    "PGBACKREST_TIMEOUT_MS",
+    { min: 1000, max: 600000 },
+    60000,
+  );
+  const allowRestore =
+    options.allowPgbackrestRestore ??
+    (parseStrictEnvBoolean(
+      env["ALLOW_PGBACKREST_RESTORE"],
+      "ALLOW_PGBACKREST_RESTORE",
+    ) ?? false);
+
+  return {
+    binPath: binPath ?? "pgbackrest",
+    ...(configPath !== undefined ? { configPath } : {}),
+    ...(stanza !== undefined ? { stanza } : {}),
+    ...(repoPath !== undefined ? { repoPath } : {}),
+    ...(dockerContainer !== undefined ? { dockerContainer } : {}),
+    timeoutMs,
+    allowRestore,
+  };
+}
