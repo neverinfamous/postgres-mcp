@@ -185,9 +185,13 @@ export function serializeWithTokenEstimate(
   payload: Record<string, unknown>,
   pretty = false,
 ): string {
-  const envelope: Record<string, unknown> = { ...payload };
-  delete envelope["_meta"];
-  envelope["_meta"] = { tokenEstimate: 0 };
+  let envelope: Record<string, unknown>;
+  if (Object.hasOwn(payload, "_meta")) {
+    const { _meta: _ignored, ...rest } = payload;
+    envelope = { ...rest, _meta: { tokenEstimate: 0 } };
+  } else {
+    envelope = { ...payload, _meta: { tokenEstimate: 0 } };
+  }
   const placeholderJson = pretty
     ? JSON.stringify(envelope, null, 2)
     : JSON.stringify(envelope);
