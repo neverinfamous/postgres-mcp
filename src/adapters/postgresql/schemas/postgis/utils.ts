@@ -6,7 +6,7 @@
  */
 
 import { z } from "zod";
-import { asNullableNumber, isRecord } from "../../../../utils/type-guards.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 
@@ -34,7 +34,7 @@ export function preprocessPostgisParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["table"] = parts[1];
     }
@@ -84,12 +84,17 @@ export function preprocessPoint(
     return undefined;
   }
 
-  // Resolve lat aliases
-  const lat = asNullableNumber(point["lat"] ?? point["latitude"] ?? point["y"]);
-  // Resolve lng aliases
-  const lng = asNullableNumber(
+  // Resolve lat/lng aliases via coerceStrictNumber to reject hex/exponent strings
+  const rawLat = coerceStrictNumber(
+    point["lat"] ?? point["latitude"] ?? point["y"],
+  );
+  const rawLng = coerceStrictNumber(
     point["lng"] ?? point["lon"] ?? point["longitude"] ?? point["x"],
   );
+  const lat =
+    typeof rawLat === "number" && Number.isFinite(rawLat) ? rawLat : null;
+  const lng =
+    typeof rawLng === "number" && Number.isFinite(rawLng) ? rawLng : null;
 
   if (lat !== null && lng !== null) {
     // Validate coordinate bounds for consistency with pg_geocode

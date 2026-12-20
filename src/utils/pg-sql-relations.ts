@@ -393,19 +393,21 @@ function processRangeDfs(
   depth: number,
 ): void {
   let mutableCtes: Set<string> | null = null;
-  let afterExplain = false;
+  let explainState: "none" | "after_explain" | "after_options" = "none";
   for (let i = start; i < end; i++) {
     const tok = tokens[i];
     if (tok === undefined) continue;
-    if (tok.kind === "semi") { mutableCtes = null; afterExplain = false; continue; }
+    if (tok.kind === "semi") { mutableCtes = null; explainState = "none"; continue; }
     const activeCtes: ReadonlySet<string> = mutableCtes ?? inheritedCtes;
     if (tok.kind === "lparen") {
       const grp = parenGroupBounds(parenEnd, i, tokens.length, end);
-      if (!afterExplain) dispatchSubRange(tokens, parenEnd, i + 1, grp.innerEnd, activeCtes, relations, pendingRanges, depth);
+      if (explainState === "after_explain") { explainState = "after_options"; }
+      else { explainState = "none"; dispatchSubRange(tokens, parenEnd, i + 1, grp.innerEnd, activeCtes, relations, pendingRanges, depth); }
       i = grp.nextIdx - 1;
       continue;
     }
     if (tok.kind === "word" && tok.upper === "WITH") {
+      explainState = "none";
       mutableCtes ??= new Set(inheritedCtes);
       const afterWith = parseWithClause(
         tokens,
@@ -421,6 +423,7 @@ function processRangeDfs(
       continue;
     }
     if (tok.kind === "word" && tok.upper === "ON") {
+      explainState = "none";
       const next = tokens[i + 1];
       if (next !== undefined && !(next.kind === "word" && NON_RELATION_ON_TARGETS.has(next.upper))) {
         const advancedTo = extractClauseRelations(tokens, parenEnd, i, end, activeCtes, relations, pendingRanges, depth, true, false);
@@ -429,11 +432,11 @@ function processRangeDfs(
       continue;
     }
     if (tok.kind !== "word" || !RELATION_PREDECESSORS.has(tok.upper)) {
-      if (tok.kind === "word") afterExplain = tok.upper === "EXPLAIN";
+      if (tok.kind === "word") explainState = tok.upper === "EXPLAIN" ? "after_explain" : "none";
       continue;
     }
-    if (afterExplain && (tok.upper === "ANALYZE" || tok.upper === "ANALYSE")) { afterExplain = false; continue; }
-    afterExplain = false;
+    if (explainState !== "none" && (tok.upper === "ANALYZE" || tok.upper === "ANALYSE")) { explainState = "none"; continue; }
+    explainState = "none";
     const advancedTo =
       tok.upper === "FROM" || tok.upper === "USING"
         ? extractFromList(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth)

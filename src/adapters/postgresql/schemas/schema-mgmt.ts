@@ -155,11 +155,31 @@ export const CreateSequenceSchema = z.preprocess(
       sequenceName: z.string().optional(),
       sequence: z.string().optional(),
       schema: z.string().optional(),
-      start: z.preprocess(coerceStrictNumber, z.number().optional()),
-      increment: z.preprocess(coerceStrictNumber, z.number().optional()),
-      minValue: z.preprocess(coerceStrictNumber, z.number().optional()),
-      maxValue: z.preprocess(coerceStrictNumber, z.number().optional()),
-      cache: z.preprocess(coerceStrictNumber, z.number().optional()),
+      start: z.preprocess(
+        coerceStrictNumber,
+        z.number().int().refine(Number.isSafeInteger, "start must be a safe integer").optional(),
+      ),
+      increment: z.preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .refine(Number.isSafeInteger, "increment must be a safe integer")
+          .refine((v) => v !== 0, "increment cannot be zero")
+          .optional(),
+      ),
+      minValue: z.preprocess(
+        coerceStrictNumber,
+        z.number().int().refine(Number.isSafeInteger, "minValue must be a safe integer").optional(),
+      ),
+      maxValue: z.preprocess(
+        coerceStrictNumber,
+        z.number().int().refine(Number.isSafeInteger, "maxValue must be a safe integer").optional(),
+      ),
+      cache: z.preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).refine(Number.isSafeInteger, "cache must be a positive safe integer").optional(),
+      ),
       cycle: z.boolean().optional(),
       ownedBy: z.string().optional(),
       ifNotExists: z.boolean().optional(),

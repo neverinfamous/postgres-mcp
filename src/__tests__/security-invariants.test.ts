@@ -1542,6 +1542,20 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       "EXPLAIN (ANALYZE true) SELECT * FROM public.orders",
     );
     expect(optBoolRels).toEqual([{ schema: "public", table: "orders" }]);
+    // Pass 3 A3 regressions: parenthesized query right after EXPLAIN options or WITH CTE
+    expect(
+      extractSqlRelations("EXPLAIN (FORMAT JSON) (SELECT * FROM secret_table)"),
+    ).toEqual([{ table: "secret_table" }]);
+    expect(
+      extractSqlRelations(
+        "EXPLAIN (FORMAT JSON) (SELECT * FROM a) UNION (SELECT * FROM b)",
+      ),
+    ).toEqual([{ table: "a" }, { table: "b" }]);
+    expect(
+      extractSqlRelations(
+        "EXPLAIN WITH c AS (SELECT 1) (SELECT * FROM secret_table)",
+      ),
+    ).toEqual([{ table: "secret_table" }]);
   });
 
   it("handles undefined resource returns (M2), index/schema preprocessing (M3/M4), limit=0 cap (M5), and strict PostGIS numbers (M6)", async () => {

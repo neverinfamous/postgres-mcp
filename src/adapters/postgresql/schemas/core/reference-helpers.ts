@@ -85,7 +85,7 @@ export function parseColumnReference(
   };
 }
 
-const NUMERIC_DEFAULT_RE = /^[0-9.\-+eE]+$/;
+const NUMERIC_DEFAULT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const SQL_KEYWORD_DEFAULT_RE =
   /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i;
 const NEXTVAL_DEFAULT_RE = /^nextval\s*\(/i;

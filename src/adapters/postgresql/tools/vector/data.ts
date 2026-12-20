@@ -32,8 +32,17 @@ import {
 export function parseVector(vecStr: unknown): number[] | null {
   if (typeof vecStr !== "string") return null;
   try {
-    const cleaned = vecStr.replace(/[[\]()]/g, "");
-    return cleaned.split(",").map(Number);
+    const cleaned = vecStr.replace(/[[\]()]/g, "").trim();
+    if (cleaned === "") return null;
+    const nums: number[] = [];
+    for (const part of cleaned.split(",")) {
+      const token = part.trim();
+      if (token === "") return null;
+      const n = Number(token);
+      if (!Number.isFinite(n)) return null;
+      nums.push(n);
+    }
+    return nums;
   } catch {
     return null;
   }

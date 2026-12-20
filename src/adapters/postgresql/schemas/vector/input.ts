@@ -129,6 +129,19 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
     }
     // Resolve metric vs distanceMetric
     const resolvedMetric = data.metric ?? validDistanceMetric;
+    if (
+      resolvedMetric !== undefined &&
+      resolvedMetric !== "cosine" &&
+      resolvedMetric !== "l2" &&
+      resolvedMetric !== "inner_product"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
+        path: ["metric"],
+      });
+      return z.NEVER;
+    }
 
     return {
       table: resolvedTable,
@@ -210,6 +223,19 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
       return z.NEVER;
     }
     const resolvedMetric = data.metric ?? validDistanceMetric;
+    if (
+      resolvedMetric !== undefined &&
+      resolvedMetric !== "cosine" &&
+      resolvedMetric !== "l2" &&
+      resolvedMetric !== "inner_product"
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid distance metric: ${resolvedMetric}. Must be l2, cosine, or inner_product`,
+        path: ["metric"],
+      });
+      return z.NEVER;
+    }
 
     return {
       table: data.table ?? data.tableName ?? "",

@@ -124,11 +124,11 @@ export const CreateIndexSchemaBase = z.object({
     .describe("Single column (auto-wrapped to array)"),
   unique: z.boolean().optional().describe("Create a unique index"),
   type: z
-    .enum(["btree", "hash", "gist", "gin", "spgist", "brin"])
+    .enum(["btree", "hash", "gist", "gin", "spgist", "brin", "hnsw", "ivfflat"])
     .optional()
     .describe("Index type"),
   method: z
-    .enum(["btree", "hash", "gist", "gin", "spgist", "brin"])
+    .enum(["btree", "hash", "gist", "gin", "spgist", "brin", "hnsw", "ivfflat"])
     .optional()
     .describe("Alias for type"),
   where: z.string().optional().describe("Partial index condition"),
