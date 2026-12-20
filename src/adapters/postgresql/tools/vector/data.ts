@@ -18,6 +18,7 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import {
   VectorCreateExtensionOutputSchema,
   VectorAddColumnOutputSchema,
@@ -228,9 +229,9 @@ const AddColumnSchemaBase = z.object({
   column: z.string().optional().describe("Column name"),
   col: z.string().optional().describe("Alias for column"),
   dimensions: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
-    .describe("Vector dimensions (e.g., 1536 for OpenAI)"),
+    .describe("Vector dimensions (e.g., 1536 for OpenAI, max: 16000)"),
   schema: z.string().optional().describe("Database schema (default: public)"),
   ifNotExists: z
     .boolean()
@@ -238,7 +239,23 @@ const AddColumnSchemaBase = z.object({
     .describe("Skip if column already exists (default: false)"),
 });
 
-const AddColumnSchema = AddColumnSchemaBase.transform((data) => ({
+const AddColumnSchema = AddColumnSchemaBase.extend({
+  dimensions: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("dimensions must be an integer between 1 and 16000")
+        .min(1, "dimensions must be an integer between 1 and 16000")
+        .max(16_000, "dimensions must be an integer between 1 and 16000")
+        .refine(
+          Number.isSafeInteger,
+          "dimensions must be an integer between 1 and 16000",
+        )
+        .optional(),
+    )
+    .optional(),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   dimensions: data.dimensions,
@@ -276,10 +293,14 @@ function validateAddColumnInput(
       requiredParams: ["table", "column", "dimensions"],
     };
   }
-  if (!Number.isSafeInteger(parsed.dimensions) || parsed.dimensions < 1) {
+  if (
+    !Number.isSafeInteger(parsed.dimensions) ||
+    parsed.dimensions < 1 ||
+    parsed.dimensions > 16_000
+  ) {
     return {
       success: false,
-      error: "dimensions must be a positive integer",
+      error: "dimensions must be an integer between 1 and 16000",
       code: "VALIDATION_ERROR",
       category: "validation",
       requiredParams: ["table", "column", "dimensions"],
