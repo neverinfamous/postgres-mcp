@@ -358,9 +358,9 @@ export function parseConnectionString(
         ? parseStrictCliInt(url.port, portLabel, { min: 1, max: 65535 })
         : 5432,
     username,
+    password,
     database,
   };
-  if (password) config.password = password;
   const sslMode = url.searchParams.get("sslmode");
   if (
     url.searchParams.get("ssl") === "true" ||

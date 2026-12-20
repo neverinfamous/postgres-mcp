@@ -291,6 +291,12 @@ const PGBOUNCER_CONNECTION_FILE_KEYS = new Set<keyof ValidatedConfigFile>([
   "pgbouncerSsl",
 ]);
 
+const PASSWORD_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> = new Set([
+  "password",
+  "pgbouncerPassword",
+  "patroniPassword",
+]);
+
 function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
@@ -313,9 +319,12 @@ function hasActiveEnvOverride(
   }
   const envVars = OPTION_ENV_OVERRIDES[key];
   if (!envVars) return false;
+  const preserveEmpty = PASSWORD_FILE_KEYS.has(key);
   return envVars.some((name) => {
     const v = env[name];
-    return v !== undefined && v.trim() !== "";
+    return preserveEmpty
+      ? v !== undefined
+      : v !== undefined && v.trim() !== "";
   });
 }
 

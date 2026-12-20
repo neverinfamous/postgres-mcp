@@ -403,6 +403,11 @@ describe("parseArgs", () => {
     it("should accept empty string passwords and leading-dash passwords", () => {
       const dbResult = parseArgs(["--host", "localhost", "--password", ""]);
       expect(dbResult.database?.password).toBe("");
+      const urlEmptyPwResult = parseArgs([
+        "--postgres",
+        "postgres://user:@localhost:5432/db",
+      ]);
+      expect(urlEmptyPwResult.database?.password).toBe("");
       const dashResult = parseArgs(["--host", "localhost", "--password", "-secret"]);
       expect(dashResult.database?.password).toBe("-secret");
       const ecoResult = parseArgs([

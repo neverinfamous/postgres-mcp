@@ -974,4 +974,34 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(serverSource).not.toMatch(/^\s*(?:import|export)\b(?!\s+type\b)[^;]*from\s+["']\.\/http-server-helpers\.js["']/m);
     expect(serverSource).not.toMatch(/^\s*(?:import|export)\b(?!\s+type\b)[^;]*from\s+["']\.\.\/(?:auth|transports\/http)\/index\.js["']/m);
   });
+
+  it("preserves explicit empty password env vars over config-file passwords", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-empty-pw-env-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          password: "file-db-password",
+          pgbouncerPassword: "file-pgb-password",
+          patroniPassword: "file-pat-password",
+        }),
+        "utf8",
+      );
+      const resolved = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        {
+          PGPASSWORD: "",
+          PGBOUNCER_PASSWORD: "",
+          PATRONI_PASSWORD: "",
+        },
+      );
+      expect(resolved["password"]).toBeUndefined();
+      expect(resolved["pgbouncerPassword"]).toBeUndefined();
+      expect(resolved["patroniPassword"]).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
