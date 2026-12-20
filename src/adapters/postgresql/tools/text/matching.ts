@@ -16,6 +16,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   sanitizeIdentifier,
   sanitizeIdentifiers,
@@ -188,7 +189,7 @@ async function handleFuzzyMatch(
     const rawMethod = parsed.method ?? "levenshtein";
     if (!VALID_FUZZY_METHODS.has(rawMethod)) {
       throw new ValidationError(
-        `Invalid method "${rawMethod}". Valid methods: ${VALID_FUZZY_METHODS_LIST}`,
+        `Invalid method "${sanitizeLogText(rawMethod)}". Valid methods: ${VALID_FUZZY_METHODS_LIST}`,
       );
     }
     const method = rawMethod;
