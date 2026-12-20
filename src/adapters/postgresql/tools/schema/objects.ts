@@ -20,6 +20,7 @@ import {
 } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   CreateSchemaSchemaBase,
   CreateSchemaSchema,
@@ -267,7 +268,13 @@ async function handleListSequences(
       queryParams.length > 0
         ? await adapter.executeQuery(sql, queryParams)
         : await adapter.executeQuery(sql);
-    let sequences = result.rows ?? [];
+    let sequences = (result.rows ?? []).map((row) => {
+      const next: Record<string, unknown> = { ...row };
+      for (const k of ["schema", "name", "owned_by"]) {
+        if (typeof next[k] === "string") next[k] = sanitizeLogText(next[k]);
+      }
+      return next;
+    });
 
     const hasMore = limitVal > 0 && sequences.length > limitVal;
     if (hasMore) {

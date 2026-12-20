@@ -351,7 +351,7 @@ async function handleListTriggers(
 
     const allRows = result.rows ?? [];
     const truncated = limitVal > 0 && allRows.length > limitVal;
-    const rows = truncated ? allRows.slice(0, limitVal) : allRows;
+    const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) => sanitizeCatalogRow(r, ["schema", "table_name", "name", "function_name"], []));
     return {
       triggers: rows,
       count: rows.length,
