@@ -11,8 +11,6 @@ import { PostgresMcpServer } from "../server/mcp-server.js";
 import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
-import { metrics } from "../observability/index.js";
 import type { AuditConfig, AuditLogger } from "../audit/index.js";
 import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
 import type { HttpTransportConfig } from "../transports/http/index.js";
@@ -25,12 +23,10 @@ import {
   initHttpSubscriptionLifecycle,
   initSharedHttpAudit,
   resolveHttpBindAndIoConfig,
+  runHttpStartupRollback,
   startHttpTransportOrCleanup,
 } from "./http-server-helpers.js";
-import {
-  registerStdioSignalShutdown,
-  runSyncHttpTeardown,
-} from "./shutdown.js";
+import { registerStdioSignalShutdown } from "./shutdown.js";
 
 export { initHttpOAuth } from "./http-server-helpers.js";
 
@@ -111,34 +107,7 @@ async function cleanupHttpStartupRollback(deps: {
   systemDb: { close(): void } | null;
   auditLogger: AuditLogger | null;
 }): Promise<void> {
-  runSyncHttpTeardown(deps, (step, error) => {
-    logger.error(`Error during HTTP startup rollback (${step})`, {
-      error: sanitizeLogText(
-        error instanceof Error ? error.message : String(error),
-      ),
-    });
-  });
-  if (deps.systemDbInitPromise) {
-    await deps.systemDbInitPromise.catch(() => undefined);
-  }
-  deps.adapter.setAuditLogger(null);
-  deps.adapter.setAuditInterceptor(null);
-  deps.adapter.setBackupManager(null);
-  if (deps.auditLogger) {
-    await deps.auditLogger.close().catch(() => undefined);
-  }
-  if (deps.systemDb) {
-    try {
-      deps.systemDb.close();
-    } catch {
-      // Best-effort SQLite close during startup rollback
-    }
-  }
-  try {
-    metrics.close();
-  } catch {
-    // Best-effort metrics close during startup rollback
-  }
+  await runHttpStartupRollback(deps, "HTTP startup rollback");
 }
 
 function logHttpServerStarted(

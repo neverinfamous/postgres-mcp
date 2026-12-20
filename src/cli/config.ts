@@ -198,6 +198,9 @@ export function buildDatabaseConfig(
   };
 
   const explicitUrl = rejectBlankCliOption(options.postgres, "--postgres");
+  rejectBlankCliOption(options.host, "--host");
+  rejectBlankCliOption(options.user, "--user");
+  rejectBlankCliOption(options.database, "--database");
   const envUrl = resolveEnvPostgresUrl(options, env);
   const connectionUrl = explicitUrl ?? envUrl;
 

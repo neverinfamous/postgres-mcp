@@ -366,6 +366,62 @@ export function initHttpFilterAndInstructions(
   };
 }
 
+/**
+ * Best-effort HTTP startup rollback shared by `startHttpServer` and
+ * `startHttpTransportOrCleanup`, logging sanitized teardown errors.
+ */
+export async function runHttpStartupRollback(
+  deps: {
+    httpTransport?: HttpTransport;
+    adapter: PostgresAdapter;
+    auditLogger: AuditLogger | null;
+    systemDb: { close(): void } | null;
+    systemDbInitPromise: Promise<void> | null;
+    stopHealthPoller: (() => void) | null;
+    sharedSubscriptionManager: { dispose(): void } | null;
+  },
+  contextLabel = "HTTP startup rollback",
+): Promise<void> {
+  const logRollbackError = (step: string, error: unknown): void => {
+    logger.error(`Error during ${contextLabel} (${step})`, {
+      error: sanitizeLogText(
+        error instanceof Error ? error.message : String(error),
+      ),
+    });
+  };
+  runSyncHttpTeardown(deps, logRollbackError);
+  if (deps.httpTransport) {
+    await deps.httpTransport.stop().catch((err: unknown) => {
+      logRollbackError("httpTransport.stop", err);
+    });
+  }
+  if (deps.systemDbInitPromise) {
+    await deps.systemDbInitPromise.catch((err: unknown) => {
+      logRollbackError("systemDbInitPromise", err);
+    });
+  }
+  deps.adapter.setAuditLogger(null);
+  deps.adapter.setAuditInterceptor(null);
+  deps.adapter.setBackupManager(null);
+  if (deps.auditLogger) {
+    await deps.auditLogger.close().catch((err: unknown) => {
+      logRollbackError("auditLogger.close", err);
+    });
+  }
+  if (deps.systemDb) {
+    try {
+      deps.systemDb.close();
+    } catch (err: unknown) {
+      logRollbackError("systemDb.close", err);
+    }
+  }
+  try {
+    metrics.close();
+  } catch (err: unknown) {
+    logRollbackError("metrics.close", err);
+  }
+}
+
 export async function startHttpTransportOrCleanup(deps: {
   httpTransport: HttpTransport;
   activeSessionServers: Set<PostgresMcpServer>;
@@ -382,35 +438,7 @@ export async function startHttpTransportOrCleanup(deps: {
     await deps.httpTransport.start();
   } catch (err: unknown) {
     unregisterSignals();
-    runSyncHttpTeardown(deps, (step, error) => {
-      logger.error(`Error during HTTP startup cleanup (${step})`, {
-        error: sanitizeLogText(
-          error instanceof Error ? error.message : String(error),
-        ),
-      });
-    });
-    await deps.httpTransport.stop().catch(() => undefined);
-    if (deps.systemDbInitPromise) {
-      await deps.systemDbInitPromise.catch(() => undefined);
-    }
-    deps.adapter.setAuditLogger(null);
-    deps.adapter.setAuditInterceptor(null);
-    deps.adapter.setBackupManager(null);
-    if (deps.auditLogger) {
-      await deps.auditLogger.close().catch(() => undefined);
-    }
-    try {
-      metrics.close();
-    } catch {
-      // Best-effort flush/timer teardown
-    }
-    if (deps.systemDb) {
-      try {
-        deps.systemDb.close();
-      } catch {
-        // Best-effort SQLite close during startup rollback
-      }
-    }
+    await runHttpStartupRollback(deps, "HTTP startup cleanup");
     throw err;
   }
 }

@@ -351,7 +351,7 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
 
 describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => {
   it("reads regular files within maxBytes and rejects missing or oversized files", () => {
-    const dir = mkdtempSync(join(tmpdir(), "pg-mcp-bounded-"));
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-bounded-${randomUUID()}-`));
     try {
       const filePath = join(dir, "sample.txt");
       writeFileSync(filePath, "hello-world", "utf-8");
@@ -678,7 +678,7 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       ValidationError,
     );
 
-    const dir = mkdtempSync(join(tmpdir(), "pg-mcp-toolfilter-"));
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-toolfilter-${randomUUID()}-`));
     try {
       const cfgPath = join(dir, "config.json");
       writeFileSync(cfgPath, JSON.stringify({ toolFilter: "   " }), "utf-8");
@@ -938,5 +938,18 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("rejects blank --host, --user, and --database eagerly even when --postgres URL is set (L-1)", () => {
+    const url = "postgres://u:p@db.internal:5432/appdb";
+    expect(() => buildDatabaseConfig({ postgres: url, host: "   " }, {})).toThrow(
+      /Invalid --host: must be a non-empty value/,
+    );
+    expect(() => buildDatabaseConfig({ postgres: url, user: "" }, {})).toThrow(
+      /Invalid --user: must be a non-empty value/,
+    );
+    expect(() =>
+      buildDatabaseConfig({ postgres: url, database: "  " }, {}),
+    ).toThrow(/Invalid --database: must be a non-empty value/);
   });
 });
