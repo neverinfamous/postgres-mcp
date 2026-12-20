@@ -55,12 +55,13 @@ src/
 │   ├── audit-options.ts            # CLI audit flag definitions and AuditConfig builder
 │   ├── bounded-file-reader.ts      # Symlink-safe, O_NOFOLLOW, fstat-verified bounded file reader
 │   ├── commands.ts                 # Discovery subcommands (list-tools, info)
-│   ├── config.ts                   # DB/OAuth config builders + strict int/boolean parsers
+│   ├── config.ts                   # DB/OAuth config builders (re-exports parsers from option-parsers.ts)
 │   ├── config-dump.ts              # Redacted --dump-config serializer
 │   ├── config-file.ts              # --config YAML/JSON loader
 │   ├── ecosystem-options.ts        # PgBouncer, Patroni, pgBackRest CLI option builders
 │   ├── ecosystem-options-cli.ts    # CLI flags & parsers for PgBouncer, Patroni, pgBackRest
 │   ├── http-server-helpers.ts      # HTTP transport startup & TLS/OAuth config helpers
+│   ├── option-parsers.ts           # Fail-closed primitive int/boolean/enum/port parsers
 │   ├── server.ts                   # stdio/HTTP server starters
 │   ├── shutdown.ts                 # Graceful HTTP/stdio shutdown handler
 │   ├── startup-helpers.ts          # Pool, adapter, and diagnostic startup helpers

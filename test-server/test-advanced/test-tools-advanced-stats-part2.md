@@ -24,7 +24,7 @@ The test database (`postgres`) contains these tables:
 | `test_orders`       | 20   | id, product_id (FK), quantity, total_price, status                                 | —                        | Core, Stats, Trans    |
 | `test_jsonb_docs`   | 3    | id                                                                                 | metadata, settings, tags | JSONB (20 tools)      |
 | `test_articles`     | 3    | id, title, body, search_vector (TSVECTOR)                                          | —                        | Text                  |
-| `test_measurements` | 500  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
+| `test_measurements` | 640  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
 | `test_embeddings`   | 50   | id, content, category, embedding (vector 384d)                                     | —                        | Vector (16 tools)     |
 | `test_locations`    | 5    | id, name, location (GEOMETRY POINT SRID 4326)                                      | —                        | PostGIS (15 tools)    |
 | `test_users`        | 3    | id, username (CITEXT), email (CITEXT)                                              | —                        | Citext (6 tools)      |
@@ -201,7 +201,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Reporting Rules
 
 - Use ✅ only in inline notes during testing; omit from Final Summary
-- Do not mention what already works well or issues already documented in server-instructions.md and runtime hints
+- Do not mention what already works well or issues already documented in `src/constants/server-instructions/*.md` and runtime hints
 
 ### After Testing
 
@@ -209,7 +209,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 2. **Fix EVERY finding** — not just ❌ Fails, but also ⚠️ Issues including behavioral improvements, missing warnings, error code consistency, 📦 Payload problems (responses that should be truncated or offer a `limit` param) and files listed below. All changes MUST be consistent with other postgres-mcp tools and `code-map.md`
 3. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `server-instructions.md`
+   - `src/constants/server-instructions/*.md`
    - Test database (`test-database.sql`)
    - This prompt (`test-tools-codemode.md`) and group file (`test-group-tools-codemode.md`)
 4. Update the changelog with any changes made (being careful not to create duplicate headers), and commit without pushing.
@@ -248,7 +248,6 @@ DROP TABLE IF EXISTS stress_my_test_table;
 // Window function pipeline: rank → filter top quartile → running total
 const ranked = await pg.stats.ntile({
   table: "test_measurements",
-  column: "temperature",
   orderBy: "temperature",
   buckets: 4,
   limit: 640,

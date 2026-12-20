@@ -24,7 +24,7 @@ The test database (`postgres`) contains these tables:
 | `test_orders`       | 20   | id, product_id (FK), quantity, total_price, status                                 | —                        | Core, Stats, Trans    |
 | `test_jsonb_docs`   | 3    | id                                                                                 | metadata, settings, tags | JSONB (20 tools)      |
 | `test_articles`     | 3    | id, title, body, search_vector (TSVECTOR)                                          | —                        | Text                  |
-| `test_measurements` | 500  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
+| `test_measurements` | 640  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
 | `test_embeddings`   | 50   | id, content, category, embedding (vector 384d)                                     | —                        | Vector (16 tools)     |
 | `test_locations`    | 5    | id, name, location (GEOMETRY POINT SRID 4326)                                      | —                        | PostGIS (15 tools)    |
 | `test_users`        | 3    | id, username (CITEXT), email (CITEXT)                                              | —                        | Citext (6 tools)      |
@@ -201,7 +201,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Reporting Rules
 
 - Use ✅ only in inline notes during testing; omit from Final Summary
-- Do not mention what already works well or issues already documented in server-instructions.md and runtime hints
+- Do not mention what already works well or issues already documented in `src/constants/server-instructions/*.md` and runtime hints
 
 ### After Testing
 
@@ -209,7 +209,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 2. **Fix EVERY finding** — not just ❌ Fails, but also ⚠️ Issues including behavioral improvements, missing warnings, error code consistency, 📦 Payload problems (responses that should be truncated or offer a `limit` param) and files listed below. All changes MUST be consistent with other postgres-mcp tools and `code-map.md`
 3. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `server-instructions.md`
+   - `src/constants/server-instructions/*.md`
    - Test database (`test-database.sql`)
    - This prompt (`test-tools-codemode.md`) and group file (`test-group-tools-codemode.md`)
 4. Update the changelog with any changes made (being careful not to create duplicate headers), and commit without pushing.
@@ -261,7 +261,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 **2.1 Single-Row Window Functions**
 
-6. `pg_stats_row_number({table: "stress_empty_table", column: "value", orderBy: "id", limit: 5})` → with 1 row: verify `row_number: 1` returned
+6. `pg_stats_row_number({table: "stress_empty_table", orderBy: "id", limit: 5})` → with 1 row: verify `row_number: 1` returned
 7. `pg_stats_lag_lead({table: "stress_empty_table", column: "value", orderBy: "id", direction: "lag", limit: 5})` → with 1 row: verify `lag_value: null` (no previous row)
 8. `pg_stats_running_total({table: "stress_empty_table", column: "value", orderBy: "id", limit: 5})` → with 1 row: verify `running_total` equals the value itself
 
@@ -269,9 +269,9 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 Insert 5 rows into `stress_empty_table` all with `value: 42.00`, then:
 
-9. `pg_stats_rank({table: "stress_empty_table", column: "value", orderBy: "value", limit: 10})` → verify all rows get `rank: 1` (all tied)
-10. `pg_stats_rank({table: "stress_empty_table", column: "value", orderBy: "value", method: "dense_rank", limit: 10})` → verify all rows get `dense_rank: 1`
-11. `pg_stats_ntile({table: "stress_empty_table", column: "value", orderBy: "value", buckets: 10, limit: 10})` → with 5 rows and 10 buckets: verify bucket assignment (some buckets empty, rows distributed across buckets 1-5)
+9. `pg_stats_rank({table: "stress_empty_table", orderBy: "value", limit: 10})` → verify all rows get `rank: 1` (all tied)
+10. `pg_stats_rank({table: "stress_empty_table", orderBy: "value", method: "dense_rank", limit: 10})` → verify all rows get `dense_rank: 1`
+11. `pg_stats_ntile({table: "stress_empty_table", orderBy: "value", buckets: 10, limit: 10})` → with 5 rows and 10 buckets: verify bucket assignment (some buckets empty, rows distributed across buckets 1-5)
 
 **2.3 Window Size Exceeds Data**
 

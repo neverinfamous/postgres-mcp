@@ -245,14 +245,14 @@ stats Group (19 tools +1 for code mode)
 
 > **Instructions**: Execute every numbered checklist item with the exact inputs shown using DIRECT TOOL CALLS ONLY. Skip any items specifically testing `pg_execute_code` or Code Mode Parity. Compare responses against the expected results. Report any deviation. These are the minimum-bar tests that must pass every run — freeform testing comes after.
 
-**Test data:** Uses `test_measurements` (500 rows, sensor_id 1-6, columns: temperature, humidity, pressure, measured_at).
+**Test data:** Uses `test_measurements` (640 rows, sensor_id 1-6, columns: temperature, humidity, pressure, measured_at).
 
 **Original 8 tools — Checklist:**
 
 1. `pg_stats_descriptive({table: "test_measurements", column: "temperature"})` → verify `mean`, `stddev`, `min`, `max` present
 2. `pg_stats_percentiles({table: "test_measurements", column: "temperature", percentiles: [0.25, 0.5, 0.75]})` → verify 3 percentile values
 3. `pg_stats_correlation({table: "test_measurements", column1: "temperature", column2: "humidity"})` → verify correlation value between -1 and 1
-4. `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: 10})` → verify `buckets` array with 10 entries
+4. `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: 10})` → verify `histogram` array with 10 entries
 5. `pg_stats_time_series({table: "test_measurements", timeColumn: "measured_at", valueColumn: "temperature", interval: "day"})` → verify time series data returned
 6. `pg_stats_sampling({table: "test_measurements", sampleSize: 10})` → verify exactly 10 rows returned
 7. `pg_stats_sampling({table: "test_measurements", method: "bernoulli", percentage: 10})` → verify sample returned with `method: "bernoulli"`
@@ -284,5 +284,5 @@ stats Group (19 tools +1 for code mode)
 36. `pg_execute_code({code: "return await pg.stats.outliers({table: 'test_measurements', column: 'temperature'})"})` → verify returns same structure as item 19
 37. `pg_execute_code({code: "return await pg.stats.distinct({table: 'test_measurements', column: 'sensor_id'})"})` → verify returns same structure as item 23
 
-38. `pg_stats_regression()` → verify happy path expected behavior
+38. `pg_stats_regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify happy path expected behavior
 39. 🔴 `pg_stats_regression({})` → verify structured P154 error response or valid defaults
