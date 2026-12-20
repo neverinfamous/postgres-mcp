@@ -209,9 +209,14 @@ export const GeometryDistanceSchema = z
       error: "point (or lat/lng) is required",
     },
   )
-  .refine((data) => data.maxDistance === undefined || data.maxDistance >= 0, {
-    error: "distance must be a non-negative number",
-  })
+  .refine(
+    (data) =>
+      data.maxDistance === undefined ||
+      (Number.isFinite(data.maxDistance) && data.maxDistance >= 0),
+    {
+      error: "distance must be a non-negative number",
+    },
+  )
   .refine(
     (data) =>
       !data.unit ||

@@ -34,6 +34,7 @@ const StrictPosIntSchema = z
       .number()
       .int("must be an integer")
       .min(1, "must be greater than 0")
+      .max(1000, "cannot exceed 1000")
       .refine(Number.isSafeInteger, "must be a positive safe integer")
       .optional(),
   )

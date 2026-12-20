@@ -197,7 +197,7 @@ function buildDuplicateIndexesCte(schemaFilter: string): string {
   return `WITH index_cols AS (
     SELECT n.nspname as schemaname, t.relname as tablename, i.relname as indexname,
            i.oid as index_oid, i.relam as relam,
-           array_agg(a.attname ORDER BY k.n) as columns
+           array_agg(a.attname ORDER BY k.n) FILTER (WHERE k.n <= idx.indnkeyatts) as columns
     FROM pg_class t
     JOIN pg_namespace n ON t.relnamespace = n.oid
     JOIN pg_index idx ON t.oid = idx.indrelid
