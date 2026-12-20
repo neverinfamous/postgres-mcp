@@ -265,12 +265,17 @@ export const GeometryBufferSchema = GeometryBufferSchemaBase.extend({
   .refine((data) => data.geometry !== "", {
     error: "geometry (or wkt/geojson alias) is required",
   })
-  .refine((data) => data.distance !== 0, {
+  .refine((data) => Number.isFinite(data.distance) && data.distance !== 0, {
     error: "distance (or radius/meters alias) is required and cannot be zero",
   })
-  .refine((data) => data.simplify === undefined || data.simplify >= 0, {
-    error: "simplify must be a non-negative number if provided",
-  })
+  .refine(
+    (data) =>
+      data.simplify === undefined ||
+      (Number.isFinite(data.simplify) && data.simplify >= 0),
+    {
+      error: "simplify must be a non-negative number if provided",
+    },
+  )
   .refine(
     (data) =>
       !data.unit ||

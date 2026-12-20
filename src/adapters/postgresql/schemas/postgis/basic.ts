@@ -15,7 +15,10 @@ import {
   convertToMeters,
   PointSchemaBase,
 } from "./utils.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import {
+  coerceNumber,
+  coerceStrictNumber,
+} from "../../../../utils/query-helpers.js";
 
 // =============================================================================
 // pg_geometry_column
@@ -46,7 +49,22 @@ export const GeometryColumnSchemaBase = z.object({
 });
 
 export const GeometryColumnSchema = z
-  .preprocess(preprocessPostgisParams, GeometryColumnSchemaBase)
+  .preprocess(
+    preprocessPostgisParams,
+    GeometryColumnSchemaBase.extend({
+      srid: z
+        .preprocess(
+          coerceStrictNumber,
+          z
+            .number()
+            .int("SRID must be an integer")
+            .min(1, "SRID must be a positive safe integer")
+            .refine(Number.isSafeInteger, "SRID must be a positive safe integer")
+            .optional(),
+        )
+        .optional(),
+    }),
+  )
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
     column: data.column ?? data.geom ?? data.geometryColumn ?? "",

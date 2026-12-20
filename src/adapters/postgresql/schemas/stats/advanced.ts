@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 import { preprocessBasicStatsParams } from "./preprocessing.js";
 
@@ -104,17 +105,23 @@ export const StatsOutliersSchema = z.preprocess(
 
 export const StatsTopNSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsTopNSchemaBase,
+  StatsTopNSchemaBase.extend({
+    n: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()),
+  }),
 );
 
 export const StatsDistinctSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsDistinctSchemaBase,
+  StatsDistinctSchemaBase.extend({
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()),
+  }),
 );
 
 export const StatsFrequencySchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsFrequencySchemaBase,
+  StatsFrequencySchemaBase.extend({
+    limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).optional()),
+  }),
 );
 
 export const StatsSummarySchema = z.preprocess(

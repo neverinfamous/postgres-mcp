@@ -24,6 +24,10 @@ import { getStatsTools } from "../adapters/postgresql/tools/stats/index.js";
 import { getBackupTools } from "../adapters/postgresql/tools/backup/index.js";
 import { getSchemaTools } from "../adapters/postgresql/tools/schema/index.js";
 import { buildTableDdl } from "../audit/backup-capture.js";
+import { assertSafeSnapshotFilename } from "../audit/backup-sidecar.js";
+import { GeometryBufferSchema } from "../adapters/postgresql/schemas/postgis/advanced.js";
+import { GeometryColumnSchema } from "../adapters/postgresql/schemas/postgis/basic.js";
+import { StatsTopNSchema } from "../adapters/postgresql/schemas/stats/advanced.js";
 import { isPrivateOrReservedIp, validateIpLiteral } from "../auth/ip-cidr.js";
 import {
   computeAnnotationScopeFloor,
@@ -1176,5 +1180,60 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const kcache = createKcacheResource(mockAdapter as unknown as PostgresAdapter);
     await kcache.handler("postgres://kcache", ctx);
     expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(query, 4096)"))).toBe(true);
+  });
+
+  it("caps, redacts, sanitizes, and fences pg_list_views definitions even with truncateDefinition=0 (M4/L4)", async () => {
+    const mockAdapter = createMockPostgresAdapter();
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "pub\u202elic",
+          name: "v\u0000_secret",
+          type: "view",
+          definition: `SELECT 'postgres://u:pwsecret@db/app' AS d, ${"x".repeat(5000)} AS big`,
+        },
+      ],
+      rowsAffected: 1,
+      executionTimeMs: 1,
+    });
+    const listViews = getSchemaTools(mockAdapter as unknown as PostgresAdapter).find(
+      (t) => t.name === "pg_list_views",
+    )!;
+    const res = (await listViews.handler(
+      { truncateDefinition: 0 },
+      createMockRequestContext(),
+    )) as { views: Record<string, unknown>[]; truncatedDefinitions?: number };
+    expect(res.views[0]?.["schema"]).toBe("pub lic");
+    expect(res.views[0]?.["name"]).toBe("v _secret");
+    const def = String(res.views[0]?.["definition"]);
+    expect(def).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(def).not.toContain("pwsecret");
+    expect(def.length).toBeLessThan(4300);
+    expect(res.views[0]?.["definitionTruncated"]).toBe(true);
+  });
+
+  it("rejects NUL, ADS colons, dotfiles, and Win32 reserved device names in assertSafeSnapshotFilename (L1)", () => {
+    expect(() => assertSafeSnapshotFilename("snap-01.json.gz")).not.toThrow();
+    for (const bad of ["", ".hidden", "snap\0.json", "snap.json:ads", "CON", "NUL.json", "COM1.txt", "a/b"]) {
+      expect(() => assertSafeSnapshotFilename(bad)).toThrow(/Invalid snapshot filename/);
+    }
+  });
+
+  it("rejects non-finite buffer distances, non-positive SRIDs, and boolean stats top_n (L6/L7/L8)", () => {
+    expect(() =>
+      GeometryBufferSchema.parse({ geometry: "POINT(0 0)", distance: 1e308, unit: "km" }),
+    ).toThrow();
+    expect(() =>
+      GeometryBufferSchema.parse({ geometry: "POINT(0 0)", distance: 10, simplify: 1e308, unit: "mi" }),
+    ).toThrow();
+    expect(() =>
+      GeometryColumnSchema.parse({ table: "t", column: "g", srid: 0 }),
+    ).toThrow();
+    expect(() =>
+      GeometryColumnSchema.parse({ table: "t", column: "g", srid: -4326 }),
+    ).toThrow();
+    expect(() =>
+      StatsTopNSchema.parse({ table: "t", column: "c", n: true }),
+    ).toThrow();
   });
 });

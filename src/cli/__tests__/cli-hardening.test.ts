@@ -856,4 +856,57 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       ),
     ).toThrow(/Cannot specify both --patroni-urls and --patroni-url/);
   });
+
+  it("omits raw YAML snippets from parse errors so camelCase secrets never leak (M1)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-yaml-secret-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.yaml");
+      writeFileSync(
+        cfgPath,
+        "patroniAuthToken: super-secret-camel-token\nport: [unclosed\n",
+        "utf8",
+      );
+      let message = "";
+      try {
+        loadConfigFile(cfgPath);
+      } catch (err: unknown) {
+        message = err instanceof Error ? err.message : String(err);
+      }
+      expect(message).toContain("Failed to parse config file");
+      expect(message).not.toContain("super-secret-camel-token");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves config-file ssl and pgbouncerSsl when POSTGRES_URL or PGBOUNCER_URL is set (M2)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-tls-layer-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ ssl: true, pgbouncerSsl: true }),
+        "utf8",
+      );
+      const env = {
+        POSTGRES_URL: "postgres://u:p@db.internal:5432/appdb",
+        PGBOUNCER_URL: "postgres://u:p@pb.internal:6432/pgbouncer",
+      };
+      const merged = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        env,
+      );
+      expect(merged.ssl).toBe(true);
+      expect(merged.pgbouncerSsl).toBe(true);
+      const dbCfg = buildDatabaseConfig(merged, env);
+      expect(dbCfg.host).toBe("db.internal");
+      expect(dbCfg.options).toEqual({ ssl: true });
+      const pbCfg = buildPgBouncerConfig(merged, env);
+      expect(pbCfg?.host).toBe("pb.internal");
+      expect(pbCfg?.ssl).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

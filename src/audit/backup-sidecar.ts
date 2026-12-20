@@ -16,13 +16,20 @@ import type { SnapshotContent } from "./types.js";
 export const SNAPSHOT_META_EXT = ".meta.json";
 const MAX_SNAPSHOT_META_BYTES = 64 * 1024;
 
+const WIN32_RESERVED_DEVICE_RE =
+  /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
 export function assertSafeSnapshotFilename(filename: string): void {
   if (
     filename === "" ||
     filename !== basename(filename) ||
+    filename.startsWith(".") ||
+    filename.includes("\0") ||
+    filename.includes(":") ||
     filename.includes("/") ||
     filename.includes("\\") ||
-    filename.includes("..")
+    filename.includes("..") ||
+    WIN32_RESERVED_DEVICE_RE.test(filename.replace(/[. ]+$/, ""))
   ) {
     throw new Error(`Invalid snapshot filename: ${sanitizeLogText(filename)}`);
   }

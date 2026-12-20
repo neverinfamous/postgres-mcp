@@ -228,7 +228,7 @@ export class HttpTransport {
     res: ServerResponse,
     pathname: string,
   ): boolean {
-    if (!this.config.authToken || this.config.resourceServer) return false;
+    if (!this.config.authToken || (this.config.resourceServer && this.config.tokenValidator)) return false;
     if (this.isPublicPath(pathname)) return false;
     const authHeader = req.headers.authorization;
     if (!authHeader?.startsWith("Bearer ")) {

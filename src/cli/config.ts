@@ -66,7 +66,8 @@ export interface EnvUrlResolutionOptions {
  *
  * [INVARIANT]: Returns `undefined` when an explicit `--postgres` URL or any explicit
  * individual connection flag (`--host`, `--pg-port`, `--user`, `--password`,
- * `--database`, `--ssl`) was supplied, so CLI flags always beat the environment.
+ * `--database`) was supplied, so CLI flags always beat the environment.
+ * `--ssl` layers additively on top of `POSTGRES_URL` just as it does on `--postgres`.
  * Blank/whitespace values are treated as unset. When it returns a URL, that URL
  * overrides the individual `PG*` / `POSTGRES_*` environment variables.
  */
@@ -82,8 +83,7 @@ export function resolveEnvPostgresUrl(
     options.pgPort !== undefined ||
     options.user !== undefined ||
     options.password !== undefined ||
-    options.database !== undefined ||
-    options.ssl === true;
+    options.database !== undefined;
   return hasExplicitConnectionFlag ? undefined : raw;
 }
 

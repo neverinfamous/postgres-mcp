@@ -250,7 +250,7 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
     parsedRaw =
       ext === ".json"
         ? JSON.parse(content.startsWith("\uFEFF") ? content.slice(1) : content)
-        : parseYaml(content, { maxAliasCount: 50 });
+        : parseYaml(content, { maxAliasCount: 50, prettyErrors: false });
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new ConfigurationError(
@@ -295,15 +295,18 @@ function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
 ): boolean {
-  // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file.
+  // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file,
+  // except TLS flags (`ssl` / `pgbouncerSsl`), which layer additively over connection URLs.
   if (
     DB_CONNECTION_FILE_KEYS.has(key) &&
+    key !== "ssl" &&
     (env["POSTGRES_URL"] ?? "").trim() !== ""
   ) {
     return true;
   }
   if (
     PGBOUNCER_CONNECTION_FILE_KEYS.has(key) &&
+    key !== "pgbouncerSsl" &&
     (env["PGBOUNCER_URL"] ?? "").trim() !== ""
   ) {
     return true;

@@ -36,7 +36,7 @@ export async function validateTableExists(
       : undefined;
   if (transactionId !== undefined && !client) {
     throw new ValidationError(
-      `Invalid or expired transactionId: ${transactionId}. Use pg_transaction_begin to start a new transaction.`,
+      `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
     );
   }
 

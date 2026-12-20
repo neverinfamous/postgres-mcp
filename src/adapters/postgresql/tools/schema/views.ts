@@ -22,7 +22,11 @@ import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { logger } from "../../../../utils/logger.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import {
   CreateViewSchemaBase,
   CreateViewSchema,
@@ -75,25 +79,36 @@ function appendViewExcludeConditions(
                   )`);
 }
 
+const MAX_VIEW_DEF_CHARS = 4096;
+
 function truncateViewDefinitions(
   views: Record<string, unknown>[],
   truncateLimit: number,
 ): { views: Record<string, unknown>[]; truncatedCount: number } {
   let truncatedCount = 0;
-  if (truncateLimit <= 0) {
-    return { views, truncatedCount };
-  }
+  const effectiveLimit =
+    truncateLimit > 0
+      ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
+      : MAX_VIEW_DEF_CHARS;
   const updated = views.map((v) => {
-    const def = v["definition"];
-    if (typeof def === "string" && def.length > truncateLimit) {
-      truncatedCount++;
-      return {
-        ...v,
-        definition: def.slice(0, truncateLimit) + "...",
-        definitionTruncated: true,
-      };
+    const next: Record<string, unknown> = { ...v };
+    if (typeof v["schema"] === "string") {
+      next["schema"] = sanitizeLogText(v["schema"]);
     }
-    return v;
+    if (typeof v["name"] === "string") {
+      next["name"] = sanitizeLogText(v["name"]);
+    }
+    const def = v["definition"];
+    if (typeof def === "string") {
+      const redacted = redactPgSqlLiterals(sanitizeLogText(def));
+      const isTruncated = redacted.length > effectiveLimit;
+      if (isTruncated) {
+        truncatedCount++;
+        next["definitionTruncated"] = true;
+      }
+      next["definition"] = fenceUntrustedContent(redacted, effectiveLimit);
+    }
+    return next;
   });
   return { views: updated, truncatedCount };
 }
@@ -113,7 +128,7 @@ async function handleListViews(
       );
       if ((schemaCheck.rows?.length ?? 0) === 0) {
         throw new ValidationError(
-          `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+          `Schema '${sanitizeLogText(parsed.schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
         );
       }
     }

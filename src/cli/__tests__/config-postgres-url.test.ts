@@ -68,10 +68,14 @@ describe("POSTGRES_URL environment variable", () => {
       { user: "flag-user" },
       { password: "flag-pw" },
       { database: "flag-db" },
-      { ssl: true },
     ]) {
       expect(resolveEnvPostgresUrl(options, { POSTGRES_URL: URL_ENV })).toBeUndefined();
     }
+    // --ssl layers additively on top of POSTGRES_URL just as it does on --postgres
+    expect(resolveEnvPostgresUrl({ ssl: true }, { POSTGRES_URL: URL_ENV })).toBe(URL_ENV);
+    const withSsl = buildDatabaseConfig({ ssl: true }, { POSTGRES_URL: URL_ENV });
+    expect(withSsl.host).toBe("db.internal");
+    expect(withSsl.options).toEqual({ ssl: true });
   });
 
   it("ignores blank or whitespace-only values", () => {
