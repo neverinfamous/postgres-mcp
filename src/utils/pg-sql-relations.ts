@@ -486,9 +486,9 @@ function extractRelationsFromRange(
  * Extract relation (`schema.table` or `table`) references from a SQL query for OAuth scope enforcement,
  * filtering out CTE names declared via `WITH name AS (...)` within their lexical scope.
  */
-export function extractSqlRelations(sql: string): ExtractedSqlRelation[] {
+export function extractSqlRelations(sql: string, preTokens?: readonly PgToken[]): ExtractedSqlRelation[] {
   cteCopyCount = 0;
-  const tokens = tokenizePgSql(sql);
+  const tokens = preTokens ?? tokenizePgSql(sql);
   const parenEnd = buildParenMatchMap(tokens);
   const relations: ExtractedSqlRelation[] = [];
   extractRelationsFromRange(tokens, parenEnd, 0, tokens.length, new Set(), relations);

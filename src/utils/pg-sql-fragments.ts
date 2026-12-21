@@ -70,11 +70,11 @@ function findCalledBlockedFunction(
  * zero raw comments, zero SELECT subqueries, zero mutating/admin verbs,
  * and zero server-I/O or DoS functions.
  */
-export function assertSafeSqlFragment(
+function validateSafeSqlFragmentTokens(
   fragment: string,
   label: string,
   options?: { allowOnDeleteUpdate?: boolean },
-): string {
+): { trimmed: string; tokens: PgToken[] } {
   const trimmed = fragment.trim();
   if (trimmed === "" || trimmed.includes("\x00")) {
     throw new ValidationError(`Invalid ${label}: must be a non-empty SQL expression`);
@@ -125,7 +125,15 @@ export function assertSafeSqlFragment(
     );
   }
 
-  return trimmed;
+  return { trimmed, tokens };
+}
+
+export function assertSafeSqlFragment(
+  fragment: string,
+  label: string,
+  options?: { allowOnDeleteUpdate?: boolean },
+): string {
+  return validateSafeSqlFragmentTokens(fragment, label, options).trimmed;
 }
 
 const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
@@ -163,13 +171,17 @@ const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
 
 /**
  * [INVARIANT]: Validate a PostgreSQL column data-type declaration (`col.type`)
- * strictly so column constraints (`REFERENCES`, `DEFAULT`, `CHECK`, `GENERATED`)
- * and function calls (`nextval(...)`) cannot be smuggled past `pg_create_table`
- * granular OAuth scope extraction.
+ * strictly so constraint keywords (`REFERENCES`, `DEFAULT`, `CHECK`, `GENERATED`,
+ * `LIKE`, `INCLUDING`, `EXCLUDING`, `EXCLUDE`, `INHERIT`, `USING`, etc.), string
+ * literals, nested parentheses, top-level commas, and non-word/comma/ASCII-digit
+ * tokens inside parentheses cannot be smuggled in `pg_create_table`. Bare
+ * `nextval`/`currval`/`setval(...)` calls are blocked by `extractColumnTypeTargets`.
  */
 export function assertSafeColumnType(colType: string): string {
-  const trimmed = assertSafeSqlFragment(colType, "column type");
-  const tokens = tokenizePgSql(trimmed, { maxBytes: MAX_WHERE_BYTES });
+  const { trimmed, tokens } = validateSafeSqlFragmentTokens(
+    colType,
+    "column type",
+  );
   let parenDepth = 0;
 
   for (const tok of tokens) {

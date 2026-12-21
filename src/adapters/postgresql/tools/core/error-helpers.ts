@@ -87,10 +87,11 @@ function sanitizeErrorDetails(
 function sanitizeErrorDetailsRecord(
   details: Record<string, unknown>,
 ): Record<string, unknown> {
+  const seen = new WeakSet([details]);
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(details)) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
-    out[k] = sanitizeErrorDetails(v, 1);
+    out[k] = sanitizeErrorDetails(v, 1, seen);
   }
   return out;
 }

@@ -229,6 +229,18 @@ function formatStructuredToolResult(result: unknown): {
   };
 }
 
+const MAX_ERROR_SCAN_CHARS = 8192;
+
+function formatFencedErrorText(raw: string, nonce?: string): string {
+  const bounded =
+    raw.length > MAX_ERROR_SCAN_CHARS ? raw.slice(0, MAX_ERROR_SCAN_CHARS) : raw;
+  return fenceUntrustedContent(
+    redactPgSqlLiterals(sanitizeLogText(bounded)),
+    4096,
+    nonce,
+  );
+}
+
 function formatToolErrorResult(
   error: unknown,
   hasOutputSchema: boolean,
@@ -239,11 +251,7 @@ function formatToolErrorResult(
 } {
   const nonce = createResponseFenceNonce();
   const rawMessage = error instanceof Error ? error.message : String(error);
-  const errorMessage = fenceUntrustedContent(
-    redactPgSqlLiterals(sanitizeLogText(rawMessage)),
-    4096,
-    nonce,
-  );
+  const errorMessage = formatFencedErrorText(rawMessage, nonce);
   if (!hasOutputSchema) {
     return {
       content: [{ type: "text" as const, text: `Error: ${errorMessage}` }],
@@ -266,13 +274,7 @@ function formatToolErrorResult(
             code: error.code,
             category: error.category,
             ...(error.suggestion !== undefined
-              ? {
-                  suggestion: fenceUntrustedContent(
-                    redactPgSqlLiterals(sanitizeLogText(error.suggestion)),
-                    4096,
-                    nonce,
-                  ),
-                }
+              ? { suggestion: formatFencedErrorText(error.suggestion, nonce) }
               : {}),
             recoverable: error.recoverable,
           }
@@ -433,7 +435,7 @@ async function invokeResourceSafely(
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
-      `Resource read failed: ${fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(msg)), 4096)}`,
+      `Resource read failed: ${formatFencedErrorText(msg)}`,
     );
   }
   return typeof result === "string"

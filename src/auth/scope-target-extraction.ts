@@ -6,8 +6,8 @@
  * when relations cannot be statically scoped or when multi-dot identifiers appear.
  */
 
-import { extractSqlRelations } from "../utils/pg-sql-classifier.js";
-import { tokenizePgSql } from "../utils/pg-sql-lexer.js";
+import { extractSqlRelations } from "../utils/pg-sql-relations.js";
+import { tokenizePgSql, type PgToken } from "../utils/pg-sql-lexer.js";
 import { isRecord } from "../utils/type-guards.js";
 
 export interface ScopedTarget {
@@ -161,15 +161,9 @@ const SEQUENCE_TARGET_FUNCTIONS = new Set(["nextval", "currval", "setval"]);
 const UNQUALIFIED_BUILTIN_SCHEMAS = new Set(["pg_catalog"]);
 
 function extractSequenceFunctionTargets(
-  sql: string,
+  tokens: readonly PgToken[],
   targets: ScopedTarget[],
 ): { ok: boolean; count: number } {
-  let tokens: ReturnType<typeof tokenizePgSql>;
-  try {
-    tokens = tokenizePgSql(sql);
-  } catch {
-    return { ok: false, count: 0 };
-  }
   let count = 0;
   // [INVARIANT]: Scan `nextval`/`currval`/`setval(...)` lexically so E-strings,
   // dollar-quoted literals, and quoted function names cannot bypass sequence scope
@@ -272,14 +266,31 @@ function extractColumnTypeTargets(
   return true;
 }
 
+function scanSqlAndSequenceTargets(
+  sql: string,
+  targets: ScopedTarget[],
+): { ok: boolean; extracted: ReturnType<typeof extractSqlRelations>; seqCount: number } {
+  let tokens: PgToken[];
+  try {
+    tokens = tokenizePgSql(sql);
+  } catch {
+    return { ok: false, extracted: [], seqCount: 0 };
+  }
+  const extracted = extractSqlRelations(sql, tokens);
+  const seq = extractSequenceFunctionTargets(tokens, targets);
+  return { ok: seq.ok, extracted, seqCount: seq.count };
+}
+
 function extractSqlExpressionRelations(
   expr: string,
   targets: ScopedTarget[],
 ): boolean {
-  for (const rel of extractSqlRelations(expr)) {
+  const scanned = scanSqlAndSequenceTargets(expr, targets);
+  if (!scanned.ok) return false;
+  for (const rel of scanned.extracted) {
     targets.push({ schema: rel.schema ?? "public", table: rel.table });
   }
-  return extractSequenceFunctionTargets(expr, targets).ok;
+  return true;
 }
 
 function extractReferenceTarget(
@@ -371,12 +382,11 @@ function extractSqlTargets(
     if (skipQueryKey && sqlKey === "query") continue;
     const sqlVal = args[sqlKey];
     if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
-      const extracted = extractSqlRelations(sqlVal);
-      const seq = extractSequenceFunctionTargets(sqlVal, targets);
-      if (!seq.ok) return true;
-      if (extracted.length === 0 && seq.count === 0) hasTargetlessStatement = true;
+      const scanned = scanSqlAndSequenceTargets(sqlVal, targets);
+      if (!scanned.ok) return true;
+      if (scanned.extracted.length === 0 && scanned.seqCount === 0) hasTargetlessStatement = true;
       // [INVARIANT]: Raw SQL ignores `args.schema`; unqualified relations resolve against `"public"`.
-      for (const rel of extracted) {
+      for (const rel of scanned.extracted) {
         targets.push({ schema: rel.schema ?? "public", table: rel.table });
       }
     }
@@ -387,9 +397,9 @@ function extractSqlTargets(
     if (skipFilterKey && fragKey === "filter") continue;
     const fragVal = args[fragKey];
     if (typeof fragVal === "string" && fragVal.trim() !== "") {
-      const seq = extractSequenceFunctionTargets(fragVal, targets);
-      if (!seq.ok) return true;
-      for (const rel of extractSqlRelations(fragVal)) {
+      const scanned = scanSqlAndSequenceTargets(fragVal, targets);
+      if (!scanned.ok) return true;
+      for (const rel of scanned.extracted) {
         targets.push({ schema: rel.schema ?? "public", table: rel.table });
       }
     }
@@ -403,12 +413,11 @@ function extractSqlTargets(
             ? (stmt["sql"] ?? stmt["query"])
             : undefined;
       if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
-        const extracted = extractSqlRelations(stmtSql);
-        const seq = extractSequenceFunctionTargets(stmtSql, targets);
-        if (!seq.ok) return true;
-        if (extracted.length === 0 && seq.count === 0) hasTargetlessStatement = true;
+        const scanned = scanSqlAndSequenceTargets(stmtSql, targets);
+        if (!scanned.ok) return true;
+        if (scanned.extracted.length === 0 && scanned.seqCount === 0) hasTargetlessStatement = true;
         // [INVARIANT]: Raw SQL ignores `args.schema`; unqualified relations resolve against `"public"`.
-        for (const rel of extracted) {
+        for (const rel of scanned.extracted) {
           targets.push({ schema: rel.schema ?? "public", table: rel.table });
         }
       }
