@@ -10,6 +10,7 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
+import { fenceTableCommentList } from "../metadata-fencing.js";
 
 export function createTablesResource(
   adapter: PostgresAdapter,
@@ -21,10 +22,10 @@ export function createTablesResource(
       "Lightweight table listing with sizes and row counts. Use postgres://schema for full DDL structure with columns, constraints, and indexes.",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const tables = await adapter.listTables();
+      const tables = fenceTableCommentList(await adapter.listTables());
       return { tables, count: tables.length };
     },
   };

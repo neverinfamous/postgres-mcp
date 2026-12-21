@@ -110,6 +110,24 @@ export const StatsTimeSeriesSchema = z.preprocess(
     interval: z
       .enum(["second", "minute", "hour", "day", "week", "month", "year"])
       .describe("Time bucket size (default: day)"),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .refine((n) => Number.isSafeInteger(n), {
+        error: "limit must be a safe integer between 1 and 10000",
+      })
+      .optional(),
+    groupLimit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1_000)
+      .refine((n) => Number.isSafeInteger(n), {
+        error: "groupLimit must be a safe integer between 1 and 1000",
+      })
+      .optional(),
   })
     .refine((data) => data.valueColumn !== undefined, {
       error: "valueColumn (or alias 'value') is required",
@@ -123,13 +141,26 @@ export const StatsTimeSeriesSchema = z.preprocess(
 
 export const StatsDistributionSchema = z.preprocess(
   preprocessDistributionParams,
-  StatsDistributionSchemaBase.refine(
-    (data) => data.buckets === undefined || Number(data.buckets) > 0,
-    {
-      error: "buckets must be greater than 0",
-      path: ["buckets"],
-    },
-  ),
+  StatsDistributionSchemaBase.extend({
+    buckets: z
+      .number()
+      .int()
+      .min(1)
+      .max(1_000)
+      .refine((n) => Number.isSafeInteger(n), {
+        error: "buckets must be a safe integer between 1 and 1000",
+      })
+      .optional(),
+    groupLimit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1_000)
+      .refine((n) => Number.isSafeInteger(n), {
+        error: "groupLimit must be a safe integer between 1 and 1000",
+      })
+      .optional(),
+  }),
 );
 
 export const StatsHypothesisSchema = z.preprocess(
@@ -197,19 +228,20 @@ export const StatsHypothesisSchema = z.preprocess(
 
 export const StatsSamplingSchema = z.preprocess(
   preprocessSamplingParams,
-  StatsSamplingSchemaBase.refine(
-    (data) => data.sampleSize === undefined || Number(data.sampleSize) > 0,
-    {
-      error: "sampleSize must be greater than 0",
-      path: ["sampleSize"],
-    },
-  ).refine(
-    (data) =>
-      data.percentage === undefined ||
-      (Number(data.percentage) >= 0 && Number(data.percentage) <= 100),
-    {
-      error: "percentage must be between 0 and 100",
-      path: ["percentage"],
-    },
-  ),
+  StatsSamplingSchemaBase.extend({
+    sampleSize: z
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .refine((n) => Number.isSafeInteger(n), {
+        error: "sampleSize must be a safe integer between 1 and 10000",
+      })
+      .optional(),
+    percentage: z
+      .number()
+      .gt(0)
+      .max(100)
+      .optional(),
+  }),
 );

@@ -421,16 +421,7 @@ function processRangeDfs(
     if (tok.kind === "word" && tok.upper === "WITH") {
       explainState = "none";
       mutableCtes ??= cloneCtesWithBudget(inheritedCtes);
-      const afterWith = parseWithClause(
-        tokens,
-        parenEnd,
-        i,
-        end,
-        mutableCtes,
-        relations,
-        pendingRanges,
-        depth,
-      );
+      const afterWith = parseWithClause(tokens, parenEnd, i, end, mutableCtes, relations, pendingRanges, depth);
       if (afterWith > i + 1) i = afterWith - 1;
       continue;
     }
@@ -439,6 +430,15 @@ function processRangeDfs(
       const next = tokens[i + 1];
       if (next !== undefined && !(next.kind === "word" && NON_RELATION_ON_TARGETS.has(next.upper))) {
         const advancedTo = extractClauseRelations(tokens, parenEnd, i, end, activeCtes, relations, pendingRanges, depth, true, false);
+        if (advancedTo > i) i = advancedTo;
+      }
+      continue;
+    }
+    if (tok.kind === "word" && (tok.upper === "PARTITION" || tok.upper === "ATTACH" || tok.upper === "DETACH")) {
+      explainState = "none";
+      const next = tokens[i + 1];
+      if (next?.kind === "word" && ((tok.upper === "PARTITION" && next.upper === "OF") || (tok.upper !== "PARTITION" && next.upper === "PARTITION"))) {
+        const advancedTo = extractClauseRelations(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth, false, false);
         if (advancedTo > i) i = advancedTo;
       }
       continue;

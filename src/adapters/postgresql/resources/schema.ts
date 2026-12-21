@@ -13,6 +13,7 @@ import type {
 } from "../../../types/index.js";
 import { HIGH_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { fenceSchemaInfo } from "../metadata-fencing.js";
 
 interface TableStatsModification {
   schemaname: string;
@@ -38,10 +39,10 @@ export function createSchemaResource(
       "Comprehensive database schema: tables with columns/constraints/indexes, views, and statsStale detection. Use postgres://tables for a lightweight table listing.",
     mimeType: "application/json",
     annotations: HIGH_PRIORITY,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
-      const [schema, statsResult] = await Promise.all([
+      const [rawSchema, statsResult] = await Promise.all([
         adapter.getSchema(),
         // Get modification statistics to determine statsStale based on >10% modified
         adapter.executeQuery(`
@@ -64,6 +65,7 @@ export function createSchemaResource(
         });
       }
 
+      const schema = fenceSchemaInfo(rawSchema);
       // Enhance tables with statsStale based on modification percentage
       const enhancedTables = (schema.tables ?? []).map((table: TableInfo) => {
         const key = `${table.schema ?? "public"}.${table.name}`;

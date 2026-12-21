@@ -18,9 +18,9 @@ import {
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import {
-  fenceUntrustedContent,
-  sanitizeLogText,
-} from "../../../../utils/log-sanitizer.js";
+  fenceTableCommentList,
+  fenceTableInfo,
+} from "../../metadata-fencing.js";
 import { ValidationError } from "../../../../types/index.js";
 import {
   sanitizeIdentifier,
@@ -43,20 +43,6 @@ import {
   TableDescribeOutputSchema,
   TableOperationOutputSchema,
 } from "./schemas/index.js";
-
-const MAX_TABLE_COMMENT_SCAN_CHARS = 8192;
-const MAX_TABLE_COMMENT_CHARS = 1024;
-
-function fenceTableComment(comment: string): string {
-  const bounded =
-    comment.length > MAX_TABLE_COMMENT_SCAN_CHARS
-      ? comment.slice(0, MAX_TABLE_COMMENT_SCAN_CHARS)
-      : comment;
-  return fenceUntrustedContent(
-    sanitizeLogText(bounded),
-    MAX_TABLE_COMMENT_CHARS,
-  );
-}
 
 /**
  * List all tables in the database
@@ -107,11 +93,7 @@ export function createListTablesTool(adapter: PostgresAdapter): ToolDefinition {
           tables = tables.slice(0, effectiveLimit);
         }
 
-        const fencedTables = tables.map((t) =>
-          t.comment !== undefined
-            ? { ...t, comment: fenceTableComment(t.comment) }
-            : t,
-        );
+        const fencedTables = fenceTableCommentList(tables);
 
         return {
           tables: fencedTables,
@@ -153,7 +135,7 @@ export function createDescribeTableTool(
           typeof adapter.isTableCached === "function" &&
           adapter.isTableCached(table, schemaName)
         ) {
-          return await adapter.describeTable(table, schemaName);
+          return fenceTableInfo(await adapter.describeTable(table, schemaName));
         }
 
         // Check object type first to give better error messages for non-tables
@@ -196,7 +178,7 @@ export function createDescribeTableTool(
           );
         }
 
-        return await adapter.describeTable(table, schemaName);
+        return fenceTableInfo(await adapter.describeTable(table, schemaName));
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_describe_table" });
       }
