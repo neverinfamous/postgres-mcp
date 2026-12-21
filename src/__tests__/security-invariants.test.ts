@@ -2516,6 +2516,9 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(() => assertSafeColumnType("int DEFAULT nextval('secret.seq')")).toThrow();
     expect(() => assertSafeColumnType("text CHECK (length(x) > 0)")).toThrow();
     expect(() => assertSafeColumnType("int GENERATED ALWAYS AS IDENTITY")).toThrow();
+    expect(() => assertSafeColumnType("int, LIKE secret_table INCLUDING ALL")).toThrow();
+    expect(() => assertSafeColumnType("int, extra_col text")).toThrow();
+    expect(() => assertSafeColumnType("int USING btree")).toThrow();
     expect(assertSafeColumnType("varchar(255)")).toBe("varchar(255)");
     expect(assertSafeColumnType("numeric(10, 2)")).toBe("numeric(10, 2)");
     expect(assertSafeColumnType("timestamp(6) with time zone")).toBe("timestamp(6) with time zone");

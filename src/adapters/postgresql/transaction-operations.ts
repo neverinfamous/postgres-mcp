@@ -16,6 +16,7 @@ import {
 } from "../../types/index.js";
 import { getAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import { quoteIdentifier } from "../../utils/identifiers.js";
 import { getErrnoCode } from "../../utils/type-guards.js";
 import { parsePostgresError } from "./tools/core/error-helpers.js";
@@ -193,8 +194,11 @@ export async function beginTransaction(
     executionTxStorage.getStore()?.add(transactionId);
     return transactionId;
   } catch (error: unknown) {
-    client.release();
-    throw new TransactionError(`Failed to begin transaction: ${String(error)}`);
+    client.release(true);
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    throw new TransactionError(
+      `Failed to begin transaction: ${sanitizeLogText(rawMsg)}`,
+    );
   }
 }
 

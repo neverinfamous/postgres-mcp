@@ -153,6 +153,12 @@ const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
   "COMPRESSION",
   "STORAGE",
   "ENFORCED",
+  "LIKE",
+  "INCLUDING",
+  "EXCLUDING",
+  "EXCLUDE",
+  "INHERIT",
+  "USING",
 ]);
 
 /**
@@ -189,6 +195,11 @@ export function assertSafeColumnType(colType: string): string {
     if (tok.kind === "rparen") {
       parenDepth = Math.max(0, parenDepth - 1);
       continue;
+    }
+    if (tok.kind === "comma" && parenDepth === 0) {
+      throw new ValidationError(
+        "Invalid column type: top-level commas are not permitted",
+      );
     }
     const isAsciiDigitOp =
       tok.kind === "op" &&
