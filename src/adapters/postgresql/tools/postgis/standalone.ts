@@ -66,7 +66,7 @@ export function createGeometryBufferTool(
   return {
     name: "pg_geometry_buffer",
     description:
-      "Create a buffer zone around a WKT or GeoJSON geometry. Returns the buffered geometry as GeoJSON and WKT.",
+      "Create a buffer zone around a WKT or GeoJSON geometry. Returns the buffered geometry as GeoJSON.",
     group: "postgis",
     inputSchema: GeometryBufferSchemaBase, // Base schema for MCP visibility
     outputSchema: GeometryBufferOutputSchema,

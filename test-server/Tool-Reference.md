@@ -422,7 +422,7 @@ PostGIS extension — geospatial queries, distance calculations, spatial indexin
 | `pg_geo_transform`            | Transform geometry from one spatial reference system (SRID) to another.                                                                        |
 | `pg_geo_index_optimize`       | Analyze spatial indexes and provide optimization recommendations.                                                                              |
 | `pg_geo_cluster`              | Perform spatial clustering using DBSCAN or K-Means. DBSCAN defaults: eps=100m, minPoints=3. K-Means default: numClusters=5.                    |
-| `pg_geometry_buffer`          | Create a buffer zone around a WKT or GeoJSON geometry. Returns buffered geometry as GeoJSON and WKT.                                           |
+| `pg_geometry_buffer`          | Create a buffer zone around a WKT or GeoJSON geometry. Returns buffered geometry as GeoJSON.                                                   |
 | `pg_geometry_intersection`    | Compute the intersection of two WKT or GeoJSON geometries. Returns intersection geometry and whether they intersect.                           |
 | `pg_geometry_transform`       | Transform a WKT or GeoJSON geometry from one SRID to another. Common SRIDs: 4326 (WGS84/GPS), 3857 (Web Mercator).                             |
 

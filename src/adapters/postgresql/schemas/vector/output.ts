@@ -166,11 +166,14 @@ export const VectorAggregateOutputSchema = z
     column: z.string().optional().describe("Column name"),
     count: z.number().optional().describe("Number of vectors aggregated"),
     average_vector: z
-      .object({
-        preview: z.array(z.number()).nullable().describe("Vector preview"),
-        dimensions: z.number().describe("Vector dimensions"),
-        truncated: z.boolean().describe("Whether vector is truncated"),
-      })
+      .union([
+        z.object({
+          preview: z.array(z.number()).nullable().describe("Vector preview"),
+          dimensions: z.number().describe("Vector dimensions"),
+          truncated: z.boolean().describe("Whether vector is truncated"),
+        }),
+        z.array(z.number()),
+      ])
       .nullable()
       .optional()
       .describe("Average vector"),
@@ -180,14 +183,17 @@ export const VectorAggregateOutputSchema = z
           group_key: z.unknown().describe("Group key value"),
           count: z.number().describe("Count in group"),
           average_vector: z
-            .object({
-              preview: z
-                .array(z.number())
-                .nullable()
-                .describe("Vector preview"),
-              dimensions: z.number().describe("Vector dimensions"),
-              truncated: z.boolean().describe("Whether vector is truncated"),
-            })
+            .union([
+              z.object({
+                preview: z
+                  .array(z.number())
+                  .nullable()
+                  .describe("Vector preview"),
+                dimensions: z.number().describe("Vector dimensions"),
+                truncated: z.boolean().describe("Whether vector is truncated"),
+              }),
+              z.array(z.number()),
+            ])
             .nullable(),
         }),
       )
@@ -219,7 +225,10 @@ export const VectorClusterOutputSchema = z
     centroids: z
       .array(
         z.object({
-          vector: z.array(z.number()).optional().describe("Full centroid"),
+          vector: z
+            .union([z.array(z.number()), z.string()])
+            .optional()
+            .describe("Full centroid"),
           preview: z.array(z.number()).optional().describe("Centroid preview"),
           dimensions: z.number().optional().describe("Dimensions"),
           truncated: z.boolean().optional().describe("Truncated flag"),
@@ -412,6 +421,7 @@ export const VectorEmbedOutputSchema = z
   .object({
     success: z.boolean().optional().describe("Whether embedding succeeded"),
     text: z.string().optional().describe("Input text"),
+    textLength: z.number().optional().describe("Input text length"),
     dimensions: z.number().optional().describe("Embedding dimensions"),
     embedding: z
       .object({
@@ -421,6 +431,7 @@ export const VectorEmbedOutputSchema = z
       })
       .optional()
       .describe("Generated embedding"),
+    warning: z.string().optional().describe("Demo embedding warning"),
     note: z.string().optional().describe("Production usage note"),
     error: z.string().optional().describe("Error message"),
   })
@@ -432,6 +443,7 @@ export const VectorEmbedOutputSchema = z
  */
 export const VectorValidateOutputSchema = z
   .object({
+    success: z.boolean().optional().describe("Whether validation succeeded"),
     valid: z.boolean().optional().describe("Whether validation passed"),
     vectorDimensions: z
       .number()

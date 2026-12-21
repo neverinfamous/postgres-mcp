@@ -30,4 +30,4 @@
 - `pg_postgis_create_extension`: Enable PostGIS extension (idempotent). Returns `{alreadyExists: true}` when already installed
 - `pg_geo_index_optimize`: Analyze spatial indexes. Without `table` param, analyzes all spatial indexes. Returns structured error (`COLUMN_NOT_FOUND`) if specified table exists without spatial columns (or `TABLE_NOT_FOUND` if missing)
 
-**Code Mode Aliases:** `pg.postgis.addColumn()` → `geometryColumn`, `pg.postgis.indexOptimize()` → `geoIndexOptimize`, `pg.postgis.geoCluster()` → `pg_geo_cluster`, `pg.postgis.geoTransform()` → `pg_geo_transform`. Note: `pg.{group}.help()` returns `{methods, methodAliases, examples}`
+**Code Mode Aliases:** Method aliases: `pg.postgis.addColumn()` → `geometryColumn`, `pg.postgis.indexOptimize()` → `geoIndexOptimize`. Top-level aliases: `pg.postgisGeoCluster()` → `pg.postgis.geoCluster()`, `pg.postgisGeoTransform()` → `pg.postgis.geoTransform()`. Note: `pg.{group}.help()` returns `{methods, methodAliases, examples}`
