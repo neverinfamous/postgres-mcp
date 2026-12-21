@@ -74,7 +74,9 @@ function mapVectorInsertError(
     return {
       success: false,
       error: "NOT NULL constraint violation",
-      rawError: error.message,
+      code: "NOT_NULL_VIOLATION",
+      category: "validation",
+      recoverable: false,
       suggestion:
         "Table has NOT NULL columns that require values. Use additionalColumns param or updateExisting mode to update existing rows.",
     };

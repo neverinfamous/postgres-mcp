@@ -62,7 +62,6 @@ export const VectorInsertOutputSchema = z
       .array(z.string())
       .optional()
       .describe("Required parameters"),
-    rawError: z.string().optional().describe("Raw database error"),
     example: z.string().optional().describe("Example usage"),
   })
   .extend(ErrorResponseFields.shape)
@@ -311,7 +310,6 @@ export const HybridSearchOutputSchema = z
       .array(z.string())
       .optional()
       .describe("Required parameters"),
-    details: z.string().optional().describe("Error details"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Hybrid search result");

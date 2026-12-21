@@ -162,10 +162,17 @@ export function createGeometryIntersectionTool(
         const geom2Expr = geom2.sql.replace("$1", "$2");
 
         const sql = `
+                WITH g AS (
+                    SELECT ${geom1Expr} AS g1, ${geom2Expr} AS g2
+                ),
+                inter AS (
+                    SELECT g1, g2, ST_Intersection(g1, g2) AS gi FROM g
+                )
                 SELECT 
-                    ST_Intersects(${geom1Expr}, ${geom2Expr}) as intersects,
-                    ST_AsGeoJSON(ST_Intersection(${geom1Expr}, ${geom2Expr})) as intersection_geojson,
-                    ST_Area(ST_Intersection(${geom1Expr}, ${geom2Expr})::geography) as intersection_area_sqm
+                    ST_Intersects(g1, g2) as intersects,
+                    ST_AsGeoJSON(gi) as intersection_geojson,
+                    ST_Area(gi::geography) as intersection_area_sqm
+                FROM inter
             `;
 
         let result;

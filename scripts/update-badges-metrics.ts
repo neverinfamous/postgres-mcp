@@ -1,3 +1,15 @@
+/**
+ * postgres-mcp - Badge Metrics Loader & Playwright Filter Detection
+ *
+ * [INTENT]: Reads coverage-summary.json and playwright-results.json to compute
+ * Shields.io badge updates for README.md and DOCKER_README.md.
+ * [BOUNDARY]: Enforces O_NOFOLLOW (with pre-open lstatSync + fstatSync dev/ino
+ * identity pairing on Windows where O_NOFOLLOW === 0), MAX_BADGE_JSON_BYTES
+ * (5 MiB), UTF-8 BOM stripping, and ENOENT (null) vs ELOOP (throw) semantics.
+ * [INVARIANT]: Skips E2E badge updates whenever stats.unexpected > 0 or a
+ * partial Playwright run is detected without --allow-partial; fails in
+ * GITHUB_ACTIONS or --strict mode when neither metric source is produced.
+ */
 import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -9,6 +21,8 @@ export const E2E_BADGE_RE =
 const SPEC_FILE_EXT_RE = /\.(spec|test)\.(?:[cm]?[jt]sx?)$/i;
 const REGEX_LITERAL_RE = /^\/(.+)\/([a-z]*)$/;
 const MAX_BADGE_JSON_BYTES = 5 * 1024 * 1024;
+const MAX_TEST_IGNORE_REGEX_LENGTH = 256;
+const UNSAFE_REGEX_PATTERN_RE = /\([^)]*[+*][^)]*\)[+*{]|\\[1-9]/;
 
 export interface LoadBadgeMetricsOptions {
   rootDir?: string | undefined;
@@ -75,6 +89,12 @@ function compileTestIgnoreMatcher(
   if (literalMatch !== null) {
     const body = literalMatch[1] ?? "";
     const flags = (literalMatch[2] ?? "").replace(/[gy]/g, "");
+    if (
+      body.length > MAX_TEST_IGNORE_REGEX_LENGTH ||
+      UNSAFE_REGEX_PATTERN_RE.test(body)
+    ) {
+      return () => false;
+    }
     try {
       const re = new RegExp(body, flags);
       return (relPosixPath: string) => re.test(relPosixPath);
@@ -190,9 +210,19 @@ export function isPartialPlaywrightRun(
 }
 
 function readOptionalJsonFile(filePath: string): string | null {
+  const hasONoFollow = Boolean(fs.constants.O_NOFOLLOW);
   const openFlags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
   let fd: number | undefined;
   try {
+    const preOpenLinkStat = hasONoFollow ? null : fs.lstatSync(filePath);
+    if (
+      preOpenLinkStat !== null &&
+      (preOpenLinkStat.isSymbolicLink() || !preOpenLinkStat.isFile())
+    ) {
+      throw new Error(
+        `Refusing to read symlink or non-regular JSON file: ${filePath}`,
+      );
+    }
     fd = fs.openSync(filePath, openFlags);
     const st = fs.fstatSync(fd);
     if (!st.isFile()) {
@@ -200,13 +230,13 @@ function readOptionalJsonFile(filePath: string): string | null {
         `Refusing to read symlink or non-regular JSON file: ${filePath}`,
       );
     }
-    if (!fs.constants.O_NOFOLLOW) {
-      const linkStat = fs.lstatSync(filePath);
-      if (linkStat.isSymbolicLink() || !linkStat.isFile()) {
-        throw new Error(
-          `Refusing to read symlink or non-regular JSON file: ${filePath}`,
-        );
-      }
+    if (
+      preOpenLinkStat !== null &&
+      (preOpenLinkStat.dev !== st.dev || preOpenLinkStat.ino !== st.ino)
+    ) {
+      throw new Error(
+        `Refusing to read symlink or non-regular JSON file: ${filePath}`,
+      );
     }
     if (st.size > MAX_BADGE_JSON_BYTES) {
       throw new Error(
@@ -277,29 +307,33 @@ export function loadBadgeMetrics(
     const rawPw = readOptionalJsonFile(playwrightPath);
     if (rawPw !== null) {
       const pw = PlaywrightResultsSchema.parse(JSON.parse(rawPw));
-      const totalSpecs =
-        !argv.includes("--allow-partial") && pw.suites !== undefined
-          ? countE2eSpecFiles(
-              path.join(rootDir, "tests", "e2e"),
-              pw.config?.projects,
-            )
-          : 0;
       if (pw.stats.unexpected > 0) {
         console.warn(
           `Skipping E2E badge update: ${String(pw.stats.unexpected)} unexpected failure(s) in Playwright results.`,
         );
-      } else if (isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
-        const executedSpecs = pw.suites?.length ?? 0;
-        console.warn(
-          `Skipping E2E badge update: partial Playwright run (${String(executedSpecs)}/${String(totalSpecs)} specs). Pass --allow-partial to override.`,
-        );
       } else {
-        e2ePassing = pw.stats.expected;
-        e2eSkipped = pw.stats.skipped;
-        hasE2e = true;
-        console.log(
-          `Playwright E2E summary: ${String(e2ePassing)} passing, ${String(e2eSkipped)} skipped`,
-        );
+        const totalSpecs =
+          !argv.includes("--allow-partial") &&
+          pw.suites !== undefined &&
+          !hasActivePlaywrightFilter(pw.config)
+            ? countE2eSpecFiles(
+                path.join(rootDir, "tests", "e2e"),
+                pw.config?.projects,
+              )
+            : 0;
+        if (isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
+          const executedSpecs = pw.suites?.length ?? 0;
+          console.warn(
+            `Skipping E2E badge update: partial Playwright run (${String(executedSpecs)}/${String(totalSpecs)} specs). Pass --allow-partial to override.`,
+          );
+        } else {
+          e2ePassing = pw.stats.expected;
+          e2eSkipped = pw.stats.skipped;
+          hasE2e = true;
+          console.log(
+            `Playwright E2E summary: ${String(e2ePassing)} passing, ${String(e2eSkipped)} skipped`,
+          );
+        }
       }
     } else {
       console.warn(`Playwright results not found at ${playwrightPath}`);
