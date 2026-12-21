@@ -148,6 +148,11 @@ function buildUnusedIndexesFilters(parsed: {
   return { whereClause, minSizeFilter, queryParams };
 }
 
+/**
+ * [BOUNDARY][INVARIANT] Validates index analysis `limit` as a safe integer in `0..10_000`.
+ * `0` is a sentinel mapped to the `10_000` hard cap (not 0 rows or unbounded) to prevent
+ * unbounded query allocations.
+ */
 function resolveIndexLimit(
   rawLimit: number | undefined,
   defaultLimit: number,
@@ -196,7 +201,7 @@ export async function handleUnusedIndexes(
          CROSS JOIN LATERAL (SELECT pg_relation_size(indexrelid) AS size_bytes) sz
          WHERE ${whereClause} ${minSizeFilter}
          ORDER BY sz.size_bytes DESC
-         ${limit !== null ? `LIMIT ${String(limit)}` : ""}
+         LIMIT ${String(limit)}
        )
        SELECT schemaname, table_name, index_name, scans, tuples_read,
               pg_size_pretty(size_bytes) as size, size_bytes, total_count
@@ -213,7 +218,7 @@ export async function handleUnusedIndexes(
       count: unusedIndexes.length,
       hint: "These indexes have never been used. Consider removing them to save disk space and improve write performance.",
     };
-    if (limit !== null && unusedIndexes.length === limit) {
+    if (unusedIndexes.length === limit) {
       const totalCount = await resolveTotalCount(
         adapter,
         rowTotal,
@@ -304,7 +309,7 @@ export async function handleDuplicateIndexes(
                 COUNT(*) OVER() as total_count
          ${joinCond}
          ORDER BY a.schemaname, a.tablename, index1_size_bytes DESC
-         ${limit !== null ? `LIMIT ${String(limit)}` : ""}
+         LIMIT ${String(limit)}
        )
        SELECT schemaname, tablename,
               index1, index1_columns, pg_size_pretty(index1_size_bytes) as index1_size,
@@ -321,7 +326,7 @@ export async function handleDuplicateIndexes(
       count: duplicates.length,
       hint: "EXACT_DUPLICATE: Remove one. OVERLAPPING/SUBSET: Smaller index may be redundant.",
     };
-    if (limit !== null && duplicates.length === limit) {
+    if (duplicates.length === limit) {
       const totalCount = await resolveTotalCount(
         adapter,
         rowTotal,

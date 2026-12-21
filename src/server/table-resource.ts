@@ -69,6 +69,24 @@ function parseQualifiedTableVariable(variables: Variables): {
   return schemaName !== undefined ? { schemaName, tableName } : { tableName };
 }
 
+const MAX_METADATA_FENCE_CHARS = 4096;
+
+interface RawMetadataBuffer {
+  parts: string[];
+  chars: number;
+}
+
+function pushRawMetadata(buf: RawMetadataBuffer, text: string): void {
+  if (buf.chars >= MAX_METADATA_FENCE_CHARS) return;
+  const remaining = MAX_METADATA_FENCE_CHARS - buf.chars;
+  const slice = text.length > remaining ? text.slice(0, remaining) : text;
+  buf.parts.push(slice);
+  buf.chars += slice.length + 1;
+}
+
+// [INVARIANT][BOUNDARY] These fields hold SQL expressions/DDL whose literals and comments
+// must be stripped via redactPgSqlLiterals() before fenceUntrustedContent(..., 4096) to
+// prevent secret/PII leakage (including partitionKey and index predicate).
 const SQL_EXPR_METADATA_KEYS = new Set([
   "defaultValue",
   "generatedExpression",
@@ -82,7 +100,7 @@ const SQL_EXPR_METADATA_KEYS = new Set([
 function fenceRecordFields(
   obj: Record<string, unknown>,
   keys: readonly string[],
-  rawParts: string[],
+  rawBuf: RawMetadataBuffer,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...obj };
   for (const k of keys) {
@@ -91,24 +109,29 @@ function fenceRecordFields(
       const redacted = SQL_EXPR_METADATA_KEYS.has(k)
         ? redactPgSqlLiterals(val)
         : val;
-      rawParts.push(redacted);
-      out[k] = fenceUntrustedContent(redacted, 4096);
+      pushRawMetadata(rawBuf, redacted);
+      out[k] = fenceUntrustedContent(redacted, MAX_METADATA_FENCE_CHARS);
     }
   }
   return out;
 }
 
+/**
+ * [BOUNDARY] Set `redactSqlExpr` to `true` for expression-capable arrays such as
+ * `indexes[].columns`; leave `false` only for plain identifier arrays (`primaryKey`,
+ * `constraints[].columns`).
+ */
 function fenceStringArray(
   arr: unknown,
-  rawParts: string[],
+  rawBuf: RawMetadataBuffer,
   redactSqlExpr = false,
 ): unknown {
   if (!Array.isArray(arr)) return arr;
   return arr.map((el: unknown): unknown => {
     if (typeof el === "string" && el.length > 0) {
       const sanitized = redactSqlExpr ? redactPgSqlLiterals(el) : el;
-      rawParts.push(sanitized);
-      return fenceUntrustedContent(sanitized, 4096);
+      pushRawMetadata(rawBuf, sanitized);
+      return fenceUntrustedContent(sanitized, MAX_METADATA_FENCE_CHARS);
     }
     return el;
   });
@@ -118,14 +141,15 @@ function fenceTableMetadataInPlace(
   sanitized: Record<string, unknown>,
   qualifiedName: string,
 ): { fenced: Record<string, unknown>; rawMetadata: string } {
-  const rawParts: string[] = [qualifiedName];
+  const rawBuf: RawMetadataBuffer = { parts: [], chars: 0 };
+  pushRawMetadata(rawBuf, qualifiedName);
   const fenced = fenceRecordFields(
     sanitized,
     ["owner", "comment", "description", "partitionKey"],
-    rawParts,
+    rawBuf,
   );
   if ("primaryKey" in fenced) {
-    fenced["primaryKey"] = fenceStringArray(fenced["primaryKey"], rawParts);
+    fenced["primaryKey"] = fenceStringArray(fenced["primaryKey"], rawBuf);
   }
   const columns = fenced["columns"];
   if (Array.isArray(columns)) {
@@ -134,13 +158,13 @@ function fenceTableMetadataInPlace(
       const itemFenced = fenceRecordFields(
         item,
         ["name", "type", "defaultValue", "comment", "generatedExpression"],
-        rawParts,
+        rawBuf,
       );
       if (isRecord(itemFenced["foreignKey"])) {
         itemFenced["foreignKey"] = fenceRecordFields(
           itemFenced["foreignKey"],
           ["table", "schema", "column"],
-          rawParts,
+          rawBuf,
         );
       }
       return itemFenced;
@@ -153,10 +177,10 @@ function fenceTableMetadataInPlace(
       const itemFenced = fenceRecordFields(
         item,
         ["name", "definition", "checkClause"],
-        rawParts,
+        rawBuf,
       );
       return "columns" in itemFenced
-        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawParts) }
+        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawBuf) }
         : itemFenced;
     });
   }
@@ -167,7 +191,7 @@ function fenceTableMetadataInPlace(
         ? fenceRecordFields(
             item,
             ["name", "column", "referencedTable", "referencedSchema", "referencedColumn"],
-            rawParts,
+            rawBuf,
           )
         : item,
     );
@@ -179,14 +203,14 @@ function fenceTableMetadataInPlace(
       const itemFenced = fenceRecordFields(
         item,
         ["name", "type", "definition", "indexdef", "predicate"],
-        rawParts,
+        rawBuf,
       );
       return "columns" in itemFenced
-        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawParts, true) }
+        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawBuf, true) }
         : itemFenced;
     });
   }
-  return { fenced, rawMetadata: rawParts.join("\n") };
+  return { fenced, rawMetadata: rawBuf.parts.join("\n") };
 }
 
 function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError {
