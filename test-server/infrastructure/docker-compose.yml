@@ -24,6 +24,8 @@ services:
       -c track_activity_query_size=4096
     volumes:
       - postgres-data-v2:/var/lib/postgresql
+    security_opt:
+      - no-new-privileges:true
     stop_grace_period: 30s
     mem_limit: 1g
     logging:
@@ -221,6 +223,8 @@ services:
       ADMIN_USERS: postgres
       STATS_USERS: postgres,datadog
       AUTH_TYPE: scram-sha-256
+    security_opt:
+      - no-new-privileges:true
     stop_grace_period: 30s
     mem_limit: 128m
     logging:

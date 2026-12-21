@@ -16,7 +16,25 @@ import { redactPgSqlLiterals } from "../../utils/pg-sql-redactor.js";
 const MAX_METADATA_SCAN_CHARS = 8192;
 const MAX_METADATA_TEXT_CHARS = 1024;
 const SIMPLE_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
-const SIMPLE_TYPE_RE = /^[a-zA-Z_][a-zA-Z0-9_ ,()[\]]*$/;
+const TYPE_BASE_AND_SUFFIX_RE = /^([a-z][a-z0-9_ ]{0,48})(?:\(\d+(?:,\s*\d+)?\))?(?:\[\])*$/;
+const BUILTIN_SQL_TYPES: ReadonlySet<string> = new Set([
+  "smallint", "int2", "integer", "int", "int4", "bigint", "int8",
+  "decimal", "numeric", "real", "float4", "double precision", "float8",
+  "smallserial", "serial", "bigserial", "boolean", "bool", "bytea",
+  "character varying", "varchar", "character", "char", "text", "citext",
+  "uuid", "json", "jsonb", "xml", "inet", "cidr", "macaddr", "macaddr8",
+  "date", "time", "time without time zone", "time with time zone", "timetz",
+  "timestamp", "timestamp without time zone", "timestamp with time zone", "timestamptz",
+  "interval", "money", "bit", "bit varying", "varbit", "tsvector", "tsquery",
+  "ltree", "vector", "halfvec", "sparsevec", "geometry", "geography",
+  "int4range", "int8range", "numrange", "tsrange", "tstzrange", "daterange",
+  "oid", "regclass", "regtype", "regproc", "name",
+]);
+
+function isSafeBuiltinSqlType(raw: string): boolean {
+  const m = TYPE_BASE_AND_SUFFIX_RE.exec(raw.trim().toLowerCase());
+  return m?.[1] !== undefined && BUILTIN_SQL_TYPES.has(m[1].trim());
+}
 
 export function fenceMetadataComment(comment: string): string {
   const bounded =
@@ -90,7 +108,7 @@ function fenceColumnInfo(col: ColumnEntry): ColumnEntry {
   let next: ColumnEntry = {
     ...col,
     name: fenceMetadataIdentifier(col.name),
-    ...(typeof col.type === "string" && !SIMPLE_TYPE_RE.test(col.type)
+    ...(typeof col.type === "string" && !isSafeBuiltinSqlType(col.type)
       ? { type: fenceMetadataSqlExpr(col.type) }
       : {}),
   };
