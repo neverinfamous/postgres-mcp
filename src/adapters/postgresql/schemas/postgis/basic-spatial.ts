@@ -116,7 +116,8 @@ export const BufferSchema = z
     error: "column (or geom/geometryColumn alias) is required",
   })
   .refine((data) => Number.isFinite(data.distance) && data.distance !== 0, {
-    error: "distance (or radius/meters alias) is required and cannot be zero",
+    error:
+      "distance (or radius/meters alias) is required and must be a finite non-zero number",
   })
   .refine(
     (data) =>
@@ -124,7 +125,7 @@ export const BufferSchema = z
       (Number.isFinite(data.simplify) && data.simplify >= 0),
     {
       error:
-        "simplify must be a non-negative number if provided (0 to disable)",
+        "simplify must be a finite non-negative number if provided (0 to disable)",
     },
   )
   .refine(

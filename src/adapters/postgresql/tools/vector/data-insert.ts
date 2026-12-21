@@ -73,6 +73,7 @@ function mapVectorInsertError(
   columnName: string,
   includeNotNull: boolean,
   tool: "pg_vector_insert" | "pg_vector_batch_insert" = "pg_vector_insert",
+  isUpdate = false,
 ): Record<string, unknown> | null {
   if (!(error instanceof Error)) return null;
   const dimMatch = /expected (\d+) dimensions?, not (\d+)/.exec(error.message);
@@ -101,8 +102,9 @@ function mapVectorInsertError(
       code: "NOT_NULL_VIOLATION",
       category: "validation",
       recoverable: false,
-      suggestion:
-        "Table has NOT NULL columns that require values. Use additionalColumns param or updateExisting mode to update existing rows.",
+      suggestion: isUpdate
+        ? "One or more updated columns violate a NOT NULL constraint. Provide non-null values in additionalColumns."
+        : "Table has NOT NULL columns that require values. Use additionalColumns param or updateExisting mode to update existing rows.",
     };
   }
   if (error.message.includes("does not exist")) {
@@ -264,7 +266,13 @@ async function handleVectorInsert(
           txId,
         );
       } catch (error: unknown) {
-        const mapped = mapVectorInsertError(error, columnName, true);
+        const mapped = mapVectorInsertError(
+          error,
+          columnName,
+          true,
+          "pg_vector_insert",
+          true,
+        );
         if (mapped !== null) return mapped;
         throw error;
       }
