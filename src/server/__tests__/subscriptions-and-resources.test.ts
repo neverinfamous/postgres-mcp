@@ -23,7 +23,10 @@ import {
   analyzeDdlStatement,
   invalidateCacheForDdl,
 } from "../../adapters/postgresql/adapter-cache.js";
-import { DESCRIBE_TABLE_SQL } from "../../adapters/postgresql/schema-operations/describe-helpers.js";
+import {
+  DESCRIBE_FOREIGN_KEYS_SQL,
+  DESCRIBE_TABLE_SQL,
+} from "../../adapters/postgresql/schema-operations/describe-helpers.js";
 import { getPostgresResources } from "../../adapters/postgresql/resources/index.js";
 import { parseToolFilter } from "../../filtering/tool-filter.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
@@ -350,10 +353,14 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     expect(cache.has("describe:app.orders")).toBe(true);
   });
 
-  it("restricts DESCRIBE_TABLE_SQL to table-like relkinds so non-tables cannot poison cache", () => {
+  it("restricts DESCRIBE_TABLE_SQL to table-like relkinds and matches composite FK positions", () => {
     expect(DESCRIBE_TABLE_SQL).toMatch(
       /c\.relkind\s+IN\s*\(\s*'r'\s*,\s*'v'\s*,\s*'m'\s*,\s*'f'\s*,\s*'p'\s*\)/,
     );
+    expect(DESCRIBE_FOREIGN_KEYS_SQL).toContain(
+      "c.confkey[array_position(c.conkey, a.attnum)]",
+    );
+    expect(DESCRIBE_FOREIGN_KEYS_SQL).not.toContain("ANY(c.confkey)");
   });
 
   it("enforces ingress ordering (cap -> auth -> subscribable -> sessionId)", async () => {

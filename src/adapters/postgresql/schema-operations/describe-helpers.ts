@@ -178,7 +178,7 @@ export const DESCRIBE_FOREIGN_KEYS_SQL = `
             JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(c.conkey)
             JOIN pg_class ref_t ON ref_t.oid = c.confrelid
             JOIN pg_namespace ref_n ON ref_n.oid = ref_t.relnamespace
-            JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid AND ref_a.attnum = ANY(c.confkey)
+            JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid AND ref_a.attnum = c.confkey[array_position(c.conkey, a.attnum)]
             WHERE t.relname = $1
               AND n.nspname = $2
               AND c.contype = 'f'

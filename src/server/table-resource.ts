@@ -2,7 +2,7 @@
  * postgres-mcp - Dynamic Table Schema Resource (`postgres://table/{name}`)
  *
  * Registers the `postgres://table/{name}` RFC 6570 ResourceTemplate with granular
- * `pg_describe_table` OAuth scope enforcement, `-32602` ResourceNotFound mapping,
+ * `pg_describe_table` OAuth scope enforcement, `ResourceNotFound` mapping,
  * and untrusted DB metadata nonce-fencing.
  */
 
@@ -18,7 +18,11 @@ import type { DatabaseAdapter } from "../adapters/database-adapter.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { authorizeToolCall } from "../auth/scope-enforcement.js";
 import { isOAuthError } from "../auth/errors.js";
-import { ResourceNotFoundError, ValidationError } from "../types/errors.js";
+import {
+  QueryError,
+  ResourceNotFoundError,
+  ValidationError,
+} from "../types/errors.js";
 import {
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -215,15 +219,22 @@ function fenceTableMetadataInPlace(
 
 function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError {
   if (err instanceof ProtocolError) return err;
+  const causeCode =
+    err instanceof Error && isRecord(err.cause)
+      ? err.cause["code"]
+      : isRecord(err)
+        ? err["code"]
+        : undefined;
   if (
     err instanceof ResourceNotFoundError ||
-    (err instanceof ValidationError &&
+    ((err instanceof ValidationError || err instanceof QueryError) &&
       (err.code === "TABLE_NOT_FOUND" ||
-        err.details?.["code"] === "TABLE_NOT_FOUND"))
+        err.details?.["code"] === "TABLE_NOT_FOUND")) ||
+    causeCode === "42P01"
   ) {
     return new McpResourceNotFoundError(
       resourceUri,
-      sanitizeLogText(err.message),
+      sanitizeLogText(err instanceof Error ? err.message : String(err)),
     );
   }
   return new ProtocolError(
