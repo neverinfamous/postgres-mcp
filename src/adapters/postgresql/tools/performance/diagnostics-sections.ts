@@ -125,6 +125,7 @@ export async function diagnoseBlockingLocks(
     JOIN pg_stat_activity blocking ON blocking.pid = blocker_pid
     WHERE blocked.wait_event_type = 'Lock'
       AND blocked.datname = current_database()
+      AND blocking.datname = current_database()
     LIMIT 20
   `);
 

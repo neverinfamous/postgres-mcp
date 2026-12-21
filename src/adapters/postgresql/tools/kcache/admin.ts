@@ -240,6 +240,25 @@ function buildResourceAnalysisSummary(
   };
 }
 
+const ResourceAnalysisInputSchema = z.object({
+  queryId: z.string().optional(),
+  threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
+  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  minCalls: z.preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int()
+      .min(0)
+      .refine(Number.isSafeInteger, {
+        error: "minCalls must be a non-negative safe integer",
+      })
+      .optional(),
+  ),
+  queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
+  compact: z.boolean().optional(),
+});
+
 function parseResourceAnalysisInput(params: unknown): {
   queryId?: string | undefined;
   minCalls?: number | undefined;
@@ -248,26 +267,7 @@ function parseResourceAnalysisInput(params: unknown): {
   effectiveLimit: number;
   previewLen: number;
 } {
-  const parsed = z
-    .object({
-      queryId: z.string().optional(),
-      threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
-      limit: z.preprocess(coerceStrictNumber, z.number().optional()),
-      minCalls: z.preprocess(
-        coerceStrictNumber,
-        z
-          .number()
-          .int()
-          .min(0)
-          .refine(Number.isSafeInteger, {
-            error: "minCalls must be a non-negative safe integer",
-          })
-          .optional(),
-      ),
-      queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
-      compact: z.boolean().optional(),
-    })
-    .parse(params ?? {});
+  const parsed = ResourceAnalysisInputSchema.parse(params ?? {});
 
   if (
     parsed.limit !== undefined &&

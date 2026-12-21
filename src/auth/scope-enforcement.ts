@@ -120,6 +120,9 @@ export function authorizeToolCall(
 
 /**
  * Authorize an MCP resource read (`postgres://audit` -> `admin`, all others -> `read`).
+ * For non-`admin`/`full` tokens, `db:{name}` tokens must match `connectedDatabase`,
+ * and `schema:*`/`table:*:*` tokens fail closed with `InsufficientScopeError([admin])`
+ * for any URI outside `postgres://help` and `skill://`.
  */
 export function authorizeResourceRead(
   context: AuthenticatedContext,

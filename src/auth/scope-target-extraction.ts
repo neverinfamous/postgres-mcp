@@ -7,6 +7,7 @@
  */
 
 import { extractSqlRelations } from "../utils/pg-sql-classifier.js";
+import { tokenizePgSql } from "../utils/pg-sql-lexer.js";
 import { isRecord } from "../utils/type-guards.js";
 
 export interface ScopedTarget {
@@ -114,7 +115,6 @@ const RELATION_NAME_ALIASES = [
 ] as const;
 
 const SCHEMA_NAME_ALIASES = ["name", "schemaName", "schema"] as const;
-const NEXTVAL_RE = /\bnextval\s*\(\s*'([^']+)'/gi;
 
 function splitQualifiedRelation(
   rawTable: string,
@@ -163,11 +163,26 @@ function extractSqlExpressionRelations(
   for (const rel of extractSqlRelations(expr)) {
     targets.push({ schema: rel.schema ?? "public", table: rel.table });
   }
-  NEXTVAL_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = NEXTVAL_RE.exec(expr)) !== null) {
-    const seqName = m[1];
-    if (seqName !== undefined && !pushQualifiedRelation(seqName, "public", undefined, targets)) {
+  let tokens: ReturnType<typeof tokenizePgSql>;
+  try {
+    tokens = tokenizePgSql(expr);
+  } catch {
+    return false;
+  }
+  // [INVARIANT]: Scan `nextval(...)` lexically so E-strings, dollar-quoted literals,
+  // and quoted function names cannot bypass sequence scope extraction; fail closed
+  // on any non-literal argument.
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const isNextval =
+      (tok?.kind === "word" && tok.lower === "nextval") ||
+      (tok?.kind === "ident" && tok.raw === "nextval");
+    if (!isNextval || tokens[i + 1]?.kind !== "lparen") continue;
+    const arg = tokens[i + 2];
+    if (arg?.kind !== "string" || arg.raw.trim() === "") {
+      return false;
+    }
+    if (!pushQualifiedRelation(arg.raw, "public", undefined, targets)) {
       return false;
     }
   }
@@ -261,11 +276,14 @@ function extractSqlTargets(
     if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
       const extracted = extractSqlRelations(sqlVal);
       if (extracted.length === 0) hasTargetlessStatement = true;
+      // [INVARIANT]: Raw SQL ignores `args.schema`; unqualified relations resolve against `"public"`.
       for (const rel of extracted) {
         targets.push({ schema: rel.schema ?? "public", table: rel.table });
       }
     }
   }
+  // [INVARIANT]: SQL fragment predicates are scanned for subqueries without failing closed
+  // on plain predicates (unlike full SQL keys).
   for (const fragKey of SQL_FRAGMENT_ARG_KEYS) {
     if (skipFilterKey && fragKey === "filter") continue;
     const fragVal = args[fragKey];
@@ -286,6 +304,7 @@ function extractSqlTargets(
       if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
         const extracted = extractSqlRelations(stmtSql);
         if (extracted.length === 0) hasTargetlessStatement = true;
+        // [INVARIANT]: Raw SQL ignores `args.schema`; unqualified relations resolve against `"public"`.
         for (const rel of extracted) {
           targets.push({ schema: rel.schema ?? "public", table: rel.table });
         }
@@ -310,6 +329,8 @@ export function extractTargetsFromArgs(
   args: unknown,
 ): ScopedTarget[] {
   if (!isRecord(args)) return [];
+  // [INVARIANT]: `pg_table_sizes` fails closed when `pattern` is set or `schema` is omitted
+  // because the matched relation set cannot be scoped statically.
   if (toolName === "pg_table_sizes" && (args["pattern"] !== undefined || args["schema"] === undefined)) {
     return [];
   }
@@ -349,6 +370,8 @@ export function extractTargetsFromArgs(
   if (toolName === "pg_create_sequence" && !extractSequenceOwnedByTarget(args["ownedBy"], defaultSchema, targets)) {
     return [];
   }
+  // [INVARIANT]: Returning `[]` triggers a fail-closed `InsufficientScopeError` in
+  // `authorizeToolCall` rather than skipping granular scope checks.
   if (extractSqlTargets(toolName, args, targets)) return [];
   if (explicitSchema !== undefined && !targets.some((t) => t.schema === explicitSchema)) {
     targets.push({ schema: explicitSchema });

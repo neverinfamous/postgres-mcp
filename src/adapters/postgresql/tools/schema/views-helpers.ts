@@ -9,6 +9,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -60,6 +61,7 @@ export function truncateViewDefinitions(
       ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
       : MAX_VIEW_DEF_CHARS;
   const scanCap = Math.min(Math.max(effectiveLimit * 2, 512), 16_384);
+  const nonce = createResponseFenceNonce();
   const updated = views.map((v) => {
     const { total_count: _tc, ...next } = v;
     if (typeof v["schema"] === "string") {
@@ -78,7 +80,7 @@ export function truncateViewDefinitions(
         truncatedCount++;
         next["definitionTruncated"] = true;
       }
-      next["definition"] = fenceUntrustedContent(redacted, effectiveLimit);
+      next["definition"] = fenceUntrustedContent(redacted, effectiveLimit, nonce);
     }
     return next;
   });

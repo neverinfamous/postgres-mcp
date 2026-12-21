@@ -118,32 +118,32 @@ function validateKcacheQueryBounds(parsed: {
   }
 }
 
+const KcacheQueryStatsInputSchema = z.object({
+  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  dbname: z.string().optional(),
+  username: z.string().optional(),
+  orderBy: z.string().optional(),
+  minCalls: z.preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int()
+      .min(0)
+      .refine(Number.isSafeInteger, {
+        error: "minCalls must be a non-negative safe integer",
+      })
+      .optional(),
+  ),
+  queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
+  compact: z.boolean().optional(),
+});
+
 async function handleKcacheQueryStats(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = z
-      .object({
-        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
-        dbname: z.string().optional(),
-        username: z.string().optional(),
-        orderBy: z.string().optional(),
-        minCalls: z.preprocess(
-          coerceStrictNumber,
-          z
-            .number()
-            .int()
-            .min(0)
-            .refine(Number.isSafeInteger, {
-              error: "minCalls must be a non-negative safe integer",
-            })
-            .optional(),
-        ),
-        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
-        compact: z.boolean().optional(),
-      })
-      .parse(params ?? {});
+    const parsed = KcacheQueryStatsInputSchema.parse(params ?? {});
 
     validateKcacheQueryBounds(parsed);
     if (parsed.orderBy !== undefined && !VALID_ORDER_BY.includes(parsed.orderBy)) {
