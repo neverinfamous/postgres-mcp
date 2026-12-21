@@ -86,6 +86,7 @@ ${SANDBOX_POLYFILLS_JS}
   const JSON_ESC_PREFIX_RE = pinRegex(/\\\\"([a-zA-Z0-9_-]{1,64})\\\\"\\s*:\\s*\\\\"/g);
 
   const callStrSlice = nativeFnCall.bind(nativeStrSlice);
+  const callStrIndexOf = nativeFnCall.bind(nativeStrIndexOf);
   const callSymbolReplace = nativeFnCall.bind(nativeSymbolReplace);
   const callRegexExec = nativeFnCall.bind(nativeRegexExec);
   const callSetHas = nativeFnCall.bind(nativeSetHas);
@@ -115,54 +116,45 @@ ${SANDBOX_ESC_REDACT_JS}
       if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
         return "[REDACTED]";
       }
-      if (typeof v === "bigint") return nativeString(v);
-      if (v instanceof NativeError) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
-      if (typeof v === "object" && v !== null) {
-        while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
-          const popped = callArrayPop(ancestors);
-          if (popped !== undefined) {
-            callSetDelete(ancestorSet, popped);
-            if (convertedToOrig !== null) {
-              const origPopped = callWeakMapGet(convertedToOrig, popped);
-              if (origPopped !== undefined) callSetDelete(ancestorSet, origPopped);
-            }
+      if (typeof v !== "object" || v === null) {
+        if (typeof v === "bigint") return nativeString(v);
+        return typeof v === "string" && redactSensitive ? redactPreviewStr(v) : v;
+      }
+      while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
+        const popped = callArrayPop(ancestors);
+        if (popped !== undefined) {
+          callSetDelete(ancestorSet, popped);
+          if (convertedToOrig !== null) {
+            const origPopped = callWeakMapGet(convertedToOrig, popped);
+            if (origPopped !== undefined) callSetDelete(ancestorSet, origPopped);
           }
         }
-        if (callSetHas(ancestorSet, v)) {
-          return "[Circular]";
+      }
+      if (callSetHas(ancestorSet, v)) return "[Circular]";
+      const proto = nativeGetPrototypeOf(v);
+      if (proto !== NativeObjectPrototype && proto !== null && !nativeArrayIsArray(v)) {
+        if (v instanceof NativeError) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
+        if (v instanceof NativeMap) {
+          const obj = nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
+          if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
+          callArrayPush(ancestors, obj); callSetAdd(ancestorSet, obj); callSetAdd(ancestorSet, v); callWeakMapSet(convertedToOrig, obj, v);
+          return obj;
+        }
+        if (v instanceof NativeSet) {
+          const arr = nativeArrayFrom(nativeApply(nativeSetValues, v, []));
+          if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
+          callArrayPush(ancestors, arr); callSetAdd(ancestorSet, arr); callSetAdd(ancestorSet, v); callWeakMapSet(convertedToOrig, arr, v);
+          return arr;
         }
       }
-      if (v instanceof NativeMap) {
-        const obj = nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
-        if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
-        callArrayPush(ancestors, obj);
-        callSetAdd(ancestorSet, obj);
-        callSetAdd(ancestorSet, v);
-        callWeakMapSet(convertedToOrig, obj, v);
-        return obj;
-      }
-      if (v instanceof NativeSet) {
-        const arr = nativeArrayFrom(nativeApply(nativeSetValues, v, []));
-        if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
-        callArrayPush(ancestors, arr);
-        callSetAdd(ancestorSet, arr);
-        callSetAdd(ancestorSet, v);
-        callWeakMapSet(convertedToOrig, arr, v);
-        return arr;
-      }
-      if (typeof v === "object" && v !== null && this) {
+      if (this) {
         const rawVal = this[k];
         if (rawVal instanceof NativeUint8Array && !(NativeBuffer && rawVal instanceof NativeBuffer)) {
           return { type: "Buffer", data: nativeArrayFrom(rawVal) };
         }
       }
-      if (typeof v === "string" && redactSensitive) {
-        return redactPreviewStr(v);
-      }
-      if (typeof v === "object" && v !== null) {
-        callArrayPush(ancestors, v);
-        callSetAdd(ancestorSet, v);
-      }
+      callArrayPush(ancestors, v);
+      callSetAdd(ancestorSet, v);
       return v;
     });
   };

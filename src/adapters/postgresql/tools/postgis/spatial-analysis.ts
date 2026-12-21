@@ -122,8 +122,8 @@ async function handleGeoIndexOptimize(
       SELECT c.relname as table_name, n_live_tup as row_count, pg_size_pretty(pg_table_size(c.oid)) as table_size
       FROM pg_stat_user_tables t JOIN pg_class c ON c.oid = t.relid JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE n.nspname = $1 ${parsed.table !== undefined ? `AND c.relname = $2` : ""}
-      AND EXISTS (SELECT 1 FROM information_schema.columns ic
-        WHERE ic.table_schema = n.nspname AND ic.table_name = c.relname AND ic.udt_name IN ('geometry', 'geography'))`;
+      AND EXISTS (SELECT 1 FROM pg_attribute a JOIN pg_type pt ON pt.oid = a.atttypid
+        WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped AND pt.typname IN ('geometry', 'geography'))`;
 
     const [indexes, tableStats] = await Promise.all([
       adapter.executeQuery(indexQuery, indexParams),

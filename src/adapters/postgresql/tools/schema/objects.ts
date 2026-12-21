@@ -199,27 +199,6 @@ export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_list_sequences
 // =============================================================================
 
-async function countTotalSequences(
-  adapter: PostgresAdapter,
-  schema: string | undefined,
-  fallbackCount: number,
-): Promise<unknown> {
-  const countParams: unknown[] = [];
-  const countSchemaClause = schema
-    ? (countParams.push(schema), `AND n.nspname = $${String(countParams.length)}`)
-    : "";
-  const countSql = `SELECT COUNT(*)::int as total FROM pg_class c
-    JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind = 'S'
-    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-    ${countSchemaClause}`;
-  const countResult =
-    countParams.length > 0
-      ? await adapter.executeQuery(countSql, countParams)
-      : await adapter.executeQuery(countSql);
-  return countResult.rows?.[0]?.["total"] ?? fallbackCount;
-}
-
 async function handleListSequences(
   adapter: PostgresAdapter,
   params: unknown,
@@ -253,7 +232,7 @@ async function handleListSequences(
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
 
     const sql = `WITH page AS (
-      SELECT c.oid, n.nspname as schema, c.relname as name
+      SELECT c.oid, n.nspname as schema, c.relname as name, COUNT(*) OVER()::int as total_count
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE c.relkind = 'S' AND n.nspname NOT IN ('pg_catalog', 'information_schema') ${schemaClause}
       ORDER BY n.nspname, c.relname ${limitClause}
@@ -261,25 +240,25 @@ async function handleListSequences(
     SELECT schema, name, (SELECT tc.relname || '.' || a.attname
       FROM pg_depend d JOIN pg_class tc ON tc.oid = d.refobjid
       JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = d.refobjsubid
-      WHERE d.objid = page.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'a' LIMIT 1) as owned_by
+      WHERE d.objid = page.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'a' LIMIT 1) as owned_by,
+      total_count
     FROM page ORDER BY schema, name`;
 
     const result =
       queryParams.length > 0
         ? await adapter.executeQuery(sql, queryParams)
         : await adapter.executeQuery(sql);
-    let sequences = (result.rows ?? []).map((row) => {
-      const next: Record<string, unknown> = { ...row };
+    const rawRows = result.rows ?? [];
+    const rawTotal = rawRows[0]?.["total_count"];
+    const hasMore = limitVal > 0 && rawRows.length > limitVal;
+    const sequences = (hasMore ? rawRows.slice(0, limitVal) : rawRows).map((row) => {
+      const { total_count: _tc, ...rest } = row;
+      const next: Record<string, unknown> = { ...rest };
       for (const k of ["schema", "name", "owned_by"]) {
         if (typeof next[k] === "string") next[k] = sanitizeLogText(next[k]);
       }
       return next;
     });
-
-    const hasMore = limitVal > 0 && sequences.length > limitVal;
-    if (hasMore) {
-      sequences = sequences.slice(0, limitVal);
-    }
 
     const response: Record<string, unknown> = {
       sequences,
@@ -288,11 +267,8 @@ async function handleListSequences(
     };
 
     if (hasMore) {
-      response["totalCount"] = await countTotalSequences(
-        adapter,
-        parsed.schema,
-        sequences.length,
-      );
+      response["totalCount"] =
+        typeof rawTotal === "number" ? rawTotal : Number(rawTotal ?? sequences.length);
       response["note"] =
         limitVal < 10_000
           ? `Results limited to ${String(limitVal)}. Increase 'limit' (max 10000) for more.`

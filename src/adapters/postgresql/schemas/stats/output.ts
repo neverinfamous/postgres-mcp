@@ -341,6 +341,10 @@ export const HypothesisOutputSchema = z
       "Test results (ungrouped)",
     ),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
     sampleSize: z.number().optional().describe("Sample size (for error case)"),

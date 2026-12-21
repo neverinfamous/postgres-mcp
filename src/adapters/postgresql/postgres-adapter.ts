@@ -408,8 +408,8 @@ export class PostgresAdapter extends DatabaseAdapter {
     return getSchemaInfo((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
   }
 
-  async getAllIndexes(): Promise<IndexInfo[]> {
-    return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
+  async getAllIndexes(schema?: string): Promise<IndexInfo[]> {
+    return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, schema);
   }
 
   async listTables(): Promise<TableInfo[]> {

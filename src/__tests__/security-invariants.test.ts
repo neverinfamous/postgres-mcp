@@ -1881,4 +1881,21 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       ),
     ).toThrow(/table:public:secret_table/);
   });
+
+  it("enforces MAX_CTE_COPY_ENTRIES across synchronous DFS sibling WITH clauses (H1)", () => {
+    const outerCtes = Array.from({ length: 600 }, (_, i) => `c${String(i)} AS (SELECT 1)`).join(", ");
+    const siblingWiths = Array.from({ length: 500 }, (_, i) => `(WITH s${String(i)} AS (SELECT 1) SELECT * FROM s${String(i)})`).join(" UNION ALL ");
+    expect(() => extractSqlRelations(`WITH ${outerCtes} SELECT 1 FROM ${siblingWiths}`)).toThrow(
+      /maximum CTE snapshot budget/i,
+    );
+  });
+
+  it("consumes repeated TABLE modifiers in O(N) without quadratic re-scanning (H2)", () => {
+    const sql = `${"TABLE ".repeat(16_000)}SELECT 1 FROM users`;
+    const start = performance.now();
+    const rels = extractSqlRelations(sql);
+    const elapsedMs = performance.now() - start;
+    expect(rels).toContainEqual({ table: "users" });
+    expect(elapsedMs).toBeLessThan(1000);
+  });
 });

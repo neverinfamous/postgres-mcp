@@ -487,9 +487,12 @@ describe("pg_list_sequences extra edge cases", () => {
       rows: [{ "?column?": 1 }],
     }); // schema check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ name: "seq1" }, { name: "seq2" }, { name: "seq3" }],
-    }); // the sequences query
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ total: 10 }] }); // the count query
+      rows: [
+        { name: "seq1", total_count: 10 },
+        { name: "seq2", total_count: 10 },
+        { name: "seq3", total_count: 10 },
+      ],
+    }); // the sequences query with inline window total_count
 
     const tool = tools.find((t) => t.name === "pg_list_sequences")!;
     const result = (await tool.handler(

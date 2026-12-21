@@ -64,7 +64,10 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, schema, limit } = GetIndexesSchema.parse(params);
 
         if (table === undefined || table === "") {
-          const indexes = await adapter.getAllIndexes();
+          const indexes =
+            schema !== undefined
+              ? await adapter.getAllIndexes(schema)
+              : await adapter.getAllIndexes();
           const filtered =
             schema !== undefined
               ? indexes.filter((idx) => idx.schemaName === schema)

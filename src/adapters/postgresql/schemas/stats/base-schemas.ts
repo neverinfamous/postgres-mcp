@@ -163,6 +163,12 @@ export const StatsHypothesisSchemaBase = z.object({
     .optional()
     .describe("Parameters for $1, $2 placeholders in where clause"),
   groupBy: z.string().optional().describe("Column to group hypothesis test by"),
+  limit: z
+    .unknown()
+    .optional()
+    .describe(
+      "Maximum number of groups to return when groupBy is set (default: 100, max: 1000)",
+    ),
 });
 
 export const StatsSamplingSchemaBase = z.object({

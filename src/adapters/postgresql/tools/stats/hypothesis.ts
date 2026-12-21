@@ -123,6 +123,7 @@ async function fetchGroupedHypothesis(
   queryParams: unknown[] | undefined,
   testType: string,
   hypothesizedMean: number,
+  effectiveLimit: number,
   runTest: (n: number, mean: number, stddev: number) => HypothesisTestResult,
 ): Promise<Record<string, unknown>> {
   const sql = `
@@ -135,6 +136,7 @@ async function fetchGroupedHypothesis(
     ${whereClause}
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
+    LIMIT ${String(effectiveLimit + 1)}
   `;
   const result = await executeReadOnlyQuery(
     adapter,
@@ -143,7 +145,10 @@ async function fetchGroupedHypothesis(
       ? [queryParams]
       : []),
   );
-  const groups = (result.rows ?? []).map((row) => ({
+  const rawRows = result.rows ?? [];
+  const truncated = rawRows.length > effectiveLimit;
+  const rows = truncated ? rawRows.slice(0, effectiveLimit) : rawRows;
+  const groups = rows.map((row) => ({
     groupKey: row["group_key"],
     results: runTest(
       Number(row["n"]),
@@ -160,6 +165,7 @@ async function fetchGroupedHypothesis(
     groupBy,
     groups,
     count: groups.length,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 
@@ -169,15 +175,8 @@ async function handleStatsHypothesis(
 ): Promise<unknown> {
   try {
     const {
-      table,
-      column,
-      testType,
-      hypothesizedMean,
-      populationStdDev,
-      schema,
-      where,
-      params: queryParams,
-      groupBy,
+      table, column, testType, hypothesizedMean, populationStdDev,
+      schema, where, params: queryParams, groupBy, limit,
     } = StatsHypothesisSchema.parse(params);
     const schemaName = schema ?? "public";
     const schemaPrefix = schema ? `"${schema}".` : "";
@@ -214,6 +213,7 @@ async function handleStatsHypothesis(
         queryParams,
         testType,
         resolvedHypothesizedMean,
+        limit ?? 100,
         runTest,
       );
     }

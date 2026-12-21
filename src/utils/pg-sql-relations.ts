@@ -73,6 +73,12 @@ const MAX_PENDING_FRAMES = 4096;
 const MAX_CTE_COPY_ENTRIES = 250_000;
 let cteCopyCount = 0;
 
+function cloneCtesWithBudget(src: ReadonlySet<string>): Set<string> {
+  cteCopyCount += src.size;
+  if (cteCopyCount > MAX_CTE_COPY_ENTRIES) throw new ValidationError("SQL query exceeds maximum CTE snapshot budget");
+  return new Set(src);
+}
+
 function dispatchSubRange(
   tokens: readonly PgToken[],
   parenEnd: Int32Array,
@@ -94,11 +100,7 @@ function dispatchSubRange(
   } else if (pendingQueue.length >= MAX_PENDING_FRAMES) {
     throw new ValidationError("SQL query exceeds maximum nested relation analysis frame limit");
   } else {
-    cteCopyCount += inheritedCtes.size;
-    if (cteCopyCount > MAX_CTE_COPY_ENTRIES) {
-      throw new ValidationError("SQL query exceeds maximum CTE snapshot budget");
-    }
-    pendingQueue.push({ start, end, inheritedCtes: new Set(inheritedCtes), depth: 0, mode });
+    pendingQueue.push({ start, end, inheritedCtes: cloneCtesWithBudget(inheritedCtes), depth: 0, mode });
   }
 }
 
@@ -369,14 +371,14 @@ function extractClauseRelations(
       idx++;
     }
     const first = tokens[idx];
-    if (first === undefined || (first.kind !== "word" && first.kind !== "ident")) {
-      break;
-    }
     if (
-      first.kind === "word" &&
-      (RELATION_PREDECESSORS.has(first.upper) ||
-        MULTI_RELATION_TERMINATORS.has(first.upper))
+      first === undefined ||
+      (first.kind !== "word" && first.kind !== "ident") ||
+      (first.kind === "word" &&
+        (RELATION_PREDECESSORS.has(first.upper) ||
+          MULTI_RELATION_TERMINATORS.has(first.upper)))
     ) {
+      if (idx > clauseIdx + 1) lastValidEnd = Math.max(lastValidEnd, idx - 1);
       break;
     }
     // [INVARIANT]: CTEs are read-only in PostgreSQL and cannot shadow write/DDL/maintenance targets.
@@ -418,7 +420,7 @@ function processRangeDfs(
     }
     if (tok.kind === "word" && tok.upper === "WITH") {
       explainState = "none";
-      mutableCtes ??= new Set(inheritedCtes);
+      mutableCtes ??= cloneCtesWithBudget(inheritedCtes);
       const afterWith = parseWithClause(
         tokens,
         parenEnd,

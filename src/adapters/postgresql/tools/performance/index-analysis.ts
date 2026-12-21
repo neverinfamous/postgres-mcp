@@ -35,8 +35,9 @@ async function queryUnusedIndexesSummary(
 ): Promise<Record<string, unknown>> {
   const summaryResult = await adapter.executeQuery(
     `WITH sized AS (
-       SELECT schemaname, pg_relation_size(indexrelid) as size_bytes
+       SELECT schemaname, sz.size_bytes
        FROM pg_stat_user_indexes
+       CROSS JOIN LATERAL (SELECT pg_relation_size(indexrelid) AS size_bytes) sz
        WHERE ${whereClause} ${minSizeFilter}
      )
      SELECT schemaname, COUNT(*) as unused_count,
@@ -88,7 +89,7 @@ function buildUnusedIndexesFilters(parsed: {
       );
     }
     queryParams.push(trimmedMinSize);
-    minSizeFilter = `AND pg_relation_size(indexrelid) >= pg_size_bytes($${String(queryParams.length)})`;
+    minSizeFilter = `AND sz.size_bytes >= pg_size_bytes($${String(queryParams.length)})`;
   }
   return { whereClause, minSizeFilter, queryParams };
 }
@@ -128,11 +129,12 @@ export async function handleUnusedIndexes(
       `WITH ranked AS (
          SELECT schemaname, relname as table_name, indexrelname as index_name,
                 idx_scan as scans, idx_tup_read as tuples_read,
-                pg_relation_size(indexrelid) as size_bytes,
+                sz.size_bytes,
                 COUNT(*) OVER() as total_count
          FROM pg_stat_user_indexes
+         CROSS JOIN LATERAL (SELECT pg_relation_size(indexrelid) AS size_bytes) sz
          WHERE ${whereClause} ${minSizeFilter}
-         ORDER BY size_bytes DESC
+         ORDER BY sz.size_bytes DESC
          ${limit !== null ? `LIMIT ${String(limit)}` : ""}
        )
        SELECT schemaname, table_name, index_name, scans, tuples_read,

@@ -2582,5 +2582,33 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(batchCall[0]).toContain("$3::vector");
       expect(batchCall[1]).toEqual(["[1, 2]", "val1", "[3, 4]", null]);
     });
+
+    it("pg_vector_batch_insert chunks statements below PostgreSQL 65,535 bind limit (M11)", async () => {
+      const data: Record<string, number> = {};
+      for (let k = 0; k < 40; k++) data[`k${String(k)}`] = k;
+      // 1,600 rows * (1 vector + 40 data cols) = 65,600 params > 60,000 chunk cap -> 2 INSERTs
+      const vectors = Array.from({ length: 1_600 }, (_, i) => ({
+        vector: [i, 0],
+        data: i === 0 ? data : {},
+      }));
+      mockAdapter.executeQuery
+        .mockClear()
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({ rowsAffected: 1463 })
+        .mockResolvedValueOnce({ rowsAffected: 137 });
+      const batchTool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
+      const res = (await batchTool.handler(
+        { table: "docs", column: "vec", vectors },
+        mockContext,
+      )) as { success: boolean; rowsInserted: number; rowsAffected: number };
+      expect(res.success).toBe(true);
+      expect(res.rowsInserted).toBe(1_600);
+      expect(res.rowsAffected).toBe(1_600);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
+      const firstInsertParams = (mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]])[1];
+      const secondInsertParams = (mockAdapter.executeQuery.mock.calls[2] as [string, unknown[]])[1];
+      expect(firstInsertParams.length).toBeLessThanOrEqual(60_000);
+      expect(secondInsertParams.length).toBeLessThanOrEqual(60_000);
+    });
   });
 });

@@ -143,6 +143,18 @@ export const StatsHypothesisSchema = z.preprocess(
     mean: z.number().optional().describe("Alias for hypothesizedMean"),
     expected: z.number().optional().describe("Alias for hypothesizedMean"),
     sigma: z.number().optional().describe("Alias for populationStdDev"),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(1000)
+      .refine((n) => Number.isSafeInteger(n), {
+        error: "limit must be a safe integer between 1 and 1000",
+      })
+      .optional()
+      .describe(
+        "Maximum number of groups to return when groupBy is set (default: 100, max: 1000)",
+      ),
   })
     .transform((data) => ({
       table: data.table,
@@ -155,6 +167,7 @@ export const StatsHypothesisSchema = z.preprocess(
       where: data.where,
       params: data.params, // Preserve params for parameterized WHERE clauses
       groupBy: data.groupBy,
+      limit: data.limit,
     }))
     .refine(
       (data) => data.hypothesizedMean !== 0 || data.hypothesizedMean === 0,

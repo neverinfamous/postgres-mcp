@@ -165,18 +165,20 @@ async function handleListViews(
     const scanCap = Math.max(effectiveLimit * 2, 16_384);
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
     const sql = `WITH page AS (
-      SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind
+      SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind, COUNT(*) OVER()::int as total_count
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE ${conditions.join(" AND ")} ORDER BY n.nspname, c.relname ${limitClause}
     )
     SELECT schema, name,
       CASE relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
-      LEFT(TRIM(pg_get_viewdef(oid, true)), ${String(scanCap + 1)}) as definition
+      LEFT(TRIM(pg_get_viewdef(oid, true)), ${String(scanCap + 1)}) as definition, total_count
       FROM page ORDER BY schema, name`;
     const result = queryParams.length > 0 ? await adapter.executeQuery(sql, queryParams) : await adapter.executeQuery(sql);
     const rawViews = result.rows ?? [];
+    const rawTotal = rawViews[0]?.["total_count"];
     const hasMore = limitVal > 0 && rawViews.length > limitVal;
-    const truncated = truncateViewDefinitions(hasMore ? rawViews.slice(0, limitVal) : rawViews, truncateLimit);
+    const cleanedViews = (hasMore ? rawViews.slice(0, limitVal) : rawViews).map(({ total_count: _tc, ...rest }) => rest);
+    const truncated = truncateViewDefinitions(cleanedViews, truncateLimit);
     const views = truncated.views;
     const response: Record<string, unknown> = {
       views,
@@ -184,16 +186,13 @@ async function handleListViews(
       hasMatViews: views.some((v) => v["type"] === "materialized_view"),
       truncated: hasMore,
       ...(truncated.truncatedCount > 0 && { truncatedDefinitions: truncated.truncatedCount }),
-    };
-    if (hasMore) {
-      const countSql = `SELECT COUNT(*)::int as total FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${conditions.join(" AND ")}`;
-      const countResult = queryParams.length > 0 ? await adapter.executeQuery(countSql, queryParams) : await adapter.executeQuery(countSql);
-      response["totalCount"] = countResult.rows?.[0]?.["total"] ?? views.length;
-      response["note"] =
-        limitVal < 10_000
+      ...(hasMore && {
+        totalCount: typeof rawTotal === "number" ? rawTotal : Number(rawTotal ?? views.length),
+        note: limitVal < 10_000
           ? `Results limited to ${String(limitVal)}. Increase 'limit' (max 10000) for more.`
-          : `Results capped at maximum limit of 10000 views.`;
-    }
+          : `Results capped at maximum limit of 10000 views.`,
+      }),
+    };
     return response;
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_list_views" });

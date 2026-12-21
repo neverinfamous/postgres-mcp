@@ -86,12 +86,16 @@ export async function getSchemaInfo(
 export async function queryAllIndexes(
   executeQuery: QueryExecutor,
   cache: CacheHelpers,
+  schema?: string,
 ): Promise<IndexInfo[]> {
   // Check cache first
-  const cached = cache.getCached("all_indexes");
+  const cacheKey = schema !== undefined ? `all_indexes:${schema}` : "all_indexes";
+  const cached = cache.getCached(cacheKey);
   if (isIndexInfoArray(cached)) return cached;
 
-  const result = await executeQuery(`
+  const queryParams = schema !== undefined ? [schema] : undefined;
+  const schemaFilter = schema !== undefined ? `AND n.nspname = $1` : "";
+  const sql = `
             SELECT
                 i.relname as name,
                 t.relname as table_name,
@@ -113,9 +117,11 @@ export async function queryAllIndexes(
             LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = x.attnum
             WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
               AND n.nspname !~ '^pg_toast'
+              ${schemaFilter}
             GROUP BY i.relname, t.relname, n.nspname, am.amname, ix.indisunique, ix.indexrelid, i.oid
             ORDER BY n.nspname, t.relname, i.relname
-        `);
+        `;
+  const result = queryParams !== undefined ? await executeQuery(sql, queryParams) : await executeQuery(sql);
 
   const indexes = (result.rows ?? []).map((row) => {
     const rawColumns = parseColumnsArray(row["columns"]);
@@ -135,7 +141,7 @@ export async function queryAllIndexes(
     };
   });
 
-  cache.setCache("all_indexes", indexes);
+  cache.setCache(cacheKey, indexes);
   return indexes;
 }
 

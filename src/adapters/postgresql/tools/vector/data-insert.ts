@@ -352,11 +352,11 @@ const BatchInsertSchema = BatchInsertSchemaBase.transform((data) => ({
   schema: data.schema,
 }));
 
-function buildBatchInsertQuery(
+function buildBatchInsertChunks(
   tableName: string,
   columnName: string,
   vectors: { vector: number[]; data?: Record<string, unknown> | undefined }[],
-): { sql: string; allParams: unknown[] } {
+): { sql: string; allParams: unknown[] }[] {
   const allDataKeys = new Set<string>();
   for (const v of vectors) {
     if (v.data !== undefined) {
@@ -365,28 +365,29 @@ function buildBatchInsertQuery(
   }
   const dataColumns = Array.from(allDataKeys);
   const columns = [columnName, ...dataColumns.map((c) => sanitizeIdentifier(c))];
-  const valueRows: string[] = [];
-  const allParams: unknown[] = [];
-  let paramIndex = 1;
-
-  for (const v of vectors) {
-    const rowValues = [`$${String(paramIndex++)}::vector`];
-    allParams.push(`[${v.vector.join(", ")}]`);
-    for (const col of dataColumns) {
-      rowValues.push(`$${String(paramIndex++)}`);
-      allParams.push(
-        v.data !== undefined && Object.hasOwn(v.data, col)
-          ? (v.data[col] ?? null)
-          : null,
-      );
+  // [INVARIANT]: Keep bind params below PostgreSQL's 65,535 wire-protocol limit per statement.
+  const chunkSize = Math.max(1, Math.floor(60_000 / Math.max(1, columns.length)));
+  const colList = columns.join(", ");
+  const chunks: { sql: string; allParams: unknown[] }[] = [];
+  for (let start = 0; start < vectors.length; start += chunkSize) {
+    const slice = vectors.slice(start, start + chunkSize);
+    const valueRows: string[] = [];
+    const allParams: unknown[] = [];
+    let paramIndex = 1;
+    for (const v of slice) {
+      const rowValues = [`$${String(paramIndex++)}::vector`];
+      allParams.push(`[${v.vector.join(", ")}]`);
+      for (const col of dataColumns) {
+        rowValues.push(`$${String(paramIndex++)}`);
+        allParams.push(
+          v.data !== undefined && Object.hasOwn(v.data, col) ? (v.data[col] ?? null) : null,
+        );
+      }
+      valueRows.push(`(${rowValues.join(", ")})`);
     }
-    valueRows.push(`(${rowValues.join(", ")})`);
+    chunks.push({ sql: `INSERT INTO ${tableName} (${colList}) VALUES ${valueRows.join(", ")} `, allParams });
   }
-
-  return {
-    sql: `INSERT INTO ${tableName} (${columns.join(", ")}) VALUES ${valueRows.join(", ")} `,
-    allParams,
-  };
+  return chunks;
 }
 
 async function handleVectorBatchInsert(
@@ -426,36 +427,27 @@ async function handleVectorBatchInsert(
     const columnName = sanitizeIdentifier(parsed.column);
     const txId = getOptionalTxId(params);
 
-    const existenceError = await checkTableAndColumn(
-      adapter,
-      resolvedTable,
-      parsed.column,
-      resolvedSchema ?? "public",
-      txId,
-    );
+    const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
     if (existenceError !== null) return { success: false, ...existenceError };
-    if (parsed.vectors.length === 0) {
-      return {
-        success: true,
-        rowsInserted: 0,
-        message: "No vectors to insert",
-      };
-    }
+    if (parsed.vectors.length === 0) return { success: true, rowsInserted: 0, message: "No vectors to insert" };
 
-    const { sql, allParams } = buildBatchInsertQuery(
-      tableName,
-      columnName,
-      parsed.vectors,
-    );
+    const chunks = buildBatchInsertChunks(tableName, columnName, parsed.vectors);
     try {
       const client = resolveTxClient(adapter, txId);
-      const result = client
-        ? await adapter.executeOnConnection(client, sql, allParams)
-        : await adapter.executeQuery(sql, allParams);
+      const rowsAffected = await chunks.reduce<Promise<number>>(
+        async (accPromise, chunk) => {
+          const total = await accPromise;
+          const res = client
+            ? await adapter.executeOnConnection(client, chunk.sql, chunk.allParams)
+            : await adapter.executeQuery(chunk.sql, chunk.allParams);
+          return total + (res.rowsAffected ?? 0);
+        },
+        Promise.resolve(0),
+      );
       return {
         success: true,
         rowsInserted: parsed.vectors.length,
-        rowsAffected: result.rowsAffected,
+        rowsAffected,
       };
     } catch (error: unknown) {
       const mapped = mapVectorInsertError(error, columnName, false);

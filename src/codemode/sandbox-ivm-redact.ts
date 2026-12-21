@@ -29,6 +29,7 @@ export const SANDBOX_ESC_REDACT_JS = `
     return len;
   };
   const redactEscapedByPrefix = (s, re, skipMatch) => {
+    if (callStrIndexOf(s, '\\\\"') === -1) return s;
     let out = "";
     let last = 0;
     re.lastIndex = 0;
@@ -48,6 +49,6 @@ export const SANDBOX_ESC_REDACT_JS = `
       }
       re.lastIndex = last;
     }
-    return out + strSlice(s, last);
+    return last === 0 ? s : out + strSlice(s, last);
   };
 `;

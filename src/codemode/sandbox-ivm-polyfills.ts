@@ -257,8 +257,8 @@ export const SANDBOX_FORMAT_LOG_JS = `
         pushStr('{"name":' + nativeJsonStringify(nativeString(v.name)) + ',"message":' + nativeJsonStringify(nativeString(v.message)) + '}');
         return;
       }
-      if (nativeApply(nativeSetHas, ancestors, [v])) { pushStr('"[Circular]"'); return; }
-      nativeApply(nativeSetAdd, ancestors, [v]);
+      if (callSetHas(ancestors, v)) { pushStr('"[Circular]"'); return; }
+      callSetAdd(ancestors, v);
       try {
         if (v instanceof NativeUint8Array) {
           pushStr('{"type":"Buffer","data":[');
@@ -316,7 +316,7 @@ export const SANDBOX_FORMAT_LOG_JS = `
         }
         pushStr("}");
       } finally {
-        nativeApply(nativeSetDelete, ancestors, [v]);
+        callSetDelete(ancestors, v);
       }
     };
     visit(value, 0);
@@ -349,13 +349,18 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       const t = typeof val;
       if (t === "bigint") return true;
       if (t !== "object") return false;
-      if (val instanceof NativeError || (val instanceof NativeUint8Array && !(NativeBuf && val instanceof NativeBuf))) return true;
       if (nativeArrayIsArray(val)) {
         for (let i = 0; i < val.length; i++) {
           if (hasSpecialArg(val[i], depth + 1, budget)) return true;
         }
         return false;
       }
+      const proto = nativeGetPrototypeOf(val);
+      if (
+        proto !== NativeObjectPrototype &&
+        proto !== null &&
+        (val instanceof NativeError || (val instanceof NativeUint8Array && !(NativeBuf && val instanceof NativeBuf)))
+      ) return true;
       for (const k in val) {
         if (nativeObjectHasOwn(val, k) && hasSpecialArg(val[k], depth + 1, budget)) return true;
       }
@@ -364,7 +369,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     const serializeRpcArgs = (args) => {
       let safeStr;
       try {
-        safeStr = hasSpecialArg(args, 0, { remaining: 256 })
+        safeStr = hasSpecialArg(args, 0, { remaining: 2048 })
           ? nativeJsonStringify(args, fastRpcArgReplacer)
           : nativeJsonStringify(args);
       } catch {
