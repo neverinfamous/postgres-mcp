@@ -12,7 +12,7 @@ services:
       - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: postgres
       TZ: America/New_York
     command: >
@@ -148,12 +148,12 @@ services:
       --metrics-export prometheus --port 3000
       --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
     environment:
-      - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-datadog}:${POSTGRES_EXPORTER_PASSWORD:-${DD_PG_PASSWORD:-datadog}}@postgres-server:5432/postgres
+      - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-datadog}:${POSTGRES_EXPORTER_PASSWORD:?Set POSTGRES_EXPORTER_PASSWORD in .env}@postgres-server:5432/postgres
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
-      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
     ports:
       - "127.0.0.1:3004:3000"
     volumes:
@@ -214,7 +214,7 @@ services:
     ports:
       - "127.0.0.1:6432:6432"
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres-server:5432/postgres
       LISTEN_PORT: 6432
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 200

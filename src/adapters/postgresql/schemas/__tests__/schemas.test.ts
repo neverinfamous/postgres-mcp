@@ -726,6 +726,16 @@ describe("StatsPercentilesSchema", () => {
     expect(result.table).toBe("orders");
     expect(result.schema).toBe("analytics");
   });
+
+  it("should reject more than 100 percentiles", () => {
+    expect(() =>
+      StatsPercentilesSchema.parse({
+        table: "orders",
+        column: "amount",
+        percentiles: Array.from({ length: 101 }, (_, i) => i / 100),
+      }),
+    ).toThrow();
+  });
 });
 
 describe("StatsCorrelationSchema", () => {

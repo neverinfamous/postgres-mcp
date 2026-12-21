@@ -461,6 +461,37 @@ describe("Handler Execution", () => {
 
       expect(result.count).toBe(2);
     });
+
+    it("should cap limit: 0 at 10,000 tables", async () => {
+      const manyTables = Array.from({ length: 10_005 }, (_, i) => ({
+        name: `table_${String(i)}`,
+        schema: "public",
+      }));
+      mockAdapter.listTables.mockResolvedValue(manyTables);
+
+      const tool = tools.find((t) => t.name === "pg_list_tables")!;
+      const result = (await tool.handler({ limit: 0 }, mockContext)) as {
+        tables: unknown[];
+        count: number;
+        totalCount: number;
+        truncated?: boolean;
+      };
+
+      expect(result.count).toBe(10_000);
+      expect(result.totalCount).toBe(10_005);
+      expect(result.truncated).toBe(true);
+    });
+
+    it("should reject exclude arrays exceeding 100 entries", async () => {
+      const tool = tools.find((t) => t.name === "pg_list_tables")!;
+      const result = (await tool.handler(
+        { exclude: Array.from({ length: 101 }, (_, i) => `schema_${String(i)}`) },
+        mockContext,
+      )) as { success: boolean; code: string };
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("VALIDATION_ERROR");
+    });
   });
 
   describe("pg_read_query - query alias", () => {

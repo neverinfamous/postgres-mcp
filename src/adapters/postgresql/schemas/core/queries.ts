@@ -161,9 +161,10 @@ export const ListTablesSchemaBase = z.object({
     .min(0)
     .max(10_000)
     .optional()
-    .describe("Maximum number of tables to return (default: 20, 0 = all)"),
+    .describe("Maximum number of tables to return (default: 20, 0 = all up to 10,000)"),
   exclude: z
     .array(z.string())
+    .max(100)
     .optional()
     .describe(
       "Schema/extension names to exclude (e.g., ['cron', 'topology', 'partman']). Filters by schema name.",

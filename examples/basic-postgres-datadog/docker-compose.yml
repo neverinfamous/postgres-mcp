@@ -7,9 +7,9 @@ services:
       - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: postgres
-      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
     command: >
       postgres
       -c shared_preload_libraries=pg_stat_statements
@@ -33,7 +33,7 @@ services:
             "host": "%%host%%",
             "port": 5432,
             "username": "metrics_exporter",
-            "password": "${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}",
+            "password": "ENC[metrics_exporter_password]",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "dbm": true,
@@ -69,9 +69,9 @@ services:
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
-      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}@postgres-server:5432/postgres
+      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@postgres-server:5432/postgres
       # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
-      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
       - LOG_LEVEL=warning
     ports:
       - "127.0.0.1:3004:3000"
@@ -107,7 +107,7 @@ services:
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
-              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}"
+              "Authorization": "Bearer ENC[mcp_exporter_auth_token]"
             },
             "namespace": "postgres_mcp",
             "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
@@ -132,7 +132,7 @@ services:
       postgres-server:
         condition: service_healthy
     environment:
-      - DD_API_KEY=${DD_API_KEY}
+      - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
       - DD_SITE=${DD_SITE:-datadoghq.com}
       - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
       - DD_LOGS_ENABLED=true

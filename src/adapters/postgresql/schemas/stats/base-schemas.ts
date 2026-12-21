@@ -30,6 +30,7 @@ export const StatsPercentilesSchemaBase = z.object({
   column: z.string().describe("Numeric column"),
   percentiles: z
     .array(z.number())
+    .max(100)
     .optional()
     .describe(
       "Percentiles to calculate (0-1 range), default: [0.25, 0.5, 0.75]",

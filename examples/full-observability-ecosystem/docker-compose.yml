@@ -7,9 +7,9 @@ services:
       - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: postgres
-      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
     command: >
       postgres
       -c shared_preload_libraries=pg_stat_statements
@@ -40,7 +40,7 @@ services:
             "host": "%%host%%",
             "port": 5432,
             "username": "metrics_exporter",
-            "password": "${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}",
+            "password": "ENC[metrics_exporter_password]",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "dbm": true,
@@ -76,9 +76,9 @@ services:
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
-      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}@postgres-server:5432/postgres
+      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@postgres-server:5432/postgres
       # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
-      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
       - LOG_LEVEL=warning
     ports:
       - "127.0.0.1:3004:3000"
@@ -114,7 +114,7 @@ services:
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
-              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}"
+              "Authorization": "Bearer ENC[mcp_exporter_auth_token]"
             },
             "namespace": "postgres_mcp",
             "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
@@ -139,7 +139,7 @@ services:
     environment:
       - DATA_SOURCE_URI=postgres-server:5432/postgres?sslmode=disable
       - DATA_SOURCE_USER=metrics_exporter
-      - DATA_SOURCE_PASS=${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
+      - DATA_SOURCE_PASS=${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
     volumes:
       - ./config/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
     stop_grace_period: 30s
@@ -167,12 +167,19 @@ services:
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.size=256MB
+      - --web.max-connections=64
+      # Loopback-only (127.0.0.1:9092) for Alloy OTLP remote_write ingestion; add --web.config.file auth if exposed beyond localhost.
       - --web.enable-remote-write-receiver
     ports:
       - "127.0.0.1:9092:9090"
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      # Create a gitignored 0400 file containing MCP_EXPORTER_AUTH_TOKEN before starting.
+      - ./secrets/mcp_exporter_auth_token:/etc/prometheus/secrets/mcp_exporter_auth_token:ro
       - pg-prometheus-data:/prometheus
+    security_opt:
+      - no-new-privileges:true
     extra_hosts:
       - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
     stop_grace_period: 30s
@@ -198,7 +205,7 @@ services:
     ports:
       - "127.0.0.1:3003:3000"
     environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_ADMIN_PASSWORD:?Set GF_ADMIN_PASSWORD in .env}
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
       - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
@@ -263,15 +270,54 @@ services:
       retries: 3
       start_period: 30s
 
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: pg-obs-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      INFO: 1
+      POST: 0
+      EXEC: 0
+      IMAGES: 0
+      VOLUMES: 0
+      NETWORKS: 0
+      SECRETS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run
+    stop_grace_period: 15s
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   dozzle:
     image: amir20/dozzle:v11.6.4
     container_name: pg-obs-dozzle
     restart: unless-stopped
+    depends_on:
+      - docker-socket-proxy
+    environment:
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      DOZZLE_FILTER: name=pg-obs-*
     ports:
       - "127.0.0.1:8083:8080"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - pg-dozzle-data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:noexec,nosuid,nodev,size=64m
     stop_grace_period: 15s
     mem_limit: 256m
     logging:
@@ -316,7 +362,7 @@ services:
       postgres-server:
         condition: service_healthy
     environment:
-      - DD_API_KEY=${DD_API_KEY}
+      - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
       - DD_SITE=${DD_SITE:-datadoghq.com}
       - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
       - DD_LOGS_ENABLED=true

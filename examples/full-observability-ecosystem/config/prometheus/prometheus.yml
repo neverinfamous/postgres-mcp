@@ -8,8 +8,8 @@ scrape_configs:
     metrics_path: "/metrics"
     authorization:
       type: Bearer
-      # Must match MCP_EXPORTER_AUTH_TOKEN (default: local-dev-exporter-token)
-      credentials: "local-dev-exporter-token"
+      # Mounted read-only (0400) from Docker secret / gitignored file matching MCP_EXPORTER_AUTH_TOKEN
+      credentials_file: /etc/prometheus/secrets/mcp_exporter_auth_token
     static_configs:
       - targets: ["postgres-mcp-exporter:3000"]
 

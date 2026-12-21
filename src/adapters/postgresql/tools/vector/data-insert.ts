@@ -329,6 +329,9 @@ interface BatchInsertPlan {
   chunks: () => Generator<{ sql: string; allParams: unknown[] }>;
 }
 
+// [BOUNDARY]: PostgreSQL enforces a hard limit of 1,600 columns per table (1 vector col + data keys).
+const MAX_BATCH_DATA_COLUMNS = 1_600;
+
 function planBatchInsertChunks(
   tableName: string,
   columnName: string,
@@ -339,6 +342,11 @@ function planBatchInsertChunks(
     if (v.data !== undefined) {
       for (const k of Object.keys(v.data)) allDataKeys.add(k);
     }
+  }
+  if (1 + allDataKeys.size > MAX_BATCH_DATA_COLUMNS) {
+    throw new ValidationError(
+      `Batch insert combines ${String(1 + allDataKeys.size)} columns across rows, exceeding PostgreSQL's ${String(MAX_BATCH_DATA_COLUMNS)}-column limit.`,
+    );
   }
   const dataColumns = Array.from(allDataKeys);
   const columns = [columnName, ...dataColumns.map((c) => sanitizeIdentifier(c))];
@@ -371,21 +379,6 @@ function planBatchInsertChunks(
   return { chunkCount, chunks };
 }
 
-async function executeChunkStream(
-  adapter: PostgresAdapter,
-  client: ReturnType<typeof resolveTxClient>,
-  iter: Generator<{ sql: string; allParams: unknown[] }>,
-  runningTotal: number,
-): Promise<number> {
-  const next = iter.next();
-  if (next.done === true) return runningTotal;
-  const chunk = next.value;
-  const res = client
-    ? await adapter.executeOnConnection(client, chunk.sql, chunk.allParams)
-    : await adapter.executeQuery(chunk.sql, chunk.allParams);
-  return executeChunkStream(adapter, client, iter, runningTotal + (res.rowsAffected ?? 0));
-}
-
 async function executeBatchChunks(
   adapter: PostgresAdapter,
   plan: BatchInsertPlan,
@@ -397,7 +390,17 @@ async function executeBatchChunks(
   const ownTxId = canBeginTx ? await adapter.beginTransaction() : undefined;
   const client = existingClient ?? (ownTxId !== undefined ? adapter.getTransactionConnection(ownTxId) : undefined);
   try {
-    const total = await executeChunkStream(adapter, client, plan.chunks(), 0);
+    // [INVARIANT]: Execute chunks sequentially on the same connection without await-in-loop or recursion.
+    const total = await Array.from(plan.chunks()).reduce<Promise<number>>(
+      async (accPromise, chunk) => {
+        const running = await accPromise;
+        const res = client
+          ? await adapter.executeOnConnection(client, chunk.sql, chunk.allParams)
+          : await adapter.executeQuery(chunk.sql, chunk.allParams);
+        return running + (res.rowsAffected ?? 0);
+      },
+      Promise.resolve(0),
+    );
     if (ownTxId !== undefined) await adapter.commitTransaction(ownTxId);
     return total;
   } catch (error: unknown) {

@@ -1003,6 +1003,29 @@ describe("Object Existence Checks (P154)", () => {
       expect(result.providedDimensions).toBe(3);
       expect(result.suggestion).toContain("384");
     });
+
+    it("should reject batches whose combined data keys exceed PostgreSQL's 1,600-column limit", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
+      const data: Record<string, number> = {};
+      for (let i = 0; i < 1600; i++) {
+        data[`col_${String(i)}`] = i;
+      }
+
+      const tool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
+      const result = (await tool.handler(
+        {
+          table: "embeddings",
+          column: "vector",
+          vectors: [{ vector: [0.1, 0.2], data }],
+        },
+        mockContext,
+      )) as Record<string, unknown>;
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("VALIDATION_ERROR");
+      expect(String(result.error)).toContain("1600-column limit");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("pg_vector_cluster", () => {

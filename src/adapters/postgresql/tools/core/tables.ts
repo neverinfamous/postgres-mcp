@@ -44,6 +44,9 @@ import {
   TableOperationOutputSchema,
 } from "./schemas/index.js";
 
+// [BOUNDARY]: Hard egress ceiling for pg_list_tables when limit is 0 (matches resolveIndexLimit/resolveCatalogLimit).
+const MAX_LIST_TABLES_LIMIT = 10_000;
+
 /**
  * List all tables in the database
  */
@@ -79,17 +82,18 @@ export function createListTablesTool(adapter: PostgresAdapter): ToolDefinition {
 
         // Filter out excluded schemas/extensions
         if (exclude !== undefined && exclude.length > 0) {
-          tables = tables.filter((t) => !exclude.includes(t.schema ?? ""));
+          const excludeSet = new Set(exclude);
+          tables = tables.filter((t) => !excludeSet.has(t.schema ?? ""));
         }
 
         // totalCount reflects filtered results (after schema/exclude), before limit
         const totalCount = tables.length;
 
-        // Apply default limit of 20 if not specified; limit: 0 means "no limit" (return all)
-        const effectiveLimit = limit === 0 ? undefined : (limit ?? 20);
-        const truncated =
-          effectiveLimit !== undefined && tables.length > effectiveLimit;
-        if (truncated && effectiveLimit !== undefined) {
+        // Apply default limit of 20 if not specified; limit: 0 caps at MAX_LIST_TABLES_LIMIT
+        const effectiveLimit =
+          limit === 0 ? MAX_LIST_TABLES_LIMIT : (limit ?? 20);
+        const truncated = tables.length > effectiveLimit;
+        if (truncated) {
           tables = tables.slice(0, effectiveLimit);
         }
 

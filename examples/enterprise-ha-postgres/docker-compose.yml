@@ -7,10 +7,10 @@ services:
       - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_DB: postgres
       POSTGRES_INITDB_ARGS: "--data-checksums"
-      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
     command: >
       postgres
       -c wal_level=replica
@@ -38,7 +38,7 @@ services:
             "host": "%%host%%",
             "port": 5432,
             "username": "metrics_exporter",
-            "password": "${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}",
+            "password": "ENC[metrics_exporter_password]",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "dbm": true,
@@ -64,7 +64,7 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       POSTGRES_PRIMARY_HOST: postgres-primary
       POSTGRES_USER: postgres
     entrypoint: ["/bin/bash", "/scripts/init-replica.sh"]
@@ -87,7 +87,7 @@ services:
             "host": "%%host%%",
             "port": 5432,
             "username": "metrics_exporter",
-            "password": "${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}",
+            "password": "ENC[metrics_exporter_password]",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "collect_activity_metrics": true,
@@ -111,12 +111,12 @@ services:
     ports:
       - "127.0.0.1:6432:6432"
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-primary:5432/postgres
+      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres-primary:5432/postgres
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 200
       DEFAULT_POOL_SIZE: 25
       ADMIN_USERS: postgres
-      STATS_USERS: postgres
+      STATS_USERS: metrics_exporter,postgres
       AUTH_TYPE: scram-sha-256
     stop_grace_period: 30s
     mem_limit: 128m
@@ -138,8 +138,8 @@ services:
           {
             "host": "%%host%%",
             "port": 6432,
-            "username": "postgres",
-            "password": "${POSTGRES_PASSWORD:-postgres}",
+            "username": "metrics_exporter",
+            "password": "ENC[metrics_exporter_password]",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "tags": ["service:pgbouncer", "env:development"]
           }
@@ -160,14 +160,14 @@ services:
       --transport http --server-host 0.0.0.0 --tool-filter monitoring
       --metrics-export prometheus --port 3000
       --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
-      --pgbouncer postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/pgbouncer
     environment:
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
-      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}@postgres-primary:5432/postgres
+      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@postgres-primary:5432/postgres
+      - PGBOUNCER_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@pgbouncer:6432/pgbouncer
       # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
-      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
       - LOG_LEVEL=warning
     ports:
       - "127.0.0.1:3004:3000"
@@ -204,7 +204,7 @@ services:
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
-              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}"
+              "Authorization": "Bearer ENC[mcp_exporter_auth_token]"
             },
             "namespace": "postgres_mcp",
             "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
@@ -228,7 +228,7 @@ services:
       postgres-primary:
         condition: service_healthy
     environment:
-      - DD_API_KEY=${DD_API_KEY}
+      - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
       - DD_SITE=${DD_SITE:-datadoghq.com}
       - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
       - DD_LOGS_ENABLED=true
