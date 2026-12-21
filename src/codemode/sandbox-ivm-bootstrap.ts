@@ -215,7 +215,7 @@ ${SANDBOX_ESC_REDACT_JS}
   const hasSpecialResultValue = (val, depth, state) => {
     if (typeof val === "bigint") return true;
     if (typeof val !== "object" || val === null) return false;
-    if (depth > 32 || ++state.nodes > 5000) return true;
+    if (depth > 32 || ++state.nodes > 50_000) return true;
     if (nativeArrayIsArray(val)) {
       for (let i = 0; i < val.length; i++) {
         if (hasSpecialResultValue(val[i], depth + 1, state)) return true;

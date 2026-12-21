@@ -268,7 +268,10 @@ export const SANDBOX_FORMAT_LOG_JS = `
         const proto = nativeGetPrototypeOf(v);
         if (proto !== NativeObjectPrototype && proto !== null) {
           if (v instanceof NativeError) {
-            pushStr('{"name":' + nativeJsonStringify(nativeString(v.name)) + ',"message":' + nativeJsonStringify(nativeString(v.message)) + '}');
+            const cap = maxLen - out.length;
+            const eName = strSlice(nativeString(v.name), 0, cap);
+            const eMsg = strSlice(nativeString(v.message), 0, cap);
+            pushStr('{"name":' + nativeJsonStringify(eName) + ',"message":' + nativeJsonStringify(eMsg) + '}');
             return;
           }
           if (v instanceof NativeUint8Array) {
@@ -359,7 +362,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
     const serializeRpcArgs = (args) => {
       let safeStr;
       try {
-        safeStr = hasSpecialArg(args, 0, { remaining: 2048 })
+        safeStr = hasSpecialArg(args, 0, { remaining: 25_000 })
           ? nativeJsonStringify(args, fastRpcArgReplacer)
           : nativeJsonStringify(args);
       } catch {
