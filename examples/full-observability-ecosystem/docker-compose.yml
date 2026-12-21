@@ -373,7 +373,7 @@ services:
       - DD_OTLP_CONFIG_RECEIVER_PROTOCOLS_HTTP_ENDPOINT=0.0.0.0:4318
       - DD_PROCESS_CONFIG_CONTAINER_COLLECTION_ENABLED=true
       - DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED=true
-      - DD_SYSTEM_PROBE_ENABLED=true
+      - DD_SYSTEM_PROBE_ENABLED=false
       - DD_EXTRA_PERFORMANCE_METRICS=false
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
@@ -382,16 +382,8 @@ services:
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
       - /etc/passwd:/host/etc/passwd:ro
       - /etc/os-release:/host/etc/os-release:ro
-      - /sys/kernel/debug:/sys/kernel/debug
     security_opt:
-      - apparmor:unconfined
-    cap_add:
-      - SYS_ADMIN
-      - SYS_RESOURCE
-      - SYS_PTRACE
-      - NET_ADMIN
-      - NET_RAW
-      - IPC_LOCK
+      - no-new-privileges:true
     logging:
       driver: json-file
       options:
