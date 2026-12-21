@@ -3,6 +3,7 @@ set -eu
 
 : "${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD}"
 
+# [INVARIANT]: Read METRICS_EXPORTER_PASSWORD via \getenv to avoid exposing it in psql argv / /proc/<pid>/cmdline.
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'EOSQL'
 \getenv exporter_pass METRICS_EXPORTER_PASSWORD
 SELECT set_config('app.exporter_pass', :'exporter_pass', false);

@@ -343,6 +343,7 @@ async function diagnoseTopTables(
 
   const recommendations: string[] = [];
 
+  // [INVARIANT]: Iterate rawByActivity (not fenceMetadataIdentifier-wrapped byActivity) to avoid double-fencing schema/table in recommendations.
   // Check for high dead tuple ratios
   for (const row of rawByActivity) {
     const deadTuples = toNum(row["dead_tuples"]);
