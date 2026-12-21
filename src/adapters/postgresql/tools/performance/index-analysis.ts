@@ -175,20 +175,24 @@ export async function handleUnusedIndexes(
     const parsed = UnusedIndexesSchema.parse(params);
     const limit = resolveIndexLimit(parsed.limit, 20);
 
-    if (parsed.schema !== undefined) {
-      await validatePerformanceTableExists(adapter, undefined, parsed.schema);
-    }
-
     const { whereClause, minSizeFilter, queryParams } =
       buildUnusedIndexesFilters(parsed);
 
     if (parsed.summary === true) {
-      return await queryUnusedIndexesSummary(
+      const summaryResponse = await queryUnusedIndexesSummary(
         adapter,
         whereClause,
         minSizeFilter,
         queryParams,
       );
+      if (
+        parsed.schema !== undefined &&
+        Array.isArray(summaryResponse["bySchema"]) &&
+        summaryResponse["bySchema"].length === 0
+      ) {
+        await validatePerformanceTableExists(adapter, undefined, parsed.schema);
+      }
+      return summaryResponse;
     }
 
     const result = await adapter.executeQuery(
@@ -211,6 +215,9 @@ export async function handleUnusedIndexes(
     );
     const rowTotal = result.rows?.[0]?.["total_count"];
     const unusedIndexes = (result.rows ?? []).map(mapUnusedIndexRow);
+    if (unusedIndexes.length === 0 && parsed.schema !== undefined) {
+      await validatePerformanceTableExists(adapter, undefined, parsed.schema);
+    }
 
     const response: Record<string, unknown> = {
       success: true as const,
@@ -275,10 +282,6 @@ export async function handleDuplicateIndexes(
     const parsed = DuplicateIndexesSchema.parse(params);
     const limit = resolveIndexLimit(parsed.limit, 50);
 
-    if (parsed.schema !== undefined) {
-      await validatePerformanceTableExists(adapter, undefined, parsed.schema);
-    }
-
     const queryParams: string[] = [];
     const schemaFilter =
       parsed.schema !== undefined
@@ -320,6 +323,9 @@ export async function handleDuplicateIndexes(
     );
     const rowTotal = result.rows?.[0]?.["total_count"];
     const duplicates = (result.rows ?? []).map(mapDuplicateIndexRow);
+    if (duplicates.length === 0 && parsed.schema !== undefined) {
+      await validatePerformanceTableExists(adapter, undefined, parsed.schema);
+    }
     const response: Record<string, unknown> = {
       success: true as const,
       duplicateIndexes: duplicates,

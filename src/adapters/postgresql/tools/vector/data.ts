@@ -335,6 +335,47 @@ function validateAddColumnInput(
   return null;
 }
 
+async function checkVectorAddColumnTarget(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  parsed: { table: string; column: string; dimensions: number | undefined; ifNotExists?: boolean },
+): Promise<Record<string, unknown> | null> {
+  const tableNotFound = (): Record<string, unknown> => ({
+    success: false,
+    error: `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+    code: "TABLE_NOT_FOUND",
+    category: "resource",
+    suggestion: "Use pg_list_tables to find available tables",
+  });
+  if (parsed.ifNotExists) {
+    const checkResult = await adapter.executeQuery(
+      `SELECT
+        EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2) AS tbl_exists,
+        EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3) AS col_exists`,
+      [schemaName, parsed.table, parsed.column],
+    );
+    const row = checkResult.rows?.[0];
+    if (row?.["tbl_exists"] !== true) return tableNotFound();
+    if (row["col_exists"] === true) {
+      return {
+        success: true,
+        table: parsed.table,
+        column: parsed.column,
+        dimensions: parsed.dimensions,
+        ifNotExists: true,
+        alreadyExists: true,
+        message: `Column ${parsed.column} already exists on table ${parsed.table}`,
+      };
+    }
+    return null;
+  }
+  const tblCheckResult = await adapter.executeQuery(
+    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+    [schemaName, parsed.table],
+  );
+  return (tblCheckResult.rows?.length ?? 0) === 0 ? tableNotFound() : null;
+}
+
 async function handleVectorAddColumn(
   adapter: PostgresAdapter,
   params: unknown,
@@ -348,37 +389,8 @@ async function handleVectorAddColumn(
     const tableName = sanitizeTableName(parsed.table, parsed.schema);
     const columnName = sanitizeIdentifier(parsed.column);
 
-    const tblCheckResult = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-      [schemaName, parsed.table],
-    );
-    if ((tblCheckResult.rows?.length ?? 0) === 0) {
-      return {
-        success: false,
-        error: `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
-        code: "TABLE_NOT_FOUND",
-        category: "resource",
-        suggestion: "Use pg_list_tables to find available tables",
-      };
-    }
-
-    if (parsed.ifNotExists) {
-      const checkResult = await adapter.executeQuery(
-        `SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-        [schemaName, parsed.table, parsed.column],
-      );
-      if (checkResult.rows && checkResult.rows.length > 0) {
-        return {
-          success: true,
-          table: parsed.table,
-          column: parsed.column,
-          dimensions: parsed.dimensions,
-          ifNotExists: true,
-          alreadyExists: true,
-          message: `Column ${parsed.column} already exists on table ${parsed.table}`,
-        };
-      }
-    }
+    const targetErr = await checkVectorAddColumnTarget(adapter, schemaName, parsed);
+    if (targetErr !== null) return targetErr;
 
     try {
       await adapter.executeQuery(

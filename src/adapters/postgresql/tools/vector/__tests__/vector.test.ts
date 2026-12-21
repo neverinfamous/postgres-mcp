@@ -1455,9 +1455,9 @@ describe("Coverage: Missing Param Validation", () => {
     });
 
     it("should skip when ifNotExists=true and column already exists", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // table exists
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }); // column exists
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ tbl_exists: true, col_exists: true }],
+      });
       const tool = tools.find((t) => t.name === "pg_vector_add_column")!;
       const result = (await tool.handler(
         { table: "t", column: "vec", dimensions: 3, ifNotExists: true },
@@ -1465,6 +1465,7 @@ describe("Coverage: Missing Param Validation", () => {
       )) as Record<string, unknown>;
       expect(result.success).toBe(true);
       expect(result.alreadyExists).toBe(true);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
 
     it("should return structured error for non-duplicate-column errors", async () => {

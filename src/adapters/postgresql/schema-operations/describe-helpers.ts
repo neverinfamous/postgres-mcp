@@ -47,33 +47,9 @@ export const DESCRIBE_COLUMNS_SQL = `
                 a.attname as name,
                 pg_catalog.format_type(a.atttypid, a.atttypmod) as type,
                 NOT a.attnotnull as nullable,
-                COALESCE(
-                    (SELECT true FROM pg_constraint c
-                     WHERE c.conrelid = a.attrelid
-                     AND a.attnum = ANY(c.conkey)
-                     AND c.contype = 'p'),
-                    false
-                ) as primary_key,
                 pg_get_expr(d.adbin, d.adrelid) as default_value,
                 a.attgenerated != '' as is_generated,
-                pg_get_expr(d.adbin, d.adrelid) as generated_expression,
-                col_description(a.attrelid, a.attnum) as comment,
-                -- Foreign key reference for this column
-                (SELECT json_build_object(
-                    'table', ref_t.relname,
-                    'schema', ref_n.nspname,
-                    'column', ref_a.attname
-                )
-                FROM pg_constraint c
-                JOIN pg_class ref_t ON ref_t.oid = c.confrelid
-                JOIN pg_namespace ref_n ON ref_n.oid = ref_t.relnamespace
-                JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid
-                    AND ref_a.attnum = c.confkey[array_position(c.conkey, a.attnum)]
-                WHERE c.conrelid = a.attrelid
-                  AND a.attnum = ANY(c.conkey)
-                  AND c.contype = 'f'
-                LIMIT 1
-                ) as foreign_key
+                col_description(a.attrelid, a.attnum) as comment
             FROM pg_catalog.pg_attribute a
             LEFT JOIN pg_catalog.pg_attrdef d ON (a.attrelid, a.attnum) = (d.adrelid, d.adnum)
             WHERE a.attrelid = (quote_ident($1) || '.' || quote_ident($2))::regclass
@@ -215,8 +191,12 @@ export function mapColumnRow(row: Record<string, unknown>): ColumnInfo {
       ? { defaultValue: row["default_value"] }
       : {}),
     ...(isGenerated ? { isGenerated: true as const } : {}),
-    ...(isGenerated && row["generated_expression"] != null
-      ? { generatedExpression: asString(row["generated_expression"]) }
+    ...(isGenerated && (row["generated_expression"] ?? row["default_value"]) != null
+      ? {
+          generatedExpression: asString(
+            row["generated_expression"] ?? row["default_value"],
+          ),
+        }
       : {}),
     ...(row["comment"] != null ? { comment: asString(row["comment"]) } : {}),
     ...(fkRef ? { foreignKey: fkRef } : {}),
@@ -278,6 +258,47 @@ export function mapForeignKeyRow(row: Record<string, unknown>): {
     onUpdate: asString(row["on_update"]),
     onDelete: asString(row["on_delete"]),
   };
+}
+
+export function enrichColumnsWithKeys(
+  rows: readonly Record<string, unknown>[],
+  constraints: readonly MappedConstraint[],
+  foreignKeys: readonly {
+    column: string;
+    referencedTable: string;
+    referencedSchema: string;
+    referencedColumn: string;
+  }[],
+): ColumnInfo[] {
+  const pkCols = new Set(
+    constraints.find((c) => c.type === "primary_key")?.columns ?? [],
+  );
+  const fkByCol = new Map<
+    string,
+    { table: string; schema: string; column: string }
+  >();
+  for (const fk of foreignKeys) {
+    if (!fkByCol.has(fk.column)) {
+      fkByCol.set(fk.column, {
+        table: fk.referencedTable,
+        schema: fk.referencedSchema,
+        column: fk.referencedColumn,
+      });
+    }
+  }
+  return rows.map((row) => {
+    const col = mapColumnRow(row);
+    const fkRef = col.foreignKey ?? fkByCol.get(col.name);
+    return {
+      ...col,
+      ...(col.primaryKey !== true && pkCols.has(col.name)
+        ? { primaryKey: true as const }
+        : {}),
+      ...(col.foreignKey === undefined && fkRef !== undefined
+        ? { foreignKey: fkRef }
+        : {}),
+    };
+  });
 }
 
 export function buildTableInfo(

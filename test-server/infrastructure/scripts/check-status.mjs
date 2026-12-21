@@ -6,19 +6,21 @@
  * postgres-pgbouncer, and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`).
  */
 
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
+const execFileAsync = promisify(execFile);
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const CMD_TIMEOUT_MS = 15_000;
-const runGit = (args) => {
+const runGit = async (args) => {
   try {
-    return execFileSync("git", ["-C", REPO_ROOT, ...args], {
+    const { stdout } = await execFileAsync("git", ["-C", REPO_ROOT, ...args], {
       encoding: "utf8",
-      stdio: "pipe",
       timeout: CMD_TIMEOUT_MS,
-    }).trim();
+    });
+    return stdout.trim();
   } catch (err) {
     console.warn(`⚠️  git ${args[0] ?? "command"} failed: ${err instanceof Error ? err.message : String(err)}`);
     return "";
@@ -26,14 +28,14 @@ const runGit = (args) => {
 };
 
 const dockerCmd = process.platform === "win32" ? "wsl" : "docker";
-const runDocker = (args, { ignoreError = true, allowPartialStdout = false } = {}) => {
+const runDocker = async (args, { ignoreError = true, allowPartialStdout = false } = {}) => {
   const fullArgs = process.platform === "win32" ? ["--exec", "docker", ...args] : args;
   try {
-    return execFileSync(dockerCmd, fullArgs, {
+    const { stdout } = await execFileAsync(dockerCmd, fullArgs, {
       encoding: "utf8",
-      stdio: "pipe",
       timeout: CMD_TIMEOUT_MS,
-    }).trim();
+    });
+    return stdout.trim();
   } catch (err) {
     if (allowPartialStdout && err && typeof err === "object" && "stdout" in err && err.stdout) {
       return String(err.stdout).trim();
@@ -48,7 +50,7 @@ console.log("=== postgres-mcp Infrastructure & Observability Status ===\n");
 
 // 0. Batch inspect all relevant containers in one subprocess round-trip
 const inspectTargets = ["postgres-server", "postgres-mcp-exporter", "postgres-pgbouncer", "datadog-unified"];
-const inspectRaw = runDocker(
+const inspectRaw = await runDocker(
   [
     "inspect",
     "--format",
@@ -79,8 +81,37 @@ for (const name of ["postgres-server", "postgres-mcp-exporter", "postgres-pgboun
   }
 }
 
+// 2–4. Run independent probes concurrently, guarding docker exec on running containers
+const pgRunning = containerInfo.get("postgres-server")?.state === "running";
+const exporterInfo = containerInfo.get("postgres-mcp-exporter");
+const exporterRunning = exporterInfo?.state === "running";
+const ddRunning = containerInfo.get("datadog-unified")?.state === "running";
+const gitPaths = ["src/", "Dockerfile", "package.json", "pnpm-lock.yaml"];
+
+const [ready, extRaw, metricsBody, gitRevLine, ddOut] = await Promise.all([
+  pgRunning
+    ? runDocker(["exec", "postgres-server", "pg_isready", "-U", "postgres", "-d", "postgres"])
+    : Promise.resolve(null),
+  pgRunning
+    ? runDocker([
+        "exec", "postgres-server", "psql", "-U", "postgres", "-d", "postgres", "-tAc",
+        "SELECT COUNT(*) FROM pg_extension WHERE extname IN ('pg_stat_statements','pg_stat_kcache','hypopg','pg_trgm','fuzzystrmatch','citext','ltree','pgcrypto','vector','postgis','pg_cron','pg_partman')",
+      ])
+    : Promise.resolve(null),
+  exporterRunning
+    ? runDocker([
+        "exec",
+        "postgres-mcp-exporter",
+        "node",
+        "-e",
+        'const h = process.env.MCP_AUTH_TOKEN ? { Authorization: "Bearer " + process.env.MCP_AUTH_TOKEN } : {}; fetch("http://127.0.0.1:3000/metrics", { headers: h, signal: AbortSignal.timeout(5000) }).then(async r => { if (!r.ok) process.exit(1); process.stdout.write(await r.text()); }).catch(() => process.exit(1));',
+      ])
+    : Promise.resolve(null),
+  exporterInfo ? runGit(["log", "-1", "--format=%H|%cI", "--", ...gitPaths]) : Promise.resolve(""),
+  ddRunning ? runDocker(["exec", "datadog-unified", "agent", "status"]) : Promise.resolve(null),
+]);
+
 // 2. PostgreSQL Readiness & Extensions
-const ready = runDocker(["exec", "postgres-server", "pg_isready", "-U", "postgres", "-d", "postgres"]);
 if (ready && ready.includes("accepting connections")) {
   console.log(`✅ pg_isready               : ${ready}`);
 } else {
@@ -88,21 +119,10 @@ if (ready && ready.includes("accepting connections")) {
   allOk = false;
 }
 
-const extRaw = runDocker([
-  "exec", "postgres-server", "psql", "-U", "postgres", "-d", "postgres", "-tAc",
-  "SELECT COUNT(*) FROM pg_extension WHERE extname IN ('pg_stat_statements','pg_stat_kcache','hypopg','pg_trgm','fuzzystrmatch','citext','ltree','pgcrypto','vector','postgis','pg_cron','pg_partman')",
-]);
 const extCountStr = extRaw && /^\d+$/.test(extRaw) ? extRaw : "0";
 console.log(`${Number(extCountStr) >= 11 ? "✅" : "⚠️"} PostgreSQL Extensions    : ${extCountStr}/12 loaded`);
 
 // 3. Exporter /metrics (read MCP_AUTH_TOKEN in-process to avoid argv exposure) & image freshness
-const metricsBody = runDocker([
-  "exec",
-  "postgres-mcp-exporter",
-  "node",
-  "-e",
-  'const h = process.env.MCP_AUTH_TOKEN ? { Authorization: "Bearer " + process.env.MCP_AUTH_TOKEN } : {}; fetch("http://127.0.0.1:3000/metrics", { headers: h, signal: AbortSignal.timeout(5000) }).then(async r => { if (!r.ok) process.exit(1); process.stdout.write(await r.text()); }).catch(() => process.exit(1));',
-]);
 if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
   const typeCount = metricsBody.split("\n").filter((l) => l.startsWith("# TYPE ")).length;
   const hasPool = metricsBody.includes("postgres_mcp_pool_connections_total");
@@ -113,11 +133,9 @@ if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
   allOk = false;
 }
 
-const exporterInfo = containerInfo.get("postgres-mcp-exporter");
 if (exporterInfo) {
   const imageRev = exporterInfo.rev.trim();
-  const gitPaths = ["src/", "Dockerfile", "package.json", "pnpm-lock.yaml"];
-  const [latestRev = "", latestCommitIso = ""] = runGit(["log", "-1", "--format=%H|%cI", "--", ...gitPaths]).split("|");
+  const [latestRev = "", latestCommitIso = ""] = gitRevLine.split("|");
   if (imageRev && imageRev !== "unknown" && imageRev !== "<no value>" && latestRev) {
     console.log(
       imageRev === latestRev
@@ -141,9 +159,7 @@ if (exporterInfo) {
 }
 
 // 4. Shared datadog-unified checks (if running)
-const ddInfo = containerInfo.get("datadog-unified");
-if (ddInfo && ddInfo.state === "running") {
-  const ddOut = runDocker(["exec", "datadog-unified", "agent", "status"]);
+if (ddRunning) {
   const hasPg = Boolean(ddOut && /Instance ID: postgres:/m.test(ddOut));
   const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp/m.test(ddOut));
   const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:/m.test(ddOut));

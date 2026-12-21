@@ -195,18 +195,6 @@ async function handleListSequences(
     const parsed = ListSequencesSchema.parse(params ?? {});
     const queryParams: unknown[] = [];
 
-    if (parsed.schema) {
-      const schemaCheck = await adapter.executeQuery(
-        `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-        [parsed.schema],
-      );
-      if ((schemaCheck.rows?.length ?? 0) === 0) {
-        throw new ValidationError(
-          `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-        );
-      }
-    }
-
     const schemaClause = parsed.schema
       ? (queryParams.push(parsed.schema),
         `AND n.nspname = $${String(queryParams.length)}`)
@@ -237,6 +225,17 @@ async function handleListSequences(
         ? await adapter.executeQuery(sql, queryParams)
         : await adapter.executeQuery(sql);
     const rawRows = result.rows ?? [];
+    if (rawRows.length === 0 && parsed.schema) {
+      const schemaCheck = await adapter.executeQuery(
+        `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+        [parsed.schema],
+      );
+      if ((schemaCheck.rows?.length ?? 0) === 0) {
+        throw new ValidationError(
+          `Schema '${parsed.schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+        );
+      }
+    }
     const rawTotal = rawRows[0]?.["total_count"];
     const hasMore = limitVal > 0 && rawRows.length > limitVal;
     const sequences = (hasMore ? rawRows.slice(0, limitVal) : rawRows).map((row) => {

@@ -15,8 +15,8 @@ import {
   DESCRIBE_INDEXES_SQL,
   DESCRIBE_TABLE_SQL,
   buildTableInfo,
+  enrichColumnsWithKeys,
   isTableInfo,
-  mapColumnRow,
   mapConstraintRow,
   mapForeignKeyRow,
 } from "./describe-helpers.js";
@@ -209,7 +209,6 @@ export async function queryDescribeTable(
     );
   }
 
-  const columns = (columnsResult.rows ?? []).map(mapColumnRow);
   const indexes = (indexesResult.rows ?? []).map((row) => {
     const rawColumns = parseColumnsArray(row["columns"]);
     const definition = asString(row["definition"]);
@@ -226,6 +225,12 @@ export async function queryDescribeTable(
     mapConstraintRow(row, parseColumnsArray),
   );
   const foreignKeys = (foreignKeysResult.rows ?? []).map(mapForeignKeyRow);
+
+  const columns = enrichColumnsWithKeys(
+    columnsResult.rows ?? [],
+    constraints,
+    foreignKeys,
+  );
 
   const tableInfo = buildTableInfo(
     tableName,

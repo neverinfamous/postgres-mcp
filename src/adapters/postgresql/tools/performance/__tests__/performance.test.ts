@@ -2244,8 +2244,10 @@ describe("pg_unused_indexes comprehensive", () => {
   });
 
   it("should return structured error for nonexistent schema (P154)", async () => {
-    // P154: schema does not exist
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_unused_indexes")!;
     const result = (await tool.handler(
@@ -2470,8 +2472,10 @@ describe("pg_duplicate_indexes comprehensive", () => {
   });
 
   it("should return structured error for nonexistent schema (P154)", async () => {
-    // P154: schema does not exist
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Main query returns empty, then deferred schema check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
 
     const tool = tools.find((t) => t.name === "pg_duplicate_indexes")!;
     const result = (await tool.handler(

@@ -116,6 +116,21 @@ function truncateViewDefinitions(
   return { views: updated, truncatedCount };
 }
 
+async function assertViewSchemaExists(
+  adapter: PostgresAdapter,
+  schema: string,
+): Promise<void> {
+  const schemaCheck = await adapter.executeQuery(
+    `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+    [schema],
+  );
+  if ((schemaCheck.rows?.length ?? 0) === 0) {
+    throw new ValidationError(
+      `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
+    );
+  }
+}
+
 async function handleListViews(
   adapter: PostgresAdapter,
   params: unknown,
@@ -123,18 +138,6 @@ async function handleListViews(
   try {
     const parsed = ListViewsSchema.parse(params ?? {});
     const queryParams: unknown[] = [];
-
-    if (typeof parsed.schema === "string" && parsed.schema !== "") {
-      const schemaCheck = await adapter.executeQuery(
-        `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-        [parsed.schema],
-      );
-      if ((schemaCheck.rows?.length ?? 0) === 0) {
-        throw new ValidationError(
-          `Schema '${sanitizeLogText(parsed.schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
-        );
-      }
-    }
 
     const conditions: string[] = [
       `c.relkind ${parsed.includeMaterialized !== false ? "IN ('v', 'm')" : "= 'v'"}`,
@@ -174,6 +177,13 @@ async function handleListViews(
       FROM page ORDER BY schema, name`;
     const result = queryParams.length > 0 ? await adapter.executeQuery(sql, queryParams) : await adapter.executeQuery(sql);
     const rawViews = result.rows ?? [];
+    if (
+      rawViews.length === 0 &&
+      typeof parsed.schema === "string" &&
+      parsed.schema !== ""
+    ) {
+      await assertViewSchemaExists(adapter, parsed.schema);
+    }
     const rawTotal = rawViews[0]?.["total_count"];
     const hasMore = limitVal > 0 && rawViews.length > limitVal;
     const truncated = truncateViewDefinitions(hasMore ? rawViews.slice(0, limitVal) : rawViews, truncateLimit);

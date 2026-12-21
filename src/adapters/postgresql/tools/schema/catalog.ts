@@ -200,10 +200,6 @@ async function handleListFunctions(
     const parsed = ListFunctionsSchema.parse(params);
     const queryParams: unknown[] = [];
 
-    if (parsed.schema !== undefined) {
-      await assertSchemaExists(adapter, parsed.schema);
-    }
-
     const conditions: string[] = [
       "n.nspname NOT IN ('pg_catalog', 'information_schema')",
     ];
@@ -246,6 +242,9 @@ async function handleListFunctions(
         ? await adapter.executeQuery(sql, queryParams)
         : await adapter.executeQuery(sql);
     const allRows = result.rows ?? [];
+    if (allRows.length === 0 && parsed.schema !== undefined) {
+      await assertSchemaExists(adapter, parsed.schema);
+    }
     const truncated = limitVal > 0 && allRows.length > limitVal;
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
       sanitizeCatalogRow(r, ["schema", "name", "language"], ["arguments", "returns"]),
@@ -294,8 +293,6 @@ async function handleListTriggers(
     );
     const resolvedSchema = schemaName ?? "public";
 
-    await assertSchemaAndTableExist(adapter, schemaName, resolvedSchema, tableName);
-
     const effectiveSchema =
       schemaName !== undefined && schemaName !== ""
         ? schemaName
@@ -341,6 +338,9 @@ async function handleListTriggers(
         : await adapter.executeQuery(finalSql);
 
     const allRows = result.rows ?? [];
+    if (allRows.length === 0) {
+      await assertSchemaAndTableExist(adapter, schemaName, resolvedSchema, tableName);
+    }
     const truncated = limitVal > 0 && allRows.length > limitVal;
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) => sanitizeCatalogRow(r, ["schema", "table_name", "name", "function_name"], []));
     return {
@@ -417,8 +417,6 @@ async function handleListConstraints(
     const { schema, table } = splitSchemaTable(parsed.table, parsed.schema);
     const schemaName = schema ?? "public";
 
-    await assertSchemaAndTableExist(adapter, schema, schemaName, table);
-
     const effectiveSchema =
       schema !== undefined && schema !== ""
         ? schema
@@ -448,6 +446,9 @@ async function handleListConstraints(
         : await adapter.executeQuery(finalSql);
 
     const allRows = result.rows ?? [];
+    if (allRows.length === 0) {
+      await assertSchemaAndTableExist(adapter, schema, schemaName, table);
+    }
     const truncated = limitVal > 0 && allRows.length > limitVal;
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
       sanitizeCatalogRow(r, ["schema", "table_name", "name"], ["definition"]),
