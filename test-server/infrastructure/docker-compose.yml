@@ -148,12 +148,12 @@ services:
       --metrics-export prometheus --port 3000
       --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
     environment:
-      - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-pg_monitor}:${POSTGRES_EXPORTER_PASSWORD:?POSTGRES_EXPORTER_PASSWORD is required}@postgres-server:5432/postgres
+      - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-datadog}:${POSTGRES_EXPORTER_PASSWORD:-${DD_PG_PASSWORD:-datadog}}@postgres-server:5432/postgres
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
-      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?MCP_EXPORTER_AUTH_TOKEN is required}
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}
     ports:
       - "127.0.0.1:3004:3000"
     volumes:
@@ -191,7 +191,7 @@ services:
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-wsl2}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
-              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:?MCP_EXPORTER_AUTH_TOKEN is required}"
+              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}"
             },
             "namespace": "postgres_mcp",
             "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],

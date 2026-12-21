@@ -97,7 +97,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "(sum(pg_stat_database_blks_hit) / clamp_min(sum(pg_stat_database_blks_hit) + sum(pg_stat_database_blks_read), 1e-9)) * 100"
+          "expr": "(sum(increase(pg_stat_database_blks_hit[$__range])) / clamp_min(sum(increase(pg_stat_database_blks_hit[$__range])) + sum(increase(pg_stat_database_blks_read[$__range])), 1e-9)) * 100"
         }
       ]
     },
