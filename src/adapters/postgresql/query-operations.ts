@@ -19,9 +19,8 @@ import {
   isReadOnlyPostgresStatement,
 } from "../../codemode/readonly-context.js";
 import { sanitizePgErrorCause } from "./tools/core/error-helpers.js";
+import { analyzeTransactionSql } from "./ddl-analyzer.js";
 import {
-  analyzeDdlStatement,
-  containsSearchPathChange,
   invalidateCacheForDdl,
   mergeTransactionDdlTargets,
   type MetadataCache,
@@ -114,19 +113,21 @@ export async function executeOnTransactionConnection(
     }
   }
   assertNoCopyProgram(sql);
-  if (matchedRecord !== undefined && containsSearchPathChange(sql)) {
-    matchedRecord.searchPathChanged = true;
-  }
-  const ddlChange = analyzeDdlStatement(sql);
-  if (ddlChange !== null && matchedRecord !== undefined) {
-    matchedRecord.hasDdl = true;
-    matchedRecord.ddlTargets = mergeTransactionDdlTargets(
-      matchedRecord.ddlTargets,
-      ddlChange,
-    );
-  }
-  if (matchedRecord?.searchPathChanged === true && matchedRecord.hasDdl) {
-    matchedRecord.ddlTargets = "all";
+  if (matchedRecord !== undefined) {
+    const { ddlChange, searchPathChanged } = analyzeTransactionSql(sql);
+    if (searchPathChanged) {
+      matchedRecord.searchPathChanged = true;
+    }
+    if (ddlChange !== null) {
+      matchedRecord.hasDdl = true;
+      matchedRecord.ddlTargets = mergeTransactionDdlTargets(
+        matchedRecord.ddlTargets,
+        ddlChange,
+      );
+    }
+    if (matchedRecord.searchPathChanged === true && matchedRecord.hasDdl) {
+      matchedRecord.ddlTargets = "all";
+    }
   }
   const startTime = Date.now();
   try {

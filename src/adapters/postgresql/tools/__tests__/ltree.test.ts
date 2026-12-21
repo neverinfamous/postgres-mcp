@@ -1289,6 +1289,10 @@ describe("Ltree Tools", () => {
     for (const badArgs of [
       { path: "a.b.c", offset: 1.5 },
       { path: "a.b.c", offset: 0, length: 1e20 },
+      { path: "a.b.c", offset: 1, end: "abc" },
+      { path: "a.b.c", offset: 1, end: null },
+      { path: "a.b.c", offset: 1, end: Number.NaN },
+      { path: "a.b.c", offset: 1, end: Number.POSITIVE_INFINITY },
     ]) {
       const res = (await subpathTool.handler(badArgs, mockContext)) as {
         success: boolean;

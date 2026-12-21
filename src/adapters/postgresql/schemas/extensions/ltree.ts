@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { asNumber, isRecord } from "../../../../utils/type-guards.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 
 // =============================================================================
@@ -242,10 +242,17 @@ export const LtreeSubpathSchema = z.preprocess(
       result["length"] === undefined &&
       result["len"] === undefined
     ) {
-      const start = asNumber(result["offset"], 0);
-      const end = asNumber(result["end"], Number.NaN);
-      if (Number.isFinite(end)) {
+      const start = result["offset"];
+      const end = result["end"];
+      if (
+        typeof start === "number" &&
+        Number.isFinite(start) &&
+        typeof end === "number" &&
+        Number.isFinite(end)
+      ) {
         result["length"] = end - start;
+      } else {
+        result["length"] = end;
       }
     }
     return result;
