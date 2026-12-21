@@ -215,7 +215,7 @@ services:
         ]
 
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.86.2
+    image: gcr.io/datadoghq/agent:7.86.3
     container_name: example-ha-pg-datadog
     restart: unless-stopped
     pid: host

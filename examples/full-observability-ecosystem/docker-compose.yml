@@ -128,7 +128,7 @@ services:
       com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
 
   postgres-exporter:
-    image: prometheuscommunity/postgres-exporter:v0.19.1
+    image: prometheuscommunity/postgres-exporter:v0.21.1
     container_name: pg-obs-pg-exporter
     restart: unless-stopped
     depends_on:
@@ -264,7 +264,7 @@ services:
       start_period: 30s
 
   dozzle:
-    image: amir20/dozzle:v11.6.3
+    image: amir20/dozzle:v11.6.4
     container_name: pg-obs-dozzle
     restart: unless-stopped
     ports:
@@ -305,7 +305,7 @@ services:
       retries: 3
 
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.86.2
+    image: gcr.io/datadoghq/agent:7.86.3
     container_name: pg-obs-datadog
     restart: unless-stopped
     pid: host

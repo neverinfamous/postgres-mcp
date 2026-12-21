@@ -1,6 +1,6 @@
 # Full Observability Ecosystem Template (`postgres-mcp`)
 
-Turnkey observability stack combining PostgreSQL 18.7 (`jsonlog` + least-privilege `metrics_exporter` `pg_monitor` role), `postgres-mcp-exporter` (`:3004`), `postgres_exporter` (`:9187`), Prometheus (`:9092`, remote-write receiver enabled), Grafana (`:3003`, 5 auto-provisioned dashboards), Loki (`:3103`, `512m` / `GOMEMLIMIT=400MiB`), Grafana Alloy (WSL2 `9p` `file_watch` on `mcp-audit.jsonl` + PG `jsonlog` + OTLP `:4317`/`:4318`), Dozzle (`:8083`), Adminer (`:8084`), and Datadog Agent (`7.86.2`).
+Turnkey observability stack combining PostgreSQL 18.7 (`jsonlog` + least-privilege `metrics_exporter` `pg_monitor` role), `postgres-mcp-exporter` (`:3004`), `postgres_exporter` (`:9187`), Prometheus (`:9092`, remote-write receiver enabled), Grafana (`:3003`, 5 auto-provisioned dashboards), Loki (`:3103`, `512m` / `GOMEMLIMIT=400MiB`), Grafana Alloy (WSL2 `9p` `file_watch` on `mcp-audit.jsonl` + PG `jsonlog` + OTLP `:4317`/`:4318`), Dozzle (`:8083`), Adminer (`:8084`), and Datadog Agent (`7.86.3`).
 
 ## Quick Start
 ```bash

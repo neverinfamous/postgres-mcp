@@ -119,7 +119,7 @@ services:
       com.datadoghq.ad.logs: '[{"source":"postgres_mcp","service":"postgres-mcp-exporter"}]'
 
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.86.2
+    image: gcr.io/datadoghq/agent:7.86.3
     container_name: example-basic-pg-datadog
     restart: unless-stopped
     pid: host
