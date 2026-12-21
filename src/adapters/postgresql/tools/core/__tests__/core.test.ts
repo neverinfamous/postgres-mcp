@@ -445,6 +445,24 @@ describe("Handler Execution", () => {
 
       expect(result.count).toBe(1);
       expect(result.tables[0]?.name).toBe("users");
+      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+    });
+
+    it("should check pg_namespace only when schema filter matches zero tables", async () => {
+      mockAdapter.listTables.mockResolvedValue([
+        { name: "users", schema: "public" },
+      ]);
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+      const tool = tools.find((t) => t.name === "pg_list_tables")!;
+      const result = (await tool.handler(
+        { schema: "missing_schema" },
+        mockContext,
+      )) as { success: boolean; error: string };
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Schema 'missing_schema' does not exist");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
 
     it("should not filter when exclude is empty array", async () => {
@@ -3187,8 +3205,10 @@ describe("pg_get_indexes - P154 existence checks", () => {
   });
 
   it("should return structured error for nonexistent schema", async () => {
-    // Schema check returns empty
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.getTableIndexes.mockResolvedValueOnce([]);
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: false, table_exists: false }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_get_indexes")!;
     const result = (await tool.handler(
@@ -3198,13 +3218,14 @@ describe("pg_get_indexes - P154 existence checks", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Schema 'nonexistent' does not exist");
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
   });
 
   it("should return structured error for nonexistent table", async () => {
-    // Schema check returns a row, table check returns empty
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
-      .mockResolvedValueOnce({ rows: [] });
+    mockAdapter.getTableIndexes.mockResolvedValueOnce([]);
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema_exists: true, table_exists: false }],
+    });
 
     const tool = tools.find((t) => t.name === "pg_get_indexes")!;
     const result = (await tool.handler(
@@ -3214,6 +3235,28 @@ describe("pg_get_indexes - P154 existence checks", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Table 'public.nonexistent' not found");
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+  });
+
+  it("should skip existence check when table has indexes", async () => {
+    mockAdapter.getTableIndexes.mockResolvedValueOnce([
+      {
+        name: "users_pkey",
+        tableName: "users",
+        columns: ["id"],
+        unique: true,
+        type: "btree",
+      },
+    ]);
+
+    const tool = tools.find((t) => t.name === "pg_get_indexes")!;
+    const result = (await tool.handler(
+      { table: "users" },
+      mockContext,
+    )) as { count: number };
+
+    expect(result.count).toBe(1);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 
   it("should not check existence when no table specified", async () => {

@@ -99,30 +99,28 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const schemaName = schema ?? "public";
-
-        // Validate table/schema exists before querying indexes via pg_catalog
-        const [schemaCheck, tableCheck] = await Promise.all([
-          adapter.executeQuery(
-            `SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1`,
-            [schemaName],
-          ),
-          adapter.executeQuery(
-            `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
-            [schemaName, table],
-          ),
-        ]);
-        if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-          throw new Error(
-            `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
-          );
-        }
-        if (!tableCheck.rows || tableCheck.rows.length === 0) {
-          throw new Error(
-            `Table '${schemaName}.${table}' not found. Use pg_list_tables to see available tables.`,
-          );
-        }
-
         const indexes = await adapter.getTableIndexes(table, schema);
+
+        // Defer schema/table existence verification until empty result so populated tables skip 2 pre-flight RTTs
+        if (indexes.length === 0) {
+          const existsCheck = await adapter.executeQuery(
+            `SELECT
+              EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists,
+              EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`,
+            [schemaName, table],
+          );
+          const row = existsCheck.rows?.[0];
+          if (row?.["schema_exists"] !== true) {
+            throw new Error(
+              `Schema '${schemaName}' does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+            );
+          }
+          if (row["table_exists"] !== true) {
+            throw new Error(
+              `Table '${schemaName}.${table}' not found. Use pg_list_tables to see available tables.`,
+            );
+          }
+        }
 
         // Apply limit (default 1000)
         const totalCount = indexes.length;

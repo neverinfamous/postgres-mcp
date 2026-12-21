@@ -189,23 +189,39 @@ export function redactPgSettingValue(name: string, value: string): string {
   return sanitizeLogText(value);
 }
 
+const HEX_32_RE = /^[0-9a-f]{32}$/;
+const UNTRUSTED_TAG_RE = /<\s*(\/?)\s*untrusted_remote_content/gi;
+
+/**
+ * Generate a fresh 128-bit hex nonce for per-response `<untrusted_remote_content_<32-hex>>` fencing.
+ */
+export function createResponseFenceNonce(): string {
+  return randomBytes(16).toString("hex");
+}
+
 /**
  * Wrap untrusted external/database/audit text in a per-response 128-bit random nonce
  * tag (`<untrusted_remote_content_<32-hex>>`) after stripping unsafe control characters
  * and neutralizing any inner `<untrusted_remote_content` closing-tag spoofing attempts.
+ * Pass a response-scoped `nonce` from `createResponseFenceNonce()` to avoid redundant
+ * CSPRNG calls across multiple fenced fields in the same response.
  */
 export function fenceUntrustedContent(
   rawText: string,
   maxChars?: number,
+  nonce?: string,
 ): string {
   const truncated =
     maxChars !== undefined && maxChars > 0 && rawText.length > maxChars
       ? `${rawText.slice(0, maxChars)}...[TRUNCATED]`
       : rawText;
   const cleaned = stripUnsafeControlChars(truncated, true).replace(
-    /<\s*(\/?)\s*untrusted_remote_content/gi,
+    UNTRUSTED_TAG_RE,
     "&lt;$1untrusted_remote_content",
   );
-  const nonce = randomBytes(16).toString("hex");
-  return `<untrusted_remote_content_${nonce}>\n${cleaned}\n</untrusted_remote_content_${nonce}>`;
+  const effectiveNonce =
+    nonce !== undefined && HEX_32_RE.test(nonce)
+      ? nonce
+      : createResponseFenceNonce();
+  return `<untrusted_remote_content_${effectiveNonce}>\n${cleaned}\n</untrusted_remote_content_${effectiveNonce}>`;
 }
