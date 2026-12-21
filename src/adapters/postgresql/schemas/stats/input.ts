@@ -113,7 +113,7 @@ export const StatsTimeSeriesSchema = z.preprocess(
     limit: z
       .number()
       .int()
-      .min(1)
+      .min(1, { error: "limit must be greater than 0" })
       .max(10_000)
       .refine((n) => Number.isSafeInteger(n), {
         error: "limit must be a safe integer between 1 and 10000",
@@ -145,7 +145,7 @@ export const StatsDistributionSchema = z.preprocess(
     buckets: z
       .number()
       .int()
-      .min(1)
+      .min(1, { error: "buckets must be greater than 0" })
       .max(1_000)
       .refine((n) => Number.isSafeInteger(n), {
         error: "buckets must be a safe integer between 1 and 1000",
@@ -232,7 +232,7 @@ export const StatsSamplingSchema = z.preprocess(
     sampleSize: z
       .number()
       .int()
-      .min(1)
+      .min(1, { error: "sampleSize must be greater than 0" })
       .max(10_000)
       .refine((n) => Number.isSafeInteger(n), {
         error: "sampleSize must be a safe integer between 1 and 10000",
@@ -240,8 +240,8 @@ export const StatsSamplingSchema = z.preprocess(
       .optional(),
     percentage: z
       .number()
-      .gt(0)
-      .max(100)
+      .gt(0, { error: "percentage must be between 0 and 100" })
+      .max(100, { error: "percentage must be between 0 and 100" })
       .optional(),
   }),
 );
