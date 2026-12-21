@@ -180,7 +180,9 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
 
         await expect(
           client.readResource({ uri: "postgres://err" }),
-        ).rejects.toThrow(/Resource read failed: db_fail/);
+        ).rejects.toThrow(
+          /Resource read failed: <untrusted_remote_content_[0-9a-f]{32}>\ndb_fail secret\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+        );
 
         await expect(
           client.readResource({ uri: "postgres://proto" }),

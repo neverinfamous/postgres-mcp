@@ -7,6 +7,7 @@ import {
 import { ZodType } from "zod";
 import { logger } from "../utils/logger.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
@@ -236,8 +237,13 @@ function formatToolErrorResult(
   structuredContent?: Record<string, unknown>;
   isError: true;
 } {
+  const nonce = createResponseFenceNonce();
   const rawMessage = error instanceof Error ? error.message : String(error);
-  const errorMessage = sanitizeLogText(rawMessage);
+  const errorMessage = fenceUntrustedContent(
+    redactPgSqlLiterals(sanitizeLogText(rawMessage)),
+    4096,
+    nonce,
+  );
   if (!hasOutputSchema) {
     return {
       content: [{ type: "text" as const, text: `Error: ${errorMessage}` }],
@@ -260,7 +266,13 @@ function formatToolErrorResult(
             code: error.code,
             category: error.category,
             ...(error.suggestion !== undefined
-              ? { suggestion: sanitizeLogText(error.suggestion) }
+              ? {
+                  suggestion: fenceUntrustedContent(
+                    redactPgSqlLiterals(sanitizeLogText(error.suggestion)),
+                    4096,
+                    nonce,
+                  ),
+                }
               : {}),
             recoverable: error.recoverable,
           }
