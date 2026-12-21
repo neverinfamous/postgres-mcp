@@ -498,19 +498,16 @@ describe("pg_diagnose_database_performance", () => {
   });
 
   it("should pass schema filter to top tables", async () => {
-    // calls[0]: schema existence check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }], // schema exists
-    });
     setupHealthyDefaults(mockAdapter);
 
     const tool = findTool(tools, "pg_diagnose_database_performance");
     await tool.handler({ schema: "sales" }, mockContext);
 
-    // The top tables combined CTE query is now call 6 (0-indexed), shifted by the schema existence check
-    const topTablesQuery = mockAdapter.executeQuery.mock.calls[6]?.[0] as string;
+    // The top tables combined CTE query is call 5 (0-indexed); no pre-flight schema check when populated
+    const topTablesQuery = mockAdapter.executeQuery.mock.calls[5]?.[0] as string;
     expect(topTablesQuery).toContain("schemaname = $1");
-    expect(mockAdapter.executeQuery.mock.calls[6]?.[1]).toEqual(["sales"]);
+    expect(mockAdapter.executeQuery.mock.calls[5]?.[1]).toEqual(["sales"]);
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(6);
   });
 
   it("should accept custom topN parameter", async () => {

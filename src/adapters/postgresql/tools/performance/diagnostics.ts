@@ -374,6 +374,21 @@ async function diagnoseTopTables(
   };
 }
 
+async function assertDiagnoseSchemaExists(
+  adapter: PostgresAdapter,
+  schema: string,
+): Promise<void> {
+  const check = await adapter.executeQuery(
+    "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1",
+    [schema],
+  );
+  if (!check.rows || check.rows.length === 0) {
+    throw new ValidationError(
+      `Schema "${schema}" does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
+    );
+  }
+}
+
 async function handleDiagnose(
   adapter: PostgresAdapter,
   params: unknown,
@@ -389,15 +404,6 @@ async function handleDiagnose(
     const topN = Math.max(1, Math.min(100, parsed.data.topN ?? 5));
     if (schema) {
       validateIdentifier(schema);
-      const check = await adapter.executeQuery(
-        "SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1",
-        [schema],
-      );
-      if (!check.rows || check.rows.length === 0) {
-        throw new ValidationError(
-          `Schema "${schema}" does not exist. Use pg_list_objects with type 'table' to see available schemas.`,
-        );
-      }
     }
     const [
       slowQueries,
@@ -414,6 +420,13 @@ async function handleDiagnose(
       diagnoseDiskUsage(adapter),
       diagnoseTopTables(adapter, topN, schema),
     ]);
+    if (
+      schema &&
+      topTables.data.bySize.length === 0 &&
+      topTables.data.byActivity.length === 0
+    ) {
+      await assertDiagnoseSchemaExists(adapter, schema);
+    }
     const sections = [
       slowQueries,
       blockingLocks,
