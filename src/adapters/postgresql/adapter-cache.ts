@@ -133,6 +133,25 @@ function readTargetRelation(
   const first = tokens[idx];
   if (first?.kind !== "word" && first?.kind !== "ident") return null;
   if (
+    idx + 4 < endIdx &&
+    tokens[idx + 1]?.kind === "dot" &&
+    (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident") &&
+    tokens[idx + 3]?.kind === "dot" &&
+    (tokens[idx + 4]?.kind === "word" || tokens[idx + 4]?.kind === "ident")
+  ) {
+    const second = tokens[idx + 2];
+    const third = tokens[idx + 4];
+    if (second !== undefined && third !== undefined) {
+      return {
+        target: {
+          schema: identCacheKey(second),
+          table: identCacheKey(third),
+        },
+        nextIdx: idx + 5,
+      };
+    }
+  }
+  if (
     idx + 2 < endIdx &&
     tokens[idx + 1]?.kind === "dot" &&
     (tokens[idx + 2]?.kind === "word" || tokens[idx + 2]?.kind === "ident")

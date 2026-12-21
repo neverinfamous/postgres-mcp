@@ -308,6 +308,47 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     expect(cache.has("describe:public.orders")).toBe(true);
   });
 
+  it("parses 3-part catalog.schema.table DDL targets and invalidates the real table cache", () => {
+    expect(
+      analyzeDdlStatement(
+        "ALTER TABLE postgres.analytics.events ADD COLUMN id int;",
+      ),
+    ).toEqual({
+      targets: [{ schema: "analytics", table: "events" }],
+    });
+
+    expect(
+      analyzeDdlStatement('DROP TABLE "MyDb"."Analytics"."UserEvents";'),
+    ).toEqual({
+      targets: [{ schema: "Analytics", table: "UserEvents" }],
+    });
+
+    expect(
+      analyzeDdlStatement("TRUNCATE TABLE mydb.app.orders;"),
+    ).toEqual({
+      targets: [{ schema: "app", table: "orders" }],
+    });
+
+    expect(
+      analyzeDdlStatement("ALTER TABLE mydb.app.users SET SCHEMA archive;"),
+    ).toEqual({
+      targets: "all",
+    });
+
+    const cache = new Map();
+    cache.set("describe:app.users", { data: {}, timestamp: Date.now() });
+    cache.set("all_indexes:app", { data: {}, timestamp: Date.now() });
+    cache.set("describe:app.orders", { data: {}, timestamp: Date.now() });
+    const evt = invalidateCacheForDdl(
+      cache,
+      "ALTER TABLE mydb.app.users ADD COLUMN bio text;",
+    );
+    expect(evt).toEqual({ targets: [{ schema: "app", table: "users" }] });
+    expect(cache.has("describe:app.users")).toBe(false);
+    expect(cache.has("all_indexes:app")).toBe(false);
+    expect(cache.has("describe:app.orders")).toBe(true);
+  });
+
   it("enforces ingress ordering (cap -> auth -> subscribable -> sessionId)", async () => {
     const server = new McpServer(
       { name: "test-security", version: "4.0.0" },
