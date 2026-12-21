@@ -5,13 +5,15 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
   fenceMetadataComment,
@@ -169,14 +171,17 @@ async function handleListObjects(
     const validTypes: readonly string[] = VALID_OBJECT_TYPES;
     const invalidTypes = types.filter((t) => !validTypes.includes(t));
     if (invalidTypes.length > 0) {
-      return {
-        success: false,
-        error: `Validation error: Invalid type(s): ${invalidTypes.map((t) => `"${t}"`).join(", ")}. Valid types: ${VALID_OBJECT_TYPES.join(", ")}`,
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        suggestion: "Check the input parameters match the expected schema.",
-        recoverable: false,
-      };
+      const sample = invalidTypes
+        .slice(0, 10)
+        .map((t) => `"${sanitizeLogText(t).slice(0, 64)}"`)
+        .join(", ");
+      const suffix =
+        invalidTypes.length > 10
+          ? ` (+${String(invalidTypes.length - 10)} more)`
+          : "";
+      throw new ValidationError(
+        `Invalid type(s): ${sample}${suffix}. Valid types: ${VALID_OBJECT_TYPES.join(", ")}`,
+      );
     }
   }
 
@@ -250,14 +255,9 @@ async function handleObjectDetails(
   const { name, schema, type } = ObjectDetailsSchema.parse(params);
   const validDetailTypes: readonly string[] = VALID_OBJECT_DETAIL_TYPES;
   if (type && !validDetailTypes.includes(type)) {
-    return {
-      success: false,
-      error: `Validation error: Invalid type "${type}". Valid types: ${VALID_OBJECT_DETAIL_TYPES.join(", ")}`,
-      code: "VALIDATION_ERROR",
-      category: "validation",
-      suggestion: "Check the input parameters match the expected schema.",
-      recoverable: false,
-    };
+    throw new ValidationError(
+      `Invalid type "${sanitizeLogText(type).slice(0, 64)}". Valid types: ${VALID_OBJECT_DETAIL_TYPES.join(", ")}`,
+    );
   }
   const schemaName = schema ?? "public";
   const detectResult = await adapter.executeQuery(
