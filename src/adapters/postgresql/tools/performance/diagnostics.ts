@@ -14,6 +14,7 @@ import type {
 
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { fenceSqlField } from "./helpers.js";
 import {
   fenceUntrustedContent,
@@ -31,7 +32,7 @@ import {
 function sanitizeRowStrings(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
   for (const k of keys) {
-    if (typeof out[k] === "string") out[k] = sanitizeLogText(out[k]);
+    if (typeof out[k] === "string") out[k] = fenceMetadataIdentifier(out[k]);
   }
   return out;
 }
