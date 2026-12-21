@@ -978,9 +978,9 @@ describe("Object Existence Checks (P154)", () => {
     });
 
     it("should return structured error for dimension mismatch", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockRejectedValueOnce(new Error("expected 384 dimensions, not 3")); // INSERT fails
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("expected 384 dimensions, not 3"),
+      ); // INSERT fails directly (no pre-flight check when txId is undefined)
 
       const tool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
       const result = (await tool.handler(
@@ -1000,7 +1000,6 @@ describe("Object Existence Checks (P154)", () => {
     });
 
     it("should reject batches whose combined data keys exceed PostgreSQL's 1,600-column limit", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
       const data: Record<string, number> = {};
       for (let i = 0; i < 1600; i++) {
         data[`col_${String(i)}`] = i;
@@ -1019,7 +1018,7 @@ describe("Object Existence Checks (P154)", () => {
       expect(result.success).toBe(false);
       expect(result.code).toBe("VALIDATION_ERROR");
       expect(String(result.error)).toContain("1600-column limit");
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
+      expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
     });
   });
 
@@ -1816,9 +1815,9 @@ describe("Coverage: Missing Param Validation", () => {
     });
 
     it("should return structured error for non-dimension errors", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
-        .mockRejectedValueOnce(new Error("permission denied"));
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("permission denied"),
+      );
       const tool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
       const result = (await tool.handler(
         { table: "t", column: "vec", vectors: [{ vector: [0.1] }] },
@@ -2614,7 +2613,6 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       // M4: prototype-safe lookup in batch insert (constructor own key on row 0, absent on row 1)
       mockAdapter.executeQuery
         .mockClear()
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rowsAffected: 2 });
       const batchTool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
       const batchRes = (await batchTool.handler(
@@ -2629,10 +2627,10 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         mockContext,
       )) as { success: boolean };
       expect(batchRes.success).toBe(true);
-      const batchCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+      const batchCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
       expect(batchCall[0]).toContain("$1::vector");
       expect(batchCall[0]).toContain("$3::vector");
-      expect(batchCall[1]).toEqual(["[1, 2]", "val1", "[3, 4]", null]);
+      expect(batchCall[1]).toEqual(["[1,2]", "val1", "[3,4]", null]);
     });
 
     it("pg_vector_batch_insert chunks statements below PostgreSQL 65,535 bind limit (M11)", async () => {
@@ -2645,7 +2643,6 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       }));
       mockAdapter.executeQuery
         .mockClear()
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rowsAffected: 1463 })
         .mockResolvedValueOnce({ rowsAffected: 137 });
       const batchTool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
@@ -2656,9 +2653,9 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(res.success).toBe(true);
       expect(res.rowsInserted).toBe(1_600);
       expect(res.rowsAffected).toBe(1_600);
-      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(3);
-      const firstInsertParams = (mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]])[1];
-      const secondInsertParams = (mockAdapter.executeQuery.mock.calls[2] as [string, unknown[]])[1];
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+      const firstInsertParams = (mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]])[1];
+      const secondInsertParams = (mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]])[1];
       expect(firstInsertParams.length).toBeLessThanOrEqual(60_000);
       expect(secondInsertParams.length).toBeLessThanOrEqual(60_000);
     });

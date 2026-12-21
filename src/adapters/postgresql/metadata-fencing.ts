@@ -97,18 +97,23 @@ export function fenceIndexColumns<T extends { columns: string[] }>(
   });
 }
 
+interface FenceableTableCommentFields {
+  name?: string | undefined;
+  schema?: string | undefined;
+  owner?: string | undefined;
+  comment?: string | undefined;
+}
+
 export function fenceTableCommentList<
   T extends { comment?: string | undefined },
 >(tables: T[]): T[] {
   return tables.map((t) => {
-    const next = { ...t };
-    const name: unknown = Reflect.get(t, "name");
-    const schema: unknown = Reflect.get(t, "schema");
-    const owner: unknown = Reflect.get(t, "owner");
-    if (typeof name === "string") Reflect.set(next, "name", fenceMetadataIdentifier(name));
-    if (typeof schema === "string") Reflect.set(next, "schema", fenceMetadataIdentifier(schema));
-    if (typeof owner === "string") Reflect.set(next, "owner", fenceMetadataIdentifier(owner));
-    if (t.comment !== undefined) next.comment = fenceMetadataComment(t.comment);
+    const next = { ...t } as T & FenceableTableCommentFields;
+    const typed = t as T & FenceableTableCommentFields;
+    if (typeof typed.name === "string") next.name = fenceMetadataIdentifier(typed.name);
+    if (typeof typed.schema === "string") next.schema = fenceMetadataIdentifier(typed.schema);
+    if (typeof typed.owner === "string") next.owner = fenceMetadataIdentifier(typed.owner);
+    if (typed.comment !== undefined) next.comment = fenceMetadataComment(typed.comment);
     return next;
   });
 }

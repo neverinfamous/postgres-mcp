@@ -347,7 +347,7 @@ function planBatchInsertChunks(
       let paramIndex = 1;
       for (const v of slice) {
         const rowValues = [`$${String(paramIndex++)}::vector`];
-        allParams.push(`[${v.vector.join(", ")}]`);
+        allParams.push(`[${v.vector.join(",")}]`);
         for (const col of dataColumns) {
           rowValues.push(`$${String(paramIndex++)}`);
           allParams.push(
@@ -442,17 +442,27 @@ async function handleVectorBatchInsert(
     const columnName = sanitizeIdentifier(parsed.column);
     const txId = parsed.transactionId ?? getOptionalTxId(params);
 
-    const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
-    if (existenceError !== null) {
-      return { success: false, recoverable: false, ...existenceError };
-    }
     if (parsed.vectors.length === 0) return { success: true, rowsInserted: 0, message: "No vectors to insert" };
+
+    // Pre-check inside active caller transactions to avoid poisoning them; defer to catch otherwise
+    if (txId !== undefined) {
+      const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+      if (existenceError !== null) {
+        return { success: false, recoverable: false, ...existenceError };
+      }
+    }
 
     const plan = planBatchInsertChunks(tableName, columnName, parsed.vectors);
     try {
       const rowsAffected = await executeBatchChunks(adapter, plan, txId);
       return { success: true, rowsInserted: parsed.vectors.length, rowsAffected };
     } catch (error: unknown) {
+      if (txId === undefined && isMissingObjectError(error)) {
+        const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+        if (existenceError !== null) {
+          return { success: false, recoverable: false, ...existenceError };
+        }
+      }
       const mapped = mapVectorInsertError(error, columnName, false, "pg_vector_batch_insert");
       if (mapped !== null) return mapped;
       throw error;
