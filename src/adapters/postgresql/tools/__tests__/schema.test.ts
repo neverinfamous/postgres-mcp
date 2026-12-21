@@ -1697,4 +1697,24 @@ describe("schema tools — empty param error paths", () => {
       trigCall[0].indexOf("BEFORE"),
     );
   });
+
+  it("pg_create_view strips trailing semicolons after dollar-quoted strings before CHECK OPTION", async () => {
+    const viewTool = tools.find((t) => t.name === "pg_create_view")!;
+    for (const query of [
+      "SELECT $$ it's a test $$;",
+      "SELECT $tag$ it's ; a test $tag$;",
+      "SELECT E'it\\'s a test';",
+    ]) {
+      mockAdapter.executeQuery.mockClear();
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      const res = (await viewTool.handler(
+        { name: "v_dollar", query, checkOption: "cascaded" },
+        mockContext,
+      )) as { success: boolean };
+      expect(res.success).toBe(true);
+      const sql = (mockAdapter.executeQuery.mock.calls[0] as [string])[0];
+      expect(sql).toMatch(/\nWITH CASCADED CHECK OPTION$/);
+      expect(sql).not.toContain(";\nWITH CASCADED CHECK OPTION");
+    }
+  });
 });

@@ -139,7 +139,7 @@ function readTargetRelation(
   tokens: readonly PgToken[],
   startIdx: number,
   endIdx: number,
-): { target: DdlTableTarget; nextIdx: number } | null {
+): { target: DdlTableTarget; nextIdx: number; qualified: boolean } | null {
   let idx = startIdx;
   while (
     idx < endIdx &&
@@ -170,6 +170,7 @@ function readTargetRelation(
           table: identCacheKey(third),
         },
         nextIdx: idx + 5,
+        qualified: true,
       };
     }
   }
@@ -186,12 +187,14 @@ function readTargetRelation(
           table: identCacheKey(second),
         },
         nextIdx: idx + 3,
+        qualified: true,
       };
     }
   }
   return {
     target: { schema: "public", table: identCacheKey(first) },
     nextIdx: idx + 1,
+    qualified: false,
   };
 }
 
@@ -224,11 +227,65 @@ function hasMultiTargetOrSetSchema(
   return false;
 }
 
+function modifiesSearchPath(
+  tokens: readonly PgToken[],
+  startIdx: number,
+  endIdx: number,
+): boolean {
+  const first = tokens[startIdx];
+  if (first?.kind === "word" && first.upper === "SET") {
+    let idx = startIdx + 1;
+    if (
+      idx < endIdx &&
+      tokens[idx]?.kind === "word" &&
+      (tokens[idx]?.upper === "LOCAL" || tokens[idx]?.upper === "SESSION")
+    ) {
+      idx++;
+    }
+    const target = tokens[idx];
+    if (
+      (target?.kind === "word" || target?.kind === "ident") &&
+      (target.lower === "search_path" ||
+        (target.kind === "word" && target.upper === "SCHEMA"))
+    ) {
+      return true;
+    }
+  }
+  if (first?.kind === "word" && first.upper === "RESET") {
+    const target = tokens[startIdx + 1];
+    if (
+      (target?.kind === "word" || target?.kind === "ident") &&
+      (target.lower === "search_path" ||
+        (target.kind === "word" && target.upper === "ALL"))
+    ) {
+      return true;
+    }
+  }
+  for (let i = startIdx; i + 2 < endIdx; i++) {
+    const fn = tokens[i];
+    if (
+      fn?.kind === "word" &&
+      fn.lower === "set_config" &&
+      tokens[i + 1]?.kind === "lparen" &&
+      tokens[i + 2]?.kind === "string" &&
+      tokens[i + 2]?.lower === "search_path"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function analyzeSingleStatement(
   tokens: readonly PgToken[],
   startIdx: number,
   endIdx: number,
-): { isDdl: boolean; target?: DdlTableTarget; schemaWide?: boolean } {
+): {
+  isDdl: boolean;
+  target?: DdlTableTarget;
+  schemaWide?: boolean;
+  unqualified?: boolean;
+} {
   const first = tokens[startIdx];
   if (first?.kind !== "word" || !DDL_VERBS.has(first.upper)) {
     return { isDdl: false };
@@ -269,7 +326,11 @@ function analyzeSingleStatement(
       ) {
         return { isDdl: true, schemaWide: true };
       }
-      return { isDdl: true, target: parsed.target };
+      return {
+        isDdl: true,
+        target: parsed.target,
+        unqualified: !parsed.qualified,
+      };
     }
     return { isDdl: true, schemaWide: true };
   }
@@ -282,7 +343,11 @@ function analyzeSingleStatement(
       if (hasMultiTargetOrSetSchema(tokens, parsed.nextIdx, endIdx, false, true)) {
         return { isDdl: true, schemaWide: true };
       }
-      return { isDdl: true, target: parsed.target };
+      return {
+        isDdl: true,
+        target: parsed.target,
+        unqualified: !parsed.qualified,
+      };
     }
     return { isDdl: true, schemaWide: true };
   }
@@ -295,6 +360,8 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
 
   let hasDdl = false;
   let schemaWide = false;
+  let searchPathChanged = false;
+  let hasUnqualifiedTarget = false;
   const targetsByKey = new Map<string, DdlTableTarget>();
 
   let stmtStart = 0;
@@ -306,6 +373,9 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
       stmtStart = i + 1;
       continue;
     }
+    if (modifiesSearchPath(tokens, stmtStart, i)) {
+      searchPathChanged = true;
+    }
     const result = analyzeSingleStatement(tokens, stmtStart, i);
     stmtStart = i + 1;
     if (!result.isDdl) {
@@ -315,6 +385,9 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
     if (result.schemaWide) {
       schemaWide = true;
     } else if (result.target !== undefined) {
+      if (result.unqualified === true) {
+        hasUnqualifiedTarget = true;
+      }
       targetsByKey.set(
         describeCacheKey(result.target.schema, result.target.table),
         result.target,
@@ -323,7 +396,7 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
   }
 
   if (!hasDdl) return null;
-  if (schemaWide || targetsByKey.size === 0) {
+  if (schemaWide || (searchPathChanged && hasUnqualifiedTarget) || targetsByKey.size === 0) {
     return { targets: "all" };
   }
   return { targets: Array.from(targetsByKey.values()) };

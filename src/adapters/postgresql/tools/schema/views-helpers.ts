@@ -1,0 +1,228 @@
+/**
+ * PostgreSQL Schema Tools - View Helpers
+ *
+ * Shared list/filter/truncation helpers and comment/quote-aware trailing
+ * semicolon stripping for `pg_list_views` and `pg_create_view`.
+ */
+
+import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { ValidationError } from "../../../../types/errors.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+
+const VIEW_EXTENSION_ALIASES: Record<string, string> = {
+  pgvector: "vector",
+  partman: "pg_partman",
+  fuzzymatch: "fuzzystrmatch",
+  fuzzy: "fuzzystrmatch",
+};
+
+export const MAX_VIEW_DEF_CHARS = 4096;
+
+export function appendViewExcludeConditions(
+  exclude: readonly unknown[],
+  queryParams: unknown[],
+  conditions: string[],
+): void {
+  const normalizedExclude = exclude.flatMap((s: unknown) => {
+    const str = String(s);
+    const alias = Object.hasOwn(VIEW_EXTENSION_ALIASES, str)
+      ? VIEW_EXTENSION_ALIASES[str]
+      : undefined;
+    return alias !== undefined && alias !== str ? [str, alias] : [str];
+  });
+  const uniqueExclude = [...new Set(normalizedExclude)];
+  queryParams.push(uniqueExclude);
+  const param = `$${String(queryParams.length)}`;
+  conditions.push(`NOT (n.nspname = ANY(${param}::text[]))`);
+  conditions.push(`NOT EXISTS (
+                      SELECT 1 FROM pg_depend d
+                      JOIN pg_extension e ON d.refobjid = e.oid
+                      WHERE d.objid = c.oid
+                      AND d.classid = 'pg_class'::regclass
+                      AND d.refclassid = 'pg_extension'::regclass
+                      AND d.deptype = 'e'
+                      AND e.extname = ANY(${param}::text[])
+                  )`);
+}
+
+export function truncateViewDefinitions(
+  views: Record<string, unknown>[],
+  truncateLimit: number,
+): { views: Record<string, unknown>[]; truncatedCount: number } {
+  let truncatedCount = 0;
+  const effectiveLimit =
+    truncateLimit > 0
+      ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
+      : MAX_VIEW_DEF_CHARS;
+  const scanCap = Math.min(Math.max(effectiveLimit * 2, 512), 16_384);
+  const updated = views.map((v) => {
+    const { total_count: _tc, ...next } = v;
+    if (typeof v["schema"] === "string") {
+      next["schema"] = fenceMetadataIdentifier(v["schema"]);
+    }
+    if (typeof v["name"] === "string") {
+      next["name"] = fenceMetadataIdentifier(v["name"]);
+    }
+    const def = v["definition"];
+    if (typeof def === "string") {
+      // Bound input before full regex/literal redaction while leaving margin for literal masking
+      const bounded = def.length > scanCap ? def.slice(0, scanCap) : def;
+      const redacted = redactPgSqlLiterals(sanitizeLogText(bounded));
+      const isTruncated = def.length > scanCap || redacted.length > effectiveLimit;
+      if (isTruncated) {
+        truncatedCount++;
+        next["definitionTruncated"] = true;
+      }
+      next["definition"] = fenceUntrustedContent(redacted, effectiveLimit);
+    }
+    return next;
+  });
+  return { views: updated, truncatedCount };
+}
+
+export async function assertViewSchemaExists(
+  adapter: PostgresAdapter,
+  schema: string,
+): Promise<void> {
+  const schemaCheck = await adapter.executeQuery(
+    `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
+    [schema],
+  );
+  if ((schemaCheck.rows?.length ?? 0) === 0) {
+    throw new ValidationError(
+      `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
+    );
+  }
+}
+
+function isIdentStartCode(code: number): boolean {
+  return (
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95 ||
+    code >= 0x80
+  );
+}
+
+function isIdentPartCode(code: number): boolean {
+  return isIdentStartCode(code) || (code >= 48 && code <= 57) || code === 36;
+}
+
+function isDollarTagPartCode(code: number): boolean {
+  return isIdentStartCode(code) || (code >= 48 && code <= 57);
+}
+
+/**
+ * [INVARIANT]: Matches PostgreSQL dollar-quoting rules (`$$...$$` or `$tag$...$tag$`)
+ * without matching positional parameters (`$1`). Unterminated tags consume to EOF.
+ */
+function trySkipDollarQuote(query: string, start: number): number | null {
+  const len = query.length;
+  let tagEnd = start + 1;
+  if (tagEnd < len && query[tagEnd] !== "$") {
+    if (!isIdentStartCode(query.charCodeAt(tagEnd))) return null;
+    tagEnd++;
+    while (tagEnd < len && query[tagEnd] !== "$") {
+      if (!isDollarTagPartCode(query.charCodeAt(tagEnd))) return null;
+      tagEnd++;
+    }
+  }
+  if (tagEnd >= len || query[tagEnd] !== "$") return null;
+  const tag = query.slice(start, tagEnd + 1);
+  const closeIdx = query.indexOf(tag, tagEnd + 1);
+  return closeIdx === -1 ? len : closeIdx + tag.length;
+}
+
+function skipQuotedToken(
+  query: string,
+  start: number,
+  quote: string,
+  allowBackslashEscape = false,
+): number {
+  const len = query.length;
+  let i = start + 1;
+  while (i < len) {
+    const ch = query[i];
+    if (allowBackslashEscape && ch === "\\") {
+      i += i + 1 < len ? 2 : 1;
+      continue;
+    }
+    if (ch !== quote) {
+      i++;
+      continue;
+    }
+    i++;
+    if (query[i] === quote) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+/**
+ * Strip trailing statement-terminating semicolons while skipping SQL comments,
+ * dollar-quoted strings, E-strings, quoted strings/identifiers, and whitespace so
+ * `WITH ... CHECK OPTION` is never appended after a stray `;`.
+ */
+export function stripTrailingViewSemicolons(query: string): string {
+  const len = query.length;
+  let lastNonSemiEnd = 0;
+  let i = 0;
+  while (i < len) {
+    const ch = query[i];
+    const next = query[i + 1];
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === ";") {
+      i++;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      i += 2;
+      while (i < len && query[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      let depth = 1;
+      while (i < len && depth > 0) {
+        if (query[i] === "/" && query[i + 1] === "*") {
+          depth++;
+          i += 2;
+        } else if (query[i] === "*" && query[i + 1] === "/") {
+          depth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    if (ch === "$") {
+      const end = trySkipDollarQuote(query, i);
+      if (end !== null) {
+        i = end;
+        lastNonSemiEnd = i;
+        continue;
+      }
+    }
+    if (ch === "'" || ch === '"') {
+      const prev = i > 0 ? query[i - 1] : undefined;
+      const isEscapeString =
+        ch === "'" &&
+        (prev === "E" || prev === "e") &&
+        (i < 2 || !isIdentPartCode(query.charCodeAt(i - 2)));
+      i = skipQuotedToken(query, i, ch, isEscapeString);
+      lastNonSemiEnd = i;
+      continue;
+    }
+    i++;
+    lastNonSemiEnd = i;
+  }
+  return query.slice(0, lastNonSemiEnd).trim();
+}

@@ -834,5 +834,60 @@ describe("Pgcrypto Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
     });
+
+    it("enforces strict integer bounds on count, length, and iterations", async () => {
+      const uuidTool = findTool("pg_pgcrypto_gen_random_uuid")!;
+      for (const badCount of ["abc", 1.5, 0, 101]) {
+        const res = (await uuidTool.handler({ count: badCount }, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: Array.from({ length: 2 }, () => ({ uuid: "550e8400-e29b-41d4-a716-446655440000" })),
+      });
+      const okUuid = (await uuidTool.handler({ count: "2" }, mockContext)) as {
+        count: number;
+      };
+      expect(okUuid.count).toBe(2);
+
+      const bytesTool = findTool("pg_pgcrypto_gen_random_bytes")!;
+      for (const badLen of ["abc", 1.5, 0, 1025]) {
+        const res = (await bytesTool.handler({ length: badLen }, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ random_bytes: "deadbeef" }],
+      });
+      const okBytes = (await bytesTool.handler({ length: "10" }, mockContext)) as {
+        length: number;
+      };
+      expect(okBytes.length).toBe(10);
+
+      const saltTool = findTool("pg_pgcrypto_gen_salt")!;
+      for (const input of [
+        { type: "bf", iterations: "abc" },
+        { type: "bf", iterations: 1.5 },
+        { type: "bf", iterations: 3 },
+        { type: "bf", iterations: 32 },
+        { type: "xdes", iterations: 2 },
+        { type: "xdes", iterations: 16_777_216 },
+      ]) {
+        const res = (await saltTool.handler(input, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ salt: "$2a$10$salt" }],
+      });
+      await saltTool.handler({ type: "bf", iterations: "10" }, mockContext);
+      expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
+        expect.stringContaining("gen_salt($1, $2)"),
+        ["bf", 10],
+      );
+    });
   });
 });

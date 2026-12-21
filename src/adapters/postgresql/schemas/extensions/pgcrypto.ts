@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
 // =============================================================================
 // Input Schemas
@@ -167,18 +167,21 @@ export const PgcryptoGenRandomUuidSchemaBase = z.object({
 export const PgcryptoGenRandomUuidSchema = z
   .object({
     count: z
-      .preprocess(coerceNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int({ error: "Number of UUIDs must be an integer" })
+          .min(1, { error: "Number of UUIDs must be between 1 and 100" })
+          .max(100, { error: "Number of UUIDs must be between 1 and 100" })
+          .refine(Number.isSafeInteger, {
+            error: "Number of UUIDs must be a safe integer between 1 and 100",
+          })
+          .optional(),
+      )
       .describe("Number of UUIDs to generate (default: 1, max: 100)"),
   })
-  .default({})
-  .refine(
-    (data) =>
-      data.count === undefined || (data.count >= 1 && data.count <= 100),
-    {
-      error: "Number of UUIDs must be between 1 and 100",
-      path: ["count"],
-    },
-  );
+  .default({});
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -197,7 +200,21 @@ export const PgcryptoRandomBytesSchemaBase = z.object({
 export const PgcryptoRandomBytesSchema = z
   .object({
     length: z
-      .preprocess(coerceNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int({ error: "Number of random bytes must be an integer" })
+          .min(1, { error: "Number of random bytes must be between 1 and 1024" })
+          .max(1024, {
+            error: "Number of random bytes must be between 1 and 1024",
+          })
+          .refine(Number.isSafeInteger, {
+            error:
+              "Number of random bytes must be a safe integer between 1 and 1024",
+          })
+          .optional(),
+      )
       .describe("Number of random bytes to generate (1-1024)"),
     encoding: z
       .enum(["hex", "base64", "raw"])
@@ -207,15 +224,7 @@ export const PgcryptoRandomBytesSchema = z
   .refine((data) => data.length !== undefined, {
     error: "length is required",
     path: ["length"],
-  })
-  .refine(
-    (data) =>
-      data.length === undefined || (data.length >= 1 && data.length <= 1024),
-    {
-      error: "Number of random bytes must be between 1 and 1024",
-      path: ["length"],
-    },
-  );
+  });
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
@@ -234,14 +243,45 @@ export const PgcryptoGenSaltSchemaBase = z.object({
 /**
  * Schema for generating password salt.
  */
-export const PgcryptoGenSaltSchema = z.object({
-  type: z
-    .enum(["bf", "md5", "xdes", "des"])
-    .describe("Salt type: bf (bcrypt, recommended), md5, xdes, or des"),
-  iterations: z
-    .preprocess(coerceNumber, z.number().optional())
-    .describe("Iteration count (for bf: 4-31, for xdes: odd 1-16777215)"),
-});
+export const PgcryptoGenSaltSchema = z
+  .object({
+    type: z
+      .enum(["bf", "md5", "xdes", "des"])
+      .describe("Salt type: bf (bcrypt, recommended), md5, xdes, or des"),
+    iterations: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int({ error: "iterations must be an integer" })
+          .min(1, { error: "iterations must be between 1 and 16777215" })
+          .max(16_777_215, {
+            error: "iterations must be between 1 and 16777215",
+          })
+          .refine(Number.isSafeInteger, {
+            error: "iterations must be a safe integer between 1 and 16777215",
+          })
+          .optional(),
+      )
+      .describe("Iteration count (for bf: 4-31, for xdes: odd 1-16777215)"),
+  })
+  .superRefine((data, ctx) => {
+    if (data.iterations === undefined) return;
+    if (data.type === "bf" && (data.iterations < 4 || data.iterations > 31)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["iterations"],
+        message: "Blowfish (bf) iterations must be between 4 and 31",
+      });
+    } else if (data.type === "xdes" && data.iterations % 2 === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["iterations"],
+        message:
+          "Extended DES (xdes) iterations must be an odd integer between 1 and 16777215",
+      });
+    }
+  });
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
