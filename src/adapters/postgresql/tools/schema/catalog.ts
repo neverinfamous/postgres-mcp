@@ -237,8 +237,8 @@ async function handleListFunctions(
                           ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
                         )
                         SELECT schema, name,
-                          pg_get_function_arguments(oid) as arguments,
-                          pg_get_function_result(oid) as returns,
+                          LEFT(pg_get_function_arguments(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as arguments,
+                          LEFT(pg_get_function_result(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as returns,
                           language, volatility
                         FROM page
                         ORDER BY schema, name`;
@@ -450,7 +450,7 @@ async function handleListConstraints(
       WHERE ${whereClause} ORDER BY n.nspname, c.relname, con.conname ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
     )
     SELECT schema, table_name, name, CASE contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key' WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' END as type,
-      pg_get_constraintdef(oid) as definition FROM page ORDER BY schema, table_name, name`;
+      LEFT(pg_get_constraintdef(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as definition FROM page ORDER BY schema, table_name, name`;
 
     const result =
       queryParams.length > 0

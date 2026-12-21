@@ -39,34 +39,49 @@ export function fenceMetadataSqlExpr(sql: string): string {
   );
 }
 
+export function fenceMetadataIdentifier(id: string): string {
+  return SIMPLE_IDENTIFIER_RE.test(id) ? id : fenceMetadataComment(id);
+}
+
 export function fenceIndexColumns<T extends { columns: string[] }>(
   indexes: T[],
 ): T[] {
   return indexes.map((idx) => {
-    if (!Array.isArray(idx.columns)) return idx;
+    const nextIdx = { ...idx };
+    const name: unknown = Reflect.get(idx, "name");
+    const tableName: unknown = Reflect.get(idx, "tableName");
+    const schemaName: unknown = Reflect.get(idx, "schemaName");
+    if (typeof name === "string") Reflect.set(nextIdx, "name", fenceMetadataIdentifier(name));
+    if (typeof tableName === "string") Reflect.set(nextIdx, "tableName", fenceMetadataIdentifier(tableName));
+    if (typeof schemaName === "string") Reflect.set(nextIdx, "schemaName", fenceMetadataIdentifier(schemaName));
+    if (!Array.isArray(idx.columns)) return nextIdx;
     let changed = false;
     const cols = idx.columns.map((col) => {
       if (SIMPLE_IDENTIFIER_RE.test(col)) return col;
       changed = true;
       return fenceMetadataSqlExpr(col);
     });
-    return changed ? { ...idx, columns: cols } : idx;
+    return changed ? { ...nextIdx, columns: cols } : nextIdx;
   });
 }
 
 export function fenceTableCommentList<
   T extends { comment?: string | undefined },
 >(tables: T[]): T[] {
-  return tables.map((t) =>
-    t.comment !== undefined
-      ? { ...t, comment: fenceMetadataComment(t.comment) }
-      : t,
-  );
+  return tables.map((t) => {
+    const next = { ...t };
+    const name: unknown = Reflect.get(t, "name");
+    const schema: unknown = Reflect.get(t, "schema");
+    if (typeof name === "string") Reflect.set(next, "name", fenceMetadataIdentifier(name));
+    if (typeof schema === "string") Reflect.set(next, "schema", fenceMetadataIdentifier(schema));
+    if (t.comment !== undefined) next.comment = fenceMetadataComment(t.comment);
+    return next;
+  });
 }
 
 export function fenceTableInfo(info: TableInfo): TableInfo {
   const columns = info.columns?.map((col) => {
-    let next = col;
+    let next = { ...col, name: fenceMetadataIdentifier(col.name) };
     if (col.comment !== undefined) {
       next = { ...next, comment: fenceMetadataComment(col.comment) };
     }
@@ -93,14 +108,19 @@ export function fenceTableInfo(info: TableInfo): TableInfo {
       )
     : undefined;
 
-  const constraints = info.constraints?.map((c) =>
-    c.definition !== undefined
-      ? { ...c, definition: fenceMetadataSqlExpr(c.definition) }
-      : c,
-  );
+  const constraints = info.constraints?.map((c) => {
+    const next = { ...c, name: fenceMetadataIdentifier(c.name) };
+    return c.definition !== undefined
+      ? { ...next, definition: fenceMetadataSqlExpr(c.definition) }
+      : next;
+  });
 
   return {
     ...info,
+    name: fenceMetadataIdentifier(info.name),
+    ...(info.schema !== undefined
+      ? { schema: fenceMetadataIdentifier(info.schema) }
+      : {}),
     ...(info.comment !== undefined
       ? { comment: fenceMetadataComment(info.comment) }
       : {}),

@@ -60,7 +60,9 @@ export function createListSchemasTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         schema.parse(params ?? {});
-        const schemas = await adapter.listSchemas();
+        const schemas = (await adapter.listSchemas()).map((s) =>
+          sanitizeLogText(s),
+        );
         return { schemas, count: schemas.length };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_list_schemas" });

@@ -21,11 +21,62 @@ import {
   DuplicateIndexesSchemaBase,
   DuplicateIndexesSchema,
 } from "../../schemas/index.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   resolveTotalCount,
   toNum,
   validatePerformanceTableExists,
 } from "./helpers.js";
+
+function mapUnusedIndexRow(row: Record<string, unknown>): Record<string, unknown> {
+  const { total_count: _tc, ...rest } = row;
+  return {
+    ...rest,
+    ...(typeof row["schemaname"] === "string"
+      ? { schemaname: fenceMetadataIdentifier(row["schemaname"]) }
+      : {}),
+    ...(typeof row["table_name"] === "string"
+      ? { table_name: fenceMetadataIdentifier(row["table_name"]) }
+      : {}),
+    ...(typeof row["index_name"] === "string"
+      ? { index_name: fenceMetadataIdentifier(row["index_name"]) }
+      : {}),
+    scans: toNum(row["scans"]),
+    tuples_read: toNum(row["tuples_read"]),
+    size_bytes: toNum(row["size_bytes"]),
+  };
+}
+
+function mapDuplicateIndexRow(row: Record<string, unknown>): Record<string, unknown> {
+  const { total_count: _tc, ...rest } = row;
+  const fenceArr = (val: unknown): unknown =>
+    Array.isArray(val)
+      ? val.map((c: unknown) =>
+          typeof c === "string" ? fenceMetadataIdentifier(c) : c,
+        )
+      : val;
+  return {
+    ...rest,
+    ...(typeof rest["schemaname"] === "string"
+      ? { schemaname: fenceMetadataIdentifier(rest["schemaname"]) }
+      : {}),
+    ...(typeof rest["tablename"] === "string"
+      ? { tablename: fenceMetadataIdentifier(rest["tablename"]) }
+      : {}),
+    ...(typeof rest["index1"] === "string"
+      ? { index1: fenceMetadataIdentifier(rest["index1"]) }
+      : {}),
+    ...(typeof rest["index2"] === "string"
+      ? { index2: fenceMetadataIdentifier(rest["index2"]) }
+      : {}),
+    ...(rest["index1_columns"] !== undefined
+      ? { index1_columns: fenceArr(rest["index1_columns"]) }
+      : {}),
+    ...(rest["index2_columns"] !== undefined
+      ? { index2_columns: fenceArr(rest["index2_columns"]) }
+      : {}),
+  };
+}
 
 async function queryUnusedIndexesSummary(
   adapter: PostgresAdapter,
@@ -144,17 +195,7 @@ export async function handleUnusedIndexes(
       queryParams,
     );
     const rowTotal = result.rows?.[0]?.["total_count"];
-    const unusedIndexes = (result.rows ?? []).map(
-      (row: Record<string, unknown>) => {
-        const { total_count: _tc, ...rest } = row;
-        return {
-          ...rest,
-          scans: toNum(row["scans"]),
-          tuples_read: toNum(row["tuples_read"]),
-          size_bytes: toNum(row["size_bytes"]),
-        };
-      },
-    );
+    const unusedIndexes = (result.rows ?? []).map(mapUnusedIndexRow);
 
     const response: Record<string, unknown> = {
       success: true as const,
@@ -270,9 +311,7 @@ export async function handleDuplicateIndexes(
       queryParams,
     );
     const rowTotal = result.rows?.[0]?.["total_count"];
-    const duplicates = (result.rows ?? []).map(
-      ({ total_count: _tc, ...rest }) => rest,
-    );
+    const duplicates = (result.rows ?? []).map(mapDuplicateIndexRow);
     const response: Record<string, unknown> = {
       success: true as const,
       duplicateIndexes: duplicates,
