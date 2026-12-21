@@ -185,6 +185,7 @@ export function serializeWithTokenEstimate(
   payload: Record<string, unknown>,
   pretty = false,
 ): string {
+  // [INVARIANT]: Append _meta last so lastIndexOf() splices the outer envelope field in one pass.
   let envelope: Record<string, unknown>;
   if (Object.hasOwn(payload, "_meta")) {
     const { _meta: _ignored, ...rest } = payload;

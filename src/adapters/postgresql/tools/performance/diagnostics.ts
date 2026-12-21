@@ -28,10 +28,6 @@ import {
   DiagnoseInputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// Health Rating Helpers
-// =============================================================================
-
 function sanitizeRowStrings(row: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
   for (const k of keys) {
@@ -72,10 +68,6 @@ const statusWeight: Record<HealthRating, number> = {
 
 const toNum = (val: unknown): number =>
   val === null || val === undefined ? 0 : Number(val);
-
-// =============================================================================
-// Diagnostic Sections
-// =============================================================================
 
 async function diagnoseSlowQueries(
   adapter: PostgresAdapter,
@@ -380,10 +372,6 @@ async function diagnoseTopTables(
     recommendations,
   };
 }
-
-// =============================================================================
-// Tool Factory
-// =============================================================================
 
 async function handleDiagnose(
   adapter: PostgresAdapter,

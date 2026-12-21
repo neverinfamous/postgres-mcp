@@ -56,7 +56,6 @@ export const ReadQuerySchemaBase = z.object({
     .describe("Rows per streamed MCP progress chunk (default: 10)"),
 });
 
-// Internal parsing schema - sql optional for alias resolution
 const ReadQueryParseSchema = ReadQuerySchemaBase;
 
 // Transformed schema with alias resolution (for handler parsing)
@@ -88,7 +87,6 @@ export const WriteQuerySchemaBase = z.object({
   tx: z.string().optional().describe("Alias for transactionId"),
 });
 
-// Internal parsing schema - sql optional for alias resolution
 const WriteQueryParseSchema = z.object({
   sql: z.string().optional().describe("INSERT/UPDATE/DELETE query to execute"),
   query: z.string().optional().describe("Alias for sql"),
@@ -188,7 +186,6 @@ export const DescribeTableSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal parsing schema - table optional for alias resolution
 const DescribeTableParseSchema = z.object({
   table: z
     .string()

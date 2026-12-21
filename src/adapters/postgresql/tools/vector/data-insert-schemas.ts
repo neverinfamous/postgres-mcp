@@ -1,8 +1,7 @@
 /**
  * PostgreSQL pgvector - Insert Tool Input Schemas
  *
- * Extracted from data-insert.ts to stay below the 500-line file ceiling while
- * keeping MCP-visible *SchemaBase definitions aligned with handler parsing.
+ * MCP-visible *SchemaBase and handler-parsed input schemas for pg_vector_insert and pg_vector_batch_insert.
  */
 
 import { z } from "zod";

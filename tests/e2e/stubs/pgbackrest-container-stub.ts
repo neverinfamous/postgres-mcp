@@ -2,7 +2,7 @@
  * Containerized POSIX pgBackRest CLI stub for E2E tests.
  *
  * [BOUNDARY]: Writes explicit LF-only (`\n`) POSIX shell bytes to a UUID-suffixed
- * container path (`/tmp/pgbackrest-e2e-<8hex>.sh`) with strict `case` dispatch
+ * container path (`/tmp/pgbackrest-e2e-<16hex>.sh`) with strict `case` dispatch
  * (zero `eval`, zero shell interpolation on the host via `execFileSync`), and
  * deletes the stub unconditionally in `cleanup()`.
  */
@@ -23,7 +23,7 @@ const POSIX_STUB_SCRIPT = [
   'cmd=""',
   'for arg in "$@"; do',
   '  case "$arg" in',
-  "    version|info|check|verify|archive-get|archive-push|backup|expire|stanza-create|stanza-upgrade|restore)",
+  "    version|info|check|verify|backup|expire|stanza-create|stanza-upgrade|restore)",
   '      cmd="$arg"',
   "      break",
   "      ;;",

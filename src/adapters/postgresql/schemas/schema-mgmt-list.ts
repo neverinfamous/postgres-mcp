@@ -8,10 +8,6 @@
 import { z } from "zod";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 
-// =============================================================================
-// List Sequences & Views Schemas - Split Schema pattern for MCP visibility
-// =============================================================================
-
 export const ListSequencesSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name"),
   limit: z
@@ -67,10 +63,6 @@ export const ListViewsSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
-// List Functions Schema - Split Schema pattern for MCP visibility
-// =============================================================================
-
 /**
  * Base schema for listing functions - used for MCP inputSchema visibility.
  * All parameters are visible to MCP clients.
@@ -109,10 +101,6 @@ export const ListFunctionsSchema = z.preprocess(
   }),
 );
 
-// =============================================================================
-// List Triggers Schema - Split Schema pattern for MCP visibility
-// =============================================================================
-
 export const ListTriggersSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name"),
   table: z.string().optional().describe("Table name"),
@@ -132,10 +120,6 @@ export const ListTriggersSchema = z.preprocess(
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );
-
-// =============================================================================
-// List Constraints Schema - Split Schema pattern for MCP visibility
-// =============================================================================
 
 export const ListConstraintsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),

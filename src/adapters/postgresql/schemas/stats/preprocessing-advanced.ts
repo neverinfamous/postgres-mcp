@@ -52,27 +52,22 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
 
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Alias: column → valueColumn
   if (result["column"] !== undefined && result["valueColumn"] === undefined) {
     result["valueColumn"] = result["column"];
   }
 
-  // Alias: value → valueColumn
   if (result["value"] !== undefined && result["valueColumn"] === undefined) {
     result["valueColumn"] = result["value"];
   }
 
-  // Alias: time → timeColumn
   if (result["time"] !== undefined && result["timeColumn"] === undefined) {
     result["timeColumn"] = result["time"];
   }
 
-  // Alias: bucket → interval
   if (result["bucket"] !== undefined && result["interval"] === undefined) {
     result["interval"] = result["bucket"];
   }
@@ -80,11 +75,9 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
   if (typeof result["interval"] === "string") {
     result["interval"] = normalizeTimeSeriesInterval(result["interval"]);
   } else if (result["interval"] === undefined) {
-    // Default interval to 'day' if not provided
     result["interval"] = "day";
   }
 
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
@@ -112,7 +105,7 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
 /**
  * Preprocess hypothesis test parameters:
  * - Normalize testType variants: 'ttest', 't-test', 'T_TEST' → 't_test'
- * - Default testType to 't_test' if not provided
+ * - Default testType to 'z_test' when populationStdDev/sigma is provided, else 't_test'
  * - Alias: tableName → table, col → column
  */
 export function preprocessHypothesisParams(input: unknown): unknown {
@@ -122,12 +115,10 @@ export function preprocessHypothesisParams(input: unknown): unknown {
 
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Alias: col → column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
@@ -151,12 +142,10 @@ export function preprocessHypothesisParams(input: unknown): unknown {
     ) {
       result["testType"] = "z_test";
     } else {
-      // Default testType to 't_test' if not provided
       result["testType"] = "t_test";
     }
   }
 
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
@@ -202,15 +191,12 @@ export function preprocessDistributionParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
-  // Alias: col → column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
@@ -243,15 +229,12 @@ export function preprocessSamplingParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
-  // Alias: columns → select
   if (result["columns"] !== undefined && result["select"] === undefined) {
     result["select"] = result["columns"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }

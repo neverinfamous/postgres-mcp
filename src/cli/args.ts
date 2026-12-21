@@ -190,6 +190,7 @@ function applyMappedFlag(
       saKey === "pgPassword" ||
       saKey === "pgbouncerPassword" ||
       saKey === "patroniPassword";
+    // [INTENT]: Password flags (and --tool-filter below) check nextArg === undefined instead of hasValue() because values may legitimately start with "-".
     if (isPassword) {
       if (nextArg === undefined) throw new ValidationError(`Missing value for ${arg}`);
       acc[saKey] = nextArg;

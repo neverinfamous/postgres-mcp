@@ -239,7 +239,7 @@ function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
 /**
  * Read and parse JSON body from an incoming request.
  * Returns undefined for GET/DELETE/OPTIONS (no body expected).
- * Enforces maxBodySize, JSON nesting depth (`<= 32`), and batch array size (`<= 16`).
+ * Enforces maxBodySize, JSON nesting depth (`<= 32`), and batch array size (`<= 16`). [SIDE-EFFECT]: `payload_too_large` writes HTTP 413 to `res` before rejecting; `parse_error` and `invalid_request` leave `res` unwritten.
  */
 export async function readBody(
   req: IncomingMessage,

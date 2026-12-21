@@ -40,7 +40,7 @@ export function getBaseURL(testInfo: TestInfo): string {
  * Create a connected MCP client via Streamable HTTP transport.
  * Caller is responsible for calling `client.close()` in a finally block.
  *
- * @param baseURL - Server base URL. Defaults to `http://127.0.0.1:3000`.
+ * @param baseURL - Server base URL. Defaults to `process.env.MCP_TEST_URL` or `http://127.0.0.1:3000`.
  */
 export async function createClient(baseURL?: string): Promise<Client> {
   const url = new URL(
@@ -205,6 +205,7 @@ process.once("exit", () => {
  * @param port - Port to run the server on.
  * @param extraArgs - Additional CLI arguments (e.g., `--oauth-enabled`).
  * @param label - Debug label for error messages.
+ * @param envOverrides - Optional environment variable overrides for the spawned process.
  */
 export async function startServer(
   port: number,
@@ -312,7 +313,7 @@ export function stopServer(port: number): void {
 }
 
 /**
- * Stop multiple servers concurrently without throwing on already-exited processes.
+ * Stop multiple servers sequentially without throwing on already-exited processes.
  */
 export async function stopServers(ports: readonly number[]): Promise<void> {
   await Promise.allSettled(ports.map((port) => Promise.resolve(stopServer(port))));

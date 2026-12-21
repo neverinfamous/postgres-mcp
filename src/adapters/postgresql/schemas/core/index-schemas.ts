@@ -47,10 +47,8 @@ const GetIndexesSchemaStrict = GetIndexesSchemaBase.extend({
 });
 
 // Transformed schema with alias resolution and schema.table parsing
-// Note: table is now optional - when omitted, lists all indexes in database
 export const GetIndexesSchema = z
   .preprocess((val: unknown) => {
-    // First apply default empty object, then preprocess table params
     const result = preprocessTableParams(val ?? {});
     return result;
   }, GetIndexesSchemaStrict)
@@ -70,12 +68,10 @@ function preprocessCreateIndexParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName → table
   if (result["table"] === undefined && result["tableName"] !== undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&
@@ -114,7 +110,6 @@ function preprocessCreateIndexParams(input: unknown): unknown {
     result["method"] = result["method"].toLowerCase();
   }
 
-  // Normalize type to lowercase
   if (typeof result["type"] === "string") {
     result["type"] = result["type"].toLowerCase();
   }
@@ -159,16 +154,12 @@ export const CreateIndexSchemaBase = z.object({
 export const CreateIndexSchema = z
   .preprocess(preprocessCreateIndexParams, CreateIndexSchemaBase)
   .transform((data) => {
-    // Resolve table from aliases: table, tableName
     const table = data.table ?? data.tableName ?? "";
 
-    // Handle column → columns smoothing (wrap string in array)
     const columns = data.columns ?? (data.column ? [data.column] : []);
 
-    // Resolve index name from all aliases: name, indexName, index
     let name = data.name ?? data.indexName ?? data.index ?? "";
 
-    // Auto-generate index name if not provided: idx_{table}_{columns}
     if (name === "" && table !== "" && columns.length > 0) {
       name = `idx_${table}_${columns.join("_")}`;
     }

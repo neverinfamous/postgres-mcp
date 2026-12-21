@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Core Tools - Index Operations
  *
- * Index listing and creation tools.
+ * Index listing, creation, and deletion tools.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

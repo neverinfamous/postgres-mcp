@@ -192,10 +192,6 @@ function appendExcludeConditions(
                   )`);
 }
 
-// =============================================================================
-// pg_list_functions
-// =============================================================================
-
 async function handleListFunctions(
   adapter: PostgresAdapter,
   params: unknown,
@@ -277,7 +273,6 @@ export function createListFunctionsTool(
     description:
       "List user-defined functions with optional filtering. Use exclude (array) to filter out extension functions. Default limit=50 may need increasing for busy databases.",
     group: "schema",
-    // Use base schema for MCP visibility - ensures parameters are visible in Direct Tool Calls
     inputSchema: ListFunctionsSchemaBase,
     outputSchema: ListFunctionsOutputSchema,
     annotations: readOnly("List Functions"),
@@ -286,10 +281,6 @@ export function createListFunctionsTool(
       handleListFunctions(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_list_triggers
-// =============================================================================
 
 async function handleListTriggers(
   adapter: PostgresAdapter,
@@ -383,16 +374,13 @@ export function createListTriggersTool(
   };
 }
 
-// =============================================================================
-// pg_list_constraints
-// =============================================================================
-
 function buildConstraintWhereClause(
   schema: string | undefined,
   table: string | undefined,
   type: string | undefined,
   queryParams: unknown[],
 ): string {
+  // [INVARIANT]: Exclude PG 17+ NOT NULL catalog rows ('n') not mapped by the 4-type CASE below.
   let whereClause =
     "n.nspname NOT IN ('pg_catalog', 'information_schema') AND con.contype != 'n'";
   if (schema !== undefined && schema !== "") {

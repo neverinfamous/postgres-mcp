@@ -41,10 +41,6 @@ import {
   DropSequenceOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_list_schemas
-// =============================================================================
-
 const SEQUENCE_IDENT_KEYS = ["schema", "name", "owned_by"] as const;
 
 export function createListSchemasTool(
@@ -72,10 +68,6 @@ export function createListSchemasTool(
     },
   };
 }
-
-// =============================================================================
-// pg_create_schema
-// =============================================================================
 
 export function createCreateSchemaTool(
   adapter: PostgresAdapter,
@@ -134,10 +126,6 @@ export function createCreateSchemaTool(
     },
   };
 }
-
-// =============================================================================
-// pg_drop_schema
-// =============================================================================
 
 export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
   return {
@@ -198,10 +186,6 @@ export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
     },
   };
 }
-
-// =============================================================================
-// pg_list_sequences
-// =============================================================================
 
 async function handleListSequences(
   adapter: PostgresAdapter,
@@ -299,10 +283,6 @@ export function createListSequencesTool(
       handleListSequences(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_create_sequence
-// =============================================================================
 
 function appendSequenceOptions(
   parts: string[],
@@ -418,10 +398,6 @@ export function createCreateSequenceTool(
       handleCreateSequence(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_drop_sequence
-// =============================================================================
 
 export function createDropSequenceTool(
   adapter: PostgresAdapter,

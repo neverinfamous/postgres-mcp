@@ -62,8 +62,7 @@ export const DropSchemaSchema = z
     error: "name (or schema alias) is required",
   });
 
-// Base schema for MCP visibility (shows both name and sequenceName)
-// Exported so MCP Direct Tool Calls can show parameter schema
+// Base schema for MCP visibility (shows name, sequenceName, and sequence aliases)
 export const CreateSequenceSchemaBase = z.object({
   name: z.string().optional().describe("Sequence name"),
   sequenceName: z.string().optional().describe("Alias for name"),
@@ -135,7 +134,7 @@ function preprocessCreateSequenceParams(input: unknown): unknown {
     }
   }
 
-  // Handle case-insensitive aliases for Postgres defaults
+  // Accept lowercase SQL keyword spellings (maxvalue/minvalue) as aliases
   if (result["maxValue"] === undefined && result["maxvalue"] !== undefined) {
     result["maxValue"] = result["maxvalue"];
   }
@@ -204,8 +203,7 @@ export const CreateSequenceSchema = z.preprocess(
 // Valid checkOption values for views
 const CHECK_OPTION_VALUES = ["cascaded", "local", "none"] as const;
 
-// Base schema for MCP visibility (shows both name and viewName, query/sql/definition)
-// Exported so MCP Direct Tool Calls can show parameter schema
+// Base schema for MCP visibility (shows name, viewName, view, query, sql, and definition)
 export const CreateViewSchemaBase = z.object({
   name: z
     .string()
