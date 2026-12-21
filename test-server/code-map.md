@@ -229,6 +229,7 @@ src/
 │   │
 │   └── postgresql/                 # ── PostgreSQL adapter (pg) ──
 │       ├── adapter-cache.ts        # Metadata & capability probe cache helpers
+│       ├── metadata-fencing.ts     # Per-response nonce fencing helpers for DB metadata
 │       ├── postgres-adapter.ts     # PostgresAdapter class (extends DatabaseAdapter)
 │       ├── tool-registry.ts        # PostgreSQL tool group registration helpers
 │       ├── transaction-operations.ts  # Transaction helper operations (extracted from adapter)
@@ -372,6 +373,7 @@ Each handler file registers tools with `group` labels.
 |                   | `partitioning/create-table.ts`       | 1     | `pg_create_partitioned_table`                                                                                                                                                                                                    |
 | **vector**        | `vector/data.ts`                     | 2     | `pg_vector_create_extension`, `pg_vector_add_column`                                                                                                                                                                             |
 |                   | `vector/data-insert.ts`              | 2     | `pg_vector_insert`, `pg_vector_batch_insert`                                                                                                                                                                                     |
+|                   | `vector/data-insert-schemas.ts`      | —     | Shared Zod input/output schemas for `pg_vector_insert` and `pg_vector_batch_insert`                                                                                                                                              |
 |                   | `vector/search.ts`                   | 2     | `pg_vector_search`, `pg_vector_create_index`                                                                                                                                                                                     |
 |                   | `vector/search-advanced.ts`          | 1     | `pg_hybrid_search`                                                                                                                                                                                                               |
 |                   | `vector/performance.ts`              | 1     | `pg_vector_performance`                                                                                                                                                                                                          |

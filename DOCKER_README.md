@@ -280,7 +280,7 @@ services:
 
 ## 📁 Volumes, Persistence & Non-Root Permissions
 
-The container runs as non-root `appuser` (UID `1001`, GID `1001`). Bind-mounted host directories for `--audit-log`, the `SystemDb` SQLite sidecar (`<audit-log>.sqlite`), pre-mutation snapshots, or `--config` files must be readable/writable by `1001:1001`:
+The container runs as non-root `appuser` (UID `1001`, GID `1001`) with `/app` hardened read-only (`root:appgroup`, `a-w`). Writable audit state defaults to the pre-created `0700` directory `/var/lib/postgres-mcp-audit` (`1001:1001`), and bind-mounted host directories for `--audit-log`, the `SystemDb` SQLite sidecar (`<audit-log>.sqlite`), pre-mutation snapshots, or `--config` files must be readable/writable by `1001:1001`:
 
 ```bash
 mkdir -p ./logs && chown 1001:1001 ./logs
@@ -333,7 +333,7 @@ Stateful sessions use `Mcp-Session-Id` and are managed by `StreamableSessionMana
 
 ## 🛡️ Supply Chain & Hardening
 
-- **Non-Root & Stripped Runtime**: Runs as UID `1001` (`appuser`) on `node:24-alpine` with `curl`, `npm`, `npx`, and `corepack` removed from the final image.
+- **Non-Root & Stripped Runtime**: Runs as UID `1001` (`appuser`) on `node:24-alpine` with `curl`, `npm`, `npx`, and `corepack` removed from the final image, `/app` hardened read-only (`root:appgroup`, `a-w`), and writable audit state isolated to `/var/lib/postgres-mcp-audit` (`0700`).
 - **Attestations & CVE Gates**: Multi-arch builds include BuildKit SBOM + `provenance: mode=max` attestations, gated by Docker Scout and Trivy zero-fixable-CVE checks before release.
 - **Automated Hub Sync**: This description is synced to Docker Hub on release tags via `peter-evans/dockerhub-description`.
 
