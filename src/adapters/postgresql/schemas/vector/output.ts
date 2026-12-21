@@ -57,7 +57,6 @@ export const VectorInsertOutputSchema = z
     error: z.string().optional().describe("Error message"),
     expectedDimensions: z.number().optional().describe("Expected dimensions"),
     providedDimensions: z.number().optional().describe("Provided dimensions"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
     requiredParams: z
       .array(z.string())
       .optional()
@@ -477,7 +476,6 @@ export const VectorBatchInsertOutputSchema = z
       .array(z.string())
       .optional()
       .describe("Required parameters missing from input"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector batch insert result");

@@ -244,7 +244,7 @@ async function handleVectorInsert(
       resolvedSchema ?? "public",
       txId,
     );
-    if (missing) return { success: false, ...missing };
+    if (missing) return { success: false, recoverable: false, ...missing };
 
     if (
       parsed.updateExisting === true &&
@@ -421,7 +421,9 @@ async function handleVectorBatchInsert(
     const txId = parsed.transactionId ?? getOptionalTxId(params);
 
     const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
-    if (existenceError !== null) return { success: false, ...existenceError };
+    if (existenceError !== null) {
+      return { success: false, recoverable: false, ...existenceError };
+    }
     if (parsed.vectors.length === 0) return { success: true, rowsInserted: 0, message: "No vectors to insert" };
 
     const chunks = buildBatchInsertChunks(tableName, columnName, parsed.vectors);

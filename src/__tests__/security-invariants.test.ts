@@ -46,12 +46,14 @@ import {
   handleUnusedIndexes,
 } from "../adapters/postgresql/tools/performance/index-analysis.js";
 import { ListTablesSchema } from "../adapters/postgresql/schemas/core/queries.js";
-import { GeometryDistanceSchema } from "../adapters/postgresql/schemas/postgis/basic.js";
+import {
+  GeometryColumnSchema,
+  GeometryDistanceSchema,
+} from "../adapters/postgresql/schemas/postgis/basic.js";
 import { registerSingleResource } from "../adapters/mcp-registry.js";
 import { buildTableDdl } from "../audit/backup-capture.js";
 import { assertSafeSnapshotFilename } from "../audit/backup-sidecar.js";
 import { GeometryBufferSchema } from "../adapters/postgresql/schemas/postgis/advanced.js";
-import { GeometryColumnSchema } from "../adapters/postgresql/schemas/postgis/basic.js";
 import { StatsTopNSchema } from "../adapters/postgresql/schemas/stats/advanced.js";
 import { isPrivateOrReservedIp, validateIpLiteral } from "../auth/ip-cidr.js";
 import {
