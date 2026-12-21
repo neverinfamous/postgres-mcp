@@ -46,6 +46,35 @@ function resolveIndexLimit(
   return raw;
 }
 
+async function listAllIndexes(
+  adapter: PostgresAdapter,
+  schema: string | undefined,
+  limit: number | undefined,
+): Promise<Record<string, unknown>> {
+  const effectiveLimit = resolveIndexLimit(limit, 100);
+  let limited: Awaited<ReturnType<PostgresAdapter["getAllIndexes"]>>;
+  let totalCount: number;
+  if (typeof adapter.getIndexesPage === "function") {
+    const page = await adapter.getIndexesPage(schema, effectiveLimit);
+    limited = page.indexes;
+    totalCount = page.totalCount;
+  } else {
+    const indexes = schema !== undefined ? await adapter.getAllIndexes(schema) : await adapter.getAllIndexes();
+    const filtered = schema !== undefined ? indexes.filter((idx) => idx.schemaName === schema) : indexes;
+    limited = filtered.slice(0, effectiveLimit);
+    totalCount = filtered.length;
+  }
+  return {
+    indexes: limited,
+    count: limited.length,
+    totalCount,
+    ...(totalCount > effectiveLimit && {
+      truncated: true,
+      hint: `Showing ${String(effectiveLimit)} of ${String(totalCount)} indexes. Use 'limit' to see more, 'schema' to filter, or 'table' for specific table.`,
+    }),
+  };
+}
+
 /**
  * Get indexes for a table
  */
@@ -64,29 +93,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, schema, limit } = GetIndexesSchema.parse(params);
 
         if (table === undefined || table === "") {
-          const indexes =
-            schema !== undefined
-              ? await adapter.getAllIndexes(schema)
-              : await adapter.getAllIndexes();
-          const filtered =
-            schema !== undefined
-              ? indexes.filter((idx) => idx.schemaName === schema)
-              : indexes;
-
-          // Apply limit (default 100 for all-indexes query to avoid overwhelming results)
-          const effectiveLimit = resolveIndexLimit(limit, 100);
-          const limited = filtered.slice(0, effectiveLimit);
-          const totalCount = filtered.length;
-
-          return {
-            indexes: limited,
-            count: limited.length,
-            totalCount,
-            ...(totalCount > effectiveLimit && {
-              truncated: true,
-              hint: `Showing ${String(effectiveLimit)} of ${String(totalCount)} indexes. Use 'limit' to see more, 'schema' to filter, or 'table' for specific table.`,
-            }),
-          };
+          return await listAllIndexes(adapter, schema, limit);
         }
 
         const schemaName = schema ?? "public";

@@ -61,13 +61,8 @@ import {
   isReadOnlyPostgresStatement,
 } from "../../codemode/readonly-context.js";
 import {
-  getSchemaInfo,
-  queryAllIndexes,
-  queryListTables,
-  queryDescribeTable,
-  queryListSchemas,
-  queryTableIndexes,
-  queryIsExtensionAvailable,
+  getSchemaInfo, queryAllIndexes, queryIndexesPage, queryListTables,
+  queryDescribeTable, queryListSchemas, queryTableIndexes, queryIsExtensionAvailable,
 } from "./schema-operations/index.js";
 import type { CacheHelpers } from "./schema-operations/index.js";
 import {
@@ -410,6 +405,9 @@ export class PostgresAdapter extends DatabaseAdapter {
 
   async getAllIndexes(schema?: string): Promise<IndexInfo[]> {
     return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, schema);
+  }
+  async getIndexesPage(schema: string | undefined, limit: number): Promise<{ indexes: IndexInfo[]; totalCount: number }> {
+    return queryIndexesPage((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, schema, limit);
   }
 
   async listTables(): Promise<TableInfo[]> {

@@ -146,6 +146,70 @@ export async function queryAllIndexes(
 }
 
 /**
+ * Get a bounded page of indexes across user tables, deferring pg_get_indexdef(),
+ * pg_relation_size(), pg_stat_get_*(), and pg_attribute lookups until post-LIMIT.
+ */
+export async function queryIndexesPage(
+  executeQuery: QueryExecutor,
+  cache: CacheHelpers,
+  schema: string | undefined,
+  limit: number,
+): Promise<{ indexes: IndexInfo[]; totalCount: number }> {
+  const cacheKey = schema !== undefined ? `all_indexes:${schema}` : "all_indexes";
+  const cached = cache.getCached(cacheKey);
+  if (isIndexInfoArray(cached)) {
+    return { indexes: cached.slice(0, limit), totalCount: cached.length };
+  }
+  const params: unknown[] = schema !== undefined ? [schema, limit] : [limit];
+  const schemaFilter = schema !== undefined ? `AND n.nspname = $1` : "";
+  const limitParam = `$${String(params.length)}`;
+  const result = await executeQuery(
+    `WITH page AS (
+       SELECT ix.indexrelid, i.oid, i.relname as name, t.relname as table_name,
+              n.nspname as schema_name, am.amname as type, ix.indisunique as is_unique,
+              ix.indkey, t.oid as table_oid, COUNT(*) OVER()::int as total_count
+       FROM pg_index ix
+       JOIN pg_class t ON t.oid = ix.indrelid
+       JOIN pg_class i ON i.oid = ix.indexrelid
+       JOIN pg_namespace n ON n.oid = t.relnamespace
+       JOIN pg_am am ON am.oid = i.relam
+       WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
+         AND n.nspname !~ '^pg_toast' ${schemaFilter}
+       ORDER BY n.nspname, t.relname, i.relname
+       LIMIT ${limitParam}
+     )
+     SELECT name, table_name, schema_name, type, is_unique,
+            pg_get_indexdef(indexrelid) as definition,
+            (SELECT array_agg(a.attname ORDER BY x.ordinality)
+             FROM unnest(page.indkey) WITH ORDINALITY AS x(attnum, ordinality)
+             LEFT JOIN pg_attribute a ON a.attrelid = page.table_oid AND a.attnum = x.attnum) as columns,
+            pg_relation_size(oid) as size_bytes,
+            COALESCE(pg_stat_get_numscans(oid), 0) as num_scans,
+            COALESCE(pg_stat_get_tuples_returned(oid), 0) as tuples_read,
+            COALESCE(pg_stat_get_tuples_fetched(oid), 0) as tuples_fetched,
+            total_count
+     FROM page ORDER BY schema_name, table_name, name`,
+    params,
+  );
+  const rows = result.rows ?? [];
+  const rawTotal = rows[0]?.["total_count"];
+  const indexes = rows.map((row) => ({
+    name: asString(row["name"]),
+    tableName: asString(row["table_name"]),
+    schemaName: asString(row["schema_name"]),
+    columns: extractIndexColumns(parseColumnsArray(row["columns"]), asString(row["definition"])),
+    unique: asBoolean(row["is_unique"]),
+    type: toIndexType(row["type"]),
+    sizeBytes: Number(row["size_bytes"]) || undefined,
+    numberOfScans: Number(row["num_scans"]) || undefined,
+    tuplesRead: Number(row["tuples_read"]) || undefined,
+    tuplesFetched: Number(row["tuples_fetched"]) || undefined,
+  }));
+  const totalCount = typeof rawTotal === "number" ? rawTotal : Number(rawTotal ?? indexes.length);
+  return { indexes, totalCount };
+}
+
+/**
  * List all user tables, views, and materialized views.
  */
 export async function queryListTables(

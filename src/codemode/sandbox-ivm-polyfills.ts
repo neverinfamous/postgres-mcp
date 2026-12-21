@@ -253,46 +253,9 @@ export const SANDBOX_FORMAT_LOG_JS = `
         return;
       }
       if (t !== "object") { pushStr(nativeString(v)); return; }
-      if (v instanceof NativeError) {
-        pushStr('{"name":' + nativeJsonStringify(nativeString(v.name)) + ',"message":' + nativeJsonStringify(nativeString(v.message)) + '}');
-        return;
-      }
       if (callSetHas(ancestors, v)) { pushStr('"[Circular]"'); return; }
       callSetAdd(ancestors, v);
       try {
-        if (v instanceof NativeUint8Array) {
-          pushStr('{"type":"Buffer","data":[');
-          for (let i = 0; i < v.length && out.length < maxLen; i++) {
-            if (i > 0 && !pushStr(",")) break;
-            pushStr(nativeString(v[i]));
-          }
-          pushStr("]}");
-          return;
-        }
-        if (v instanceof NativeMap) {
-          pushStr('{"__type":"Map","entries":[');
-          let firstM = true;
-          for (const [mk, mv] of nativeApply(nativeMapEntries, v, [])) {
-            if (out.length >= maxLen) break;
-            if (!firstM && !pushStr(",")) break;
-            firstM = false;
-            pushStr("["); visit(mk, depth + 1); pushStr(","); visit(mv, depth + 1); pushStr("]");
-          }
-          pushStr("]}");
-          return;
-        }
-        if (v instanceof NativeSet) {
-          pushStr('{"__type":"Set","values":[');
-          let firstS = true;
-          for (const sv of nativeApply(nativeSetValues, v, [])) {
-            if (out.length >= maxLen) break;
-            if (!firstS && !pushStr(",")) break;
-            firstS = false;
-            visit(sv, depth + 1);
-          }
-          pushStr("]}");
-          return;
-        }
         if (nativeArrayIsArray(v)) {
           pushStr("[");
           for (let i = 0; i < v.length && out.length < maxLen; i++) {
@@ -301,6 +264,33 @@ export const SANDBOX_FORMAT_LOG_JS = `
           }
           pushStr("]");
           return;
+        }
+        const proto = nativeGetPrototypeOf(v);
+        if (proto !== NativeObjectPrototype && proto !== null) {
+          if (v instanceof NativeError) {
+            pushStr('{"name":' + nativeJsonStringify(nativeString(v.name)) + ',"message":' + nativeJsonStringify(nativeString(v.message)) + '}');
+            return;
+          }
+          if (v instanceof NativeUint8Array) {
+            pushStr('{"type":"Buffer","data":[');
+            for (let i = 0; i < v.length && out.length < maxLen; i++) { if (i > 0 && !pushStr(",")) break; pushStr(nativeString(v[i])); }
+            pushStr("]}");
+            return;
+          }
+          if (v instanceof NativeMap) {
+            pushStr('{"__type":"Map","entries":[');
+            let firstM = true;
+            for (const [mk, mv] of nativeApply(nativeMapEntries, v, [])) { if (out.length >= maxLen) break; if (!firstM && !pushStr(",")) break; firstM = false; pushStr("["); visit(mk, depth + 1); pushStr(","); visit(mv, depth + 1); pushStr("]"); }
+            pushStr("]}");
+            return;
+          }
+          if (v instanceof NativeSet) {
+            pushStr('{"__type":"Set","values":[');
+            let firstS = true;
+            for (const sv of nativeApply(nativeSetValues, v, [])) { if (out.length >= maxLen) break; if (!firstS && !pushStr(",")) break; firstS = false; visit(sv, depth + 1); }
+            pushStr("]}");
+            return;
+          }
         }
         pushStr("{");
         const keys = nativeObjectKeys(v);

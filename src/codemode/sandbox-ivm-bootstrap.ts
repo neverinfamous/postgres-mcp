@@ -134,6 +134,7 @@ ${SANDBOX_ESC_REDACT_JS}
       const proto = nativeGetPrototypeOf(v);
       if (proto !== NativeObjectPrototype && proto !== null && !nativeArrayIsArray(v)) {
         if (v instanceof NativeError) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
+        if (v instanceof NativeUint8Array && !(NativeBuffer && v instanceof NativeBuffer)) return { type: "Buffer", data: nativeArrayFrom(v) };
         if (v instanceof NativeMap) {
           const obj = nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
           if (convertedToOrig === null) convertedToOrig = new NativeWeakMap();
@@ -149,9 +150,7 @@ ${SANDBOX_ESC_REDACT_JS}
       }
       if (this) {
         const rawVal = this[k];
-        if (rawVal instanceof NativeUint8Array && !(NativeBuffer && rawVal instanceof NativeBuffer)) {
-          return { type: "Buffer", data: nativeArrayFrom(rawVal) };
-        }
+        if (rawVal !== v && rawVal instanceof NativeUint8Array && !(NativeBuffer && rawVal instanceof NativeBuffer)) return { type: "Buffer", data: nativeArrayFrom(rawVal) };
       }
       callArrayPush(ancestors, v);
       callSetAdd(ancestorSet, v);
