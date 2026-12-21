@@ -6,6 +6,10 @@ scrape_configs:
   - job_name: "postgres-mcp"
     honor_labels: true
     metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      # Must match MCP_EXPORTER_AUTH_TOKEN (default: local-dev-exporter-token)
+      credentials: "local-dev-exporter-token"
     static_configs:
       - targets: ["postgres-mcp-exporter:3000"]
 
