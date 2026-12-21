@@ -390,26 +390,28 @@ async function executeBatchChunks(
   const ownTxId = canBeginTx ? await adapter.beginTransaction() : undefined;
   const client = existingClient ?? (ownTxId !== undefined ? adapter.getTransactionConnection(ownTxId) : undefined);
   try {
-    // [INVARIANT]: Execute chunks sequentially on the same connection without await-in-loop or recursion.
-    const total = await Array.from(plan.chunks()).reduce<Promise<number>>(
-      async (accPromise, chunk) => {
-        const running = await accPromise;
-        const res = client
-          ? await adapter.executeOnConnection(client, chunk.sql, chunk.allParams)
-          : await adapter.executeQuery(chunk.sql, chunk.allParams);
-        return running + (res.rowsAffected ?? 0);
-      },
-      Promise.resolve(0),
-    );
+    if (ownTxId !== undefined && client === undefined) throw new Error("Transaction connection unavailable for batch vector insert");
+    // [INVARIANT]: Consume chunks lazily one-at-a-time without await-in-loop or stack recursion.
+    const iter = plan.chunks();
+    const total = await new Promise<number>((resolve, reject) => {
+      let running = 0;
+      const step = (): void => {
+        try {
+          const next = iter.next();
+          if (next.done === true) { resolve(running); return; }
+          const { sql, allParams } = next.value;
+          const p = client ? adapter.executeOnConnection(client, sql, allParams) : adapter.executeQuery(sql, allParams);
+          p.then((res) => { running += res.rowsAffected ?? 0; step(); }, reject);
+        } catch (err: unknown) { reject(err instanceof Error ? err : new Error(String(err))); }
+      };
+      step();
+    });
     if (ownTxId !== undefined) await adapter.commitTransaction(ownTxId);
     return total;
   } catch (error: unknown) {
     if (ownTxId !== undefined) {
       await adapter.rollbackTransaction(ownTxId).catch((rollbackErr: unknown) => {
-        logger.warn("Failed to roll back internal batch insert transaction", {
-          transactionId: ownTxId,
-          error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
-        });
+        logger.warn("Failed to roll back internal batch insert transaction", { transactionId: ownTxId, error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr) });
       });
     }
     throw error;
