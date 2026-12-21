@@ -142,11 +142,11 @@ services:
       postgres-server:
         condition: service_healthy
     command: >
-      --transport http --server-host 0.0.0.0 --tool-filter codemode
+      --transport http --server-host 0.0.0.0 --tool-filter codemode --readonly
       --metrics-export prometheus --port 3000
       --audit-log /tmp/exporter-audit.jsonl --audit-reads
-      --postgres postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
     environment:
+      - POSTGRES_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/tmp
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl

@@ -39,17 +39,25 @@ const SCHEMA_TOOLS_USING_NAME = new Set([
   "pg_drop_schema",
 ]);
 
-const RELATION_TOOLS_USING_NAME = new Set([
-  "pg_create_table",
-  "pg_drop_table",
-  "pg_truncate",
-  "pg_describe_table",
-  "pg_create_view",
-  "pg_drop_view",
-  "pg_create_sequence",
-  "pg_drop_sequence",
-  "pg_doc_create_collection",
-  "pg_doc_drop_collection",
+const NON_RELATION_NAME_TOOLS = new Set([
+  "pg_role_create",
+  "pg_role_drop",
+  "pg_role_attributes",
+  "pg_role_grants",
+  "pg_role_set",
+  "pg_cron_schedule",
+  "pg_cron_schedule_in_database",
+  "pg_cron_unschedule",
+  "pg_cron_alter_job",
+  "pg_transaction_savepoint",
+  "pg_transaction_release",
+  "pg_transaction_rollback_to",
+  "pg_set_config",
+  "pg_create_index",
+  "pg_vector_create_index",
+  "pg_doc_create_index",
+  "pg_geo_index",
+  "pg_performance_baseline",
 ]);
 
 const SQL_ARG_KEYS = [
@@ -64,6 +72,13 @@ const SQL_ARG_KEYS = [
   "queryA",
   "queryB",
   "definition",
+] as const;
+
+const SQL_FRAGMENT_ARG_KEYS = [
+  "where",
+  "condition",
+  "filter",
+  "having",
 ] as const;
 
 const RELATION_NAME_ALIASES = [
@@ -91,6 +106,48 @@ function splitQualifiedRelation(
   return { schema: defaultSchema, table: clean };
 }
 
+function extractSqlTargets(
+  args: Record<string, unknown>,
+  targets: ScopedTarget[],
+): boolean {
+  let hasTargetlessStatement = false;
+  for (const sqlKey of SQL_ARG_KEYS) {
+    const sqlVal = args[sqlKey];
+    if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
+      const extracted = extractSqlRelations(sqlVal);
+      if (extracted.length === 0) {
+        hasTargetlessStatement = true;
+      }
+      for (const rel of extracted) {
+        // [INVARIANT]: Raw SQL ignores args.schema; unqualified relations resolve against "public".
+        targets.push({ schema: rel.schema ?? "public", table: rel.table });
+      }
+    }
+  }
+  // [INVARIANT]: Scan SQL fragment predicates for subqueries without failing closed on plain predicates.
+  for (const fragKey of SQL_FRAGMENT_ARG_KEYS) {
+    const fragVal = args[fragKey];
+    if (typeof fragVal === "string" && fragVal.trim() !== "") {
+      for (const rel of extractSqlRelations(fragVal)) {
+        targets.push({ schema: rel.schema ?? "public", table: rel.table });
+      }
+    }
+  }
+  if (Array.isArray(args["statements"])) {
+    for (const stmt of args["statements"]) {
+      const stmtSql = isRecord(stmt) ? (stmt["sql"] ?? stmt["query"]) : undefined;
+      if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
+        const extracted = extractSqlRelations(stmtSql);
+        if (extracted.length === 0) hasTargetlessStatement = true;
+        for (const rel of extracted) {
+          targets.push({ schema: rel.schema ?? "public", table: rel.table });
+        }
+      }
+    }
+  }
+  return hasTargetlessStatement;
+}
+
 function extractTargetsFromArgs(
   toolName: string,
   args: unknown,
@@ -115,7 +172,7 @@ function extractTargetsFromArgs(
         targets.push({ schema: val.replace(/"/g, "").trim() });
       }
     }
-  } else if (RELATION_TOOLS_USING_NAME.has(toolName)) {
+  } else if (!NON_RELATION_NAME_TOOLS.has(toolName)) {
     for (const key of RELATION_NAME_ALIASES) {
       const val = args[key];
       if (typeof val === "string" && val.trim() !== "") {
@@ -131,46 +188,8 @@ function extractTargetsFromArgs(
     }
   }
 
-  let hasTargetlessStatement = false;
-  for (const sqlKey of SQL_ARG_KEYS) {
-    const sqlVal = args[sqlKey];
-    if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
-      const extracted = extractSqlRelations(sqlVal);
-      if (extracted.length === 0) {
-        hasTargetlessStatement = true;
-      }
-      for (const rel of extracted) {
-        // [INVARIANT]: Raw SQL ignores args.schema; unqualified relations resolve against "public".
-        targets.push({
-          schema: rel.schema ?? "public",
-          table: rel.table,
-        });
-      }
-    }
-  }
-
-  if (Array.isArray(args["statements"])) {
-    for (const stmt of args["statements"]) {
-      const stmtSql = isRecord(stmt)
-        ? (stmt["sql"] ?? stmt["query"])
-        : undefined;
-      if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
-        const extracted = extractSqlRelations(stmtSql);
-        if (extracted.length === 0) {
-          hasTargetlessStatement = true;
-        }
-        for (const rel of extracted) {
-          targets.push({
-            schema: rel.schema ?? "public",
-            table: rel.table,
-          });
-        }
-      }
-    }
-  }
-
   // [INVARIANT]: Returning [] triggers a fail-closed InsufficientScopeError in authorizeToolCall rather than skipping granular scope checks.
-  if (hasTargetlessStatement) {
+  if (extractSqlTargets(args, targets)) {
     return [];
   }
 

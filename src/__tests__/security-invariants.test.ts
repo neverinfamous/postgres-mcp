@@ -1723,4 +1723,92 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(ListTablesSchema.safeParse({ limit: Number.NaN }).success).toBe(false);
     expect(ListTablesSchema.safeParse({ limit: 0 }).success).toBe(true);
   });
+
+  it("blocks fragment subquery scope bypass (C1), name+schemaName alias bypass (C2), CTE/queue DoS (H1), LOCK * comma-break (H2), non-CTE WITH CHECK skip (M1), and oversized index JSON (M2)", () => {
+    // C1: SQL fragment keys (where/condition/filter/having) must be scanned without failing closed on plain predicates
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_exists",
+        {
+          table: "allowed",
+          schema: "public",
+          where: "EXISTS (SELECT 1 FROM private.secrets WHERE secret LIKE 'a%')",
+        },
+      ),
+    ).toThrow(/table:private:secrets/);
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_count",
+        {
+          table: "allowed",
+          schema: "public",
+          filter: "CAST((SELECT secret FROM private.secrets LIMIT 1) AS int) = 1",
+        },
+      ),
+    ).toThrow(/table:private:secrets/);
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_exists",
+        { table: "allowed", schema: "public", where: "status = 'active'" },
+      ),
+    ).not.toThrow();
+
+    // C2: name alias must be extracted for tools outside SCHEMA_TOOLS_USING_NAME & NON_RELATION_NAME_TOOLS
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:public"] },
+        "pg_count",
+        { schemaName: "public", name: "private.secrets" },
+      ),
+    ).toThrow(/table:private:secrets/);
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"] },
+        "pg_upsert",
+        { schemaName: "public", name: "private.secrets", data: {} },
+      ),
+    ).toThrow(/table:private:secrets/);
+
+    // H1: deep nested parens with many CTEs must complete cleanly without OOM/queue blowup
+    const manyCtes = Array.from({ length: 200 }, (_, i) => `a${i} AS (SELECT 1)`).join(", ");
+    const deepParens = `${"(".repeat(120)}SELECT * FROM private.secrets${")".repeat(120)}`;
+    expect(extractSqlRelations(`WITH ${manyCtes} ${deepParens}`)).toContainEqual({
+      schema: "private",
+      table: "secrets",
+    });
+
+    // H2: LOCK descendant '*' and ANALYZE column list must not break comma-list extraction
+    expect(
+      extractSqlRelations("LOCK public.allowed *, private.secrets IN ACCESS EXCLUSIVE MODE"),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "private", table: "secrets" },
+    ]);
+    expect(
+      extractSqlRelations("ANALYZE public.allowed (col1), private.secrets"),
+    ).toEqual([
+      { schema: "public", table: "allowed" },
+      { schema: "private", table: "secrets" },
+    ]);
+
+    // M1: non-CTE WITH CHECK (...) must not skip its subquery
+    expect(
+      extractSqlRelations(
+        "CREATE POLICY p ON public.allowed FOR SELECT WITH CHECK (EXISTS (SELECT 1 FROM private.secrets))",
+      ),
+    ).toContainEqual({ schema: "private", table: "secrets" });
+
+    // M2: oversized JSON-encoded columns string (> 8192) or array (> 64) must not expand in preprocessCreateIndexParams
+    const hugeColsArr = JSON.stringify(Array.from({ length: 65 }, (_, i) => `c${i}`));
+    expect(
+      CreateIndexSchema.safeParse({ table: "users", columns: hugeColsArr }).success,
+    ).toBe(false);
+    const hugeColsStr = JSON.stringify(["a".repeat(9_000)]);
+    expect(
+      CreateIndexSchema.safeParse({ table: "users", columns: hugeColsStr }).success,
+    ).toBe(false);
+  });
 });

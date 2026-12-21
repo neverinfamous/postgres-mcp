@@ -2531,5 +2531,56 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(parsed.converged).toBe(true);
       expect(parsed.iterations).toBe(1);
     });
+
+    it("pg_vector_insert and pg_vector_batch_insert bind $n::vector params and avoid prototype lookups (M3/M4)", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({ rowsAffected: 1 });
+      const insertTool = tools.find((t) => t.name === "pg_vector_insert")!;
+      const insertRes = (await insertTool.handler(
+        {
+          table: "docs",
+          column: "vec",
+          vector: [0.1, 0.2],
+          additionalColumns: { label: "a" },
+        },
+        mockContext,
+      )) as { success: boolean };
+      expect(insertRes.success).toBe(true);
+      const insertCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+      expect(insertCall[0]).toContain("$1::vector");
+      expect(insertCall[0]).not.toContain("[0.1,0.2]");
+      expect(insertCall[1]).toEqual(["[0.1,0.2]", "a"]);
+
+      // FiniteNumberArray rejects Infinity / NaN
+      const badInsert = (await insertTool.handler(
+        { table: "docs", column: "vec", vector: [0.1, Number.POSITIVE_INFINITY] },
+        mockContext,
+      )) as { success: boolean };
+      expect(badInsert.success).toBe(false);
+
+      // M4: prototype-safe lookup in batch insert (constructor own key on row 0, absent on row 1)
+      mockAdapter.executeQuery
+        .mockClear()
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({ rowsAffected: 2 });
+      const batchTool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
+      const batchRes = (await batchTool.handler(
+        {
+          table: "docs",
+          column: "vec",
+          vectors: [
+            { vector: [1, 2], data: { constructor: "val1" } },
+            { vector: [3, 4], data: {} },
+          ],
+        },
+        mockContext,
+      )) as { success: boolean };
+      expect(batchRes.success).toBe(true);
+      const batchCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+      expect(batchCall[0]).toContain("$1::vector");
+      expect(batchCall[0]).toContain("$3::vector");
+      expect(batchCall[1]).toEqual(["[1, 2]", "val1", "[3, 4]", null]);
+    });
   });
 });

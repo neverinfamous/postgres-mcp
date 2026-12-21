@@ -75,18 +75,21 @@ function preprocessCreateIndexParams(input: unknown): unknown {
     }
   }
 
-  // Parse JSON-encoded columns array
+  // Parse JSON-encoded columns array (bounded pre-parse and post-parse)
   if (typeof result["columns"] === "string") {
-    try {
-      const parsed: unknown = JSON.parse(result["columns"]);
-      if (
-        Array.isArray(parsed) &&
-        parsed.every((item): item is string => typeof item === "string")
-      ) {
-        result["columns"] = parsed;
+    if (result["columns"].length <= 8_192) {
+      try {
+        const parsed: unknown = JSON.parse(result["columns"]);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length <= 64 &&
+          parsed.every((item): item is string => typeof item === "string")
+        ) {
+          result["columns"] = parsed;
+        }
+      } catch {
+        // Not JSON, might be single column - let schema handle it
       }
-    } catch {
-      // Not JSON, might be single column - let schema handle it
     }
   }
 

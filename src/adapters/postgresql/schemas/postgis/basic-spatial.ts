@@ -7,7 +7,23 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { preprocessPostgisParams, convertToMeters } from "./utils.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import {
+  coerceNumber,
+  coerceStrictNumber,
+} from "../../../../utils/query-helpers.js";
+
+const StrictLimitOneToThousandSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer")
+      .min(1, "limit must be between 1 and 1000")
+      .max(1000, "limit must be between 1 and 1000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 // =============================================================================
 // pg_buffer
@@ -43,10 +59,9 @@ export const BufferSchemaBase = z.object({
     .describe(
       "Simplification tolerance in meters (default: 10). Higher values = fewer points. Set to 0 to disable.",
     ),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Maximum rows to return (default: 10 to prevent large payloads)"),
+  limit: StrictLimitOneToThousandSchema.describe(
+    "Maximum rows to return (default: 10 to prevent large payloads)",
+  ),
   where: z.string().optional(),
 });
 
@@ -137,10 +152,9 @@ export const IntersectionSchemaBase = z.object({
     .describe(
       "SRID for input geometry (auto-detected from column if not provided)",
     ),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Maximum rows to return (default: 10 to prevent large payloads)"),
+  limit: StrictLimitOneToThousandSchema.describe(
+    "Maximum rows to return (default: 10 to prevent large payloads)",
+  ),
   select: z.array(z.string()).optional().describe("Columns to select"),
 });
 
@@ -199,10 +213,9 @@ export const BoundingBoxSchemaBase = z.object({
     .preprocess(coerceNumber, z.number().optional())
     .optional()
     .describe("Maximum latitude"),
-  limit: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Maximum rows to return (default: 10 to prevent large payloads)"),
+  limit: StrictLimitOneToThousandSchema.describe(
+    "Maximum rows to return (default: 10 to prevent large payloads)",
+  ),
   select: z.array(z.string()).optional().describe("Columns to select"),
 });
 

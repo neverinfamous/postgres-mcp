@@ -22,6 +22,7 @@ import {
   VectorInsertOutputSchema,
   VectorBatchInsertOutputSchema,
 } from "../../schemas/index.js";
+import { FiniteNumberArray } from "../../schemas/vector/input.js";
 import { checkTableAndColumn } from "./data.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 
@@ -97,7 +98,7 @@ const VectorInsertSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Column name"),
   col: z.string().optional().describe("Alias for column"),
-  vector: z.array(z.number()).optional(),
+  vector: FiniteNumberArray.optional(),
   additionalColumns: z.record(z.string(), z.unknown()).optional(),
   schema: z.string().optional(),
   updateExisting: z
@@ -263,9 +264,9 @@ async function handleVectorInsert(
     }
 
     const columns = [columnName];
-    const values = [vectorStr];
-    const params_: unknown[] = [];
-    let paramIndex = 1;
+    const values = ["$1::vector"];
+    const params_: unknown[] = [vectorStr];
+    let paramIndex = 2;
     if (parsed.additionalColumns !== undefined) {
       for (const [col, val] of Object.entries(parsed.additionalColumns)) {
         columns.push(sanitizeIdentifier(col));
@@ -274,7 +275,7 @@ async function handleVectorInsert(
       }
     }
 
-    const sql = `INSERT INTO ${tableName} (${columns.join(", ")}) VALUES ('${vectorStr}'${params_.length > 0 ? ", " + values.slice(1).join(", ") : ""})`;
+    const sql = `INSERT INTO ${tableName} (${columns.join(", ")}) VALUES (${values.join(", ")})`;
     try {
       const client = txId ? adapter.getTransactionConnection(txId) : undefined;
       const result = client
@@ -316,7 +317,7 @@ const BatchInsertSchemaBase = z.object({
   vectors: z
     .array(
       z.object({
-        vector: z.array(z.number()),
+        vector: FiniteNumberArray,
         data: z
           .record(z.string(), z.unknown())
           .optional()
@@ -353,10 +354,15 @@ function buildBatchInsertQuery(
   let paramIndex = 1;
 
   for (const v of vectors) {
-    const rowValues = [`'[${v.vector.join(", ")}]':: vector`];
+    const rowValues = [`$${String(paramIndex++)}::vector`];
+    allParams.push(`[${v.vector.join(", ")}]`);
     for (const col of dataColumns) {
-      rowValues.push(`$${String(paramIndex++)} `);
-      allParams.push(v.data?.[col] ?? null);
+      rowValues.push(`$${String(paramIndex++)}`);
+      allParams.push(
+        v.data !== undefined && Object.hasOwn(v.data, col)
+          ? (v.data[col] ?? null)
+          : null,
+      );
     }
     valueRows.push(`(${rowValues.join(", ")})`);
   }
