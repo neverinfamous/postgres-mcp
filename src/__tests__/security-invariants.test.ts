@@ -1811,4 +1811,47 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       CreateIndexSchema.safeParse({ table: "users", columns: hugeColsStr }).success,
     ).toBe(false);
   });
+
+  it("fails closed on MAX_PENDING_FRAMES overflow, blocks pg_table_sizes wildcard pattern bypass, and excludes index name tools (Pass 2 A1)", () => {
+    // MAX_PENDING_FRAMES fail-closed: 64 nested parens + 4096 sibling parens + hidden subquery
+    const overflowSql =
+      "SELECT * FROM public.allowed WHERE " +
+      "(".repeat(64) +
+      "(1) + ".repeat(4096) +
+      "(SELECT 1 FROM private.secrets)" +
+      ")".repeat(64);
+    expect(() => extractSqlRelations(overflowSql)).toThrow(/frame limit/i);
+
+    // pg_table_sizes wildcard pattern bypass blocked for granular tokens
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_table_sizes",
+        { pattern: "%", name: "allowed" },
+      ),
+    ).toThrow(/table:\{schema\}:\{table\}|Insufficient/i);
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_table_sizes",
+        { table: "allowed" },
+      ),
+    ).toThrow(/table:\{schema\}:\{table\}|Insufficient/i);
+
+    // pg_spatial_index / pg_create_fts_index name param is index name, not table name
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:places"] },
+        "pg_spatial_index",
+        { schema: "public", table: "places", name: "idx_places_geom" },
+      ),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:articles"] },
+        "pg_create_fts_index",
+        { schema: "public", table: "articles", name: "idx_articles_fts" },
+      ),
+    ).not.toThrow();
+  });
 });

@@ -56,7 +56,9 @@ const NON_RELATION_NAME_TOOLS = new Set([
   "pg_create_index",
   "pg_vector_create_index",
   "pg_doc_create_index",
-  "pg_geo_index",
+  "pg_spatial_index",
+  "pg_create_fts_index",
+  "pg_table_sizes",
   "pg_performance_baseline",
 ]);
 
@@ -153,6 +155,12 @@ function extractTargetsFromArgs(
   args: unknown,
 ): ScopedTarget[] {
   if (!isRecord(args)) {
+    return [];
+  }
+  if (
+    toolName === "pg_table_sizes" &&
+    (args["pattern"] !== undefined || args["schema"] === undefined)
+  ) {
     return [];
   }
   const explicitSchema =

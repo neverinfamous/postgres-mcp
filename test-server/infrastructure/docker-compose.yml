@@ -146,12 +146,12 @@ services:
       --metrics-export prometheus --port 3000
       --audit-log /tmp/exporter-audit.jsonl --audit-reads
     environment:
-      - POSTGRES_URL=postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
+      - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres-server:5432/postgres
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/tmp
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
-      - MCP_ALLOW_UNAUTHENTICATED_NETWORK=true
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-dev-exporter-token}
     ports:
       - "127.0.0.1:3004:3000"
     volumes:

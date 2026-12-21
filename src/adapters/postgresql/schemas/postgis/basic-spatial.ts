@@ -12,6 +12,19 @@ import {
   coerceStrictNumber,
 } from "../../../../utils/query-helpers.js";
 
+const StrictLimitZeroToThousandSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer")
+      .min(0, "limit must be between 0 and 1000")
+      .max(1000, "limit must be between 0 and 1000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
 const StrictLimitOneToThousandSchema = z
   .preprocess(
     coerceStrictNumber,
@@ -21,6 +34,18 @@ const StrictLimitOneToThousandSchema = z
       .min(1, "limit must be between 1 and 1000")
       .max(1000, "limit must be between 1 and 1000")
       .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const StrictSridSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("SRID must be an integer")
+      .min(1, "SRID must be a positive safe integer")
+      .refine(Number.isSafeInteger, "SRID must be a positive safe integer")
       .optional(),
   )
   .optional();
@@ -59,7 +84,7 @@ export const BufferSchemaBase = z.object({
     .describe(
       "Simplification tolerance in meters (default: 10). Higher values = fewer points. Set to 0 to disable.",
     ),
-  limit: StrictLimitOneToThousandSchema.describe(
+  limit: StrictLimitZeroToThousandSchema.describe(
     "Maximum rows to return (default: 10 to prevent large payloads)",
   ),
   where: z.string().optional(),
@@ -146,12 +171,9 @@ export const IntersectionSchemaBase = z.object({
     .describe(
       'GeoJSON or WKT geometry to check intersection (e.g., "POINT(0 0)" or GeoJSON object)',
     ),
-  srid: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe(
-      "SRID for input geometry (auto-detected from column if not provided)",
-    ),
+  srid: StrictSridSchema.describe(
+    "SRID for input geometry (auto-detected from column if not provided)",
+  ),
   limit: StrictLimitOneToThousandSchema.describe(
     "Maximum rows to return (default: 10 to prevent large payloads)",
   ),
@@ -275,10 +297,9 @@ export const GeocodeSchemaBase = z.object({
     .preprocess(coerceNumber, z.number().optional())
     .optional()
     .describe("Alias for lng"),
-  srid: z
-    .preprocess(coerceNumber, z.number().optional())
-    .optional()
-    .describe("Spatial Reference ID for output geometry (default: 4326)"),
+  srid: StrictSridSchema.describe(
+    "Spatial Reference ID for output geometry (default: 4326)",
+  ),
 });
 
 /**

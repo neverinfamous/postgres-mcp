@@ -6,6 +6,7 @@
  * tracking `WITH [RECURSIVE]` CTE names strictly within their lexical scope.
  */
 
+import { ValidationError } from "../types/index.js";
 import { tokenizePgSql, type PgToken } from "./pg-sql-lexer.js";
 import {
   CLAUSE_SKIP_MODIFIERS,
@@ -87,8 +88,10 @@ function dispatchSubRange(
     } else {
       processRangeDfs(tokens, parenEnd, start, end, inheritedCtes, relations, pendingQueue, depth + 1);
     }
-  } else if (pendingQueue.length < MAX_PENDING_FRAMES) {
-    pendingQueue.push({ start, end, inheritedCtes, depth: 0, mode });
+  } else if (pendingQueue.length >= MAX_PENDING_FRAMES) {
+    throw new ValidationError("SQL query exceeds maximum nested relation analysis frame limit");
+  } else {
+    pendingQueue.push({ start, end, inheritedCtes: new Set(inheritedCtes), depth: 0, mode });
   }
 }
 
@@ -135,9 +138,9 @@ function parseWithClause(
     // [INVARIANT]: WITH RECURSIVE scopes the CTE name before scanning its own body, while non-recursive WITH adds it after so self-named real tables stay extracted for OAuth scope checks.
     if (isRecursive) {
       cteNames.add(cteKey(nameTok));
-      dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, new Set(cteNames), relations, pendingRanges, depth);
+      dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, cteNames, relations, pendingRanges, depth);
     } else {
-      dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, new Set(cteNames), relations, pendingRanges, depth);
+      dispatchSubRange(tokens, parenEnd, pos + 1, bodyBounds.innerEnd, cteNames, relations, pendingRanges, depth);
       cteNames.add(cteKey(nameTok));
     }
     pos = bodyBounds.nextIdx;
@@ -459,27 +462,9 @@ function extractRelationsFromRange(
     workQueue[qIdx++] = undefined;
     if (frame === undefined) break;
     if (frame.mode === "fromList") {
-      extractFromList(
-        tokens,
-        parenEnd,
-        frame.start,
-        frame.end,
-        frame.inheritedCtes,
-        relations,
-        workQueue,
-        frame.depth,
-      );
+      extractFromList(tokens, parenEnd, frame.start, frame.end, frame.inheritedCtes, relations, workQueue, frame.depth);
     } else {
-      processRangeDfs(
-        tokens,
-        parenEnd,
-        frame.start,
-        frame.end,
-        frame.inheritedCtes,
-        relations,
-        workQueue,
-        frame.depth,
-      );
+      processRangeDfs(tokens, parenEnd, frame.start, frame.end, frame.inheritedCtes, relations, workQueue, frame.depth);
     }
   }
 }

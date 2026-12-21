@@ -11,6 +11,7 @@ import {
   createMockRequestContext,
 } from "../../../../__tests__/mocks/index.js";
 import { getPostgisTools } from "../postgis/index.js";
+import { BufferSchema, IntersectionSchema } from "../../schemas/postgis/basic-spatial.js";
 
 describe("PostGIS Tools", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
@@ -1217,5 +1218,56 @@ describe("PostGIS standalone tools uncovered branches", () => {
 
     expect(result.simplified).toBe(true);
     expect(result.warning).toContain("collapsed to null");
+  });
+
+  it("enforces StrictSridSchema on IntersectionSchema and StrictLimitZeroToThousandSchema on BufferSchema (Pass 2 D1)", () => {
+    expect(
+      IntersectionSchema.safeParse({
+        table: "places",
+        column: "geom",
+        geometry: "POINT(0 0)",
+        srid: 4326.5,
+      }).success,
+    ).toBe(false);
+    expect(
+      IntersectionSchema.safeParse({
+        table: "places",
+        column: "geom",
+        geometry: "POINT(0 0)",
+        srid: 1e20,
+      }).success,
+    ).toBe(false);
+    expect(
+      IntersectionSchema.safeParse({
+        table: "places",
+        column: "geom",
+        geometry: "POINT(0 0)",
+        srid: 4326,
+      }).success,
+    ).toBe(true);
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        limit: 0,
+      }).success,
+    ).toBe(true);
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        limit: -1,
+      }).success,
+    ).toBe(false);
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        limit: 1001,
+      }).success,
+    ).toBe(false);
   });
 });
