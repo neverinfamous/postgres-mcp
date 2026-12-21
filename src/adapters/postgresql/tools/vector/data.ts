@@ -364,12 +364,31 @@ async function checkVectorAddColumnTarget(
   if (parsed.ifNotExists) {
     const checkResult = await adapter.executeQuery(
       `SELECT
-        EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2) AS tbl_exists,
-        EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3) AS col_exists`,
+        c.relkind,
+        EXISTS(
+          SELECT 1 FROM pg_attribute a
+          WHERE a.attrelid = c.oid
+            AND a.attname = $3
+            AND a.attnum > 0
+            AND NOT a.attisdropped
+        ) AS col_exists
+      FROM pg_class c
+      JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = $1 AND c.relname = $2`,
       [schemaName, parsed.table, parsed.column],
     );
     const row = checkResult.rows?.[0];
-    if (row?.["tbl_exists"] !== true) return tableNotFound();
+    if (row === undefined) return tableNotFound();
+    const relkind = row["relkind"];
+    if (relkind !== "r" && relkind !== "p") {
+      return {
+        success: false,
+        error: `Relation "${sanitizeLogText(parsed.table)}" in schema "${sanitizeLogText(schemaName)}" is not a table (relkind: ${sanitizeLogText(String(relkind))}).`,
+        code: "INVALID_RELATION_TYPE",
+        category: "validation",
+        recoverable: false,
+      };
+    }
     if (row["col_exists"] === true) {
       return {
         success: true,

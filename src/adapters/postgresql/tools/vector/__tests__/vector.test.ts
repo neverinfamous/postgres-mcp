@@ -1450,7 +1450,7 @@ describe("Coverage: Missing Param Validation", () => {
 
     it("should skip when ifNotExists=true and column already exists", async () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ tbl_exists: true, col_exists: true }],
+        rows: [{ relkind: "r", col_exists: true }],
       });
       const tool = tools.find((t) => t.name === "pg_vector_add_column")!;
       const result = (await tool.handler(
@@ -2662,7 +2662,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("pg_vector_add_column tableNotFound includes recoverable: false", async () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ tbl_exists: false, col_exists: false }],
+        rows: [],
       });
       const addCol = tools.find((t) => t.name === "pg_vector_add_column")!;
       const res = (await addCol.handler(

@@ -288,10 +288,13 @@ function analyzeSingleStatement(
   return { isDdl: true, schemaWide: true };
 }
 
-export function analyzeDdlTokens(
-  tokens: readonly PgToken[],
-): SchemaChangeEvent | null {
-  if (tokens.length === 0) return null;
+function analyzeTokens(tokens: readonly PgToken[]): {
+  ddlChange: SchemaChangeEvent | null;
+  searchPathChanged: boolean;
+} {
+  if (tokens.length === 0) {
+    return { ddlChange: null, searchPathChanged: false };
+  }
 
   let hasDdl = false;
   let schemaWide = false;
@@ -330,15 +333,26 @@ export function analyzeDdlTokens(
     }
   }
 
-  if (!hasDdl) return null;
+  if (!hasDdl) {
+    return { ddlChange: null, searchPathChanged };
+  }
   if (
     schemaWide ||
     (searchPathChanged && hasUnqualifiedTarget) ||
     targetsByKey.size === 0
   ) {
-    return { targets: "all" };
+    return { ddlChange: { targets: "all" }, searchPathChanged };
   }
-  return { targets: Array.from(targetsByKey.values()) };
+  return {
+    ddlChange: { targets: Array.from(targetsByKey.values()) },
+    searchPathChanged,
+  };
+}
+
+export function analyzeDdlTokens(
+  tokens: readonly PgToken[],
+): SchemaChangeEvent | null {
+  return analyzeTokens(tokens).ddlChange;
 }
 
 /**
@@ -351,7 +365,7 @@ export function analyzeDdlTokens(
  */
 export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
   try {
-    return analyzeDdlTokens(tokenizePgSql(sql));
+    return analyzeTokens(tokenizePgSql(sql)).ddlChange;
   } catch {
     return { targets: "all" };
   }
@@ -359,33 +373,19 @@ export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
 
 /**
  * Single-pass lexical analysis for transactional statements returning both
- * `searchPathChanged` and `ddlChange` from one `tokenizePgSql` scan.
+ * `searchPathChanged` and `ddlChange` from one `tokenizePgSql` scan and one
+ * statement loop.
  * Lexer errors fail closed to `{ ddlChange: { targets: "all" }, searchPathChanged: true }`.
  */
 export function analyzeTransactionSql(sql: string): {
   ddlChange: SchemaChangeEvent | null;
   searchPathChanged: boolean;
 } {
-  let tokens: readonly PgToken[];
   try {
-    tokens = tokenizePgSql(sql);
+    return analyzeTokens(tokenizePgSql(sql));
   } catch {
     return { ddlChange: { targets: "all" }, searchPathChanged: true };
   }
-  let searchPathChanged = false;
-  let stmtStart = 0;
-  for (let i = 0; i <= tokens.length; i++) {
-    if (i < tokens.length && tokens[i]?.kind !== "semi") continue;
-    if (stmtStart < i && modifiesSearchPath(tokens, stmtStart, i)) {
-      searchPathChanged = true;
-      break;
-    }
-    stmtStart = i + 1;
-  }
-  return {
-    ddlChange: analyzeDdlTokens(tokens),
-    searchPathChanged,
-  };
 }
 
 export function isDdlStatement(sql: string): boolean {

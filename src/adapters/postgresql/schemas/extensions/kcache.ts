@@ -17,28 +17,28 @@ import { ErrorResponseFields } from "../error-response-fields.js";
  */
 export const KcacheQueryStatsSchema = z.object({
   limit: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Maximum number of queries to return (default: 5, min: 1, max: 100).",
     ),
-  dbname: z.unknown().optional().describe("Filter by database name"),
-  username: z.unknown().optional().describe("Filter by username"),
+  dbname: z.string().optional().describe("Filter by database name"),
+  username: z.string().optional().describe("Filter by username"),
   orderBy: z
-    .unknown()
+    .string()
     .optional()
     .describe(
       "Order results by metric (default: total_time). Valid: total_time, cpu_time, reads, writes",
     ),
-  minCalls: z.unknown().optional().describe("Minimum call count to include"),
+  minCalls: z.number().optional().describe("Minimum call count to include"),
   queryPreviewLength: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("If true, omits 0/empty fields to save output tokens"),
 });
@@ -48,19 +48,19 @@ export const KcacheQueryStatsSchema = z.object({
  */
 export const KcacheTopCpuSchema = z.object({
   limit: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Number of top queries to return (default: 5, min: 1, max: 100).",
     ),
   queryPreviewLength: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("If true, omits 0/empty fields to save output tokens"),
 });
@@ -69,22 +69,22 @@ export const KcacheTopCpuSchema = z.object({
  * Base schema for MCP visibility - pg_kcache_top_io parameters.
  */
 export const KcacheTopIoSchema = z.object({
-  type: z.unknown().optional().describe("I/O type to rank by (default: both)"),
-  ioType: z.unknown().optional().describe("Alias for type"),
+  type: z.string().optional().describe("I/O type to rank by (default: both)"),
+  ioType: z.string().optional().describe("Alias for type"),
   limit: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Number of top queries to return (default: 5, min: 1, max: 100).",
     ),
   queryPreviewLength: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("If true, omits 0/empty fields to save output tokens"),
 });
@@ -94,11 +94,11 @@ export const KcacheTopIoSchema = z.object({
  */
 export const KcacheDatabaseStatsSchema = z.object({
   database: z
-    .unknown()
+    .string()
     .optional()
     .describe("Database name (all databases if omitted)"),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("If true, omits 0/empty fields to save output tokens"),
 });
@@ -108,28 +108,28 @@ export const KcacheDatabaseStatsSchema = z.object({
  */
 export const KcacheResourceAnalysisSchema = z.object({
   queryId: z
-    .unknown()
+    .string()
     .optional()
     .describe("Specific query ID to analyze (all if omitted)"),
   threshold: z
-    .unknown()
+    .number()
     .optional()
     .describe("CPU/IO ratio threshold for classification (default: 0.5)"),
   limit: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Maximum number of queries to return (default: 5, min: 1, max: 100).",
     ),
-  minCalls: z.unknown().optional().describe("Minimum call count to include"),
+  minCalls: z.number().optional().describe("Minimum call count to include"),
   queryPreviewLength: z
-    .unknown()
+    .number()
     .optional()
     .describe(
       "Characters for query preview (default: 100, max: 500, 0 for full)",
     ),
   compact: z
-    .unknown()
+    .boolean()
     .optional()
     .describe("If true, omits 0/empty fields to save output tokens"),
 });
