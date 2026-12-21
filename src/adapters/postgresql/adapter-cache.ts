@@ -99,10 +99,14 @@ export function invalidateSchemaCache(cache: MetadataCache): void {
 const DDL_VERBS = new Set([
   "ALTER",
   "CREATE",
+  "DO",
   "DROP",
+  "IMPORT",
+  "REINDEX",
+  "REFRESH",
+  "SECURITY",
   "TRUNCATE",
   "COMMENT",
-  "REFRESH",
 ]);
 
 function identCacheKey(tok: PgToken): string {

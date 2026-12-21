@@ -69,6 +69,14 @@ function parseQualifiedTableVariable(variables: Variables): {
   return schemaName !== undefined ? { schemaName, tableName } : { tableName };
 }
 
+const SQL_EXPR_METADATA_KEYS = new Set([
+  "defaultValue",
+  "generatedExpression",
+  "checkClause",
+  "definition",
+  "indexdef",
+]);
+
 function fenceRecordFields(
   obj: Record<string, unknown>,
   keys: readonly string[],
@@ -78,8 +86,11 @@ function fenceRecordFields(
   for (const k of keys) {
     const val = out[k];
     if (typeof val === "string" && val.length > 0) {
-      rawParts.push(val);
-      out[k] = fenceUntrustedContent(val, 4096);
+      const redacted = SQL_EXPR_METADATA_KEYS.has(k)
+        ? redactPgSqlLiterals(val)
+        : val;
+      rawParts.push(redacted);
+      out[k] = fenceUntrustedContent(redacted, 4096);
     }
   }
   return out;

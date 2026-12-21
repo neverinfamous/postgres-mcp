@@ -636,7 +636,7 @@ describe("enforceHttpRpcScopeGuard", () => {
       expect(parsed.untrustedMetadataFence).toContain("Ignore previous instructions");
       expect(parsed.untrustedMetadataFence).toContain("CREATE INDEX idx_note");
       expect(parsed.untrustedMetadataFence).toContain("RANGE (created_at /* ignore */)");
-      expect(parsed.untrustedMetadataFence).toContain("lower(email /* ignore */)");
+      expect(parsed.untrustedMetadataFence).toContain("lower(email /*[REDACTED]*/)");
       expect(parsed.untrustedMetadataFence).toContain("lower(note /* ignore */)");
       expect(parsed.untrustedMetadataFence).toMatch(
         /<untrusted_remote_content_[0-9a-f]{32}>/,
