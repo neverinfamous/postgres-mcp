@@ -773,5 +773,36 @@ describe("Kcache Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toContain("expected number");
     });
+
+    it("should reject non-safe integers, invalid minCalls, and threshold reciprocal overflow", async () => {
+      const statsTool = findTool("pg_kcache_query_stats")!;
+      for (const bad of [
+        { minCalls: -5 },
+        { minCalls: 1.5 },
+        { minCalls: 1e20 },
+        { limit: 1e20 },
+        { queryPreviewLength: 1e20 },
+      ]) {
+        const res = (await statsTool.handler(bad, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+
+      const analysisTool = findTool("pg_kcache_resource_analysis")!;
+      for (const bad of [
+        { minCalls: -1 },
+        { minCalls: 1.5 },
+        { minCalls: 1e20 },
+        { limit: 1e20 },
+        { queryPreviewLength: 1e20 },
+        { threshold: 1e-320 },
+      ]) {
+        const res = (await analysisTool.handler(bad, mockContext)) as {
+          success: boolean;
+        };
+        expect(res.success).toBe(false);
+      }
+    });
   });
 });

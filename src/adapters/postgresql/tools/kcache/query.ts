@@ -103,17 +103,17 @@ function validateKcacheQueryBounds(parsed: {
 }): void {
   if (
     parsed.limit !== undefined &&
-    (!Number.isInteger(parsed.limit) || parsed.limit < 1)
+    (!Number.isSafeInteger(parsed.limit) || parsed.limit < 1)
   ) {
-    throw new ValidationError("limit must be an integer >= 1");
+    throw new ValidationError("limit must be a safe integer >= 1");
   }
   if (
     parsed.queryPreviewLength !== undefined &&
-    (!Number.isInteger(parsed.queryPreviewLength) ||
+    (!Number.isSafeInteger(parsed.queryPreviewLength) ||
       parsed.queryPreviewLength < 0)
   ) {
     throw new ValidationError(
-      "queryPreviewLength must be a non-negative integer",
+      "queryPreviewLength must be a non-negative safe integer",
     );
   }
 }
@@ -129,7 +129,17 @@ async function handleKcacheQueryStats(
         dbname: z.string().optional(),
         username: z.string().optional(),
         orderBy: z.string().optional(),
-        minCalls: z.preprocess(coerceStrictNumber, z.number().optional()),
+        minCalls: z.preprocess(
+          coerceStrictNumber,
+          z
+            .number()
+            .int()
+            .min(0)
+            .refine(Number.isSafeInteger, {
+              error: "minCalls must be a non-negative safe integer",
+            })
+            .optional(),
+        ),
         queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
         compact: z.boolean().optional(),
       })

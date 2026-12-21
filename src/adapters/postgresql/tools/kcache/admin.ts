@@ -240,43 +240,78 @@ function buildResourceAnalysisSummary(
   };
 }
 
+function parseResourceAnalysisInput(params: unknown): {
+  queryId?: string | undefined;
+  minCalls?: number | undefined;
+  compact?: boolean | undefined;
+  thresholdVal: number;
+  effectiveLimit: number;
+  previewLen: number;
+} {
+  const parsed = z
+    .object({
+      queryId: z.string().optional(),
+      threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
+      limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+      minCalls: z.preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(0)
+          .refine(Number.isSafeInteger, {
+            error: "minCalls must be a non-negative safe integer",
+          })
+          .optional(),
+      ),
+      queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
+      compact: z.boolean().optional(),
+    })
+    .parse(params ?? {});
+
+  if (
+    parsed.limit !== undefined &&
+    (!Number.isSafeInteger(parsed.limit) || parsed.limit < 1)
+  ) {
+    throw new ValidationError("limit must be a safe integer greater than or equal to 1");
+  }
+  const thresholdVal = parsed.threshold ?? 0.5;
+  if (
+    !Number.isFinite(thresholdVal) ||
+    thresholdVal <= 0 ||
+    !Number.isFinite(1 / thresholdVal)
+  ) {
+    throw new ValidationError(
+      "threshold must be a positive finite number with a finite reciprocal",
+    );
+  }
+  if (
+    parsed.queryPreviewLength !== undefined &&
+    (!Number.isSafeInteger(parsed.queryPreviewLength) ||
+      parsed.queryPreviewLength < 0)
+  ) {
+    throw new ValidationError("queryPreviewLength must be a non-negative safe integer");
+  }
+  return {
+    queryId: parsed.queryId,
+    minCalls: parsed.minCalls,
+    compact: parsed.compact,
+    thresholdVal,
+    effectiveLimit: Math.min(parsed.limit ?? 5, 100),
+    previewLen:
+      parsed.queryPreviewLength === 0
+        ? 10000
+        : Math.min(parsed.queryPreviewLength ?? 100, 500),
+  };
+}
+
 async function handleKcacheResourceAnalysis(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = z
-      .object({
-        queryId: z.string().optional(),
-        threshold: z.preprocess(coerceStrictNumber, z.number().optional()),
-        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
-        minCalls: z.preprocess(coerceStrictNumber, z.number().optional()),
-        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
-        compact: z.boolean().optional(),
-      })
-      .parse(params ?? {});
-
-    if (
-      parsed.limit !== undefined &&
-      (!Number.isInteger(parsed.limit) || parsed.limit < 1)
-    ) {
-      throw new ValidationError("limit must be an integer greater than or equal to 1");
-    }
-
-    const thresholdVal = parsed.threshold ?? 0.5;
-    if (!Number.isFinite(thresholdVal) || thresholdVal <= 0) {
-      throw new ValidationError("threshold must be a positive finite number");
-    }
-    const effectiveLimit = Math.min(parsed.limit ?? 5, 100);
-    if (
-      parsed.queryPreviewLength !== undefined &&
-      (!Number.isInteger(parsed.queryPreviewLength) ||
-        parsed.queryPreviewLength < 0)
-    ) {
-      throw new ValidationError("queryPreviewLength must be a non-negative integer");
-    }
-    const previewLen =
-      parsed.queryPreviewLength === 0 ? 10000 : Math.min(parsed.queryPreviewLength ?? 100, 500);
+    const parsed = parseResourceAnalysisInput(params);
+    const { thresholdVal, effectiveLimit, previewLen } = parsed;
     const cols = await getKcacheColumnNames(adapter);
     const conditions: string[] = [];
     const queryParams: unknown[] = [];
