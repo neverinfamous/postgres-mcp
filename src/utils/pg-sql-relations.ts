@@ -161,6 +161,7 @@ function readSingleRelation(
   allowFunctionCall: boolean,
   pendingRanges: PendingQueue,
   depth: number,
+  suppressCtes = true,
 ): number {
   const first = tokens[idx];
   if (first === undefined || (first.kind !== "word" && first.kind !== "ident")) {
@@ -201,7 +202,7 @@ function readSingleRelation(
     if (second !== undefined) relations.push({ schema: first.raw, table: second.raw });
     return idx + 3;
   }
-  if (!cteNames.has(cteKey(first))) relations.push({ table: first.raw });
+  if (!suppressCtes || !cteNames.has(cteKey(first))) relations.push({ table: first.raw });
   return idx + 1;
 }
 
@@ -255,10 +256,9 @@ function extractFromList(
   relations: ExtractedSqlRelation[],
   pendingRanges: PendingQueue,
   depth: number,
+  isDeleteTarget = false,
 ): number {
-  let idx = startIdx;
-  let expectRelation = true;
-  let seenJoin = false;
+  let idx = startIdx, expectRelation = true, seenJoin = false, deleteTarget = isDeleteTarget;
   let afterAs = false;
   let prevWasDot = false;
   while (idx < end) {
@@ -318,7 +318,8 @@ function extractFromList(
       idx++;
       continue;
     }
-    idx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, true, pendingRanges, depth);
+    idx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, !deleteTarget, pendingRanges, depth, !deleteTarget);
+    deleteTarget = false;
     expectRelation = false;
     prevWasDot = false;
   }
@@ -370,7 +371,8 @@ function extractClauseRelations(
     ) {
       break;
     }
-    const nextIdx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, false, pendingRanges, depth);
+    // [INVARIANT]: CTEs are read-only in PostgreSQL and cannot shadow write/DDL/maintenance targets.
+    const nextIdx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, false, pendingRanges, depth, false);
     lastValidEnd = nextIdx - 1;
     if (!allowCommaList) break;
     idx = nextIdx;
@@ -439,7 +441,7 @@ function processRangeDfs(
     explainState = "none";
     const advancedTo =
       tok.upper === "FROM" || tok.upper === "USING"
-        ? extractFromList(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth)
+        ? extractFromList(tokens, parenEnd, i + 1, end, activeCtes, relations, pendingRanges, depth, tok.upper === "FROM" && tokens[i - 1]?.kind === "word" && tokens[i - 1]?.upper === "DELETE")
         : extractClauseRelations(tokens, parenEnd, i, end, activeCtes, relations, pendingRanges, depth, MULTI_RELATION_CLAUSE_KEYWORDS.has(tok.upper), MAINTENANCE_OPTION_KEYWORDS.has(tok.upper));
     if (advancedTo > i) i = advancedTo;
   }

@@ -1854,4 +1854,31 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       ),
     ).not.toThrow();
   });
+
+  it("prevents CTE names from shadowing write/DDL/maintenance target tables (Pass 3 A1)", () => {
+    expect(
+      extractSqlRelations(
+        "WITH secret_table AS (SELECT 1) INSERT INTO secret_table SELECT * FROM public.allowed",
+      ),
+    ).toContainEqual({ table: "secret_table" });
+    expect(
+      extractSqlRelations(
+        "WITH secret_table AS (SELECT 1) UPDATE secret_table SET x = 1 FROM public.allowed",
+      ),
+    ).toContainEqual({ table: "secret_table" });
+    expect(
+      extractSqlRelations(
+        "WITH secret_table AS (SELECT 1) DELETE FROM secret_table USING public.allowed",
+      ),
+    ).toContainEqual({ table: "secret_table" });
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:public:allowed"] },
+        "pg_write_query",
+        {
+          sql: "WITH secret_table AS (SELECT 1) INSERT INTO secret_table SELECT * FROM public.allowed",
+        },
+      ),
+    ).toThrow(/table:public:secret_table/);
+  });
 });
