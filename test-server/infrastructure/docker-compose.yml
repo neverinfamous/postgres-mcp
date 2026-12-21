@@ -207,7 +207,6 @@ services:
   pgbouncer:
     image: edoburu/pgbouncer:v1.25.1-p0
     container_name: postgres-pgbouncer
-    profiles: ["ecosystem"]
     restart: unless-stopped
     depends_on:
       postgres-server:

@@ -2,8 +2,8 @@
  * postgres-mcp Infrastructure & Observability Status Checker
  *
  * Verifies postgres-server (pg_isready + warning-only 11+/12 extension check),
- * postgres-mcp-exporter (/metrics availability + image freshness), optional
- * postgres-pgbouncer, and shared datadog-unified checks (`postgres` + `openmetrics:postgres_mcp`).
+ * postgres-mcp-exporter (/metrics availability + image freshness),
+ * postgres-pgbouncer, and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`).
  */
 
 import { execFileSync } from "node:child_process";
@@ -67,7 +67,7 @@ if (inspectRaw) {
 }
 
 // 1. Containers
-for (const name of ["postgres-server", "postgres-mcp-exporter"]) {
+for (const name of ["postgres-server", "postgres-mcp-exporter", "postgres-pgbouncer"]) {
   const info = containerInfo.get(name);
   if (!info) {
     console.log(`❌ ${name.padEnd(24)} : Not Found / Offline`);
@@ -140,27 +140,16 @@ if (exporterInfo) {
   }
 }
 
-// 4. Optional ecosystem profile container (pgbouncer)
-const pgbInfo = containerInfo.get("postgres-pgbouncer");
-if (pgbInfo) {
-  const ok = pgbInfo.state === "running" && (pgbInfo.health === "healthy" || pgbInfo.health === "none");
-  console.log(`${ok ? "✅" : "⚠️"} ${"postgres-pgbouncer".padEnd(24)} : ${pgbInfo.state} (health: ${pgbInfo.health})`);
-  if (!ok) allOk = false;
-}
-
-// 5. Shared datadog-unified checks (if running)
+// 4. Shared datadog-unified checks (if running)
 const ddInfo = containerInfo.get("datadog-unified");
 if (ddInfo && ddInfo.state === "running") {
   const ddOut = runDocker(["exec", "datadog-unified", "agent", "status"]);
   const hasPg = Boolean(ddOut && /Instance ID: postgres:/m.test(ddOut));
   const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp/m.test(ddOut));
+  const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:/m.test(ddOut));
   console.log(`${hasPg ? "✅" : "⚠️"} datadog-unified postgres : ${hasPg ? "discovered" : "not found"}`);
   console.log(`${hasOm ? "✅" : "⚠️"} datadog-unified openmet  : ${hasOm ? "discovered" : "not found"}`);
-  let hasPgb = true;
-  if (pgbInfo) {
-    hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:/m.test(ddOut));
-    console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
-  }
+  console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
   if (!hasPg || !hasOm || !hasPgb) allOk = false;
 } else {
   console.log("ℹ️  datadog-unified          : offline (skipping shared Datadog check verification)");
