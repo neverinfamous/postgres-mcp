@@ -342,7 +342,7 @@ export function createStatsMovingAvgTool(
   return {
     name: "pg_stats_moving_avg",
     description:
-      "Calculate moving average (AVG OVER sliding window) for a numeric column. Specify windowSize for the number of preceding rows to include.",
+      "Calculate moving average (AVG OVER sliding window) for a numeric column. Specify windowSize for the total number of rows in the window (including the current row).",
     group: "stats",
     inputSchema: StatsMovingAvgSchemaBase.partial(),
     outputSchema: WindowMovingAvgOutputSchema,
