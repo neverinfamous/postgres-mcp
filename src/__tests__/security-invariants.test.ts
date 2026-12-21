@@ -20,6 +20,7 @@ import { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import { ConnectionPool } from "../pool/connection-pool.js";
 import { executePgIsolate } from "../codemode/sandbox-ivm.js";
 import { extractSqlRelations } from "../utils/pg-sql-relations.js";
+import { assertSafeColumnType } from "../utils/pg-sql-fragments.js";
 import { analyzeDdlStatement } from "../adapters/postgresql/adapter-cache.js";
 import {
   StatsHypothesisSchemaBase,
@@ -2451,5 +2452,95 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       "(payload ->> 'a)b')",
     );
     expect(parseIndexExpressions('"a,b", lower(name)')).toEqual(['"a,b"', "lower(name)"]);
+  });
+
+  it("enforces db:{name} on pg_kcache_* tools and dbname alias (H1)", () => {
+    const dbScoped = { authenticated: true, scopes: ["read", "db:tenant_a"], token: "t" };
+    // Unfiltered cluster-wide kcache tools must fail closed under db:{name}
+    for (const tool of ["pg_kcache_top_cpu", "pg_kcache_top_io", "pg_kcache_resource_analysis"]) {
+      expect(() => authorizeToolCall(dbScoped, tool, { dbname: "tenant_a" }, "tenant_a")).toThrow();
+    }
+    // DB-filterable tools must fail closed when database/dbname omitted or mismatched
+    expect(() => authorizeToolCall(dbScoped, "pg_kcache_query_stats", {}, "tenant_a")).toThrow();
+    expect(() =>
+      authorizeToolCall(dbScoped, "pg_kcache_query_stats", { dbname: "tenant_b" }, "tenant_a"),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        dbScoped,
+        "pg_kcache_query_stats",
+        { database: "tenant_a", dbname: "tenant_b" },
+        "tenant_a",
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(dbScoped, "pg_kcache_query_stats", { dbname: "tenant_a" }, "tenant_a"),
+    ).not.toThrow();
+    expect(() => authorizeToolCall(dbScoped, "pg_kcache_database_stats", {}, "tenant_a")).toThrow();
+    expect(() =>
+      authorizeToolCall(dbScoped, "pg_kcache_database_stats", { database: "tenant_a" }, "tenant_a"),
+    ).not.toThrow();
+  });
+
+  it("scans nextval/currval/setval lexically across SQL targets and fails closed (H2)", () => {
+    const schemaScoped = { authenticated: true, scopes: ["write", "schema:app"], token: "t" };
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_write_query", {
+        sql: "SELECT nextval('secret.seq'), id FROM app.items",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_write_query", {
+        sql: "SELECT setval('secret.seq', 1), id FROM app.items",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", {
+        sql: "SELECT currval('secret.seq') FROM app.items",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", {
+        sql: "SELECT nextval(dynamic_col) FROM app.items",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", {
+        sql: "SELECT nextval('app.seq'), id FROM app.items",
+      }),
+    ).not.toThrow();
+  });
+
+  it("rejects DDL clause smuggling in columns[].type and authorizes qualified types (H3)", () => {
+    expect(() => assertSafeColumnType("int REFERENCES secret.users(id)")).toThrow();
+    expect(() => assertSafeColumnType("int DEFAULT nextval('secret.seq')")).toThrow();
+    expect(() => assertSafeColumnType("text CHECK (length(x) > 0)")).toThrow();
+    expect(() => assertSafeColumnType("int GENERATED ALWAYS AS IDENTITY")).toThrow();
+    expect(assertSafeColumnType("varchar(255)")).toBe("varchar(255)");
+    expect(assertSafeColumnType("numeric(10, 2)")).toBe("numeric(10, 2)");
+    expect(assertSafeColumnType("timestamp(6) with time zone")).toBe("timestamp(6) with time zone");
+    expect(assertSafeColumnType("text[]")).toBe("text[]");
+
+    const schemaScoped = { authenticated: true, scopes: ["write", "schema:public"], token: "t" };
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_create_table", {
+        name: "probe",
+        schema: "public",
+        columns: [{ name: "x", type: "secret.custom_type" }],
+      }),
+    ).toThrow();
+  });
+
+  it("fails closed on pg_table_sizes table/name aliases under granular scopes (M1)", () => {
+    const tableScoped = { authenticated: true, scopes: ["read", "table:public:a_b"], token: "t" };
+    expect(() =>
+      authorizeToolCall(tableScoped, "pg_table_sizes", { schema: "public", table: "a_b" }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(tableScoped, "pg_table_sizes", { schema: "public", name: "a_b" }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(tableScoped, "pg_table_sizes", { schema: "public", pattern: "a_b" }),
+    ).toThrow();
   });
 });

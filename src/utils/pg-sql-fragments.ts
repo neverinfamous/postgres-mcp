@@ -128,6 +128,87 @@ export function assertSafeSqlFragment(
   return trimmed;
 }
 
+const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
+  "REFERENCES",
+  "DEFAULT",
+  "CHECK",
+  "CONSTRAINT",
+  "GENERATED",
+  "PRIMARY",
+  "UNIQUE",
+  "NOT",
+  "NULL",
+  "COLLATE",
+  "DEFERRABLE",
+  "INITIALLY",
+  "MATCH",
+  "ON",
+  "FOREIGN",
+  "KEY",
+  "AS",
+  "STORED",
+  "ALWAYS",
+  "BY",
+  "IDENTITY",
+  "COMPRESSION",
+  "STORAGE",
+  "ENFORCED",
+]);
+
+/**
+ * [INVARIANT]: Validate a PostgreSQL column data-type declaration (`col.type`)
+ * strictly so column constraints (`REFERENCES`, `DEFAULT`, `CHECK`, `GENERATED`)
+ * and function calls (`nextval(...)`) cannot be smuggled past `pg_create_table`
+ * granular OAuth scope extraction.
+ */
+export function assertSafeColumnType(colType: string): string {
+  const trimmed = assertSafeSqlFragment(colType, "column type");
+  const tokens = tokenizePgSql(trimmed, { maxBytes: MAX_WHERE_BYTES });
+  let parenDepth = 0;
+
+  for (const tok of tokens) {
+    if (tok.kind === "string") {
+      throw new ValidationError(
+        "Invalid column type: string literals are not permitted",
+      );
+    }
+    if (tok.kind === "word" && COLUMN_TYPE_FORBIDDEN_KEYWORDS.has(tok.upper)) {
+      throw new ValidationError(
+        `Invalid column type: disallowed constraint keyword ${tok.upper}`,
+      );
+    }
+    if (tok.kind === "lparen") {
+      if (parenDepth > 0) {
+        throw new ValidationError(
+          "Invalid column type: nested parentheses are not permitted",
+        );
+      }
+      parenDepth++;
+      continue;
+    }
+    if (tok.kind === "rparen") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      continue;
+    }
+    const isAsciiDigitOp =
+      tok.kind === "op" &&
+      tok.raw.length === 1 &&
+      tok.raw >= "0" &&
+      tok.raw <= "9";
+    if (
+      parenDepth > 0 &&
+      tok.kind !== "word" &&
+      tok.kind !== "comma" &&
+      !isAsciiDigitOp
+    ) {
+      throw new ValidationError(
+        "Invalid column type: only word, digit, or comma modifiers are allowed inside parentheses",
+      );
+    }
+  }
+  return trimmed;
+}
+
 function advanceOverDollarTag(sql: string, pos: number): number | null {
   const len = sql.length;
   let end = pos + 1;

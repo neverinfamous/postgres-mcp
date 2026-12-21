@@ -10,7 +10,10 @@ import {
   sanitizeIdentifiers,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
+import {
+  assertSafeColumnType,
+  assertSafeSqlFragment,
+} from "../../../../utils/pg-sql-fragments.js";
 
 const VALID_FK_ACTIONS = new Set([
   "CASCADE",
@@ -107,7 +110,7 @@ function buildSingleColumnDef(
 ): string {
   const parts = [
     sanitizeIdentifier(col.name),
-    assertSafeSqlFragment(col.type, "column type"),
+    assertSafeColumnType(col.type),
   ];
   if (col.primaryKey && inlinePrimaryKey) parts.push("PRIMARY KEY");
   if (col.unique && !pkNameSet.has(col.name)) parts.push("UNIQUE");

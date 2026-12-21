@@ -65,20 +65,22 @@ describe("Kcache Tools", () => {
 
   describe("pg_kcache_query_stats", () => {
     it("should return query stats with CPU/IO metrics", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [
-          {
-            queryid: "12345",
-            query_preview: "SELECT * FROM users",
-            calls: 100,
-            total_time_ms: 5000,
-            user_time: 2.5,
-            system_time: 0.5,
-            reads: 1024000,
-            writes: 512000,
-          },
-        ],
-      });
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              queryid: "12345",
+              query_preview: "SELECT * FROM users WHERE email = 'a@b.com'",
+              calls: 100,
+              total_time_ms: 5000,
+              user_time: 2.5,
+              system_time: 0.5,
+              reads: 1024000,
+              writes: 512000,
+            },
+          ],
+        });
 
       const tool = findTool("pg_kcache_query_stats");
       const result = (await tool!.handler({}, mockContext)) as {
@@ -89,6 +91,10 @@ describe("Kcache Tools", () => {
 
       expect(result.count).toBe(1);
       expect(result.orderBy).toBe("total_time");
+      const firstQuery = result.queries[0] as { query_preview?: string };
+      expect(firstQuery.query_preview).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>\nSELECT \* FROM users WHERE email = '\*\*\*'\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+      );
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("pg_stat_kcache()"),
         [],
@@ -197,6 +203,10 @@ describe("Kcache Tools", () => {
 
       expect(result.queries).toHaveLength(1);
       expect(result.description).toContain("CPU");
+      const topCpuRow = result.queries[0] as { query_preview?: string };
+      expect(topCpuRow.query_preview).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>\nSELECT complex_function\(\)\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+      );
     });
 
     it("should apply custom limit", async () => {

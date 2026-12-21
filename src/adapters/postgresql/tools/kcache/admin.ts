@@ -27,7 +27,10 @@ import {
   KcacheResourceAnalysisOutputSchema,
   KcacheResetOutputSchema,
 } from "../../schemas/index.js";
-import { getKcacheColumnNames } from "./helpers.js";
+import {
+  fenceKcacheQueryPreviewRows,
+  getKcacheColumnNames,
+} from "./helpers.js";
 
 function compactZeroFields(
   rows: Record<string, unknown>[],
@@ -336,7 +339,9 @@ async function handleKcacheResourceAnalysis(
       rowsWithTotal.length > 0
         ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
         : 0;
-    const rawRows = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
+    const rawRows = fenceKcacheQueryPreviewRows(
+      rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+    );
     const effectiveTotalCount = Math.max(totalCount, rawRows.length);
     const rows = compactZeroFields(rawRows, parsed.compact ?? true);
     const { summary, recommendations } = buildResourceAnalysisSummary(rows, thresholdVal);

@@ -36,6 +36,29 @@ function hasGranularPatterns(
   return { hasDb, hasSchema, hasTable };
 }
 
+const UNFILTERED_CLUSTER_DB_TOOLS = new Set([
+  "pg_kcache_top_cpu",
+  "pg_kcache_top_io",
+  "pg_kcache_resource_analysis",
+]);
+
+const DB_FILTERABLE_CLUSTER_TOOLS = new Set([
+  "pg_connection_stats",
+  "pg_kcache_query_stats",
+  "pg_kcache_database_stats",
+]);
+
+function readOptionalDbArg(
+  args: unknown,
+  key: "database" | "dbname",
+): string | undefined {
+  if (!isRecord(args)) return undefined;
+  const val = args[key];
+  if (typeof val !== "string") return undefined;
+  const trimmed = val.trim();
+  return trimmed !== "" ? trimmed : undefined;
+}
+
 /**
  * Authorize an authenticated tool call against base (`read`/`write`/`admin`/`full`)
  * and granular (`db:{name}`, `schema:{name}`, `table:{schema}:{table}`) scopes.
@@ -79,17 +102,24 @@ export function authorizeToolCall(
     ) {
       throw new InsufficientScopeError([`db:${connectedDatabase}`]);
     }
-    const requestedDb =
-      isRecord(args) &&
-      typeof args["database"] === "string" &&
-      args["database"].trim() !== ""
-        ? args["database"].trim()
-        : undefined;
+    if (UNFILTERED_CLUSTER_DB_TOOLS.has(toolName)) {
+      throw new InsufficientScopeError(["db:{name}"]);
+    }
+    const databaseArg = readOptionalDbArg(args, "database");
+    const dbnameArg = readOptionalDbArg(args, "dbname");
+    if (
+      databaseArg !== undefined &&
+      dbnameArg !== undefined &&
+      databaseArg !== dbnameArg
+    ) {
+      throw new InsufficientScopeError(["db:{name}"]);
+    }
+    const requestedDb = databaseArg ?? dbnameArg;
     if (requestedDb !== undefined) {
       if (!hasDatabaseScope(context.scopes, requestedDb)) {
         throw new InsufficientScopeError([`db:${requestedDb}`]);
       }
-    } else if (toolName === "pg_connection_stats") {
+    } else if (DB_FILTERABLE_CLUSTER_TOOLS.has(toolName)) {
       throw new InsufficientScopeError(["db:{name}"]);
     }
   }

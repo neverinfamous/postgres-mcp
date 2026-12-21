@@ -156,6 +156,83 @@ function pushQualifiedRelation(
   return true;
 }
 
+const SEQUENCE_TARGET_FUNCTIONS = new Set(["nextval", "currval", "setval"]);
+
+const UNQUALIFIED_BUILTIN_SCHEMAS = new Set(["pg_catalog"]);
+
+function extractSequenceFunctionTargets(
+  sql: string,
+  targets: ScopedTarget[],
+): { ok: boolean; count: number } {
+  let tokens: ReturnType<typeof tokenizePgSql>;
+  try {
+    tokens = tokenizePgSql(sql);
+  } catch {
+    return { ok: false, count: 0 };
+  }
+  let count = 0;
+  // [INVARIANT]: Scan `nextval`/`currval`/`setval(...)` lexically so E-strings,
+  // dollar-quoted literals, and quoted function names cannot bypass sequence scope
+  // extraction; fail closed on any non-literal argument.
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const isSeqFn =
+      (tok?.kind === "word" && SEQUENCE_TARGET_FUNCTIONS.has(tok.lower)) ||
+      (tok?.kind === "ident" && SEQUENCE_TARGET_FUNCTIONS.has(tok.lower));
+    if (!isSeqFn || tokens[i + 1]?.kind !== "lparen") continue;
+    const arg = tokens[i + 2];
+    if (arg?.kind !== "string" || arg.raw.trim() === "") {
+      return { ok: false, count };
+    }
+    if (!pushQualifiedRelation(arg.raw, "public", undefined, targets)) {
+      return { ok: false, count };
+    }
+    count++;
+  }
+  return { ok: true, count };
+}
+
+function extractColumnTypeTargets(
+  colType: string,
+  targets: ScopedTarget[],
+): boolean {
+  let tokens: ReturnType<typeof tokenizePgSql>;
+  try {
+    tokens = tokenizePgSql(colType);
+  } catch {
+    return false;
+  }
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    const isSeqFn =
+      (tok?.kind === "word" || tok?.kind === "ident") &&
+      SEQUENCE_TARGET_FUNCTIONS.has(tok.lower);
+    if (isSeqFn && tokens[i + 1]?.kind === "lparen") {
+      return false;
+    }
+    if (tokens[i + 1]?.kind === "dot") {
+      if (tokens[i + 3]?.kind === "dot") return false;
+      const schemaTok = tok;
+      const typeTok = tokens[i + 2];
+      if (
+        (schemaTok?.kind === "word" || schemaTok?.kind === "ident") &&
+        (typeTok?.kind === "word" || typeTok?.kind === "ident")
+      ) {
+        const schemaName = schemaTok.raw.replace(/"/g, "").trim();
+        const typeName = typeTok.raw.replace(/"/g, "").trim();
+        if (schemaName === "" || typeName === "") return false;
+        if (!UNQUALIFIED_BUILTIN_SCHEMAS.has(schemaName.toLowerCase())) {
+          targets.push({ schema: schemaName, table: typeName });
+        }
+        i += 2;
+      } else {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function extractSqlExpressionRelations(
   expr: string,
   targets: ScopedTarget[],
@@ -163,30 +240,7 @@ function extractSqlExpressionRelations(
   for (const rel of extractSqlRelations(expr)) {
     targets.push({ schema: rel.schema ?? "public", table: rel.table });
   }
-  let tokens: ReturnType<typeof tokenizePgSql>;
-  try {
-    tokens = tokenizePgSql(expr);
-  } catch {
-    return false;
-  }
-  // [INVARIANT]: Scan `nextval(...)` lexically so E-strings, dollar-quoted literals,
-  // and quoted function names cannot bypass sequence scope extraction; fail closed
-  // on any non-literal argument.
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    const isNextval =
-      (tok?.kind === "word" && tok.lower === "nextval") ||
-      (tok?.kind === "ident" && tok.raw === "nextval");
-    if (!isNextval || tokens[i + 1]?.kind !== "lparen") continue;
-    const arg = tokens[i + 2];
-    if (arg?.kind !== "string" || arg.raw.trim() === "") {
-      return false;
-    }
-    if (!pushQualifiedRelation(arg.raw, "public", undefined, targets)) {
-      return false;
-    }
-  }
-  return true;
+  return extractSequenceFunctionTargets(expr, targets).ok;
 }
 
 function extractReferenceTarget(
@@ -217,6 +271,10 @@ function extractCreateTableSecondaryTargets(
     for (const col of columns) {
       if (!isRecord(col)) continue;
       if (!extractReferenceTarget(col["references"], defaultSchema, explicitSchema, targets)) {
+        return false;
+      }
+      const colType = col["type"];
+      if (typeof colType === "string" && colType.trim() !== "" && !extractColumnTypeTargets(colType, targets)) {
         return false;
       }
       for (const exprKey of ["default", "defaultValue", "check"] as const) {
@@ -275,19 +333,23 @@ function extractSqlTargets(
     const sqlVal = args[sqlKey];
     if (typeof sqlVal === "string" && sqlVal.trim() !== "") {
       const extracted = extractSqlRelations(sqlVal);
-      if (extracted.length === 0) hasTargetlessStatement = true;
+      const seq = extractSequenceFunctionTargets(sqlVal, targets);
+      if (!seq.ok) return true;
+      if (extracted.length === 0 && seq.count === 0) hasTargetlessStatement = true;
       // [INVARIANT]: Raw SQL ignores `args.schema`; unqualified relations resolve against `"public"`.
       for (const rel of extracted) {
         targets.push({ schema: rel.schema ?? "public", table: rel.table });
       }
     }
   }
-  // [INVARIANT]: SQL fragment predicates are scanned for subqueries without failing closed
-  // on plain predicates (unlike full SQL keys).
+  // [INVARIANT]: SQL fragment predicates are scanned for subqueries and sequence
+  // function calls without failing closed on plain predicates (unlike full SQL keys).
   for (const fragKey of SQL_FRAGMENT_ARG_KEYS) {
     if (skipFilterKey && fragKey === "filter") continue;
     const fragVal = args[fragKey];
     if (typeof fragVal === "string" && fragVal.trim() !== "") {
+      const seq = extractSequenceFunctionTargets(fragVal, targets);
+      if (!seq.ok) return true;
       for (const rel of extractSqlRelations(fragVal)) {
         targets.push({ schema: rel.schema ?? "public", table: rel.table });
       }
@@ -303,7 +365,9 @@ function extractSqlTargets(
             : undefined;
       if (typeof stmtSql === "string" && stmtSql.trim() !== "") {
         const extracted = extractSqlRelations(stmtSql);
-        if (extracted.length === 0) hasTargetlessStatement = true;
+        const seq = extractSequenceFunctionTargets(stmtSql, targets);
+        if (!seq.ok) return true;
+        if (extracted.length === 0 && seq.count === 0) hasTargetlessStatement = true;
         // [INVARIANT]: Raw SQL ignores `args.schema`; unqualified relations resolve against `"public"`.
         for (const rel of extracted) {
           targets.push({ schema: rel.schema ?? "public", table: rel.table });
@@ -329,9 +393,15 @@ export function extractTargetsFromArgs(
   args: unknown,
 ): ScopedTarget[] {
   if (!isRecord(args)) return [];
-  // [INVARIANT]: `pg_table_sizes` fails closed when `pattern` is set or `schema` is omitted
-  // because the matched relation set cannot be scoped statically.
-  if (toolName === "pg_table_sizes" && (args["pattern"] !== undefined || args["schema"] === undefined)) {
+  // [INVARIANT]: `pg_table_sizes` fails closed when `pattern` (or its `table`/`name`
+  // aliases) is set or `schema` is omitted because LIKE matching cannot be scoped statically.
+  if (
+    toolName === "pg_table_sizes" &&
+    (args["pattern"] !== undefined ||
+      args["table"] !== undefined ||
+      args["name"] !== undefined ||
+      args["schema"] === undefined)
+  ) {
     return [];
   }
   if (toolName === "pg_diagnose_database_performance") return [];

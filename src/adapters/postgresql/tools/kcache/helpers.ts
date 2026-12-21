@@ -5,6 +5,12 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 
 /**
  * Column naming in pg_stat_kcache changed in version 2.2:
@@ -51,4 +57,29 @@ export async function getKcacheColumnNames(
     minflts: "minflts",
     majflts: "majflts",
   };
+}
+
+/**
+ * [INVARIANT]: Redact SQL literals, strip C0/C1/BiDi control characters, and wrap
+ * non-empty `query_preview` values in a single per-response 128-bit nonce XML fence
+ * to match `postgres://kcache` parity across all `pg_kcache_*` query tools.
+ */
+export function fenceKcacheQueryPreviewRows(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rows.map((row) => {
+    const preview = row["query_preview"];
+    if (typeof preview !== "string" || preview === "") {
+      return row;
+    }
+    return {
+      ...row,
+      query_preview: fenceUntrustedContent(
+        sanitizeLogText(redactPgSqlLiterals(preview)),
+        undefined,
+        nonce,
+      ),
+    };
+  });
 }

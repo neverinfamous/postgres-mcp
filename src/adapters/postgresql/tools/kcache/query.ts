@@ -24,7 +24,10 @@ import {
   KcacheTopCpuOutputSchema,
   KcacheTopIoOutputSchema,
 } from "../../schemas/index.js";
-import { getKcacheColumnNames } from "./helpers.js";
+import {
+  fenceKcacheQueryPreviewRows,
+  getKcacheColumnNames,
+} from "./helpers.js";
 
 const VALID_ORDER_BY: readonly string[] = [
   "total_time",
@@ -187,7 +190,9 @@ async function handleKcacheQueryStats(
       rowsWithTotal.length > 0
         ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
         : 0;
-    const rawQueries = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
+    const rawQueries = fenceKcacheQueryPreviewRows(
+      rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+    );
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
       success: true,
@@ -261,7 +266,9 @@ async function handleKcacheTopCpu(
       rowsWithTotal.length > 0
         ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
         : 0;
-    const rawQueries = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
+    const rawQueries = fenceKcacheQueryPreviewRows(
+      rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+    );
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
       success: true,
@@ -358,7 +365,9 @@ async function handleKcacheTopIo(
       rowsWithTotal.length > 0
         ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
         : 0;
-    const rawQueries = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
+    const rawQueries = fenceKcacheQueryPreviewRows(
+      rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+    );
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
       success: true,
