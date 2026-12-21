@@ -1284,8 +1284,8 @@ describe("Parameter Smoothing", () => {
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
     expect(sql).toContain("pg_depend");
     expect(sql).toContain("pg_extension");
-    expect(sql).toContain("e.extname IN ($1)");
-    expect(params).toContain("ltree");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(params[0]).toEqual(["ltree"]);
   });
 
   it("pg_list_functions should expand well-known extension aliases in exclude", async () => {
@@ -1297,10 +1297,9 @@ describe("Parameter Smoothing", () => {
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
     // "pgvector" should be expanded to include the actual extension name "vector"
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("pgvector");
-    expect(params).toContain("vector");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["pgvector", "vector"]);
   });
 
   it("pg_list_functions should expand partman alias in exclude", async () => {
@@ -1311,10 +1310,9 @@ describe("Parameter Smoothing", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("partman");
-    expect(params).toContain("pg_partman");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["partman", "pg_partman"]);
   });
 
   it("pg_create_view should accept definition as alias for query", async () => {
@@ -1346,10 +1344,9 @@ describe("Parameter Smoothing", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("fuzzymatch");
-    expect(params).toContain("fuzzystrmatch");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["fuzzymatch", "fuzzystrmatch"]);
   });
 
   it("pg_list_functions should expand fuzzy alias in exclude", async () => {
@@ -1360,10 +1357,9 @@ describe("Parameter Smoothing", () => {
 
     const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     const params = mockAdapter.executeQuery.mock.calls[0]?.[1] as unknown[];
-    expect(sql).toContain("e.extname IN ($1, $2)");
-    expect(sql).toContain("n.nspname NOT IN ($1, $2)");
-    expect(params).toContain("fuzzy");
-    expect(params).toContain("fuzzystrmatch");
+    expect(sql).toContain("e.extname = ANY($1::text[])");
+    expect(sql).toContain("NOT (n.nspname = ANY($1::text[]))");
+    expect(params[0]).toEqual(["fuzzy", "fuzzystrmatch"]);
   });
 
   it("pg_list_triggers should parse schema.table format", async () => {

@@ -142,7 +142,7 @@ services:
       postgres-server:
         condition: service_healthy
     command: >
-      --transport http --server-host 0.0.0.0 --tool-filter codemode
+      --transport http --server-host 0.0.0.0 --tool-filter monitoring
       --metrics-export prometheus --port 3000
       --audit-log /tmp/exporter-audit.jsonl --audit-reads
     environment:
@@ -151,7 +151,7 @@ services:
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
-      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-dev-exporter-token}
+      - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?MCP_EXPORTER_AUTH_TOKEN is required}
     ports:
       - "127.0.0.1:3004:3000"
     volumes:
@@ -181,7 +181,7 @@ services:
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-wsl2}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
-              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:-dev-exporter-token}"
+              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:?MCP_EXPORTER_AUTH_TOKEN is required}"
             },
             "namespace": "postgres_mcp",
             "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],

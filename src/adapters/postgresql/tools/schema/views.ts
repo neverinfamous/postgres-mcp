@@ -63,12 +63,10 @@ function appendViewExcludeConditions(
       : undefined;
     return alias !== undefined && alias !== str ? [str, alias] : [str];
   });
-  const excludePlaceholders = normalizedExclude.map((s: string) => {
-    queryParams.push(s);
-    return `$${String(queryParams.length)}`;
-  });
-  const excludeList = excludePlaceholders.join(", ");
-  conditions.push(`n.nspname NOT IN (${excludeList})`);
+  const uniqueExclude = [...new Set(normalizedExclude)];
+  queryParams.push(uniqueExclude);
+  const param = `$${String(queryParams.length)}`;
+  conditions.push(`NOT (n.nspname = ANY(${param}::text[]))`);
   conditions.push(`NOT EXISTS (
                       SELECT 1 FROM pg_depend d
                       JOIN pg_extension e ON d.refobjid = e.oid
@@ -76,7 +74,7 @@ function appendViewExcludeConditions(
                       AND d.classid = 'pg_class'::regclass
                       AND d.refclassid = 'pg_extension'::regclass
                       AND d.deptype = 'e'
-                      AND e.extname IN (${excludeList})
+                      AND e.extname = ANY(${param}::text[])
                   )`);
 }
 

@@ -31,7 +31,7 @@ Read-only tools and OAuth `read`-scoped requests enforce four independent bounda
 
 Code Mode executes JavaScript exclusively inside **memory-isolated, single-use V8 isolates** via **`isolated-vm`** (`node:vm` and `node:worker_threads` are prohibited in `src/codemode/` via ESLint AST gates):
 
-- **True V8 Heap & Realm Separation**: Each execution creates a fresh `ivm.Isolate({ memoryLimit: 128 })` and `ivm.Context` with zero Node.js globals (`process`, `require`, `Buffer`, `fs`, `child_process`, `fetch`, `WebAssembly` do not exist in the isolate). Host objects never cross into the isolate; only JSON-serialized RPC arguments and results cross via `ivm.Reference`.
+- **True V8 Heap & Realm Separation**: Each execution creates a fresh `ivm.Isolate({ memoryLimit: 128 })` and `ivm.Context` with zero Node.js globals (`process`, `require`, native Node.js `Buffer`, `fs`, `child_process`, `fetch`, `WebAssembly` do not exist in the isolate; only a pure-JS `Uint8Array`-backed `Buffer` polyfill is provided inside the isolate). Host objects never cross into the isolate; only JSON-serialized RPC arguments and results cross via `ivm.Reference`.
 - **Unconditional Teardown**: Wall-clock timeout triggers `isolate.dispose()` immediately, terminating infinite `while(true){}` CPU loops and freeing native V8 memory in `finally`.
 - **Acorn Strict-Mode AST Gate (`src/codemode/ast-validator.ts`)**: Parses user scripts with `acorn` (`ecmaVersion: "latest"`) before isolate compilation to perform span-accurate auto-return rewriting and reject `with`, dynamic `import()`, `import.meta`, forbidden identifiers/member chains (including static string-literal folding), and dynamic computed destructuring (`const { [k]: fn } = ...`).
 - **RPC Quotas & Tool-Filter / Scope Parity**:

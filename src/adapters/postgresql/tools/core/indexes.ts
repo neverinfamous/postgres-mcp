@@ -13,6 +13,11 @@ import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { ValidationError } from "../../../../types/index.js";
 import {
@@ -32,6 +37,28 @@ import {
 } from "./schemas/index.js";
 
 const MAX_INDEX_LIMIT = 10_000;
+const MAX_INDEX_EXPR_SCAN_CHARS = 8192;
+const MAX_INDEX_EXPR_CHARS = 1024;
+const SIMPLE_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
+
+function fenceIndexColumns<T extends { columns: string[] }>(indexes: T[]): T[] {
+  return indexes.map((idx) => {
+    let changed = false;
+    const cols = idx.columns.map((col) => {
+      if (SIMPLE_IDENTIFIER_RE.test(col)) return col;
+      changed = true;
+      const bounded =
+        col.length > MAX_INDEX_EXPR_SCAN_CHARS
+          ? col.slice(0, MAX_INDEX_EXPR_SCAN_CHARS)
+          : col;
+      return fenceUntrustedContent(
+        redactPgSqlLiterals(sanitizeLogText(bounded)),
+        MAX_INDEX_EXPR_CHARS,
+      );
+    });
+    return changed ? { ...idx, columns: cols } : idx;
+  });
+}
 
 function resolveIndexLimit(
   raw: number | undefined,
@@ -64,9 +91,10 @@ async function listAllIndexes(
     limited = filtered.slice(0, effectiveLimit);
     totalCount = filtered.length;
   }
+  const fenced = fenceIndexColumns(limited);
   return {
-    indexes: limited,
-    count: limited.length,
+    indexes: fenced,
+    count: fenced.length,
     totalCount,
     ...(totalCount > effectiveLimit && {
       truncated: true,
@@ -127,9 +155,10 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         const effectiveLimit = resolveIndexLimit(limit, 1000);
         const limited = indexes.slice(0, effectiveLimit);
 
+        const fenced = fenceIndexColumns(limited);
         return {
-          indexes: limited,
-          count: limited.length,
+          indexes: fenced,
+          count: fenced.length,
           totalCount,
           table: `${schemaName}.${table}`,
           ...(totalCount > effectiveLimit && {

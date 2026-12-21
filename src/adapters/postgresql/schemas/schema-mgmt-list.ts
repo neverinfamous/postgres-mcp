@@ -60,7 +60,7 @@ export const ListViewsSchema = z.preprocess(
   (input: unknown) => input ?? {},
   z.object({
     schema: z.string().optional(),
-    exclude: z.array(z.string()).optional(),
+    exclude: z.array(z.string()).max(100).optional(),
     includeMaterialized: z.boolean().optional(),
     truncateDefinition: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).optional()),
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
@@ -103,7 +103,7 @@ export const ListFunctionsSchema = z.preprocess(
   (val: unknown) => val ?? {},
   z.object({
     schema: z.string().optional(),
-    exclude: z.array(z.string()).optional(),
+    exclude: z.array(z.string()).max(100).optional(),
     language: z.string().optional(),
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(10_000).optional()),
   }),

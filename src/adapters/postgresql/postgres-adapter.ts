@@ -21,6 +21,7 @@ import {
 } from "./adapter-cache.js";
 import { ConnectionPool } from "../../pool/connection-pool.js";
 import { redactPgSqlLiterals, sanitizeLogText } from "../../utils/log-sanitizer.js";
+import { sanitizePgErrorCause } from "./tools/core/error-helpers.js";
 import type {
   DatabaseConfig,
   QueryResult,
@@ -216,7 +217,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       throw new QueryError(
         `Query failed: ${sanitizeLogText(message)}`,
         { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
-        error instanceof Error ? { cause: error } : undefined,
+        error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
       );
     }
   }
@@ -253,7 +254,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       throw new QueryError(
         `Query failed: ${sanitizeLogText(message)}`,
         { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
-        error instanceof Error ? { cause: error } : undefined,
+        error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
       );
     }
   }
@@ -296,7 +297,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       throw new QueryError(
         `Query failed: ${sanitizeLogText(message)}`,
         { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
-        error instanceof Error ? { cause: error } : undefined,
+        error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
       );
     }
   }
