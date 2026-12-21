@@ -1676,4 +1676,15 @@ describe("schema tools — empty param error paths", () => {
     expect(conCall[0]).toContain("n.nspname = $1");
     expect(conCall[1]).toEqual(["public", "users"]);
   });
+
+  it("pg_list_triggers checks INSTEAD OF bit (64) before BEFORE bit (2)", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;
+    await triggersTool.handler({}, mockContext);
+    const trigCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+    expect(trigCall[0]).toContain("t.tgtype::int & 64 = 64 THEN 'INSTEAD OF'");
+    expect(trigCall[0].indexOf("INSTEAD OF")).toBeLessThan(
+      trigCall[0].indexOf("BEFORE"),
+    );
+  });
 });

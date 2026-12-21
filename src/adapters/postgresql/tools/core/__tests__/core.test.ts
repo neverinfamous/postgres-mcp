@@ -3700,6 +3700,50 @@ describe("pg_create_table", () => {
     // unique column that is not primaryKey should get UNIQUE
     expect(result.sql).toContain("UNIQUE");
   });
+
+  it("should reject CHECK constraint without expression and UNIQUE without columns or expression", async () => {
+    const tool = tools.find((t) => t.name === "pg_create_table")!;
+    const missingCheck = (await tool.handler(
+      {
+        table: "bad_check",
+        columns: [{ name: "id", type: "int" }],
+        constraints: [{ name: "chk_empty", type: "check" }],
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(missingCheck.success).toBe(false);
+    expect(missingCheck.error).toContain("expression");
+
+    const missingUnique = (await tool.handler(
+      {
+        table: "bad_unique",
+        columns: [{ name: "id", type: "int" }],
+        constraints: [{ name: "uq_empty", type: "unique", columns: [] }],
+      },
+      mockContext,
+    )) as { success: boolean; error: string };
+    expect(missingUnique.success).toBe(false);
+    expect(missingUnique.error).toContain("columns");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+  });
+
+  it("should honor UNIQUE constraint expression fallback", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const tool = tools.find((t) => t.name === "pg_create_table")!;
+    const result = (await tool.handler(
+      {
+        table: "users_uq",
+        columns: [
+          { name: "id", type: "int" },
+          { name: "email", type: "text" },
+        ],
+        constraints: [{ name: "uq_email", type: "unique", expression: "email" }],
+      },
+      mockContext,
+    )) as { success: boolean; sql: string };
+    expect(result.success).toBe(true);
+    expect(result.sql).toContain('CONSTRAINT "uq_email" UNIQUE ("email")');
+  });
 });
 
 // =============================================================================

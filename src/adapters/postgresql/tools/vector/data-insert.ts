@@ -252,16 +252,22 @@ async function handleVectorInsert(
       parsed.conflictColumn !== undefined &&
       parsed.conflictValue !== undefined
     ) {
-      return await executeVectorUpdate(
-        adapter,
-        tableName,
-        columnName,
-        vectorStr,
-        parsed.conflictColumn,
-        parsed.conflictValue,
-        parsed.additionalColumns,
-        txId,
-      );
+      try {
+        return await executeVectorUpdate(
+          adapter,
+          tableName,
+          columnName,
+          vectorStr,
+          parsed.conflictColumn,
+          parsed.conflictValue,
+          parsed.additionalColumns,
+          txId,
+        );
+      } catch (error: unknown) {
+        const mapped = mapVectorInsertError(error, columnName, true);
+        if (mapped !== null) return mapped;
+        throw error;
+      }
     }
 
     const columns = [columnName];

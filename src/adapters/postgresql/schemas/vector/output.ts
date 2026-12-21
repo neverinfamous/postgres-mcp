@@ -14,6 +14,7 @@ export const VectorCreateExtensionOutputSchema = z
   .object({
     success: z.boolean().optional().describe("Whether extension was enabled"),
     message: z.string().optional().describe("Status message"),
+    error: z.string().optional().describe("Error message"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector extension creation result");

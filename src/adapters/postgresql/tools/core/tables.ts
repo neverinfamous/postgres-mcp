@@ -220,25 +220,40 @@ function formatTableConstraintClause(constraint: {
   name?: string | undefined;
   expression?: string | undefined;
   columns?: string[] | undefined;
-}): string | null {
+}): string {
   const constraintName = constraint.name
     ? `CONSTRAINT ${sanitizeIdentifier(constraint.name)} `
     : "";
-  if (constraint.type === "check" && constraint.expression) {
+  if (constraint.type === "check") {
+    if (!constraint.expression || constraint.expression.trim() === "") {
+      throw new ValidationError(
+        "CHECK constraint requires a non-empty 'expression'",
+      );
+    }
     const safeExpr = assertSafeSqlFragment(
       constraint.expression,
       "constraint expression",
     );
     return `${constraintName}CHECK (${safeExpr})`;
   }
-  if (
-    constraint.type === "unique" &&
-    constraint.columns &&
-    constraint.columns.length > 0
-  ) {
-    return `${constraintName}UNIQUE (${sanitizeIdentifiers(constraint.columns).join(", ")})`;
+  if (constraint.type === "unique") {
+    const uniqueCols =
+      constraint.columns && constraint.columns.length > 0
+        ? constraint.columns
+        : constraint.expression
+          ? constraint.expression
+              .split(",")
+              .map((c) => c.trim())
+              .filter((c) => c.length > 0)
+          : [];
+    if (uniqueCols.length === 0) {
+      throw new ValidationError(
+        "UNIQUE constraint requires non-empty 'columns' or 'expression'",
+      );
+    }
+    return `${constraintName}UNIQUE (${sanitizeIdentifiers(uniqueCols).join(", ")})`;
   }
-  return null;
+  throw new ValidationError(`Unsupported constraint type: ${constraint.type}`);
 }
 
 function buildCreateTableColumnDefs(
@@ -311,8 +326,7 @@ function buildCreateTableColumnDefs(
   }
 
   for (const constraint of constraints ?? []) {
-    const clause = formatTableConstraintClause(constraint);
-    if (clause !== null) columnDefs.push(clause);
+    columnDefs.push(formatTableConstraintClause(constraint));
   }
 
   return {

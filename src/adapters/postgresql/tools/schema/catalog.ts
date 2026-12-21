@@ -323,7 +323,7 @@ async function handleListTriggers(
     }
 
     const sql = `SELECT n.nspname as schema, c.relname as table_name, t.tgname as name,
-                          CASE t.tgtype::int & 2 WHEN 2 THEN 'BEFORE' ELSE 'AFTER' END as timing,
+                          CASE WHEN t.tgtype::int & 64 = 64 THEN 'INSTEAD OF' WHEN t.tgtype::int & 2 = 2 THEN 'BEFORE' ELSE 'AFTER' END as timing,
                           array_remove(ARRAY[
                               CASE WHEN t.tgtype::int & 4 = 4 THEN 'INSERT' END,
                               CASE WHEN t.tgtype::int & 8 = 8 THEN 'DELETE' END,

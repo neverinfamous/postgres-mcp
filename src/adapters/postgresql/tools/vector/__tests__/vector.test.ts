@@ -7,7 +7,10 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getVectorTools } from "../index.js";
-import { VectorClusterOutputSchema } from "../../../schemas/vector/output.js";
+import {
+  VectorClusterOutputSchema,
+  VectorCreateExtensionOutputSchema,
+} from "../../../schemas/vector/output.js";
 import type { PostgresAdapter } from "../../../postgres-adapter.js";
 import {
   createMockPostgresAdapter,
@@ -553,6 +556,38 @@ describe("Bug Fixes", () => {
 
       expect(result.success).toBe(false);
       expect(result.error).toContain("No row found");
+    });
+
+    it("should map dimension mismatch error in updateExisting mode", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockRejectedValueOnce(new Error("expected 3 dimensions, not 2"));
+
+      const tool = tools.find((t) => t.name === "pg_vector_insert")!;
+      const result = (await tool.handler(
+        {
+          table: "embeddings",
+          column: "vector",
+          vector: [0.1, 0.2],
+          updateExisting: true,
+          conflictColumn: "id",
+          conflictValue: 42,
+        },
+        mockContext,
+      )) as Record<string, unknown>;
+
+      expect(result.success).toBe(false);
+      expect(result.code).toBe("DIMENSION_MISMATCH");
+      expect(result.expectedDimensions).toBe(3);
+      expect(result.providedDimensions).toBe(2);
+    });
+
+    it("VectorCreateExtensionOutputSchema accepts error field on failure", () => {
+      const parsed = VectorCreateExtensionOutputSchema.safeParse({
+        success: false,
+        error: "Schema not found",
+      });
+      expect(parsed.success).toBe(true);
     });
 
     it("should parse dimension mismatch error from insert", async () => {
