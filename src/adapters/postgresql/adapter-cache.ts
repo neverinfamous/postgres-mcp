@@ -178,10 +178,14 @@ function hasMultiTargetOrSetSchema(
   startIdx: number,
   endIdx: number,
   checkSetSchema: boolean,
+  checkCascade = false,
 ): boolean {
   for (let i = startIdx; i < endIdx; i++) {
     const tok = tokens[i];
     if (tok?.kind === "comma") return true;
+    if (checkCascade && tok?.kind === "word" && tok.upper === "CASCADE") {
+      return true;
+    }
     if (
       checkSetSchema &&
       tok?.kind === "word" &&
@@ -230,7 +234,13 @@ function analyzeSingleStatement(
       const checkComma = first.upper === "DROP";
       if (
         (checkComma || checkSetSchema) &&
-        hasMultiTargetOrSetSchema(tokens, parsed.nextIdx, endIdx, checkSetSchema)
+        hasMultiTargetOrSetSchema(
+          tokens,
+          parsed.nextIdx,
+          endIdx,
+          checkSetSchema,
+          true,
+        )
       ) {
         return { isDdl: true, schemaWide: true };
       }

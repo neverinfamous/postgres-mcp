@@ -339,6 +339,24 @@ describe("SubscriptionManager Optimization & Hardening", () => {
       targets: "all",
     });
 
+    expect(
+      analyzeDdlStatement("DROP TABLE public.users CASCADE;"),
+    ).toEqual({
+      targets: "all",
+    });
+
+    expect(
+      analyzeDdlStatement("ALTER TABLE public.users DROP COLUMN id CASCADE;"),
+    ).toEqual({
+      targets: "all",
+    });
+
+    expect(
+      analyzeDdlStatement("TRUNCATE TABLE public.users CASCADE;"),
+    ).toEqual({
+      targets: [{ schema: "public", table: "users" }],
+    });
+
     const cache = new Map();
     cache.set("describe:app.users", { data: {}, timestamp: Date.now() });
     cache.set("all_indexes:app", { data: {}, timestamp: Date.now() });
