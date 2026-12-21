@@ -167,10 +167,11 @@ export async function checkVectorColumnType(
         ok: false,
         error: {
           success: false,
-          error: `Table "${table}" does not exist in schema "${schema}". Use pg_list_tables to see available tables.`,
+          error: `Table "${sanitizeLogText(table)}" does not exist in schema "${sanitizeLogText(schema)}". Use pg_list_tables to see available tables.`,
           code: "TABLE_NOT_FOUND",
           category: "resource",
           suggestion: "Use pg_list_tables to find available tables",
+          recoverable: false,
         },
       };
     }
@@ -178,10 +179,11 @@ export async function checkVectorColumnType(
       ok: false,
       error: {
         success: false,
-        error: `Column '${column}' does not exist in table '${table}'`,
+        error: `Column '${sanitizeLogText(column)}' does not exist in table '${sanitizeLogText(table)}'`,
         code: "COLUMN_NOT_FOUND",
         category: "validation",
         suggestion: "Use pg_describe_table to find available columns",
+        recoverable: false,
       },
     };
   }
@@ -191,11 +193,12 @@ export async function checkVectorColumnType(
       ok: false,
       error: {
         success: false,
-        error: `Column '${column}' is not a vector column (type: ${typeof udtName === "string" ? udtName : "unknown"})`,
+        error: `Column '${sanitizeLogText(column)}' is not a vector column (type: ${typeof udtName === "string" ? sanitizeLogText(udtName) : "unknown"})`,
         code: "INVALID_COLUMN_TYPE",
         category: "validation",
         suggestion:
           "Use a column with vector type, or use pg_vector_add_column to create one",
+        recoverable: false,
       },
     };
   }
@@ -225,11 +228,12 @@ export function createVectorExtensionTool(
           if ((schemaCheck.rows?.length ?? 0) === 0) {
             return {
               success: false,
-              error: `Schema "${parsed.schema}" does not exist.`,
+              error: `Schema "${sanitizeLogText(parsed.schema)}" does not exist.`,
               code: "SCHEMA_NOT_FOUND",
               category: "resource",
               suggestion:
                 "Create the schema before enabling the extension in it.",
+              recoverable: false,
             };
           }
         }
@@ -410,11 +414,12 @@ async function handleVectorAddColumn(
       if (msg.includes("already exists")) {
         return {
           success: false,
-          error: `Column '${parsed.column}' already exists on table '${parsed.table}'`,
+          error: `Column '${sanitizeLogText(parsed.column)}' already exists on table '${sanitizeLogText(parsed.table)}'`,
           code: "COLUMN_ALREADY_EXISTS",
           category: "validation",
           suggestion:
             "Use ifNotExists: true to skip if column already exists",
+          recoverable: false,
         };
       }
       throw err;

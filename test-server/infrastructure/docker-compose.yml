@@ -45,7 +45,7 @@ services:
             "host": "%%host%%",
             "port": 5432,
             "username": "datadog",
-            "password": "${DD_PG_PASSWORD:-datadog}",
+            "password": "${DD_PG_PASSWORD:?Set DD_PG_PASSWORD in .env}",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-wsl2}",
             "dbm": true,

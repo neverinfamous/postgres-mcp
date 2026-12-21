@@ -81,7 +81,7 @@ Add to your `~/.cursor/mcp.json` or Claude Desktop config:
         "--tool-filter",
         "codemode",
         "--audit-log",
-        "/tmp/postgres-logs/audit.jsonl"
+        "/var/lib/postgres-mcp-audit/audit.jsonl"
       ],
       "env": {
         "POSTGRES_HOST": "host.docker.internal",
@@ -89,7 +89,7 @@ Add to your `~/.cursor/mcp.json` or Claude Desktop config:
         "POSTGRES_USER": "your_username",
         "POSTGRES_PASSWORD": "your_password",
         "POSTGRES_DATABASE": "your_database",
-        "ALLOWED_IO_ROOTS": "/tmp/postgres-logs"
+        "ALLOWED_IO_ROOTS": "/var/lib/postgres-mcp-audit"
       }
     }
   }
