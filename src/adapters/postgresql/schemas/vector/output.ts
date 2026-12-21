@@ -87,7 +87,6 @@ export const VectorSearchOutputSchema = z
     error: z.string().optional().describe("Error message"),
     expectedDimensions: z.number().optional().describe("Expected dimensions"),
     providedDimensions: z.number().optional().describe("Provided dimensions"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
     requiredParams: z
       .array(z.string())
       .optional()
@@ -132,7 +131,6 @@ export const VectorDistanceOutputSchema = z
     distance: z.number().nullable().optional().describe("Calculated distance"),
     metric: z.string().optional().describe("Distance metric used"),
     error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector distance calculation result");
@@ -149,7 +147,6 @@ export const VectorNormalizeOutputSchema = z
       .describe("Normalized vector (unit length)"),
     magnitude: z.number().optional().describe("Original vector magnitude"),
     error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector normalization result");
@@ -240,7 +237,6 @@ export const VectorClusterOutputSchema = z
       .number()
       .optional()
       .describe("Available data points"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector clustering result");
@@ -281,7 +277,6 @@ export const VectorIndexOptimizeOutputSchema = z
       .optional()
       .describe("Index recommendations"),
     error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector index optimization result");
@@ -302,7 +297,6 @@ export const HybridSearchOutputSchema = z
     error: z.string().optional().describe("Error message"),
     expectedDimensions: z.number().optional().describe("Expected dimensions"),
     providedDimensions: z.number().optional().describe("Provided dimensions"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
     parameterWithIssue: z.string().optional().describe("Parameter with error"),
     columnType: z.string().optional().describe("Actual column type"),
     requiredParams: z
@@ -347,7 +341,6 @@ export const VectorPerformanceOutputSchema = z
     testVectorSource: z.string().optional().describe("Test vector source"),
     hint: z.string().optional().describe("Helpful hint"),
     error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
     requiredParams: z
       .array(z.string())
       .optional()
@@ -406,7 +399,6 @@ export const VectorDimensionReduceOutputSchema = z
     hint: z.string().optional().describe("Output format hint"),
     // Errors
     error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector dimension reduction result");
@@ -455,7 +447,6 @@ export const VectorValidateOutputSchema = z
       .optional()
       .describe("Expected dimensions (from column or param)"),
     error: z.string().optional().describe("Error message"),
-    suggestion: z.string().optional().describe("Helpful suggestion"),
   })
   .extend(ErrorResponseFields.shape)
   .describe("Vector validation result");

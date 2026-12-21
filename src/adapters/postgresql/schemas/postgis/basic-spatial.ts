@@ -75,7 +75,7 @@ export const BufferSchemaBase = z.object({
       "Distance unit (meters, kilometers, miles, m, km, mi - default: meters)",
     ),
   simplify: RelaxedNumericBase.describe(
-    "Simplification tolerance in meters (default: 10). Higher values = fewer points. Set to 0 to disable.",
+    "Simplification tolerance in unit (meters by default; default: 10). Higher values = fewer points. Set to 0 to disable.",
   ),
   limit: RelaxedNumericBase.describe(
     "Maximum rows to return (default: 10 to prevent large payloads)",
