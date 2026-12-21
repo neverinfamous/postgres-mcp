@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 
-EXPORTER_PASS="${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}"
+: "${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD}"
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -v exporter_pass="$EXPORTER_PASS" <<'EOSQL'
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'EOSQL'
+\getenv exporter_pass METRICS_EXPORTER_PASSWORD
 SELECT set_config('app.exporter_pass', :'exporter_pass', false);
 DO $$
 DECLARE
