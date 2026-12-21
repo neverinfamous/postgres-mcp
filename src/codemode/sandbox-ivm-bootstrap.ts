@@ -331,18 +331,15 @@ ${SANDBOX_ESC_REDACT_JS}
       if (allNumbers) return nativeBufferFrom(obj.data);
     }
     let revived = null;
-    const keys = nativeObjectKeys(obj);
-    for (let i = 0; i < keys.length; i++) {
-      const k = keys[i];
-      if (k === "__proto__") continue;
+    for (const k in obj) {
+      if (!nativeObjectHasOwn(obj, k) || k === "__proto__") continue;
       const orig = obj[k];
       const next = reviveSandboxBuffers(orig, depth + 1);
       if (next !== orig) {
         if (revived === null) {
           revived = {};
-          for (let j = 0; j < keys.length; j++) {
-            const copyKey = keys[j];
-            if (copyKey !== "__proto__" && copyKey !== k) {
+          for (const copyKey in obj) {
+            if (nativeObjectHasOwn(obj, copyKey) && copyKey !== "__proto__" && copyKey !== k) {
               revived[copyKey] = obj[copyKey];
             }
           }
