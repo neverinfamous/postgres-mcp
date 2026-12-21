@@ -108,6 +108,9 @@ function mapVectorInsertError(
     return {
       success: false,
       error: error.message,
+      code: "OBJECT_NOT_FOUND",
+      category: "resource",
+      recoverable: false,
       suggestion:
         "Verify the table and column names using pg_list_tables and pg_describe_table",
     };
@@ -148,6 +151,9 @@ async function executeVectorUpdate(
     return {
       success: false,
       error: `No row found with ${conflictColumn} = ${String(conflictValue)}`,
+      code: "ROW_NOT_FOUND",
+      category: "resource",
+      recoverable: false,
       suggestion:
         "Use insert mode (without updateExisting) to create new rows, or verify the conflictValue exists",
     };
@@ -172,6 +178,8 @@ function validateVectorInsertInput(
           : "column (or col) parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: false,
+      suggestion: "Provide both table and column parameters",
       requiredParams: ["table", "column", "vector"],
     };
   }
@@ -186,6 +194,8 @@ function validateVectorInsertInput(
         "vector parameter is required and must be a non-empty array of numbers",
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: false,
+      suggestion: "Provide a non-empty array of numbers for vector",
       requiredParams: ["table", "column", "vector"],
     };
   }
@@ -197,6 +207,9 @@ function validateVectorInsertInput(
       success: false,
       error:
         "updateExisting requires both conflictColumn and conflictValue parameters",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      recoverable: false,
       suggestion:
         'Specify conflictColumn (e.g., "id") and conflictValue (e.g., 123) to identify the row to update',
       example:
@@ -382,6 +395,8 @@ async function handleVectorBatchInsert(
             : "column (or col) parameter is required",
         code: "VALIDATION_ERROR",
         category: "validation",
+        recoverable: false,
+        suggestion: "Provide both table and column parameters",
         requiredParams: ["table", "column", "vectors"],
       };
     }
@@ -392,6 +407,7 @@ async function handleVectorBatchInsert(
           "Validation error: vectors parameter is required and must be a non-empty array",
         code: "VALIDATION_ERROR",
         category: "validation",
+        recoverable: false,
         suggestion: "Provide an array of vector objects",
       };
     }

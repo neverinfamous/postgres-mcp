@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { preprocessTableParams } from "./queries.js";
 
 // =============================================================================
@@ -23,14 +24,26 @@ export const GetIndexesSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(10_000)
+    .union([z.number(), z.string()])
     .optional()
     .describe(
       "Maximum indexes to return (default: 100 when no table specified, max: 10000)",
     ),
+});
+
+const GetIndexesSchemaStrict = GetIndexesSchemaBase.extend({
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer")
+        .min(1, "limit must be between 1 and 10000")
+        .max(10_000, "limit must be between 1 and 10000")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
 });
 
 // Transformed schema with alias resolution and schema.table parsing
@@ -40,7 +53,7 @@ export const GetIndexesSchema = z
     // First apply default empty object, then preprocess table params
     const result = preprocessTableParams(val ?? {});
     return result;
-  }, GetIndexesSchemaBase)
+  }, GetIndexesSchemaStrict)
   .transform((data) => ({
     table: data.table ?? data.tableName,
     schema: data.schema,

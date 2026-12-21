@@ -9,6 +9,12 @@ import { isRecord } from "../../../../utils/type-guards.js";
 import { preprocessPostgisParams, convertToMeters } from "./utils.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
+const RelaxedNumericBase = z.union([z.number(), z.string()]).optional();
+
+const StrictOptionalNumberSchema = z
+  .preprocess(coerceStrictNumber, z.number().optional())
+  .optional();
+
 const StrictLimitZeroToThousandSchema = z
   .preprocess(
     coerceStrictNumber,
@@ -57,38 +63,36 @@ export const BufferSchemaBase = z.object({
   column: z.string().optional().describe("Geometry column"),
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
-  distance: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Buffer distance (in meters by default)"),
-  meters: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Alias for distance"),
-  radius: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Alias for distance"),
+  distance: RelaxedNumericBase.describe(
+    "Buffer distance (in meters by default)",
+  ),
+  meters: RelaxedNumericBase.describe("Alias for distance"),
+  radius: RelaxedNumericBase.describe("Alias for distance"),
   unit: z
     .string()
     .optional()
     .describe(
       "Distance unit (meters, kilometers, miles, m, km, mi - default: meters)",
     ),
-  simplify: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe(
-      "Simplification tolerance in meters (default: 10). Higher values = fewer points. Set to 0 to disable.",
-    ),
-  limit: StrictLimitZeroToThousandSchema.describe(
+  simplify: RelaxedNumericBase.describe(
+    "Simplification tolerance in meters (default: 10). Higher values = fewer points. Set to 0 to disable.",
+  ),
+  limit: RelaxedNumericBase.describe(
     "Maximum rows to return (default: 10 to prevent large payloads)",
   ),
   where: z.string().optional(),
 });
 
+const BufferSchemaStrict = BufferSchemaBase.extend({
+  distance: StrictOptionalNumberSchema,
+  meters: StrictOptionalNumberSchema,
+  radius: StrictOptionalNumberSchema,
+  simplify: StrictOptionalNumberSchema,
+  limit: StrictLimitZeroToThousandSchema,
+});
+
 export const BufferSchema = z
-  .preprocess(preprocessPostgisParams, BufferSchemaBase)
+  .preprocess(preprocessPostgisParams, BufferSchemaStrict)
   .transform((data) => {
     const rawDistance = data.distance ?? data.meters ?? data.radius ?? 0;
     return {
@@ -168,17 +172,22 @@ export const IntersectionSchemaBase = z.object({
     .describe(
       'GeoJSON or WKT geometry to check intersection (e.g., "POINT(0 0)" or GeoJSON object)',
     ),
-  srid: StrictSridSchema.describe(
+  srid: RelaxedNumericBase.describe(
     "SRID for input geometry (auto-detected from column if not provided)",
   ),
-  limit: StrictLimitOneToThousandSchema.describe(
+  limit: RelaxedNumericBase.describe(
     "Maximum rows to return (default: 10 to prevent large payloads)",
   ),
   select: z.array(z.string()).optional().describe("Columns to select"),
 });
 
+const IntersectionSchemaStrict = IntersectionSchemaBase.extend({
+  srid: StrictSridSchema,
+  limit: StrictLimitOneToThousandSchema,
+});
+
 export const IntersectionSchema = z
-  .preprocess(preprocessIntersectionParams, IntersectionSchemaBase)
+  .preprocess(preprocessIntersectionParams, IntersectionSchemaStrict)
   .transform((data) => {
     // Ensure geometry is a string (preprocessor should have converted objects)
     const geometry =
@@ -216,30 +225,26 @@ export const BoundingBoxSchemaBase = z.object({
   column: z.string().optional().describe("Geometry column"),
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
-  minLng: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Minimum longitude"),
-  minLat: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Minimum latitude"),
-  maxLng: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Maximum longitude"),
-  maxLat: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Maximum latitude"),
-  limit: StrictLimitOneToThousandSchema.describe(
+  minLng: RelaxedNumericBase.describe("Minimum longitude"),
+  minLat: RelaxedNumericBase.describe("Minimum latitude"),
+  maxLng: RelaxedNumericBase.describe("Maximum longitude"),
+  maxLat: RelaxedNumericBase.describe("Maximum latitude"),
+  limit: RelaxedNumericBase.describe(
     "Maximum rows to return (default: 10 to prevent large payloads)",
   ),
   select: z.array(z.string()).optional().describe("Columns to select"),
 });
 
+const BoundingBoxSchemaStrict = BoundingBoxSchemaBase.extend({
+  minLng: StrictOptionalNumberSchema,
+  minLat: StrictOptionalNumberSchema,
+  maxLng: StrictOptionalNumberSchema,
+  maxLat: StrictOptionalNumberSchema,
+  limit: StrictLimitOneToThousandSchema,
+});
+
 export const BoundingBoxSchema = z
-  .preprocess(preprocessPostgisParams, BoundingBoxSchemaBase)
+  .preprocess(preprocessPostgisParams, BoundingBoxSchemaStrict)
   .transform((data) => ({
     table: data.table ?? data.tableName ?? "",
     schema: data.schema,
@@ -274,29 +279,23 @@ export const BoundingBoxSchema = z
 // pg_geocode
 // =============================================================================
 export const GeocodeSchemaBase = z.object({
-  lat: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Latitude (-90 to 90)"),
-  latitude: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lat"),
-  lng: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Longitude (-180 to 180)"),
-  lon: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lng"),
-  longitude: z
-    .preprocess(coerceStrictNumber, z.number().optional())
-    .optional()
-    .describe("Alias for lng"),
-  srid: StrictSridSchema.describe(
+  lat: RelaxedNumericBase.describe("Latitude (-90 to 90)"),
+  latitude: RelaxedNumericBase.describe("Alias for lat"),
+  lng: RelaxedNumericBase.describe("Longitude (-180 to 180)"),
+  lon: RelaxedNumericBase.describe("Alias for lng"),
+  longitude: RelaxedNumericBase.describe("Alias for lng"),
+  srid: RelaxedNumericBase.describe(
     "Spatial Reference ID for output geometry (default: 4326)",
   ),
+});
+
+const GeocodeSchemaStrict = GeocodeSchemaBase.extend({
+  lat: StrictOptionalNumberSchema,
+  latitude: StrictOptionalNumberSchema,
+  lng: StrictOptionalNumberSchema,
+  lon: StrictOptionalNumberSchema,
+  longitude: StrictOptionalNumberSchema,
+  srid: StrictSridSchema,
 });
 
 /**
@@ -322,7 +321,7 @@ function preprocessGeocodeParams(input: unknown): unknown {
 }
 
 export const GeocodeSchema = z
-  .preprocess(preprocessGeocodeParams, GeocodeSchemaBase)
+  .preprocess(preprocessGeocodeParams, GeocodeSchemaStrict)
   .transform((data) => ({
     lat: data.lat ?? data.latitude,
     lng: data.lng ?? data.lon ?? data.longitude,

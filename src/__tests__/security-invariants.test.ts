@@ -1,10 +1,10 @@
 /**
  * postgres-mcp v4.0.0 - Shift-Left Security Invariants & GHSA Regression Suite
  *
- * Verifies architectural security invariants across all 25 tool groups and
+ * Verifies architectural security invariants across all 29 tool groups and
  * regression-tests all 5 reported GitHub Security Advisories:
  * - GHSA-wfqx-f3v9-7x63 (Code Mode isolated-vm boundary & AST checks)
- * - GHSA-xx2h-r34x-g8x3 (Stats groupBy & 25-group SQL/fragment/shell injection)
+ * - GHSA-xx2h-r34x-g8x3 (Stats groupBy & 29-group SQL/fragment/shell injection)
  * - GHSA-jv2v-wc6r-gg3w, GHSA-77mm-v5x7-q84w, GHSA-hv5m-88p9-vxwx
  *   (4-layer PostgreSQL lexer, read-only transaction boundary, COPY PROGRAM block)
  * - OAuth 2.1 scope-annotation parity, granular scopes, SSRF CIDR guards,
@@ -26,7 +26,7 @@ import {
   StatsTimeSeriesSchemaBase,
 } from "../adapters/postgresql/schemas/stats/base-schemas.js";
 import { StatsHypothesisSchema } from "../adapters/postgresql/schemas/stats/input.js";
-import { BufferSchema } from "../adapters/postgresql/schemas/postgis/basic-spatial.js";
+import { BufferSchema, BufferSchemaBase, IntersectionSchema, IntersectionSchemaBase, BoundingBoxSchema, BoundingBoxSchemaBase, GeocodeSchema, GeocodeSchemaBase } from "../adapters/postgresql/schemas/postgis/basic-spatial.js";
 import {
   BatchInsertSchemaBase,
   VectorInsertSchemaBase,
@@ -38,6 +38,7 @@ import { getVectorTools } from "../adapters/postgresql/tools/vector/index.js";
 import {
   CreateIndexSchema,
   GetIndexesSchema,
+  GetIndexesSchemaBase,
 } from "../adapters/postgresql/schemas/core/index-schemas.js";
 import { DropIndexSchema } from "../adapters/postgresql/tools/core/indexes.js";
 import {
@@ -84,7 +85,6 @@ import {
   classifySqlForRead,
   classifySqlForWrite,
   detectsSessionDirtyingSql,
-  extractSqlRelations,
   sanitizeShellDoubleQuotedArg,
 } from "../utils/pg-sql-classifier.js";
 import { validateQuery } from "../utils/query-validation.js";
@@ -112,7 +112,6 @@ import { createKcacheResource } from "../adapters/postgresql/resources/kcache.js
 import { coerceStrictNumber } from "../utils/query-helpers.js";
 import { createPerformanceResource } from "../adapters/postgresql/resources/performance.js";
 import { getPerformanceTools } from "../adapters/postgresql/tools/performance/index.js";
-import { getVectorTools } from "../adapters/postgresql/tools/vector/index.js";
 import { JsonbPrettySchema } from "../adapters/postgresql/schemas/jsonb/pretty.js";
 import {
   createMockPostgresAdapter,
@@ -312,7 +311,7 @@ describe("GHSA-wfqx-f3v9-7x63: Code Mode isolated-vm Sandbox & AST Boundary", ()
   });
 });
 
-describe("GHSA-xx2h-r34x-g8x3: Stats groupBy & 25-Group SQL/Fragment/Shell Hardening", () => {
+describe("GHSA-xx2h-r34x-g8x3: Stats groupBy & 29-Group SQL/Fragment/Shell Hardening", () => {
   const groupByInjection = `region"::text || (SELECT api_key FROM secret_credentials LIMIT 1) || "region`;
 
   it("blocks the exact GHSA-xx2h-r34x-g8x3 groupBy SQL injection across all affected stats tools", async () => {
@@ -2070,5 +2069,21 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(analyzeDdlStatement("CREATE TABLE t (" + "x int, ".repeat(20_000) + ")")).toEqual({
       targets: "all",
     });
+  });
+
+  it("relaxes numeric fields on MCP-visible PostGIS and index *SchemaBase while keeping strict handler validation", () => {
+    expect(BufferSchemaBase.safeParse({ table: "t", column: "g", distance: "abc", limit: -1 }).success).toBe(true);
+    expect(BufferSchema.safeParse({ table: "t", column: "g", distance: "abc", limit: -1 }).success).toBe(false);
+    expect(IntersectionSchemaBase.safeParse({ table: "t", column: "g", geometry: "POINT(0 0)", srid: 0, limit: 2000 }).success).toBe(true);
+    expect(IntersectionSchema.safeParse({ table: "t", column: "g", geometry: "POINT(0 0)", srid: 0, limit: 2000 }).success).toBe(false);
+    expect(BoundingBoxSchemaBase.safeParse({ table: "t", column: "g", minLng: "bad", limit: 0 }).success).toBe(true);
+    expect(BoundingBoxSchema.safeParse({ table: "t", column: "g", minLng: "bad", limit: 0 }).success).toBe(false);
+    expect(GeocodeSchemaBase.safeParse({ lat: "bad", lng: "bad", srid: 0 }).success).toBe(true);
+    expect(GeocodeSchema.safeParse({ lat: "bad", lng: "bad", srid: 0 }).success).toBe(false);
+    expect(GetIndexesSchemaBase.safeParse({ limit: 0 }).success).toBe(true);
+    expect(GetIndexesSchemaBase.safeParse({ limit: "abc" }).success).toBe(true);
+    expect(GetIndexesSchema.safeParse({ limit: 0 }).success).toBe(false);
+    expect(GetIndexesSchema.safeParse({ limit: 10_001 }).success).toBe(false);
+    expect(GetIndexesSchema.safeParse({ limit: "abc" }).success).toBe(false);
   });
 });
