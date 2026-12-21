@@ -249,6 +249,12 @@ async function handleVectorInsert(
     const columnName = sanitizeIdentifier(parsed.column);
     const vectorStr = `[${(parsed.vector ?? []).join(",")}]`;
     const txId = parsed.transactionId ?? getOptionalTxId(params);
+
+    // Pre-check inside active caller transactions to avoid poisoning them; defer to catch otherwise
+    if (txId !== undefined) {
+      const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+      if (missing) return { success: false, recoverable: false, ...missing };
+    }
     const conflictColumn = parsed.conflictColumn;
     const conflictValue = parsed.conflictValue;
     const isUpdate =
@@ -278,7 +284,7 @@ async function handleVectorInsert(
         : await adapter.executeQuery(sql, params_);
       return { success: true, rowsAffected: result.rowsAffected };
     } catch (error: unknown) {
-      if (isMissingObjectError(error)) {
+      if (txId === undefined && isMissingObjectError(error)) {
         const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
         if (missing) return { success: false, recoverable: false, ...missing };
       }

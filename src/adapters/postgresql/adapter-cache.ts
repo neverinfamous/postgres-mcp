@@ -61,13 +61,21 @@ export function setCache(
   metrics.setCacheItems(cache.size);
 }
 
+export function describeCacheKey(
+  schemaName: string,
+  tableName: string,
+): string {
+  // JSON array encoding prevents cross-schema collisions on quoted identifiers containing '.'
+  return `describe:${JSON.stringify([schemaName, tableName])}`;
+}
+
 export function invalidateTableCache(
   cache: MetadataCache,
   tableName: string,
   schemaName = "public",
 ): void {
   let removed = 0;
-  if (cache.delete(`describe:${schemaName}.${tableName}`)) removed++;
+  if (cache.delete(describeCacheKey(schemaName, tableName))) removed++;
   if (cache.delete("list_tables")) removed++;
   if (cache.delete("all_indexes")) removed++;
   if (cache.delete(`all_indexes:${schemaName}`)) removed++;

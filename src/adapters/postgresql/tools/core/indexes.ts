@@ -99,6 +99,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const schemaName = schema ?? "public";
+        const effectiveLimit = resolveIndexLimit(limit, 1000);
         const indexes = await adapter.getTableIndexes(table, schema);
 
         // Defer schema/table existence verification until empty result so populated tables skip 2 pre-flight RTTs
@@ -124,7 +125,6 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
 
         // Apply limit (default 1000)
         const totalCount = indexes.length;
-        const effectiveLimit = resolveIndexLimit(limit, 1000);
         const limited = indexes.slice(0, effectiveLimit);
 
         const fenced = fenceIndexColumns(limited);

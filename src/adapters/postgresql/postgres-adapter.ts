@@ -12,6 +12,7 @@ import { DatabaseAdapter } from "../database-adapter.js";
 import {
   DEFAULT_CACHE_TTL_MS,
   type MetadataCache,
+  describeCacheKey,
   getCached,
   setCache,
   invalidateTableCache,
@@ -394,7 +395,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     return (
       getCached(
         this.metadataCache,
-        `describe:${schemaName}.${tableName}`,
+        describeCacheKey(schemaName, tableName),
         this.cacheTtlMs,
       ) !== undefined
     );

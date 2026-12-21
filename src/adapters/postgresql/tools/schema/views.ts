@@ -150,11 +150,11 @@ async function handleListViews(
     if (Array.isArray(parsed.exclude) && parsed.exclude.length > 0) {
       appendViewExcludeConditions(parsed.exclude, queryParams, conditions);
     }
-    const rawTruncate = Number(parsed.truncateDefinition);
-    const truncateLimit =
-      Number.isSafeInteger(rawTruncate) && rawTruncate >= 0 && rawTruncate <= 1_000_000
-        ? rawTruncate
-        : 100;
+    const rawTruncate = parsed.truncateDefinition ?? 100;
+    if (typeof rawTruncate !== "number" || !Number.isSafeInteger(rawTruncate) || rawTruncate < 0 || rawTruncate > 1_000_000) {
+      throw new ValidationError("truncateDefinition must be a non-negative safe integer up to 1000000");
+    }
+    const truncateLimit = rawTruncate;
     const rawLimit = parsed.limit ?? 50;
     if (!Number.isSafeInteger(rawLimit) || rawLimit < 0 || rawLimit > 10_000) {
       throw new ValidationError("limit must be a non-negative safe integer up to 10000");

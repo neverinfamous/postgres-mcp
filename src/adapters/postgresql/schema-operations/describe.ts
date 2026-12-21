@@ -8,6 +8,7 @@
 import type { QueryResult, TableInfo } from "../../../types/index.js";
 import { ValidationError } from "../../../types/index.js";
 import { asBoolean, asString } from "../../../utils/type-guards.js";
+import { describeCacheKey } from "../adapter-cache.js";
 import {
   DESCRIBE_COLUMNS_SQL,
   DESCRIBE_CONSTRAINTS_SQL,
@@ -170,9 +171,7 @@ export function parseIndexExpressions(columnList: string): string[] {
 // Describe table query function
 // ---------------------------------------------------------------------------
 
-/**
- * Describe a single table with columns, indexes, constraints, and foreign keys.
- */
+// Per-cache coalescing map preventing duplicate concurrent 5-query describe bursts
 const inFlightDescribes = new WeakMap<
   CacheHelpers,
   Map<string, Promise<TableInfo>>
@@ -186,8 +185,7 @@ async function fetchDescribeTable(
   schemaName: string,
 ): Promise<TableInfo> {
   // Performance optimization: run all 5 independent queries in parallel.
-  // Each query hits different pg_catalog tables with the same (tableName, schemaName)
-  // params, so there are no data dependencies between them.
+  // DESCRIBE_COLUMNS_SQL binds [schemaName, tableName]; the other 4 bind [tableName, schemaName].
   const [
     columnsResult,
     tableResult,
@@ -245,6 +243,9 @@ async function fetchDescribeTable(
   return tableInfo;
 }
 
+/**
+ * Describe a single table with columns, indexes, constraints, and foreign keys.
+ */
 export async function queryDescribeTable(
   executeQuery: QueryExecutor,
   cache: CacheHelpers,
@@ -252,7 +253,7 @@ export async function queryDescribeTable(
   schemaName = "public",
 ): Promise<TableInfo> {
   // Performance optimization: return cached result if within TTL
-  const cacheKey = `describe:${schemaName}.${tableName}`;
+  const cacheKey = describeCacheKey(schemaName, tableName);
   const cached = cache.getCached(cacheKey);
   if (isTableInfo(cached)) return cached;
 

@@ -301,15 +301,17 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     expect(analyzeDdlStatement("SELECT * FROM public.users")).toBeNull();
 
     const cache = new Map();
-    cache.set("describe:public.users", { data: {}, timestamp: Date.now() });
-    cache.set("describe:public.orders", { data: {}, timestamp: Date.now() });
+    const usersKey = `describe:${JSON.stringify(["public", "users"])}`;
+    const ordersKey = `describe:${JSON.stringify(["public", "orders"])}`;
+    cache.set(usersKey, { data: {}, timestamp: Date.now() });
+    cache.set(ordersKey, { data: {}, timestamp: Date.now() });
     const evt = invalidateCacheForDdl(
       cache,
       "ALTER TABLE public.users ADD COLUMN active boolean;",
     );
     expect(evt).toEqual({ targets: [{ schema: "public", table: "users" }] });
-    expect(cache.has("describe:public.users")).toBe(false);
-    expect(cache.has("describe:public.orders")).toBe(true);
+    expect(cache.has(usersKey)).toBe(false);
+    expect(cache.has(ordersKey)).toBe(true);
   });
 
   it("parses 3-part catalog.schema.table DDL targets and invalidates the real table cache", () => {
@@ -358,17 +360,19 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     });
 
     const cache = new Map();
-    cache.set("describe:app.users", { data: {}, timestamp: Date.now() });
+    const appUsersKey = `describe:${JSON.stringify(["app", "users"])}`;
+    const appOrdersKey = `describe:${JSON.stringify(["app", "orders"])}`;
+    cache.set(appUsersKey, { data: {}, timestamp: Date.now() });
     cache.set("all_indexes:app", { data: {}, timestamp: Date.now() });
-    cache.set("describe:app.orders", { data: {}, timestamp: Date.now() });
+    cache.set(appOrdersKey, { data: {}, timestamp: Date.now() });
     const evt = invalidateCacheForDdl(
       cache,
       "ALTER TABLE mydb.app.users ADD COLUMN bio text;",
     );
     expect(evt).toEqual({ targets: [{ schema: "app", table: "users" }] });
-    expect(cache.has("describe:app.users")).toBe(false);
+    expect(cache.has(appUsersKey)).toBe(false);
     expect(cache.has("all_indexes:app")).toBe(false);
-    expect(cache.has("describe:app.orders")).toBe(true);
+    expect(cache.has(appOrdersKey)).toBe(true);
   });
 
   it("restricts DESCRIBE_TABLE_SQL to table-like relkinds and matches composite FK positions", () => {
