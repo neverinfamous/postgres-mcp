@@ -15,6 +15,7 @@
 - `pg_vector_distance`: Calculate distance between two vectors. `metric`: 'l2' (default), 'cosine', 'inner_product'. Returns `{success, distance, metric}`
 - `pg_vector_cluster`: `clusters` = `k`. Returns centroids with `{preview, dimensions, truncated}` format for large vectors (>10 dims)—use `pg_vector_distance` to assign rows
 - `pg_vector_create_index`: Use `type` (or alias `method`) with values 'ivfflat' or 'hnsw'. IVFFlat: `lists` param. HNSW: `m`, `efConstruction` params. Supports explicit index naming via `indexName` (alias `name`). Includes strict idempotency support with `ifNotExists: true`.
+- `pg_vector_index_optimize`: Analyze a vector column and recommend optimal IVFFlat/HNSW index parameters based on row count and dimensions.
 - `pg_vector_performance`: Auto-generates testVector from first row if omitted. Returns `testVectorSource: 'auto-generated from first row'|'user-provided'`
 - `pg_vector_validate`: Returns `{valid: bool, vectorDimensions}`. Empty vector `[]` returns `{valid: true, vectorDimensions: 0}`
 - ⛔ `pg_vector_embed`: Demo only (hash-based). Use OpenAI/Cohere for production.

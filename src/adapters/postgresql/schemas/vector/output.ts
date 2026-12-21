@@ -356,6 +356,7 @@ export const VectorPerformanceOutputSchema = z
 export const VectorDimensionReduceOutputSchema = z
   .object({
     success: z.boolean().optional().describe("Whether reduction succeeded"),
+    mode: z.string().optional().describe("Execution mode (direct or table)"),
     // Direct mode
     originalDimensions: z.number().optional().describe("Original dimensions"),
     targetDimensions: z.number().optional().describe("Target dimensions"),
@@ -372,6 +373,10 @@ export const VectorDimensionReduceOutputSchema = z
       .array(
         z.object({
           id: z.unknown().optional().describe("Row ID"),
+          original_dimensions: z
+            .number()
+            .optional()
+            .describe("Original vector dimensions"),
           preview: z.array(z.number()).optional().describe("Vector preview"),
           dimensions: z.number().optional().describe("Dimensions"),
           truncated: z.boolean().optional().describe("Truncated flag"),
@@ -380,6 +385,11 @@ export const VectorDimensionReduceOutputSchema = z
       .optional()
       .describe("Reduced vectors (table mode)"),
     rowsProcessed: z.number().optional().describe("Rows processed"),
+    summarized: z
+      .boolean()
+      .optional()
+      .describe("Whether table-mode vectors were summarized"),
+    hint: z.string().optional().describe("Output format hint"),
     // Errors
     error: z.string().optional().describe("Error message"),
     suggestion: z.string().optional().describe("Helpful suggestion"),

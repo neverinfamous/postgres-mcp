@@ -171,6 +171,10 @@ export const GeoTransformOutputSchema = z
     count: z.number().optional().describe("Number of results"),
     fromSrid: z.number().optional().describe("Source SRID"),
     toSrid: z.number().optional().describe("Target SRID"),
+    autoDetectedSrid: z
+      .boolean()
+      .optional()
+      .describe("Whether source SRID was auto-detected"),
     truncated: z.boolean().optional().describe("Results were truncated"),
     totalCount: z.number().optional().describe("Total available count"),
     limit: z.number().optional().describe("Applied limit"),

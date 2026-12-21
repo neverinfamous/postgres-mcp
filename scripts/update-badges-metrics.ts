@@ -55,6 +55,7 @@ const PlaywrightResultsSchema = z.object({
   stats: z.object({
     expected: z.number().int().nonnegative().optional().default(0),
     skipped: z.number().int().nonnegative().optional().default(0),
+    unexpected: z.number().int().nonnegative().optional().default(0),
   }),
 });
 
@@ -283,7 +284,11 @@ export function loadBadgeMetrics(
               pw.config?.projects,
             )
           : 0;
-      if (isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
+      if (pw.stats.unexpected > 0) {
+        console.warn(
+          `Skipping E2E badge update: ${String(pw.stats.unexpected)} unexpected failure(s) in Playwright results.`,
+        );
+      } else if (isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
         const executedSpecs = pw.suites?.length ?? 0;
         console.warn(
           `Skipping E2E badge update: partial Playwright run (${String(executedSpecs)}/${String(totalSpecs)} specs). Pass --allow-partial to override.`,

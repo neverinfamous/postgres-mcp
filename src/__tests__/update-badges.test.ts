@@ -551,6 +551,28 @@ describe("update-badges script helpers", () => {
           updateBadges({ rootDir: tempDir, argv: ["--bad"], env: {} }),
         ).toBe(1);
         expect(process.exitCode).toBe(1);
+
+        // Playwright results with unexpected failures must not update E2E badge
+        writeJson(
+          path.join(tempDir, ".test-output", "playwright-results.json"),
+          {
+            stats: { expected: 716, skipped: 0, unexpected: 1 },
+          },
+        );
+        const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+        try {
+          const metrics = loadBadgeMetrics({
+            rootDir: tempDir,
+            argv: ["--e2e-only", "--allow-partial"],
+            env: {},
+          });
+          expect(metrics.hasE2e).toBe(false);
+          expect(warnSpy).toHaveBeenCalledWith(
+            expect.stringContaining("1 unexpected failure(s)"),
+          );
+        } finally {
+          warnSpy.mockRestore();
+        }
       } finally {
         process.exitCode = prevExitCode;
         errSpy.mockRestore();
