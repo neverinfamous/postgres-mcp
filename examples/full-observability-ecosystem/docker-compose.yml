@@ -276,6 +276,7 @@ services:
     restart: unless-stopped
     environment:
       CONTAINERS: 1
+      EVENTS: 1
       INFO: 1
       POST: 0
       EXEC: 0
@@ -285,6 +286,8 @@ services:
       SECRETS: 0
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-proxy-net
     read_only: true
     security_opt:
       - no-new-privileges:true
@@ -307,6 +310,9 @@ services:
     environment:
       DOCKER_HOST: tcp://docker-socket-proxy:2375
       DOZZLE_FILTER: name=pg-obs-*
+    networks:
+      - default
+      - docker-proxy-net
     ports:
       - "127.0.0.1:8083:8080"
     volumes:
@@ -361,7 +367,13 @@ services:
     depends_on:
       postgres-server:
         condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    networks:
+      - default
+      - docker-proxy-net
     environment:
+      - DOCKER_HOST=tcp://docker-socket-proxy:2375
       - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
       - DD_SITE=${DD_SITE:-datadoghq.com}
       - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
@@ -376,7 +388,6 @@ services:
       - DD_SYSTEM_PROBE_ENABLED=false
       - DD_EXTRA_PERFORMANCE_METRICS=false
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
@@ -394,6 +405,10 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+networks:
+  docker-proxy-net:
+    internal: true
 
 volumes:
   postgres-obs-data:

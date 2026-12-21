@@ -216,6 +216,37 @@ services:
           }
         ]
 
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:0.3.0
+    container_name: example-ha-docker-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1
+      EVENTS: 1
+      INFO: 1
+      POST: 0
+      EXEC: 0
+      IMAGES: 0
+      VOLUMES: 0
+      NETWORKS: 0
+      SECRETS: 0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker-proxy-net
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /run
+    stop_grace_period: 15s
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   datadog-agent:
     image: gcr.io/datadoghq/agent:7.86.3
     container_name: example-ha-pg-datadog
@@ -227,7 +258,13 @@ services:
     depends_on:
       postgres-primary:
         condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    networks:
+      - default
+      - docker-proxy-net
     environment:
+      - DOCKER_HOST=tcp://docker-socket-proxy:2375
       - DD_API_KEY=${DD_API_KEY:?Set DD_API_KEY in .env}
       - DD_SITE=${DD_SITE:-datadoghq.com}
       - DD_HOSTNAME=${DD_HOSTNAME:-postgres-mcp-host}
@@ -241,7 +278,6 @@ services:
       - DD_SYSTEM_PROBE_ENABLED=false
       - DD_EXTRA_PERFORMANCE_METRICS=false
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /proc/:/host/proc/:ro
       - /sys/fs/cgroup/:/host/sys/fs/cgroup:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
@@ -259,6 +295,10 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+networks:
+  docker-proxy-net:
+    internal: true
 
 volumes:
   pg-primary-data:
