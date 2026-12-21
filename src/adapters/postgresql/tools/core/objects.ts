@@ -12,14 +12,13 @@ import type {
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { asBoolean, asNumber, asString } from "../../../../utils/type-guards.js";
-import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { asString } from "../../../../utils/type-guards.js";
 import {
   fenceMetadataComment,
-  fenceMetadataSqlExpr,
-  fenceTableInfo,
+  fenceMetadataIdentifier,
 } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
+import { fetchObjectTypeDetails } from "./objects-helpers.js";
 import {
   ListObjectsSchemaBase,
   ListObjectsSchema,
@@ -39,13 +38,15 @@ interface ListedObject {
   owner: string;
 }
 
+const MAX_LIST_OBJECTS_LIMIT = 10_000;
+
 function mapObjectRows(rows: Record<string, unknown>[] | undefined): ListedObject[] {
   if (!rows) return [];
   return rows.map((row) => ({
     type: asString(row["type"]),
-    schema: asString(row["schema"]),
-    name: asString(row["name"]),
-    owner: asString(row["owner"]),
+    schema: fenceMetadataIdentifier(asString(row["schema"])),
+    name: fenceMetadataIdentifier(asString(row["name"])),
+    owner: fenceMetadataIdentifier(asString(row["owner"])),
   }));
 }
 
@@ -186,17 +187,17 @@ async function handleListObjects(
     "function",
     "sequence",
   ];
-  const effectiveLimit = limit === 0 ? undefined : (limit ?? 20);
+  const effectiveLimit =
+    limit === 0 ? MAX_LIST_OBJECTS_LIMIT : (limit ?? 20);
   const { objects, totalCount } = await fetchObjectsByType(
     adapter,
     selectedTypes,
     buildSchemaFilter(schema, exclude),
     effectiveLimit,
   );
-  const truncated =
-    effectiveLimit !== undefined && totalCount > effectiveLimit;
+  const truncated = totalCount > effectiveLimit;
   const limitedObjects =
-    effectiveLimit !== undefined && objects.length > effectiveLimit
+    objects.length > effectiveLimit
       ? objects.slice(0, effectiveLimit)
       : objects;
 
@@ -240,117 +241,6 @@ export function createListObjectsTool(
       }
     },
   };
-}
-
-async function fetchSequenceDetails(
-  adapter: PostgresAdapter,
-  schemaName: string,
-  name: string,
-): Promise<Record<string, unknown>> {
-  let out: Record<string, unknown> = {};
-  const qualifiedSeq = sanitizeTableName(name, schemaName);
-  const [metaResult, valueResult] = await Promise.all([
-    adapter.executeQuery(
-      `SELECT s.seqstart as start_value, s.seqmin as min_value, s.seqmax as max_value,
-              s.seqincrement as increment, s.seqcycle as cycle, s.seqcache as cache,
-              pg_get_userbyid(c.relowner) as owner
-       FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid
-       JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = $1 AND c.relname = $2`,
-      [schemaName, name],
-    ),
-    adapter.executeQuery(
-      `SELECT last_value, is_called FROM ${qualifiedSeq}`,
-    ).catch(() => null), // Best-effort sequence value read; unprivileged callers may lack SELECT on the sequence
-  ]);
-  if (metaResult.rows && metaResult.rows.length > 0) out = { ...out, ...metaResult.rows[0] };
-  const seqRow = valueResult?.rows?.[0];
-  if (seqRow) {
-    const lastValue = asNumber(seqRow["last_value"]);
-    const isCalled = asBoolean(seqRow["is_called"]);
-    out["last_value"] = lastValue;
-    out["is_called"] = isCalled;
-    out["current_value"] = isCalled
-      ? lastValue
-      : `${String(lastValue)} (not yet used, next call returns this value)`;
-  }
-  return out;
-}
-
-function applyFencedSqlField(
-  row: Record<string, unknown>,
-  field: string,
-): Record<string, unknown> {
-  const raw = row[field];
-  return typeof raw === "string"
-    ? { ...row, [field]: fenceMetadataSqlExpr(raw) }
-    : row;
-}
-
-async function fetchObjectTypeDetails(
-  adapter: PostgresAdapter,
-  objectType: string,
-  name: string,
-  schemaName: string,
-): Promise<Record<string, unknown>> {
-  let details: Record<string, unknown> = { name, schema: schemaName, type: objectType };
-  if (
-    objectType === "table" || objectType === "partitioned_table" ||
-    objectType === "view" || objectType === "materialized_view"
-  ) {
-    if (objectType === "view" || objectType === "materialized_view") {
-      const relkind = objectType === "view" ? "v" : "m";
-      const [tableInfo, viewDefResult] = await Promise.all([
-        adapter.describeTable(name, schemaName),
-        adapter.executeQuery(
-          `SELECT pg_get_viewdef(c.oid, true) as definition
-           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-           WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind = '${relkind}'`,
-          [name, schemaName],
-        ),
-      ]);
-      details = { ...details, ...fenceTableInfo(tableInfo) };
-      const viewRow = viewDefResult.rows?.[0];
-      if (viewRow) {
-        details = { ...details, ...applyFencedSqlField(viewRow, "definition"), hasDefinition: true };
-      }
-    } else {
-      details = { ...details, ...fenceTableInfo(await adapter.describeTable(name, schemaName)) };
-    }
-  } else if (objectType === "function") {
-    const result = await adapter.executeQuery(
-      `SELECT p.proname as name, pg_get_function_arguments(p.oid) as arguments,
-              pg_get_function_result(p.oid) as return_type, p.prosrc as source,
-              l.lanname as language, p.provolatile as volatility,
-              pg_get_userbyid(p.proowner) as owner
-       FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-       JOIN pg_language l ON l.oid = p.prolang
-       WHERE p.proname = $1 AND n.nspname = $2`,
-      [name, schemaName],
-    );
-    const funcRow = result.rows?.[0];
-    if (funcRow) {
-      details = { ...details, ...applyFencedSqlField(funcRow, "source"), returnType: funcRow["return_type"] };
-    }
-  } else if (objectType === "sequence") {
-    details = { ...details, ...(await fetchSequenceDetails(adapter, schemaName, name)) };
-  } else if (objectType === "index") {
-    const result = await adapter.executeQuery(
-      `SELECT i.relname as index_name, t.relname as table_name, am.amname as index_type,
-              pg_get_indexdef(i.oid) as definition, ix.indisunique as is_unique,
-              ix.indisprimary as is_primary, pg_size_pretty(pg_relation_size(i.oid)) as size
-       FROM pg_index ix JOIN pg_class i ON i.oid = ix.indexrelid
-       JOIN pg_class t ON t.oid = ix.indrelid JOIN pg_am am ON am.oid = i.relam
-       JOIN pg_namespace n ON n.oid = i.relnamespace
-       WHERE i.relname = $1 AND n.nspname = $2`,
-      [name, schemaName],
-    );
-    const idxRow = result.rows?.[0];
-    if (idxRow) {
-      details = { ...details, ...applyFencedSqlField(idxRow, "definition") };
-    }
-  }
-  return details;
 }
 
 async function handleObjectDetails(
