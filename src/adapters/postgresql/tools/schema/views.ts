@@ -90,8 +90,9 @@ function truncateViewDefinitions(
     truncateLimit > 0
       ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
       : MAX_VIEW_DEF_CHARS;
+  const scanCap = Math.min(Math.max(effectiveLimit * 2, 512), 16_384);
   const updated = views.map((v) => {
-    const next: Record<string, unknown> = { ...v };
+    const { total_count: _tc, ...next } = v;
     if (typeof v["schema"] === "string") {
       next["schema"] = fenceMetadataIdentifier(v["schema"]);
     }
@@ -101,7 +102,6 @@ function truncateViewDefinitions(
     const def = v["definition"];
     if (typeof def === "string") {
       // Bound input before full regex/literal redaction while leaving margin for literal masking
-      const scanCap = Math.max(effectiveLimit * 2, 16_384);
       const bounded = def.length > scanCap ? def.slice(0, scanCap) : def;
       const redacted = redactPgSqlLiterals(sanitizeLogText(bounded));
       const isTruncated = def.length > scanCap || redacted.length > effectiveLimit;
@@ -161,7 +161,7 @@ async function handleListViews(
       truncateLimit > 0
         ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
         : MAX_VIEW_DEF_CHARS;
-    const scanCap = Math.max(effectiveLimit * 2, 16_384);
+    const scanCap = Math.min(Math.max(effectiveLimit * 2, 512), 16_384);
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
     const sql = `WITH page AS (
       SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind, COUNT(*) OVER()::int as total_count
@@ -176,8 +176,7 @@ async function handleListViews(
     const rawViews = result.rows ?? [];
     const rawTotal = rawViews[0]?.["total_count"];
     const hasMore = limitVal > 0 && rawViews.length > limitVal;
-    const cleanedViews = (hasMore ? rawViews.slice(0, limitVal) : rawViews).map(({ total_count: _tc, ...rest }) => rest);
-    const truncated = truncateViewDefinitions(cleanedViews, truncateLimit);
+    const truncated = truncateViewDefinitions(hasMore ? rawViews.slice(0, limitVal) : rawViews, truncateLimit);
     const views = truncated.views;
     const response: Record<string, unknown> = {
       views,

@@ -45,6 +45,8 @@ import {
 // pg_list_schemas
 // =============================================================================
 
+const SEQUENCE_IDENT_KEYS = ["schema", "name", "owned_by"] as const;
+
 export function createListSchemasTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -255,11 +257,10 @@ async function handleListSequences(
     const hasMore = limitVal > 0 && rawRows.length > limitVal;
     const sequences = (hasMore ? rawRows.slice(0, limitVal) : rawRows).map((row) => {
       const { total_count: _tc, ...rest } = row;
-      const next: Record<string, unknown> = { ...rest };
-      for (const k of ["schema", "name", "owned_by"]) {
-        if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k]);
+      for (const k of SEQUENCE_IDENT_KEYS) {
+        if (typeof rest[k] === "string") rest[k] = fenceMetadataIdentifier(rest[k]);
       }
-      return next;
+      return rest;
     });
 
     const response: Record<string, unknown> = {

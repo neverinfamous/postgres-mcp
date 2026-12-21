@@ -39,6 +39,7 @@ const MAX_CATALOG_SQL_CHARS = 4_096;
 
 function sanitizeAndFenceSqlField(raw: unknown): unknown {
   if (typeof raw !== "string") return raw;
+  if (raw === "") return "";
   const bounded = raw.length > MAX_CATALOG_SQL_CHARS * 2 ? raw.slice(0, MAX_CATALOG_SQL_CHARS * 2) : raw;
   return fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(bounded)), MAX_CATALOG_SQL_CHARS);
 }

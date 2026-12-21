@@ -82,7 +82,8 @@ export function fenceIndexColumns<T extends { columns: string[] }>(
       changed = true;
       return fenceMetadataSqlExpr(col);
     });
-    return changed ? { ...nextIdx, columns: cols } : nextIdx;
+    if (changed) nextIdx.columns = cols;
+    return nextIdx;
   });
 }
 
@@ -105,40 +106,34 @@ export function fenceTableCommentList<
 type ColumnEntry = NonNullable<TableInfo["columns"]>[number];
 
 function fenceColumnInfo(col: ColumnEntry): ColumnEntry {
-  let next: ColumnEntry = {
+  const next: ColumnEntry = {
     ...col,
     name: fenceMetadataIdentifier(col.name),
-    ...(typeof col.type === "string" && !isSafeBuiltinSqlType(col.type)
-      ? { type: fenceMetadataSqlExpr(col.type) }
-      : {}),
   };
+  if (typeof col.type === "string" && !isSafeBuiltinSqlType(col.type)) {
+    next.type = fenceMetadataSqlExpr(col.type);
+  }
   if (col.foreignKey !== undefined) {
-    next = {
-      ...next,
-      foreignKey: {
-        ...col.foreignKey,
-        table: fenceMetadataIdentifier(col.foreignKey.table),
-        column: fenceMetadataIdentifier(col.foreignKey.column),
-        ...(col.foreignKey.schema !== undefined
-          ? { schema: fenceMetadataIdentifier(col.foreignKey.schema) }
-          : {}),
-      },
+    next.foreignKey = {
+      ...col.foreignKey,
+      table: fenceMetadataIdentifier(col.foreignKey.table),
+      column: fenceMetadataIdentifier(col.foreignKey.column),
+      ...(col.foreignKey.schema !== undefined
+        ? { schema: fenceMetadataIdentifier(col.foreignKey.schema) }
+        : {}),
     };
   }
   if (col.comment !== undefined) {
-    next = { ...next, comment: fenceMetadataComment(col.comment) };
+    next.comment = fenceMetadataComment(col.comment);
   }
   if (
     typeof col.defaultValue === "string" &&
     !SIMPLE_IDENTIFIER_RE.test(col.defaultValue)
   ) {
-    next = { ...next, defaultValue: fenceMetadataSqlExpr(col.defaultValue) };
+    next.defaultValue = fenceMetadataSqlExpr(col.defaultValue);
   }
   if (col.generatedExpression !== undefined) {
-    next = {
-      ...next,
-      generatedExpression: fenceMetadataSqlExpr(col.generatedExpression),
-    };
+    next.generatedExpression = fenceMetadataSqlExpr(col.generatedExpression);
   }
   return next;
 }

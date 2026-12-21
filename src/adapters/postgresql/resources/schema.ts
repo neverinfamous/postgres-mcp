@@ -9,7 +9,6 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type {
   ResourceDefinition,
   RequestContext,
-  TableInfo,
 } from "../../../types/index.js";
 import { HIGH_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
@@ -67,36 +66,22 @@ export function createSchemaResource(
 
       const schema = fenceSchemaInfo(rawSchema);
       const rawTables = rawSchema.tables ?? [];
-      // Enhance tables with statsStale based on modification percentage (keyed on raw names pre-fencing)
-      const enhancedTables = (schema.tables ?? []).map(
-        (table: TableInfo, idx: number) => {
-          const raw = rawTables[idx] ?? table;
-          const key = `${raw.schema ?? "public"}.${raw.name}`;
-          const stats = statsMap.get(key);
-
-          // statsStale is true if:
-          // 1. Already marked stale (reltuples = -1)
-          // 2. OR modification percentage > 10%
-          let statsStale = table.statsStale === true;
-          if (stats && stats.n_live_tup > 0) {
-            const pctModified =
-              (stats.n_mod_since_analyze / stats.n_live_tup) * 100;
-            if (pctModified > 10) {
-              statsStale = true;
-            }
+      // Enhance already-cloned tables in place with statsStale (keyed on raw names pre-fencing)
+      for (let i = 0; i < schema.tables.length; i++) {
+        const table = schema.tables[i];
+        if (!table) continue;
+        const raw = rawTables[i] ?? table;
+        const stats = statsMap.get(`${raw.schema ?? "public"}.${raw.name}`);
+        let statsStale = table.statsStale === true;
+        if (stats && stats.n_live_tup > 0) {
+          if ((stats.n_mod_since_analyze / stats.n_live_tup) * 100 > 10) {
+            statsStale = true;
           }
+        }
+        table.statsStale = statsStale;
+      }
 
-          return {
-            ...table,
-            statsStale,
-          };
-        },
-      );
-
-      return {
-        ...schema,
-        tables: enhancedTables,
-      };
+      return schema;
     },
   };
 }
