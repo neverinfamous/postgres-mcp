@@ -273,6 +273,8 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
  * Returns `null` when no DDL statement is present, `{ targets: "all" }` when
  * schema-wide DDL (indexes, views, schemas, unparseable targets) is present,
  * or `{ targets }` with deduplicated table targets.
+ * Any lexer/tokenization error thrown by `tokenizePgSql(sql)` also fails closed
+ * to `{ targets: "all" }` (even if the SQL is not DDL).
  */
 export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
   try {
@@ -289,6 +291,7 @@ export function isDdlStatement(sql: string): boolean {
 /**
  * Detect DDL statements lexically (ignoring leading/inline comments) and invalidate cache entries.
  * Returns the analyzed `SchemaChangeEvent` when DDL was detected, or `null` otherwise.
+ * Tokenization errors fail closed by calling `invalidateSchemaCache(cache)` and returning `{ targets: "all" }`.
  */
 export function invalidateCacheForDdl(
   cache: MetadataCache,
