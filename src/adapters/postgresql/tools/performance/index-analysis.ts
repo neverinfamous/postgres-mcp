@@ -166,7 +166,7 @@ export async function handleUnusedIndexes(
       const totalCount = await resolveTotalCount(
         adapter,
         rowTotal,
-        `SELECT COUNT(*) as total FROM pg_stat_user_indexes WHERE ${whereClause} ${minSizeFilter}`,
+        `SELECT COUNT(*) as total FROM pg_stat_user_indexes ${minSizeFilter ? "CROSS JOIN LATERAL (SELECT pg_relation_size(indexrelid) AS size_bytes) sz " : ""}WHERE ${whereClause} ${minSizeFilter}`,
         queryParams,
       );
       response["totalCount"] = totalCount;
