@@ -356,6 +356,12 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     expect(
       analyzeDdlStatement("TRUNCATE TABLE public.users CASCADE;"),
     ).toEqual({
+      targets: "all",
+    });
+
+    expect(
+      analyzeDdlStatement("TRUNCATE TABLE public.users;"),
+    ).toEqual({
       targets: [{ schema: "public", table: "users" }],
     });
 
