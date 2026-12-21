@@ -15,8 +15,10 @@ export const StatsDescriptiveSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column to analyze"),
+  col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()
@@ -28,15 +30,20 @@ export const StatsPercentilesSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column"),
+  col: z.string().optional().describe("Alias for column"),
   percentiles: z
     .array(z.number())
-    .max(100)
     .optional()
     .describe(
-      "Percentiles to calculate (0-1 range), default: [0.25, 0.5, 0.75]",
+      "Percentiles to calculate (0-1 range, max 100 items), default: [0.25, 0.5, 0.75]",
     ),
+  fractions: z
+    .array(z.number())
+    .optional()
+    .describe("Alias for percentiles"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()
@@ -49,10 +56,13 @@ export const StatsCorrelationSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column1: z.string().optional().describe("First numeric column"),
   column2: z.string().optional().describe("Second numeric column"),
+  col1: z.string().optional().describe("Alias for column1"),
+  col2: z.string().optional().describe("Alias for column2"),
   x: z.string().optional().describe("Alias for column1"),
   y: z.string().optional().describe("Alias for column2"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()
@@ -79,6 +89,7 @@ export const StatsRegressionSchemaBase = z.object({
     .describe("Alias for yColumn (consistency with correlation)"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()
@@ -129,12 +140,14 @@ export const StatsDistributionSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column"),
+  col: z.string().optional().describe("Alias for column"),
   buckets: z
     .unknown()
     .optional()
     .describe("Number of histogram buckets (default: 10, range: 1-1000)"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()
@@ -159,6 +172,7 @@ export const StatsHypothesisSchemaBase = z.object({
     .describe(
       "Type of hypothesis test: t_test or z_test (accepts shorthand: t, z, ttest, ztest; default: t_test)",
     ),
+  test: z.string().optional().describe("Alias for testType"),
   hypothesizedMean: z
     .unknown()
     .optional()
@@ -207,7 +221,9 @@ export const StatsSamplingSchemaBase = z.object({
     .describe("Percentage for bernoulli/system sampling (0-100)"),
   schema: z.string().optional().describe("Schema name"),
   select: z.array(z.string()).optional().describe("Columns to select"),
+  columns: z.array(z.string()).optional().describe("Alias for select"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()

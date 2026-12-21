@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import {
   parseColumnReference,
@@ -33,10 +34,7 @@ export const ReadQuerySchemaBase = z.object({
   txId: z.string().optional().describe("Alias for transactionId"),
   tx: z.string().optional().describe("Alias for transactionId"),
   limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(500)
+    .union([z.number(), z.string()])
     .optional()
     .describe("Page size for cursor pagination (1-500, default 50 when cursor is set)"),
   cursor: z
@@ -48,15 +46,37 @@ export const ReadQuerySchemaBase = z.object({
     .optional()
     .describe("Stream result rows incrementally via MCP progress notifications"),
   chunkSize: z
-    .number()
-    .int()
-    .min(1)
-    .max(500)
+    .union([z.number(), z.string()])
     .optional()
     .describe("Rows per streamed MCP progress chunk (default: 10)"),
 });
 
-const ReadQueryParseSchema = ReadQuerySchemaBase;
+const ReadQueryParseSchema = ReadQuerySchemaBase.extend({
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer")
+        .min(1, "limit must be between 1 and 500")
+        .max(500, "limit must be between 1 and 500")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
+  chunkSize: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("chunkSize must be an integer")
+        .min(1, "chunkSize must be between 1 and 500")
+        .max(500, "chunkSize must be between 1 and 500")
+        .refine(Number.isSafeInteger, "chunkSize must be a safe integer")
+        .optional(),
+    )
+    .optional(),
+});
 
 // Transformed schema with alias resolution (for handler parsing)
 export const ReadQuerySchema = ReadQueryParseSchema.transform((data) => ({
@@ -154,25 +174,37 @@ export const ListTablesSchemaBase = z.object({
     .optional()
     .describe("Schema name (default: all user schemas)"),
   limit: z
-    .number()
-    .int()
-    .min(0)
-    .max(10_000)
+    .union([z.number(), z.string()])
     .optional()
     .describe("Maximum number of tables to return (default: 20, 0 = all up to 10,000)"),
   exclude: z
     .array(z.string())
-    .max(100)
     .optional()
     .describe(
       "Schema/extension names to exclude (e.g., ['cron', 'topology', 'partman']). Filters by schema name.",
     ),
 });
 
+const ListTablesParseSchema = ListTablesSchemaBase.extend({
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer")
+        .min(0, "limit must be between 0 and 10000")
+        .max(10_000, "limit must be between 0 and 10000")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
+  exclude: z.array(z.string()).max(100).optional(),
+});
+
 // Full schema with preprocess for handler parsing (handles undefined params)
 export const ListTablesSchema = z.preprocess(
   defaultToEmpty,
-  ListTablesSchemaBase,
+  ListTablesParseSchema,
 );
 
 // MCP visibility schema - table OR tableName/name required (all optional in schema, refine enforces)

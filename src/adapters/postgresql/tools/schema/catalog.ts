@@ -14,13 +14,19 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
-  fenceUntrustedContent,
-  redactPgSqlLiterals,
-  sanitizeLogText,
-} from "../../../../utils/log-sanitizer.js";
+  CONSTRAINT_TYPE_MAP,
+  MAX_CATALOG_LIMIT,
+  MAX_CATALOG_SQL_CHARS,
+  VALID_CONSTRAINT_TYPES,
+  appendExcludeConditions,
+  assertSchemaAndTableExist,
+  assertSchemaExists,
+  resolveCatalogLimit,
+  sanitizeCatalogRow,
+  splitSchemaTable,
+} from "./catalog-helpers.js";
 import {
   ListFunctionsSchemaBase,
   ListFunctionsSchema,
@@ -33,164 +39,6 @@ import {
   ListTriggersOutputSchema,
   ListConstraintsOutputSchema,
 } from "../../schemas/index.js";
-
-const MAX_CATALOG_LIMIT = 10_000;
-const MAX_CATALOG_SQL_CHARS = 4_096;
-
-function sanitizeAndFenceSqlField(raw: unknown): unknown {
-  if (typeof raw !== "string") return raw;
-  if (raw === "") return "";
-  const bounded = raw.length > MAX_CATALOG_SQL_CHARS * 2 ? raw.slice(0, MAX_CATALOG_SQL_CHARS * 2) : raw;
-  return fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(bounded)), MAX_CATALOG_SQL_CHARS);
-}
-
-function sanitizeCatalogRow(
-  row: Record<string, unknown>,
-  identKeys: readonly string[],
-  sqlKeys: readonly string[],
-): Record<string, unknown> {
-  const next: Record<string, unknown> = { ...row };
-  for (const k of identKeys) {
-    if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k]);
-  }
-  for (const k of sqlKeys) next[k] = sanitizeAndFenceSqlField(next[k]);
-  return next;
-}
-
-function resolveCatalogLimit(raw: number | undefined): number {
-  if (raw === undefined) return 50;
-  if (!Number.isSafeInteger(raw) || raw < 0 || raw > MAX_CATALOG_LIMIT) {
-    throw new ValidationError(
-      `limit must be a non-negative safe integer up to ${String(MAX_CATALOG_LIMIT)}`,
-    );
-  }
-  return raw === 0 ? MAX_CATALOG_LIMIT : raw;
-}
-
-/**
- * Well-known aliases for PostgreSQL extension names.
- * Users naturally write "pgvector" but the extension registers as "vector".
- * This map normalizes user input so exclude filters work correctly.
- */
-const EXTENSION_ALIASES: Record<string, string> = {
-  pgvector: "vector",
-  partman: "pg_partman",
-  fuzzymatch: "fuzzystrmatch",
-  fuzzy: "fuzzystrmatch",
-};
-
-const CONSTRAINT_TYPE_MAP: Record<string, string> = {
-  primary_key: "p",
-  foreign_key: "f",
-  unique: "u",
-  check: "c",
-};
-
-const VALID_CONSTRAINT_TYPES = new Set<string>([
-  "primary_key",
-  "foreign_key",
-  "unique",
-  "check",
-]);
-
-async function assertSchemaExists(
-  adapter: PostgresAdapter,
-  schema: string,
-): Promise<void> {
-  const schemaCheck = await adapter.executeQuery(
-    `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-    [schema],
-  );
-  if ((schemaCheck.rows?.length ?? 0) === 0) {
-    throw new ValidationError(
-      `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-    );
-  }
-}
-
-async function assertSchemaAndTableExist(
-  adapter: PostgresAdapter,
-  schema: string | undefined,
-  resolvedSchema: string,
-  table: string | undefined,
-): Promise<void> {
-  const hasSchema = schema !== undefined && schema !== "";
-  const hasTable = table !== undefined && table !== "";
-  if (hasSchema && hasTable) {
-    const res = await adapter.executeQuery(
-      `SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = $1) AS schema_exists,
-              EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2) AS table_exists`,
-      [schema, table],
-    );
-    const row = res.rows?.[0];
-    if (row?.["schema_exists"] !== true) {
-      throw new ValidationError(
-        `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
-      );
-    }
-    if (row["table_exists"] !== true) {
-      throw new ValidationError(
-        `Table '${resolvedSchema}.${table}' not found. Use pg_list_tables to see available tables.`,
-      );
-    }
-    return;
-  }
-  if (hasSchema) {
-    await assertSchemaExists(adapter, schema);
-  } else if (hasTable) {
-    const tableCheck = await adapter.executeQuery(
-      `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
-      [resolvedSchema, table],
-    );
-    if ((tableCheck.rows?.length ?? 0) === 0) {
-      throw new ValidationError(
-        `Table '${resolvedSchema}.${table}' not found. Use pg_list_tables to see available tables.`,
-      );
-    }
-  }
-}
-
-function splitSchemaTable(
-  table: string | undefined,
-  schema: string | undefined,
-): { table: string | undefined; schema: string | undefined } {
-  if (typeof table === "string" && table.includes(".") && schema === undefined) {
-    const parts = table.split(".");
-    const s = parts[0];
-    const t = parts[1];
-    if (parts.length === 2 && s !== undefined && s !== "" && t !== undefined && t !== "") {
-      return { schema: s, table: t };
-    }
-  }
-  return { schema, table };
-}
-
-function appendExcludeConditions(
-  exclude: readonly string[],
-  queryParams: unknown[],
-  conditions: string[],
-): void {
-  // Expand well-known aliases (e.g. "pgvector" -> ["pgvector", "vector"])
-  const normalizedExclude = exclude.flatMap((s) => {
-    const alias = Object.hasOwn(EXTENSION_ALIASES, s)
-      ? EXTENSION_ALIASES[s]
-      : undefined;
-    return alias !== undefined && alias !== s ? [s, alias] : [s];
-  });
-  const uniqueExclude = [...new Set(normalizedExclude)];
-  queryParams.push(uniqueExclude);
-  const param = `$${String(queryParams.length)}`;
-  conditions.push(`NOT (n.nspname = ANY(${param}::text[]))`);
-  conditions.push(`NOT EXISTS (
-                      SELECT 1 FROM pg_depend d
-                      JOIN pg_extension e ON d.refobjid = e.oid
-                      WHERE d.objid = p.oid
-                      AND d.classid = 'pg_proc'::regclass
-                      AND d.refclassid = 'pg_extension'::regclass
-                      AND d.deptype = 'e'
-                      AND e.extname = ANY(${param}::text[])
-                  )`);
-}
 
 async function handleListFunctions(
   adapter: PostgresAdapter,
@@ -380,9 +228,9 @@ function buildConstraintWhereClause(
   type: string | undefined,
   queryParams: unknown[],
 ): string {
-  // [INVARIANT]: Exclude PG 17+ NOT NULL catalog rows ('n') not mapped by the 4-type CASE below.
+  // [INVARIANT]: Restrict to the 5 mapped constraint types, excluding PG 17+ NOT NULL ('n') and trigger ('t').
   let whereClause =
-    "n.nspname NOT IN ('pg_catalog', 'information_schema') AND con.contype != 'n'";
+    "n.nspname NOT IN ('pg_catalog', 'information_schema') AND con.contype IN ('p', 'f', 'u', 'c', 'x')";
   if (schema !== undefined && schema !== "") {
     queryParams.push(schema);
     whereClause += ` AND n.nspname = $${String(queryParams.length)}`;
@@ -410,7 +258,7 @@ async function handleListConstraints(
       !VALID_CONSTRAINT_TYPES.has(parsed.type)
     ) {
       throw new ValidationError(
-        `type must be one of: primary_key, foreign_key, unique, check`,
+        `type must be one of: primary_key, foreign_key, unique, check, exclusion`,
       );
     }
 
@@ -437,7 +285,7 @@ async function handleListConstraints(
       FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE ${whereClause} ORDER BY n.nspname, c.relname, con.conname ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
     )
-    SELECT schema, table_name, name, CASE contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key' WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' END as type,
+    SELECT schema, table_name, name, CASE contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key' WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' END as type,
       LEFT(pg_get_constraintdef(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as definition FROM page ORDER BY schema, table_name, name`;
 
     const result =

@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { ErrorResponseFields } from "../error-response-fields.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
 
 // =============================================================================
@@ -285,6 +286,7 @@ export const PgcryptoCreateExtensionOutputSchema = z
     message: z.string().optional().describe("Status message"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pgcrypto extension creation result");
 
 /**
@@ -299,6 +301,7 @@ export const PgcryptoHashOutputSchema = z
     inputLength: z.number().optional().describe("Input data length"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Hash result");
 
 /**
@@ -312,6 +315,7 @@ export const PgcryptoHmacOutputSchema = z
     hmac: z.string().optional().describe("HMAC result"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("HMAC result");
 
 /**
@@ -324,6 +328,7 @@ export const PgcryptoEncryptOutputSchema = z
     encoding: z.string().optional().describe("Output encoding"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Encryption result");
 
 /**
@@ -336,6 +341,7 @@ export const PgcryptoDecryptOutputSchema = z
     verified: z.boolean().optional().describe("Whether decryption verified"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Decryption result");
 
 /**
@@ -349,6 +355,7 @@ export const PgcryptoGenRandomUuidOutputSchema = z
     uuid: z.string().optional().describe("First UUID (for single requests)"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("UUID generation result");
 
 /**
@@ -362,6 +369,7 @@ export const PgcryptoGenRandomBytesOutputSchema = z
     encoding: z.string().optional().describe("Output encoding"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Random bytes generation result");
 
 /**
@@ -377,6 +385,7 @@ export const PgcryptoGenSaltOutputSchema = z
     type: z.string().optional().describe("Salt type"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Salt generation result");
 
 /**
@@ -392,4 +401,5 @@ export const PgcryptoCryptOutputSchema = z
     algorithm: z.string().optional().describe("Detected algorithm"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Password crypt result");

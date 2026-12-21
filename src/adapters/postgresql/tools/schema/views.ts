@@ -11,7 +11,6 @@ import type {
   RequestContext,
   ErrorResponse,
 } from "../../../../types/index.js";
-import { getErrnoCode } from "../../../../utils/type-guards.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
@@ -19,7 +18,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
@@ -263,6 +262,72 @@ async function recreateViewAtomically(
   }
 }
 
+function skipQuotedToken(query: string, start: number, quote: string): number {
+  const len = query.length;
+  let i = start + 1;
+  while (i < len) {
+    if (query[i] !== quote) {
+      i++;
+      continue;
+    }
+    i++;
+    if (query[i] === quote) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
+/**
+ * Strip trailing statement-terminating semicolons while skipping SQL comments,
+ * quoted strings/identifiers, and whitespace so `WITH ... CHECK OPTION` is never
+ * appended after a stray `;`.
+ */
+function stripTrailingViewSemicolons(query: string): string {
+  const len = query.length;
+  let lastNonSemiEnd = 0;
+  let i = 0;
+  while (i < len) {
+    const ch = query[i];
+    const next = query[i + 1];
+    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === ";") {
+      i++;
+      continue;
+    }
+    if (ch === "-" && next === "-") {
+      i += 2;
+      while (i < len && query[i] !== "\n") i++;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      i += 2;
+      let depth = 1;
+      while (i < len && depth > 0) {
+        if (query[i] === "/" && query[i + 1] === "*") {
+          depth++;
+          i += 2;
+        } else if (query[i] === "*" && query[i + 1] === "/") {
+          depth--;
+          i += 2;
+        } else {
+          i++;
+        }
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      i = skipQuotedToken(query, i, ch);
+      lastNonSemiEnd = i;
+      continue;
+    }
+    i++;
+    lastNonSemiEnd = i;
+  }
+  return query.slice(0, lastNonSemiEnd).trim();
+}
+
 async function handleCreateView(
   adapter: PostgresAdapter,
   params: unknown,
@@ -289,7 +354,7 @@ async function handleCreateView(
     const viewName = sanitizeIdentifier(name);
 
     classifySqlForRead(query);
-    const cleanedQuery = query.trim().replace(/;+\s*$/, "");
+    const cleanedQuery = stripTrailingViewSemicolons(query);
 
     let checkClause = "";
     if (checkOption && checkOption !== "none" && !materialized) {
@@ -313,7 +378,7 @@ async function handleCreateView(
         !materialized &&
         (errMsg.includes("cannot drop columns from view") ||
           errMsg.includes("cannot change data type of view column") ||
-          getErrnoCode(error) === "42P16")
+          getPgSqlState(error) === "42P16")
       ) {
         try {
           await recreateViewAtomically(adapter, schemaPrefix, viewName, cleanedQuery, checkClause);

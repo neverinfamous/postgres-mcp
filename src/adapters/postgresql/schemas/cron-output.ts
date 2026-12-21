@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { ErrorResponseFields } from "./error-response-fields.js";
 
 /**
  * Output schema for pg_cron_create_extension
@@ -15,6 +16,7 @@ export const CronCreateExtensionOutputSchema = z
     message: z.string().optional().describe("Status message"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pg_cron extension creation result");
 
 /**
@@ -31,6 +33,7 @@ export const CronScheduleOutputSchema = z
     hint: z.string().optional().describe("Usage hint"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cron job scheduling result");
 
 /**
@@ -49,6 +52,7 @@ export const CronScheduleInDatabaseOutputSchema = z
     message: z.string().optional().describe("Status message"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cross-database cron job scheduling result");
 
 /**
@@ -74,6 +78,7 @@ export const CronUnscheduleOutputSchema = z
     message: z.string().optional().describe("Status message"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cron job removal result");
 
 /**
@@ -96,6 +101,7 @@ export const CronAlterJobOutputSchema = z
     message: z.string().optional().describe("Status message"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cron job modification result");
 
 /**
@@ -126,6 +132,7 @@ export const CronListJobsOutputSchema = z
     hint: z.string().optional().describe("Hint about unnamed jobs"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cron job list result");
 
 /**
@@ -165,6 +172,7 @@ export const CronJobRunDetailsOutputSchema = z
       .describe("Execution summary"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cron job execution history result");
 
 /**
@@ -179,4 +187,5 @@ export const CronCleanupHistoryOutputSchema = z
     message: z.string().optional().describe("Status message"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Cron history cleanup result");

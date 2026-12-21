@@ -50,7 +50,12 @@ export const METHOD_ALIASES: Record<string, Record<string, string>> = {
     createIndex: "createFtsIndex",
   },
   vector: {
+    vectorCreateExtension: "createExtension",
+    vectorAddColumn: "addColumn",
+    vectorInsert: "insert",
+    vectorBatchInsert: "batchInsert",
     vectorSearch: "search",
+    vectorDistance: "distance",
     vectorAggregate: "aggregate",
     vectorCreateIndex: "createIndex",
     vectorCluster: "cluster",
@@ -59,6 +64,7 @@ export const METHOD_ALIASES: Record<string, Record<string, string>> = {
     vectorDimensionReduce: "dimensionReduce",
     vectorEmbed: "embed",
     vectorNormalize: "normalize",
+    vectorValidate: "validate",
   },
   postgis: {
     indexOptimize: "geoIndexOptimize",

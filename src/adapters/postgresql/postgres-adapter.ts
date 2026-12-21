@@ -14,15 +14,18 @@ import {
   type MetadataCache,
   describeCacheKey,
   getCached,
+  getInvalidationEpoch,
   setCache,
   invalidateTableCache,
   invalidateSchemaCache,
-  invalidateCacheForDdl,
-  analyzeDdlStatement,
 } from "./adapter-cache.js";
 import { ConnectionPool } from "../../pool/connection-pool.js";
-import { redactPgSqlLiterals, sanitizeLogText } from "../../utils/log-sanitizer.js";
-import { sanitizePgErrorCause } from "./tools/core/error-helpers.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
+import {
+  executeOnTransactionConnection,
+  executePoolQuery,
+  executeReadOnlyPoolQuery as execReadOnlyPoolQuery,
+} from "./query-operations.js";
 import type {
   DatabaseConfig,
   QueryResult,
@@ -35,33 +38,12 @@ import type {
   ResourceDefinition,
   PromptDefinition,
   ToolGroup,
-  DdlTableTarget,
-  SchemaChangeEvent,
   EcosystemConfig,
 } from "../../types/index.js";
-
-function mergeTransactionDdlTargets(
-  current: Map<string, DdlTableTarget> | "all" | null,
-  ddlChange: SchemaChangeEvent,
-): Map<string, DdlTableTarget> | "all" {
-  if (ddlChange.targets === "all" || current === "all") {
-    return "all";
-  }
-  const targetMap = current ?? new Map<string, DdlTableTarget>();
-  for (const t of ddlChange.targets) {
-    targetMap.set(`${t.schema}.${t.table}`, t);
-  }
-  return targetMap;
-}
-import { ConnectionError, QueryError } from "../../types/index.js";
+import { ConnectionError } from "../../types/index.js";
 import { logger } from "../../utils/logger.js";
 import { VERSION } from "../../utils/version.js";
-import { asRecordArray } from "../../utils/type-guards.js";
-import {
-  assertWriteAllowedInContext,
-  isReadonlyContextActive,
-  isReadOnlyPostgresStatement,
-} from "../../codemode/readonly-context.js";
+import { assertWriteAllowedInContext } from "../../codemode/readonly-context.js";
 import {
   getSchemaInfo, queryAllIndexes, queryIndexesPage, queryListTables,
   queryDescribeTable, queryListSchemas, queryTableIndexes, queryIsExtensionAvailable,
@@ -78,11 +60,9 @@ import {
   getAuthorizedTransactionRecord,
   reapExpiredTransactions,
   rollbackAllTransactions,
-  mapPgQueryResult,
   DEFAULT_TX_IDLE_TIMEOUT_MS,
   type TransactionRecord,
 } from "./transaction-operations.js";
-import { assertNoCopyProgram } from "../../utils/pg-sql-classifier.js";
 import {
   getSupportedPostgresToolGroups,
   buildPostgresToolDefinitions,
@@ -202,62 +182,25 @@ export class PostgresAdapter extends DatabaseAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
-    assertNoCopyProgram(sql);
-    if (!this.pool) {
-      throw new ConnectionError("Not connected to database");
-    }
-    const startTime = Date.now();
-    try {
-      const result =
-        typeof this.pool.executeReadOnly === "function"
-          ? await this.pool.executeReadOnly(sql, params)
-          : await this.pool.query(sql, params);
-      return mapPgQueryResult(result, Date.now() - startTime);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new QueryError(
-        `Query failed: ${sanitizeLogText(message)}`,
-        { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
-        error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
-      );
-    }
+    return execReadOnlyPoolQuery(this.pool, sql, params);
   }
 
   async executeWriteQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
     assertWriteAllowedInContext("write query");
     this.validateQuery(sql, false);
-    const result = await this.executeQuery(sql, params);
-    return result;
+    return this.executeQuery(sql, params);
   }
 
   async executeQuery(sql: string, params?: unknown[]): Promise<QueryResult> {
-    // [BOUNDARY]: Active Code Mode readonly contexts force executeReadOnlyPoolQuery; assertNoCopyProgram blocks COPY ... PROGRAM.
-    if (isReadonlyContextActive()) {
-      if (!isReadOnlyPostgresStatement(sql)) {
-        assertWriteAllowedInContext("write query");
-      }
-      return this.executeReadOnlyPoolQuery(sql, params);
-    }
-    assertNoCopyProgram(sql);
-    if (!this.pool) {
-      throw new ConnectionError("Not connected to database");
-    }
-    const startTime = Date.now();
-    try {
-      const result = await this.pool.query(sql, params);
-      const ddlChange = invalidateCacheForDdl(this.metadataCache, sql);
-      if (ddlChange !== null) {
-        this.notifySchemaChanged(ddlChange);
-      }
-      return mapPgQueryResult(result, Date.now() - startTime);
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new QueryError(
-        `Query failed: ${sanitizeLogText(message)}`,
-        { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
-        error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
-      );
-    }
+    return executePoolQuery(
+      this.pool,
+      this.metadataCache,
+      (event) => {
+        this.notifySchemaChanged(event);
+      },
+      sql,
+      params,
+    );
   }
 
   /**
@@ -268,39 +211,12 @@ export class PostgresAdapter extends DatabaseAdapter {
     sql: string,
     params?: unknown[],
   ): Promise<QueryResult> {
-    if (isReadonlyContextActive() && !isReadOnlyPostgresStatement(sql)) {
-      assertWriteAllowedInContext("transaction write query");
-    }
-    assertNoCopyProgram(sql);
-    const ddlChange = analyzeDdlStatement(sql);
-    if (ddlChange !== null) {
-      for (const record of this.activeTransactions.values()) {
-        if (record.client === client) {
-          record.hasDdl = true;
-          record.ddlTargets = mergeTransactionDdlTargets(
-            record.ddlTargets,
-            ddlChange,
-          );
-        }
-      }
-    }
-    const startTime = Date.now();
-    try {
-      const result = await client.query(sql, params);
-      return {
-        rows: asRecordArray(result.rows),
-        rowsAffected: result.rowCount ?? undefined,
-        command: result.command,
-        executionTimeMs: Date.now() - startTime,
-      };
-    } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw new QueryError(
-        `Query failed: ${sanitizeLogText(message)}`,
-        { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
-        error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
-      );
-    }
+    return executeOnTransactionConnection(
+      this.activeTransactions,
+      client,
+      sql,
+      params,
+    );
   }
 
   // =========================================================================
@@ -389,6 +305,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     setCache: (key: string, data: unknown) => {
       setCache(this.metadataCache, key, data);
     },
+    getInvalidationEpoch: () => getInvalidationEpoch(this.metadataCache),
   };
 
   isTableCached(tableName: string, schemaName = "public"): boolean {

@@ -27,7 +27,18 @@ import {
 import {
   GeometryColumnSchema,
   GeometryColumnSchemaBase,
+  GeometryDistanceSchemaBase,
 } from "../postgis/basic.js";
+import { CreateIndexSchema, CreateIndexSchemaBase, GetIndexesSchemaBase } from "../core/index-schemas.js";
+import { ListTablesSchemaBase, ReadQuerySchemaBase } from "../core/queries.js";
+import { CreateSequenceSchemaBase } from "../schema-mgmt.js";
+import {
+  StatsDescriptiveSchemaBase,
+  StatsHypothesisSchemaBase,
+  StatsPercentilesSchemaBase,
+  StatsSamplingSchemaBase,
+} from "../stats/base-schemas.js";
+import { StatsHypothesisSchema } from "../stats/input.js";
 import {
   ListViewsSchema,
   ListViewsSchemaBase,
@@ -176,5 +187,61 @@ describe("dual-schema registration vs. handler bounds", () => {
     expect(
       ListViewsSchema.safeParse({ truncateDefinition: 4097 }).success,
     ).toBe(false);
+  });
+
+  it("preserves preprocessor aliases and relaxed bounds on *SchemaBase (H8, H9, M3)", () => {
+    expect("filter" in StatsDescriptiveSchemaBase.shape).toBe(true);
+    expect("col" in StatsDescriptiveSchemaBase.shape).toBe(true);
+    expect("fractions" in StatsPercentilesSchemaBase.shape).toBe(true);
+    expect("columns" in StatsSamplingSchemaBase.shape).toBe(true);
+    expect("test" in StatsHypothesisSchemaBase.shape).toBe(true);
+    expect("minvalue" in CreateSequenceSchemaBase.shape).toBe(true);
+    expect("maxvalue" in CreateSequenceSchemaBase.shape).toBe(true);
+    expect("name" in GetIndexesSchemaBase.shape).toBe(true);
+
+    // H9: test alias promoted & blank populationStdDev does not force z_test
+    const hyp = StatsHypothesisSchema.parse({
+      table: "m",
+      column: "v",
+      test: "z_test",
+      hypothesizedMean: 50,
+    });
+    expect(hyp.testType).toBe("z_test");
+    const hypBlank = StatsHypothesisSchema.parse({
+      table: "m",
+      column: "v",
+      populationStdDev: "",
+    });
+    expect(hypBlank.testType).toBe("t_test");
+
+    // M3: *SchemaBase accepts raw strings/unbounded inputs for handler error formatting
+    expect(
+      GeometryDistanceSchemaBase.safeParse({
+        point: { lat: "invalid", lng: -74 },
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateIndexSchemaBase.safeParse({
+        table: "t",
+        columns: '["a"]',
+        type: "BTREE",
+      }).success,
+    ).toBe(true);
+    expect(
+      CreateIndexSchema.safeParse({
+        table: "t",
+        columns: '["a"]',
+        type: "BTREE",
+      }).success,
+    ).toBe(true);
+    expect(ReadQuerySchemaBase.safeParse({ sql: "SELECT 1", limit: 0 }).success).toBe(true);
+    expect(ListTablesSchemaBase.safeParse({ limit: -1 }).success).toBe(true);
+    expect(
+      StatsPercentilesSchemaBase.safeParse({
+        table: "t",
+        column: "v",
+        percentiles: Array.from({ length: 101 }, () => 0.5),
+      }).success,
+    ).toBe(true);
   });
 });

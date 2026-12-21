@@ -65,11 +65,10 @@ export function assertHttpBindIsSafe(
 ): void {
   if (
     typeof config.authToken === "string" &&
-    config.authToken.length > 0 &&
     config.authToken.trim().length === 0
   ) {
     throw new Error(
-      "Refusing to start HTTP server with a whitespace-only authToken.",
+      "Refusing to start HTTP server with an empty or whitespace-only authToken.",
     );
   }
 

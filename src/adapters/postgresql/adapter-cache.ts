@@ -24,6 +24,18 @@ export interface CacheEntry<T> {
 
 export type MetadataCache = Map<string, CacheEntry<unknown>>;
 
+// [INVARIANT]: Monotonic per-cache invalidation epoch prevents concurrent in-flight
+// describeTable() calls from repopulating stale pre-DDL entries after invalidation.
+const cacheInvalidationEpochs = new WeakMap<MetadataCache, number>();
+
+export function getInvalidationEpoch(cache: MetadataCache): number {
+  return cacheInvalidationEpochs.get(cache) ?? 0;
+}
+
+function bumpInvalidationEpoch(cache: MetadataCache): void {
+  cacheInvalidationEpochs.set(cache, (cacheInvalidationEpochs.get(cache) ?? 0) + 1);
+}
+
 export function getCached(
   cache: MetadataCache,
   key: string,
@@ -74,6 +86,7 @@ export function invalidateTableCache(
   tableName: string,
   schemaName = "public",
 ): void {
+  bumpInvalidationEpoch(cache);
   let removed = 0;
   if (cache.delete(describeCacheKey(schemaName, tableName))) removed++;
   if (cache.delete("list_tables")) removed++;
@@ -86,6 +99,7 @@ export function invalidateTableCache(
 }
 
 export function invalidateSchemaCache(cache: MetadataCache): void {
+  bumpInvalidationEpoch(cache);
   let removed = 0;
   for (const key of cache.keys()) {
     if (
@@ -197,9 +211,12 @@ function hasMultiTargetOrSetSchema(
     if (
       checkSetSchema &&
       tok?.kind === "word" &&
-      tok.upper === "SET" &&
-      tokens[i + 1]?.kind === "word" &&
-      tokens[i + 1]?.upper === "SCHEMA"
+      ((tok.upper === "SET" &&
+        tokens[i + 1]?.kind === "word" &&
+        tokens[i + 1]?.upper === "SCHEMA") ||
+        tok.upper === "ATTACH" ||
+        tok.upper === "DETACH" ||
+        tok.upper === "INHERIT")
     ) {
       return true;
     }
@@ -262,7 +279,7 @@ function analyzeSingleStatement(
       next?.kind === "word" && next.upper === "TABLE" ? idx + 1 : startIdx + 1;
     const parsed = readTargetRelation(tokens, targetStart, endIdx);
     if (parsed !== null) {
-      if (hasMultiTargetOrSetSchema(tokens, parsed.nextIdx, endIdx, false)) {
+      if (hasMultiTargetOrSetSchema(tokens, parsed.nextIdx, endIdx, false, true)) {
         return { isDdl: true, schemaWide: true };
       }
       return { isDdl: true, target: parsed.target };
@@ -299,7 +316,7 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
       schemaWide = true;
     } else if (result.target !== undefined) {
       targetsByKey.set(
-        `${result.target.schema}.${result.target.table}`,
+        describeCacheKey(result.target.schema, result.target.table),
         result.target,
       );
     }
@@ -360,4 +377,18 @@ export function invalidateCacheForDdl(
     invalidateTableCache(cache, target.table, target.schema);
   }
   return event;
+}
+
+export function mergeTransactionDdlTargets(
+  current: Map<string, DdlTableTarget> | "all" | null,
+  ddlChange: SchemaChangeEvent,
+): Map<string, DdlTableTarget> | "all" {
+  if (ddlChange.targets === "all" || current === "all") {
+    return "all";
+  }
+  const targetMap = current ?? new Map<string, DdlTableTarget>();
+  for (const t of ddlChange.targets) {
+    targetMap.set(describeCacheKey(t.schema, t.table), t);
+  }
+  return targetMap;
 }

@@ -55,4 +55,32 @@ describe("Tool Output Schema Invariants", () => {
       `Schemas rejecting error payloads: ${failures.join(", ")}`,
     ).toBe(0);
   });
+
+  it("outputSchemas should expose ErrorResponseFields in JSON Schema properties", () => {
+    const requiredKeys = [
+      "success",
+      "error",
+      "code",
+      "category",
+      "recoverable",
+      "suggestion",
+    ] as const;
+    const missing: string[] = [];
+    for (const tool of tools) {
+      if (tool.name === "pg_execute_code" || !tool.outputSchema) continue;
+      const schema = tool.outputSchema as {
+        toJSONSchema?: () => Record<string, unknown>;
+      };
+      const jsonSchema = schema.toJSONSchema?.();
+      const props = (jsonSchema?.["properties"] ?? {}) as Record<string, unknown>;
+      const absent = requiredKeys.filter((k) => !(k in props));
+      if (absent.length > 0) {
+        missing.push(`${tool.name} (${absent.join(",")})`);
+      }
+    }
+    expect(
+      missing,
+      `Output schemas missing ErrorResponseFields: ${missing.join("; ")}`,
+    ).toEqual([]);
+  });
 });

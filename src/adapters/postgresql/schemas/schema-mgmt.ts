@@ -74,7 +74,9 @@ export const CreateSequenceSchemaBase = z.object({
     .optional()
     .describe("Increment by (number, default: 1)"),
   minValue: z.unknown().optional().describe("Minimum value (number)"),
+  minvalue: z.unknown().optional().describe("Alias for minValue"),
   maxValue: z.unknown().optional().describe("Maximum value (number)"),
+  maxvalue: z.unknown().optional().describe("Alias for maxValue"),
   cache: z
     .unknown()
     .optional()
@@ -200,9 +202,6 @@ export const CreateSequenceSchema = z.preprocess(
     }),
 );
 
-// Valid checkOption values for views
-const CHECK_OPTION_VALUES = ["cascaded", "local", "none"] as const;
-
 // Base schema for MCP visibility (shows name, viewName, view, query, sql, and definition)
 export const CreateViewSchemaBase = z.object({
   name: z
@@ -218,7 +217,7 @@ export const CreateViewSchemaBase = z.object({
   materialized: z.boolean().optional().describe("Create materialized view"),
   orReplace: z.boolean().optional().describe("Replace if exists"),
   checkOption: z
-    .enum(CHECK_OPTION_VALUES)
+    .string()
     .optional()
     .describe("WITH CHECK OPTION: 'cascaded', 'local', or 'none'"),
 });

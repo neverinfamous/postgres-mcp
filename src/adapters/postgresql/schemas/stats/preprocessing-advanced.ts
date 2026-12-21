@@ -123,6 +123,45 @@ export function preprocessHypothesisParams(input: unknown): unknown {
     result["column"] = result["col"];
   }
 
+  if (result["test"] !== undefined && result["testType"] === undefined) {
+    result["testType"] = result["test"];
+  }
+
+  if (result["filter"] !== undefined && result["where"] === undefined) {
+    result["where"] = result["filter"];
+  }
+
+  // Parse schema.table format (embedded schema takes priority)
+  if (typeof result["table"] === "string" && result["table"].includes(".")) {
+    const parsed = parseSchemaTable(
+      result["table"],
+      asOptionalString(result["schema"]),
+    );
+    result["table"] = parsed.table;
+    result["schema"] = parsed.schema;
+  }
+
+  // [INVARIANT]: Coerce numeric fields BEFORE auto-detecting testType from populationStdDev/sigma
+  // so blank strings/nulls normalize to undefined instead of falsely selecting z_test.
+  if (result["hypothesizedMean"] !== undefined) {
+    result["hypothesizedMean"] = coerceStrictNumber(result["hypothesizedMean"]);
+  }
+  if (result["populationStdDev"] !== undefined) {
+    result["populationStdDev"] = coerceStrictNumber(result["populationStdDev"]);
+  }
+  if (result["sigma"] !== undefined) {
+    result["sigma"] = coerceStrictNumber(result["sigma"]);
+  }
+  if (result["mean"] !== undefined) {
+    result["mean"] = coerceStrictNumber(result["mean"]);
+  }
+  if (result["expected"] !== undefined) {
+    result["expected"] = coerceStrictNumber(result["expected"]);
+  }
+  if (result["limit"] !== undefined) {
+    result["limit"] = coerceStrictNumber(result["limit"]);
+  }
+
   if (typeof result["testType"] === "string") {
     const normalized = result["testType"].toLowerCase().trim();
 
@@ -144,39 +183,6 @@ export function preprocessHypothesisParams(input: unknown): unknown {
     } else {
       result["testType"] = "t_test";
     }
-  }
-
-  if (result["filter"] !== undefined && result["where"] === undefined) {
-    result["where"] = result["filter"];
-  }
-
-  // Parse schema.table format (embedded schema takes priority)
-  if (typeof result["table"] === "string" && result["table"].includes(".")) {
-    const parsed = parseSchemaTable(
-      result["table"],
-      asOptionalString(result["schema"]),
-    );
-    result["table"] = parsed.table;
-    result["schema"] = parsed.schema;
-  }
-
-  if (result["hypothesizedMean"] !== undefined) {
-    result["hypothesizedMean"] = coerceStrictNumber(result["hypothesizedMean"]);
-  }
-  if (result["populationStdDev"] !== undefined) {
-    result["populationStdDev"] = coerceStrictNumber(result["populationStdDev"]);
-  }
-  if (result["sigma"] !== undefined) {
-    result["sigma"] = coerceStrictNumber(result["sigma"]);
-  }
-  if (result["mean"] !== undefined) {
-    result["mean"] = coerceStrictNumber(result["mean"]);
-  }
-  if (result["expected"] !== undefined) {
-    result["expected"] = coerceStrictNumber(result["expected"]);
-  }
-  if (result["limit"] !== undefined) {
-    result["limit"] = coerceStrictNumber(result["limit"]);
   }
 
   return result;

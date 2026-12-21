@@ -64,7 +64,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   histogram: ["table", "column", "buckets"],
   correlation: ["table", "column1", "column2"],
   outliers: ["table", "column"],
-  hypothesis: ["table", "column", "test", "hypothesizedMean"],
+  hypothesis: ["table", "column", "testType", "hypothesizedMean"],
   sampling: ["table", "sampleSize"],
   regression: ["table", "xColumn", "yColumn"],
   timeSeries: ["table", "timeColumn", "valueColumn"],
@@ -73,7 +73,7 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   statsPercentiles: ["table", "column", "percentiles"],
   statsDistribution: ["table", "column"],
   statsCorrelation: ["table", "column1", "column2"],
-  statsHypothesis: ["table", "column", "test", "hypothesizedMean"],
+  statsHypothesis: ["table", "column", "testType", "hypothesizedMean"],
   statsSampling: ["table", "sampleSize"],
   statsRegression: ["table", "xColumn", "yColumn"],
   statsTrend: ["table", "timeColumn", "valueColumn", "interval"],
@@ -134,6 +134,13 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   docAdd: ["collection", "documents"],
   docModify: ["collection", "filter"],
   docRemove: ["collection", "filter"],
+  "vector.insert": ["table", "column", "vector"],
+  "vector.batchInsert": ["table", "column", "vectors"],
+  "vector.createIndex": ["table", "column", "type"],
+  "vector.search": ["table", "column", "vector"],
+  "vector.addColumn": ["table", "column", "dimensions"],
+  "stats.histogram": ["table", "column", "buckets"],
+  "stats.trend": ["table", "timeColumn", "valueColumn", "interval"],
 };
 
 export const ARRAY_WRAP_MAP: Record<string, string> = {

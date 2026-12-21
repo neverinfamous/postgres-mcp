@@ -67,6 +67,13 @@ export const StatsDescriptiveSchema = z.preprocess(
 export const StatsPercentilesSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsPercentilesSchemaBase.extend({
+    percentiles: z
+      .array(z.number())
+      .max(100, { error: "percentiles cannot exceed 100 items" })
+      .optional()
+      .describe(
+        "Percentiles to calculate (0-1 range, max 100 items), default: [0.25, 0.5, 0.75]",
+      ),
     _percentileScaleWarning: z
       .string()
       .optional()

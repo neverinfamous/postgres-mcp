@@ -141,7 +141,7 @@ describe("pg_create_schema", () => {
   it("should return alreadyExists: true when schema already exists", async () => {
     // First call: existence check returns row, second call: create (no-op)
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -189,7 +189,7 @@ describe("pg_drop_schema", () => {
   it("should drop a schema", async () => {
     // First call: existence check, second call: drop
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -211,7 +211,7 @@ describe("pg_drop_schema", () => {
 
   it("should drop schema with IF EXISTS", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -226,7 +226,7 @@ describe("pg_drop_schema", () => {
 
   it("should drop schema with CASCADE", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -295,7 +295,7 @@ describe("pg_list_sequences", () => {
   it("should filter by schema", async () => {
     // First call: schema existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     // Second call: main query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -438,7 +438,7 @@ describe("pg_create_sequence", () => {
   it("should return alreadyExists: true when sequence already exists", async () => {
     // First call: existence check returns row, second call: create (no-op)
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -521,7 +521,7 @@ describe("pg_drop_sequence", () => {
 
   it("should drop a sequence", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -542,7 +542,7 @@ describe("pg_drop_sequence", () => {
 
   it("should drop sequence with IF EXISTS and CASCADE", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -603,7 +603,7 @@ describe("pg_list_views", () => {
   it("should filter by schema", async () => {
     // First call: schema existence check
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     // Second call: main query
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
@@ -852,7 +852,7 @@ describe("pg_create_view", () => {
   it("should return alreadyExists: true when view already exists with orReplace", async () => {
     // First call: existence check returns row, second call: create/replace
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
+      rows: [{ relkind: "S" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 
@@ -1282,7 +1282,7 @@ describe("Parameter Smoothing", () => {
     await tool.handler({}, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("con.contype != 'n'"),
+      expect.stringContaining("con.contype IN ('p', 'f', 'u', 'c', 'x')"),
     );
   });
 

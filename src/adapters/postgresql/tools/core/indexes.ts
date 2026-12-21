@@ -11,8 +11,8 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { getErrnoCode, isRecord } from "../../../../utils/type-guards.js";
-import { formatHandlerErrorResponse } from "./error-helpers.js";
+import { isRecord } from "../../../../utils/type-guards.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "./error-helpers.js";
 import { fenceIndexColumns } from "../../metadata-fencing.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { ValidationError } from "../../../../types/index.js";
@@ -233,13 +233,19 @@ async function handleCreateIndex(
     };
   } catch (error: unknown) {
     if (ifNotExists === true && error instanceof Error) {
-      const pgCode = getErrnoCode(error);
+      const pgCode = getPgSqlState(error);
       if (
         pgCode === "42P07" ||
         (pgCode === undefined &&
           error.message.toLowerCase().includes("already exists"))
       ) {
-        return existsPayload;
+        const recheck = await adapter.executeQuery(
+          `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2`,
+          [schemaName, name],
+        );
+        if (recheck.rows && recheck.rows.length > 0) {
+          return existsPayload;
+        }
       }
     }
     return formatHandlerErrorResponse(error, { tool: "pg_create_index", index: name, table, schema: schemaName });

@@ -140,11 +140,27 @@ export function convertToMeters(distance: number, unit?: string): number {
 // =============================================================================
 // Point schema (reused across multiple tools)
 // =============================================================================
+const OptionalCoordInput = z.union([z.number(), z.string()]).optional();
+
 const StrictCoordSchema = z
   .preprocess(coerceStrictNumber, z.number().optional())
   .optional();
 
+/**
+ * MCP-visible point schema without `z.preprocess`, preserving JSON Schema types
+ * in `tools/list` and allowing invalid values through to handler-level error formatting.
+ */
 export const PointSchemaBase = z.object({
+  lat: OptionalCoordInput,
+  latitude: OptionalCoordInput,
+  y: OptionalCoordInput,
+  lng: OptionalCoordInput,
+  lon: OptionalCoordInput,
+  longitude: OptionalCoordInput,
+  x: OptionalCoordInput,
+});
+
+export const PointSchemaStrict = z.object({
   lat: StrictCoordSchema,
   latitude: StrictCoordSchema,
   y: StrictCoordSchema,

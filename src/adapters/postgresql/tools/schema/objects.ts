@@ -46,18 +46,19 @@ const SEQUENCE_IDENT_KEYS = ["schema", "name", "owned_by"] as const;
 export function createListSchemasTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
-  const schema = z.object({}).strict();
+  const inputSchema = z.object({});
+  const strictSchema = z.object({}).strict();
   return {
     name: "pg_list_schemas",
     description: "List all schemas in the database.",
     group: "schema",
-    inputSchema: schema,
+    inputSchema,
     outputSchema: ListSchemasOutputSchema,
     annotations: readOnly("List Schemas"),
     icons: getToolIcons("schema", readOnly("List Schemas")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        schema.parse(params ?? {});
+        strictSchema.parse(params ?? {});
         const schemas = (await adapter.listSchemas()).map((s) =>
           fenceMetadataIdentifier(s),
         );
@@ -340,11 +341,26 @@ async function handleCreateSequence(
 
     let alreadyExists: boolean | undefined;
     if (ifNotExists === true) {
+      // [INVARIANT]: Check all pg_class relkinds so a conflicting table/view/index never silently no-ops.
       const existsResult = await adapter.executeQuery(
-        `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'S' AND n.nspname = $1 AND c.relname = $2`,
+        `SELECT c.relkind FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
         [schemaName, name],
       );
-      alreadyExists = (existsResult.rows?.length ?? 0) > 0;
+      const existingRow = existsResult.rows?.[0];
+      if (existingRow !== undefined) {
+        const relkind =
+          typeof existingRow["relkind"] === "string"
+            ? existingRow["relkind"]
+            : "unknown";
+        if (relkind !== "S") {
+          throw new ValidationError(
+            `Cannot create sequence '${schemaName}.${name}': relation already exists with incompatible type (relkind='${relkind}').`,
+          );
+        }
+        alreadyExists = true;
+      } else {
+        alreadyExists = false;
+      }
     }
 
     const schemaPrefix = schema ? `${sanitizeIdentifier(schema)}.` : "";

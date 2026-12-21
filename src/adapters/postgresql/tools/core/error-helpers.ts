@@ -9,10 +9,31 @@ import { ErrorCategory } from "../../../../types/error-types.js";
 import type { ErrorResponse } from "../../../../types/error-types.js";
 import { PostgresMcpError, QueryError } from "../../../../types/errors.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { getErrnoCode } from "../../../../utils/type-guards.js";
 import { parsePostgresError } from "./error-parser.js";
 import type { ErrorContext } from "./error-parser.js";
 
 const PG_ERROR_TEXT_FIELDS = ["detail", "hint", "where", "schema", "table", "column", "dataType", "constraint"] as const;
+
+/**
+ * Extract the underlying PostgreSQL SQLSTATE (or Node errno) from either a raw
+ * driver error or a `QueryError` wrapping a sanitized `cause`.
+ */
+export function getPgSqlState(error: unknown): string | undefined {
+  if (
+    error instanceof Error &&
+    error.name === "QueryError" &&
+    error.cause !== undefined
+  ) {
+    return getErrnoCode(error.cause);
+  }
+  const direct = getErrnoCode(error);
+  if (direct !== undefined) return direct;
+  if (error instanceof Error && error.cause !== undefined) {
+    return getErrnoCode(error.cause);
+  }
+  return undefined;
+}
 
 /**
  * [INVARIANT]: Produce a sanitized copy of a raw PG Error before attaching it as

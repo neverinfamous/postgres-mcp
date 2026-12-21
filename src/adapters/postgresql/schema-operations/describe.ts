@@ -41,6 +41,7 @@ export type QueryExecutor = (
 export interface CacheHelpers {
   getCached(key: string): unknown;
   setCache(key: string, data: unknown): void;
+  getInvalidationEpoch?(): number;
 }
 
 // ---------------------------------------------------------------------------
@@ -49,19 +50,56 @@ export interface CacheHelpers {
 
 /**
  * Parse columns from PostgreSQL array format.
- * Handles both native arrays and string representations like "{col1,col2}".
+ * Handles native arrays and raw PG `{...}` text representations with quoted
+ * identifiers containing commas, escaped quotes, backslashes, and unquoted NULL.
  */
 export function parseColumnsArray(columns: unknown): string[] {
   if (Array.isArray(columns)) {
     return columns.map((item) => (typeof item === "string" ? item : ""));
   }
-  if (typeof columns === "string") {
-    // Handle PostgreSQL array string format: "{col1,col2}"
-    const trimmed = columns.replace(/^{|}$/g, "");
-    if (trimmed === "") return [];
-    return trimmed.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+  if (typeof columns !== "string") {
+    return [];
   }
-  return [];
+  const s = columns.trim();
+  if (s.length < 2 || !s.startsWith("{") || !s.endsWith("}")) {
+    return s === "" ? [] : [s.replace(/^"|"$/g, "")];
+  }
+  const inner = s.slice(1, -1);
+  if (inner === "") return [];
+  const result: string[] = [];
+  let i = 0;
+  while (i < inner.length) {
+    while (i < inner.length && inner[i] === " ") i++;
+    if (i >= inner.length) break;
+    if (inner[i] === '"') {
+      i++;
+      let buf = "";
+      while (i < inner.length) {
+        const ch = inner[i];
+        if (ch === "\\" && i + 1 < inner.length) {
+          buf += inner[i + 1] ?? "";
+          i += 2;
+          continue;
+        }
+        if (ch === '"') {
+          i++;
+          break;
+        }
+        buf += ch ?? "";
+        i++;
+      }
+      result.push(buf);
+      while (i < inner.length && inner[i] !== ",") i++;
+      if (inner[i] === ",") i++;
+    } else {
+      const start = i;
+      while (i < inner.length && inner[i] !== ",") i++;
+      const token = inner.slice(start, i).trim();
+      result.push(token);
+      if (inner[i] === ",") i++;
+    }
+  }
+  return result;
 }
 
 /**
@@ -116,11 +154,25 @@ export function extractIndexExpressionPart(definition: string): string | null {
   const startIdx = usingMatch.index + usingMatch[0].length - 1; // Position of opening paren
   let depth = 0;
   let endIdx = -1;
+  let quote: "'" | '"' | null = null;
 
   for (let i = startIdx; i < definition.length; i++) {
-    if (definition[i] === "(") {
+    const ch = definition[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (definition[i + 1] === quote) {
+          i++;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "(") {
       depth++;
-    } else if (definition[i] === ")") {
+    } else if (ch === ")") {
       depth--;
       if (depth === 0) {
         endIdx = i;
@@ -137,16 +189,33 @@ export function extractIndexExpressionPart(definition: string): string | null {
 }
 
 /**
- * Parse index expressions from the column list, handling nested parentheses.
+ * Parse index expressions from the column list, handling nested parentheses and quotes.
  * E.g., "LOWER(name), id, UPPER(TRIM(email))" → ["LOWER(name)", "id", "UPPER(TRIM(email))"]
  */
 export function parseIndexExpressions(columnList: string): string[] {
   const result: string[] = [];
   let current = "";
   let depth = 0;
+  let quote: "'" | '"' | null = null;
 
-  for (const char of columnList) {
-    if (char === "(") {
+  for (let i = 0; i < columnList.length; i++) {
+    const char = columnList[i] ?? "";
+    if (quote !== null) {
+      current += char;
+      if (char === quote) {
+        if (columnList[i + 1] === quote) {
+          current += quote;
+          i++;
+        } else {
+          quote = null;
+        }
+      }
+      continue;
+    }
+    if (char === "'" || char === '"') {
+      quote = char;
+      current += char;
+    } else if (char === "(") {
       depth++;
       current += char;
     } else if (char === ")") {
@@ -174,7 +243,7 @@ export function parseIndexExpressions(columnList: string): string[] {
 // Per-cache coalescing map preventing duplicate concurrent 5-query describe bursts
 const inFlightDescribes = new WeakMap<
   CacheHelpers,
-  Map<string, Promise<TableInfo>>
+  Map<string, { promise: Promise<TableInfo>; epoch: number }>
 >();
 
 async function fetchDescribeTable(
@@ -183,6 +252,7 @@ async function fetchDescribeTable(
   cacheKey: string,
   tableName: string,
   schemaName: string,
+  startEpoch: number,
 ): Promise<TableInfo> {
   // Performance optimization: run all 5 independent queries in parallel.
   // DESCRIBE_COLUMNS_SQL binds [schemaName, tableName]; the other 4 bind [tableName, schemaName].
@@ -204,7 +274,7 @@ async function fetchDescribeTable(
   if (!tableRow) {
     throw new ValidationError(
       `Table or view '${schemaName}.${tableName}' not found.`,
-      { tableName, schemaName },
+      { tableName, schemaName, code: "TABLE_NOT_FOUND" },
     );
   }
 
@@ -239,7 +309,11 @@ async function fetchDescribeTable(
     constraints,
     foreignKeys,
   );
-  cache.setCache(cacheKey, tableInfo);
+  // [INVARIANT]: Do not cache results if a DDL invalidation bumped the epoch mid-flight.
+  const currentEpoch = cache.getInvalidationEpoch?.() ?? 0;
+  if (currentEpoch === startEpoch) {
+    cache.setCache(cacheKey, tableInfo);
+  }
   return tableInfo;
 }
 
@@ -257,23 +331,31 @@ export async function queryDescribeTable(
   const cached = cache.getCached(cacheKey);
   if (isTableInfo(cached)) return cached;
 
+  const currentEpoch = cache.getInvalidationEpoch?.() ?? 0;
   let cacheMap = inFlightDescribes.get(cache);
   if (!cacheMap) {
     cacheMap = new Map();
     inFlightDescribes.set(cache, cacheMap);
   }
   const existing = cacheMap.get(cacheKey);
-  if (existing) return existing;
+  if (existing?.epoch === currentEpoch) {
+    return existing.promise;
+  }
 
+  const ref: { entry?: { epoch: number; promise: Promise<TableInfo> } } = {};
   const promise = fetchDescribeTable(
     executeQuery,
     cache,
     cacheKey,
     tableName,
     schemaName,
+    currentEpoch,
   ).finally(() => {
-    cacheMap.delete(cacheKey);
+    if (ref.entry !== undefined && cacheMap.get(cacheKey) === ref.entry) {
+      cacheMap.delete(cacheKey);
+    }
   });
-  cacheMap.set(cacheKey, promise);
+  ref.entry = { epoch: currentEpoch, promise };
+  cacheMap.set(cacheKey, ref.entry);
   return promise;
 }

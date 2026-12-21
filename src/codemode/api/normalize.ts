@@ -48,12 +48,54 @@ function sanitizeInputRecord(
   return safeAssignRecord(clean, source);
 }
 
-function normalizeSingleArg(methodName: string, arg: unknown): unknown {
+function sameMapping(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    return a.length === b.length && a.every((v, i) => v === b[i]);
+  }
+  return false;
+}
+
+export function hasAliasSpecificMapping(
+  aliasName: string,
+  canonicalName: string,
+  groupName?: string,
+): boolean {
+  const aliasPos = resolveGroupMap(POSITIONAL_PARAM_MAP, aliasName, groupName);
+  const canonPos = resolveGroupMap(POSITIONAL_PARAM_MAP, canonicalName, groupName);
+  if (aliasPos !== undefined && !sameMapping(aliasPos, canonPos)) return true;
+
+  const aliasArr = resolveGroupMap(ARRAY_WRAP_MAP, aliasName, groupName);
+  const canonArr = resolveGroupMap(ARRAY_WRAP_MAP, canonicalName, groupName);
+  if (aliasArr !== undefined && aliasArr !== canonArr) return true;
+
+  const aliasObj = resolveGroupMap(OBJECT_WRAP_MAP, aliasName, groupName);
+  const canonObj = resolveGroupMap(OBJECT_WRAP_MAP, canonicalName, groupName);
+  return aliasObj !== undefined && aliasObj !== canonObj;
+}
+
+function resolveGroupMap<T>(
+  map: Record<string, T>,
+  methodName: string,
+  groupName?: string,
+): T | undefined {
+  if (groupName !== undefined) {
+    const qualified = `${groupName}.${methodName}`;
+    if (Object.hasOwn(map, qualified)) {
+      return map[qualified];
+    }
+  }
+  return Object.hasOwn(map, methodName) ? map[methodName] : undefined;
+}
+
+function normalizeSingleArg(
+  methodName: string,
+  arg: unknown,
+  groupName?: string,
+): unknown {
   if (isRecord(arg)) {
     const sanitized = sanitizeInputRecord(arg);
-    const wrapConfig = Object.hasOwn(OBJECT_WRAP_MAP, methodName)
-      ? OBJECT_WRAP_MAP[methodName]
-      : undefined;
+    const wrapConfig = resolveGroupMap(OBJECT_WRAP_MAP, methodName, groupName);
     if (wrapConfig !== undefined) {
       const hasExpectedKey = wrapConfig.skipKeys.some((key) =>
         Object.hasOwn(sanitized, key),
@@ -66,16 +108,16 @@ function normalizeSingleArg(methodName: string, arg: unknown): unknown {
   }
 
   if (Array.isArray(arg)) {
-    const wrapKey = Object.hasOwn(ARRAY_WRAP_MAP, methodName)
-      ? ARRAY_WRAP_MAP[methodName]
-      : undefined;
+    const wrapKey = resolveGroupMap(ARRAY_WRAP_MAP, methodName, groupName);
     return wrapKey !== undefined ? { [wrapKey]: arg } : arg;
   }
 
   if (typeof arg === "string") {
-    const paramMapping = Object.hasOwn(POSITIONAL_PARAM_MAP, methodName)
-      ? POSITIONAL_PARAM_MAP[methodName]
-      : undefined;
+    const paramMapping = resolveGroupMap(
+      POSITIONAL_PARAM_MAP,
+      methodName,
+      groupName,
+    );
     if (typeof paramMapping === "string") {
       return { [paramMapping]: arg };
     }
@@ -105,22 +147,26 @@ function mergeTrailingOptions(
  * Normalize parameters to support positional arguments.
  * Handles both single positional args and multiple positional args.
  */
-export function normalizeParams(methodName: string, args: unknown[]): unknown {
+export function normalizeParams(
+  methodName: string,
+  args: unknown[],
+  groupName?: string,
+): unknown {
   if (args.length === 0) return undefined;
-  if (args.length === 1) return normalizeSingleArg(methodName, args[0]);
+  if (args.length === 1) return normalizeSingleArg(methodName, args[0], groupName);
 
   if (Array.isArray(args[0])) {
-    const wrapKey = Object.hasOwn(ARRAY_WRAP_MAP, methodName)
-      ? ARRAY_WRAP_MAP[methodName]
-      : undefined;
+    const wrapKey = resolveGroupMap(ARRAY_WRAP_MAP, methodName, groupName);
     if (wrapKey !== undefined) {
       return mergeTrailingOptions({ [wrapKey]: args[0] }, args);
     }
   }
 
-  const paramMapping = Object.hasOwn(POSITIONAL_PARAM_MAP, methodName)
-    ? POSITIONAL_PARAM_MAP[methodName]
-    : undefined;
+  const paramMapping = resolveGroupMap(
+    POSITIONAL_PARAM_MAP,
+    methodName,
+    groupName,
+  );
   if (paramMapping === undefined) {
     return isRecord(args[0]) ? sanitizeInputRecord(args[0]) : args[0];
   }

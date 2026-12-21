@@ -22,6 +22,7 @@ export const GetIndexesSchemaBase = z.object({
       "Table name (supports schema.table format). Omit to list all indexes.",
     ),
   tableName: z.string().optional().describe("Alias for table"),
+  name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   limit: z
     .union([z.number(), z.string()])
@@ -53,7 +54,7 @@ export const GetIndexesSchema = z
     return result;
   }, GetIndexesSchemaStrict)
   .transform((data) => ({
-    table: data.table ?? data.tableName,
+    table: data.table ?? data.tableName ?? data.name,
     schema: data.schema,
     limit: data.limit,
   }));
@@ -128,20 +129,23 @@ export const CreateIndexSchemaBase = z.object({
   indexName: z.string().optional().describe("Alias for name"),
   index: z.string().optional().describe("Alias for name"),
   schema: z.string().optional().describe("Schema name (default: public)"),
-  columns: z.array(z.string()).optional().describe("Columns to index"),
+  columns: z
+    .union([z.array(z.string()), z.string()])
+    .optional()
+    .describe("Columns to index (array or JSON-encoded string array)"),
   column: z
     .string()
     .optional()
     .describe("Single column (auto-wrapped to array)"),
   unique: z.boolean().optional().describe("Create a unique index"),
   type: z
-    .enum(["btree", "hash", "gist", "gin", "spgist", "brin", "hnsw", "ivfflat"])
+    .string()
     .optional()
-    .describe("Index type"),
+    .describe("Index type (btree, hash, gist, gin, spgist, brin, hnsw, ivfflat)"),
   method: z
-    .enum(["btree", "hash", "gist", "gin", "spgist", "brin", "hnsw", "ivfflat"])
+    .string()
     .optional()
-    .describe("Alias for type"),
+    .describe("Alias for type (btree, hash, gist, gin, spgist, brin, hnsw, ivfflat)"),
   where: z.string().optional().describe("Partial index condition"),
   concurrently: z.boolean().optional().describe("Create index concurrently"),
   ifNotExists: z
@@ -150,9 +154,26 @@ export const CreateIndexSchemaBase = z.object({
     .describe("Use IF NOT EXISTS (silently succeeds if index exists)"),
 });
 
+const INDEX_TYPE_ENUM = z.enum([
+  "btree",
+  "hash",
+  "gist",
+  "gin",
+  "spgist",
+  "brin",
+  "hnsw",
+  "ivfflat",
+]);
+
+const CreateIndexSchemaStrict = CreateIndexSchemaBase.extend({
+  columns: z.array(z.string()).optional(),
+  type: INDEX_TYPE_ENUM.optional(),
+  method: INDEX_TYPE_ENUM.optional(),
+});
+
 // Transformed schema with alias resolution and preprocessing
 export const CreateIndexSchema = z
-  .preprocess(preprocessCreateIndexParams, CreateIndexSchemaBase)
+  .preprocess(preprocessCreateIndexParams, CreateIndexSchemaStrict)
   .transform((data) => {
     const table = data.table ?? data.tableName ?? "";
 

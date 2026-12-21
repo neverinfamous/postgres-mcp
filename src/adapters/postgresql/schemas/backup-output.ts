@@ -31,6 +31,7 @@ export const DumpTableOutputSchema = z
     warning: z.string().optional().describe("Warning message"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -51,6 +52,7 @@ export const DumpSchemaOutputSchema = z
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -73,6 +75,7 @@ export const CopyExportOutputSchema = z
       .describe("Warning about parameter conflicts"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -191,6 +194,7 @@ export const RestoreValidateOutputSchema = z
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**

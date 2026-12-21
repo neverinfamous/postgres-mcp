@@ -131,6 +131,9 @@ function buildUnusedIndexesFilters(parsed: {
     "schemaname NOT IN ('pg_catalog', 'information_schema') AND idx_scan = 0";
   const queryParams: string[] = [];
   if (parsed.schema !== undefined) {
+    if (parsed.schema.trim() === "") {
+      throw new ValidationError("schema must not be blank");
+    }
     queryParams.push(parsed.schema);
     whereClause += ` AND schemaname = $${String(queryParams.length)}`;
   }
@@ -283,6 +286,9 @@ export async function handleDuplicateIndexes(
     const limit = resolveIndexLimit(parsed.limit, 50);
 
     const queryParams: string[] = [];
+    if (parsed.schema?.trim() === "") {
+      throw new ValidationError("schema must not be blank");
+    }
     const schemaFilter =
       parsed.schema !== undefined
         ? (queryParams.push(parsed.schema),

@@ -51,6 +51,7 @@ export const StatsRowNumberSchemaBase = z.object({
     .describe("Columns to include in result"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -72,6 +73,7 @@ export const StatsRankSchemaBase = z.object({
     .describe("Rank function type (default: rank)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -82,6 +84,7 @@ export const StatsLagLeadSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Column to get lag/lead value from"),
+  col: z.string().optional().describe("Alias for column"),
   orderBy: z.string().describe("Column(s) to order by"),
   direction: z
     .enum(["lag", "lead"])
@@ -101,6 +104,7 @@ export const StatsLagLeadSchemaBase = z.object({
     .describe("Columns to include in result"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -111,6 +115,7 @@ export const StatsRunningTotalSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column to sum"),
+  col: z.string().optional().describe("Alias for column"),
   orderBy: z.string().describe("Column(s) to order by"),
   partitionBy: z
     .string()
@@ -122,6 +127,7 @@ export const StatsRunningTotalSchemaBase = z.object({
     .describe("Columns to include in result"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -132,6 +138,7 @@ export const StatsMovingAvgSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column to average"),
+  col: z.string().optional().describe("Alias for column"),
   orderBy: z.string().describe("Column(s) to order by"),
   windowSize: z
     .unknown()
@@ -144,6 +151,7 @@ export const StatsMovingAvgSchemaBase = z.object({
     .describe("Columns to include in result"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -165,6 +173,7 @@ export const StatsNtileSchemaBase = z.object({
     .describe("Columns to include in result"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()

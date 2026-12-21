@@ -52,7 +52,7 @@ export const DESCRIBE_COLUMNS_SQL = `
                 col_description(a.attrelid, a.attnum) as comment
             FROM pg_catalog.pg_attribute a
             LEFT JOIN pg_catalog.pg_attrdef d ON (a.attrelid, a.attnum) = (d.adrelid, d.adnum)
-            WHERE a.attrelid = (quote_ident($1) || '.' || quote_ident($2))::regclass
+            WHERE a.attrelid = to_regclass(quote_ident($1) || '.' || quote_ident($2))
               AND a.attnum > 0
               AND NOT a.attisdropped
             ORDER BY a.attnum

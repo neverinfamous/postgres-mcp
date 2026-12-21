@@ -1,0 +1,131 @@
+/**
+ * postgres-mcp — PostgreSQL Query Execution Helpers
+ *
+ * Extracted from `postgres-adapter.ts` to keep the adapter class below 450 lines.
+ * [BOUNDARY]: Enforces Code Mode readonly barriers, COPY ... PROGRAM rejection,
+ * query error sanitization, and DDL cache invalidation uniformly across pool,
+ * read-only, and transactional query paths.
+ */
+
+import type { PoolClient } from "pg";
+import type { ConnectionPool } from "../../pool/connection-pool.js";
+import type { QueryResult, SchemaChangeEvent } from "../../types/index.js";
+import { ConnectionError, QueryError } from "../../types/index.js";
+import { redactPgSqlLiterals, sanitizeLogText } from "../../utils/log-sanitizer.js";
+import { assertNoCopyProgram } from "../../utils/pg-sql-classifier.js";
+import {
+  assertWriteAllowedInContext,
+  isReadonlyContextActive,
+  isReadOnlyPostgresStatement,
+} from "../../codemode/readonly-context.js";
+import { sanitizePgErrorCause } from "./tools/core/error-helpers.js";
+import {
+  analyzeDdlStatement,
+  invalidateCacheForDdl,
+  mergeTransactionDdlTargets,
+  type MetadataCache,
+} from "./adapter-cache.js";
+import { mapPgQueryResult, type TransactionRecord } from "./transaction-operations.js";
+
+function wrapQueryError(sql: string, error: unknown): QueryError {
+  const message = error instanceof Error ? error.message : String(error);
+  return new QueryError(
+    `Query failed: ${sanitizeLogText(message)}`,
+    { sql: sanitizeLogText(redactPgSqlLiterals(sql)) },
+    error instanceof Error ? { cause: sanitizePgErrorCause(error) } : undefined,
+  );
+}
+
+export async function executeReadOnlyPoolQuery(
+  pool: ConnectionPool | null,
+  sql: string,
+  params?: unknown[],
+): Promise<QueryResult> {
+  assertNoCopyProgram(sql);
+  if (!pool) {
+    throw new ConnectionError("Not connected to database");
+  }
+  const startTime = Date.now();
+  try {
+    const result =
+      typeof pool.executeReadOnly === "function"
+        ? await pool.executeReadOnly(sql, params)
+        : await pool.query(sql, params);
+    return mapPgQueryResult(result, Date.now() - startTime);
+  } catch (error: unknown) {
+    throw wrapQueryError(sql, error);
+  }
+}
+
+export async function executePoolQuery(
+  pool: ConnectionPool | null,
+  metadataCache: MetadataCache,
+  notifySchemaChanged: (event: SchemaChangeEvent) => void,
+  sql: string,
+  params?: unknown[],
+): Promise<QueryResult> {
+  // [BOUNDARY]: Active Code Mode readonly contexts force executeReadOnlyPoolQuery;
+  // assertNoCopyProgram blocks COPY ... PROGRAM.
+  if (isReadonlyContextActive()) {
+    if (!isReadOnlyPostgresStatement(sql)) {
+      assertWriteAllowedInContext("write query");
+    }
+    return executeReadOnlyPoolQuery(pool, sql, params);
+  }
+  assertNoCopyProgram(sql);
+  if (!pool) {
+    throw new ConnectionError("Not connected to database");
+  }
+  const startTime = Date.now();
+  try {
+    const result = await pool.query(sql, params);
+    const ddlChange = invalidateCacheForDdl(metadataCache, sql);
+    if (ddlChange !== null) {
+      notifySchemaChanged(ddlChange);
+    }
+    return mapPgQueryResult(result, Date.now() - startTime);
+  } catch (error: unknown) {
+    throw wrapQueryError(sql, error);
+  }
+}
+
+export async function executeOnTransactionConnection(
+  activeTransactions: Map<string, TransactionRecord>,
+  client: PoolClient,
+  sql: string,
+  params?: unknown[],
+): Promise<QueryResult> {
+  let matchedRecord: TransactionRecord | undefined;
+  for (const record of activeTransactions.values()) {
+    if (record.client === client) {
+      matchedRecord = record;
+      break;
+    }
+  }
+  if (isReadonlyContextActive()) {
+    if (!isReadOnlyPostgresStatement(sql)) {
+      assertWriteAllowedInContext("transaction write query");
+    }
+    // [INVARIANT]: Refuse executing SQL inside a read-write transaction from a readonly
+    // Code Mode context because lexical checks cannot catch mutating user-defined functions.
+    if (matchedRecord?.readOnly !== true) {
+      assertWriteAllowedInContext("read-write transaction in readonly context");
+    }
+  }
+  assertNoCopyProgram(sql);
+  const ddlChange = analyzeDdlStatement(sql);
+  if (ddlChange !== null && matchedRecord !== undefined) {
+    matchedRecord.hasDdl = true;
+    matchedRecord.ddlTargets = mergeTransactionDdlTargets(
+      matchedRecord.ddlTargets,
+      ddlChange,
+    );
+  }
+  const startTime = Date.now();
+  try {
+    const result = await client.query<Record<string, unknown>>(sql, params);
+    return mapPgQueryResult(result, Date.now() - startTime);
+  } catch (error: unknown) {
+    throw wrapQueryError(sql, error);
+  }
+}

@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { ErrorResponseFields } from "../error-response-fields.js";
 
 // =============================================================================
 // Input Schemas
@@ -158,6 +159,7 @@ export const KcacheCreateExtensionOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pg_stat_kcache extension creation result");
 
 /**
@@ -176,6 +178,7 @@ export const KcacheQueryStatsOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Query statistics with OS-level metrics");
 
 /**
@@ -194,6 +197,7 @@ export const KcacheTopCpuOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Top CPU-consuming queries result");
 
 /**
@@ -216,6 +220,7 @@ export const KcacheTopIoOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Top I/O-consuming queries result");
 
 /**
@@ -231,6 +236,7 @@ export const KcacheDatabaseStatsOutputSchema = z
     count: z.number().optional().describe("Number of databases"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Database-level aggregated statistics");
 
 /**
@@ -258,6 +264,7 @@ export const KcacheResourceAnalysisOutputSchema = z
     totalCount: z.number().optional().describe("Total available count"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Resource classification analysis result");
 
 /**
@@ -270,4 +277,5 @@ export const KcacheResetOutputSchema = z
     note: z.string().optional().describe("Additional note"),
     error: z.string().optional().describe("Error message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pg_stat_kcache reset result");

@@ -21,7 +21,7 @@ import { ValidationError } from "../../types/index.js";
 import { assertWriteAllowedInContext } from "../readonly-context.js";
 import { getCodeModeProgressContext } from "../progress-context.js";
 import { METHOD_ALIASES } from "./maps.js";
-import { normalizeParams } from "./normalize.js";
+import { normalizeParams, hasAliasSpecificMapping } from "./normalize.js";
 import {
   asOptionalString,
   asRecordArray,
@@ -263,6 +263,57 @@ function registerPerformanceWrappers(
   };
 }
 
+async function invokeGroupTool(
+  adapter: PostgresAdapter,
+  groupName: string,
+  tool: ToolDefinition,
+  normMethodName: string,
+  args: unknown[],
+  auditInterceptor?: AuditInterceptor | null,
+  defaultOverrides?: Record<string, unknown>,
+): Promise<unknown> {
+  if (exceedsMaxToolInputElements(args, MAX_TOOL_INPUT_ELEMENTS)) {
+    throw new ValidationError(
+      `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+    );
+  }
+  const rawNormalized = normalizeParams(normMethodName, args, groupName) ?? {};
+  const normalizedParams =
+    defaultOverrides !== undefined && isRecord(rawNormalized)
+      ? { ...defaultOverrides, ...rawNormalized }
+      : rawNormalized;
+  if (exceedsMaxToolInputElements(normalizedParams, MAX_TOOL_INPUT_ELEMENTS)) {
+    throw new ValidationError(
+      `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+    );
+  }
+  const authCtx = getAuthContext();
+  if (authCtx?.authenticated) {
+    authorizeToolCall(
+      authCtx,
+      tool,
+      normalizedParams,
+      typeof adapter.getConnectedDatabaseName === "function"
+        ? adapter.getConnectedDatabaseName()
+        : "postgres",
+    );
+  }
+  const context = buildCodeModeContext(adapter);
+
+  if (auditInterceptor) {
+    return auditInterceptor.around(
+      tool.name,
+      normalizedParams,
+      context.requestId,
+      () => tool.handler(normalizedParams, context),
+      { logAs: "pg_execute_code" },
+    );
+  }
+  return executeWithToolMetrics(tool.name, normalizedParams, () =>
+    tool.handler(normalizedParams, context),
+  );
+}
+
 export function createGroupApi(
   adapter: PostgresAdapter,
   groupName: string,
@@ -271,54 +322,39 @@ export function createGroupApi(
   allowedTools?: ReadonlySet<string> | null,
 ): Record<string, (...args: unknown[]) => Promise<unknown>> {
   const api: Record<string, (...args: unknown[]) => Promise<unknown>> = {};
+  const toolByMethod = new Map<string, ToolDefinition>();
 
   for (const tool of tools) {
     const methodName = toolNameToMethodName(tool.name, groupName);
-
-    api[methodName] = async (...args: unknown[]) => {
-      if (exceedsMaxToolInputElements(args, MAX_TOOL_INPUT_ELEMENTS)) {
-        throw new ValidationError(
-          `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
-        );
-      }
-      const normalizedParams = normalizeParams(methodName, args) ?? {};
-      if (exceedsMaxToolInputElements(normalizedParams, MAX_TOOL_INPUT_ELEMENTS)) {
-        throw new ValidationError(
-          `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
-        );
-      }
-      const authCtx = getAuthContext();
-      if (authCtx?.authenticated) {
-        authorizeToolCall(
-          authCtx,
-          tool,
-          normalizedParams,
-          typeof adapter.getConnectedDatabaseName === "function"
-            ? adapter.getConnectedDatabaseName()
-            : "postgres",
-        );
-      }
-      const context = buildCodeModeContext(adapter);
-
-      if (auditInterceptor) {
-        return auditInterceptor.around(
-          tool.name,
-          normalizedParams,
-          context.requestId,
-          () => tool.handler(normalizedParams, context),
-          { logAs: "pg_execute_code" },
-        );
-      }
-      return executeWithToolMetrics(tool.name, normalizedParams, () =>
-        tool.handler(normalizedParams, context),
-      );
-    };
+    toolByMethod.set(methodName, tool);
+    api[methodName] = async (...args: unknown[]) =>
+      invokeGroupTool(adapter, groupName, tool, methodName, args, auditInterceptor);
   }
 
   const aliases = METHOD_ALIASES[groupName];
   if (aliases !== undefined) {
     for (const [aliasName, canonicalName] of Object.entries(aliases)) {
-      if (api[canonicalName] !== undefined) {
+      const targetTool = toolByMethod.get(canonicalName);
+      if (targetTool === undefined) continue;
+      const directionOverride =
+        groupName === "stats" && (aliasName === "lag" || aliasName === "lead")
+          ? { direction: aliasName }
+          : undefined;
+      if (
+        directionOverride !== undefined ||
+        hasAliasSpecificMapping(aliasName, canonicalName, groupName)
+      ) {
+        api[aliasName] = async (...args: unknown[]) =>
+          invokeGroupTool(
+            adapter,
+            groupName,
+            targetTool,
+            aliasName,
+            args,
+            auditInterceptor,
+            directionOverride,
+          );
+      } else if (api[canonicalName] !== undefined) {
         api[aliasName] = api[canonicalName];
       }
     }

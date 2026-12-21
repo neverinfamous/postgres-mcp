@@ -13,7 +13,9 @@ import { redactPgSqlLiterals } from "./pg-sql-redactor.js";
 
 export { redactPgSqlLiterals } from "./pg-sql-redactor.js";
 
-const SQL_FIELD_KEY_RE = /^(?:sql|query|statement|where|ddl|command|filter|expression|definition)$/i;
+const SQL_FIELD_KEY_RE =
+  /^(?:sql|query|statement|where|ddl|command|filter|expression|definition|migration_?sql|rollback_?sql|condition|having|for_?values|(?:sql|query)[12ab])$/i;
+const SQL_ARRAY_FIELD_KEY_RE = /^statements$/i;
 
 const SAFE_TOKEN_KEYS_RE =
   /^(?:token_?estimate|tokens|tokenizer|primary_?key|partition_?key|subpartition_?key|foreign_?key|foreign_?keys|target_?key|schema_?key|conflict_?key|group_?key)$/i;
@@ -155,6 +157,15 @@ export function redactSensitiveValue(
       nextVal = stripUnsafeControlChars(
         redactInlineSecrets(redactPgSqlLiterals(val)),
         true,
+      );
+    } else if (Array.isArray(val) && SQL_ARRAY_FIELD_KEY_RE.test(key)) {
+      nextVal = val.map((item) =>
+        typeof item === "string"
+          ? stripUnsafeControlChars(
+              redactInlineSecrets(redactPgSqlLiterals(item)),
+              true,
+            )
+          : redactSensitiveValue(item, depth + 1, seen),
       );
     } else {
       nextVal = redactSensitiveValue(val, depth + 1, seen);

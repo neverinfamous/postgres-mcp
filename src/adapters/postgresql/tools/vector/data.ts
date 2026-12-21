@@ -14,7 +14,7 @@ import {
 import { z } from "zod";
 import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -419,7 +419,7 @@ async function handleVectorAddColumn(
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.includes("already exists")) {
+      if (getPgSqlState(err) === "42701" || msg.includes("already exists")) {
         return {
           success: false,
           error: `Column '${sanitizeLogText(parsed.column)}' already exists on table '${sanitizeLogText(parsed.table)}'`,

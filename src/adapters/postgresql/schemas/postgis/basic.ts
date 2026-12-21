@@ -14,6 +14,7 @@ import {
   preprocessPoint,
   convertToMeters,
   PointSchemaBase,
+  PointSchemaStrict,
 } from "./utils.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
@@ -161,6 +162,7 @@ export const GeometryDistanceSchema = z
   .preprocess(
     preprocessPostgisParams,
     GeometryDistanceSchemaBase.extend({
+      point: PointSchemaStrict.optional(),
       lat: StrictFiniteNumSchema,
       latitude: StrictFiniteNumSchema,
       lng: StrictFiniteNumSchema,
@@ -273,6 +275,7 @@ export const PointInPolygonSchema = z
   .preprocess(
     preprocessPostgisParams,
     PointInPolygonSchemaBase.extend({
+      point: PointSchemaStrict.optional(),
       lat: StrictFiniteNumSchema,
       latitude: StrictFiniteNumSchema,
       lng: StrictFiniteNumSchema,

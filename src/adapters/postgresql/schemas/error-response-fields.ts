@@ -14,6 +14,14 @@ import { z } from "zod";
  *   export const MyOutputSchema = z.object({ ... }).extend(ErrorResponseFields.shape);
  */
 export const ErrorResponseFields = z.object({
+  success: z
+    .boolean()
+    .optional()
+    .describe("Whether the operation succeeded"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message if operation failed"),
   code: z
     .string()
     .optional()

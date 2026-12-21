@@ -30,6 +30,7 @@ export const CreateSchemaOutputSchema = z
       .describe("True if schema already existed"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -46,6 +47,7 @@ export const DropSchemaOutputSchema = z
     note: z.string().optional().describe("Note when schema did not exist"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -70,6 +72,7 @@ export const ListSequencesOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -89,6 +92,7 @@ export const CreateSequenceOutputSchema = z
       .describe("True if sequence already existed"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -104,6 +108,7 @@ export const DropSequenceOutputSchema = z
       .describe("Whether the sequence existed before drop"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -136,6 +141,7 @@ export const ListViewsOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -155,6 +161,7 @@ export const CreateViewOutputSchema = z
       .describe("True if view already existed"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -174,6 +181,7 @@ export const DropViewOutputSchema = z
       .describe("Whether the view existed before drop"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -191,6 +199,7 @@ export const ListFunctionsOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -208,6 +217,7 @@ export const ListTriggersOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();
 
 /**
@@ -225,4 +235,5 @@ export const ListConstraintsOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
+  .extend(ErrorResponseFields.shape)
   .loose();

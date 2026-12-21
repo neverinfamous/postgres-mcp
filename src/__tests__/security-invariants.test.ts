@@ -88,6 +88,9 @@ import { CodeModeSecurityManager } from "../codemode/security.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { parseJsonbValue } from "../adapters/postgresql/schemas/jsonb/utils.js";
 import { parseDocFilter } from "../adapters/postgresql/tools/docstore/helpers.js";
+import { assertHttpBindIsSafe } from "../transports/http/body-and-bind.js";
+import { redactSensitiveValue } from "../utils/log-sanitizer.js";
+import { parseColumnsArray, parseIndexExpressions, extractIndexExpressionPart } from "../adapters/postgresql/schema-operations/describe.js";
 import { createMigrationRisksTool } from "../adapters/postgresql/tools/introspection/migration-risks.js";
 import {
   parseSelectAlias,
@@ -2296,5 +2299,136 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(StatsSamplingSchema.safeParse({ table: "t", percentage: 0 }).success).toBe(false);
     expect(StatsSamplingSchema.safeParse({ table: "t", percentage: 101 }).success).toBe(false);
     expect(StatsSamplingSchema.safeParse({ table: "t", sampleSize: 50, percentage: 10 }).success).toBe(true);
+  });
+
+  it("enforces dual-schema scope auth, non-SQL query exclusions, secondary DDL targets, and db:{name} checks (C1, H1-H3, M5)", () => {
+    const writeTablePublicDocs = {
+      authenticated: true,
+      scopes: ["write", "table:public:docs"],
+      token: "t",
+    };
+    // C1: conflicting explicit schema + dotted table must fail closed
+    expect(() =>
+      authorizeToolCall(writeTablePublicDocs, "pg_jsonb_set", {
+        schema: "tenant_b",
+        table: "public.docs",
+        column: "data",
+        path: "role",
+        value: '"admin"',
+      }),
+    ).toThrow(/table:tenant_b:docs|Insufficient/i);
+
+    // C1: 3-part identifier must fail closed
+    expect(() =>
+      authorizeToolCall(writeTablePublicDocs, "pg_jsonb_set", {
+        table: "cat.public.docs",
+        column: "data",
+        path: "role",
+        value: '"admin"',
+      }),
+    ).toThrow();
+
+    // C1: pg_migration_record checks explicit schema tracking table
+    expect(() =>
+      authorizeToolCall(writeTablePublicDocs, "pg_migration_record", {
+        schema: "tenant_b",
+        version: "1",
+        sql: "SELECT 1 FROM public.docs",
+      }),
+    ).toThrow();
+
+    // H1: natural-language FTS query must not wipe table target
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:articles"], token: "t" },
+        "pg_text_search",
+        { table: "articles", schema: "public", columns: ["body"], query: "user's postgres guide" },
+      ),
+    ).not.toThrow();
+
+    // H1: pg_migration_risks statements: string[] must be extracted
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:public"], token: "t" },
+        "pg_migration_risks",
+        { schema: "public", statements: ["DROP TABLE private.secrets"] },
+      ),
+    ).toThrow();
+
+    // H2: cluster-wide diagnostics must fail closed under granular schema tokens
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:tenant_a"], token: "t" },
+        "pg_diagnose_database_performance",
+        { schema: "tenant_a" },
+      ),
+    ).toThrow();
+
+    // H3: pg_create_table secondary FK references must be authorized
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:tenant_a"], token: "t" },
+        "pg_create_table",
+        {
+          name: "probe",
+          schema: "tenant_a",
+          columns: [{ name: "sid", type: "int", references: { table: "tenant_b.secrets", column: "id" } }],
+        },
+      ),
+    ).toThrow();
+
+    // H3: pg_create_sequence ownedBy must be authorized
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "table:tenant_a:seq1"], token: "t" },
+        "pg_create_sequence",
+        { name: "seq1", schema: "tenant_a", ownedBy: "users.id" },
+      ),
+    ).toThrow();
+
+    // M5: db:{name} enforces explicit args.database
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "db:tenant_a"], token: "t" },
+        "pg_database_size",
+        { database: "tenant_b" },
+        "tenant_a",
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "db:tenant_a"], token: "t" },
+        "pg_connection_stats",
+        {},
+        "tenant_a",
+      ),
+    ).toThrow();
+  });
+
+  it("redacts migrationSql, rollbackSql, condition, and statements[] SQL literals (H5)", () => {
+    const scrubbed = redactSensitiveValue({
+      migrationSql: "CREATE ROLE app LOGIN PASSWORD 'cleartext-pw';",
+      rollbackSql: "ALTER ROLE app WITH PASSWORD 'old-pw';",
+      condition: "ssn = '123-45-6789'",
+      statements: ["INSERT INTO keys VALUES ('sk-live-9999')"],
+    }) as Record<string, unknown>;
+    expect(scrubbed["migrationSql"]).not.toContain("cleartext-pw");
+    expect(scrubbed["rollbackSql"]).not.toContain("old-pw");
+    expect(scrubbed["condition"]).not.toContain("123-45-6789");
+    expect(String((scrubbed["statements"] as string[])[0])).not.toContain("sk-live-9999");
+  });
+
+  it("rejects empty authToken on loopback in assertHttpBindIsSafe (M4)", () => {
+    expect(() =>
+      assertHttpBindIsSafe({ host: "127.0.0.1", authToken: "" }),
+    ).toThrow(/empty or whitespace-only authToken/i);
+  });
+
+  it("parses quoted commas/escapes in PG array strings and index expressions (M10)", () => {
+    expect(parseColumnsArray('{"a,b","c\\"d",plain}')).toEqual(["a,b", 'c"d', "plain"]);
+    expect(extractIndexExpressionPart("CREATE INDEX idx ON logs USING btree ((payload ->> 'a)b'))")).toBe(
+      "(payload ->> 'a)b')",
+    );
+    expect(parseIndexExpressions('"a,b", lower(name)')).toEqual(['"a,b"', "lower(name)"]);
   });
 });

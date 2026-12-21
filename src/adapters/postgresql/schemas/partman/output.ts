@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { ErrorResponseFields } from "../error-response-fields.js";
 
 /**
  * Output schema for pg_partman_create_extension
@@ -14,6 +15,7 @@ export const PartmanCreateExtensionOutputSchema = z
     success: z.boolean().optional().describe("Whether extension was enabled"),
     message: z.string().optional().describe("Status message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("pg_partman extension creation result");
 
 /**
@@ -38,6 +40,7 @@ export const PartmanCreateParentOutputSchema = z
       .optional()
       .describe("Parameter aliases"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Partition set creation result");
 
 /**
@@ -71,6 +74,7 @@ export const PartmanRunMaintenanceOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Partition maintenance result");
 
 /**
@@ -90,6 +94,7 @@ export const PartmanShowPartitionsOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Partition list result");
 
 /**
@@ -114,6 +119,7 @@ export const PartmanShowConfigOutputSchema = z
     orphanedCount: z.number().optional().describe("Number of orphaned configs"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Partition configuration result");
 
 /**
@@ -133,6 +139,7 @@ export const PartmanCheckDefaultOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Default partition check result");
 
 /**
@@ -148,6 +155,7 @@ export const PartmanPartitionDataOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Data partitioning result");
 
 /**
@@ -166,6 +174,7 @@ export const PartmanSetRetentionOutputSchema = z
     error: z.string().optional().describe("Error message"),
     hint: z.string().optional().describe("Helpful hint"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Retention policy result");
 
 /**
@@ -185,6 +194,7 @@ export const PartmanUndoPartitionOutputSchema = z
       .optional()
       .describe("Parameter aliases"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Partition undo result");
 
 /**
@@ -227,4 +237,5 @@ export const PartmanAnalyzeHealthOutputSchema = z
       .describe("Overall health status"),
     message: z.string().optional().describe("Status message"),
   })
+  .extend(ErrorResponseFields.shape)
   .describe("Partition health analysis result");
