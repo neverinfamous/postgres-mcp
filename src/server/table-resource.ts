@@ -2,7 +2,7 @@
  * postgres-mcp - Dynamic Table Schema Resource (`postgres://table/{name}`)
  *
  * Registers the `postgres://table/{name}` RFC 6570 ResourceTemplate with granular
- * `pg_describe_table` OAuth scope enforcement, `-32002` ResourceNotFound mapping,
+ * `pg_describe_table` OAuth scope enforcement, `-32602` ResourceNotFound mapping,
  * and untrusted DB metadata nonce-fencing.
  */
 

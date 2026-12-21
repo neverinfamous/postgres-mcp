@@ -117,7 +117,19 @@ describe("ResourceTemplates (postgres://help/{group} & postgres://table/{name}) 
 
       await expect(
         client.readResource({ uri: "postgres://help/vector" }),
-      ).rejects.toThrow(/not enabled/);
+      ).rejects.toMatchObject({
+        code: -32602,
+        data: { uri: "postgres://help/vector" },
+        message: expect.stringMatching(/not enabled/),
+      });
+
+      await expect(
+        client.readResource({ uri: "postgres://help/nonexistent" }),
+      ).rejects.toMatchObject({
+        code: -32602,
+        data: { uri: "postgres://help/nonexistent" },
+        message: expect.stringMatching(/not found/),
+      });
 
       const tableRes = await client.readResource({
         uri: "postgres://table/public.users",

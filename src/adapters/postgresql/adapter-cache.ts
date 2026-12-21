@@ -244,21 +244,24 @@ function analyzeDdlTokens(tokens: readonly PgToken[]): SchemaChangeEvent | null 
     if (i < tokens.length && tokens[i]?.kind !== "semi") {
       continue;
     }
-    if (stmtStart < i) {
-      const result = analyzeSingleStatement(tokens, stmtStart, i);
-      if (result.isDdl) {
-        hasDdl = true;
-        if (result.schemaWide) {
-          schemaWide = true;
-        } else if (result.target !== undefined) {
-          targetsByKey.set(
-            `${result.target.schema}.${result.target.table}`,
-            result.target,
-          );
-        }
-      }
+    if (stmtStart >= i) {
+      stmtStart = i + 1;
+      continue;
     }
+    const result = analyzeSingleStatement(tokens, stmtStart, i);
     stmtStart = i + 1;
+    if (!result.isDdl) {
+      continue;
+    }
+    hasDdl = true;
+    if (result.schemaWide) {
+      schemaWide = true;
+    } else if (result.target !== undefined) {
+      targetsByKey.set(
+        `${result.target.schema}.${result.target.table}`,
+        result.target,
+      );
+    }
   }
 
   if (!hasDdl) return null;

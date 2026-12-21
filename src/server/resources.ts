@@ -11,6 +11,7 @@
 import {
   ProtocolError,
   ProtocolErrorCode,
+  ResourceNotFoundError,
   ResourceTemplate,
   type McpServer,
   type Variables,
@@ -129,16 +130,16 @@ function buildHelpGroupPayload(
     : (rawGroup ?? "");
   const content = HELP_CONTENT.get(group);
   if (!content) {
-    throw new ProtocolError(
-      ProtocolErrorCode.ResourceNotFound,
+    throw new ResourceNotFoundError(
+      uri.href,
       `Help group '${sanitizeLogText(group)}' not found`,
     );
   }
 
   const codemodeEnabled = enabledTools.has("pg_execute_code");
   if (group === "codemode" && !codemodeEnabled) {
-    throw new ProtocolError(
-      ProtocolErrorCode.ResourceNotFound,
+    throw new ResourceNotFoundError(
+      uri.href,
       `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`,
     );
   }
@@ -154,7 +155,7 @@ function buildHelpGroupPayload(
 
   const formattedTools = formatGroupToolsForHelp(group, adapter.getToolDefinitions(), codemodeEnabled, enabledTools);
   if (group !== "gotchas" && group !== "codemode" && formattedTools.length === 0) {
-    throw new ProtocolError(ProtocolErrorCode.ResourceNotFound, `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`);
+    throw new ResourceNotFoundError(uri.href, `Help group '${sanitizeLogText(group)}' is not enabled under the active tool filter`);
   }
 
   const text = stringifyWithTokenEstimate({
