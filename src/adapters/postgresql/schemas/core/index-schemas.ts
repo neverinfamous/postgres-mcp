@@ -88,7 +88,7 @@ function preprocessCreateIndexParams(input: unknown): unknown {
           result["columns"] = parsed;
         }
       } catch {
-        // Not JSON, might be single column - let schema handle it
+        // Not JSON — leave as string so Zod rejects invalid columns input.
       }
     }
   }

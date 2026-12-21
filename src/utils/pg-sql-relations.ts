@@ -70,6 +70,8 @@ function skipParenGroup(
 
 type PendingQueue = (RelationRange | undefined)[];
 const MAX_PENDING_FRAMES = 4096;
+const MAX_CTE_COPY_ENTRIES = 250_000;
+let cteCopyCount = 0;
 
 function dispatchSubRange(
   tokens: readonly PgToken[],
@@ -88,9 +90,14 @@ function dispatchSubRange(
     } else {
       processRangeDfs(tokens, parenEnd, start, end, inheritedCtes, relations, pendingQueue, depth + 1);
     }
+  // [BOUNDARY]: Fail closed on deeply nested/fan-out SQL instead of truncating relation extraction.
   } else if (pendingQueue.length >= MAX_PENDING_FRAMES) {
     throw new ValidationError("SQL query exceeds maximum nested relation analysis frame limit");
   } else {
+    cteCopyCount += inheritedCtes.size;
+    if (cteCopyCount > MAX_CTE_COPY_ENTRIES) {
+      throw new ValidationError("SQL query exceeds maximum CTE snapshot budget");
+    }
     pendingQueue.push({ start, end, inheritedCtes: new Set(inheritedCtes), depth: 0, mode });
   }
 }
@@ -318,6 +325,7 @@ function extractFromList(
       idx++;
       continue;
     }
+    // [INVARIANT]: The first DELETE FROM target cannot be shadowed by a CTE or treated as a function call.
     idx = readSingleRelation(tokens, parenEnd, idx, end, cteNames, relations, !deleteTarget, pendingRanges, depth, !deleteTarget);
     deleteTarget = false;
     expectRelation = false;
@@ -476,6 +484,7 @@ function extractRelationsFromRange(
  * filtering out CTE names declared via `WITH name AS (...)` within their lexical scope.
  */
 export function extractSqlRelations(sql: string): ExtractedSqlRelation[] {
+  cteCopyCount = 0;
   const tokens = tokenizePgSql(sql);
   const parenEnd = buildParenMatchMap(tokens);
   const relations: ExtractedSqlRelation[] = [];

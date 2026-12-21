@@ -10,6 +10,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
+import { ValidationError } from "../../../../types/index.js";
 import { z } from "zod";
 import { write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
@@ -32,6 +33,18 @@ function getOptionalTxId(params: unknown): string | undefined {
     : undefined;
 }
 
+function resolveTxClient(
+  adapter: PostgresAdapter,
+  txId: string | undefined,
+): ReturnType<PostgresAdapter["getTransactionConnection"]> {
+  if (!txId) return undefined;
+  const client = adapter.getTransactionConnection(txId);
+  if (client === undefined) {
+    throw new ValidationError(`Transaction '${txId}' is no longer active.`);
+  }
+  return client;
+}
+
 function parseSchemaAndTable(
   table: string,
   schema: string | undefined,
@@ -40,8 +53,11 @@ function parseSchemaAndTable(
     return { resolvedTable: table, resolvedSchema: schema };
   }
   const parts = table.split(".");
+  if (parts.length !== 2 || parts[0] === "" || parts[1] === "") {
+    return { resolvedTable: table, resolvedSchema: schema };
+  }
   return {
-    resolvedSchema: parts[0] ?? schema ?? "public",
+    resolvedSchema: parts[0],
     resolvedTable: parts[1] ?? table,
   };
 }
@@ -152,7 +168,7 @@ async function executeVectorUpdate(
   }
 
   const sql = `UPDATE ${tableName} SET ${setClauses.join(", ")} WHERE ${conflictCol} = $2`;
-  const client = txId ? adapter.getTransactionConnection(txId) : undefined;
+  const client = resolveTxClient(adapter, txId);
   const result = client
     ? await adapter.executeOnConnection(client, sql, queryParams)
     : await adapter.executeQuery(sql, queryParams);
@@ -277,7 +293,7 @@ async function handleVectorInsert(
 
     const sql = `INSERT INTO ${tableName} (${columns.join(", ")}) VALUES (${values.join(", ")})`;
     try {
-      const client = txId ? adapter.getTransactionConnection(txId) : undefined;
+      const client = resolveTxClient(adapter, txId);
       const result = client
         ? await adapter.executeOnConnection(client, sql, params_)
         : await adapter.executeQuery(sql, params_);
@@ -432,7 +448,7 @@ async function handleVectorBatchInsert(
       parsed.vectors,
     );
     try {
-      const client = txId ? adapter.getTransactionConnection(txId) : undefined;
+      const client = resolveTxClient(adapter, txId);
       const result = client
         ? await adapter.executeOnConnection(client, sql, allParams)
         : await adapter.executeQuery(sql, allParams);

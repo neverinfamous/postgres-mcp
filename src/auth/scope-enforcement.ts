@@ -157,6 +157,7 @@ function extractTargetsFromArgs(
   if (!isRecord(args)) {
     return [];
   }
+  // [INVARIANT]: Fail closed when pg_table_sizes uses a wildcard pattern or omits schema because the matched relation set cannot be scoped statically.
   if (
     toolName === "pg_table_sizes" &&
     (args["pattern"] !== undefined || args["schema"] === undefined)
@@ -329,7 +330,8 @@ export function authorizeResourceRead(
   }
   if (
     (granular.hasSchema || granular.hasTable) &&
-    !uri.startsWith("postgres://help") &&
+    uri !== "postgres://help" &&
+    !uri.startsWith("postgres://help/") &&
     !uri.startsWith("skill://")
   ) {
     throw new InsufficientScopeError([SCOPES.ADMIN]);
