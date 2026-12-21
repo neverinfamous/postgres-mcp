@@ -62,6 +62,7 @@ src/
 │   ├── ecosystem-options-cli.ts    # CLI flags & parsers for PgBouncer, Patroni, pgBackRest
 │   ├── http-server-helpers.ts      # HTTP transport startup & TLS/OAuth config helpers
 │   ├── option-parsers.ts           # Fail-closed primitive int/boolean/enum/port parsers
+│   ├── pgbackrest-options.ts       # CLI flags & config builder for pgBackRest
 │   ├── server.ts                   # stdio/HTTP server starters
 │   ├── shutdown.ts                 # Graceful HTTP/stdio shutdown handler
 │   ├── startup-helpers.ts          # Pool, adapter, and diagnostic startup helpers
@@ -130,6 +131,7 @@ src/
 │   ├── pg-sql-lexer.ts             # O(N) PostgreSQL SQL lexer
 │   ├── pg-sql-redactor.ts          # Inline SQL credential/literal redactor
 │   ├── pg-sql-relations.ts         # SQL relation/table extractor for OAuth scope enforcement
+│   ├── pg-sql-relations-keywords.ts # SQL keyword/relation sets for OAuth scope & write classification
 │   ├── pg-sql-sets.ts              # PostgreSQL keyword & clause token sets
 │   ├── progress-utils.ts           # MCP progress notification helpers
 │   ├── resource-annotations.ts     # MCP resource annotation helpers
@@ -197,6 +199,7 @@ src/
 │   ├── sandbox-ivm.ts              # isolated-vm SandboxPool & isolate lifecycle manager
 │   ├── sandbox-ivm-bootstrap.ts    # Isolate context & frozen global bootstrap helpers
 │   ├── sandbox-ivm-polyfills.ts    # Deterministic isolate polyfills & console bridge
+│   ├── sandbox-ivm-redact.ts       # Sandbox error/output credential redaction helpers
 │   ├── sandbox-ivm-runner.ts       # Bounded RPC dispatch (200 calls / 2 MiB / 16 concurrent)
 │   ├── sandbox-factory.ts          # Mode validator ("isolate" only; rejects vm/worker fail-closed)
 │   ├── ast-validator.ts            # Acorn AST security validator (500-entry LRU cache)
@@ -376,6 +379,7 @@ Each handler file registers tools with `group` labels.
 |                   | `vector/aggregate.ts`                | 2     | `pg_vector_aggregate`, `pg_vector_validate`                                                                                                                                                                                      |
 |                   | `vector/cluster.ts`                  | 1     | `pg_vector_cluster`                                                                                                                                                                                                              |
 |                   | `vector/management.ts`               | 3     | `pg_vector_index_optimize`, `pg_vector_dimension_reduce`, `pg_vector_embed`                                                                                                                                                      |
+|                   | `vector/management-helpers.ts`       | —     | Shared vector index, PCA reduction, and embedding helpers                                                                                                                                                                        |
 | **postgis**       | `postgis/setup.ts`                   | 3     | `pg_postgis_create_extension`, `pg_geometry_column`, `pg_spatial_index`                                                                                                                                                          |
 |                   | `postgis/query.ts`                   | 3     | `pg_point_in_polygon`, `pg_distance`, `pg_buffer`                                                                                                                                                                                |
 |                   | `postgis/query-bounds.ts`            | 2     | `pg_intersection`, `pg_bounding_box`                                                                                                                                                                                             |
@@ -686,5 +690,5 @@ throw new ExtensionNotAvailableError("pgvector");
 | `test-server/test-resources.sql`           | Seed SQL for resource-specific test data                                                                                |
 | `test-server/test-preflight.md`            | Pre-test environment validation                                                                                         |
 | `src/__tests__/`                           | Vitest unit tests (top-level + per-module `__tests__/`)                                                                 |
-| `tests/e2e/`                               | Playwright E2E suite (53 spec files)                                                                                    |
+| `tests/e2e/`                               | Playwright E2E suite (68 spec files)                                                                                    |
 | `tests/e2e/helpers.ts`                     | E2E helpers: `getBaseURL()`, `callToolRaw()`, `expectHandlerError()`, `startServer()`, `stopServer()`, `createClient()` |
