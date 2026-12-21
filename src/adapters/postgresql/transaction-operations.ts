@@ -71,6 +71,11 @@ export interface TransactionRecord {
   lastUsedAt: number;
 }
 
+const inFlightBeginsByRegistry = new WeakMap<
+  Map<string, TransactionRecord>,
+  number
+>();
+
 export function resolveCurrentOwnerKey(): string | null {
   const authCtx = getAuthContext();
   if (!authCtx?.authenticated) {
@@ -81,14 +86,16 @@ export function resolveCurrentOwnerKey(): string | null {
       ? authCtx.claims.iss
       : "";
   const sub = authCtx.claims?.sub;
-  if (typeof sub === "string" && sub.length > 0) {
-    return `iss:${iss}|sub:${sub}`;
+  if (typeof sub === "string" && sub.trim().length > 0) {
+    return JSON.stringify([iss, "sub", sub]);
   }
   const clientId = authCtx.claims?.client_id;
-  if (typeof clientId === "string" && clientId.length > 0) {
-    return `iss:${iss}|client:${clientId}`;
+  if (typeof clientId === "string" && clientId.trim().length > 0) {
+    return JSON.stringify([iss, "client", clientId]);
   }
-  return `iss:${iss}|authenticated:unknown`;
+  throw new TransactionError(
+    "Authenticated context lacks a non-empty principal identifier (sub or client_id)",
+  );
 }
 
 export function getAuthorizedTransactionRecord(
@@ -146,15 +153,6 @@ export async function beginTransaction(
 
   await reapExpiredTransactions(activeTransactions);
 
-  const poolMax =
-    typeof pool.getMaxConnections === "function" ? pool.getMaxConnections() : 10;
-  const maxActiveTransactions = Math.max(2, Math.floor(poolMax * 0.7));
-  if (activeTransactions.size >= maxActiveTransactions) {
-    throw new TransactionError(
-      `Maximum concurrent open transactions (${String(maxActiveTransactions)}) reached. Commit or rollback existing transactions first.`,
-    );
-  }
-
   let normalizedLevel: string | undefined;
   if (isolationLevel !== undefined) {
     normalizedLevel = isolationLevel.trim().toUpperCase();
@@ -165,10 +163,22 @@ export async function beginTransaction(
     }
   }
 
-  const client = await pool.getConnection();
-  const transactionId = crypto.randomUUID();
+  const ownerKey = resolveCurrentOwnerKey();
+  const poolMax =
+    typeof pool.getMaxConnections === "function" ? pool.getMaxConnections() : 10;
+  const maxActiveTransactions = Math.max(2, Math.floor(poolMax * 0.7));
+  const inFlight = inFlightBeginsByRegistry.get(activeTransactions) ?? 0;
+  if (activeTransactions.size + inFlight >= maxActiveTransactions) {
+    throw new TransactionError(
+      `Maximum concurrent open transactions (${String(maxActiveTransactions)}) reached. Commit or rollback existing transactions first.`,
+    );
+  }
 
+  inFlightBeginsByRegistry.set(activeTransactions, inFlight + 1);
+  let client: PoolClient | undefined;
   try {
+    client = await pool.getConnection();
+    const transactionId = crypto.randomUUID();
     let beginCmd = "BEGIN";
     const options: string[] = [];
     if (normalizedLevel !== undefined) {
@@ -185,7 +195,7 @@ export async function beginTransaction(
     activeTransactions.set(transactionId, {
       client,
       readOnly: readOnly === true,
-      ownerKey: resolveCurrentOwnerKey(),
+      ownerKey,
       hasDdl: false,
       ddlTargets: null,
       createdAt: now,
@@ -194,11 +204,21 @@ export async function beginTransaction(
     executionTxStorage.getStore()?.add(transactionId);
     return transactionId;
   } catch (error: unknown) {
-    client.release(true);
+    if (client !== undefined) {
+      client.release(true);
+    }
     const rawMsg = error instanceof Error ? error.message : String(error);
     throw new TransactionError(
       `Failed to begin transaction: ${sanitizeLogText(rawMsg)}`,
     );
+  } finally {
+    const remaining =
+      (inFlightBeginsByRegistry.get(activeTransactions) ?? 1) - 1;
+    if (remaining <= 0) {
+      inFlightBeginsByRegistry.delete(activeTransactions);
+    } else {
+      inFlightBeginsByRegistry.set(activeTransactions, remaining);
+    }
   }
 }
 
