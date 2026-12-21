@@ -1284,6 +1284,12 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       GeometryBufferSchema.parse({ geometry: "POINT(0 0)", distance: 10, simplify: Number.POSITIVE_INFINITY, unit: "mi" }),
     ).toThrow();
     expect(() =>
+      BufferSchema.parse({ table: "t", column: "g", distance: 1e308, unit: "km" }),
+    ).toThrow();
+    expect(() =>
+      BufferSchema.parse({ table: "t", column: "g", distance: 10, simplify: 1e308, unit: "km" }),
+    ).toThrow();
+    expect(() =>
       GeometryColumnSchema.parse({ table: "t", column: "g", srid: 0 }),
     ).toThrow();
     expect(() =>
