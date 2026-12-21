@@ -84,7 +84,7 @@ flowchart LR
 
 | File | Trigger | Purpose |
 | :--- | :--- | :--- |
-| [docker-publish.yml](docker-publish.yml) | `workflow_call` from `gatekeeper` (`v*` tag push) | Pre-push security scan, multi-arch (`linux/amd64`, `linux/arm64`) Buildx build, HTTP container smoke test (`ALLOWED_IO_ROOTS=/tmp`), manifest push to `writenotenow/postgres-mcp`, SBOM/attestation generation, and downstream trigger of `publish-npm` |
+| [docker-publish.yml](docker-publish.yml) | `workflow_call` from `gatekeeper` (`v*` tag push) | Pre-push security scan (Docker Scout + Trivy), `linux/amd64` HTTP container smoke test (`ALLOWED_IO_ROOTS=/tmp`), multi-arch (`linux/amd64`, `linux/arm64`) Buildx build with SBOM/provenance, manifest push to `writenotenow/postgres-mcp`, and downstream trigger of `publish-npm` |
 | [publish-npm.yml](publish-npm.yml) | `workflow_call` from `docker-publish` / `workflow_dispatch` | Checks whether the `package.json` version is already published on npm, runs `pnpm run build`, and publishes `@neverinfamous/postgres-mcp` with `--provenance` (SLSA Build Level 3 OIDC attestation) |
 
 ### Maintenance
@@ -108,7 +108,7 @@ push tag v*
         └── security-update.yml    ──┘
               │
               ▼
-        docker-publish.yml (pre-push scan -> multi-arch amd64/arm64 -> smoke-test -> push)
+        docker-publish.yml (pre-push scan -> smoke-test -> multi-arch amd64/arm64 -> push)
               │
               ▼
         publish-npm.yml (npm publish --provenance via OIDC)
@@ -120,7 +120,7 @@ push tag v*
 
 | Secret | Used By | Purpose |
 | :--- | :--- | :--- |
-| `GITHUB_TOKEN` | All workflows (automatic) | Checkout, SARIF upload, GHCR/attestations, and automated security issue creation |
+| `GITHUB_TOKEN` | All workflows (automatic) | Checkout, SARIF upload, attestations, and automated security issue creation |
 | `DOCKER_USERNAME` | `gatekeeper` → `docker-publish` | Docker Hub authentication (`writenotenow/postgres-mcp`) |
 | `DOCKER_PASSWORD` | `gatekeeper` → `docker-publish` | Docker Hub access token |
 | `NPM_TOKEN` | `gatekeeper` → `docker-publish` → `publish-npm` | npm registry publishing (`@neverinfamous/postgres-mcp`) with OIDC provenance |

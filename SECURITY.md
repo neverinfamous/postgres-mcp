@@ -36,7 +36,7 @@ Code Mode executes JavaScript exclusively inside **memory-isolated, single-use V
 - **Acorn Strict-Mode AST Gate (`src/codemode/ast-validator.ts`)**: Parses user scripts with `acorn` (`ecmaVersion: "latest"`) before isolate compilation to perform span-accurate auto-return rewriting and reject `with`, dynamic `import()`, `import.meta`, forbidden identifiers/member chains (including static string-literal folding), and dynamic computed destructuring (`const { [k]: fn } = ...`).
 - **RPC Quotas & Tool-Filter / Scope Parity**:
   - `PgApi` only exposes tools enabled by the active `--tool-filter` (preventing sandbox calls from bypassing operator tool filters).
-  - Every inner `pg.<group>.<method>()` call re-runs `authorizeToolCall()` against the caller's `AsyncLocalStorage` OAuth context (Captured via `AsyncLocalStorage.snapshot()`).
+  - Every inner `pg.<group>.<method>()` call re-runs `authorizeToolCall()` against the caller's `AsyncLocalStorage` OAuth context (captured via `AsyncLocalStorage.snapshot()`).
   - Enforces a `200`-call RPC quota, `16` max concurrent RPC calls, `2 MB` serialized RPC argument cap, `100`-call `pg.help()` quota with per-group memoization, `25,000`-element inner tool input cap (`exceedsMaxToolInputElements`), `1,000` log line cap, and `100 KB` default serialized result cap (`DEFAULT_SECURITY_CONFIG.maxResultSize`).
 
 ---
