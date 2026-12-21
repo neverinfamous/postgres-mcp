@@ -16,6 +16,7 @@ import { write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -153,7 +154,7 @@ async function executeVectorUpdate(
   if (result.rowsAffected === 0) {
     return {
       success: false,
-      error: `No row found with ${conflictColumn} = ${String(conflictValue)}`,
+      error: `No row found with ${sanitizeLogText(conflictColumn)} = ${sanitizeLogText(String(conflictValue))}`,
       code: "ROW_NOT_FOUND",
       category: "resource",
       recoverable: false,

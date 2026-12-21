@@ -130,14 +130,14 @@ export async function checkTableAndColumn(
     : await adapter.executeQuery(tblSql, [schema, table]);
   if ((tblResult.rows?.length ?? 0) === 0) {
     return {
-      error: `Table "${table}" does not exist in schema "${schema}". Use pg_list_tables to see available tables.`,
+      error: `Table "${sanitizeLogText(table)}" does not exist in schema "${sanitizeLogText(schema)}". Use pg_list_tables to see available tables.`,
       code: "TABLE_NOT_FOUND",
       category: "resource",
       suggestion: "Use pg_list_tables to find available tables",
     };
   }
   return {
-    error: `Column '${column}' does not exist in table '${table}'`,
+    error: `Column '${sanitizeLogText(column)}' does not exist in table '${sanitizeLogText(table)}'`,
     code: "COLUMN_NOT_FOUND",
     category: "validation",
     suggestion: "Use pg_describe_table to find available columns",
@@ -303,6 +303,8 @@ function validateAddColumnInput(
       error: "table (or tableName) parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Provide a non-empty table (or tableName) parameter",
+      recoverable: false,
       requiredParams: ["table", "column", "dimensions"],
     };
   }
@@ -312,6 +314,8 @@ function validateAddColumnInput(
       error: "column (or col) parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Provide a non-empty column (or col) parameter",
+      recoverable: false,
       requiredParams: ["table", "column", "dimensions"],
     };
   }
@@ -321,6 +325,8 @@ function validateAddColumnInput(
       error: "dimensions parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Provide an integer dimensions parameter between 1 and 16000",
+      recoverable: false,
       requiredParams: ["table", "column", "dimensions"],
     };
   }
@@ -334,6 +340,8 @@ function validateAddColumnInput(
       error: "dimensions must be an integer between 1 and 16000",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Provide an integer dimensions value between 1 and 16000",
+      recoverable: false,
       requiredParams: ["table", "column", "dimensions"],
     };
   }
