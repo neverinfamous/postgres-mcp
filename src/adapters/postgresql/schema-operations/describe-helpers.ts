@@ -103,6 +103,7 @@ export const DESCRIBE_TABLE_SQL = `
             LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
             WHERE c.relname = $1
               AND n.nspname = $2
+              AND c.relkind IN ('r', 'v', 'm', 'f', 'p')
         `;
 
 export const DESCRIBE_INDEXES_SQL = `

@@ -23,6 +23,7 @@ import {
   analyzeDdlStatement,
   invalidateCacheForDdl,
 } from "../../adapters/postgresql/adapter-cache.js";
+import { DESCRIBE_TABLE_SQL } from "../../adapters/postgresql/schema-operations/describe-helpers.js";
 import { getPostgresResources } from "../../adapters/postgresql/resources/index.js";
 import { parseToolFilter } from "../../filtering/tool-filter.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
@@ -347,6 +348,12 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     expect(cache.has("describe:app.users")).toBe(false);
     expect(cache.has("all_indexes:app")).toBe(false);
     expect(cache.has("describe:app.orders")).toBe(true);
+  });
+
+  it("restricts DESCRIBE_TABLE_SQL to table-like relkinds so non-tables cannot poison cache", () => {
+    expect(DESCRIBE_TABLE_SQL).toMatch(
+      /c\.relkind\s+IN\s*\(\s*'r'\s*,\s*'v'\s*,\s*'m'\s*,\s*'f'\s*,\s*'p'\s*\)/,
+    );
   });
 
   it("enforces ingress ordering (cap -> auth -> subscribable -> sessionId)", async () => {
