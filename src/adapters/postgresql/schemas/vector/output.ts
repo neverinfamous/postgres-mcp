@@ -365,6 +365,10 @@ export const VectorDimensionReduceOutputSchema = z
       .optional()
       .describe("Reduced vector (direct mode)"),
     seed: z.number().optional().describe("Random seed used"),
+    method: z
+      .string()
+      .optional()
+      .describe("Reduction method used (random_projection)"),
     note: z.string().optional().describe("Additional note"),
     // Table mode
     table: z.string().optional().describe("Table name"),
@@ -377,7 +381,11 @@ export const VectorDimensionReduceOutputSchema = z
             .number()
             .optional()
             .describe("Original vector dimensions"),
-          preview: z.array(z.number()).optional().describe("Vector preview"),
+          preview: z
+            .array(z.number())
+            .nullable()
+            .optional()
+            .describe("Vector preview"),
           dimensions: z.number().optional().describe("Dimensions"),
           truncated: z.boolean().optional().describe("Truncated flag"),
         }),
