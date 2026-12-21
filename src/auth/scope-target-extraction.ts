@@ -184,6 +184,45 @@ function extractSequenceFunctionTargets(
     if (arg?.kind !== "string" || arg.raw.trim() === "") {
       return { ok: false, count };
     }
+    // [INVARIANT]: Fail closed unless the literal argument immediately terminates
+    // at `)` (`nextval`/`currval`) or `,` (`setval`), optionally after `::regclass`
+    // or `::pg_catalog.regclass`, blocking `||` and adjacent-literal concatenation.
+    let nextIdx = i + 3;
+    const maybeCastFirst = tokens[nextIdx];
+    const maybeCastSecond = tokens[nextIdx + 1];
+    if (
+      maybeCastFirst?.kind === "op" &&
+      maybeCastFirst.raw === ":" &&
+      maybeCastSecond?.kind === "op" &&
+      maybeCastSecond.raw === ":"
+    ) {
+      const castTok = tokens[nextIdx + 2];
+      if (
+        (castTok?.kind === "word" || castTok?.kind === "ident") &&
+        castTok.lower === "regclass"
+      ) {
+        nextIdx += 3;
+      } else if (
+        (castTok?.kind === "word" || castTok?.kind === "ident") &&
+        castTok.lower === "pg_catalog" &&
+        tokens[nextIdx + 3]?.kind === "dot" &&
+        (tokens[nextIdx + 4]?.kind === "word" ||
+          tokens[nextIdx + 4]?.kind === "ident") &&
+        tokens[nextIdx + 4]?.lower === "regclass"
+      ) {
+        nextIdx += 5;
+      } else {
+        return { ok: false, count };
+      }
+    }
+    const terminator = tokens[nextIdx];
+    const validTerminator =
+      tok.lower === "setval"
+        ? terminator?.kind === "comma"
+        : terminator?.kind === "rparen";
+    if (!validTerminator) {
+      return { ok: false, count };
+    }
     if (!pushQualifiedRelation(arg.raw, "public", undefined, targets)) {
       return { ok: false, count };
     }

@@ -14,6 +14,11 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asNumber, asString } from "../../../../utils/type-guards.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataSqlExpr,
+  fenceTableInfo,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import {
   ListObjectsSchemaBase,
@@ -272,6 +277,16 @@ async function fetchSequenceDetails(
   return out;
 }
 
+function applyFencedSqlField(
+  row: Record<string, unknown>,
+  field: string,
+): Record<string, unknown> {
+  const raw = row[field];
+  return typeof raw === "string"
+    ? { ...row, [field]: fenceMetadataSqlExpr(raw) }
+    : row;
+}
+
 async function fetchObjectTypeDetails(
   adapter: PostgresAdapter,
   objectType: string,
@@ -294,13 +309,13 @@ async function fetchObjectTypeDetails(
           [name, schemaName],
         ),
       ]);
-      details = { ...details, ...tableInfo };
-      if (viewDefResult.rows && viewDefResult.rows.length > 0) {
-        details["definition"] = viewDefResult.rows[0]?.["definition"];
-        details["hasDefinition"] = true;
+      details = { ...details, ...fenceTableInfo(tableInfo) };
+      const viewRow = viewDefResult.rows?.[0];
+      if (viewRow) {
+        details = { ...details, ...applyFencedSqlField(viewRow, "definition"), hasDefinition: true };
       }
     } else {
-      details = { ...details, ...(await adapter.describeTable(name, schemaName)) };
+      details = { ...details, ...fenceTableInfo(await adapter.describeTable(name, schemaName)) };
     }
   } else if (objectType === "function") {
     const result = await adapter.executeQuery(
@@ -314,7 +329,9 @@ async function fetchObjectTypeDetails(
       [name, schemaName],
     );
     const funcRow = result.rows?.[0];
-    if (funcRow) details = { ...details, ...funcRow, returnType: funcRow["return_type"] };
+    if (funcRow) {
+      details = { ...details, ...applyFencedSqlField(funcRow, "source"), returnType: funcRow["return_type"] };
+    }
   } else if (objectType === "sequence") {
     details = { ...details, ...(await fetchSequenceDetails(adapter, schemaName, name)) };
   } else if (objectType === "index") {
@@ -328,7 +345,10 @@ async function fetchObjectTypeDetails(
        WHERE i.relname = $1 AND n.nspname = $2`,
       [name, schemaName],
     );
-    if (result.rows && result.rows.length > 0) details = { ...details, ...result.rows[0] };
+    const idxRow = result.rows?.[0];
+    if (idxRow) {
+      details = { ...details, ...applyFencedSqlField(idxRow, "definition") };
+    }
   }
   return details;
 }
@@ -438,9 +458,15 @@ export function createListExtensionsTool(
           LEFT JOIN pg_description c ON c.objoid = e.oid AND c.classoid = 'pg_extension'::regclass
           ORDER BY e.extname
         `);
+        const extensions = (result.rows ?? []).map((row) => {
+          const desc = row["description"];
+          return typeof desc === "string" && desc !== ""
+            ? { ...row, description: fenceMetadataComment(desc) }
+            : row;
+        });
         return {
-          extensions: result.rows,
-          count: result.rows?.length ?? 0,
+          extensions,
+          count: extensions.length,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

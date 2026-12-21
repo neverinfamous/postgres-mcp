@@ -3891,7 +3891,9 @@ describe("pg_object_details", () => {
     )) as { type: string; definition: string; hasDefinition: boolean };
 
     expect(result.type).toBe("view");
-    expect(result.definition).toBe("SELECT id FROM users WHERE active");
+    expect(result.definition).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nSELECT id FROM users WHERE active\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.hasDefinition).toBe(true);
   });
 

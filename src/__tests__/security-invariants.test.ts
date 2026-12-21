@@ -2506,6 +2506,21 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     ).toThrow();
     expect(() =>
       authorizeToolCall(schemaScoped, "pg_read_query", {
+        sql: "SELECT nextval('app.allowed' || '_secret') FROM app.items",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", {
+        sql: "SELECT nextval('app.allowed'\n'_secret') FROM app.items",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", {
+        sql: "SELECT nextval('app.seq'::regclass), id FROM app.items",
+      }),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_read_query", {
         sql: "SELECT nextval('app.seq'), id FROM app.items",
       }),
     ).not.toThrow();

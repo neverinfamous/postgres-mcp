@@ -56,12 +56,54 @@ export function sanitizePgErrorCause(error: Error): Error {
   return sanitized;
 }
 
+const MAX_DETAILS_SANITIZE_DEPTH = 8;
+
+function sanitizeErrorDetails(
+  value: unknown,
+  depth = 0,
+  seen = new WeakSet(),
+): unknown {
+  if (typeof value === "string") {
+    return sanitizeLogText(value);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  if (depth >= MAX_DETAILS_SANITIZE_DEPTH || seen.has(value)) {
+    return "[TRUNCATED]";
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeErrorDetails(item, depth + 1, seen));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = sanitizeErrorDetails(v, depth + 1, seen);
+  }
+  return out;
+}
+
+function sanitizeErrorDetailsRecord(
+  details: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(details)) {
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    out[k] = sanitizeErrorDetails(v, 1);
+  }
+  return out;
+}
+
 function sanitizeErrorResponse(resp: ErrorResponse): ErrorResponse {
   return {
     ...resp,
     error: sanitizeLogText(resp.error),
     ...(typeof resp.suggestion === "string"
       ? { suggestion: sanitizeLogText(resp.suggestion) }
+      : {}),
+    ...(resp.details !== undefined
+      ? { details: sanitizeErrorDetailsRecord(resp.details) }
       : {}),
   };
 }
@@ -120,7 +162,7 @@ export function formatPostgresError(
 ): string {
   // Handle Zod validation errors: extract clean messages from issues array
   if (isZodLikeError(error)) {
-    return formatZodIssues(error.issues);
+    return sanitizeLogText(formatZodIssues(error.issues));
   }
 
   try {
