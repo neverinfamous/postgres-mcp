@@ -390,6 +390,34 @@ function buildBatchInsertChunks(
   return chunks;
 }
 
+async function executeBatchChunks(
+  adapter: PostgresAdapter,
+  chunks: readonly { sql: string; allParams: unknown[] }[],
+  txId: string | undefined,
+): Promise<number> {
+  const existingClient = resolveTxClient(adapter, txId);
+  const canBeginTx =
+    chunks.length > 1 && existingClient === undefined && typeof adapter.beginTransaction === "function";
+  const ownTxId = canBeginTx ? await adapter.beginTransaction() : undefined;
+  const client = existingClient ?? (ownTxId !== undefined ? adapter.getTransactionConnection(ownTxId) : undefined);
+  try {
+    const total = await chunks.reduce<Promise<number>>(async (accPromise, chunk) => {
+      const sum = await accPromise;
+      const res = client
+        ? await adapter.executeOnConnection(client, chunk.sql, chunk.allParams)
+        : await adapter.executeQuery(chunk.sql, chunk.allParams);
+      return sum + (res.rowsAffected ?? 0);
+    }, Promise.resolve(0));
+    if (ownTxId !== undefined) await adapter.commitTransaction(ownTxId);
+    return total;
+  } catch (error: unknown) {
+    if (ownTxId !== undefined) {
+      await adapter.rollbackTransaction(ownTxId).catch(() => undefined);
+    }
+    throw error;
+  }
+}
+
 async function handleVectorBatchInsert(
   adapter: PostgresAdapter,
   params: unknown,
@@ -433,22 +461,8 @@ async function handleVectorBatchInsert(
 
     const chunks = buildBatchInsertChunks(tableName, columnName, parsed.vectors);
     try {
-      const client = resolveTxClient(adapter, txId);
-      const rowsAffected = await chunks.reduce<Promise<number>>(
-        async (accPromise, chunk) => {
-          const total = await accPromise;
-          const res = client
-            ? await adapter.executeOnConnection(client, chunk.sql, chunk.allParams)
-            : await adapter.executeQuery(chunk.sql, chunk.allParams);
-          return total + (res.rowsAffected ?? 0);
-        },
-        Promise.resolve(0),
-      );
-      return {
-        success: true,
-        rowsInserted: parsed.vectors.length,
-        rowsAffected,
-      };
+      const rowsAffected = await executeBatchChunks(adapter, chunks, txId);
+      return { success: true, rowsInserted: parsed.vectors.length, rowsAffected };
     } catch (error: unknown) {
       const mapped = mapVectorInsertError(error, columnName, false);
       if (mapped !== null) return mapped;

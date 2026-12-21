@@ -70,6 +70,7 @@ export function invalidateTableCache(
   if (cache.delete(`describe:${schemaName}.${tableName}`)) removed++;
   if (cache.delete("list_tables")) removed++;
   if (cache.delete("all_indexes")) removed++;
+  if (cache.delete(`all_indexes:${schemaName}`)) removed++;
   if (removed > 0) {
     metrics.recordCacheEviction(removed);
     metrics.setCacheItems(cache.size);
@@ -82,7 +83,8 @@ export function invalidateSchemaCache(cache: MetadataCache): void {
     if (
       key.startsWith("describe:") ||
       key === "list_tables" ||
-      key === "all_indexes"
+      key === "all_indexes" ||
+      key.startsWith("all_indexes:")
     ) {
       cache.delete(key);
       removed++;

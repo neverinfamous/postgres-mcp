@@ -296,10 +296,10 @@ export const SANDBOX_FORMAT_LOG_JS = `
           }
         }
         pushStr("{");
-        const keys = nativeObjectKeys(v);
         let first = true;
-        for (let i = 0; i < keys.length && out.length < maxLen; i++) {
-          const k = keys[i];
+        for (const k in v) {
+          if (out.length >= maxLen) break;
+          if (!nativeObjectHasOwn(v, k)) continue;
           const propVal = v[k];
           if (propVal === undefined || typeof propVal === "function" || typeof propVal === "symbol") continue;
           if (!first && !pushStr(",")) break;
