@@ -417,7 +417,7 @@ describe("BufferSchema", () => {
         distance: 0,
       }),
     ).toThrow(
-      "distance (or radius/meters alias) is required and cannot be zero",
+      "distance (or radius/meters alias) is required and must be a finite non-zero number",
     );
   });
 
@@ -438,7 +438,7 @@ describe("BufferSchema", () => {
         distance: 100,
         simplify: -5,
       }),
-    ).toThrow("simplify must be a non-negative number");
+    ).toThrow("simplify must be a finite non-negative number");
   });
 });
 
@@ -2957,7 +2957,7 @@ describe("BufferSchema", () => {
         column: "geom",
         distance: 0,
       }),
-    ).toThrow("cannot be zero");
+    ).toThrow("must be a finite non-zero number");
   });
 });
 
