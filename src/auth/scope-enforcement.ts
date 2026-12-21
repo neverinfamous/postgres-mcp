@@ -53,6 +53,7 @@ const NON_RELATION_NAME_TOOLS = new Set([
   "pg_transaction_release",
   "pg_transaction_rollback_to",
   "pg_set_config",
+  "pg_show_settings",
   "pg_create_index",
   "pg_vector_create_index",
   "pg_doc_create_index",
@@ -85,6 +86,8 @@ const SQL_FRAGMENT_ARG_KEYS = [
 
 const RELATION_NAME_ALIASES = [
   "name",
+  "object",
+  "objectName",
   "viewName",
   "view",
   "sequenceName",

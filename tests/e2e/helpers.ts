@@ -244,6 +244,11 @@ export async function startServer(
     },
   );
 
+  let spawnError: Error | undefined;
+  proc.once("error", (err) => {
+    spawnError = err;
+  });
+
   proc.stderr?.on("data", (data) => {
     console.error(`[${label}:${port}] STDERR: ${String(data)}`);
   });
@@ -257,10 +262,21 @@ export async function startServer(
   const deadline = Date.now() + 60_000;
   let attempt = 0;
   while (Date.now() < deadline) {
-    if (proc.exitCode !== null) {
+    if (spawnError !== undefined) {
       serverProcesses.delete(port);
       throw new Error(
-        `[${label}] Server on port ${port} exited prematurely with code ${String(proc.exitCode)}`,
+        `[${label}] Failed to spawn server on port ${port}: ${spawnError.message}`,
+        { cause: spawnError },
+      );
+    }
+    if (proc.exitCode !== null || proc.signalCode !== null) {
+      serverProcesses.delete(port);
+      const reason =
+        proc.exitCode !== null
+          ? `code ${String(proc.exitCode)}`
+          : `signal ${String(proc.signalCode)}`;
+      throw new Error(
+        `[${label}] Server on port ${port} exited prematurely with ${reason}`,
       );
     }
     try {

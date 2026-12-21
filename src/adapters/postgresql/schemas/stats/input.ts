@@ -140,9 +140,25 @@ export const StatsHypothesisSchema = z.preprocess(
       .describe(
         "Type of hypothesis test: t_test or z_test (accepts shorthand: t, z, ttest, ztest)",
       ),
+    hypothesizedMean: z
+      .number()
+      .optional()
+      .describe("Hypothesized population mean (default: 0)"),
+    populationStdDev: z
+      .number()
+      .optional()
+      .describe(
+        "Known population standard deviation (if provided, uses z-test; otherwise uses t-test)",
+      ),
     mean: z.number().optional().describe("Alias for hypothesizedMean"),
-    expected: z.number().optional().describe("Alias for hypothesizedMean"),
-    sigma: z.number().optional().describe("Alias for populationStdDev"),
+    expected: z
+      .number()
+      .optional()
+      .describe("Alias for hypothesizedMean"),
+    sigma: z
+      .number()
+      .optional()
+      .describe("Alias for populationStdDev"),
     limit: z
       .number()
       .int()
@@ -170,16 +186,8 @@ export const StatsHypothesisSchema = z.preprocess(
       limit: data.limit,
     }))
     .refine(
-      (data) => data.hypothesizedMean !== 0 || data.hypothesizedMean === 0,
-      {
-        // This allows 0 as a valid hypothesized mean - refinement always passes
-        error: "hypothesizedMean (or mean/expected alias) is required",
-      },
-    )
-    .refine(
       (data) =>
-        data.populationStdDev === undefined ||
-        Number(data.populationStdDev) > 0,
+        data.populationStdDev === undefined || data.populationStdDev > 0,
       {
         error: "populationStdDev must be greater than 0",
         path: ["populationStdDev"],

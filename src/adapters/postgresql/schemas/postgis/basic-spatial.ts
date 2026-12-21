@@ -7,10 +7,7 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { preprocessPostgisParams, convertToMeters } from "./utils.js";
-import {
-  coerceNumber,
-  coerceStrictNumber,
-} from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
 const StrictLimitZeroToThousandSchema = z
   .preprocess(
@@ -61,15 +58,15 @@ export const BufferSchemaBase = z.object({
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
   distance: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Buffer distance (in meters by default)"),
   meters: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Alias for distance"),
   radius: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Alias for distance"),
   unit: z
@@ -79,7 +76,7 @@ export const BufferSchemaBase = z.object({
       "Distance unit (meters, kilometers, miles, m, km, mi - default: meters)",
     ),
   simplify: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe(
       "Simplification tolerance in meters (default: 10). Higher values = fewer points. Set to 0 to disable.",
@@ -220,19 +217,19 @@ export const BoundingBoxSchemaBase = z.object({
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
   minLng: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Minimum longitude"),
   minLat: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Minimum latitude"),
   maxLng: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Maximum longitude"),
   maxLat: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Maximum latitude"),
   limit: StrictLimitOneToThousandSchema.describe(
@@ -278,23 +275,23 @@ export const BoundingBoxSchema = z
 // =============================================================================
 export const GeocodeSchemaBase = z.object({
   lat: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Latitude (-90 to 90)"),
   latitude: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Alias for lat"),
   lng: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Longitude (-180 to 180)"),
   lon: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Alias for lng"),
   longitude: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(coerceStrictNumber, z.number().optional())
     .optional()
     .describe("Alias for lng"),
   srid: StrictSridSchema.describe(

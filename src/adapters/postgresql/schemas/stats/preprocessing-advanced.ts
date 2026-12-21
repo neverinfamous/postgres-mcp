@@ -186,6 +186,9 @@ export function preprocessHypothesisParams(input: unknown): unknown {
   if (result["expected"] !== undefined) {
     result["expected"] = coerceStrictNumber(result["expected"]);
   }
+  if (result["limit"] !== undefined) {
+    result["limit"] = coerceStrictNumber(result["limit"]);
+  }
 
   return result;
 }

@@ -93,9 +93,14 @@ export const StatsTimeSeriesSchemaBase = z.object({
   value: z.string().optional().describe("Alias for valueColumn"),
   time: z.string().optional().describe("Alias for timeColumn"),
   interval: z
-    .enum(["second", "minute", "hour", "day", "week", "month", "year"])
+    .string()
     .optional()
-    .describe("Time bucket size (default: day)"),
+    .describe(
+      "Time bucket size (second, minute, hour, day, week, month, year; also accepts shorthands/intervals like 'daily' or '1 day'; default: day)",
+    ),
+  column: z.string().optional().describe("Alias for valueColumn"),
+  bucket: z.string().optional().describe("Alias for interval"),
+  filter: z.string().optional().describe("Alias for where"),
   aggregation: z
     .enum(["sum", "avg", "min", "max", "count"])
     .optional()
@@ -146,18 +151,29 @@ export const StatsHypothesisSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column"),
+  col: z.string().optional().describe("Alias for column"),
+  testType: z
+    .string()
+    .optional()
+    .describe(
+      "Type of hypothesis test: t_test or z_test (accepts shorthand: t, z, ttest, ztest; default: t_test)",
+    ),
   hypothesizedMean: z
     .unknown()
     .optional()
     .describe("Hypothesized population mean (default: 0)"),
+  mean: z.unknown().optional().describe("Alias for hypothesizedMean"),
+  expected: z.unknown().optional().describe("Alias for hypothesizedMean"),
   populationStdDev: z
     .unknown()
     .optional()
     .describe(
       "Known population standard deviation (if provided, uses z-test; otherwise uses t-test)",
     ),
+  sigma: z.unknown().optional().describe("Alias for populationStdDev"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   params: z
     .array(z.unknown())
     .optional()

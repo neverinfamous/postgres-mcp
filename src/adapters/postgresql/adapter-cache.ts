@@ -105,11 +105,15 @@ const DDL_VERBS = new Set([
   "REFRESH",
 ]);
 
+function identCacheKey(tok: PgToken): string {
+  return tok.kind === "ident" ? tok.raw : tok.lower;
+}
+
 function readTargetRelation(
   tokens: readonly PgToken[],
   startIdx: number,
   endIdx: number,
-): DdlTableTarget | null {
+): { target: DdlTableTarget; nextIdx: number } | null {
   let idx = startIdx;
   while (
     idx < endIdx &&
@@ -132,12 +136,40 @@ function readTargetRelation(
     const second = tokens[idx + 2];
     if (second !== undefined) {
       return {
-        schema: first.lower,
-        table: second.lower,
+        target: {
+          schema: identCacheKey(first),
+          table: identCacheKey(second),
+        },
+        nextIdx: idx + 3,
       };
     }
   }
-  return { schema: "public", table: first.lower };
+  return {
+    target: { schema: "public", table: identCacheKey(first) },
+    nextIdx: idx + 1,
+  };
+}
+
+function hasMultiTargetOrSetSchema(
+  tokens: readonly PgToken[],
+  startIdx: number,
+  endIdx: number,
+  checkSetSchema: boolean,
+): boolean {
+  for (let i = startIdx; i < endIdx; i++) {
+    const tok = tokens[i];
+    if (tok?.kind === "comma") return true;
+    if (
+      checkSetSchema &&
+      tok?.kind === "word" &&
+      tok.upper === "SET" &&
+      tokens[i + 1]?.kind === "word" &&
+      tokens[i + 1]?.upper === "SCHEMA"
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function analyzeSingleStatement(
@@ -169,9 +201,17 @@ function analyzeSingleStatement(
     next?.kind === "word" &&
     next.upper === "TABLE"
   ) {
-    const target = readTargetRelation(tokens, idx + 1, endIdx);
-    if (target !== null) {
-      return { isDdl: true, target };
+    const parsed = readTargetRelation(tokens, idx + 1, endIdx);
+    if (parsed !== null) {
+      const checkSetSchema = first.upper === "ALTER";
+      const checkComma = first.upper === "DROP";
+      if (
+        (checkComma || checkSetSchema) &&
+        hasMultiTargetOrSetSchema(tokens, parsed.nextIdx, endIdx, checkSetSchema)
+      ) {
+        return { isDdl: true, schemaWide: true };
+      }
+      return { isDdl: true, target: parsed.target };
     }
     return { isDdl: true, schemaWide: true };
   }
@@ -179,9 +219,12 @@ function analyzeSingleStatement(
   if (first.upper === "TRUNCATE") {
     const targetStart =
       next?.kind === "word" && next.upper === "TABLE" ? idx + 1 : startIdx + 1;
-    const target = readTargetRelation(tokens, targetStart, endIdx);
-    if (target !== null) {
-      return { isDdl: true, target };
+    const parsed = readTargetRelation(tokens, targetStart, endIdx);
+    if (parsed !== null) {
+      if (hasMultiTargetOrSetSchema(tokens, parsed.nextIdx, endIdx, false)) {
+        return { isDdl: true, schemaWide: true };
+      }
+      return { isDdl: true, target: parsed.target };
     }
     return { isDdl: true, schemaWide: true };
   }

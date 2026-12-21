@@ -11,10 +11,11 @@ import type {
   RequestContext,
 } from "../../../../types/index.js";
 import { ValidationError } from "../../../../types/index.js";
-import { z } from "zod";
+import type { z } from "zod";
 import { write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -23,7 +24,12 @@ import {
   VectorInsertOutputSchema,
   VectorBatchInsertOutputSchema,
 } from "../../schemas/index.js";
-import { FiniteNumberArray } from "../../schemas/vector/input.js";
+import {
+  VectorInsertSchemaBase,
+  VectorInsertSchema,
+  BatchInsertSchemaBase,
+  BatchInsertSchema,
+} from "./data-insert-schemas.js";
 import { checkTableAndColumn } from "./data.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 
@@ -108,41 +114,6 @@ function mapVectorInsertError(
   }
   return null;
 }
-
-const VectorInsertSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().optional().describe("Column name"),
-  col: z.string().optional().describe("Alias for column"),
-  vector: FiniteNumberArray.optional(),
-  additionalColumns: z.record(z.string(), z.unknown()).optional(),
-  schema: z.string().optional(),
-  updateExisting: z
-    .boolean()
-    .optional()
-    .describe(
-      "Update vector on existing row (requires conflictColumn and conflictValue)",
-    ),
-  conflictColumn: z
-    .string()
-    .optional()
-    .describe("Column to match for updates (e.g., id)"),
-  conflictValue: z
-    .union([z.string(), z.number()])
-    .optional()
-    .describe("Value of conflictColumn to match (e.g., 123)"),
-});
-
-const VectorInsertSchema = VectorInsertSchemaBase.transform((data) => ({
-  table: data.table ?? data.tableName ?? "",
-  column: data.column ?? data.col ?? "",
-  vector: data.vector,
-  additionalColumns: data.additionalColumns,
-  schema: data.schema,
-  updateExisting: data.updateExisting,
-  conflictColumn: data.conflictColumn,
-  conflictValue: data.conflictValue,
-}));
 
 async function executeVectorUpdate(
   adapter: PostgresAdapter,
@@ -251,7 +222,7 @@ async function handleVectorInsert(
     const tableName = sanitizeTableName(resolvedTable, resolvedSchema);
     const columnName = sanitizeIdentifier(parsed.column);
     const vectorStr = `[${(parsed.vector ?? []).join(",")}]`;
-    const txId = getOptionalTxId(params);
+    const txId = parsed.transactionId ?? getOptionalTxId(params);
 
     const missing = await checkTableAndColumn(
       adapter,
@@ -325,33 +296,6 @@ export function createVectorInsertTool(
   };
 }
 
-const BatchInsertSchemaBase = z.object({
-  table: z.string().optional().describe("Table name"),
-  tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().optional().describe("Vector column"),
-  col: z.string().optional().describe("Alias for column"),
-  vectors: z
-    .array(
-      z.object({
-        vector: FiniteNumberArray,
-        data: z
-          .record(z.string(), z.unknown())
-          .optional()
-          .describe("Additional column values"),
-      }),
-    )
-    .optional()
-    .describe("Array of vectors with optional additional data"),
-  schema: z.string().optional().describe("Database schema (default: public)"),
-});
-
-const BatchInsertSchema = BatchInsertSchemaBase.transform((data) => ({
-  table: data.table ?? data.tableName ?? "",
-  column: data.column ?? data.col ?? "",
-  vectors: data.vectors,
-  schema: data.schema,
-}));
-
 function buildBatchInsertChunks(
   tableName: string,
   columnName: string,
@@ -412,7 +356,12 @@ async function executeBatchChunks(
     return total;
   } catch (error: unknown) {
     if (ownTxId !== undefined) {
-      await adapter.rollbackTransaction(ownTxId).catch(() => undefined);
+      await adapter.rollbackTransaction(ownTxId).catch((rollbackErr: unknown) => {
+        logger.warn("Failed to roll back internal batch insert transaction", {
+          transactionId: ownTxId,
+          error: rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+        });
+      });
     }
     throw error;
   }
@@ -453,7 +402,7 @@ async function handleVectorBatchInsert(
     );
     const tableName = sanitizeTableName(resolvedTable, resolvedSchema);
     const columnName = sanitizeIdentifier(parsed.column);
-    const txId = getOptionalTxId(params);
+    const txId = parsed.transactionId ?? getOptionalTxId(params);
 
     const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
     if (existenceError !== null) return { success: false, ...existenceError };

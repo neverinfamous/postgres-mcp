@@ -202,6 +202,14 @@ ${SANDBOX_ESC_REDACT_JS}
     enumerable: false,
   });
 
+  // [INVARIANT]: Prevent sandbox String.prototype.toJSON tampering from corrupting buildTruncatedJson output.
+  nativeDefineProperty(String.prototype, "toJSON", {
+    value: undefined,
+    writable: false,
+    configurable: false,
+    enumerable: false,
+  });
+
   const buildTruncatedJson = (origSize, maxLen, preview) =>
     '{"truncated":true,"originalSize":' +
     nativeString(nativeNumber(origSize)) +

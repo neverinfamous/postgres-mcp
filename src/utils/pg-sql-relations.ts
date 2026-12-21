@@ -199,7 +199,7 @@ function readSingleRelation(
         return fnBounds.nextIdx;
       }
       if (second !== undefined && third !== undefined) {
-        relations.push({ schema: second.raw, table: third.raw });
+        relations.push({ schema: cteKey(second), table: cteKey(third) });
       }
       return idx + 5;
     }
@@ -208,10 +208,10 @@ function readSingleRelation(
       dispatchSubRange(tokens, parenEnd, idx + 4, fnBounds.innerEnd, cteNames, relations, pendingRanges, depth);
       return fnBounds.nextIdx;
     }
-    if (second !== undefined) relations.push({ schema: first.raw, table: second.raw });
+    if (second !== undefined) relations.push({ schema: cteKey(first), table: cteKey(second) });
     return idx + 3;
   }
-  if (!suppressCtes || !cteNames.has(cteKey(first))) relations.push({ table: first.raw });
+  if (!suppressCtes || !cteNames.has(cteKey(first))) relations.push({ table: cteKey(first) });
   return idx + 1;
 }
 

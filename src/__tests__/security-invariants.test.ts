@@ -20,6 +20,17 @@ import { PostgresAdapter } from "../adapters/postgresql/postgres-adapter.js";
 import { ConnectionPool } from "../pool/connection-pool.js";
 import { executePgIsolate } from "../codemode/sandbox-ivm.js";
 import { extractSqlRelations } from "../utils/pg-sql-relations.js";
+import { analyzeDdlStatement } from "../adapters/postgresql/adapter-cache.js";
+import {
+  StatsHypothesisSchemaBase,
+  StatsTimeSeriesSchemaBase,
+} from "../adapters/postgresql/schemas/stats/base-schemas.js";
+import { StatsHypothesisSchema } from "../adapters/postgresql/schemas/stats/input.js";
+import { BufferSchema } from "../adapters/postgresql/schemas/postgis/basic-spatial.js";
+import {
+  BatchInsertSchemaBase,
+  VectorInsertSchemaBase,
+} from "../adapters/postgresql/tools/vector/data-insert-schemas.js";
 import { getStatsTools } from "../adapters/postgresql/tools/stats/index.js";
 import { getBackupTools } from "../adapters/postgresql/tools/backup/index.js";
 import { getSchemaTools } from "../adapters/postgresql/tools/schema/index.js";
@@ -1897,5 +1908,153 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const elapsedMs = performance.now() - start;
     expect(rels).toContainEqual({ table: "users" });
     expect(elapsedMs).toBeLessThan(1000);
+  });
+
+  it("blocks pg_show_settings under table-scoped tokens with decoy name arg (Pass 1 H1)", () => {
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_show_settings",
+        { name: "public.allowed", pattern: "%" },
+      ),
+    ).toThrow();
+  });
+
+  it("recognizes pg_object_details object/objectName aliases in scope enforcement (Pass 1 M2)", () => {
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_object_details",
+        { objectName: "public.allowed" },
+      ),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:allowed"] },
+        "pg_object_details",
+        { object: "public.secret" },
+      ),
+    ).toThrow(/table:public:secret/);
+  });
+
+  it("case-folds unquoted identifiers in extractSqlRelations while preserving quoted case (Pass 1 M1)", () => {
+    expect(extractSqlRelations("SELECT * FROM PUBLIC.Users")).toContainEqual({
+      schema: "public",
+      table: "users",
+    });
+    expect(extractSqlRelations('SELECT * FROM "Public"."Users"')).toContainEqual({
+      schema: "Public",
+      table: "Users",
+    });
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "table:public:Users"] },
+        "pg_read_query",
+        { sql: "SELECT * FROM public.Users" },
+      ),
+    ).toThrow(/table:public:users/);
+  });
+
+  it("locks String.prototype.toJSON in Code Mode isolate bootstrap (Pass 1 M3)", async () => {
+    const res = await executePgIsolate({
+      ivmLib: ivm,
+      code: 'try { String.prototype.toJSON = () => "bad"; } catch {} return "x".repeat(200000);',
+      apiBindings: {},
+      effectiveTimeout: 2000,
+      memoryLimitMb: 64,
+    });
+    expect(res.success).toBe(true);
+    expect(typeof res.result).toBe("object");
+    expect((res.result as { truncated?: boolean }).truncated).toBe(true);
+  });
+
+  it("preserves quoted case and flags multi-table DROP/TRUNCATE/SET SCHEMA in analyzeDdlStatement (Pass 1 M4/M5)", () => {
+    expect(
+      analyzeDdlStatement('ALTER TABLE "Analytics"."UserEvents" ADD COLUMN x int'),
+    ).toEqual({
+      targets: [{ schema: "Analytics", table: "UserEvents" }],
+    });
+    expect(analyzeDdlStatement("DROP TABLE users, orders")).toEqual({
+      targets: "all",
+    });
+    expect(analyzeDdlStatement("TRUNCATE TABLE users, orders")).toEqual({
+      targets: "all",
+    });
+    expect(
+      analyzeDdlStatement("ALTER TABLE public.users SET SCHEMA archive"),
+    ).toEqual({
+      targets: "all",
+    });
+  });
+
+  it("exposes stats hypothesis/time-series aliases and rejects invalid numeric params (Pass 1 H2/M6)", () => {
+    expect(
+      StatsHypothesisSchemaBase.parse({
+        table: "scores",
+        column: "val",
+        testType: "z_test",
+        mean: 50,
+        sigma: 10,
+      }),
+    ).toMatchObject({ testType: "z_test", mean: 50, sigma: 10 });
+    expect(
+      StatsTimeSeriesSchemaBase.parse({
+        table: "events",
+        column: "amount",
+        interval: "1 day",
+        filter: "amount > 0",
+      }),
+    ).toMatchObject({ column: "amount", interval: "1 day", filter: "amount > 0" });
+    expect(
+      StatsHypothesisSchema.safeParse({
+        table: "scores",
+        column: "val",
+        hypothesizedMean: "abc",
+      }).success,
+    ).toBe(false);
+    expect(
+      StatsHypothesisSchema.safeParse({
+        table: "scores",
+        column: "val",
+        populationStdDev: true,
+      }).success,
+    ).toBe(false);
+    expect(
+      StatsHypothesisSchema.safeParse({
+        table: "scores",
+        column: "val",
+        limit: "not-a-number",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("rejects non-numeric PostGIS buffer simplify instead of silently defaulting (Pass 1 M7)", () => {
+    expect(
+      BufferSchema.safeParse({
+        table: "places",
+        column: "geom",
+        distance: 100,
+        simplify: "abc",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("exposes transactionId on VectorInsertSchemaBase and BatchInsertSchemaBase (Pass 1 H3)", () => {
+    expect(
+      VectorInsertSchemaBase.parse({
+        table: "docs",
+        column: "emb",
+        vector: [0.1, 0.2],
+        transactionId: "tx_1",
+      }).transactionId,
+    ).toBe("tx_1");
+    expect(
+      BatchInsertSchemaBase.parse({
+        table: "docs",
+        column: "emb",
+        vectors: [{ vector: [0.1, 0.2] }],
+        transactionId: "tx_2",
+      }).transactionId,
+    ).toBe("tx_2");
   });
 });

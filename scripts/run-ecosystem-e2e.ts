@@ -64,7 +64,7 @@ function main(): void {
 
   const wasRunning = isPgBouncerRunning();
   let startedByRunner = false;
-  let exitCode: number;
+  let exitCode = 0;
 
   try {
     if (!wasRunning) {
@@ -112,6 +112,7 @@ function main(): void {
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : String(err);
         console.warn(`Warning: failed to stop postgres-pgbouncer: ${msg}`);
+        if (exitCode === 0) exitCode = 1;
       }
     }
   }
