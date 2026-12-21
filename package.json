@@ -30,7 +30,7 @@
     "typecheck": "node scripts/run-checks.ts typecheck",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage && node scripts/update-badges.ts --coverage-only",
-    "test:e2e": "playwright test --project=api && node scripts/update-badges.ts --e2e-only",
+    "test:e2e": "playwright test --project=api && node scripts/update-badges.ts --e2e-only --allow-partial",
     "test:e2e:ecosystem": "node scripts/run-ecosystem-e2e.ts",
     "test:badges": "node scripts/update-badges.ts",
     "bench": "vitest bench --run --no-file-parallelism",

@@ -1292,6 +1292,16 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       schema: "private",
       table: "secrets",
     });
+    expect(extractSqlRelations("SELECT 1 FROM allowed; ANALYSE secret;")).toEqual([
+      { table: "allowed" },
+      { table: "secret" },
+    ]);
+    expect(extractSqlRelations("VACUUM ANALYSE t")).toEqual([
+      { table: "t" },
+    ]);
+    expect(extractSqlRelations("EXPLAIN ANALYSE SELECT * FROM t")).toEqual([
+      { table: "t" },
+    ]);
     expect(extractSqlRelations("CREATE TABLE public.c (LIKE private.secrets)")).toContainEqual({
       schema: "private",
       table: "secrets",

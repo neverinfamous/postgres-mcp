@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getVectorTools } from "../index.js";
+import { VectorClusterOutputSchema } from "../../../schemas/vector/output.js";
 import type { PostgresAdapter } from "../../../postgres-adapter.js";
 import {
   createMockPostgresAdapter,
@@ -2526,6 +2527,9 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(result.success).toBe(true);
       expect(result.k).toBe(2);
       expect(result.sampleSize).toBe(50);
+      const parsed = VectorClusterOutputSchema.parse(result);
+      expect(parsed.converged).toBe(true);
+      expect(parsed.iterations).toBe(1);
     });
   });
 });

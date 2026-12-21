@@ -19,6 +19,7 @@ export const RELATION_PREDECESSORS = new Set([
   "LOCK",
   "VACUUM",
   "ANALYZE",
+  "ANALYSE",
   "CLUSTER",
   "INHERIT",
   "LIKE",
@@ -31,11 +32,13 @@ export const MULTI_RELATION_CLAUSE_KEYWORDS = new Set([
   "LOCK",
   "VACUUM",
   "ANALYZE",
+  "ANALYSE",
 ]);
 
 export const MAINTENANCE_OPTION_KEYWORDS = new Set([
   "VACUUM",
   "ANALYZE",
+  "ANALYSE",
   "CLUSTER",
 ]);
 

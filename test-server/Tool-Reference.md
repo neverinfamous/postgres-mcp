@@ -29,7 +29,7 @@ Read/write queries (with cursor pagination & MCP progress streaming), optimistic
 | `pg_create_table`             | Create a new table with specified columns and constraints. Supports composite primary keys.                 |
 | `pg_drop_table`               | Drop a table from the database. Supports `IF EXISTS` and `CASCADE`.                                         |
 | `pg_get_indexes`              | List indexes with usage statistics. When table is omitted, lists all database indexes.                      |
-| `pg_create_index`             | Create an index on a table. Supports btree, hash, gin, gist, brin index types.                              |
+| `pg_create_index`             | Create an index on a table. Supports btree, hash, gin, gist, spgist, brin, hnsw, and ivfflat index types.   |
 | `pg_drop_index`               | Drop an index. Supports `IF EXISTS`, `CASCADE`, and `CONCURRENTLY` options.                                 |
 | `pg_list_objects`             | List database objects filtered by type (table, view, function, sequence, index, trigger).                   |
 | `pg_object_details`           | Get detailed metadata for a specific database object (table, view, function, sequence, index).              |

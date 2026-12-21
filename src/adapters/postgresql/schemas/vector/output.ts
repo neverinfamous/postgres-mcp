@@ -210,7 +210,11 @@ export const VectorClusterOutputSchema = z
   .object({
     success: z.boolean().optional().describe("Whether clustering succeeded"),
     k: z.number().optional().describe("Number of clusters"),
-    iterations: z.number().optional().describe("Maximum iterations"),
+    iterations: z.number().optional().describe("Number of iterations executed"),
+    converged: z
+      .boolean()
+      .optional()
+      .describe("Whether K-means converged before max iterations"),
     sampleSize: z.number().optional().describe("Sample size used"),
     centroids: z
       .array(
