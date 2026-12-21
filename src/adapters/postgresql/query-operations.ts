@@ -21,6 +21,7 @@ import {
 import { sanitizePgErrorCause } from "./tools/core/error-helpers.js";
 import {
   analyzeDdlStatement,
+  containsSearchPathChange,
   invalidateCacheForDdl,
   mergeTransactionDdlTargets,
   type MetadataCache,
@@ -113,6 +114,9 @@ export async function executeOnTransactionConnection(
     }
   }
   assertNoCopyProgram(sql);
+  if (matchedRecord !== undefined && containsSearchPathChange(sql)) {
+    matchedRecord.searchPathChanged = true;
+  }
   const ddlChange = analyzeDdlStatement(sql);
   if (ddlChange !== null && matchedRecord !== undefined) {
     matchedRecord.hasDdl = true;
@@ -120,6 +124,9 @@ export async function executeOnTransactionConnection(
       matchedRecord.ddlTargets,
       ddlChange,
     );
+  }
+  if (matchedRecord?.searchPathChanged === true && matchedRecord.hasDdl) {
+    matchedRecord.ddlTargets = "all";
   }
   const startTime = Date.now();
   try {

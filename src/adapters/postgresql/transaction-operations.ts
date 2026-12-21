@@ -59,6 +59,8 @@ export interface TransactionRecord {
   readonly readOnly: boolean;
   readonly ownerKey: string | null;
   hasDdl: boolean;
+  /** Tracks whether `search_path` may have changed within this transaction. */
+  searchPathChanged?: boolean;
   /**
    * [INVARIANT]: Tracks table targets touched by DDL within this transaction.
    * `ROLLBACK TO SAVEPOINT` conservatively preserves recorded targets (over-notifying is safe).

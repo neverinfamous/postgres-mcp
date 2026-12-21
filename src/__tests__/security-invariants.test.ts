@@ -2112,6 +2112,19 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         "SELECT set_config('search_path', 'app', true); ALTER TABLE users ADD COLUMN foo text;",
       ),
     ).toEqual({ targets: "all" });
+    expect(
+      analyzeDdlStatement("DISCARD ALL; ALTER TABLE users ADD COLUMN foo text;"),
+    ).toEqual({ targets: "all" });
+    expect(
+      analyzeDdlStatement(
+        'SELECT "set_config"(\'search_path\', \'app\', false); ALTER TABLE users ADD COLUMN foo text;',
+      ),
+    ).toEqual({ targets: "all" });
+    expect(
+      analyzeDdlStatement(
+        "SELECT set_config(setting_name => 'search_path', new_value => 'app', is_local => false); ALTER TABLE users ADD COLUMN foo text;",
+      ),
+    ).toEqual({ targets: "all" });
   });
 
   it("relaxes numeric fields on MCP-visible PostGIS and index *SchemaBase while keeping strict handler validation", () => {

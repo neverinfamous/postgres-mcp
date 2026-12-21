@@ -203,7 +203,7 @@ export function stripTrailingViewSemicolons(query: string): string {
       }
       continue;
     }
-    if (ch === "$") {
+    if (ch === "$" && (i === 0 || !isIdentPartCode(query.charCodeAt(i - 1)))) {
       const end = trySkipDollarQuote(query, i);
       if (end !== null) {
         i = end;

@@ -1704,6 +1704,7 @@ describe("schema tools — empty param error paths", () => {
       "SELECT $$ it's a test $$;",
       "SELECT $tag$ it's ; a test $tag$;",
       "SELECT E'it\\'s a test';",
+      "SELECT foo$bar$baz;",
     ]) {
       mockAdapter.executeQuery.mockClear();
       mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });

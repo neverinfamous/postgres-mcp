@@ -1260,4 +1260,46 @@ describe("Ltree Tools", () => {
     expect(toolNames).toContain("pg_ltree_convert_column");
     expect(toolNames).toContain("pg_ltree_create_index");
   });
+
+  it("enforces safe int bounds, min(1) lca, and undefined-safe alias fallback", async () => {
+    const queryTool = findTool("pg_ltree_query")!;
+    const overLimit = (await queryTool.handler(
+      { table: "t", column: "p", path: "a", limit: 10_001 },
+      mockContext,
+    )) as { success: boolean };
+    expect(overLimit.success).toBe(false);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ udt_name: "ltree" }] })
+      .mockResolvedValueOnce({ rows: [{ path: "Top" }] });
+    const aliasFallback = (await queryTool.handler(
+      { table: "t", column: "p", path: undefined, pattern: "Top.*" },
+      mockContext,
+    )) as { success: boolean };
+    expect(aliasFallback.success).toBe(true);
+
+    const matchTool = findTool("pg_ltree_match")!;
+    const matchOver = (await matchTool.handler(
+      { table: "t", column: "p", pattern: "*", limit: 999_999_999_999 },
+      mockContext,
+    )) as { success: boolean };
+    expect(matchOver.success).toBe(false);
+
+    const subpathTool = findTool("pg_ltree_subpath")!;
+    for (const badArgs of [
+      { path: "a.b.c", offset: 1.5 },
+      { path: "a.b.c", offset: 0, length: 1e20 },
+    ]) {
+      const res = (await subpathTool.handler(badArgs, mockContext)) as {
+        success: boolean;
+      };
+      expect(res.success).toBe(false);
+    }
+
+    const lcaTool = findTool("pg_ltree_lca")!;
+    const emptyLca = (await lcaTool.handler({ paths: [] }, mockContext)) as {
+      success: boolean;
+    };
+    expect(emptyLca.success).toBe(false);
+  });
 });

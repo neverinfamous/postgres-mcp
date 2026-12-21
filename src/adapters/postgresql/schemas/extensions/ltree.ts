@@ -175,11 +175,11 @@ export const LtreeQuerySchema = z.preprocess(
     const obj = preprocessLtreeTableParams(input);
     if (!isRecord(obj)) return obj;
     const result: Record<string, unknown> = { ...obj };
-    if ("pattern" in result && !("path" in result)) {
+    if (result["pattern"] !== undefined && result["path"] === undefined) {
       result["path"] = result["pattern"];
     }
     // Alias: type -> mode
-    if ("type" in result && !("mode" in result)) {
+    if (result["type"] !== undefined && result["mode"] === undefined) {
       result["mode"] = result["type"];
     }
     // Alias: maxResults -> limit
@@ -201,7 +201,16 @@ export const LtreeQuerySchema = z.preprocess(
         "Query mode: ancestors (@>), descendants (<@), or exact (default: descendants)",
       ),
     schema: z.string().optional().describe("Schema name (default: public)"),
-    limit: z.number().default(50).describe("Maximum results (default: 50)"),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .refine(Number.isSafeInteger, {
+        error: "limit must be a safe integer between 1 and 10000",
+      })
+      .default(50)
+      .describe("Maximum results (default: 50)"),
   }),
 );
 
@@ -214,23 +223,27 @@ export const LtreeSubpathSchema = z.preprocess(
     if (!isRecord(input)) return input;
     const result: Record<string, unknown> = { ...input };
     // Alias: len -> length (PostgreSQL function uses len)
-    if ("len" in input && !("length" in input)) {
-      result["length"] = input["len"];
+    if (result["len"] !== undefined && result["length"] === undefined) {
+      result["length"] = result["len"];
     }
     // Alias: start/from -> offset
-    if ("start" in input && !("offset" in input)) {
-      result["offset"] = input["start"];
-    } else if ("from" in input && !("offset" in input)) {
-      result["offset"] = input["from"];
+    if (result["start"] !== undefined && result["offset"] === undefined) {
+      result["offset"] = result["start"];
+    } else if (result["from"] !== undefined && result["offset"] === undefined) {
+      result["offset"] = result["from"];
     }
     // Default offset to 0 if not provided
     if (result["offset"] === undefined) {
       result["offset"] = 0;
     }
     // Alias: end -> length (calculate length from start/end if both provided)
-    if ("end" in input && !("length" in input) && !("len" in input)) {
+    if (
+      result["end"] !== undefined &&
+      result["length"] === undefined &&
+      result["len"] === undefined
+    ) {
       const start = asNumber(result["offset"], 0);
-      const end = asNumber(input["end"], Number.NaN);
+      const end = asNumber(result["end"], Number.NaN);
       if (Number.isFinite(end)) {
         result["length"] = end - start;
       }
@@ -243,11 +256,23 @@ export const LtreeSubpathSchema = z.preprocess(
       .describe('ltree path (e.g., "Top.Science.Astronomy.Stars")'),
     offset: z
       .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .refine(Number.isSafeInteger, {
+        error: "offset must be a safe 32-bit integer",
+      })
       .describe(
         "Starting position (0-indexed, negative counts from end). Default: 0",
       ),
     length: z
       .number()
+      .int()
+      .min(-2_147_483_648)
+      .max(2_147_483_647)
+      .refine(Number.isSafeInteger, {
+        error: "length must be a safe 32-bit integer",
+      })
       .optional()
       .describe("Number of labels (omit for rest of path). Alias: len"),
   }),
@@ -265,12 +290,12 @@ export const LtreeLcaSchemaBase = z.object({
 
 /**
  * Schema for finding longest common ancestor.
- * Enforces minimum 2 paths; used inside handler try/catch.
+ * Enforces minimum 1 path; used inside handler try/catch.
  */
 export const LtreeLcaSchema = z.object({
   paths: z
     .array(z.string())
-
+    .min(1, { error: "At least 1 path is required" })
     .describe("Array of ltree paths to find common ancestor"),
 });
 
@@ -302,7 +327,16 @@ export const LtreeMatchSchema = z.preprocess(
       .string()
       .describe('lquery pattern (e.g., "*.Science.*" or "Top.*{1,3}.Stars")'),
     schema: z.string().optional().describe("Schema name (default: public)"),
-    limit: z.number().default(50).describe("Maximum results (default: 50)"),
+    limit: z
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .refine(Number.isSafeInteger, {
+        error: "limit must be a safe integer between 1 and 10000",
+      })
+      .default(50)
+      .describe("Maximum results (default: 50)"),
   }),
 );
 
