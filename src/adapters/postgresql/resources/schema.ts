@@ -66,28 +66,32 @@ export function createSchemaResource(
       }
 
       const schema = fenceSchemaInfo(rawSchema);
-      // Enhance tables with statsStale based on modification percentage
-      const enhancedTables = (schema.tables ?? []).map((table: TableInfo) => {
-        const key = `${table.schema ?? "public"}.${table.name}`;
-        const stats = statsMap.get(key);
+      const rawTables = rawSchema.tables ?? [];
+      // Enhance tables with statsStale based on modification percentage (keyed on raw names pre-fencing)
+      const enhancedTables = (schema.tables ?? []).map(
+        (table: TableInfo, idx: number) => {
+          const raw = rawTables[idx] ?? table;
+          const key = `${raw.schema ?? "public"}.${raw.name}`;
+          const stats = statsMap.get(key);
 
-        // statsStale is true if:
-        // 1. Already marked stale (reltuples = -1)
-        // 2. OR modification percentage > 10%
-        let statsStale = table.statsStale === true;
-        if (stats && stats.n_live_tup > 0) {
-          const pctModified =
-            (stats.n_mod_since_analyze / stats.n_live_tup) * 100;
-          if (pctModified > 10) {
-            statsStale = true;
+          // statsStale is true if:
+          // 1. Already marked stale (reltuples = -1)
+          // 2. OR modification percentage > 10%
+          let statsStale = table.statsStale === true;
+          if (stats && stats.n_live_tup > 0) {
+            const pctModified =
+              (stats.n_mod_since_analyze / stats.n_live_tup) * 100;
+            if (pctModified > 10) {
+              statsStale = true;
+            }
           }
-        }
 
-        return {
-          ...table,
-          statsStale,
-        };
-      });
+          return {
+            ...table,
+            statsStale,
+          };
+        },
+      );
 
       return {
         ...schema,

@@ -22,6 +22,7 @@ import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { logger } from "../../../../utils/logger.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   fenceUntrustedContent,
   redactPgSqlLiterals,
@@ -92,10 +93,10 @@ function truncateViewDefinitions(
   const updated = views.map((v) => {
     const next: Record<string, unknown> = { ...v };
     if (typeof v["schema"] === "string") {
-      next["schema"] = sanitizeLogText(v["schema"]);
+      next["schema"] = fenceMetadataIdentifier(v["schema"]);
     }
     if (typeof v["name"] === "string") {
-      next["name"] = sanitizeLogText(v["name"]);
+      next["name"] = fenceMetadataIdentifier(v["name"]);
     }
     const def = v["definition"];
     if (typeof def === "string") {

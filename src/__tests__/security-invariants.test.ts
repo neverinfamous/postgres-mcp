@@ -1256,8 +1256,12 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       { truncateDefinition: 0 },
       createMockRequestContext(),
     )) as { views: Record<string, unknown>[]; truncatedDefinitions?: number };
-    expect(res.views[0]?.["schema"]).toBe("pub lic");
-    expect(res.views[0]?.["name"]).toBe("v _secret");
+    expect(String(res.views[0]?.["schema"])).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\npub lic\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
+    expect(String(res.views[0]?.["name"])).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nv _secret\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     const def = String(res.views[0]?.["definition"]);
     expect(def).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
     expect(def).not.toContain("pwsecret");
@@ -1378,7 +1382,9 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const fnRes = (await listFns.handler({}, createMockRequestContext())) as {
       functions: Record<string, unknown>[];
     };
-    expect(fnRes.functions[0]?.["schema"]).toBe("pub lic");
+    expect(String(fnRes.functions[0]?.["schema"])).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\npub lic\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(String(fnRes.functions[0]?.["arguments"])).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
     expect(String(fnRes.functions[0]?.["arguments"])).not.toContain("secret_arg");
 

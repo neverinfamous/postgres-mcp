@@ -14,6 +14,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
   fenceUntrustedContent,
@@ -49,7 +50,7 @@ function sanitizeCatalogRow(
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...row };
   for (const k of identKeys) {
-    if (typeof next[k] === "string") next[k] = sanitizeLogText(next[k]);
+    if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k]);
   }
   for (const k of sqlKeys) next[k] = sanitizeAndFenceSqlField(next[k]);
   return next;

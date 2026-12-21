@@ -20,7 +20,7 @@ import {
 } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   CreateSchemaSchemaBase,
   CreateSchemaSchema,
@@ -61,7 +61,7 @@ export function createListSchemasTool(
       try {
         schema.parse(params ?? {});
         const schemas = (await adapter.listSchemas()).map((s) =>
-          sanitizeLogText(s),
+          fenceMetadataIdentifier(s),
         );
         return { schemas, count: schemas.length };
       } catch (error: unknown) {
@@ -257,7 +257,7 @@ async function handleListSequences(
       const { total_count: _tc, ...rest } = row;
       const next: Record<string, unknown> = { ...rest };
       for (const k of ["schema", "name", "owned_by"]) {
-        if (typeof next[k] === "string") next[k] = sanitizeLogText(next[k]);
+        if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k]);
       }
       return next;
     });

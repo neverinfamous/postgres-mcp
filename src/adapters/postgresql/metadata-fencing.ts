@@ -72,8 +72,10 @@ export function fenceTableCommentList<
     const next = { ...t };
     const name: unknown = Reflect.get(t, "name");
     const schema: unknown = Reflect.get(t, "schema");
+    const owner: unknown = Reflect.get(t, "owner");
     if (typeof name === "string") Reflect.set(next, "name", fenceMetadataIdentifier(name));
     if (typeof schema === "string") Reflect.set(next, "schema", fenceMetadataIdentifier(schema));
+    if (typeof owner === "string") Reflect.set(next, "owner", fenceMetadataIdentifier(owner));
     if (t.comment !== undefined) next.comment = fenceMetadataComment(t.comment);
     return next;
   });
@@ -120,6 +122,9 @@ export function fenceTableInfo(info: TableInfo): TableInfo {
     name: fenceMetadataIdentifier(info.name),
     ...(info.schema !== undefined
       ? { schema: fenceMetadataIdentifier(info.schema) }
+      : {}),
+    ...(typeof info.owner === "string"
+      ? { owner: fenceMetadataIdentifier(info.owner) }
       : {}),
     ...(info.comment !== undefined
       ? { comment: fenceMetadataComment(info.comment) }
