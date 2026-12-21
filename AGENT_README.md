@@ -47,6 +47,7 @@ postgres-mcp/
 │   ├── generate-server-instructions.ts           # Compiles markdown help into server-instructions.ts
 │   ├── record-bench.mjs                          # Runs Vitest benchmarks and appends JSONL history to docs/benchmarks.jsonl
 │   ├── run-checks.ts                             # Static lint, typecheck, and 500-line ceiling verifier
+│   ├── run-ecosystem-e2e.ts                      # Automated live ecosystem E2E runner (`pnpm run test:e2e:ecosystem`).
 │   ├── update-badges-commit.ts                   # Release-branch check and commit runner for badge updates
 │   ├── update-badges-metrics.ts                  # Zod-validated coverage and Playwright metrics loader
 │   ├── update-badges.ts                          # Updates README test and coverage badges after test runs
@@ -57,12 +58,12 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (30 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (31 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (358 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (13 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (20 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
-│   ├── codemode/ (27 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
+│   ├── codemode/ (28 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
 │   ├── observability/ (12 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
@@ -70,7 +71,7 @@ postgres-mcp/
 │   ├── server/ (15 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (14 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
-│   ├── utils/ (34 files)                         # SQL identifier quoting, error formatting, and token estimation
+│   ├── utils/ (35 files)                         # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
@@ -86,7 +87,7 @@ postgres-mcp/
 │   ├── test-resources.sql                        # Seed SQL for resource test data
 │   └── Tool-Reference.md                         # Complete reference of 320 MCP tools by group
 ├── tests/                                        # Integration and Playwright E2E test suites
-│   ├── e2e/ (57 files)                           # Playwright MCP protocol, auth, and HTTP transport specs
+│   ├── e2e/ (75 files)                           # Playwright MCP protocol, auth, and HTTP transport specs
 │   └── README.md                                 # Test suite organization and execution guide
 ├── AGENT_README.md                               # Agent-optimized repository quick reference
 ├── AGENTS.md                                     # Agent Engineering & Security Invariants — `postgres-mcp`
