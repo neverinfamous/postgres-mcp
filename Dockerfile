@@ -50,10 +50,14 @@ COPY skills/ ./skills/
 COPY package.json ./
 COPY LICENSE ./
 
-# Create non-root user for security
+# Create non-root user for security; keep /app read-only and isolate writable audit state
 RUN addgroup -g 1001 -S appgroup && \
     adduser -u 1001 -S appuser -G appgroup && \
-    chown -R appuser:appgroup /app
+    chown -R root:appgroup /app && \
+    chmod -R a-w /app && \
+    mkdir -p /var/lib/postgres-mcp-audit && \
+    chown appuser:appgroup /var/lib/postgres-mcp-audit && \
+    chmod 0700 /var/lib/postgres-mcp-audit
 
 # Set environment variables (default loopback bind; override with -e HOST=0.0.0.0 + --oauth-enabled or --auth-token)
 ENV NODE_ENV=production

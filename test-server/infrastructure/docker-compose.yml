@@ -144,10 +144,10 @@ services:
     command: >
       --transport http --server-host 0.0.0.0 --tool-filter monitoring
       --metrics-export prometheus --port 3000
-      --audit-log /tmp/exporter-audit.jsonl --audit-reads
+      --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
     environment:
       - POSTGRES_URL=postgresql://${POSTGRES_EXPORTER_USER:-pg_monitor}:${POSTGRES_EXPORTER_PASSWORD:?POSTGRES_EXPORTER_PASSWORD is required}@postgres-server:5432/postgres
-      - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/tmp
+      - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - LOG_LEVEL=warning
