@@ -6,7 +6,11 @@ import {
 } from "@modelcontextprotocol/server";
 import { ZodType } from "zod";
 import { logger } from "../utils/logger.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../utils/pg-sql-redactor.js";
 import { getResourceIcons } from "../utils/icons.js";
 import { isRecord } from "../utils/type-guards.js";
 import { estimateTokens } from "../utils/tokens.js";
@@ -417,7 +421,7 @@ async function invokeResourceSafely(
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
-      `Resource read failed: ${sanitizeLogText(msg)}`,
+      `Resource read failed: ${fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(msg)), 4096)}`,
     );
   }
   return typeof result === "string"

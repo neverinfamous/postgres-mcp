@@ -349,10 +349,20 @@ export function createListExtensionsTool(
           ORDER BY e.extname
         `);
         const extensions = (result.rows ?? []).map((row) => {
-          const desc = row["description"];
-          return typeof desc === "string" && desc !== ""
-            ? { ...row, description: fenceMetadataComment(desc) }
-            : row;
+          const out: Record<string, unknown> = { ...row };
+          if (typeof out["name"] === "string" && out["name"] !== "") {
+            out["name"] = fenceMetadataIdentifier(out["name"]);
+          }
+          if (typeof out["schema"] === "string" && out["schema"] !== "") {
+            out["schema"] = fenceMetadataIdentifier(out["schema"]);
+          }
+          if (typeof out["version"] === "string" && out["version"] !== "") {
+            out["version"] = fenceMetadataComment(out["version"]);
+          }
+          if (typeof out["description"] === "string" && out["description"] !== "") {
+            out["description"] = fenceMetadataComment(out["description"]);
+          }
+          return out;
         });
         return {
           extensions,
