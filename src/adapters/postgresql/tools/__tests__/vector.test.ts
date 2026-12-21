@@ -87,10 +87,7 @@ describe("Vector Tools", () => {
     });
 
     it("should insert vector with additional columns", async () => {
-      // First: existence check (column found), Second: INSERT
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rowsAffected: 1 }); // INSERT
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rowsAffected: 1 }); // INSERT
 
       const tool = findTool("pg_vector_insert");
       await tool!.handler(
@@ -103,9 +100,9 @@ describe("Vector Tools", () => {
         mockContext,
       );
 
-      // Second call (INSERT) should contain $1 placeholder
-      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
       expect(sql).toContain("$1");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
   });
 

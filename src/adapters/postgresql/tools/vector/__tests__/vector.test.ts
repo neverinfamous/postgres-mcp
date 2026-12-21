@@ -491,10 +491,8 @@ describe("Bug Fixes", () => {
 
   describe("pg_vector_insert update mode", () => {
     it("should generate UPDATE when updateExisting is true with conflictValue", async () => {
-      // First: existence check (column found), then UPDATE
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rowsAffected: 1 }); // UPDATE
+      // No pre-flight existence check on happy path — single UPDATE RTT
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rowsAffected: 1 });
 
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -509,11 +507,11 @@ describe("Bug Fixes", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      // Second call (index 1) is the UPDATE
-      const sql = mockAdapter.executeQuery.mock.calls[1][0] as string;
+      const sql = mockAdapter.executeQuery.mock.calls[0][0] as string;
       expect(sql).toContain("UPDATE");
       expect(sql).toContain("SET");
       expect(sql).toContain("WHERE");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
       expect(result.success).toBe(true);
       expect(result.mode).toBe("update");
     });
@@ -536,10 +534,7 @@ describe("Bug Fixes", () => {
     });
 
     it("should return error when update finds no matching row", async () => {
-      // First: existence check (column found), then UPDATE returns 0 rows
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rowsAffected: 0 }); // UPDATE
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rowsAffected: 0 }); // UPDATE
 
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -559,9 +554,9 @@ describe("Bug Fixes", () => {
     });
 
     it("should map dimension mismatch error in updateExisting mode", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
-        .mockRejectedValueOnce(new Error("expected 3 dimensions, not 2"));
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("expected 3 dimensions, not 2"),
+      );
 
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -591,10 +586,9 @@ describe("Bug Fixes", () => {
     });
 
     it("should parse dimension mismatch error from insert", async () => {
-      // First: existence check (column found), then INSERT rejects
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockRejectedValueOnce(new Error("expected 384 dimensions, not 3"));
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("expected 384 dimensions, not 3"),
+      );
 
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -613,12 +607,9 @@ describe("Bug Fixes", () => {
     });
 
     it("should handle NOT NULL constraint violation on insert", async () => {
-      // First: existence check (column found), then INSERT rejects
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockRejectedValueOnce(
-          new Error('null value in column "id" violates not-null constraint'),
-        );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error('null value in column "id" violates not-null constraint'),
+      );
 
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -897,6 +888,9 @@ describe("Object Existence Checks (P154)", () => {
 
   describe("pg_vector_insert", () => {
     it("should return table-not-found error", async () => {
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error('relation "nonexistent" does not exist'),
+      );
       mockTableNotFound();
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -908,6 +902,9 @@ describe("Object Existence Checks (P154)", () => {
     });
 
     it("should return column-not-found error when table exists", async () => {
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error('column "bad_col" of relation "embeddings" does not exist'),
+      );
       mockColumnNotFound();
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
@@ -919,12 +916,10 @@ describe("Object Existence Checks (P154)", () => {
     });
 
     it("should catch relation-not-found from INSERT execution", async () => {
-      // Existence check passes, but INSERT fails (e.g., race condition)
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check passes
-        .mockRejectedValueOnce(
-          new Error('relation "embeddings" does not exist'),
-        );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error('relation "embeddings" does not exist'),
+      );
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "1": 1 }] });
       const tool = tools.find((t) => t.name === "pg_vector_insert")!;
       const result = (await tool.handler(
         { table: "embeddings", column: "vec", vector: [0.1] },
@@ -2592,9 +2587,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
     });
 
     it("pg_vector_insert and pg_vector_batch_insert bind $n::vector params and avoid prototype lookups (M3/M4)", async () => {
-      mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
-        .mockResolvedValueOnce({ rowsAffected: 1 });
+      mockAdapter.executeQuery.mockResolvedValueOnce({ rowsAffected: 1 });
       const insertTool = tools.find((t) => t.name === "pg_vector_insert")!;
       const insertRes = (await insertTool.handler(
         {
@@ -2606,7 +2599,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         mockContext,
       )) as { success: boolean };
       expect(insertRes.success).toBe(true);
-      const insertCall = mockAdapter.executeQuery.mock.calls[1] as [string, unknown[]];
+      const insertCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
       expect(insertCall[0]).toContain("$1::vector");
       expect(insertCall[0]).not.toContain("[0.1,0.2]");
       expect(insertCall[1]).toEqual(["[0.1,0.2]", "a"]);

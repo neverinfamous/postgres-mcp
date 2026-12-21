@@ -62,19 +62,29 @@ export function fenceMetadataIdentifier(id: string): string {
   return SIMPLE_IDENTIFIER_RE.test(id) ? id : fenceMetadataComment(id);
 }
 
+interface FenceableIndexFields {
+  name?: string | undefined;
+  tableName?: string | undefined;
+  schemaName?: string | undefined;
+  predicate?: string | undefined;
+  definition?: string | undefined;
+  columns: string[];
+}
+
 export function fenceIndexColumns<T extends { columns: string[] }>(
   indexes: T[],
+  fenceDefinition = false,
 ): T[] {
   return indexes.map((idx) => {
-    const nextIdx = { ...idx };
-    const name: unknown = Reflect.get(idx, "name");
-    const tableName: unknown = Reflect.get(idx, "tableName");
-    const schemaName: unknown = Reflect.get(idx, "schemaName");
-    const predicate: unknown = Reflect.get(idx, "predicate");
-    if (typeof name === "string") Reflect.set(nextIdx, "name", fenceMetadataIdentifier(name));
-    if (typeof tableName === "string") Reflect.set(nextIdx, "tableName", fenceMetadataIdentifier(tableName));
-    if (typeof schemaName === "string") Reflect.set(nextIdx, "schemaName", fenceMetadataIdentifier(schemaName));
-    if (typeof predicate === "string") Reflect.set(nextIdx, "predicate", fenceMetadataSqlExpr(predicate));
+    const nextIdx = { ...idx } as T & FenceableIndexFields;
+    const typed = idx as T & FenceableIndexFields;
+    if (typeof typed.name === "string") nextIdx.name = fenceMetadataIdentifier(typed.name);
+    if (typeof typed.tableName === "string") nextIdx.tableName = fenceMetadataIdentifier(typed.tableName);
+    if (typeof typed.schemaName === "string") nextIdx.schemaName = fenceMetadataIdentifier(typed.schemaName);
+    if (typeof typed.predicate === "string") nextIdx.predicate = fenceMetadataSqlExpr(typed.predicate);
+    if (fenceDefinition && typeof typed.definition === "string") {
+      nextIdx.definition = fenceMetadataSqlExpr(typed.definition);
+    }
     if (!Array.isArray(idx.columns)) return nextIdx;
     let changed = false;
     const cols = idx.columns.map((col) => {
@@ -142,11 +152,7 @@ export function fenceTableInfo(info: TableInfo): TableInfo {
   const columns = info.columns?.map(fenceColumnInfo);
 
   const indexes = info.indexes
-    ? fenceIndexColumns(info.indexes).map((idx) =>
-        idx.definition !== undefined
-          ? { ...idx, definition: fenceMetadataSqlExpr(idx.definition) }
-          : idx,
-      )
+    ? fenceIndexColumns(info.indexes, true)
     : undefined;
 
   const constraints = info.constraints?.map((c) => {
@@ -209,14 +215,7 @@ export function fenceSchemaInfo(schema: SchemaInfo): SchemaInfo {
       ? { materializedViews: schema.materializedViews.map(fenceTableInfo) }
       : {}),
     ...(schema.indexes !== undefined
-      ? {
-          indexes: fenceIndexColumns<IndexInfo>(schema.indexes).map((idx) => {
-            const def: unknown = Reflect.get(idx, "definition");
-            return typeof def === "string"
-              ? { ...idx, definition: fenceMetadataSqlExpr(def) }
-              : idx;
-          }),
-        }
+      ? { indexes: fenceIndexColumns<IndexInfo>(schema.indexes, true) }
       : {}),
   };
 }

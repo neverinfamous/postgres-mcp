@@ -401,34 +401,34 @@ export class PostgresAdapter extends DatabaseAdapter {
   }
 
   async getSchema(): Promise<SchemaInfo> {
-    return getSchemaInfo((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
+    return getSchemaInfo((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers);
   }
 
   async getAllIndexes(schema?: string): Promise<IndexInfo[]> {
-    return queryAllIndexes((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, schema);
+    return queryAllIndexes((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers, schema);
   }
   async getIndexesPage(schema: string | undefined, limit: number): Promise<{ indexes: IndexInfo[]; totalCount: number }> {
-    return queryIndexesPage((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, schema, limit);
+    return queryIndexesPage((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers, schema, limit);
   }
 
   async listTables(): Promise<TableInfo[]> {
-    return queryListTables((sql, params) => this.executeQuery(sql, params), this.cachedHelpers);
+    return queryListTables((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers);
   }
 
   async describeTable(tableName: string, schemaName = "public"): Promise<TableInfo> {
-    return queryDescribeTable((sql, params) => this.executeQuery(sql, params), this.cachedHelpers, tableName, schemaName);
+    return queryDescribeTable((sql, params) => this.executeReadOnlyPoolQuery(sql, params), this.cachedHelpers, tableName, schemaName);
   }
 
   async listSchemas(): Promise<string[]> {
-    return queryListSchemas((sql, params) => this.executeQuery(sql, params));
+    return queryListSchemas((sql, params) => this.executeReadOnlyPoolQuery(sql, params));
   }
 
   async getTableIndexes(tableName: string, schemaName = "public"): Promise<IndexInfo[]> {
-    return queryTableIndexes((sql, params) => this.executeQuery(sql, params), tableName, schemaName);
+    return queryTableIndexes((sql, params) => this.executeReadOnlyPoolQuery(sql, params), tableName, schemaName);
   }
 
   async isExtensionAvailable(extensionName: string): Promise<boolean> {
-    return queryIsExtensionAvailable((sql, params) => this.executeQuery(sql, params), extensionName);
+    return queryIsExtensionAvailable((sql, params) => this.executeReadOnlyPoolQuery(sql, params), extensionName);
   }
 
   getCapabilities(): AdapterCapabilities {

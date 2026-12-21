@@ -222,6 +222,16 @@ function validateVectorInsertInput(
   return null;
 }
 
+function isMissingObjectError(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code =
+    typeof cause === "object" && cause !== null && "code" in cause
+      ? String(cause.code)
+      : "";
+  if (code === "42P01" || code === "42703") return true;
+  return error instanceof Error && error.message.includes("does not exist");
+}
+
 async function handleVectorInsert(
   adapter: PostgresAdapter,
   params: unknown,
@@ -239,66 +249,40 @@ async function handleVectorInsert(
     const columnName = sanitizeIdentifier(parsed.column);
     const vectorStr = `[${(parsed.vector ?? []).join(",")}]`;
     const txId = parsed.transactionId ?? getOptionalTxId(params);
-
-    const missing = await checkTableAndColumn(
-      adapter,
-      resolvedTable,
-      parsed.column,
-      resolvedSchema ?? "public",
-      txId,
-    );
-    if (missing) return { success: false, recoverable: false, ...missing };
-
-    if (
+    const conflictColumn = parsed.conflictColumn;
+    const conflictValue = parsed.conflictValue;
+    const isUpdate =
       parsed.updateExisting === true &&
-      parsed.conflictColumn !== undefined &&
-      parsed.conflictValue !== undefined
-    ) {
-      try {
-        return await executeVectorUpdate(
-          adapter,
-          tableName,
-          columnName,
-          vectorStr,
-          parsed.conflictColumn,
-          parsed.conflictValue,
-          parsed.additionalColumns,
-          txId,
-        );
-      } catch (error: unknown) {
-        const mapped = mapVectorInsertError(
-          error,
-          columnName,
-          true,
-          "pg_vector_insert",
-          true,
-        );
-        if (mapped !== null) return mapped;
-        throw error;
-      }
-    }
+      conflictColumn !== undefined &&
+      conflictValue !== undefined;
 
-    const columns = [columnName];
-    const values = ["$1::vector"];
-    const params_: unknown[] = [vectorStr];
-    let paramIndex = 2;
-    if (parsed.additionalColumns !== undefined) {
-      for (const [col, val] of Object.entries(parsed.additionalColumns)) {
-        columns.push(sanitizeIdentifier(col));
-        values.push(`$${String(paramIndex++)}`);
-        params_.push(val);
-      }
-    }
-
-    const sql = `INSERT INTO ${tableName} (${columns.join(", ")}) VALUES (${values.join(", ")})`;
     try {
+      if (isUpdate) {
+        return await executeVectorUpdate(adapter, tableName, columnName, vectorStr, conflictColumn, conflictValue, parsed.additionalColumns, txId);
+      }
+      const columns = [columnName];
+      const values = ["$1::vector"];
+      const params_: unknown[] = [vectorStr];
+      let paramIndex = 2;
+      if (parsed.additionalColumns !== undefined) {
+        for (const [col, val] of Object.entries(parsed.additionalColumns)) {
+          columns.push(sanitizeIdentifier(col));
+          values.push(`$${String(paramIndex++)}`);
+          params_.push(val);
+        }
+      }
+      const sql = `INSERT INTO ${tableName} (${columns.join(", ")}) VALUES (${values.join(", ")})`;
       const client = resolveTxClient(adapter, txId);
       const result = client
         ? await adapter.executeOnConnection(client, sql, params_)
         : await adapter.executeQuery(sql, params_);
       return { success: true, rowsAffected: result.rowsAffected };
     } catch (error: unknown) {
-      const mapped = mapVectorInsertError(error, columnName, true);
+      if (isMissingObjectError(error)) {
+        const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+        if (missing) return { success: false, recoverable: false, ...missing };
+      }
+      const mapped = mapVectorInsertError(error, columnName, true, "pg_vector_insert", isUpdate);
       if (mapped !== null) return mapped;
       throw error;
     }

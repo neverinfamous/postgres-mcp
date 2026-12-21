@@ -173,17 +173,18 @@ export function parseIndexExpressions(columnList: string): string[] {
 /**
  * Describe a single table with columns, indexes, constraints, and foreign keys.
  */
-export async function queryDescribeTable(
+const inFlightDescribes = new WeakMap<
+  CacheHelpers,
+  Map<string, Promise<TableInfo>>
+>();
+
+async function fetchDescribeTable(
   executeQuery: QueryExecutor,
   cache: CacheHelpers,
+  cacheKey: string,
   tableName: string,
-  schemaName = "public",
+  schemaName: string,
 ): Promise<TableInfo> {
-  // Performance optimization: return cached result if within TTL
-  const cacheKey = `describe:${schemaName}.${tableName}`;
-  const cached = cache.getCached(cacheKey);
-  if (isTableInfo(cached)) return cached;
-
   // Performance optimization: run all 5 independent queries in parallel.
   // Each query hits different pg_catalog tables with the same (tableName, schemaName)
   // params, so there are no data dependencies between them.
@@ -225,7 +226,6 @@ export async function queryDescribeTable(
     mapConstraintRow(row, parseColumnsArray),
   );
   const foreignKeys = (foreignKeysResult.rows ?? []).map(mapForeignKeyRow);
-
   const columns = enrichColumnsWithKeys(
     columnsResult.rows ?? [],
     constraints,
@@ -243,4 +243,36 @@ export async function queryDescribeTable(
   );
   cache.setCache(cacheKey, tableInfo);
   return tableInfo;
+}
+
+export async function queryDescribeTable(
+  executeQuery: QueryExecutor,
+  cache: CacheHelpers,
+  tableName: string,
+  schemaName = "public",
+): Promise<TableInfo> {
+  // Performance optimization: return cached result if within TTL
+  const cacheKey = `describe:${schemaName}.${tableName}`;
+  const cached = cache.getCached(cacheKey);
+  if (isTableInfo(cached)) return cached;
+
+  let cacheMap = inFlightDescribes.get(cache);
+  if (!cacheMap) {
+    cacheMap = new Map();
+    inFlightDescribes.set(cache, cacheMap);
+  }
+  const existing = cacheMap.get(cacheKey);
+  if (existing) return existing;
+
+  const promise = fetchDescribeTable(
+    executeQuery,
+    cache,
+    cacheKey,
+    tableName,
+    schemaName,
+  ).finally(() => {
+    cacheMap.delete(cacheKey);
+  });
+  cacheMap.set(cacheKey, promise);
+  return promise;
 }
