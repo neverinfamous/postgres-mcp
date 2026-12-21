@@ -75,7 +75,12 @@ export function truncateVector(
   }
   // Show first half and last half (5 each for default maxDisplay = 10)
   const half = Math.floor(maxDisplay / 2);
-  const preview = [...vec.slice(0, half), ...vec.slice(-half)];
+  const preview =
+    half > 0
+      ? [...vec.slice(0, half), ...vec.slice(-half)]
+      : maxDisplay === 1
+        ? vec.slice(0, 1)
+        : [];
   return { preview, dimensions: vec.length, truncated: true };
 }
 
