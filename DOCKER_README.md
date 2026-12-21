@@ -295,7 +295,7 @@ HTTP transport (`MCP 2025-11-25`) requires `ALLOWED_IO_ROOTS` and authentication
 ```bash
 docker run --rm -p 3000:3000 \
   -e POSTGRES_URL=postgres://user:pass@host.docker.internal:5432/db \
-  -e ALLOWED_IO_ROOTS=/tmp \
+  -e ALLOWED_IO_ROOTS=/var/lib/postgres-mcp-audit \
   -e MCP_HOST=0.0.0.0 \
   -e MCP_AUTH_TOKEN=my-secret-token \
   writenotenow/postgres-mcp:latest \
@@ -307,7 +307,7 @@ docker run --rm -p 3000:3000 \
 ```bash
 docker run --rm -p 3000:3000 \
   -e POSTGRES_URL=postgres://user:pass@host.docker.internal:5432/db \
-  -e ALLOWED_IO_ROOTS=/tmp \
+  -e ALLOWED_IO_ROOTS=/var/lib/postgres-mcp-audit \
   -e MCP_HOST=0.0.0.0 \
   -e OAUTH_ENABLED=true \
   -e OAUTH_ISSUER=https://auth.example.com/realms/postgres-mcp \

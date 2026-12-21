@@ -75,6 +75,8 @@ const SQL_EXPR_METADATA_KEYS = new Set([
   "checkClause",
   "definition",
   "indexdef",
+  "partitionKey",
+  "predicate",
 ]);
 
 function fenceRecordFields(
@@ -96,12 +98,17 @@ function fenceRecordFields(
   return out;
 }
 
-function fenceStringArray(arr: unknown, rawParts: string[]): unknown {
+function fenceStringArray(
+  arr: unknown,
+  rawParts: string[],
+  redactSqlExpr = false,
+): unknown {
   if (!Array.isArray(arr)) return arr;
   return arr.map((el: unknown): unknown => {
     if (typeof el === "string" && el.length > 0) {
-      rawParts.push(el);
-      return fenceUntrustedContent(el, 4096);
+      const sanitized = redactSqlExpr ? redactPgSqlLiterals(el) : el;
+      rawParts.push(sanitized);
+      return fenceUntrustedContent(sanitized, 4096);
     }
     return el;
   });
@@ -171,11 +178,11 @@ function fenceTableMetadataInPlace(
       if (!isRecord(item)) return item;
       const itemFenced = fenceRecordFields(
         item,
-        ["name", "type", "definition", "indexdef"],
+        ["name", "type", "definition", "indexdef", "predicate"],
         rawParts,
       );
       return "columns" in itemFenced
-        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawParts) }
+        ? { ...itemFenced, columns: fenceStringArray(itemFenced["columns"], rawParts, true) }
         : itemFenced;
     });
   }

@@ -10,6 +10,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
       POSTGRES_DB: postgres
       POSTGRES_INITDB_ARGS: "--data-checksums"
+      METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}
     command: >
       postgres
       -c wal_level=replica
@@ -20,6 +21,7 @@ services:
       -c track_io_timing=on
     volumes:
       - pg-primary-data:/var/lib/postgresql
+      - ./config/postgres/init-exporter-role.sh:/docker-entrypoint-initdb.d/01-exporter-role.sh:ro
     stop_grace_period: 30s
     mem_limit: 1024m
     logging:
@@ -35,8 +37,8 @@ services:
           {
             "host": "%%host%%",
             "port": 5432,
-            "username": "postgres",
-            "password": "${POSTGRES_PASSWORD:-postgres}",
+            "username": "metrics_exporter",
+            "password": "${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "dbm": true,
@@ -84,8 +86,8 @@ services:
           {
             "host": "%%host%%",
             "port": 5432,
-            "username": "postgres",
-            "password": "${POSTGRES_PASSWORD:-postgres}",
+            "username": "metrics_exporter",
+            "password": "${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}",
             "dbname": "postgres",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "collect_activity_metrics": true,
@@ -155,15 +157,15 @@ services:
       postgres-primary:
         condition: service_healthy
     command: >
-      --transport http --server-host 0.0.0.0 --tool-filter codemode
+      --transport http --server-host 0.0.0.0 --tool-filter monitoring
       --metrics-export prometheus --port 3000
       --audit-log /var/lib/postgres-mcp-audit/exporter-audit.jsonl --audit-reads
-      --postgres postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres-primary:5432/postgres
       --pgbouncer postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@pgbouncer:6432/pgbouncer
     environment:
       - ALLOWED_IO_ROOTS=/var/log/postgres-mcp,/var/lib/postgres-mcp-audit
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
+      - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:-metrics_exporter_pass}@postgres-primary:5432/postgres
       # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
       - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}
       - LOG_LEVEL=warning

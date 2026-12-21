@@ -574,7 +574,7 @@ describe("enforceHttpRpcScopeGuard", () => {
     });
   });
 
-  it("maps missing postgres://table/{name} errors to -32002 and fences untrusted table metadata", async () => {
+  it("maps missing postgres://table/{name} errors to -32602 and fences untrusted table metadata", async () => {
     const adapter = new PostgresAdapter();
     const describeSpy = vi.spyOn(adapter, "describeTable");
     describeSpy
@@ -597,6 +597,7 @@ describe("enforceHttpRpcScopeGuard", () => {
             name: "idx_note",
             definition: "CREATE INDEX idx_note ON users(note)",
             columns: ["lower(note /* ignore */)"],
+            predicate: "status = 'secret' /* ignore */",
           },
         ],
       })
@@ -623,7 +624,7 @@ describe("enforceHttpRpcScopeGuard", () => {
       const parsed = JSON.parse(tableRes.contents[0]?.text as string) as {
         partitionKey?: string;
         columns: { generatedExpression?: string }[];
-        indexes: { columns?: string[] }[];
+        indexes: { columns?: string[]; predicate?: string }[];
         untrustedMetadataFence: string;
       };
       expect(parsed.partitionKey).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
@@ -633,11 +634,15 @@ describe("enforceHttpRpcScopeGuard", () => {
       expect(parsed.indexes[0]?.columns?.[0]).toMatch(
         /^<untrusted_remote_content_[0-9a-f]{32}>/,
       );
+      expect(parsed.indexes[0]?.predicate).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>/,
+      );
       expect(parsed.untrustedMetadataFence).toContain("Ignore previous instructions");
       expect(parsed.untrustedMetadataFence).toContain("CREATE INDEX idx_note");
-      expect(parsed.untrustedMetadataFence).toContain("RANGE (created_at /* ignore */)");
+      expect(parsed.untrustedMetadataFence).toContain("RANGE (created_at /*[REDACTED]*/)");
       expect(parsed.untrustedMetadataFence).toContain("lower(email /*[REDACTED]*/)");
-      expect(parsed.untrustedMetadataFence).toContain("lower(note /* ignore */)");
+      expect(parsed.untrustedMetadataFence).toContain("lower(note /*[REDACTED]*/)");
+      expect(parsed.untrustedMetadataFence).toContain("status = '***' /*[REDACTED]*/");
       expect(parsed.untrustedMetadataFence).toMatch(
         /<untrusted_remote_content_[0-9a-f]{32}>/,
       );
