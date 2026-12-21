@@ -20,6 +20,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   VectorCreateExtensionOutputSchema,
   VectorAddColumnOutputSchema,
@@ -342,10 +343,11 @@ async function checkVectorAddColumnTarget(
 ): Promise<Record<string, unknown> | null> {
   const tableNotFound = (): Record<string, unknown> => ({
     success: false,
-    error: `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+    error: `Table "${sanitizeLogText(parsed.table)}" does not exist in schema "${sanitizeLogText(schemaName)}". Use pg_list_tables to see available tables.`,
     code: "TABLE_NOT_FOUND",
     category: "resource",
     suggestion: "Use pg_list_tables to find available tables",
+    recoverable: false,
   });
   if (parsed.ifNotExists) {
     const checkResult = await adapter.executeQuery(

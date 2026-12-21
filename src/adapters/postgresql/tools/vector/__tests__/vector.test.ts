@@ -2659,5 +2659,47 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(firstInsertParams.length).toBeLessThanOrEqual(60_000);
       expect(secondInsertParams.length).toBeLessThanOrEqual(60_000);
     });
+
+    it("pg_vector_add_column tableNotFound includes recoverable: false", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ tbl_exists: false, col_exists: false }],
+      });
+      const addCol = tools.find((t) => t.name === "pg_vector_add_column")!;
+      const res = (await addCol.handler(
+        {
+          table: "missing_tbl",
+          column: "vec",
+          dimensions: 3,
+          ifNotExists: true,
+        },
+        mockContext,
+      )) as { success: boolean; code: string; recoverable?: boolean; error: string };
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("TABLE_NOT_FOUND");
+      expect(res.recoverable).toBe(false);
+      expect(res.error).toContain("missing_tbl");
+    });
+
+    it("pg_vector_insert recognizes SQLSTATE 3F000 (invalid_schema_name) regardless of locale", async () => {
+      const pgErr = Object.assign(new Error("no existe el esquema"), {
+        cause: { code: "3F000" },
+      });
+      mockAdapter.executeQuery
+        .mockRejectedValueOnce(pgErr)
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [] });
+      const insertTool = tools.find((t) => t.name === "pg_vector_insert")!;
+      const res = (await insertTool.handler(
+        {
+          table: "missing_schema.docs",
+          column: "vec",
+          vector: [0.1, 0.2],
+        },
+        mockContext,
+      )) as { success: boolean; code: string; recoverable?: boolean };
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("TABLE_NOT_FOUND");
+      expect(res.recoverable).toBe(false);
+    });
   });
 });

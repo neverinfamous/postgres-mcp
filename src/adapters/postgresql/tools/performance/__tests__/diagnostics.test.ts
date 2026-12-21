@@ -761,4 +761,54 @@ describe("pg_diagnose_database_performance", () => {
     expect(result.success).toBe(false);
     expect(result.error).toBeDefined();
   });
+
+  it("should fence non-simple top tables identifiers exactly once in recommendations", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ state: "active", count: 5, max_connections: 100 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ heap_read: 100, heap_hit: 99900, ratio: 99.9 }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ total_bytes: 1048576, total_size: "1 MB" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          by_size: [],
+          by_activity: [
+            {
+              schema: "my-schema",
+              table: "weird table",
+              total_scans: 5000,
+              seq_scan: 5000,
+              idx_scan: 0,
+              inserts: 1000,
+              updates: 100,
+              deletes: 0,
+              dead_tuples: 20000,
+            },
+          ],
+        },
+      ],
+    });
+
+    const tool = findTool(tools, "pg_diagnose_database_performance");
+    const result = (await tool.handler({}, mockContext)) as {
+      sections: {
+        topTables: { status: string; recommendations: string[] };
+      };
+    };
+
+    const recs = result.sections.topTables.recommendations;
+    expect(recs).toHaveLength(2);
+    for (const rec of recs) {
+      expect(rec).toMatch(
+        /<untrusted_remote_content_[0-9a-f]{32}>\nmy-schema\.weird table\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+      );
+      expect(rec).not.toContain("&lt;untrusted_remote_content_");
+    }
+  });
 });

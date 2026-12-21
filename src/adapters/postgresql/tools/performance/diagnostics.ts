@@ -344,7 +344,7 @@ async function diagnoseTopTables(
   const recommendations: string[] = [];
 
   // Check for high dead tuple ratios
-  for (const row of byActivity) {
+  for (const row of rawByActivity) {
     const deadTuples = toNum(row["dead_tuples"]);
     const inserts = toNum(row["inserts"]);
     if (deadTuples > 10000 && inserts > 0 && deadTuples / inserts > 0.5) {
@@ -356,7 +356,7 @@ async function diagnoseTopTables(
   }
 
   // Check for seq scan dominance
-  for (const row of byActivity) {
+  for (const row of rawByActivity) {
     const seqScan = toNum(row["seq_scan"]);
     const idxScan = toNum(row["idx_scan"]);
     if (seqScan > 1000 && idxScan === 0) {

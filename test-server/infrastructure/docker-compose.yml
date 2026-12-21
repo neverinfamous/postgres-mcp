@@ -191,7 +191,7 @@ services:
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-wsl2}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
-              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}"
+              "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}"
             },
             "namespace": "postgres_mcp",
             "metrics": ["postgres_mcp*", "gen_ai*", "nodejs*"],
@@ -248,7 +248,7 @@ services:
             "host": "%%host%%",
             "port": 6432,
             "username": "postgres",
-            "password": "${POSTGRES_PASSWORD:-postgres}",
+            "password": "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-wsl2}",
             "tags": ["service:pgbouncer", "env:development"]
           }

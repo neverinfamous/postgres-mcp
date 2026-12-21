@@ -228,7 +228,7 @@ function isMissingObjectError(error: unknown): boolean {
     typeof cause === "object" && cause !== null && "code" in cause
       ? String(cause.code)
       : "";
-  if (code === "42P01" || code === "42703") return true;
+  if (code === "42P01" || code === "42703" || code === "3F000") return true;
   return error instanceof Error && error.message.includes("does not exist");
 }
 

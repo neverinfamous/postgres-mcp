@@ -305,7 +305,7 @@ For remote access, web-based clients, or HTTP-compatible MCP hosts, use Streamab
 node dist/cli.js \
   --transport http \
   --port 3000 \
-  --allowed-io-roots /tmp \
+  --allowed-io-roots /var/lib/postgres-mcp-audit \
   --auth-token my-secret \
   --postgres "postgres://user:pass@localhost:5432/db"
 ```
@@ -315,7 +315,7 @@ node dist/cli.js \
 ```bash
 docker run --rm -p 3000:3000 \
   -e POSTGRES_URL=postgres://user:pass@host.docker.internal:5432/db \
-  -e ALLOWED_IO_ROOTS=/tmp \
+  -e ALLOWED_IO_ROOTS=/var/lib/postgres-mcp-audit \
   -e MCP_HOST=0.0.0.0 \
   -e MCP_AUTH_TOKEN=my-secret \
   writenotenow/postgres-mcp:latest \
@@ -341,7 +341,7 @@ For serverless or horizontal load-balanced deployments where sticky sessions are
 ```bash
 node dist/cli.js \
   --transport http --port 3000 --stateless \
-  --allowed-io-roots /tmp --auth-token my-secret \
+  --allowed-io-roots /var/lib/postgres-mcp-audit --auth-token my-secret \
   --postgres "postgres://user:pass@localhost:5432/db"
 ```
 
@@ -364,11 +364,11 @@ postgres-mcp supports two authentication mechanisms for HTTP transport:
 Lightweight constant-time SHA-256 bearer authentication for development or single-tenant deployments:
 
 ```bash
-node dist/cli.js --transport http --port 3000 --allowed-io-roots /tmp --auth-token my-secret --postgres "postgres://..."
+node dist/cli.js --transport http --port 3000 --allowed-io-roots /var/lib/postgres-mcp-audit --auth-token my-secret --postgres "postgres://..."
 
 # Or via environment variable
 export MCP_AUTH_TOKEN=my-secret
-export ALLOWED_IO_ROOTS=/tmp
+export ALLOWED_IO_ROOTS=/var/lib/postgres-mcp-audit
 node dist/cli.js --transport http --port 3000 --postgres "postgres://..."
 ```
 
@@ -382,7 +382,7 @@ Full OAuth 2.1 with RFC 9728/8414 compliance for production multi-tenant deploym
 node dist/cli.js \
   --transport http \
   --port 3000 \
-  --allowed-io-roots /tmp \
+  --allowed-io-roots /var/lib/postgres-mcp-audit \
   --postgres "postgres://user:pass@localhost:5432/db" \
   --oauth-enabled \
   --oauth-issuer http://localhost:8080/realms/postgres-mcp \
