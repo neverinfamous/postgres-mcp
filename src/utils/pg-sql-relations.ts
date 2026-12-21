@@ -448,6 +448,7 @@ function processRangeDfs(
       continue;
     }
     if (explainState !== "none" && (tok.upper === "ANALYZE" || tok.upper === "ANALYSE")) { explainState = "none"; continue; }
+    if (tok.upper === "LIKE" && tokens[i - 1]?.kind !== "lparen" && tokens[i - 1]?.kind !== "comma") { explainState = "none"; continue; }
     explainState = "none";
     const advancedTo =
       tok.upper === "FROM" || tok.upper === "USING"

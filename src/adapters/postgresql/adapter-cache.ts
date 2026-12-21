@@ -278,7 +278,7 @@ export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
   try {
     return analyzeDdlTokens(tokenizePgSql(sql));
   } catch {
-    return null;
+    return { targets: "all" };
   }
 }
 

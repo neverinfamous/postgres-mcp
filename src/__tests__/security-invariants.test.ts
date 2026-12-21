@@ -2057,4 +2057,18 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       }).transactionId,
     ).toBe("tx_2");
   });
+
+  it("ignores predicate LIKE in extractSqlRelations while preserving CREATE TABLE (LIKE ...) and fails closed in analyzeDdlStatement (Pass 2)", () => {
+    expect(
+      extractSqlRelations(
+        "SELECT * FROM public.users WHERE email LIKE email_pattern",
+      ),
+    ).toEqual([{ schema: "public", table: "users" }]);
+    expect(
+      extractSqlRelations("CREATE TABLE public.copy_t (LIKE public.src_t)"),
+    ).toContainEqual({ schema: "public", table: "src_t" });
+    expect(analyzeDdlStatement("CREATE TABLE t (" + "x int, ".repeat(20_000) + ")")).toEqual({
+      targets: "all",
+    });
+  });
 });

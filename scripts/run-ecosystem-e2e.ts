@@ -69,6 +69,7 @@ function main(): void {
   try {
     if (!wasRunning) {
       console.log("Starting postgres-pgbouncer via Docker Compose ecosystem profile...");
+      startedByRunner = true;
       runDocker(
         [
           "compose",
@@ -83,7 +84,6 @@ function main(): void {
         ],
         "inherit",
       );
-      startedByRunner = true;
     } else {
       console.log("postgres-pgbouncer is already running; reusing existing container.");
     }

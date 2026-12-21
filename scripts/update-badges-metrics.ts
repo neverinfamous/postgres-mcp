@@ -166,6 +166,7 @@ function hasActivePlaywrightFilter(
   if (config === undefined) return false;
   if (config.shard != null || config.grepInvert != null) return true;
   if (typeof config.grep === "string" && config.grep.length > 0) return true;
+  if (Array.isArray(config.grep) && config.grep.length > 0) return true;
   if (
     typeof config.grep === "object" &&
     config.grep !== null &&
