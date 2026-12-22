@@ -25,8 +25,10 @@ import {
 } from "../../../../utils/identifiers.js";
 import {
   fenceUntrustedContent,
+  redactInlineSecrets,
   redactPgSqlLiterals,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
 import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
 import {
@@ -117,12 +119,7 @@ async function handleDumpTable(
         }
       : {}),
     ddl: fenceUntrustedContent(
-      sanitizeLogText(
-        `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`.slice(
-          0,
-          MAX_DUMP_DDL_CHARS,
-        ),
-      ),
+      stripUnsafeControlChars(redactInlineSecrets(`${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`.slice(0, MAX_DUMP_DDL_CHARS)), true),
       MAX_DUMP_DDL_CHARS,
     ),
     type: isPartitionedTable ? "partitioned_table" : "table",

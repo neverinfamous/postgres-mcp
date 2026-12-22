@@ -201,7 +201,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 ### Reporting Rules
 
 - Use ✅ only in inline notes during testing; omit from Final Summary
-- Do not mention what already works well or issues already documented in server-instructions.md and runtime hints
+- Do not mention what already works well or issues already documented in `src/constants/server-instructions/*.md` and runtime hints
 
 ### After Testing
 
@@ -209,7 +209,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 2. **Fix EVERY finding** — not just ❌ Fails, but also ⚠️ Issues including behavioral improvements, missing warnings, error code consistency, 📦 Payload problems (responses that should be truncated or offer a `limit` param) and files listed below. All changes MUST be consistent with other postgres-mcp tools and `code-map.md`
 3. **Scope of fixes** includes corrections to any of:
    - Handler code
-   - `server-instructions.md`
+   - `src/constants/server-instructions/*.md`
    - Test database (`test-database.sql`)
    - This prompt (`test-tools-advanced-backup.md`) and group files (`test-tool-group-backup.md`, `test-tool-group-codemode-backup.md`)
 4. Update the changelog with any changes made (being careful not to create duplicate headers), and commit without pushing.

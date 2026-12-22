@@ -9,8 +9,10 @@ import type { RequestContext } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
 import {
   fenceUntrustedContent,
+  redactInlineSecrets,
   redactPgSqlLiterals,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
 import {
   sanitizeIdentifier,
@@ -146,7 +148,9 @@ export async function dumpViewDdl(
     const definition = viewDefResult.rows?.[0]?.["definition"];
     if (typeof definition === "string") {
       const cappedDef = definition.trim().slice(0, MAX_DUMP_DDL_CHARS);
-      const sanitizedDef = redactPgSqlLiterals(sanitizeLogText(cappedDef));
+      const sanitizedDef = redactPgSqlLiterals(
+        stripUnsafeControlChars(redactInlineSecrets(cappedDef), true),
+      );
       return {
         success: true,
         ddl: fenceUntrustedContent(
@@ -170,8 +174,11 @@ export async function dumpViewDdl(
     partial: true,
     warning: "View definition query failed; returned stub DDL is incomplete.",
     ddl: fenceUntrustedContent(
-      sanitizeLogText(
-        `-- Unable to retrieve ${createType.toLowerCase()} definition\nCREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS SELECT ...;`,
+      stripUnsafeControlChars(
+        redactInlineSecrets(
+          `-- Unable to retrieve ${createType.toLowerCase()} definition\nCREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS SELECT ...;`,
+        ),
+        true,
       ),
       MAX_DUMP_DDL_CHARS,
     ),
@@ -318,7 +325,12 @@ function buildInsertStatements(
   }
   const suffix = truncated ? "\n-- Truncated: output exceeded 100 KB byte cap" : "";
   return {
-    sql: fenceUntrustedContent(sanitizeLogText(lines.join("\n") + suffix)),
+    sql: fenceUntrustedContent(
+      stripUnsafeControlChars(
+        redactInlineSecrets(lines.join("\n") + suffix),
+        true,
+      ),
+    ),
     truncated,
   };
 }

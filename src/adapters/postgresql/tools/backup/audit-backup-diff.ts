@@ -31,11 +31,14 @@ import {
   isRecord,
 } from "../../../../utils/type-guards.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
+  redactInlineSecrets,
   redactPgSqlLiterals,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
-import { MAX_DUMP_DDL_CHARS } from "./dump-helpers.js";
+import { MAX_DUMP_DDL_CHARS, formatDefaultValue } from "./dump-helpers.js";
 import {
   AuditDiffBackupSchemaBase,
   AuditDiffBackupSchema,
@@ -121,12 +124,11 @@ async function fetchLiveTableDdl(
     const currLines = columns.map((col) => {
       let line = `    ${quoteCatalogIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
-        const rawDefault = (
-          typeof col.defaultValue === "string"
-            ? col.defaultValue
-            : JSON.stringify(col.defaultValue)
-        ).slice(0, MAX_DUMP_DDL_CHARS);
-        line += ` DEFAULT ${redactPgSqlLiterals(sanitizeLogText(rawDefault))}`;
+        const rawDefault = formatDefaultValue(col.defaultValue).slice(
+          0,
+          MAX_DUMP_DDL_CHARS,
+        );
+        line += ` DEFAULT ${rawDefault}`;
       }
       if (!col.nullable) line += " NOT NULL";
       return line;
@@ -296,10 +298,34 @@ function hasVolumeChanged(drift: VolumeDrift | undefined): boolean {
 }
 
 function capDiffLines(lines: string[], compact: boolean): string[] {
-  if (compact && lines.length > 50) {
-    return [...lines.slice(0, 50), `... and ${String(lines.length - 50)} more`];
+  const maxLines = compact ? 50 : 500;
+  const out: string[] = [];
+  let totalChars = 0;
+  for (let i = 0; i < lines.length && i < maxLines; i++) {
+    const raw = lines[i] ?? "";
+    const capped =
+      raw.length > MAX_DUMP_DDL_CHARS
+        ? `${raw.slice(0, MAX_DUMP_DDL_CHARS)}...[TRUNCATED]`
+        : raw;
+    if (totalChars + capped.length > MAX_DUMP_DDL_CHARS && out.length > 0) {
+      out.push(`... and ${String(lines.length - i)} more`);
+      return out;
+    }
+    out.push(capped);
+    totalChars += capped.length;
   }
-  return lines;
+  if (lines.length > maxLines) {
+    out.push(`... and ${String(lines.length - maxLines)} more`);
+  }
+  return out;
+}
+
+function fenceDdlText(text: string, nonce: string): string {
+  return fenceUntrustedContent(
+    redactPgSqlLiterals(stripUnsafeControlChars(redactInlineSecrets(text), true)),
+    MAX_DUMP_DDL_CHARS,
+    nonce,
+  );
 }
 
 async function handleAuditDiffBackup(
@@ -320,7 +346,9 @@ async function handleAuditDiffBackup(
 
   const snapshot = await backupManager.getSnapshot(parsed.filename);
   if (!snapshot) {
-    const err = new QueryError(`Snapshot not found: ${parsed.filename}`);
+    const err = new QueryError(
+      `Snapshot not found: ${sanitizeLogText(parsed.filename)}`,
+    );
     Object.assign(err, { code: "RESOURCE_NOT_FOUND" });
     throw err;
   }
@@ -352,6 +380,7 @@ async function handleAuditDiffBackup(
     : undefined;
 
   const compact = parsed.compact;
+  const fenceNonce = createResponseFenceNonce();
   return {
     success: true,
     metadata: snapshot.metadata,
@@ -361,26 +390,20 @@ async function handleAuditDiffBackup(
       diff: {
         ...(additions.length > 0 && {
           additions: capDiffLines(additions, compact).map((line) =>
-            redactPgSqlLiterals(sanitizeLogText(line)),
+            fenceDdlText(line, fenceNonce),
           ),
         }),
         ...(removals.length > 0 && {
           removals: capDiffLines(removals, compact).map((line) =>
-            redactPgSqlLiterals(sanitizeLogText(line)),
+            fenceDdlText(line, fenceNonce),
           ),
         }),
       },
     }),
     ...(volumeDrift !== undefined && { volumeDrift }),
     ...(!compact && {
-      snapshotDdl: fenceUntrustedContent(
-        redactPgSqlLiterals(sanitizeLogText(snapshot.ddl)),
-        MAX_DUMP_DDL_CHARS,
-      ),
-      currentDdl: fenceUntrustedContent(
-        redactPgSqlLiterals(sanitizeLogText(currentDdl)),
-        MAX_DUMP_DDL_CHARS,
-      ),
+      snapshotDdl: fenceDdlText(snapshot.ddl, fenceNonce),
+      currentDdl: fenceDdlText(currentDdl, fenceNonce),
     }),
   };
 }
