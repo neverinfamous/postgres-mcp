@@ -229,7 +229,14 @@ export function extractSequenceOwnedByTarget(
   if (typeof ownedBy !== "string" || ownedBy.trim() === "") return true;
   const parts = ownedBy.split(".").map((p) => p.replace(/"/g, "").trim());
   if (parts.length === 2 && parts[0] && parts[1]) {
-    targets.push({ schema: defaultSchema, table: parts[0] });
+    // [INVARIANT]: Unqualified 2-part `OWNED BY "table"."column"` emitted by
+    // `tools/schema/objects.ts` is resolved by PostgreSQL via `search_path` (`public`),
+    // NOT the sequence's schema; authorize `"public"` alongside `defaultSchema`
+    // (matching `pushReferenceTableTarget`).
+    targets.push({ schema: "public", table: parts[0] });
+    if (defaultSchema !== "public") {
+      targets.push({ schema: defaultSchema, table: parts[0] });
+    }
     return true;
   }
   if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {

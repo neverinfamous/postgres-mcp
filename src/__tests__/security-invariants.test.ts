@@ -2428,6 +2428,21 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         { name: "seq1", schema: "tenant_a", ownedBy: "users.id" },
       ),
     ).toThrow();
+    // F1: unqualified 2-part ownedBy resolves via search_path (public)
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:tenant_a"], token: "t" },
+        "pg_create_sequence",
+        { name: "seq1", schema: "tenant_a", ownedBy: "users.id" },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:tenant_a"], token: "t" },
+        "pg_create_sequence",
+        { name: "seq1", schema: "tenant_a", ownedBy: "tenant_a.users.id" },
+      ),
+    ).not.toThrow();
 
     // M5: db:{name} enforces explicit args.database
     expect(() =>
