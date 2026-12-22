@@ -228,6 +228,7 @@ function populateVectorRecommendations(
   result: VectorResourceData,
   smallTableCount: number,
   nonce: string,
+  indexesTruncated: boolean,
 ): void {
   if (result.columnCount === 0) {
     result.recommendations.push(
@@ -262,7 +263,11 @@ function populateVectorRecommendations(
     }
   }
 
-  if (result.ivfflatIndexCount > 0 && result.hnswIndexCount === 0) {
+  if (
+    !indexesTruncated &&
+    result.ivfflatIndexCount > 0 &&
+    result.hnswIndexCount === 0
+  ) {
     result.recommendations.push(
       "Using IVFFlat indexes only. Consider HNSW for better query performance (higher build cost).",
     );
@@ -272,8 +277,9 @@ function populateVectorRecommendations(
     hnsw: "HNSW (Hierarchical Navigating Small Worlds): Higher recall, faster queries. Best for most use cases. Higher memory and build time. Recommended for production.",
     ivfflat:
       'IVFFlat (Inverted File with Flat compression): Faster to build, lower memory. Requires tuning "lists" parameter (sqrt(rows) recommended). Better for prototyping or resource-constrained environments.',
-    recommendation:
-      result.indexCount === 0
+    recommendation: indexesTruncated
+      ? "Vector index catalog exceeded 200 entries; index-type exclusivity guidance skipped."
+      : result.indexCount === 0
         ? "Start with HNSW for best query performance. Use IVFFlat if build time or memory is a constraint."
         : result.hnswIndexCount > 0 && result.ivfflatIndexCount === 0
           ? "Using HNSW indexes - optimal for query performance."
@@ -290,6 +296,7 @@ function populateFencedVectorData(
   unindexedColumns: UnindexedVectorColumn[],
   smallTableCount: number,
   nonce: string,
+  indexesTruncated: boolean,
 ): void {
   const rawRecommendations: string[] = [];
   const tempResult: VectorResourceData = {
@@ -303,7 +310,12 @@ function populateFencedVectorData(
     unindexedColumns,
     recommendations: rawRecommendations,
   };
-  populateVectorRecommendations(tempResult, smallTableCount, nonce);
+  populateVectorRecommendations(
+    tempResult,
+    smallTableCount,
+    nonce,
+    indexesTruncated,
+  );
 
   // [INVARIANT]: Fence catalog identifiers and pg_get_indexdef SQL only at egress after raw lookups finish.
   result.columnCount = tempResult.columnCount;
@@ -419,6 +431,7 @@ export function createVectorResource(
           unindexedColumns,
           smallTableCount,
           nonce,
+          indexes.length > 200,
         );
         recordVectorTruncationNotes(result, colRes.truncated, catalogsTruncated);
       } catch (err: unknown) {
