@@ -187,6 +187,25 @@ export function createVectorIndexOptimizeTool(
   };
 }
 
+function fenceReducedRowIds(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rows.map((row) => {
+    const { id } = row;
+    return typeof id === "string"
+      ? {
+          ...row,
+          id: fenceUntrustedContent(
+            sanitizeLogText(id.slice(0, 8192)),
+            1024,
+            nonce,
+          ),
+        }
+      : row;
+  });
+}
+
 async function handleTableDimensionReduce(
   adapter: PostgresAdapter,
   table: string,
@@ -247,6 +266,7 @@ async function handleTableDimensionReduce(
 
   const shouldSummarize = summarize ?? true;
   const { reducedRows, originalDim } = buildReducedTableRows(rows, targetDim, seed, shouldSummarize);
+  const fencedRows = fenceReducedRowIds(reducedRows);
   return {
     success: true,
     mode: "table",
@@ -254,8 +274,8 @@ async function handleTableDimensionReduce(
     column,
     originalDimensions: originalDim,
     targetDimensions: targetDim,
-    rowsProcessed: reducedRows.length,
-    rows: reducedRows,
+    rowsProcessed: fencedRows.length,
+    rows: fencedRows,
     ...(truncated ? { truncated: true, truncationNotice: `Results truncated at limit=${String(limitVal)}; additional rows exist.` } : {}),
     method: "random_projection",
     note: "For PCA or UMAP, use external libraries",
