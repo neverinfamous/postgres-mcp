@@ -314,7 +314,7 @@ function populatePostgisRecommendations(
     recommendation: geographyLookupFailed
       ? "Geography column lookup failed; unable to verify whether geography columns are present."
       : columnsTruncated
-        ? "Spatial column catalog exceeded 200 entries; geometry/geography exclusivity guidance skipped."
+        ? "Spatial column catalog exceeded 200 entries per view (geometry_columns/geography_columns); geometry/geography exclusivity guidance skipped."
         : result.geographyCount > 0 && result.geometryCount > 0
           ? "Using both types appropriately. Geometry for local operations, geography for global calculations."
           : result.geographyCount > 0
@@ -429,7 +429,7 @@ async function populatePostgisData(
   if (colRes.columnsTruncated) {
     result.truncated = true;
     result.recommendations.push(
-      "Spatial column analysis stopped at 200 geometry/geography columns (additional columns were not inspected).",
+      "Spatial column analysis stopped at 200 entries per view (geometry_columns/geography_columns); additional columns were not inspected.",
     );
   }
   if (catalogsTruncated) {

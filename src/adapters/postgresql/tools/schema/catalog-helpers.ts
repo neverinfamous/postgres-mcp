@@ -42,7 +42,7 @@ export function sanitizeCatalogRow(
   for (const k of identKeys) {
     if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k], nonce);
   }
-  for (const k of sqlKeys) next[k] = sanitizeAndFenceSqlField(next[k], nonce);
+  for (const k of sqlKeys) { if (typeof next[k] === "string") next[k] = sanitizeAndFenceSqlField(next[k], nonce); }
   return next;
 }
 
