@@ -2702,15 +2702,21 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     expect(rels.some((r) => r.schema === "tenant_b" && r.table === "secrets")).toBe(true);
   });
 
-  it("marks CREATE TEMP/TEMPORARY and SELECT INTO TEMP as session-dirty", () => {
+  it("marks CREATE TEMP/TEMPORARY, SELECT INTO TEMP, and pg_temp.<N> schema objects as session-dirty", () => {
     expect(analyzeTransactionSql("CREATE TEMP TABLE t (id int)").tempObjectCreated).toBe(true);
     expect(analyzeTransactionSql("CREATE TEMPORARY VIEW v AS SELECT 1").tempObjectCreated).toBe(true);
     expect(analyzeTransactionSql("SELECT 1 INTO TEMP t").tempObjectCreated).toBe(true);
+    expect(analyzeTransactionSql("CREATE TABLE pg_temp.t (id int)").tempObjectCreated).toBe(true);
+    expect(analyzeTransactionSql("CREATE TABLE pg_temp_3.t (id int)").tempObjectCreated).toBe(true);
+    expect(analyzeTransactionSql("SELECT 1 INTO pg_temp.t").tempObjectCreated).toBe(true);
     expect(analyzeTransactionSql("SELECT 1").tempObjectCreated).toBe(false);
 
     expect(detectsSessionDirtyingSql("CREATE TEMP TABLE t (id int)")).toBe(true);
     expect(detectsSessionDirtyingSql("CREATE TEMPORARY TABLE t (id int)")).toBe(true);
     expect(detectsSessionDirtyingSql("SELECT 1 INTO TEMP t")).toBe(true);
+    expect(detectsSessionDirtyingSql("CREATE TABLE pg_temp.t (id int)")).toBe(true);
+    expect(detectsSessionDirtyingSql("CREATE TABLE pg_temp_3.t (id int)")).toBe(true);
+    expect(detectsSessionDirtyingSql("SELECT 1 INTO pg_temp.t")).toBe(true);
     expect(detectsSessionDirtyingSql("SELECT id FROM users")).toBe(false);
   });
 

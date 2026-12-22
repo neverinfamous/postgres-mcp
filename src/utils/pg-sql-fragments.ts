@@ -341,11 +341,21 @@ export function sanitizeShellDoubleQuotedArg(
 }
 
 const SESSION_DIRTYING_FN_PRE_RE = /set_config|pg_(?:try_)?advisory_lock/i;
-const SESSION_DIRTYING_TEMP_PRE_RE = /\bTEMP(?:ORARY)?\b/i;
+const SESSION_DIRTYING_TEMP_PRE_RE = /\bTEMP(?:ORARY)?\b|\bpg_temp(?:_\d+)?\b/i;
+const PG_TEMP_SCHEMA_RE = /^pg_temp_\d+$/;
 
 function isTempObjectToken(tok: PgToken | undefined): boolean {
   return (
     tok?.kind === "word" && (tok.upper === "TEMP" || tok.upper === "TEMPORARY")
+  );
+}
+
+function isPgTempSchemaPrefix(tokens: readonly PgToken[], idx: number): boolean {
+  const tok = tokens[idx];
+  return (
+    tokens[idx + 1]?.kind === "dot" &&
+    (tok?.kind === "word" || tok?.kind === "ident") &&
+    (tok.lower === "pg_temp" || PG_TEMP_SCHEMA_RE.test(tok.lower))
   );
 }
 
@@ -370,9 +380,11 @@ function isCreateTempStatement(
 }
 
 function hasSessionDirtyingStatementToken(tokens: readonly PgToken[]): boolean {
+  let inCreate = false;
   for (let t = 0; t < tokens.length; t++) {
     const tok = tokens[t];
     if (t === 0 || tokens[t - 1]?.kind === "semi") {
+      inCreate = tok?.kind === "word" && tok.upper === "CREATE";
       if (tok?.kind === "word" && SESSION_DIRTYING_VERBS.has(tok.upper)) {
         return true;
       }
@@ -380,7 +392,14 @@ function hasSessionDirtyingStatementToken(tokens: readonly PgToken[]): boolean {
         return true;
       }
     }
-    if (tok?.kind === "word" && tok.upper === "INTO" && isTempObjectToken(tokens[t + 1])) {
+    if (inCreate && isPgTempSchemaPrefix(tokens, t)) {
+      return true;
+    }
+    if (
+      tok?.kind === "word" &&
+      tok.upper === "INTO" &&
+      (isTempObjectToken(tokens[t + 1]) || isPgTempSchemaPrefix(tokens, t + 1))
+    ) {
       return true;
     }
   }

@@ -287,13 +287,29 @@ function analyzeSingleStatement(
   return { isDdl: true, schemaWide: true };
 }
 
+const PG_TEMP_SCHEMA_RE = /^pg_temp_\d+$/;
+
+function isPgTempSchemaPrefix(
+  tokens: readonly PgToken[],
+  idx: number,
+  endIdx: number,
+): boolean {
+  if (idx + 1 >= endIdx || tokens[idx + 1]?.kind !== "dot") return false;
+  const tok = tokens[idx];
+  return (
+    (tok?.kind === "word" || tok?.kind === "ident") &&
+    (tok.lower === "pg_temp" || PG_TEMP_SCHEMA_RE.test(tok.lower))
+  );
+}
+
 function createsTempObject(
   tokens: readonly PgToken[],
   startIdx: number,
   endIdx: number,
 ): boolean {
   const first = tokens[startIdx];
-  if (first?.kind === "word" && first.upper === "CREATE") {
+  const isCreate = first?.kind === "word" && first.upper === "CREATE";
+  if (isCreate) {
     let idx = startIdx + 1;
     while (
       idx < endIdx &&
@@ -314,15 +330,21 @@ function createsTempObject(
     }
   }
   for (let i = startIdx; i + 1 < endIdx; i++) {
+    if (isCreate && isPgTempSchemaPrefix(tokens, i, endIdx)) {
+      return true;
+    }
     const tok = tokens[i];
     const next = tokens[i + 1];
-    if (
-      tok?.kind === "word" &&
-      tok.upper === "INTO" &&
-      next?.kind === "word" &&
-      (next.upper === "TEMP" || next.upper === "TEMPORARY")
-    ) {
-      return true;
+    if (tok?.kind === "word" && tok.upper === "INTO") {
+      if (
+        next?.kind === "word" &&
+        (next.upper === "TEMP" || next.upper === "TEMPORARY")
+      ) {
+        return true;
+      }
+      if (isPgTempSchemaPrefix(tokens, i + 1, endIdx)) {
+        return true;
+      }
     }
   }
   return false;
