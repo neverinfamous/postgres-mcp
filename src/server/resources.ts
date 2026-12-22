@@ -233,6 +233,7 @@ export function registerHelpResources(
         uri,
         variables,
       );
+      // [INVARIANT]: Bucket dynamic template metrics under the static URI to bound Prometheus/SQLite cardinality.
       metrics.recordResourceRead("postgres://help/{group}", byteLength);
       return payload;
     },

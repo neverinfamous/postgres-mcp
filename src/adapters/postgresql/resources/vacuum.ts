@@ -159,6 +159,7 @@ function buildVacuumWarnings(
   return warnings;
 }
 
+// [INVARIANT]: Fence identifiers, recommendations, and suggestions only at egress after raw quoting and suggestion generation finish.
 function fenceVacuumOutput(
   vacuumStats: readonly VacuumRow[],
   wraparoundInfo: WraparoundInfo,

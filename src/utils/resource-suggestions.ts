@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — Resource Suggestion Utility
  *
- * Appends actionable suggestions to resource responses based on
+ * Generates actionable suggestions for resource responses based on
  * configurable thresholds. Each suggestion includes severity, message,
  * and an optional action string (SQL or tool call).
  *
@@ -87,7 +87,6 @@ export function generateVacuumSuggestions(
 ): Suggestion[] {
   const suggestions: Suggestion[] = [];
 
-  // Wraparound checks (most critical first)
   if (wraparound) {
     const pct = wraparound.percent_toward_wraparound;
     if (pct > thresholds.wraparoundCriticalPct) {
@@ -105,7 +104,6 @@ export function generateVacuumSuggestions(
     }
   }
 
-  // Per-table dead tuple checks
   for (const table of vacuumStats) {
     if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
 

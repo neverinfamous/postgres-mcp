@@ -204,6 +204,7 @@ async function checkMaintenanceScheduling(
     }
   } catch (err: unknown) {
     const state = getPgSqlState(err);
+    // [INVARIANT]: 42P01/3F000 indicate pg_cron is absent (external_or_none); other SQLSTATEs (e.g., 42501) fail closed to "unknown".
     if (state !== "42P01" && state !== "3F000") {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn("pg_partman cron.job lookup failed", {

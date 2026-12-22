@@ -233,6 +233,7 @@ export function createExtensionSetupPrompt(): PromptDefinition {
       _context: RequestContext,
     ): Promise<string> => {
       const rawExt = args["extensionName"] ?? "pg_stat_statements";
+      // [BOUNDARY]: Restrict extensionName to safe identifier chars before SQL/bash/Markdown interpolation.
       const extensionName = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}$/.test(rawExt)
         ? rawExt
         : "pg_stat_statements";

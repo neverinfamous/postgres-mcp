@@ -202,7 +202,8 @@ function parseRegclassTarget(raw: string): ScopedTarget | null {
   while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
   if (pos === s.length) return { schema: "public", table: first.value };
   if (s[pos] !== ".") return null;
-  for (pos++; pos < s.length && /\s/.test(s[pos] ?? ""); pos++) { /* skip ws */ }
+  pos++;
+  while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
   const second = readRegclassSegment(s, pos);
   return second?.next === s.length ? { schema: first.value, table: second.value } : null;
 }
@@ -426,6 +427,7 @@ function collectNamedRelationTargets(
       return false;
     }
   }
+  // [INVARIANT]: Authorize unqualified sibling tables against every sibling embedded schema when args.schema is omitted.
   if (explicitSchema === undefined && siblingEmbeddedSchemas.size > 0) {
     for (const embSchema of siblingEmbeddedSchemas) {
       if (embSchema === defaultSchema) continue;

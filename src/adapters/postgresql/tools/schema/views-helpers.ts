@@ -73,7 +73,7 @@ export function truncateViewDefinitions(
     }
     const def = v["definition"];
     if (typeof def === "string") {
-      // Bound input before full regex/literal redaction while leaving margin for literal masking
+      // [BOUNDARY]: Bound input to scanCap before regex/literal redaction while leaving margin for literal masking.
       const bounded = def.length > scanCap ? def.slice(0, scanCap) : def;
       const redacted = sanitizeLogText(redactPgSqlLiterals(bounded));
       const isTruncated = def.length > scanCap || redacted.length > effectiveLimit;

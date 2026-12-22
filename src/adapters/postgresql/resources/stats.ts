@@ -179,6 +179,7 @@ export function createStatsResource(
       const truncated = allRows.length > 50;
       const tables = allRows.slice(0, 50).map(mapTableStatsRow);
       const recommendations = buildStatsRecommendations(tables, truncated);
+      // [INVARIANT]: Fence identifiers and ANALYZE actions only at egress after buildStatsRecommendations quotes raw catalog names.
       const nonce = createResponseFenceNonce();
       const fencedTables = tables.map((t) => ({
         ...t,

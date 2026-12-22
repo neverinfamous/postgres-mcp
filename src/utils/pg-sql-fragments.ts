@@ -142,7 +142,8 @@ function validateSafeSqlFragmentTokens(
  *
  * Enforces balanced parentheses, closed literals/comments, zero semicolons,
  * zero raw comments, zero SELECT subqueries, zero mutating/admin verbs,
- * and zero server-I/O or DoS functions.
+ * and zero server-I/O or DoS functions. `allowOnDeleteUpdate` defaults to `false`;
+ * `allowNextval` defaults to `true` (`currval`/`setval`/`pg_sequence_*` are always blocked).
  */
 export function assertSafeSqlFragment(
   fragment: string,
@@ -191,9 +192,8 @@ const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
  * `LIKE`, `INCLUDING`, `EXCLUDING`, `EXCLUDE`, `INHERIT`, `USING`, etc.), string
  * literals, nested parentheses, top-level commas, and non-word/comma/ASCII-digit
  * tokens inside parentheses cannot be smuggled in `pg_create_table` or
- * `pg_create_partitioned_table`. Bare
- * `nextval`/`currval`/`setval`/`pg_sequence_last_value`/`pg_sequence_parameters(...)`
- * calls are blocked by `extractColumnTypeTargets`.
+ * `pg_create_partitioned_table`. `currval`/`setval`/`pg_sequence_*` are blocked
+ * inline; bare or qualified `nextval(...)` calls are blocked by `extractColumnTypeTargets`.
  */
 export function assertSafeColumnType(colType: string): string {
   const { trimmed, tokens } = validateSafeSqlFragmentTokens(

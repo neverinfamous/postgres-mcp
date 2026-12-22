@@ -20,6 +20,7 @@ export const MAX_CATALOG_SQL_CHARS = 4_096;
 export function sanitizeAndFenceSqlField(raw: unknown, nonce?: string): unknown {
   if (typeof raw !== "string") return raw;
   if (raw === "") return "";
+  // [BOUNDARY]: 2x pre-redaction slice leaves margin for redactPgSqlLiterals before final MAX_CATALOG_SQL_CHARS truncation.
   const bounded =
     raw.length > MAX_CATALOG_SQL_CHARS * 2
       ? raw.slice(0, MAX_CATALOG_SQL_CHARS * 2)
@@ -52,6 +53,7 @@ export function resolveCatalogLimit(raw: number | undefined): number {
       `limit must be a non-negative safe integer up to ${String(MAX_CATALOG_LIMIT)}`,
     );
   }
+  // [BOUNDARY]: limit: 0 ("unlimited") is fail-closed capped to MAX_CATALOG_LIMIT rather than returning 0 rows.
   return raw === 0 ? MAX_CATALOG_LIMIT : raw;
 }
 
