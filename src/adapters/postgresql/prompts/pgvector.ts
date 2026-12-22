@@ -69,6 +69,16 @@ FROM ${contentType} ORDER BY embedding <#> query_vector LIMIT 10;
 \`\`\``;
 }
 
+const DISTANCE_OPS_CLASS: Record<string, string> = {
+  cosine: "vector_cosine_ops",
+  l2: "vector_l2_ops",
+  inner_product: "vector_ip_ops",
+};
+
+function getDistanceOpsClass(distanceMetric: string): string {
+  return DISTANCE_OPS_CLASS[distanceMetric] ?? "vector_cosine_ops";
+}
+
 function buildPgvectorPromptText(
   contentType: string,
   dimensions: string,
@@ -110,14 +120,14 @@ ${buildDistanceMetricsSection(contentType, distanceMetric)}
 **HNSW (Best Quality):**
 \`\`\`sql
 CREATE INDEX ON ${contentType}
-USING hnsw (embedding vector_${distanceMetric}_ops)
+USING hnsw (embedding ${getDistanceOpsClass(distanceMetric)})
 WITH (m = 16, ef_construction = 64);
 \`\`\`
 
 **IVFFlat (Faster Build):**
 \`\`\`sql
 CREATE INDEX ON ${contentType}
-USING ivfflat (embedding vector_${distanceMetric}_ops)
+USING ivfflat (embedding ${getDistanceOpsClass(distanceMetric)})
 WITH (lists = 100);
 \`\`\`
 

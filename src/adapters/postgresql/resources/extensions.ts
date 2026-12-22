@@ -114,7 +114,7 @@ export function createExtensionsResource(
                     d.description
                 FROM pg_extension e
                 LEFT JOIN pg_namespace n ON e.extnamespace = n.oid
-                LEFT JOIN pg_description d ON d.objoid = e.oid
+                LEFT JOIN pg_description d ON d.objoid = e.oid AND d.classoid = 'pg_extension'::regclass AND d.objsubid = 0
                 ORDER BY e.extname
             `),
         adapter.executeQuery(`

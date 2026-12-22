@@ -35,6 +35,8 @@ const SESSION_DIRTYING_VERBS = new Set([
   "UNLISTEN",
   "DECLARE",
   "DISCARD",
+  "DO",
+  "CALL",
 ]);
 
 const SESSION_DIRTYING_FUNCTIONS = new Set([

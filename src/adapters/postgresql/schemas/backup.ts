@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { coerceNumber } from "../../../utils/query-helpers.js";
+import { coerceNumber, coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
 
 /**
@@ -191,7 +191,7 @@ export const DumpTableSchemaBase = z.object({
     .number()
     .optional()
     .describe(
-      "Maximum rows to include when includeData is true (default: 500, use 0 for all rows)",
+      "Maximum rows to include when includeData is true (default: 500, max: 10000; 0 uses max cap 10000)",
     ),
 });
 
@@ -199,7 +199,18 @@ export const DumpTableSchema = z.object({
   table: z.string().optional(),
   schema: z.string().optional(),
   includeData: z.boolean().optional(),
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(10_000)
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
 });
 
 export const CopyImportSchema = z.object({

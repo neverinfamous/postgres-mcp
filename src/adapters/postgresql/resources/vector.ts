@@ -11,6 +11,11 @@ import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
 import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
+import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
@@ -56,6 +61,7 @@ interface VectorResourceData {
     recommendation: string;
   };
   recommendations: string[];
+  error?: string;
 }
 
 function createEmptyVectorData(): VectorResourceData {
@@ -224,9 +230,10 @@ function populateVectorRecommendations(
     );
   }
 
+  const unindexedSet = new Set(result.unindexedColumns.map((u) => u.column));
   for (const col of result.vectorColumns) {
-    const isUnindexed = result.unindexedColumns.some(
-      (u) => u.column === `${col.schema}.${col.table}.${col.column}`,
+    const isUnindexed = unindexedSet.has(
+      `${col.schema}.${col.table}.${col.column}`,
     );
     if (col.rowCount > 100000 && isUnindexed) {
       result.recommendations.push(
@@ -357,7 +364,13 @@ export function createVectorResource(
           unindexedColumns,
           smallTableCount,
         );
-      } catch {
+      } catch (err: unknown) {
+        result.error = fenceUntrustedContent(
+          redactPgSqlLiterals(
+            sanitizeLogText(err instanceof Error ? err.message : String(err)),
+          ),
+          4096,
+        );
         result.recommendations.push(
           "Error querying pgvector data. Check permissions on vector columns and indexes.",
         );

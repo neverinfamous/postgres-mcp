@@ -6,15 +6,12 @@
  * and post-commit DDL cache invalidation.
  */
 
-import { AsyncLocalStorage } from "node:async_hooks";
-import type { PoolClient, QueryResult as PgQueryResult } from "pg";
-import type { DdlTableTarget, QueryResult } from "../../types/index.js";
+import type { PoolClient } from "pg";
 import {
   ConnectionError,
   TransactionError,
   ValidationError,
 } from "../../types/index.js";
-import { getAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
 import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import { quoteIdentifier } from "../../utils/identifiers.js";
@@ -25,101 +22,32 @@ import {
   invalidateSchemaCache,
   type MetadataCache,
 } from "./adapter-cache.js";
+import {
+  ALLOWED_ISOLATION_LEVELS,
+  DEFAULT_TX_IDLE_TIMEOUT_MS,
+  executionTxStorage,
+  getAuthorizedTransactionRecord,
+  mapPgQueryResult,
+  registerTrackedTransaction,
+  resolveCurrentOwnerKey,
+  runWithTrackedTransactions,
+  type TransactionRecord,
+} from "./transaction-helpers.js";
 
-const rawIdleMs = process.env["PG_TRANSACTION_IDLE_TIMEOUT_MS"] ?? "300000";
-const parsedIdleMs = /^\d+$/.test(rawIdleMs) ? Number(rawIdleMs) : 300_000;
-export const DEFAULT_TX_IDLE_TIMEOUT_MS =
-  Number.isSafeInteger(parsedIdleMs) && parsedIdleMs >= 1000
-    ? parsedIdleMs
-    : 300_000;
-
-const ALLOWED_ISOLATION_LEVELS = new Set([
-  "READ UNCOMMITTED",
-  "READ COMMITTED",
-  "REPEATABLE READ",
-  "SERIALIZABLE",
-]);
-
-const executionTxStorage = new AsyncLocalStorage<Set<string>>();
-
-/** Run an async operation while tracking transactions started within its scope. */
-export function runWithTrackedTransactions<T>(
-  trackedIds: Set<string>,
-  fn: () => Promise<T>,
-): Promise<T> {
-  return executionTxStorage.run(trackedIds, fn);
-}
-
-/** Register a transaction ID in the current tracked execution scope, if active. */
-export function registerTrackedTransaction(transactionId: string): void {
-  executionTxStorage.getStore()?.add(transactionId);
-}
-
-export interface TransactionRecord {
-  readonly client: PoolClient;
-  readonly readOnly: boolean;
-  readonly ownerKey: string | null;
-  hasDdl: boolean;
-  /** Tracks whether `search_path` may have changed within this transaction. */
-  searchPathChanged?: boolean;
-  /**
-   * [INVARIANT]: Tracks table targets touched by DDL within this transaction.
-   * `ROLLBACK TO SAVEPOINT` conservatively preserves recorded targets (over-notifying is safe).
-   */
-  ddlTargets: Map<string, DdlTableTarget> | "all" | null;
-  readonly createdAt: number;
-  lastUsedAt: number;
-}
+export {
+  DEFAULT_TX_IDLE_TIMEOUT_MS,
+  getAuthorizedTransactionRecord,
+  mapPgQueryResult,
+  registerTrackedTransaction,
+  resolveCurrentOwnerKey,
+  runWithTrackedTransactions,
+  type TransactionRecord,
+};
 
 const inFlightBeginsByRegistry = new WeakMap<
   Map<string, TransactionRecord>,
   number
 >();
-
-export function resolveCurrentOwnerKey(): string | null {
-  const authCtx = getAuthContext();
-  if (!authCtx?.authenticated) {
-    return null;
-  }
-  const iss =
-    typeof authCtx.claims?.iss === "string" && authCtx.claims.iss.length > 0
-      ? authCtx.claims.iss
-      : "";
-  const sub = authCtx.claims?.sub;
-  if (typeof sub === "string" && sub.trim().length > 0) {
-    return JSON.stringify([iss, "sub", sub]);
-  }
-  const clientId = authCtx.claims?.client_id;
-  if (typeof clientId === "string" && clientId.trim().length > 0) {
-    return JSON.stringify([iss, "client", clientId]);
-  }
-  throw new TransactionError(
-    "Authenticated context lacks a non-empty principal identifier (sub or client_id)",
-  );
-}
-
-export function getAuthorizedTransactionRecord(
-  activeTransactions: Map<string, TransactionRecord>,
-  transactionId: string,
-): TransactionRecord | undefined {
-  const record = activeTransactions.get(transactionId);
-  if (!record) {
-    return undefined;
-  }
-  const callerOwner = resolveCurrentOwnerKey();
-  if (record.ownerKey !== null && callerOwner !== record.ownerKey) {
-    throw new TransactionError(
-      `Transaction '${transactionId}' belongs to a different authenticated principal`,
-    );
-  }
-  if (record.ownerKey === null && callerOwner !== null) {
-    throw new TransactionError(
-      `Transaction '${transactionId}' is not accessible to authenticated session`,
-    );
-  }
-  record.lastUsedAt = Date.now();
-  return record;
-}
 
 export async function reapExpiredTransactions(
   activeTransactions: Map<string, TransactionRecord>,
@@ -240,7 +168,8 @@ export async function commitTransaction(
   activeTransactions.delete(transactionId);
   executionTxStorage.getStore()?.delete(transactionId);
   const { client } = record;
-  let destroyClient = false;
+  let destroyClient =
+    record.searchPathChanged === true || record.sessionDirty === true;
 
   try {
     try {
@@ -305,7 +234,8 @@ export async function rollbackTransaction(
   activeTransactions.delete(transactionId);
   executionTxStorage.getStore()?.delete(transactionId);
 
-  let destroyClient = false;
+  let destroyClient =
+    record.searchPathChanged === true || record.sessionDirty === true;
   try {
     await record.client.query("ROLLBACK");
   } catch (err: unknown) {
@@ -395,27 +325,6 @@ export async function rollbackToSavepoint(
   }
 }
 
-export function mapPgQueryResult(
-  result: PgQueryResult<Record<string, unknown>>,
-  executionTimeMs: number,
-): QueryResult {
-  return {
-    rows: result.rows,
-    rowsAffected: result.rowCount ?? undefined,
-    command: result.command,
-    executionTimeMs,
-    fields: result.fields?.map((f) => ({
-      name: f.name,
-      tableID: f.tableID,
-      columnID: f.columnID,
-      dataTypeID: f.dataTypeID,
-      dataTypeSize: f.dataTypeSize,
-      dataTypeModifier: f.dataTypeModifier,
-      format: f.format,
-    })),
-  };
-}
-
 export async function rollbackAllTransactions(
   activeTransactions: Map<string, TransactionRecord>,
 ): Promise<void> {
@@ -424,9 +333,11 @@ export async function rollbackAllTransactions(
   await Promise.allSettled(
     entries.map(async ([id, record]) => {
       executionTxStorage.getStore()?.delete(id);
+      const isDirty =
+        record.searchPathChanged === true || record.sessionDirty === true;
       try {
         await record.client.query("ROLLBACK");
-        record.client.release();
+        record.client.release(isDirty);
         logger.warn(`Rolled back orphaned transaction: ${id}`);
       } catch (err: unknown) {
         logger.error("Failed to rollback orphaned transaction", {
@@ -457,10 +368,12 @@ export async function cleanupTransaction(
   }
   activeTransactions.delete(transactionId);
   executionTxStorage.getStore()?.delete(transactionId);
+  const isDirty =
+    record.searchPathChanged === true || record.sessionDirty === true;
 
   try {
     await record.client.query("ROLLBACK");
-    record.client.release();
+    record.client.release(isDirty);
     logger.warn(
       `Cleaned up orphaned or expired transaction: ${transactionId}`,
       { module: "CODEMODE" as const },

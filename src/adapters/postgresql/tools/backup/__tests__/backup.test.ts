@@ -495,11 +495,27 @@ describe("pg_dump_table", () => {
     const result = (await tool.handler(
       { table: "broken_view" },
       mockContext,
-    )) as { ddl: string; type: string; note: string };
+    )) as { ddl: string; type: string; note: string; partial?: boolean };
 
     expect(result.type).toBe("view");
+    expect(result.partial).toBe(true);
     expect(result.ddl).toContain("Unable to retrieve");
     expect(result.note).toContain("could not be retrieved");
+  });
+
+  it("should reject invalid/out-of-range limit values in pg_dump_table", async () => {
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const badSci = (await tool.handler(
+      { table: "users", includeData: true, limit: 1e21 },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(badSci.success).toBe(false);
+
+    const badStr = (await tool.handler(
+      { table: "users", includeData: false, limit: "abc" },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(badStr.success).toBe(false);
   });
 
   it("should generate partitioned table DDL with RANGE partition", async () => {

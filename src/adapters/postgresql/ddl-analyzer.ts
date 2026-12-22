@@ -380,9 +380,11 @@ export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
 export function analyzeTransactionSql(sql: string): {
   ddlChange: SchemaChangeEvent | null;
   searchPathChanged: boolean;
+  tokens?: readonly PgToken[];
 } {
   try {
-    return analyzeTokens(tokenizePgSql(sql));
+    const tokens = tokenizePgSql(sql);
+    return { ...analyzeTokens(tokens), tokens };
   } catch {
     return { ddlChange: { targets: "all" }, searchPathChanged: true };
   }

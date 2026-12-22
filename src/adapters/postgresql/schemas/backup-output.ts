@@ -29,6 +29,10 @@ export const DumpTableOutputSchema = z
       .optional()
       .describe("INSERT statements when includeData=true"),
     warning: z.string().optional().describe("Warning message"),
+    partial: z
+      .boolean()
+      .optional()
+      .describe("Whether the returned DDL is a degraded fallback"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
   .extend(ErrorResponseFields.shape)

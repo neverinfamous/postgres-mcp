@@ -388,7 +388,7 @@ describe("Extension setup prompts", () => {
     )) as string;
 
     expect(result).toContain("Inner Product (✓ Selected)");
-    expect(result).toContain("vector_inner_product_ops");
+    expect(result).toContain("vector_ip_ops");
   });
 
   it("pg_setup_pgvector should use custom content type and dimensions", async () => {

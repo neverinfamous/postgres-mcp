@@ -845,6 +845,9 @@ describe("Extensions Resource", () => {
 
     expect(result.installedCount).toBe(2);
     expect(result.installedExtensions).toHaveLength(2);
+    const sql = String(mockAdapter.executeQuery.mock.calls[0]?.[0] ?? "");
+    expect(sql).toContain("d.classoid = 'pg_extension'::regclass");
+    expect(sql).toContain("d.objsubid = 0");
   });
 
   it("should recommend critical extensions when missing", async () => {
@@ -3097,8 +3100,10 @@ describe("Vector Resource", () => {
     const resultStr = await resource.handler("postgres://vector", mockContext);
     const result = JSON.parse(resultStr as string) as {
       recommendations: string[];
+      error?: string;
     };
 
+    expect(result.error).toContain("permission denied");
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("Error querying pgvector data"),
     );

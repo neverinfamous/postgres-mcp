@@ -1638,6 +1638,26 @@ describe("Object Tools", () => {
       // Should have schema filter in query
       expect(mockAdapter.executeQuery).toHaveBeenCalled();
     });
+
+    it("should wrap SELECT DISTINCT trigger query before COUNT(*) OVER()", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [
+          {
+            type: "trigger",
+            schema: "public",
+            name: "set_updated_at",
+            owner: "postgres",
+            total_count: 1,
+          },
+        ],
+      });
+
+      const tool = tools.find((t) => t.name === "pg_list_objects")!;
+      await tool.handler({ types: ["trigger"] }, mockContext);
+
+      const sql = String(mockAdapter.executeQuery.mock.calls[0]?.[0] ?? "");
+      expect(sql).toMatch(/COUNT\(\*\)\s+OVER\(\)[\s\S]*FROM\s*\(\s*SELECT\s+DISTINCT/i);
+    });
   });
 
   describe("pg_object_details", () => {

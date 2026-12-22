@@ -21,6 +21,11 @@ import { ConnectionPool } from "../pool/connection-pool.js";
 import { executePgIsolate } from "../codemode/sandbox-ivm.js";
 import { extractSqlRelations } from "../utils/pg-sql-relations.js";
 import { assertSafeColumnType } from "../utils/pg-sql-fragments.js";
+import {
+  commitTransaction,
+  rollbackTransaction,
+  type TransactionRecord,
+} from "../adapters/postgresql/transaction-operations.js";
 import { analyzeDdlStatement } from "../adapters/postgresql/adapter-cache.js";
 import {
   StatsHypothesisSchemaBase,
@@ -2560,5 +2565,89 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(() =>
       authorizeToolCall(tableScoped, "pg_table_sizes", { schema: "public", pattern: "a_b" }),
     ).toThrow();
+  });
+
+  it("decodes E'...' escapes in pg-sql-lexer so setval cannot bypass OAuth schema:* scope (F1)", () => {
+    const schemaScoped = { authenticated: true, scopes: ["write", "schema:public"], token: "t" };
+    const escapedPayloads = [
+      "SELECT setval(E'secret\\x2eseq', 9999)",
+      "SELECT setval(E'secret\\056seq', 9999)",
+      "SELECT setval(E'secret\\u002eseq', 9999)",
+      "SELECT setval(E'secret\\U0000002eseq', 9999)",
+    ];
+    for (const sql of escapedPayloads) {
+      expect(() =>
+        authorizeToolCall(schemaScoped, "pg_write_query", { sql }),
+      ).toThrow();
+    }
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_write_query", {
+        sql: "SELECT setval(E'secret\\x00seq', 1)",
+      }),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(schemaScoped, "pg_write_query", {
+        sql: "SELECT setval(E'secret\\xZZseq', 1)",
+      }),
+    ).toThrow();
+  });
+
+  it("destroys dirty PoolClients on commit and flags DO/CALL as session-dirtying (F2/F3)", async () => {
+    expect(detectsSessionDirtyingSql("DO $$ BEGIN SET search_path TO evil; END; $$")).toBe(true);
+    expect(detectsSessionDirtyingSql("CALL my_proc()")).toBe(true);
+
+    const makeClient = () => ({
+      query: vi.fn().mockResolvedValue({ command: "COMMIT", rows: [] }),
+      release: vi.fn(),
+    });
+    const dirtyClient = makeClient();
+    const txMap = new Map<string, TransactionRecord>([
+      [
+        "tx-dirty",
+        {
+          client: dirtyClient as unknown as TransactionRecord["client"],
+          readOnly: false,
+          ownerKey: null,
+          hasDdl: false,
+          searchPathChanged: true,
+          sessionDirty: true,
+          ddlTargets: null,
+          createdAt: Date.now(),
+          lastUsedAt: Date.now(),
+        },
+      ],
+    ]);
+    await commitTransaction(txMap, "tx-dirty");
+    expect(dirtyClient.release).toHaveBeenCalledWith(true);
+
+    const cleanClient = makeClient();
+    txMap.set("tx-clean", {
+      client: cleanClient as unknown as TransactionRecord["client"],
+      readOnly: false,
+      ownerKey: null,
+      hasDdl: false,
+      ddlTargets: null,
+      createdAt: Date.now(),
+      lastUsedAt: Date.now(),
+    });
+    await commitTransaction(txMap, "tx-clean");
+    expect(cleanClient.release).toHaveBeenCalledWith(false);
+
+    const dirtyRollbackClient = {
+      query: vi.fn().mockResolvedValue({ command: "ROLLBACK", rows: [] }),
+      release: vi.fn(),
+    };
+    txMap.set("tx-dirty-rb", {
+      client: dirtyRollbackClient as unknown as TransactionRecord["client"],
+      readOnly: false,
+      ownerKey: null,
+      hasDdl: false,
+      sessionDirty: true,
+      ddlTargets: null,
+      createdAt: Date.now(),
+      lastUsedAt: Date.now(),
+    });
+    await rollbackTransaction(txMap, "tx-dirty-rb");
+    expect(dirtyRollbackClient.release).toHaveBeenCalledWith(true);
   });
 });

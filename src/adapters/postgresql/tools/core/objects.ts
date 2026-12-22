@@ -118,10 +118,13 @@ function buildObjectCatalogSqls(
   }
   if (selectedTypes.includes("trigger")) {
     sqls.push(`
-      SELECT DISTINCT 'trigger' as type, n.nspname as schema, t.tgname as name, pg_get_userbyid(c.relowner) as owner,
-             COUNT(*) OVER() as total_count
-      FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE NOT t.tgisinternal ${clause} ORDER BY n.nspname, t.tgname${limitSql}`);
+      SELECT type, schema, name, owner, COUNT(*) OVER() as total_count
+      FROM (
+        SELECT DISTINCT 'trigger' as type, n.nspname as schema, t.tgname as name, pg_get_userbyid(c.relowner) as owner
+        FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT t.tgisinternal ${clause}
+      ) distinct_triggers
+      ORDER BY schema, name${limitSql}`);
   }
   return sqls;
 }

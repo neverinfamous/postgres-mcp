@@ -13,6 +13,7 @@ import type { QueryResult, SchemaChangeEvent } from "../../types/index.js";
 import { ConnectionError, QueryError } from "../../types/index.js";
 import { redactPgSqlLiterals, sanitizeLogText } from "../../utils/log-sanitizer.js";
 import { assertNoCopyProgram } from "../../utils/pg-sql-classifier.js";
+import { detectsSessionDirtyingSql } from "../../utils/pg-sql-fragments.js";
 import {
   assertWriteAllowedInContext,
   isReadonlyContextActive,
@@ -114,9 +115,12 @@ export async function executeOnTransactionConnection(
   }
   assertNoCopyProgram(sql);
   if (matchedRecord !== undefined) {
-    const { ddlChange, searchPathChanged } = analyzeTransactionSql(sql);
+    const { ddlChange, searchPathChanged, tokens } = analyzeTransactionSql(sql);
     if (searchPathChanged) {
       matchedRecord.searchPathChanged = true;
+      matchedRecord.sessionDirty = true;
+    } else if (detectsSessionDirtyingSql(sql, tokens)) {
+      matchedRecord.sessionDirty = true;
     }
     if (ddlChange !== null) {
       matchedRecord.hasDdl = true;
