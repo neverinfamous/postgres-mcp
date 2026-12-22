@@ -2711,11 +2711,15 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     expect(analyzeTransactionSql("SELECT 1 INTO pg_temp.t").tempObjectCreated).toBe(true);
     expect(analyzeTransactionSql("SELECT 1 INTO TABLE pg_temp.t").tempObjectCreated).toBe(true);
     expect(analyzeTransactionSql("SELECT 1 INTO TABLE pg_temp_3.t").tempObjectCreated).toBe(true);
+    expect(analyzeTransactionSql("SELECT 1 INTO LOCAL TEMP t").tempObjectCreated).toBe(true);
+    expect(analyzeTransactionSql("SELECT 1 INTO GLOBAL TEMPORARY TABLE t").tempObjectCreated).toBe(true);
     expect(analyzeTransactionSql("SELECT 1").tempObjectCreated).toBe(false);
 
     expect(detectsSessionDirtyingSql("CREATE TEMP TABLE t (id int)")).toBe(true);
     expect(detectsSessionDirtyingSql("CREATE TEMPORARY TABLE t (id int)")).toBe(true);
     expect(detectsSessionDirtyingSql("SELECT 1 INTO TEMP t")).toBe(true);
+    expect(detectsSessionDirtyingSql("SELECT 1 INTO LOCAL TEMP t")).toBe(true);
+    expect(detectsSessionDirtyingSql("SELECT 1 INTO GLOBAL TEMPORARY TABLE t")).toBe(true);
     expect(detectsSessionDirtyingSql("CREATE TABLE pg_temp.t (id int)")).toBe(true);
     expect(detectsSessionDirtyingSql("CREATE TABLE pg_temp_3.t (id int)")).toBe(true);
     expect(detectsSessionDirtyingSql("SELECT 1 INTO pg_temp.t")).toBe(true);

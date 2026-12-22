@@ -334,15 +334,22 @@ function createsTempObject(
       return true;
     }
     const tok = tokens[i];
-    const next = tokens[i + 1];
     if (tok?.kind === "word" && tok.upper === "INTO") {
+      let intoTargetIdx = i + 1;
       if (
-        next?.kind === "word" &&
-        (next.upper === "TEMP" || next.upper === "TEMPORARY")
+        tokens[intoTargetIdx]?.kind === "word" &&
+        (tokens[intoTargetIdx]?.upper === "GLOBAL" ||
+          tokens[intoTargetIdx]?.upper === "LOCAL")
+      ) {
+        intoTargetIdx++;
+      }
+      const intoMod = tokens[intoTargetIdx];
+      if (
+        intoMod?.kind === "word" &&
+        (intoMod.upper === "TEMP" || intoMod.upper === "TEMPORARY")
       ) {
         return true;
       }
-      let intoTargetIdx = i + 1;
       if (tokens[intoTargetIdx]?.kind === "word" && tokens[intoTargetIdx]?.upper === "UNLOGGED") {
         intoTargetIdx++;
       }

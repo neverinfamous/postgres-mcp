@@ -397,6 +397,13 @@ function hasSessionDirtyingStatementToken(tokens: readonly PgToken[]): boolean {
     }
     if (tok?.kind === "word" && tok.upper === "INTO") {
       let intoTargetIdx = t + 1;
+      if (
+        tokens[intoTargetIdx]?.kind === "word" &&
+        (tokens[intoTargetIdx]?.upper === "GLOBAL" ||
+          tokens[intoTargetIdx]?.upper === "LOCAL")
+      ) {
+        intoTargetIdx++;
+      }
       if (isTempObjectToken(tokens[intoTargetIdx])) {
         return true;
       }
