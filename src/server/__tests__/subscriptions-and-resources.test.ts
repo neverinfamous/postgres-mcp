@@ -509,6 +509,7 @@ describe("SubscriptionManager Optimization & Hardening", () => {
       { name: "test-table-index", version: "4.0.0" },
       { capabilities: { resources: { subscribe: true } } },
     );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
     const sendSpy = vi
       .spyOn(server.server, "sendResourceUpdated")
       .mockResolvedValue(undefined);
