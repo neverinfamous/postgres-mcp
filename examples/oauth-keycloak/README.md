@@ -37,7 +37,7 @@ If you already run Keycloak 26.8.3 locally on the host:
 # Terminal 2: Start postgres-mcp on localhost with OAuth 2.1 enabled
 node dist/cli.js \
   --transport http --port 3000 \
-  --allowed-io-roots /tmp \
+  --allowed-io-roots /var/lib/postgres-mcp-audit \
   --postgres "postgres://postgres:postgres@localhost:5432/postgres" \
   --oauth-enabled \
   --oauth-issuer http://localhost:8080/realms/postgres-mcp \
