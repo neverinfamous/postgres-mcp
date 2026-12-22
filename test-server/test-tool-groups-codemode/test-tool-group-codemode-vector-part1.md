@@ -256,7 +256,7 @@ vector Tool Group (16 tools +1 for code mode)
 **Domain and Zod error paths (🔴):**
 
 9. 🔴 `pg_vector_search({table: "nonexistent_xyz", column: "v", vector: [1,0,0]})` → `{success: false, error: "..."}` handler error
-10. 🔴 `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
+10. 🔴 `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (not raw MCP `-32602`)
 11. 🔴 `pg_vector_insert({})` → verify structured P154 error response or valid defaults
 12. 🔴 `pg_vector_batch_insert({})` → verify structured P154 error response or valid defaults
 13. 🔴 `pg_vector_create_extension({})` → verify structured P154 error response or valid defaults

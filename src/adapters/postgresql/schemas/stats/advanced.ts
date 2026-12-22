@@ -19,9 +19,9 @@ export const StatsOutliersSchemaBase = z.object({
   column: z.string().describe("Numeric column to analyze"),
   col: z.string().optional().describe("Alias for column"),
   method: z
-    .enum(["iqr", "zscore"])
+    .string()
     .optional()
-    .describe("Detection method (default: iqr)"),
+    .describe("Detection method: 'iqr' or 'zscore' (default: iqr)"),
   threshold: z
     .unknown()
     .optional()
@@ -51,9 +51,9 @@ export const StatsTopNSchemaBase = z.object({
     .optional()
     .describe("Number of top values (default: 10, max: 100)"),
   direction: z
-    .enum(["asc", "desc"])
+    .string()
     .optional()
-    .describe("Sort direction (default: desc)"),
+    .describe("Sort direction: 'asc' or 'desc' (default: desc)"),
   selectColumns: z
     .array(z.string())
     .optional()
@@ -110,6 +110,7 @@ export const StatsSummarySchemaBase = z.object({
 export const StatsOutliersSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsOutliersSchemaBase.extend({
+    method: z.enum(["iqr", "zscore"]).optional(),
     limit: z.preprocess(
       coerceStrictNumber,
       z
@@ -140,6 +141,7 @@ export const StatsOutliersSchema = z.preprocess(
 export const StatsTopNSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsTopNSchemaBase.extend({
+    direction: z.enum(["asc", "desc"]).optional(),
     n: z.preprocess(
       coerceStrictNumber,
       z.number().int().min(1).max(100).refine(Number.isSafeInteger).optional(),

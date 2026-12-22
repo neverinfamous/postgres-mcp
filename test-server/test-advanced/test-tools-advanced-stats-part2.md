@@ -301,4 +301,5 @@ return {
 
 ### Final Cleanup
 
-Confirm `test_measurements` row count is still 640 (post-resource-seed baseline).
+- Run `DROP TABLE IF EXISTS stress_no_num;` and verify no `stress_*` tables remain.
+- Confirm `test_measurements` row count is still 640 (post-resource-seed baseline).

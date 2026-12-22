@@ -2191,13 +2191,13 @@ describe("CopyExportSchema", () => {
     expect(result.query).toContain("500");
   });
 
-  it("should use explicit limit 0 for no limit", () => {
+  it("should cap explicit limit 0 at max export limit (10000)", () => {
     const result = CopyExportSchema.parse({
       table: "users",
       limit: 0,
     });
-    expect(result.effectiveLimit).toBeUndefined();
-    expect(result.query).not.toContain("LIMIT");
+    expect(result.effectiveLimit).toBe(10_000);
+    expect(result.query).toContain("LIMIT 10000");
   });
 
   it("should append LIMIT to custom query if not present", () => {

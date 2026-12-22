@@ -64,10 +64,24 @@ import {
 } from "../extensions/pgcrypto.js";
 import { StatsRankSchema, StatsRankSchemaBase } from "../stats/window.js";
 import {
+  AuditListBackupsSchema,
+  AuditListBackupsSchemaBase,
+  CopyExportSchema,
+  CopyExportSchemaBase,
+  CreateBackupPlanSchema,
+  CreateBackupPlanSchemaBase,
+  DumpTableSchema,
+  DumpTableSchemaBase,
+  PhysicalBackupSchema,
+  PhysicalBackupSchemaBase,
+} from "../backup.js";
+import {
   StatsDistinctSchemaBase,
   StatsFrequencySchemaBase,
+  StatsOutliersSchema,
   StatsOutliersSchemaBase,
   StatsSummarySchemaBase,
+  StatsTopNSchema,
   StatsTopNSchemaBase,
 } from "../stats/advanced.js";
 import { createListExtensionsTool } from "../../tools/core/objects.js";
@@ -350,5 +364,48 @@ describe("dual-schema registration vs. handler bounds", () => {
       expect(schema.shape).toHaveProperty("filter");
     }
     expect(StatsSummarySchemaBase.shape).toHaveProperty("filter");
+  });
+
+  it("relaxes backup *SchemaBase numeric scalars and stats *SchemaBase enums while keeping handler validation strict", () => {
+    // CopyExportSchemaBase / CopyExportSchema
+    expect(CopyExportSchemaBase.safeParse({ limit: "abc" }).success).toBe(true);
+    expect(CopyExportSchema.parse({ table: "t", limit: "10" }).effectiveLimit).toBe(10);
+    expect(CopyExportSchema.safeParse({ table: "t", limit: "abc" }).success).toBe(false);
+
+    // CreateBackupPlanSchemaBase / CreateBackupPlanSchema
+    expect(CreateBackupPlanSchemaBase.safeParse({ retention: "abc" }).success).toBe(true);
+    expect(CreateBackupPlanSchema.parse({ retention: "7" }).retention).toBe(7);
+    expect(CreateBackupPlanSchema.safeParse({ retention: "abc" }).success).toBe(false);
+
+    // PhysicalBackupSchemaBase / PhysicalBackupSchema
+    expect(PhysicalBackupSchemaBase.safeParse({ compress: "abc" }).success).toBe(true);
+    expect(PhysicalBackupSchema.parse({ compress: "6" }).compress).toBe(6);
+    expect(PhysicalBackupSchema.safeParse({ compress: "abc" }).success).toBe(false);
+
+    // DumpTableSchemaBase / DumpTableSchema
+    expect(DumpTableSchemaBase.safeParse({ limit: "abc" }).success).toBe(true);
+    expect(DumpTableSchema.parse({ table: "t", limit: "25" }).limit).toBe(25);
+    expect(DumpTableSchema.safeParse({ table: "t", limit: "abc" }).success).toBe(false);
+
+    // AuditListBackupsSchemaBase / AuditListBackupsSchema
+    expect(AuditListBackupsSchemaBase.safeParse({ limit: "abc" }).success).toBe(true);
+    expect(AuditListBackupsSchema.parse({ limit: "15" }).limit).toBe(15);
+    expect(AuditListBackupsSchema.safeParse({ limit: "abc" }).success).toBe(false);
+
+    // StatsOutliersSchemaBase / StatsOutliersSchema
+    expect(
+      StatsOutliersSchemaBase.safeParse({ table: "t", column: "v", method: "invalid" }).success,
+    ).toBe(true);
+    expect(
+      StatsOutliersSchema.safeParse({ table: "t", column: "v", method: "invalid" }).success,
+    ).toBe(false);
+
+    // StatsTopNSchemaBase / StatsTopNSchema
+    expect(
+      StatsTopNSchemaBase.safeParse({ table: "t", column: "v", direction: "sideways" }).success,
+    ).toBe(true);
+    expect(
+      StatsTopNSchema.safeParse({ table: "t", column: "v", direction: "sideways" }).success,
+    ).toBe(false);
   });
 });

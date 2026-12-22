@@ -100,7 +100,7 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - POSTGRES_DATABASE=${POSTGRES_DB:-postgres}
-      - ALLOWED_IO_ROOTS=/tmp
+      - ALLOWED_IO_ROOTS=/var/lib/postgres-mcp-audit
       - OAUTH_ENABLED=true
       - OAUTH_ISSUER=http://localhost:8080/realms/postgres-mcp
       - OAUTH_AUDIENCE=postgres-mcp-client

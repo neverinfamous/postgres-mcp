@@ -240,11 +240,11 @@ vector Tool Group (16 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 rows, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
+**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 base rows / 75 with `test-resources.sql`, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
 
 **Checklist** (Use Code Mode for vector operations to avoid truncation):
 
-1. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count: 50}`
+1. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count: 50}` (or `count: 75` with `test-resources.sql`)
 2. `pg_vector_validate({vector: [1.0, 2.0, 3.0]})` → `{valid: true, vectorDimensions: 3}`
 3. `pg_vector_validate({vector: []})` → `{valid: true, vectorDimensions: 0}`
 4. `pg_vector_cluster()` → verify happy path expected behavior

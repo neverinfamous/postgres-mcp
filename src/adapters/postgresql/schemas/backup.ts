@@ -76,7 +76,7 @@ export const CopyExportSchemaBase = z.object({
   header: z.boolean().optional().describe("Include header row (default: true)"),
   delimiter: z.string().optional().describe("Field delimiter"),
   limit: z
-    .number()
+    .unknown()
     .optional()
     .describe(
       "Maximum number of rows to export (default: 500, max: 10000; 0 uses max cap 10000)",
@@ -201,7 +201,7 @@ export const CreateBackupPlanSchemaBase = z.object({
     .optional()
     .describe("Backup frequency (hourly, daily, weekly) (default: daily)"),
   retention: z
-    .number()
+    .unknown()
     .optional()
     .describe("Number of backups to retain (default: 7)"),
 });
@@ -226,7 +226,7 @@ export const PhysicalBackupSchemaBase = z.object({
   targetDir: z.string().optional().describe("Target directory for backup"),
   format: z.string().optional().describe("Backup format (plain, tar)"),
   checkpoint: z.string().optional().describe("Checkpoint mode (fast, spread)"),
-  compress: z.number().optional().describe("Compression level 0-9"),
+  compress: z.unknown().optional().describe("Compression level 0-9"),
 });
 
 export const PhysicalBackupSchema = z.object({
@@ -255,7 +255,7 @@ export const DumpTableSchemaBase = z.object({
     .optional()
     .describe("Include INSERT statements for table data"),
   limit: z
-    .number()
+    .unknown()
     .optional()
     .describe(
       "Maximum rows to include when includeData is true (default: 500, max: 10000; 0 uses max cap 10000)",
@@ -325,7 +325,7 @@ export const AuditListBackupsSchemaBase = z.object({
   tool: z.string().optional().describe("Filter by tool name"),
   target: z.string().optional().describe("Filter by target object name"),
   limit: z
-    .number()
+    .unknown()
     .optional()
     .describe(
       "Max snapshots to return (default: 20, max: 500, use 0 for unlimited up to 500)",
