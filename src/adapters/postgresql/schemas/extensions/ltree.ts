@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
 
@@ -80,16 +81,22 @@ export const LtreeQuerySchemaBase = z.object({
     .describe('ltree path to query (e.g., "Top.Science.Astronomy")'),
   pattern: z.string().optional().describe("Alias for path"),
   mode: z
-    .enum(["ancestors", "descendants", "exact"])
+    .string()
     .optional()
     .describe("Query mode: ancestors, descendants (default), or exact"),
   type: z
-    .enum(["ancestors", "descendants", "exact"])
+    .string()
     .optional()
     .describe("Alias for mode"),
   schema: z.string().optional().describe("Schema name (default: public)"),
-  limit: z.number().optional().describe("Maximum results"),
-  maxResults: z.number().optional().describe("Alias for limit"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum results"),
+  maxResults: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for limit"),
 });
 
 /**
@@ -101,17 +108,29 @@ export const LtreeSubpathSchemaBase = z.object({
     .optional()
     .describe('ltree path (e.g., "Top.Science.Astronomy.Stars")'),
   offset: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Starting position (0-indexed, negative counts from end)"),
-  start: z.number().optional().describe("Alias for offset"),
-  from: z.number().optional().describe("Alias for offset"),
+  start: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for offset"),
+  from: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for offset"),
   length: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Number of labels (omit for rest of path)"),
-  len: z.number().optional().describe("Alias for length"),
-  end: z.number().optional().describe("End index (calculates length)"),
+  len: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for length"),
+  end: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("End index (calculates length)"),
 });
 
 /**
@@ -130,8 +149,14 @@ export const LtreeMatchSchemaBase = z.object({
   query: z.string().optional().describe("Alias for pattern"),
   lquery: z.string().optional().describe("Alias for pattern"),
   schema: z.string().optional().describe("Schema name (default: public)"),
-  limit: z.number().optional().describe("Maximum results"),
-  maxResults: z.number().optional().describe("Alias for limit"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum results"),
+  maxResults: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Alias for limit"),
 });
 
 /**
@@ -202,14 +227,18 @@ export const LtreeQuerySchema = z.preprocess(
       ),
     schema: z.string().optional().describe("Schema name (default: public)"),
     limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(10_000)
-      .refine(Number.isSafeInteger, {
-        error: "limit must be a safe integer between 1 and 10000",
-      })
-      .default(50)
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1)
+          .max(10_000)
+          .refine(Number.isSafeInteger, {
+            error: "limit must be a safe integer between 1 and 10000",
+          })
+          .default(50),
+      )
       .describe("Maximum results (default: 50)"),
   }),
 );
@@ -242,8 +271,8 @@ export const LtreeSubpathSchema = z.preprocess(
       result["length"] === undefined &&
       result["len"] === undefined
     ) {
-      const start = result["offset"];
-      const end = result["end"];
+      const start = coerceStrictNumber(result["offset"]);
+      const end = coerceStrictNumber(result["end"]);
       if (
         typeof start === "number" &&
         Number.isFinite(start) &&
@@ -262,25 +291,33 @@ export const LtreeSubpathSchema = z.preprocess(
       .string()
       .describe('ltree path (e.g., "Top.Science.Astronomy.Stars")'),
     offset: z
-      .number()
-      .int()
-      .min(-2_147_483_648)
-      .max(2_147_483_647)
-      .refine(Number.isSafeInteger, {
-        error: "offset must be a safe 32-bit integer",
-      })
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(-2_147_483_648)
+          .max(2_147_483_647)
+          .refine(Number.isSafeInteger, {
+            error: "offset must be a safe 32-bit integer",
+          }),
+      )
       .describe(
         "Starting position (0-indexed, negative counts from end). Default: 0",
       ),
     length: z
-      .number()
-      .int()
-      .min(-2_147_483_648)
-      .max(2_147_483_647)
-      .refine(Number.isSafeInteger, {
-        error: "length must be a safe 32-bit integer",
-      })
-      .optional()
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(-2_147_483_648)
+          .max(2_147_483_647)
+          .refine(Number.isSafeInteger, {
+            error: "length must be a safe 32-bit integer",
+          })
+          .optional(),
+      )
       .describe("Number of labels (omit for rest of path). Alias: len"),
   }),
 );
@@ -335,14 +372,18 @@ export const LtreeMatchSchema = z.preprocess(
       .describe('lquery pattern (e.g., "*.Science.*" or "Top.*{1,3}.Stars")'),
     schema: z.string().optional().describe("Schema name (default: public)"),
     limit: z
-      .number()
-      .int()
-      .min(1)
-      .max(10_000)
-      .refine(Number.isSafeInteger, {
-        error: "limit must be a safe integer between 1 and 10000",
-      })
-      .default(50)
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1)
+          .max(10_000)
+          .refine(Number.isSafeInteger, {
+            error: "limit must be a safe integer between 1 and 10000",
+          })
+          .default(50),
+      )
       .describe("Maximum results (default: 50)"),
   }),
 );

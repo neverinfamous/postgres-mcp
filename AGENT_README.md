@@ -36,9 +36,9 @@ postgres-mcp/
 ├── docs/                                         # Architecture references and benchmark history
 │   └── benchmarks.jsonl                          # Recorded Vitest benchmark history log
 ├── examples/                                     # Runnable local deployment templates
-│   ├── basic-postgres-datadog/ (3 files)         # Single-node PostgreSQL, exporter, and Datadog Agent Compose stack
+│   ├── basic-postgres-datadog/ (4 files)         # Single-node PostgreSQL, exporter, and Datadog Agent Compose stack
 │   ├── dashboards/ (6 files)                     # Portable Datadog JSON dashboard templates for postgres-mcp
-│   ├── enterprise-ha-postgres/ (4 files)         # Primary/hot-standby PostgreSQL HA replication and Datadog stack
+│   ├── enterprise-ha-postgres/ (5 files)         # Primary/hot-standby PostgreSQL HA replication and Datadog stack
 │   ├── full-observability-ecosystem/ (16 files)  # Full Prometheus, Grafana, Loki, Alloy, and Datadog observability stack
 │   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.3 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                          # Release notes archive
@@ -59,9 +59,9 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (31 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (360 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── adapters/ (370 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (13 files)                         # JSONL audit logging and snapshot/diff tracking
-│   ├── auth/ (23 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
+│   ├── auth/ (24 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (20 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
 │   ├── codemode/ (28 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults

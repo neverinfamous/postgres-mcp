@@ -32,13 +32,13 @@ export const StatsPercentilesSchemaBase = z.object({
   column: z.string().describe("Numeric column"),
   col: z.string().optional().describe("Alias for column"),
   percentiles: z
-    .array(z.number())
+    .array(z.union([z.number(), z.string()]))
     .optional()
     .describe(
       "Percentiles to calculate (0-1 range, max 100 items), default: [0.25, 0.5, 0.75]",
     ),
   fractions: z
-    .array(z.number())
+    .array(z.union([z.number(), z.string()]))
     .optional()
     .describe("Alias for percentiles"),
   schema: z.string().optional().describe("Schema name"),
@@ -114,9 +114,9 @@ export const StatsTimeSeriesSchemaBase = z.object({
   bucket: z.string().optional().describe("Alias for interval"),
   filter: z.string().optional().describe("Alias for where"),
   aggregation: z
-    .enum(["sum", "avg", "min", "max", "count"])
+    .string()
     .optional()
-    .describe("Aggregation function (default: avg)"),
+    .describe("Aggregation function: sum, avg, min, max, count (default: avg)"),
   schema: z.string().optional().describe("Schema name"),
   where: z.string().optional().describe("Filter condition"),
   params: z
@@ -206,10 +206,10 @@ export const StatsSamplingSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   method: z
-    .enum(["random", "bernoulli", "system"])
+    .string()
     .optional()
     .describe(
-      "Sampling method (default: random). Note: system uses page-level sampling and may return 0 rows on small tables",
+      "Sampling method: random, bernoulli, system (default: random). Note: system uses page-level sampling and may return 0 rows on small tables",
     ),
   sampleSize: z
     .unknown()

@@ -170,12 +170,12 @@ const TOOL_CATEGORIES: Record<string, ToolCategory> = {
   Roles: {
     count: TOOL_GROUPS.roles.length,
     description: "PostgreSQL roles, memberships, grants, and RLS policies",
-    examples: ["pg_list_roles", "pg_create_role", "pg_grant_privileges"],
+    examples: ["pg_role_list", "pg_role_create", "pg_role_grant"],
   },
   Security: {
     count: TOOL_GROUPS.security.length,
     description: "SSL/TLS posture, password encryption audit, and privilege checks",
-    examples: ["pg_audit_ssl_config", "pg_audit_password_encryption", "pg_audit_privileges"],
+    examples: ["pg_security_ssl_status", "pg_security_encryption_status", "pg_security_user_privileges"],
   },
   Introspection: {
     count: TOOL_GROUPS.introspection.length,
@@ -190,7 +190,7 @@ const TOOL_CATEGORIES: Record<string, ToolCategory> = {
   Docstore: {
     count: TOOL_GROUPS.docstore.length,
     description: "JSONB document-collection CRUD, indexing, and schema validation",
-    examples: ["pg_docstore_create_collection", "pg_docstore_insert", "pg_docstore_find"],
+    examples: ["pg_doc_create_collection", "pg_doc_add", "pg_doc_find"],
   },
   CodeMode: {
     count: TOOL_GROUPS.codemode.length,

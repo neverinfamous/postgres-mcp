@@ -153,6 +153,15 @@ export const TableOperationOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether table existed before drop"),
+    ifNotExists: z
+      .boolean()
+      .optional()
+      .describe("Whether IF NOT EXISTS was requested"),
+    alreadyExists: z
+      .boolean()
+      .optional()
+      .describe("Whether table already existed"),
+    message: z.string().optional().describe("Operation status message"),
     sql: z.string().optional().describe("Generated SQL statement"),
     compositePrimaryKey: z
       .array(z.string())
@@ -193,6 +202,7 @@ const IndexInfoSchema = z.object({
 export const IndexListOutputSchema = z
   .object({
     success: z.boolean().optional().describe("Whether the operation succeeded"),
+    table: z.string().optional().describe("Filtered table name when provided"),
     indexes: z.array(IndexInfoSchema).optional().describe("List of indexes"),
     count: z.number().optional().describe("Number of indexes"),
     totalCount: z.number().optional().describe("Total count before truncation"),
@@ -211,7 +221,24 @@ export const IndexOperationOutputSchema = z
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     message: z.string().optional().describe("Result message"),
     index: z.string().optional().describe("Index name"),
+    indexName: z.string().optional().describe("Alias for index name"),
     table: z.string().optional().describe("Table name"),
+    ifNotExists: z
+      .boolean()
+      .optional()
+      .describe("Whether IF NOT EXISTS was requested"),
+    alreadyExists: z
+      .boolean()
+      .optional()
+      .describe("Whether index already existed"),
+    generatedName: z
+      .boolean()
+      .optional()
+      .describe("Whether index name was auto-generated"),
+    existed: z
+      .boolean()
+      .optional()
+      .describe("Whether index existed before drop"),
     sql: z.string().optional().describe("Generated SQL"),
     hint: z.string().optional().describe("Additional information"),
     error: z.string().optional().describe("Error message if operation failed"),
@@ -257,13 +284,42 @@ export const ObjectDetailsOutputSchema = z
     schema: z.string().optional().describe("Schema name"),
     type: z.string().optional().describe("Object type"),
     owner: z.string().optional().describe("Object owner"),
+    columns: z.array(z.unknown()).optional().describe("Table/view columns"),
+    primaryKey: z.array(z.string()).optional().describe("Primary key columns"),
+    foreignKeys: z.array(z.unknown()).optional().describe("Foreign key details"),
+    indexes: z.array(z.unknown()).optional().describe("Index details"),
+    rowCount: z.number().nullable().optional().describe("Estimated row count"),
+    definition: z.string().optional().describe("View/index SQL definition"),
+    hasDefinition: z.boolean().optional().describe("Whether SQL definition was loaded"),
+    arguments: z.string().optional().describe("Function arguments"),
+    return_type: z.string().optional().describe("Function return type"),
+    returnType: z.string().optional().describe("CamelCase alias for return_type"),
+    source: z.string().optional().describe("Function source body"),
+    language: z.string().optional().describe("Function language"),
+    volatility: z.string().optional().describe("Function volatility"),
+    start_value: z.union([z.number(), z.string()]).optional().describe("Sequence start value"),
+    min_value: z.union([z.number(), z.string()]).optional().describe("Sequence min value"),
+    max_value: z.union([z.number(), z.string()]).optional().describe("Sequence max value"),
+    increment: z.union([z.number(), z.string()]).optional().describe("Sequence increment"),
+    cycle: z.boolean().optional().describe("Whether sequence cycles"),
+    cache: z.union([z.number(), z.string()]).optional().describe("Sequence cache size"),
+    last_value: z.number().optional().describe("Sequence last value"),
+    is_called: z.boolean().optional().describe("Whether sequence has been called"),
+    current_value: z.union([z.number(), z.string()]).optional().describe("Sequence current value"),
+    index_name: z.string().optional().describe("Index name"),
+    table_name: z.string().optional().describe("Indexed table name"),
+    index_type: z.string().optional().describe("Index access method"),
+    is_unique: z.boolean().optional().describe("Whether index is unique"),
+    is_primary: z.boolean().optional().describe("Whether index is primary key"),
+    size: z.string().optional().describe("Formatted object size"),
     details: z
       .record(z.string(), z.unknown())
       .optional()
       .describe("Type-specific details"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
-  .extend(ErrorResponseFields.shape);
+  .extend(ErrorResponseFields.shape)
+  .loose();
 
 // Extension info schema
 const ExtensionInfoSchema = z.object({

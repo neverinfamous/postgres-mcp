@@ -220,7 +220,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
    - This prompt
 6. **User will handle validation**
 7. Update the changelog if there were any changes made (being careful not to create duplicate headers), and commit without pushing.
-8. Create a /session-summary in memory-journal-mcp for the issues and their fixes, explicitly including the "Total Token Usage" captured.
+8. Record a concise summary of all findings, fixes, and the total token usage captured.
 9. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---
@@ -249,18 +249,16 @@ Paths: `electronics`, `electronics.phones`, `electronics.phones.smartphones`, `e
 
 **Checklist:**
 
-1. ✅ `pg_ltree_query({table: "test_categories", column: "path", path: "electronics"})` → verify descendants include `phones`, `smartphones`, `accessories`
-2. ✅ `pg_ltree_query({table: "test_categories", column: "path", path: "electronics", mode: "exact"})` → exactly 1 result
-3. ✅ `pg_ltree_subpath({path: "electronics.phones.smartphones", offset: 1, length: 2})` → `"phones.smartphones"`
-4. ✅ `pg_ltree_lca({paths: ["electronics.phones", "electronics.accessories"]})` → `"electronics"`
-5. ✅ `pg_ltree_match({table: "test_categories", column: "path", pattern: "electronics.*"})` → results include `phones`, `accessories`
-6. ✅ `pg_ltree_list_columns()` → verify `test_categories.path` appears
-7. ✅ 🔴 `pg_ltree_query({table: "nonexistent_xyz", column: "path", path: "a"})` → `{success: false, error: "..."}` handler error
-8. ✅ 🔴 `pg_ltree_subpath({})` → `{success: false, error: "..."}` (Zod validation)
-
-9. ✅ `pg_ltree_create_extension()` → verify happy path expected behavior
-10. ✅ 🔴 `pg_ltree_create_extension({})` → verify structured P154 error response or valid defaults
-11. ✅ `pg_ltree_convert_column()` → verify happy path expected behavior
-12. ✅ 🔴 `pg_ltree_convert_column({})` → verify structured P154 error response or valid defaults
-13. ✅ `pg_ltree_create_index()` → verify happy path expected behavior
-14. ✅ 🔴 `pg_ltree_create_index({})` → verify structured P154 error response or valid defaults
+1. `pg_ltree_query({table: "test_categories", column: "path", path: "electronics"})` → verify descendants include `phones`, `smartphones`, `accessories`
+2. `pg_ltree_query({table: "test_categories", column: "path", path: "electronics", mode: "exact"})` → exactly 1 result
+3. `pg_ltree_subpath({path: "electronics.phones.smartphones", offset: 1, length: 2})` → `"phones.smartphones"`
+4. `pg_ltree_lca({paths: ["electronics.phones", "electronics.accessories"]})` → `"electronics"`
+5. `pg_ltree_match({table: "test_categories", column: "path", pattern: "electronics.*"})` → results include `phones`, `accessories`
+6. `pg_ltree_list_columns()` → verify `test_categories.path` appears
+7. 🔴 `pg_ltree_query({table: "nonexistent_xyz", column: "path", path: "a"})` → `{success: false, error, code, category, recoverable}` handler error
+8. 🔴 `pg_ltree_subpath({})` → `{success: false, error, code, category, recoverable}` (Zod validation)
+9. `pg_ltree_create_extension()` → verify idempotent success
+10. `pg_ltree_convert_column({table: "temp_ltree_test", column: "path"})` (create `temp_ltree_test(path text)` first, `DROP` after) → verify column converted to `ltree`
+11. 🔴 `pg_ltree_convert_column({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+12. `pg_ltree_create_index({table: "temp_ltree_test", column: "path"})` (drop `temp_ltree_test` after) → verify GiST index created
+13. 🔴 `pg_ltree_create_index({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`

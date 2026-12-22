@@ -220,7 +220,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
    - This prompt
 6. **User will handle validation**
 7. Update the changelog if there were any changes made (being careful not to create duplicate headers), and commit without pushing.
-8. Create a /session-summary in memory-journal-mcp for the issues and their fixes, explicitly including the "Total Token Usage" captured.
+8. Record a concise summary of all findings, fixes, and the total token usage captured.
 9. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---
@@ -243,14 +243,14 @@ vector Tool Group (16 tools +1 for code mode)
 
 > **Instructions**: Execute every numbered checklist item with the exact inputs shown using DIRECT TOOL CALLS ONLY. Skip any items specifically testing `pg_execute_code` or Code Mode Parity. Compare responses against the expected results. Report any deviation. These are the minimum-bar tests that must pass every run — freeform testing comes after.
 
-**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 rows, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
+**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 base / 75 w/ `test-resources.sql`, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
 
 **Checklist** (Use Code Mode for vector operations to avoid truncation):
 
 1. Via code mode: read first embedding from `test_embeddings`, then search with it → verify results returned with distances
 2. `pg_vector_validate({vector: [1.0, 2.0, 3.0]})` → `{valid: true, vectorDimensions: 3}`
 3. `pg_vector_validate({vector: []})` → `{valid: true, vectorDimensions: 0}`
-4. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count: 50}`
+4. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count}` matches live `test_embeddings` row count (`50` base / `75` w/ `test-resources.sql`)
 5. 🔴 `pg_vector_validate({})` → `{success: false, error: "..."}` (Zod validation — missing required `vector`)
 
 6. `pg_vector_cluster()` → verify happy path expected behavior

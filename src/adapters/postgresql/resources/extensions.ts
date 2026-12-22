@@ -67,6 +67,30 @@ function buildExtensionRecommendations(
   return recommendations;
 }
 
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../metadata-fencing.js";
+
+function fenceExtensionRow(
+  row: Record<string, unknown>,
+  identKeys: readonly string[],
+  commentKeys: readonly string[],
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...row };
+  for (const key of identKeys) {
+    if (typeof out[key] === "string" && out[key] !== "") {
+      out[key] = fenceMetadataIdentifier(out[key]);
+    }
+  }
+  for (const key of commentKeys) {
+    if (typeof out[key] === "string" && out[key] !== "") {
+      out[key] = fenceMetadataComment(out[key]);
+    }
+  }
+  return out;
+}
+
 export function createExtensionsResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -77,7 +101,7 @@ export function createExtensionsResource(
       "Installed extensions with versions and installation recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const [installedResult, availableResult] = await Promise.all([
@@ -101,11 +125,15 @@ export function createExtensionsResource(
                 ORDER BY name
             `),
       ]);
-      const installed = installedResult.rows ?? [];
-      const installedNames = installed.map((e: Record<string, unknown>) =>
-        asString(e["extname"]),
+      const installed = (installedResult.rows ?? []).map((row) =>
+        fenceExtensionRow(row, ["extname", "schema"], ["extversion", "description"]),
       );
-      const available = availableResult.rows ?? [];
+      const installedNames = (installedResult.rows ?? []).map(
+        (e: Record<string, unknown>) => asString(e["extname"]),
+      );
+      const available = (availableResult.rows ?? []).map((row) =>
+        fenceExtensionRow(row, ["name"], ["default_version", "comment"]),
+      );
 
       return {
         installedCount: installed.length,

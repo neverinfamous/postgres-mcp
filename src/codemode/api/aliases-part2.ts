@@ -37,6 +37,9 @@ export const TOP_LEVEL_ALIASES_PART_2: readonly TopLevelAlias[] = [
   { group: "backup", bindingName: "backupPhysical", methodName: "physical" },
   { group: "backup", bindingName: "scheduleOptimize", methodName: "scheduleOptimize" },
   { group: "backup", bindingName: "backupScheduleOptimize", methodName: "scheduleOptimize" },
+  { group: "backup", bindingName: "auditListBackups", methodName: "auditListBackups" },
+  { group: "backup", bindingName: "auditDiffBackup", methodName: "auditDiffBackup" },
+  { group: "backup", bindingName: "auditRestoreBackup", methodName: "auditRestoreBackup" },
   // stats
   { group: "stats", bindingName: "descriptive", methodName: "descriptive" },
   { group: "stats", bindingName: "percentiles", methodName: "percentiles" },

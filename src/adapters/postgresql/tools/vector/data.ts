@@ -26,6 +26,7 @@ import {
   VectorAddColumnOutputSchema,
   VectorCreateExtensionSchemaBase,
 } from "../../schemas/index.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
 
 /**
  * Parse a PostgreSQL vector string to a number array.
@@ -286,13 +287,19 @@ const AddColumnSchema = AddColumnSchemaBase.extend({
         .optional(),
     )
     .optional(),
-}).transform((data) => ({
-  table: data.table ?? data.tableName ?? "",
-  column: data.column ?? data.col ?? "",
-  dimensions: data.dimensions,
-  schema: data.schema,
-  ifNotExists: data.ifNotExists ?? false,
-}));
+}).transform((data) => {
+  const { resolvedTable, resolvedSchema } = parseSchemaAndTable(
+    data.table ?? data.tableName ?? "",
+    data.schema,
+  );
+  return {
+    table: resolvedTable,
+    column: data.column ?? data.col ?? "",
+    dimensions: data.dimensions,
+    schema: resolvedSchema,
+    ifNotExists: data.ifNotExists ?? false,
+  };
+});
 
 function validateAddColumnInput(
   parsed: z.infer<typeof AddColumnSchema>,
@@ -386,6 +393,8 @@ async function checkVectorAddColumnTarget(
         error: `Relation "${sanitizeLogText(parsed.table)}" in schema "${sanitizeLogText(schemaName)}" is not a table (relkind: ${sanitizeLogText(String(relkind))}).`,
         code: "INVALID_RELATION_TYPE",
         category: "validation",
+        suggestion:
+          "Target a regular or partitioned table rather than a view, sequence, or index",
         recoverable: false,
       };
     }

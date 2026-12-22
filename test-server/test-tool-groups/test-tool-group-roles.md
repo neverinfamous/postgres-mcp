@@ -225,7 +225,7 @@ DROP ROLE IF EXISTS temp_test_role_writer;
    - This prompt
 6. **User will handle validation**
 7. Update the changelog if there were any changes made (being careful not to create duplicate headers), and commit without pushing.
-8. Create a /session-summary in memory-journal-mcp for the issues and their fixes, explicitly including the "Total Token Usage" captured.
+8. Record a concise summary of all findings, fixes, and the total token usage captured.
 9. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---

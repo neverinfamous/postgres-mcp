@@ -220,7 +220,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
    - This prompt
 6. **User will handle validation**
 7. Update the changelog if there were any changes made (being careful not to create duplicate headers), and commit without pushing.
-8. Create a /session-summary in memory-journal-mcp for the issues and their fixes, explicitly including the "Total Token Usage" captured.
+8. Record a concise summary of all findings, fixes, and the total token usage captured.
 9. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---
@@ -254,7 +254,7 @@ Test distance calculations between cities (e.g., New York ↔ London).
 2. `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: 100000})` → expect: New York in results
 3. `pg_bounding_box({table: "test_locations", column: "location", minLat: 34, maxLat: 42, minLng: -119, maxLng: -73})` → expect: NY, LA, Chicago
 4. 🔴 `pg_distance({table: "nonexistent_xyz", column: "geom", lat: 0, lng: 0, distance: 100})` → `{success: false, error: "..."}` handler error
-5. 🔴 `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `distance` (wrong-type numeric param)
+5. 🔴 `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must NOT return raw MCP `-32602` error — must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 
 6. `pg_point_in_polygon()` → verify happy path expected behavior
 7. 🔴 `pg_point_in_polygon({})` → verify structured P154 error response or valid defaults

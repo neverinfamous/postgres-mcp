@@ -846,8 +846,91 @@ describe("Performance group wrappers", () => {
       (...args: unknown[]) => Promise<unknown>
     >;
 
-    const result = (await perf["analyzeTable"]({})) as { error: string };
+    const result = (await perf["analyzeTable"]({})) as {
+      success: boolean;
+      error: string;
+      code: string;
+      category: string;
+      suggestion: string;
+      recoverable: boolean;
+    };
+    expect(result.success).toBe(false);
     expect(result.error).toBe("Table name required");
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(result.category).toBe("validation");
+    expect(result.recoverable).toBe(false);
+    expect(typeof result.suggestion).toBe("string");
+  });
+
+  it("analyzeTable wraps adapter errors via formatHandlerErrorResponse", async () => {
+    const perfAdapter = {
+      getToolDefinitions: vi.fn(() => [
+        {
+          name: "pg_read_query",
+          description: "Read",
+          group: "performance" as ToolGroup,
+          inputSchema: {},
+          handler: vi.fn(async () => ({ rows: [] })),
+        },
+      ]),
+      createContext: vi.fn(() => ({})),
+      getAuditInterceptor: vi.fn(() => null),
+      executeQuery: vi.fn(async () => {
+        throw new Error('relation "missing_tbl" does not exist');
+      }),
+    } as unknown as PostgresAdapter;
+
+    const api = createPgApi(perfAdapter);
+    const bindings = api.createSandboxBindings();
+    const perf = bindings["performance"] as Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+
+    const result = (await perf["analyzeTable"]("missing_tbl")) as {
+      success: boolean;
+      code: string;
+      recoverable: boolean;
+    };
+    expect(result.success).toBe(false);
+    expect(typeof result.code).toBe("string");
+    expect(typeof result.recoverable).toBe("boolean");
+  });
+
+  it("longRunningQueries rejects negative or non-numeric thresholds with VALIDATION_ERROR", async () => {
+    const perfAdapter = {
+      getToolDefinitions: vi.fn(() => [
+        {
+          name: "pg_stat_activity",
+          description: "Stat activity",
+          group: "performance" as ToolGroup,
+          inputSchema: {},
+          handler: vi.fn(async () => ({ connections: [], count: 0 })),
+        },
+      ]),
+      createContext: vi.fn(() => ({})),
+      getAuditInterceptor: vi.fn(() => null),
+    } as unknown as PostgresAdapter;
+
+    const api = createPgApi(perfAdapter);
+    const bindings = api.createSandboxBindings();
+    const perf = bindings["performance"] as Record<
+      string,
+      (...args: unknown[]) => Promise<unknown>
+    >;
+
+    for (const bad of [-5, "abc", { seconds: -1 }, { threshold: "fast" }]) {
+      const res = (await perf["longRunningQueries"](bad)) as {
+        success: boolean;
+        code: string;
+        category: string;
+        recoverable: boolean;
+      };
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("VALIDATION_ERROR");
+      expect(res.category).toBe("validation");
+      expect(res.recoverable).toBe(false);
+    }
   });
 });
 

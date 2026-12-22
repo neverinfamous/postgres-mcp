@@ -162,7 +162,7 @@ src/
 │   ├── connection-hygiene.ts       # Connection pool hygiene & stale-client cleanup helpers
 │   └── connection-pool.ts          # PostgreSQL connection pool manager (pg), initializationSql support
 │
-├── auth/                           # OAuth 2.1 implementation (15 files)
+├── auth/                           # OAuth 2.1 implementation (16 files)
 │   ├── helpers.ts                  # Shared auth utility helpers
 │   ├── ip-cidr.ts                  # IPv4/IPv6 CIDR matching for SSRF protection
 │   ├── outbound-fetch.ts           # DNS-pinned SSRF-safe HTTPS fetch for JWKS/discovery
@@ -171,6 +171,7 @@ src/
 │   ├── token-validator.ts          # JWT/JWKS token validation
 │   ├── scopes.ts                   # Scope parsing, enforcement
 │   ├── scope-enforcement.ts        # Request-level scope enforcement helpers
+│   ├── scope-target-extraction.ts  # SQL/argument schema & table target extraction for granular scopes
 │   ├── scope-map.ts                # Tool→scope mapping
 │   ├── auth-context.ts             # Request context builder (AsyncLocalStorage)
 │   ├── oauth-resource-server.ts    # RFC 9728 /.well-known/oauth-protected-resource
@@ -229,8 +230,10 @@ src/
 │   │
 │   └── postgresql/                 # ── PostgreSQL adapter (pg) ──
 │       ├── adapter-cache.ts        # Metadata & capability probe cache helpers
+│       ├── ddl-analyzer.ts         # DDL classification & schema-change notification helpers
 │       ├── metadata-fencing.ts     # Per-response nonce fencing helpers for DB metadata
 │       ├── postgres-adapter.ts     # PostgresAdapter class (extends DatabaseAdapter)
+│       ├── query-operations.ts     # Pooled read/write & read-only transaction query helpers
 │       ├── tool-registry.ts        # PostgreSQL tool group registration helpers
 │       ├── transaction-operations.ts  # Transaction helper operations (extracted from adapter)
 │       ├── index.ts                # Barrel
@@ -299,6 +302,8 @@ Each handler file registers tools with `group` labels.
 |                   | `core/tables.ts`                     | 4     | `pg_list_tables`, `pg_describe_table`, `pg_create_table`, `pg_drop_table`                                                                                                                                                        |
 |                   | `core/indexes.ts`                    | 3     | `pg_get_indexes`, `pg_create_index`, `pg_drop_index`                                                                                                                                                                             |
 |                   | `core/objects.ts`                    | 3     | `pg_list_objects`, `pg_object_details`, `pg_list_extensions`                                                                                                                                                                     |
+|                   | `core/objects-helpers.ts`            | —     | Per-object metadata detail fetchers and egress fencing helpers                                                                                                                                                                   |
+|                   | `core/table-ddl-builders.ts`         | —     | CREATE TABLE column/constraint DDL builders extracted from `core/tables.ts`                                                                                                                                                      |
 |                   | `core/convenience.ts`                | 2     | `pg_upsert`, `pg_batch_insert`                                                                                                                                                                                                   |
 |                   | `core/health.ts`                     | 2     | `pg_analyze_db_health`, `pg_analyze_query_indexes`                                                                                                                                                                               |
 |                   | `core/workload-indexes.ts`           | 1     | `pg_analyze_workload_indexes`                                                                                                                                                                                                    |
@@ -344,6 +349,7 @@ Each handler file registers tools with `group` labels.
 |                   | `performance/index-analysis.ts`      | 2     | `pg_unused_indexes`, `pg_duplicate_indexes`                                                                                                                                                                                      |
 |                   | `performance/monitoring.ts`          | 3     | `pg_locks`, `pg_bloat_check`, `pg_cache_hit_ratio`                                                                                                                                                                               |
 |                   | `performance/diagnostics.ts`         | 1     | `pg_diagnose_database_performance`                                                                                                                                                                                               |
+|                   | `performance/diagnostics-sections.ts`| —     | Diagnostic section builders extracted from `performance/diagnostics.ts`                                                                                                                                                          |
 |                   | `performance/connection-analysis.ts` | 1     | `pg_detect_connection_spike`                                                                                                                                                                                                     |
 |                   | `performance/compare.ts`             | 1     | `pg_query_plan_compare`                                                                                                                                                                                                          |
 |                   | `performance/anomaly-detection.ts`   | 2     | `pg_detect_query_anomalies`, `pg_detect_bloat_risk`                                                                                                                                                                              |
@@ -366,13 +372,16 @@ Each handler file registers tools with `group` labels.
 |                   | `backup/audit-backup.ts`             | 2     | `pg_audit_list_backups`, `pg_audit_restore_backup`                                                                                                                                                                               |
 |                   | `backup/audit-backup-diff.ts`        | 1     | `pg_audit_diff_backup`                                                                                                                                                                                                           |
 | **schema**        | `schema/catalog.ts`                  | 3     | `pg_list_functions`, `pg_list_triggers`, `pg_list_constraints`                                                                                                                                                                   |
+|                   | `schema/catalog-helpers.ts`          | —     | Schema/table existence checks and catalog row fencing helpers                                                                                                                                                                    |
 |                   | `schema/objects.ts`                  | 6     | `pg_list_schemas`, `pg_create_schema`, `pg_drop_schema`, `pg_list_sequences`, `pg_create_sequence`, `pg_drop_sequence`                                                                                                           |
 |                   | `schema/views.ts`                    | 3     | `pg_list_views`, `pg_create_view`, `pg_drop_view`                                                                                                                                                                                |
+|                   | `schema/views-helpers.ts`            | —     | View listing, truncation, and definition fencing helpers                                                                                                                                                                         |
 | **partitioning**  | `partitioning/info.ts`               | 3     | `pg_attach_partition`, `pg_detach_partition`, `pg_partition_info`                                                                                                                                                                |
 |                   | `partitioning/management.ts`         | 2     | `pg_list_partitions`, `pg_create_partition`                                                                                                                                                                                      |
 |                   | `partitioning/create-table.ts`       | 1     | `pg_create_partitioned_table`                                                                                                                                                                                                    |
 | **vector**        | `vector/data.ts`                     | 2     | `pg_vector_create_extension`, `pg_vector_add_column`                                                                                                                                                                             |
 |                   | `vector/data-insert.ts`              | 2     | `pg_vector_insert`, `pg_vector_batch_insert`                                                                                                                                                                                     |
+|                   | `vector/data-insert-helpers.ts`      | —     | Shared insert/batch-insert helpers and `schema.table` parser                                                                                                                                                                     |
 |                   | `vector/data-insert-schemas.ts`      | —     | Shared Zod input/output schemas for `pg_vector_insert` and `pg_vector_batch_insert`                                                                                                                                              |
 |                   | `vector/search.ts`                   | 2     | `pg_vector_search`, `pg_vector_create_index`                                                                                                                                                                                     |
 |                   | `vector/search-advanced.ts`          | 1     | `pg_hybrid_search`                                                                                                                                                                                                               |
@@ -462,6 +471,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `jsonb/utils.ts`                                                                                                                                          | Path normalization, preprocessing helpers                                         |
 | `extensions/citext.ts`                                                                                                                                    | Citext schemas                                                                    |
 | `extensions/ltree.ts`                                                                                                                                     | Ltree schemas                                                                     |
+| `extensions/ltree-output.ts`                                                                                                                              | Ltree output schemas                                                              |
 | `extensions/pgcrypto.ts`                                                                                                                                  | pgcrypto schemas                                                                  |
 | `extensions/kcache.ts`                                                                                                                                    | pg_stat_kcache schemas                                                            |
 | `extensions/shared.ts`                                                                                                                                    | Shared extension schemas                                                          |
@@ -490,6 +500,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `partman/output.ts`                                                                                                                                       | Partman output schemas                                                            |
 | `vector/input.ts`                                                                                                                                         | Vector input schemas                                                              |
 | `vector/output.ts`                                                                                                                                        | Vector output schemas                                                             |
+| `vector/output-analysis.ts`                                                                                                                               | Vector analysis, clustering, and dimension-reduction output schemas               |
 | Plus: `admin-insights.ts`, `admin.ts`, `backup-output.ts`, `backup.ts`, `cron-output.ts`, `cron.ts`, `docstore.ts`, `ecosystem-exports.ts`, `monitoring-output.ts`, `monitoring.ts`, `patroni.ts`, `performance-input-extra.ts`, `performance-output-core.ts`, `performance-output-diagnostics.ts`, `performance.ts`, `pgbackrest.ts`, `pgbouncer.ts`, `replication.ts`, `roles-output.ts`, `roles.ts`, `schema-mgmt-list.ts`, `schema-mgmt-output.ts`, `schema-mgmt.ts`, `security.ts`, `server-admin.ts`, `text-search-output.ts`, `text-search.ts`, `versioning.ts` |
 
 ---

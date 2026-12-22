@@ -10,6 +10,10 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface VectorColumn {
   schema: string;
@@ -242,6 +246,64 @@ function populateVectorRecommendations(
   };
 }
 
+function populateFencedVectorData(
+  result: VectorResourceData,
+  vectorColumns: VectorColumn[],
+  indexes: VectorIndex[],
+  unindexedColumns: UnindexedVectorColumn[],
+  smallTableCount: number,
+): void {
+  const rawRecommendations: string[] = [];
+  const tempResult: VectorResourceData = {
+    ...result,
+    vectorColumns,
+    columnCount: vectorColumns.length,
+    indexes,
+    indexCount: indexes.length,
+    hnswIndexCount: indexes.filter((i) => i.indexType === "hnsw").length,
+    ivfflatIndexCount: indexes.filter((i) => i.indexType === "ivfflat").length,
+    unindexedColumns,
+    recommendations: rawRecommendations,
+  };
+  populateVectorRecommendations(tempResult, smallTableCount);
+
+  // [INVARIANT]: Fence catalog identifiers and pg_get_indexdef SQL only at egress after raw lookups finish.
+  result.columnCount = tempResult.columnCount;
+  result.indexCount = tempResult.indexCount;
+  result.hnswIndexCount = tempResult.hnswIndexCount;
+  result.ivfflatIndexCount = tempResult.ivfflatIndexCount;
+  result.vectorColumns = vectorColumns.map((c) => ({
+    ...c,
+    schema: fenceMetadataIdentifier(c.schema),
+    table: fenceMetadataIdentifier(c.table),
+    column: fenceMetadataIdentifier(c.column),
+  }));
+  result.indexes = indexes.map((idx) => ({
+    ...idx,
+    schema: fenceMetadataIdentifier(idx.schema),
+    table: fenceMetadataIdentifier(idx.table),
+    indexName: fenceMetadataIdentifier(idx.indexName),
+    column: fenceMetadataIdentifier(idx.column),
+    options: idx.options !== null ? fenceMetadataSqlExpr(idx.options) : null,
+  }));
+  result.unindexedColumns = unindexedColumns.map((u) => {
+    const parts = u.column.split(".");
+    const fencedColumn =
+      parts.length === 3
+        ? parts.map((p) => fenceMetadataIdentifier(p)).join(".")
+        : fenceMetadataIdentifier(u.column);
+    return {
+      column: fencedColumn,
+      suggestedHnswSql: fenceMetadataSqlExpr(u.suggestedHnswSql),
+      suggestedIvfflatSql: fenceMetadataSqlExpr(u.suggestedIvfflatSql),
+    };
+  });
+  if (tempResult.indexTypeGuidance !== undefined) {
+    result.indexTypeGuidance = tempResult.indexTypeGuidance;
+  }
+  result.recommendations = rawRecommendations;
+}
+
 export function createVectorResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -252,7 +314,7 @@ export function createVectorResource(
       "pgvector extension status, vector columns, index types, and performance recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyVectorData();
@@ -279,26 +341,19 @@ export function createVectorResource(
             `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
           ),
         ]);
-        result.vectorColumns = vectorColumns;
-        result.columnCount = vectorColumns.length;
-
-        result.indexes = indexes;
-        result.indexCount = indexes.length;
-        result.hnswIndexCount = indexes.filter(
-          (i) => i.indexType === "hnsw",
-        ).length;
-        result.ivfflatIndexCount = indexes.filter(
-          (i) => i.indexType === "ivfflat",
-        ).length;
-
         const { unindexedColumns, smallTableCount } =
           findUnindexedVectorColumns(
             vectorColumns,
             indexes,
             existingIdxRes.rows ?? [],
           );
-        result.unindexedColumns = unindexedColumns;
-        populateVectorRecommendations(result, smallTableCount);
+        populateFencedVectorData(
+          result,
+          vectorColumns,
+          indexes,
+          unindexedColumns,
+          smallTableCount,
+        );
       } catch {
         result.recommendations.push(
           "Error querying pgvector data. Check permissions on vector columns and indexes.",

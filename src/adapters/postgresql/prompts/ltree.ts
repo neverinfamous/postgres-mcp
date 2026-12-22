@@ -117,8 +117,8 @@ SELECT * FROM categories
 WHERE path <@ 'electronics.computers';
 
 -- Or using the tool:
--- pg_ltree_query(table_name: "categories", column_name: "path", 
---                base_path: "electronics.computers", query_type: "descendants")
+-- pg_ltree_query(table: "categories", column: "path",
+--                path: "electronics.computers", mode: "descendants")
 \`\`\`
 
 **Find all ancestors (parents, grandparents, etc.):**
@@ -128,7 +128,7 @@ SELECT * FROM categories
 WHERE path @> 'electronics.computers.laptops';
 
 -- Or using the tool:
--- pg_ltree_query(..., query_type: "ancestors")
+-- pg_ltree_query(..., mode: "ancestors")
 \`\`\`
 
 **Find direct children only:**

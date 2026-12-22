@@ -31,8 +31,8 @@ Read/write queries (with cursor pagination & MCP progress streaming), optimistic
 | `pg_get_indexes`              | List indexes with usage statistics. When table is omitted, lists all database indexes.                      |
 | `pg_create_index`             | Create an index on a table. Supports btree, hash, gin, gist, spgist, brin, hnsw, and ivfflat index types.   |
 | `pg_drop_index`               | Drop an index. Supports `IF EXISTS`, `CASCADE`, and `CONCURRENTLY` options.                                 |
-| `pg_list_objects`             | List database objects filtered by type (table, view, function, sequence, index, trigger).                   |
-| `pg_object_details`           | Get detailed metadata for a specific database object (table, view, function, sequence, index).              |
+| `pg_list_objects`             | List database objects filtered by type (table, view, materialized_view, partitioned_table, function, procedure, sequence, index, trigger). |
+| `pg_object_details`           | Get detailed metadata for a specific database object (table, view, materialized_view, partitioned_table, function, sequence, index).       |
 | `pg_list_extensions`          | List installed PostgreSQL extensions with versions.                                                         |
 | `pg_analyze_db_health`        | Comprehensive database health analysis including cache hit ratio, bloat, replication, and connection stats. |
 | `pg_analyze_workload_indexes` | Analyze database workload using `pg_stat_statements` to recommend missing indexes.                          |
@@ -302,7 +302,7 @@ DDL management for schemas, views, sequences, functions, triggers, and constrain
 | `pg_drop_view`        | Drop a view or materialized view. Supports `IF EXISTS` and `CASCADE`.                                                               |
 | `pg_list_functions`   | List user-defined functions with optional filtering. Use `exclude` (array) to filter out extension functions. Default `limit: 50` (max `10000`). |
 | `pg_list_triggers`    | List all triggers.                                                                                                                  |
-| `pg_list_constraints` | List table constraints (primary keys, foreign keys, unique, check).                                                                 |
+| `pg_list_constraints` | List table constraints (primary keys, foreign keys, unique, check, exclusion).                                                      |
 
 ---
 

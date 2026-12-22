@@ -220,7 +220,7 @@ DROP TABLE IF EXISTS temp_my_test_table;
    - This prompt
 6. **User will handle validation**
 7. Update the changelog if there were any changes made (being careful not to create duplicate headers), and commit without pushing.
-8. Create a /session-summary in memory-journal-mcp for the issues and their fixes, explicitly including the "Total Token Usage" captured.
+8. Record a concise summary of all findings, fixes, and the total token usage captured.
 9. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---
@@ -243,7 +243,7 @@ vector Tool Group (16 tools +1 for code mode)
 
 > **Instructions**: Execute every numbered checklist item with the exact inputs shown using DIRECT TOOL CALLS ONLY. Skip any items specifically testing `pg_execute_code` or Code Mode Parity. Compare responses against the expected results. Report any deviation. These are the minimum-bar tests that must pass every run — freeform testing comes after.
 
-**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 rows, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
+**Test data:** Uses `test_embeddings` with 384-dimension vectors (50 base / 75 w/ `test-resources.sql`, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
 
 **Checklist** (Use Code Mode for vector operations to avoid truncation):
 
@@ -251,9 +251,9 @@ vector Tool Group (16 tools +1 for code mode)
 2. `pg_vector_distance({vector1: [1,0,0], vector2: [0,1,0], metric: "cosine"})` → verify distance returned
 3. `pg_vector_normalize({vector: [3, 4]})` → `{normalized: [0.6, 0.8], magnitude: 5}`
 4. 🔴 `pg_vector_search({table: "nonexistent_xyz", column: "v", vector: [1,0,0]})` → `{success: false, error: "..."}` handler error
-5. 🔴 `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
+5. 🔴 `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must NOT return raw MCP `-32602` error — must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 
-6. `pg_vector_insert()` → verify happy path expected behavior
+6. `pg_vector_insert({table: "temp_vec_test", column: "embedding", vector: [0.1, 0.2, 0.3]})` (with `pg_vector_batch_insert({table: "temp_vec_test", column: "embedding", rows: [{vector: [0.4, 0.5, 0.6]}]})`, creating `temp_vec_test` first and dropping after) → verify insert & batch insert succeed
 7. 🔴 `pg_vector_insert({})` → verify structured P154 error response or valid defaults
 8. `pg_vector_create_extension()` → verify happy path expected behavior
 9. 🔴 `pg_vector_create_extension({})` → verify structured P154 error response or valid defaults

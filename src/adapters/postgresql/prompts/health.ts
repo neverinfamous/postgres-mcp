@@ -130,7 +130,7 @@ Use \`pg_list_extensions\` to see all installed extensions.
 
 ### 2. Database Health Analysis
 
-Use \`pg_analyze_db_health\` with health_type: "${focus}"
+Use \`pg_analyze_db_health\` with \`{ includeIndexes: true, includeVacuum: true, includeConnections: true }\` (focus: "${focus}")
 
 This runs comprehensive checks on:
 ${areaDetails}${HEALTH_FOOTER}`);

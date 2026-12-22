@@ -68,9 +68,9 @@ export const StatsRankSchemaBase = z.object({
     .optional()
     .describe("Columns to include in result"),
   method: z
-    .enum(["rank", "dense_rank", "percent_rank"])
+    .string()
     .optional()
-    .describe("Rank function type (default: rank)"),
+    .describe("Rank function type: rank, dense_rank, percent_rank (default: rank)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
   filter: z.string().optional().describe("Alias for where"),
@@ -87,8 +87,8 @@ export const StatsLagLeadSchemaBase = z.object({
   col: z.string().optional().describe("Alias for column"),
   orderBy: z.string().describe("Column(s) to order by"),
   direction: z
-    .enum(["lag", "lead"])
-    .describe("LAG (previous row) or LEAD (next row)"),
+    .string()
+    .describe("LAG (previous row) or LEAD (next row): 'lag' or 'lead'"),
   offset: z
     .unknown()
     .optional()
@@ -191,12 +191,21 @@ export const StatsRowNumberSchema = z.preprocess(
 
 export const StatsRankSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsRankSchemaBase.extend({ limit: StrictWindowLimitSchema }),
+  StatsRankSchemaBase.extend({
+    method: z
+      .enum(["rank", "dense_rank", "percent_rank"])
+      .optional()
+      .describe("Rank function type (default: rank)"),
+    limit: StrictWindowLimitSchema,
+  }),
 );
 
 export const StatsLagLeadSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsLagLeadSchemaBase.extend({
+    direction: z
+      .enum(["lag", "lead"])
+      .describe("LAG (previous row) or LEAD (next row)"),
     offset: strictPosInt("offset", 10000),
     limit: StrictWindowLimitSchema,
   }),

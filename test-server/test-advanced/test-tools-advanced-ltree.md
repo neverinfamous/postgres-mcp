@@ -8,7 +8,7 @@
 - All changes **MUST** be consistent with other postgres-mcp tools and `code-map.md`.
 - Allow me to handle Lint, typecheck, Vitest, and Playwright. You cannot restart the server in Antigravity as the cache has to be refreshed manually.
 - If you have trouble saving task.md because it already exists, use a different filename.
-- Please let me handle checking lint, typecheck, vitest, and playwright. You cannot restart the server in antigravity as the cache has to be refreshed manually.
+- Please let me handle checking lint, typecheck, vitest, and playwright manually after edits.
 
 ## Code Mode Execution
 
@@ -253,7 +253,7 @@ Ensure tools execute safely when repeated identically multiple times.
 Test parametric fallback modes and configuration matrices.
 
 7. `pg_ltree_match` → Test full `lquery` syntax: Use complex identifiers containing strict bounds natively if supported (e.g. `pattern: "electronics.*.smartphones"` instead of base mode). Verify the adapter properly binds and delegates standard lquery syntax vs throwing regex type faults.
-8. `pg_ltree_query` → Apply limit limits (if available) when traversing children `mode: "children"`. Ensure result sizing matches the explicitly provided bound.
+8. `pg_ltree_query` → Apply `limit` when traversing descendants with `mode: "descendants"`. Ensure result sizing matches the explicitly provided bound.
 
 ### Category 4: Error Message Quality
 

@@ -327,16 +327,18 @@ export function createObjectDetailsTool(
 export function createListExtensionsTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
+  const strictSchema = z.object({}).strict();
   return {
     name: "pg_list_extensions",
     description: "List installed PostgreSQL extensions with versions.",
     group: "core",
-    inputSchema: z.object({}).strict(),
+    inputSchema: z.object({}),
     outputSchema: ExtensionListOutputSchema,
     annotations: readOnly("List Extensions"),
     icons: getToolIcons("core", readOnly("List Extensions")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        strictSchema.parse(params ?? {});
         const result = await adapter.executeQuery(`
           SELECT
             e.extname as name,

@@ -128,7 +128,7 @@ export const ListConstraintsSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "Constraint type filter: 'primary_key', 'foreign_key', 'unique', 'check'",
+      "Constraint type filter: 'primary_key', 'foreign_key', 'unique', 'check', 'exclusion'",
     ),
   limit: z
     .unknown()

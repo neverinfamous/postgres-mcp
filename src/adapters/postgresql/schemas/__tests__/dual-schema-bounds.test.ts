@@ -43,6 +43,28 @@ import {
   ListViewsSchema,
   ListViewsSchemaBase,
 } from "../schema-mgmt-list.js";
+import {
+  KcacheQueryStatsSchema,
+  KcacheResourceAnalysisSchema,
+  KcacheTopCpuSchema,
+  KcacheTopIoSchema,
+} from "../extensions/kcache.js";
+import {
+  LtreeMatchSchema,
+  LtreeMatchSchemaBase,
+  LtreeQuerySchema,
+  LtreeQuerySchemaBase,
+  LtreeSubpathSchema,
+  LtreeSubpathSchemaBase,
+} from "../extensions/ltree.js";
+import {
+  PgcryptoGenRandomUuidSchemaBase,
+  PgcryptoGenSaltSchemaBase,
+  PgcryptoRandomBytesSchemaBase,
+} from "../extensions/pgcrypto.js";
+import { StatsRankSchema, StatsRankSchemaBase } from "../stats/window.js";
+import { createListExtensionsTool } from "../../tools/core/objects.js";
+import { ObjectDetailsOutputSchema } from "../../tools/core/schemas/output.js";
 import { createRoleListTool } from "../../tools/roles/management.js";
 import {
   createMockPostgresAdapter,
@@ -243,5 +265,46 @@ describe("dual-schema registration vs. handler bounds", () => {
         percentiles: Array.from({ length: 101 }, () => 0.5),
       }).success,
     ).toBe(true);
+  });
+
+  it("relaxes kcache, pgcrypto, ltree, stats *SchemaBase fields and keeps strict handler bounds", async () => {
+    expect(KcacheQueryStatsSchema.safeParse({ limit: "abc", minCalls: "abc", queryPreviewLength: "abc" }).success).toBe(true);
+    expect(KcacheTopCpuSchema.safeParse({ limit: "abc", queryPreviewLength: "abc" }).success).toBe(true);
+    expect(KcacheTopIoSchema.safeParse({ limit: "abc", queryPreviewLength: "abc" }).success).toBe(true);
+    expect(KcacheResourceAnalysisSchema.safeParse({ limit: "abc", threshold: "abc", minCalls: "abc" }).success).toBe(true);
+
+    expect(PgcryptoGenRandomUuidSchemaBase.safeParse({ count: "abc" }).success).toBe(true);
+    expect(PgcryptoRandomBytesSchemaBase.safeParse({ length: "abc", encoding: "invalid" }).success).toBe(true);
+    expect(PgcryptoGenSaltSchemaBase.safeParse({ iterations: "abc" }).success).toBe(true);
+
+    expect(LtreeQuerySchemaBase.safeParse({ mode: "bad", limit: "abc", maxResults: "abc" }).success).toBe(true);
+    expect(LtreeQuerySchema.safeParse({ table: "t", column: "p", path: "a", limit: "abc" }).success).toBe(false);
+    expect(LtreeSubpathSchemaBase.safeParse({ offset: "abc", length: "abc", end: "abc" }).success).toBe(true);
+    expect(LtreeSubpathSchema.safeParse({ path: "a.b.c", offset: "1", end: "3" }).success).toBe(true);
+    expect(LtreeSubpathSchema.safeParse({ path: "a.b.c", offset: "abc" }).success).toBe(false);
+    expect(LtreeMatchSchemaBase.safeParse({ limit: "abc", maxResults: "abc" }).success).toBe(true);
+    expect(LtreeMatchSchema.safeParse({ table: "t", column: "p", pattern: "a.*", limit: "abc" }).success).toBe(false);
+
+    expect(StatsRankSchemaBase.safeParse({ table: "t", orderBy: "id", method: "invalid" }).success).toBe(true);
+    expect(StatsRankSchema.safeParse({ table: "t", orderBy: "id", method: "invalid" }).success).toBe(false);
+
+    const mockAdapter = createMockPostgresAdapter();
+    const extTool = createListExtensionsTool(mockAdapter as unknown as PostgresAdapter);
+    const extRes = (await extTool.handler({ unexpected: true }, createMockRequestContext())) as {
+      success: boolean;
+      code: string;
+    };
+    expect(extRes.success).toBe(false);
+    expect(extRes.code).toBe("VALIDATION_ERROR");
+
+    const parsedDetails = ObjectDetailsOutputSchema.safeParse({
+      name: "t",
+      schema: "public",
+      type: "table",
+      columns: [],
+      rowCount: 0,
+      extraDynamicField: "ok",
+    });
+    expect(parsedDetails.success).toBe(true);
   });
 });

@@ -8,7 +8,7 @@
 - All changes **MUST** be consistent with other postgres-mcp tools and `code-map.md`.
 - Allow me to handle Lint, typecheck, Vitest, and Playwright. You cannot restart the server in Antigravity as the cache has to be refreshed manually.
 - If you have trouble saving task.md because it already exists, use a different filename.
-- Please let me handle checking lint, typecheck, vitest, and playwright. You cannot restart the server in antigravity as the cache has to be refreshed manually.
+- Please let me handle checking lint, typecheck, vitest, and playwright manually after edits.
 
 ## Code Mode Execution
 
@@ -244,7 +244,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 Test tools against extreme characters, non-applicable parameters, and zero-state topologies.
 
 1. `pg_distance` → Map perfectly identical coordinate mappings between Source and Target polygons natively. Validate the Postgres mapping engine natively returns `distance: 0` without dividing-by-zero faults dynamically.
-2. `pg_geo_cluster` → Pass explicitly negative mapping thresholds dynamically `epsg: -99` or `distance: -100`. Verify parameters bounds assert mapped Zod formats correctly natively tracking bounds limits correctly.
+2. `pg_geo_cluster` → Pass explicitly negative parameters (`eps: -99`, `radius: -100`, `minPoints: -1`, `numClusters: -1`). Verify structured `VALIDATION_ERROR` bounds rejection.
 3. `pg_buffer` / `pg_geometry_buffer` → Attempt to pass `radius: -50`. Does spatial mapping invert the geometry locally or fault mapping boundaries reliably?
 
 ### Category 2: State Pollution & Idempotency

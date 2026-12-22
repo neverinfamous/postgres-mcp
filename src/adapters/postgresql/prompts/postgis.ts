@@ -81,22 +81,22 @@ CREATE INDEX idx_locations_geog ON locations USING GIST (location);
 ### 5. Common Spatial Queries
 
 **Distance Queries:**
-Use \`pg_geo_distance\`:
+Use \`pg_distance\`:
 \`\`\`
-pg_geo_distance(
-    table_name: "locations",
-    geometry_column: "location",
-    reference_point: "POINT(-122.4194 37.7749)",
-    max_distance: 10.0,
-    distance_unit: "kilometers"
+pg_distance(
+    table: "locations",
+    column: "location",
+    point: { lat: 37.7749, lng: -122.4194 },
+    maxDistance: 10000,
+    unit: "meters"
 )
 \`\`\`
 
 **Containment Queries:**
-Use \`pg_geo_within\` to find points within a polygon.
+Use \`pg_point_in_polygon\` to check if points fall within polygons stored in a table column.
 
 **Buffer Operations:**
-Use \`pg_geo_buffer\` to create buffer zones.
+Use \`pg_buffer\` or \`pg_geometry_buffer\` to create buffer zones.
 
 ### 6. GeoJSON Output
 
@@ -119,16 +119,15 @@ FROM locations;
 | \`pg_distance\` | Calculate distance between points |
 | \`pg_buffer\` | Create buffer around geometry |
 | \`pg_intersection\` | Find intersection of geometries |
-| \`pg_within\` | Check if geometry is within another |
-| \`pg_contains\` | Check if geometry contains another |
+| \`pg_point_in_polygon\` | Check if a point lies within table polygons |
 | \`pg_bounding_box\` | Get bounding box of geometry |
 | \`pg_geocode\` | Geocode addresses (if geocoder installed) |
 | \`pg_geometry_buffer\` | Buffer operations on table data |
+| \`pg_geometry_intersection\` | Intersection operations on table data |
+| \`pg_geometry_transform\` | Reproject table geometries between SRIDs |
+| \`pg_geo_transform\` | Transform geometry coordinates between SRIDs |
 | \`pg_geo_cluster\` | Cluster spatial data |
 | \`pg_geo_index_optimize\` | Analyze spatial index performance |
-| \`pg_nearest_neighbor\` | Find K nearest neighbors |
-| \`pg_spatial_join\` | Join tables on spatial relationship |
-| \`pg_postgis_info\` | Get PostGIS version and capabilities |
 
 ## Best Practices
 

@@ -8,7 +8,7 @@
 - All changes **MUST** be consistent with other postgres-mcp tools and `code-map.md`.
 - Allow me to handle Lint, typecheck, Vitest, and Playwright. You cannot restart the server in Antigravity as the cache has to be refreshed manually.
 - If you have trouble saving task.md because it already exists, use a different filename.
-- Please let me handle checking lint, typecheck, vitest, and playwright. You cannot restart the server in antigravity as the cache has to be refreshed manually.
+- Please let me handle checking lint, typecheck, vitest, and playwright manually after edits.
 
 ## Code Mode Execution
 
@@ -287,7 +287,7 @@ Expect: `match: true`
 
 **6.2 Discovery Methods**
 
-51. `pg_execute_code: pg.help()` → verify returns group→methods mapping for all 21 groups
+51. `pg_execute_code: pg.help()` → verify returns group→methods mapping for all 28 groups
 52. `pg_execute_code: pg.core.help()` → verify returns `{methods, methodAliases, examples}`
 
 **6.3 Code Mode Error Handling**

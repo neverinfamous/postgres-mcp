@@ -117,6 +117,10 @@ export const StatsTimeSeriesSchema = z.preprocess(
     interval: z
       .enum(["second", "minute", "hour", "day", "week", "month", "year"])
       .describe("Time bucket size (default: day)"),
+    aggregation: z
+      .enum(["sum", "avg", "min", "max", "count"])
+      .optional()
+      .describe("Aggregation function (default: avg)"),
     limit: z
       .number()
       .int()
@@ -236,6 +240,12 @@ export const StatsHypothesisSchema = z.preprocess(
 export const StatsSamplingSchema = z.preprocess(
   preprocessSamplingParams,
   StatsSamplingSchemaBase.extend({
+    method: z
+      .enum(["random", "bernoulli", "system"])
+      .optional()
+      .describe(
+        "Sampling method (default: random). Note: system uses page-level sampling and may return 0 rows on small tables",
+      ),
     sampleSize: z
       .number()
       .int()

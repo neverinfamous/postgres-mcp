@@ -8,7 +8,7 @@
 - All changes **MUST** be consistent with other postgres-mcp tools and `code-map.md`.
 - Allow me to handle Lint, typecheck, Vitest, and Playwright. You cannot restart the server in Antigravity as the cache has to be refreshed manually.
 - If you have trouble saving task.md because it already exists, use a different filename.
-- Please let me handle checking lint, typecheck, vitest, and playwright. You cannot restart the server in antigravity as the cache has to be refreshed manually.
+- Please let me handle checking lint, typecheck, vitest, and playwright manually after edits.
 
 ## Code Mode Execution
 
@@ -244,7 +244,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 **1.1 Edge Case Creation**
 
-1. Search vectors using entirely mismatched dimensions (e.g. querying a 1536-dim vector against a 3-dim stored record). Assert `VALIDATION_ERROR` triggers elegantly.
+1. Search vectors using mismatched dimensions (e.g. querying a 1536-dim vector against a 3-dim stored record). Assert `DIMENSION_MISMATCH` triggers cleanly.
 2. Insert empty arrays `[]` into vector columns.
 
 ### Category 2: State Pollution & Idempotency

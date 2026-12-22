@@ -76,7 +76,7 @@ const BACKUP_SCHEDULES: Record<string, string> = {
 const BACKUP_FOOTER = `
 ### 3. Implement Backup
 
-Use \`pg_backup_logical\` or \`pg_backup_physical\` tool.
+Use \`pg_dump_schema\` / \`pg_dump_table\` (logical) or \`pg_backup_physical\` (physical) tool.
 
 ### 4. Validate Backup
 

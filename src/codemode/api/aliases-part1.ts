@@ -125,4 +125,5 @@ export const TOP_LEVEL_ALIASES_PART_1: readonly TopLevelAlias[] = [
   { group: "admin", bindingName: "resetStats", methodName: "resetStats" },
   { group: "admin", bindingName: "cancelBackend", methodName: "cancelBackend" },
   { group: "admin", bindingName: "terminateBackend", methodName: "terminateBackend" },
+  { group: "admin", bindingName: "appendInsight", methodName: "appendInsight" },
 ];

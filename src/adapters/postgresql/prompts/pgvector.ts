@@ -22,17 +22,18 @@ Use \`pg_vector_performance\` to benchmark your configuration.
 | \`pg_vector_add_column\` | Add vector column to table |
 | \`pg_vector_search\` | Similarity search with distance metrics |
 | \`pg_vector_create_index\` | Create HNSW or IVFFlat index |
-| \`pg_vector_update\` | Update vector values |
+| \`pg_vector_insert\` | Insert a single embedding vector |
 | \`pg_vector_batch_insert\` | Bulk insert embeddings |
 | \`pg_vector_aggregate\` | Aggregate vector operations |
 | \`pg_vector_distance\` | Calculate distance between vectors |
-| \`pg_vector_nearest\` | Find K nearest neighbors |
-| \`pg_vector_hybrid_search\` | Combine vector + keyword search |
+| \`pg_hybrid_search\` | Combine vector + keyword search |
+| \`pg_vector_cluster\` | K-means cluster vector embeddings |
+| \`pg_vector_index_optimize\` | Recommend HNSW/IVFFlat index parameters |
+| \`pg_vector_dimension_reduce\` | Reduce vector dimensionality via PCA/projection |
+| \`pg_vector_embed\` | Generate text embeddings |
+| \`pg_vector_validate\` | Validate vector column health and dimensions |
 | \`pg_vector_normalize\` | Normalize vectors |
 | \`pg_vector_performance\` | Benchmark configuration |
-| \`pg_vector_info\` | Get pgvector version and columns |
-| \`pg_vector_drop_index\` | Drop vector index |
-| \`pg_vector_reindex\` | Rebuild vector index |
 
 ## Best Practices
 
@@ -125,10 +126,10 @@ WITH (lists = 100);
 Use \`pg_vector_search\`:
 \`\`\`
 pg_vector_search(
-    table_name: "${contentType}",
-    vector_column: "embedding",
-    query_vector: [...],
-    distance_metric: "${distanceMetric}",
+    table: "${contentType}",
+    column: "embedding",
+    vector: [...],
+    metric: "${distanceMetric}",
     limit: 10
 )
 \`\`\`

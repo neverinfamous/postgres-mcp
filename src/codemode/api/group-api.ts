@@ -28,6 +28,7 @@ import {
   isRecord,
 } from "../../utils/type-guards.js";
 import { executeWithToolMetrics } from "../../adapters/mcp-metrics-helpers.js";
+import { formatHandlerErrorResponse } from "../../adapters/postgresql/tools/core/error-helpers.js";
 import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 
 function buildCodeModeContext(adapter: PostgresAdapter): RequestContext {
@@ -126,25 +127,53 @@ const PG_PREFIX_RE = /^pg_/;
 const HYPHEN_RE = /-/g;
 const SNAKE_CAMEL_RE = /_([a-z])/g;
 
+function parseMinSecondsArg(
+  args: unknown[],
+): { ok: true; minSeconds: number } | { ok: false; error: string } {
+  if (args.length === 0 || args[0] === undefined) {
+    return { ok: true, minSeconds: 5 };
+  }
+  const arg0 = args[0];
+  if (typeof arg0 === "number") {
+    return Number.isFinite(arg0) && arg0 >= 0
+      ? { ok: true, minSeconds: arg0 }
+      : { ok: false, error: "Threshold seconds must be a finite number >= 0" };
+  }
+  if (isRecord(arg0)) {
+    const rawKey =
+      arg0["seconds"] !== undefined
+        ? arg0["seconds"]
+        : arg0["threshold"] !== undefined
+          ? arg0["threshold"]
+          : arg0["minSeconds"] !== undefined
+            ? arg0["minSeconds"]
+            : arg0["minDuration"];
+    if (rawKey === undefined) return { ok: true, minSeconds: 5 };
+    return typeof rawKey === "number" && Number.isFinite(rawKey) && rawKey >= 0
+      ? { ok: true, minSeconds: rawKey }
+      : { ok: false, error: "Threshold seconds must be a finite number >= 0" };
+  }
+  return { ok: false, error: "Threshold seconds must be a finite number >= 0" };
+}
+
 function registerLongRunningQueriesWrapper(
   api: Record<string, (...args: unknown[]) => Promise<unknown>>,
   statActivityFn: (...args: unknown[]) => Promise<unknown>,
 ): void {
   api["longRunningQueries"] = async (...args: unknown[]) => {
-    let minSeconds: number | undefined;
-    const arg0 = args[0];
-    if (typeof arg0 === "number" && Number.isFinite(arg0) && arg0 >= 0) {
-      minSeconds = arg0;
-    } else if (isRecord(arg0)) {
-      const secVal =
-        arg0["seconds"] ??
-        arg0["threshold"] ??
-        arg0["minSeconds"] ??
-        arg0["minDuration"];
-      if (typeof secVal === "number" && Number.isFinite(secVal) && secVal >= 0) {
-        minSeconds = secVal;
-      }
+    const parsed = parseMinSecondsArg(args);
+    if (!parsed.ok) {
+      return {
+        success: false,
+        error: parsed.error,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        suggestion:
+          "Provide a finite non-negative number (e.g., 5 or { seconds: 5 })",
+        recoverable: false,
+      };
     }
+    const threshold = parsed.minSeconds;
 
     const rawResult = await statActivityFn({ includeIdle: false });
     if (isRecord(rawResult) && rawResult["success"] === false) {
@@ -153,7 +182,6 @@ function registerLongRunningQueriesWrapper(
     const connections = isRecord(rawResult)
       ? asRecordArray(rawResult["connections"])
       : [];
-    const threshold = minSeconds ?? 5;
     const longRunning = connections.filter((conn) => {
       const duration = conn["duration"];
       if (typeof duration !== "string") return false;
@@ -179,6 +207,104 @@ function registerLongRunningQueriesWrapper(
   api["runningQueries"] = api["longRunningQueries"];
 }
 
+function validateAnalyzeTarget(
+  schemaName: string,
+  tableName: string,
+): Record<string, unknown> | null {
+  if (tableName === "") {
+    return {
+      success: false,
+      error: "Table name required",
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      suggestion:
+        'Call pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
+      recoverable: false,
+      usage:
+        'pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
+    };
+  }
+  if (
+    !PG_IDENT_RE.test(schemaName) ||
+    !PG_IDENT_RE.test(tableName) ||
+    Buffer.byteLength(schemaName, "utf8") > 63 ||
+    Buffer.byteLength(tableName, "utf8") > 63
+  ) {
+    return {
+      success: false,
+      error: `Invalid schema or table identifier: ${sanitizeLogText(`${schemaName}.${tableName}`.slice(0, 128))}`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
+      suggestion:
+        "Use valid PostgreSQL identifiers (letters, digits, underscores, max 63 bytes)",
+      recoverable: false,
+    };
+  }
+  return null;
+}
+
+function createAnalyzeTableMethod(
+  adapter: PostgresAdapter,
+  auditInterceptor?: AuditInterceptor | null,
+): (...args: unknown[]) => Promise<unknown> {
+  return async (...args: unknown[]): Promise<unknown> => {
+    assertWriteAllowedInContext("analyzeTable");
+    if (exceedsMaxToolInputElements(args, MAX_TOOL_INPUT_ELEMENTS)) {
+      throw new ValidationError(
+        `Tool input for analyzeTable exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
+      );
+    }
+    const { tableName, schemaName } = parseTableAndSchema(args[0]);
+    const authCtx = getAuthContext();
+    if (authCtx?.authenticated) {
+      authorizeToolCall(
+        authCtx,
+        "pg_analyze",
+        { table: tableName, schema: schemaName },
+        typeof adapter.getConnectedDatabaseName === "function"
+          ? adapter.getConnectedDatabaseName()
+          : "postgres",
+      );
+    }
+    const validationErr = validateAnalyzeTarget(schemaName, tableName);
+    if (validationErr !== null) return validationErr;
+
+    const qualifiedName = `"${schemaName}"."${tableName}"`;
+    const runAnalyze = async (): Promise<Record<string, unknown>> => {
+      await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
+      return {
+        success: true,
+        message: `ANALYZE completed on ${qualifiedName}`,
+        hint: "Table statistics updated for query planner optimization.",
+      };
+    };
+
+    try {
+      if (auditInterceptor) {
+        const context = buildCodeModeContext(adapter);
+        return await auditInterceptor.around(
+          "pg_analyze",
+          { table: tableName, schema: schemaName },
+          context.requestId,
+          runAnalyze,
+          { logAs: "pg_execute_code" },
+        );
+      }
+      return await executeWithToolMetrics(
+        "pg_analyze",
+        { table: tableName, schema: schemaName },
+        runAnalyze,
+      );
+    } catch (error: unknown) {
+      return formatHandlerErrorResponse(error, {
+        tool: "pg_analyze",
+        table: tableName,
+        schema: schemaName,
+      });
+    }
+  };
+}
+
 function registerPerformanceWrappers(
   adapter: PostgresAdapter,
   api: Record<string, (...args: unknown[]) => Promise<unknown>>,
@@ -199,68 +325,7 @@ function registerPerformanceWrappers(
     return;
   }
 
-  api["analyzeTable"] = async (...args: unknown[]): Promise<unknown> => {
-    assertWriteAllowedInContext("analyzeTable");
-    const { tableName, schemaName } = parseTableAndSchema(args[0]);
-    const authCtx = getAuthContext();
-    if (authCtx?.authenticated) {
-      authorizeToolCall(
-        authCtx,
-        "pg_analyze",
-        { table: tableName, schema: schemaName },
-        typeof adapter.getConnectedDatabaseName === "function"
-          ? adapter.getConnectedDatabaseName()
-          : "postgres",
-      );
-    }
-
-    if (tableName === "") {
-      return {
-        success: false,
-        error: "Table name required",
-        code: "VALIDATION_ERROR",
-        usage:
-          'pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
-      };
-    }
-    if (
-      !PG_IDENT_RE.test(schemaName) ||
-      !PG_IDENT_RE.test(tableName) ||
-      Buffer.byteLength(schemaName, "utf8") > 63 ||
-      Buffer.byteLength(tableName, "utf8") > 63
-    ) {
-      return {
-        success: false,
-        error: `Invalid schema or table identifier: ${sanitizeLogText(`${schemaName}.${tableName}`.slice(0, 128))}`,
-        code: "VALIDATION_ERROR",
-      };
-    }
-    const qualifiedName = `"${schemaName}"."${tableName}"`;
-    const runAnalyze = async (): Promise<Record<string, unknown>> => {
-      await adapter.executeQuery(`ANALYZE ${qualifiedName}`);
-      return {
-        success: true,
-        message: `ANALYZE completed on ${qualifiedName}`,
-        hint: "Table statistics updated for query planner optimization.",
-      };
-    };
-
-    if (auditInterceptor) {
-      const context = buildCodeModeContext(adapter);
-      return auditInterceptor.around(
-        "pg_analyze",
-        { table: tableName, schema: schemaName },
-        context.requestId,
-        runAnalyze,
-        { logAs: "pg_execute_code" },
-      );
-    }
-    return executeWithToolMetrics(
-      "pg_analyze",
-      { table: tableName, schema: schemaName },
-      runAnalyze,
-    );
-  };
+  api["analyzeTable"] = createAnalyzeTableMethod(adapter, auditInterceptor);
 }
 
 async function invokeGroupTool(
