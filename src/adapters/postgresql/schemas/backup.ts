@@ -107,13 +107,13 @@ const CopyExportSchemaParser = CopyExportSchemaBase.extend({
  * Transformed schema with alias resolution, table shortcut, and schema.table parsing.
  */
 export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) => {
-  let query = input.query ?? input.sql;
+  const rawQuery = input.query ?? input.sql;
+  const normalizedQuery = rawQuery?.trim();
+  const hasQuery = normalizedQuery !== undefined && normalizedQuery !== "";
+  let query = hasQuery ? normalizedQuery : undefined;
   let conflictWarning: string | undefined;
 
-  if (
-    (input.query !== undefined || input.sql !== undefined) &&
-    input.table !== undefined
-  ) {
+  if (hasQuery && input.table !== undefined) {
     conflictWarning =
       "Both query and table parameters provided. Using query parameter (table ignored).";
   }
@@ -145,7 +145,7 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
   let usedDefaultLimit = false;
 
   // Auto-generate query from table if provided
-  if ((query === undefined || query === "") && input.table !== undefined) {
+  if (!hasQuery && input.table !== undefined) {
     // Parse schema.table format (e.g., 'public.users' -> schema='public', table='users')
     // If table contains a dot, always parse it as schema.table (embedded schema takes priority)
     let tableName = input.table;

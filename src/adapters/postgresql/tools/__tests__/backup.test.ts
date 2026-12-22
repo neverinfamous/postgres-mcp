@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { getBackupTools } from "../backup/index.js";
+import { CopyExportSchema } from "../../schemas/backup.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import {
@@ -243,5 +244,20 @@ describe("pg_audit_diff_backup", () => {
     ).toBe(true);
     expect(result.volumeDrift.rowCountSnapshot).toBe(10);
     expect(result.volumeDrift.rowCountCurrent).toBe(15);
+  });
+
+  it("CopyExportSchema omits conflictWarning on empty query+table and rejects whitespace-only query", () => {
+    const withEmptyQuery = CopyExportSchema.safeParse({
+      query: "",
+      table: "users",
+    });
+    expect(withEmptyQuery.success).toBe(true);
+    if (withEmptyQuery.success) {
+      expect(withEmptyQuery.data.conflictWarning).toBeUndefined();
+      expect(withEmptyQuery.data.query).toContain('"public"."users"');
+    }
+
+    const withWhitespaceOnly = CopyExportSchema.safeParse({ query: "   " });
+    expect(withWhitespaceOnly.success).toBe(false);
   });
 });
