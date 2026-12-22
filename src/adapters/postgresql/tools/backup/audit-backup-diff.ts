@@ -31,6 +31,12 @@ import {
   isRecord,
 } from "../../../../utils/type-guards.js";
 import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { MAX_DUMP_DDL_CHARS } from "./dump-helpers.js";
+import {
   AuditDiffBackupSchemaBase,
   AuditDiffBackupSchema,
   AuditDiffBackupOutputSchema,
@@ -115,11 +121,12 @@ async function fetchLiveTableDdl(
     const currLines = columns.map((col) => {
       let line = `    ${quoteCatalogIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
-        const defVal =
+        const rawDefault = (
           typeof col.defaultValue === "string"
             ? col.defaultValue
-            : JSON.stringify(col.defaultValue);
-        line += ` DEFAULT ${defVal}`;
+            : JSON.stringify(col.defaultValue)
+        ).slice(0, MAX_DUMP_DDL_CHARS);
+        line += ` DEFAULT ${redactPgSqlLiterals(sanitizeLogText(rawDefault))}`;
       }
       if (!col.nullable) line += " NOT NULL";
       return line;
@@ -234,7 +241,7 @@ async function computeVolumeDrift(
   try {
     const sizeResult = await adapter.executeQuery(
       `SELECT reltuples::bigint AS row_count,
-              relpages * current_setting('block_size')::int AS total_size_bytes
+              relpages::bigint * current_setting('block_size')::bigint AS total_size_bytes
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE c.relname = $1 AND n.nspname = $2`,
@@ -252,8 +259,8 @@ async function computeVolumeDrift(
       target,
       currentStats["row_count"],
     );
-    const sizeCurrRaw = currentStats["total_size_bytes"];
-    const sizeCurr = typeof sizeCurrRaw === "number" ? sizeCurrRaw : undefined;
+    const sizeCurr =
+      asNullableNumber(currentStats["total_size_bytes"]) ?? undefined;
 
     return {
       ...(rowSnap !== undefined && { rowCountSnapshot: rowSnap }),
@@ -353,17 +360,27 @@ async function handleAuditDiffBackup(
     ...(schemaDrift && {
       diff: {
         ...(additions.length > 0 && {
-          additions: capDiffLines(additions, compact),
+          additions: capDiffLines(additions, compact).map((line) =>
+            redactPgSqlLiterals(sanitizeLogText(line)),
+          ),
         }),
         ...(removals.length > 0 && {
-          removals: capDiffLines(removals, compact),
+          removals: capDiffLines(removals, compact).map((line) =>
+            redactPgSqlLiterals(sanitizeLogText(line)),
+          ),
         }),
       },
     }),
     ...(volumeDrift !== undefined && { volumeDrift }),
     ...(!compact && {
-      snapshotDdl: snapshot.ddl,
-      currentDdl,
+      snapshotDdl: fenceUntrustedContent(
+        redactPgSqlLiterals(sanitizeLogText(snapshot.ddl)),
+        MAX_DUMP_DDL_CHARS,
+      ),
+      currentDdl: fenceUntrustedContent(
+        redactPgSqlLiterals(sanitizeLogText(currentDdl)),
+        MAX_DUMP_DDL_CHARS,
+      ),
     }),
   };
 }
