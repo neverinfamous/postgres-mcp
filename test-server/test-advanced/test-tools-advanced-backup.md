@@ -266,30 +266,30 @@ DROP TABLE IF EXISTS stress_my_test_table;
     - `rowCountCurrent: 0` (table was truncated twice, now 0 rows or 1 depending on test state)
     - `summary` string describes the row count change
     - `hasDrift` is `true` if any schema drift exists OR `volumeDrift` row counts differ
-17. Verify `sizeBytesSnapshot` and `sizeBytesCurrent` fields present (may be `null` if size data unavailable)
+17. Verify `sizeBytesSnapshot` and `sizeBytesCurrent` are optional and omitted (never `null`) if size data is unavailable
 
 ### Category 3: restoreAs Non-Destructive Restore
 
 > Uses `stress_backup_lifecycle` snapshots from Category 1 above. Requires the table to have schema drift introduced (drift_col still present, or re-add it).
 
-22. `pg_write_query({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN has_drifted BOOLEAN DEFAULT false"})` → introduce fresh drift for restoreAs test
-23. Capture any snapshot filename from `pg_audit_list_backups({target: "stress_backup_lifecycle"})`
-24. `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", dryRun: true})` → verify:
+18. `pg_write_query({sql: "ALTER TABLE stress_backup_lifecycle ADD COLUMN has_drifted BOOLEAN DEFAULT false"})` → introduce fresh drift for restoreAs test
+19. Capture any snapshot filename from `pg_audit_list_backups({target: "stress_backup_lifecycle"})`
+20. `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", dryRun: true})` → verify:
     - Response `{success: true}` or dry-run preview returned
     - `stress_backup_lifecycle` still exists with `has_drifted` column (original unmodified)
     - `stress_backup_restored` does NOT yet exist (dry-run only previews)
-25. `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → verify:
+21. `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → verify:
     - Response `{success: true}`
     - `stress_backup_lifecycle` still has `has_drifted` column (unmodified)
     - `pg_describe_table({table: "stress_backup_restored"})` → verify `has_drifted` column is NOT present (restored to snapshot's structure)
     - `pg_count({table: "stress_backup_restored"})` → `{count: 0}` (DDL-only restore, no data copy)
-26. 🔴 `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → report behavior when `restoreAs` target already exists (conflicting table)
+22. 🔴 `pg_audit_restore_backup({filename: <captured>, restoreAs: "stress_backup_restored", confirm: true})` → report behavior when `restoreAs` target already exists (conflicting table)
 
 ### Category 4: Code Mode Audit Interceptor Coverage
 
 > Verifies that Code Mode calls through `pg_execute_code` that trigger destructive ops are captured by the AuditInterceptor.
 
-27. Via Code Mode:
+23. Via Code Mode:
     ```javascript
     await pg.core.dropTable({ table: "stress_codemode_audit", ifExists: true });
     await pg.core.createTable({
@@ -306,17 +306,17 @@ DROP TABLE IF EXISTS stress_my_test_table;
     await pg.core.dropTable({ table: "stress_codemode_audit", ifExists: true });
     return "done";
     ```
-28. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify:
+24. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify:
     - `count >= 1` — the `pg_drop_table` call inside Code Mode was intercepted
     - Snapshot has `tool: "pg_execute_code"` and `target` containing `stress_codemode_audit`
-29. `pg_audit_diff_backup({filename: <from step 28>})` → verify diff reports the DDL of the dropped table
+25. `pg_audit_diff_backup({filename: <from step 24>})` → verify diff reports the DDL of the dropped table
 
 ### Category 5: Error Message Quality
 
-30. `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → structured error with `filename` context, NOT raw MCP error
-31. `pg_audit_restore_backup({filename: "valid.json"})` without `confirm` → structured error mentioning `confirm` is required
-32. `pg_audit_restore_backup({filename: "nonexistent_xyz.json", confirm: true})` → structured error for missing file
-33. All 3 audit tools called with `--audit-backup` **disabled**: verify each returns `{success: false, error: "..."}` structured error, NOT MCP error
+26. `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → structured error with `filename` context, NOT raw MCP error
+27. `pg_audit_restore_backup({filename: "valid.json"})` without `confirm` → structured error mentioning `confirm` is required
+28. `pg_audit_restore_backup({filename: "nonexistent_xyz.json", confirm: true})` → structured error for missing file
+29. All 3 audit tools called with `--audit-backup` **disabled**: verify each returns `{success: false, error: "..."}` structured error, NOT MCP error
 
 ### Category 6: Code Mode Parity
 
@@ -327,7 +327,7 @@ const hasSnapshots = (list.snapshots?.length ?? list.count ?? 0) > 0;
 return { hasSnapshots, count: list.count ?? list.snapshots?.length ?? 0 };
 ```
 
-34. Verify: `hasSnapshots: true` and `count > 0` (from lifecycle snapshots above)
+30. Verify: `hasSnapshots: true` and `count > 0` (from lifecycle snapshots above)
 
 ```javascript
 // Diff via code mode with volumeDrift check
@@ -340,7 +340,7 @@ const diff = await pg.backup.diffBackup({ filename });
 return { hasDiff: !!diff, hasVolumeDrift: !!diff.volumeDrift, filename };
 ```
 
-35. Verify: `hasDiff: true`, `hasVolumeDrift: true`
+31. Verify: `hasDiff: true`, `hasVolumeDrift: true`
 
 ### Final Cleanup
 

@@ -89,7 +89,7 @@ function buildPgvectorPromptText(
 
 **Configuration:**
 - Content Type: ${contentType}
-- Embedding Dimensions: ${dimensions} (OpenAI ada-002 standard)
+- Embedding Dimensions: ${dimensions}${dimensions === "1536" ? " (OpenAI ada-002 standard)" : ""}
 - Distance Metric: ${distanceMetric}
 
 ## Setup Steps

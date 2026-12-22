@@ -111,6 +111,10 @@ export async function dumpSequenceDdl(
   return {
     success: true,
     partial: true,
+    warning:
+      includeData === true
+        ? "Sequence metadata query failed; returned stub DDL is incomplete. includeData is ignored for sequences - sequences have no row data to export."
+        : "Sequence metadata query failed; returned stub DDL is incomplete.",
     ddl: fenceUntrustedContent(
       sanitizeLogText(
         `CREATE SEQUENCE ${sanitizeTableName(tableName, schemaName)};`,
@@ -119,7 +123,6 @@ export async function dumpSequenceDdl(
     ),
     type: "sequence",
     note: "Basic CREATE SEQUENCE. Use pg_list_sequences for details.",
-    ...warning,
   };
 }
 

@@ -269,7 +269,7 @@ backup Tool Group (12 tools +1 for code mode)
 15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 5 rows vs 2 at snapshot time)
 16. `pg_audit_diff_backup({filename: <captured from item 13>})` → verify:
     - `diff.additions` array contains entries for `drift_col` (added)
-    - `volumeDrift` object present with `rowCountSnapshot: 2`, `rowCountCurrent: 5`, `summary: "..."` — row count changed
+    - `volumeDrift` object present with `rowCountSnapshot: 2`, `rowCountCurrent: 5` (omitted if unanalyzed / `-1`), `summary: "..."` — row count changed
     - `hasDrift: true`
 17. 🔴 `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → `{success: false, error: "..."}` handler error
 
