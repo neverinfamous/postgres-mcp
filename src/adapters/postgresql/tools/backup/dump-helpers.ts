@@ -89,7 +89,12 @@ export async function dumpSequenceDdl(
 
       return {
         success: true,
-        ddl: `CREATE SEQUENCE ${sanitizeTableName(tableName, schemaName)}${parts};`,
+        ddl: fenceUntrustedContent(
+          sanitizeLogText(
+            `CREATE SEQUENCE ${sanitizeTableName(tableName, schemaName)}${parts};`,
+          ),
+          MAX_DUMP_DDL_CHARS,
+        ),
         type: "sequence",
         note: "Use pg_list_sequences to see all sequences.",
         ...warning,
@@ -106,7 +111,12 @@ export async function dumpSequenceDdl(
   return {
     success: true,
     partial: true,
-    ddl: `CREATE SEQUENCE ${sanitizeTableName(tableName, schemaName)};`,
+    ddl: fenceUntrustedContent(
+      sanitizeLogText(
+        `CREATE SEQUENCE ${sanitizeTableName(tableName, schemaName)};`,
+      ),
+      MAX_DUMP_DDL_CHARS,
+    ),
     type: "sequence",
     note: "Basic CREATE SEQUENCE. Use pg_list_sequences for details.",
     ...warning,
@@ -156,7 +166,12 @@ export async function dumpViewDdl(
     success: true,
     partial: true,
     warning: "View definition query failed; returned stub DDL is incomplete.",
-    ddl: `-- Unable to retrieve ${createType.toLowerCase()} definition\nCREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS SELECT ...;`,
+    ddl: fenceUntrustedContent(
+      sanitizeLogText(
+        `-- Unable to retrieve ${createType.toLowerCase()} definition\nCREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS SELECT ...;`,
+      ),
+      MAX_DUMP_DDL_CHARS,
+    ),
     type,
     note: "View definition could not be retrieved. Use pg_list_views for details.",
   };

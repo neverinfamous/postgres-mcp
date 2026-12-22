@@ -2731,8 +2731,13 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       query: "SELECT * FROM large_table LIMIT 999999999",
     });
     expect(bypassedLimit.query).toBe(
-      "SELECT * FROM (SELECT * FROM large_table LIMIT 999999999) AS _mcp_export LIMIT 500",
+      "SELECT * FROM (\nSELECT * FROM large_table LIMIT 999999999\n) AS _mcp_export LIMIT 500",
     );
+    const parenBypass = CopyExportSchema.parse({
+      query: "(SELECT * FROM large_table) -- comment",
+    });
+    expect(parenBypass.query).toContain("AS _mcp_export LIMIT 500");
+    expect(() => classifySqlForRead("(SELECT * FROM large_table) --")).toThrow();
     const commentBypass = CopyExportSchema.parse({
       query: "SELECT * FROM large_table -- LIMIT 1",
     });

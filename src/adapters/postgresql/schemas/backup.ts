@@ -40,17 +40,8 @@ function enforceQueryExportLimit(query: string, effectiveLimit: number): string 
       }
     }
   }
-  const firstUpper = body[0]?.kind === "word" ? body[0].upper : "";
-  if (
-    firstUpper === "SELECT" ||
-    firstUpper === "WITH" ||
-    firstUpper === "VALUES" ||
-    firstUpper === "TABLE"
-  ) {
-    const inner = hasTrailingSemi ? trimmed.replace(/;\s*$/, "") : trimmed;
-    return `SELECT * FROM (${inner}) AS _mcp_export LIMIT ${String(effectiveLimit)}`;
-  }
-  return `${query} LIMIT ${String(effectiveLimit)}`;
+  const inner = hasTrailingSemi ? trimmed.replace(/;\s*$/, "") : trimmed;
+  return `SELECT * FROM (\n${inner}\n) AS _mcp_export LIMIT ${String(effectiveLimit)}`;
 }
 
 /**

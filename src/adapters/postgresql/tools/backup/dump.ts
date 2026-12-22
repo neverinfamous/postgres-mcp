@@ -54,7 +54,8 @@ function formatTableColumnsDdl(
     .map((col) => {
       let def = `    ${sanitizeIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
-        def += ` DEFAULT ${redactPgSqlLiterals(sanitizeLogText(formatDefaultValue(col.defaultValue)))}`;
+        const rawDefault = formatDefaultValue(col.defaultValue).slice(0, MAX_DUMP_DDL_CHARS);
+        def += ` DEFAULT ${redactPgSqlLiterals(sanitizeLogText(rawDefault))}`;
       }
       if (col.notNull ?? col.nullable === false) def += " NOT NULL";
       return def;
@@ -117,7 +118,10 @@ async function handleDumpTable(
       : {}),
     ddl: fenceUntrustedContent(
       sanitizeLogText(
-        `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`,
+        `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`.slice(
+          0,
+          MAX_DUMP_DDL_CHARS,
+        ),
       ),
       MAX_DUMP_DDL_CHARS,
     ),
