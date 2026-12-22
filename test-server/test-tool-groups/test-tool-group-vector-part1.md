@@ -253,7 +253,7 @@ vector Tool Group (16 tools +1 for code mode)
 4. 🔴 `pg_vector_search({table: "nonexistent_xyz", column: "v", vector: [1,0,0]})` → `{success: false, error: "..."}` handler error
 5. 🔴 `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [1,0,0], limit: "abc"})` → must NOT return raw MCP `-32602` error — must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 
-6. `pg_vector_insert({table: "temp_vec_test", column: "embedding", vector: [0.1, 0.2, 0.3]})` (with `pg_vector_batch_insert({table: "temp_vec_test", column: "embedding", rows: [{vector: [0.4, 0.5, 0.6]}]})`, creating `temp_vec_test` first and dropping after) → verify insert & batch insert succeed
+6. `pg_vector_insert({table: "temp_vec_test", column: "embedding", vector: [0.1, 0.2, 0.3]})` (with `pg_vector_batch_insert({table: "temp_vec_test", column: "embedding", vectors: [{vector: [0.4, 0.5, 0.6]}]})`, creating `temp_vec_test` first and dropping after) → verify insert & batch insert succeed
 7. 🔴 `pg_vector_insert({})` → verify structured P154 error response or valid defaults
 8. `pg_vector_create_extension()` → verify happy path expected behavior
 9. 🔴 `pg_vector_create_extension({})` → verify structured P154 error response or valid defaults

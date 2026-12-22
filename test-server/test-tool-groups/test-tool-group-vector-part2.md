@@ -245,9 +245,9 @@ vector Tool Group (16 tools +1 for code mode)
 
 **Test data:** Uses `test_embeddings` with 384-dimension vectors (50 base / 75 w/ `test-resources.sql`, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
 
-**Checklist** (Use Code Mode for vector operations to avoid truncation):
+**Checklist** (direct calls; use concise/sliced vector previews when reporting results to avoid truncation):
 
-1. Via code mode: read first embedding from `test_embeddings`, then search with it → verify results returned with distances
+1. `pg_read_query({query: "SELECT embedding FROM test_embeddings LIMIT 1"})` then `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [<returned>], limit: 5})` → verify results returned with distances
 2. `pg_vector_validate({vector: [1.0, 2.0, 3.0]})` → `{valid: true, vectorDimensions: 3}`
 3. `pg_vector_validate({vector: []})` → `{valid: true, vectorDimensions: 0}`
 4. `pg_vector_aggregate({table: "test_embeddings", column: "embedding"})` → verify `{average_vector, count}` matches live `test_embeddings` row count (`50` base / `75` w/ `test-resources.sql`)
