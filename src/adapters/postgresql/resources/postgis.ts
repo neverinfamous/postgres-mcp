@@ -354,7 +354,9 @@ function fencePostgisResult(
     })),
     unindexedColumns: result.unindexedColumns.map((u) => ({
       column: fenceMetadataComment(u.column, nonce),
-      suggestedGistSql: fenceMetadataSqlExpr(u.suggestedGistSql, nonce),
+      suggestedGistSql: u.suggestedGistSql.trimStart().startsWith("--")
+        ? fenceMetadataComment(u.suggestedGistSql, nonce)
+        : fenceMetadataSqlExpr(u.suggestedGistSql, nonce),
     })),
     recommendations: result.recommendations.map((r) =>
       fenceMetadataComment(r, nonce),

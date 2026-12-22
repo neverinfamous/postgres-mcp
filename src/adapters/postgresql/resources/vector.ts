@@ -327,8 +327,12 @@ function populateFencedVectorData(
   }));
   result.unindexedColumns = unindexedColumns.map((u) => ({
     column: fenceQualifiedColumn(u.column, nonce),
-    suggestedHnswSql: fenceMetadataSqlExpr(u.suggestedHnswSql, nonce),
-    suggestedIvfflatSql: fenceMetadataSqlExpr(u.suggestedIvfflatSql, nonce),
+    suggestedHnswSql: u.suggestedHnswSql.trimStart().startsWith("--")
+      ? fenceMetadataComment(u.suggestedHnswSql, nonce)
+      : fenceMetadataSqlExpr(u.suggestedHnswSql, nonce),
+    suggestedIvfflatSql: u.suggestedIvfflatSql.trimStart().startsWith("--")
+      ? fenceMetadataComment(u.suggestedIvfflatSql, nonce)
+      : fenceMetadataSqlExpr(u.suggestedIvfflatSql, nonce),
   }));
   if (tempResult.indexTypeGuidance !== undefined) {
     result.indexTypeGuidance = tempResult.indexTypeGuidance;
