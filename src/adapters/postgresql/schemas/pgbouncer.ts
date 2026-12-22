@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { coerceNumber } from "../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 
 const PGBOUNCER_DB_RE = /^[a-zA-Z0-9_$-]{1,63}$/;
@@ -30,14 +30,15 @@ export const PgBouncerStatsSchema = z.preprocess(
   PgBouncerStatsSchemaBase,
 );
 
-export const PgBouncerClientsSchemaBase = z
-  .object({
-    database: z.string().max(63).optional().describe("Filter clients by database name"),
-    user: z.string().max(63).optional().describe("Filter clients by username"),
-    state: z.string().max(32).optional().describe("Filter clients by state (active, waiting, etc.)"),
-    limit: z.number().optional().describe("Maximum clients to return (default: 50, max: 200)"),
-  })
-  .strict();
+export const PgBouncerClientsSchemaBase = z.object({
+  database: z.string().max(63).optional().describe("Filter clients by database name"),
+  user: z.string().max(63).optional().describe("Filter clients by username"),
+  state: z.string().max(32).optional().describe("Filter clients by state (active, waiting, etc.)"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum clients to return (default: 50, max: 200)"),
+});
 
 export const PgBouncerClientsSchema = z.preprocess(
   (val) => val ?? {},
@@ -46,18 +47,19 @@ export const PgBouncerClientsSchema = z.preprocess(
       database: z.string().max(63).optional(),
       user: z.string().max(63).optional(),
       state: z.string().max(32).optional(),
-      limit: z.preprocess(coerceNumber, z.number().int().min(1).max(200).optional()),
+      limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(200).optional()),
     })
     .strict(),
 );
 
-export const PgBouncerServersSchemaBase = z
-  .object({
-    database: z.string().max(63).optional().describe("Filter servers by database name"),
-    state: z.string().max(32).optional().describe("Filter servers by state (active, idle, used, etc.)"),
-    limit: z.number().optional().describe("Maximum servers to return (default: 50, max: 200)"),
-  })
-  .strict();
+export const PgBouncerServersSchemaBase = z.object({
+  database: z.string().max(63).optional().describe("Filter servers by database name"),
+  state: z.string().max(32).optional().describe("Filter servers by state (active, idle, used, etc.)"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum servers to return (default: 50, max: 200)"),
+});
 
 export const PgBouncerServersSchema = z.preprocess(
   (val) => val ?? {},
@@ -65,7 +67,7 @@ export const PgBouncerServersSchema = z.preprocess(
     .object({
       database: z.string().max(63).optional(),
       state: z.string().max(32).optional(),
-      limit: z.preprocess(coerceNumber, z.number().int().min(1).max(200).optional()),
+      limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(200).optional()),
     })
     .strict(),
 );

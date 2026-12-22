@@ -245,9 +245,9 @@ vector Tool Group (16 tools +1 for code mode)
 
 **Test data:** Uses `test_embeddings` with 384-dimension vectors (50 base / 75 w/ `test-resources.sql`, 5 categories: tech, science, business, sports, entertainment). HNSW index on `embedding` column using cosine distance.
 
-**Checklist** (Use Code Mode for vector operations to avoid truncation):
+**Checklist:**
 
-1. Via code mode: read first embedding from `test_embeddings`, then search with it → verify results returned with distances
+1. `pg_vector_search({table: "test_embeddings", column: "embedding", vector: [0.1, 0.2, ...], limit: 5})` (using a 384-dim vector read from `test_embeddings`) → verify results returned with distances
 2. `pg_vector_distance({vector1: [1,0,0], vector2: [0,1,0], metric: "cosine"})` → verify distance returned
 3. `pg_vector_normalize({vector: [3, 4]})` → `{normalized: [0.6, 0.8], magnitude: 5}`
 4. 🔴 `pg_vector_search({table: "nonexistent_xyz", column: "v", vector: [1,0,0]})` → `{success: false, error: "..."}` handler error
