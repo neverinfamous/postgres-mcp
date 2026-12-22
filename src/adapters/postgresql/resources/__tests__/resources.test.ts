@@ -7354,4 +7354,157 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     );
     expect(cryptoErrNonces.size).toBe(1);
   });
+
+  it("preserves node-postgres Date timestamps in vacuum/indexes and keeps comment/setup advice unredacted", async () => {
+    const ts = new Date("2026-12-20T12:34:56.000Z");
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            schemaname: "public",
+            relname: "orders",
+            last_vacuum: ts,
+            last_autovacuum: ts,
+            last_analyze: ts,
+            last_autoanalyze: ts,
+            vacuum_count: "2",
+            autovacuum_count: "5",
+            analyze_count: "2",
+            autoanalyze_count: "5",
+            n_dead_tup: "10",
+            n_live_tup: "500",
+            dead_tuple_percent: "2.00",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            datname: "postgres",
+            xid_age: "1000",
+            xids_until_wraparound: "2000000000",
+            percent_toward_wraparound: "0.05",
+          },
+        ],
+      });
+
+    const vacuum = createVacuumResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const vacRes = (await vacuum.handler("postgres://vacuum", mockContext)) as {
+      vacuumStatistics: Array<Record<string, unknown>>;
+      suggestions: Array<{ message: string }>;
+    };
+    expect(vacRes.vacuumStatistics[0]?.["last_vacuum"]).toBe(ts.toISOString());
+    expect(vacRes.vacuumStatistics[0]?.["last_autovacuum"]).toBe(
+      ts.toISOString(),
+    );
+    expect(vacRes.vacuumStatistics[0]?.["last_analyze"]).toBe(ts.toISOString());
+    expect(vacRes.vacuumStatistics[0]?.["last_autoanalyze"]).toBe(
+      ts.toISOString(),
+    );
+    expect(
+      vacRes.suggestions.some((s) => s.message.includes("Never vacuumed")),
+    ).toBe(false);
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schemaname: "public",
+          tablename: "orders",
+          indexname: "idx_orders_rare",
+          index_scans: "5",
+          tuples_read: "100",
+          tuples_fetched: "50",
+          index_size: "20 MB",
+          size_bytes: String(20 * 1024 * 1024),
+          last_idx_scan: ts,
+          potentially_new: false,
+          table_rows: "50000",
+        },
+        {
+          schemaname: "public",
+          tablename: "orders",
+          indexname: "a".repeat(64),
+          index_scans: "0",
+          tuples_read: "0",
+          tuples_fetched: "0",
+          index_size: "5 MB",
+          size_bytes: String(5 * 1024 * 1024),
+          last_idx_scan: ts,
+          potentially_new: false,
+          table_rows: "50000",
+        },
+      ],
+    });
+
+    const indexes = createIndexesResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const idxRes = (await indexes.handler(
+      "postgres://indexes",
+      mockContext,
+    )) as {
+      indexDetails: Array<Record<string, unknown>>;
+      recommendations: Array<{ type: string; action?: string }>;
+    };
+    expect(idxRes.indexDetails[0]?.["last_idx_scan"]).toBe(ts.toISOString());
+    const rareRec = idxRes.recommendations.find(
+      (r) => r.type === "RARELY_USED",
+    );
+    expect(rareRec?.action).toContain("-- Review before dropping:");
+    expect(rareRec?.action).not.toContain("[REDACTED]");
+    expect(rareRec?.action).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+    const unusedRec = idxRes.recommendations.find(
+      (r) => r.type === "UNUSED_INDEX",
+    );
+    expect(unusedRec?.action).toContain("-- Review index manually");
+    expect(unusedRec?.action).not.toContain("[REDACTED]");
+    expect(unusedRec?.action).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [{ extversion: "5.1.0", schema_name: "partman" }],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            control: "created_at",
+            partition_interval: "1 day",
+            premake: 4,
+            retention: "30 days",
+            datetime_string: "YYYY_MM_DD",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            partition_count: 2,
+            total_size: "16 kB",
+            has_default: false,
+            default_rows: 0,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ count: 0 }] });
+
+    const partman = createPartmanResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const partmanText = (await partman.handler(
+      "postgres://partman",
+      mockContext,
+    )) as string;
+    const partmanRes = JSON.parse(partmanText) as { recommendations: string[] };
+    const joined = partmanRes.recommendations.join("\n");
+    expect(joined).toContain("'partman-maintenance'");
+    expect(joined).toContain("'*/30 * * * *'");
+    expect(joined).toContain("$$CALL partman.run_maintenance_proc()$$");
+    expect(joined).not.toContain("'***'");
+    expect(joined).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+  });
 });

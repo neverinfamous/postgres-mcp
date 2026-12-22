@@ -170,6 +170,40 @@ const SEQUENCE_TARGET_FUNCTIONS = new Set([
   "pg_sequence_parameters",
 ]);
 
+function readRegclassSegment(
+  raw: string,
+  start: number,
+): { value: string; next: number } | null {
+  if (raw[start] === '"') {
+    let out = "";
+    for (let i = start + 1; i < raw.length; i++) {
+      if (raw[i] !== '"') { out += raw[i] ?? ""; continue; }
+      if (raw[i + 1] === '"') { out += '"'; i++; continue; }
+      return out === "" ? null : { value: out, next: i + 1 };
+    }
+    return null;
+  }
+  let i = start;
+  while (i < raw.length && raw[i] !== "." && !/\s/.test(raw[i] ?? "")) {
+    if (raw[i] === '"') return null;
+    i++;
+  }
+  return i === start ? null : { value: raw.slice(start, i).toLowerCase(), next: i };
+}
+
+function parseRegclassTarget(raw: string): ScopedTarget | null {
+  const s = raw.trim();
+  const first = readRegclassSegment(s, 0);
+  if (first === null) return null;
+  let pos = first.next;
+  while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
+  if (pos === s.length) return { schema: "public", table: first.value };
+  if (s[pos] !== ".") return null;
+  for (pos++; pos < s.length && /\s/.test(s[pos] ?? ""); pos++) { /* skip ws */ }
+  const second = readRegclassSegment(s, pos);
+  return second?.next === s.length ? { schema: first.value, table: second.value } : null;
+}
+
 function extractSequenceFunctionTargets(
   tokens: readonly PgToken[],
   targets: ScopedTarget[],
@@ -229,9 +263,11 @@ function extractSequenceFunctionTargets(
     if (!validTerminator) {
       return { ok: false, count };
     }
-    if (!pushQualifiedRelation(arg.raw, "public", undefined, targets)) {
+    const seqTarget = parseRegclassTarget(arg.raw);
+    if (seqTarget === null) {
       return { ok: false, count };
     }
+    targets.push(seqTarget);
     count++;
   }
   return { ok: true, count };

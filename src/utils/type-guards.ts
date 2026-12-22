@@ -20,6 +20,14 @@ export function asNullableString(val: unknown): string | null {
   return typeof val === "string" ? val : null;
 }
 
+/** Narrow an unknown value (including `node-postgres` Date instances) to an ISO string or null. */
+export function asNullableIsoString(val: unknown): string | null {
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  }
+  return asNullableString(val);
+}
+
 /** Narrow an unknown value to an optional string. */
 export function asOptionalString(val: unknown): string | undefined {
   return typeof val === "string" ? val : undefined;

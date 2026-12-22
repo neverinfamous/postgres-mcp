@@ -21,7 +21,6 @@ import { getPgSqlState } from "../tools/core/error-helpers.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
-  fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
 
 interface PartitionConfig {
@@ -251,7 +250,7 @@ function fencePartmanResult(
       issue: fenceMetadataComment(h.issue, nonce),
     })),
     recommendations: result.recommendations.map((r) =>
-      fenceMetadataSqlExpr(r, nonce),
+      fenceMetadataComment(r, nonce),
     ),
     ...(result.error !== undefined
       ? { error: fenceUntrustedContent(result.error, 4096, nonce) }

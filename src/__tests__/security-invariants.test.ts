@@ -3254,4 +3254,83 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       queries.some((q) => q.includes('FROM "public"."embeddings"')),
     ).toBe(true);
   });
+
+  it("folds unquoted regclass identifiers and preserves quoted case in sequence-target extraction", () => {
+    const upperSchemaCtx = {
+      authenticated: true,
+      scopes: ["read", "write", "schema:Public"],
+    };
+    const lowerSchemaCtx = {
+      authenticated: true,
+      scopes: ["read", "write", "schema:public"],
+    };
+    const quotedSeqCtx = {
+      authenticated: true,
+      scopes: ["read", "write", "table:Public:MySeq"],
+    };
+
+    // Unquoted Public.other_seq folds to public.other_seq
+    expect(() =>
+      authorizeToolCall(
+        upperSchemaCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_last_value('Public.other_seq')" },
+        "prod_db",
+      ),
+    ).toThrow(/scope|schema|table|access/i);
+    expect(() =>
+      authorizeToolCall(
+        upperSchemaCtx,
+        "pg_write_query",
+        { sql: "SELECT nextval('Public.other_seq')" },
+        "prod_db",
+      ),
+    ).toThrow(/scope|schema|table|access/i);
+    expect(() =>
+      authorizeToolCall(
+        lowerSchemaCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_last_value('Public.other_seq')" },
+        "prod_db",
+      ),
+    ).not.toThrow();
+
+    // Quoted identifiers preserve exact case
+    expect(() =>
+      authorizeToolCall(
+        quotedSeqCtx,
+        "pg_write_query",
+        { sql: "SELECT nextval('\"Public\".\"MySeq\"')" },
+        "prod_db",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(
+        lowerSchemaCtx,
+        "pg_write_query",
+        { sql: "SELECT nextval('\"Public\".\"MySeq\"')" },
+        "prod_db",
+      ),
+    ).toThrow(/scope|schema|table|access/i);
+
+    // Malformed / unclosed / 3-part / empty regclass literals fail closed
+    for (const bad of [
+      "\"unclosed.seq",
+      "a.b.c",
+      "\"\"",
+      "public.\"\"",
+      "public.a\"b",
+      ".seq",
+      "public.",
+    ]) {
+      expect(() =>
+        authorizeToolCall(
+          lowerSchemaCtx,
+          "pg_read_query",
+          { sql: `SELECT pg_sequence_last_value('${bad}')` },
+          "prod_db",
+        ),
+      ).toThrow(/scope|target|extract/i);
+    }
+  });
 });

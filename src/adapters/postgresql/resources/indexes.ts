@@ -12,7 +12,7 @@ import type {
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
   asBoolean,
-  asNullableString,
+  asNullableIsoString,
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
@@ -22,6 +22,7 @@ import {
 } from "../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
+  fenceMetadataComment,
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
@@ -76,7 +77,7 @@ function mapIndexRow(row: Record<string, unknown>): IndexRow {
     tuples_fetched: asNumber(row["tuples_fetched"]),
     index_size: asString(row["index_size"]),
     size_bytes: asNumber(row["size_bytes"]),
-    last_idx_scan: asNullableString(row["last_idx_scan"]),
+    last_idx_scan: asNullableIsoString(row["last_idx_scan"]),
     potentially_new: asBoolean(row["potentially_new"]),
     table_rows: asNumber(row["table_rows"]),
   };
@@ -178,7 +179,11 @@ function fenceIndexesOutput(
         ? { table: fenceMetadataIdentifier(r.table, nonce) }
         : {}),
       ...(r.action !== undefined
-        ? { action: fenceMetadataSqlExpr(r.action, nonce) }
+        ? {
+            action: r.action.trimStart().startsWith("--")
+              ? fenceMetadataComment(r.action, nonce)
+              : fenceMetadataSqlExpr(r.action, nonce),
+          }
         : {}),
     })),
   };

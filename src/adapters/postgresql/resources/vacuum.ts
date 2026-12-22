@@ -12,7 +12,7 @@ import type {
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { generateVacuumSuggestions } from "../../../utils/resource-suggestions.js";
 import {
-  asNullableString,
+  asNullableIsoString,
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
@@ -79,10 +79,10 @@ function mapVacuumRow(row: Record<string, unknown>): VacuumRow {
   return {
     schemaname: asString(row["schemaname"]),
     relname: asString(row["relname"]),
-    last_vacuum: asNullableString(row["last_vacuum"]),
-    last_autovacuum: asNullableString(row["last_autovacuum"]),
-    last_analyze: asNullableString(row["last_analyze"]),
-    last_autoanalyze: asNullableString(row["last_autoanalyze"]),
+    last_vacuum: asNullableIsoString(row["last_vacuum"]),
+    last_autovacuum: asNullableIsoString(row["last_autovacuum"]),
+    last_analyze: asNullableIsoString(row["last_analyze"]),
+    last_autoanalyze: asNullableIsoString(row["last_autoanalyze"]),
     vacuum_count: asNumber(row["vacuum_count"]),
     autovacuum_count: asNumber(row["autovacuum_count"]),
     analyze_count: asNumber(row["analyze_count"]),
