@@ -3124,4 +3124,131 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     });
     expect(siblingTargets).toContainEqual({ schema: "secret", table: "p1" });
   });
+
+  it("enforces OAuth sequence-target extraction and DDL blocking for pg_sequence_last_value/pg_sequence_parameters", async () => {
+    const { assertSafeSqlFragment } = await import(
+      "../utils/pg-sql-fragments.js"
+    );
+    const appCtx = { authenticated: true, scopes: ["read", "schema:app"] };
+    const tableCtx = { authenticated: true, scopes: ["read", "table:app:allowed"] };
+    const secretSchemaCtx = { authenticated: true, scopes: ["read", "schema:secret"] };
+    const secretSeqCtx = { authenticated: true, scopes: ["read", "table:secret:invoice_seq"] };
+
+    // Blocked under app schema / table scopes
+    expect(() =>
+      authorizeToolCall(
+        appCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_last_value('secret.invoice_seq') FROM app.allowed LIMIT 1" },
+        "prod_db",
+      ),
+    ).toThrow(/scope/i);
+    expect(() =>
+      authorizeToolCall(
+        tableCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_parameters('secret.invoice_seq'::regclass) FROM app.allowed LIMIT 1" },
+        "prod_db",
+      ),
+    ).toThrow(/scope/i);
+    expect(() =>
+      authorizeToolCall(
+        appCtx,
+        "pg_count",
+        { schema: "app", table: "allowed", where: "pg_sequence_last_value('secret.invoice_seq') > 0" },
+        "prod_db",
+      ),
+    ).toThrow(/scope/i);
+
+    // Allowed when caller holds secret schema or exact sequence table scope
+    expect(() =>
+      authorizeToolCall(
+        secretSchemaCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_last_value('secret.invoice_seq')" },
+        "prod_db",
+      ),
+    ).not.toThrow();
+    expect(() =>
+      authorizeToolCall(
+        secretSeqCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_parameters('secret.invoice_seq'::regclass)" },
+        "prod_db",
+      ),
+    ).not.toThrow();
+
+    // Non-literal sequence argument fails closed
+    expect(() =>
+      authorizeToolCall(
+        secretSchemaCtx,
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_last_value(col) FROM secret.allowed" },
+        "prod_db",
+      ),
+    ).toThrow(/scope|target|non-literal|extract/i);
+
+    // DDL fragments block both functions globally
+    expect(() =>
+      assertSafeColumnDefault("pg_sequence_last_value('s')"),
+    ).toThrow();
+    expect(() =>
+      assertSafeColumnDefault("pg_sequence_parameters('s'::regclass)"),
+    ).toThrow();
+    expect(() =>
+      assertSafeSqlFragment("pg_sequence_last_value('s')"),
+    ).toThrow();
+    expect(() =>
+      assertSafeSqlFragment("pg_sequence_parameters('s'::regclass)"),
+    ).toThrow();
+  });
+
+  it("schema-qualifies public tables in pg_vector_index_optimize and pg_vector_dimension_reduce", async () => {
+    const {
+      createVectorIndexOptimizeTool,
+      createVectorDimensionReduceTool,
+    } = await import("../adapters/postgresql/tools/vector/management.js");
+
+    const queries: string[] = [];
+    const mock = createMockPostgresAdapter();
+    mock.executeQuery.mockImplementation(async (sql: string) => {
+      queries.push(sql);
+      if (sql.includes("pg_attribute")) {
+        return { rows: [{ data_type: "vector(3)", udt_name: "vector" }] };
+      }
+      if (sql.includes("information_schema.columns")) {
+        return { rows: [{ exists: true, udt_name: "vector" }] };
+      }
+      if (sql.includes("vector_dims")) {
+        return { rows: [{ dimensions: 3 }] };
+      }
+      if (sql.includes("vector_text")) {
+        return { rows: [{ id: 1, vector_text: "[1,2,3]" }] };
+      }
+      return { rows: [{ estimated_rows: 10, table_size: "8 kB" }] };
+    });
+
+    const optimizeTool = createVectorIndexOptimizeTool(
+      mock as unknown as PostgresAdapter,
+    );
+    await optimizeTool.handler(
+      { table: "embeddings", column: "vec" },
+      createMockRequestContext(),
+    );
+    expect(
+      queries.some((q) => q.includes('FROM "public"."embeddings"')),
+    ).toBe(true);
+
+    queries.length = 0;
+    const reduceTool = createVectorDimensionReduceTool(
+      mock as unknown as PostgresAdapter,
+    );
+    await reduceTool.handler(
+      { table: "embeddings", column: "vec", targetDimensions: 2 },
+      createMockRequestContext(),
+    );
+    expect(
+      queries.some((q) => q.includes('FROM "public"."embeddings"')),
+    ).toBe(true);
+  });
 });

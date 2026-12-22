@@ -162,16 +162,23 @@ function pushQualifiedRelation(
   return true;
 }
 
-const SEQUENCE_TARGET_FUNCTIONS = new Set(["nextval", "currval", "setval"]);
+const SEQUENCE_TARGET_FUNCTIONS = new Set([
+  "nextval",
+  "currval",
+  "setval",
+  "pg_sequence_last_value",
+  "pg_sequence_parameters",
+]);
 
 function extractSequenceFunctionTargets(
   tokens: readonly PgToken[],
   targets: ScopedTarget[],
 ): { ok: boolean; count: number } {
   let count = 0;
-  // [INVARIANT]: Scan `nextval`/`currval`/`setval(...)` lexically so E-strings,
-  // dollar-quoted literals, and quoted function names cannot bypass sequence scope
-  // extraction; fail closed on any non-literal argument.
+  // [INVARIANT]: Scan `nextval`/`currval`/`setval`/`pg_sequence_last_value`/
+  // `pg_sequence_parameters(...)` lexically so E-strings, dollar-quoted literals,
+  // and quoted function names cannot bypass sequence scope extraction; fail closed
+  // on any non-literal argument.
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
     const isSeqFn =
@@ -183,8 +190,9 @@ function extractSequenceFunctionTargets(
       return { ok: false, count };
     }
     // [INVARIANT]: Fail closed unless the literal argument immediately terminates
-    // at `)` (`nextval`/`currval`) or `,` (`setval`), optionally after `::regclass`
-    // or `::pg_catalog.regclass`, blocking `||` and adjacent-literal concatenation.
+    // at `)` (`nextval`/`currval`/`pg_sequence_*`) or `,` (`setval`), optionally
+    // after `::regclass` or `::pg_catalog.regclass`, blocking `||` and adjacent-literal
+    // concatenation.
     let nextIdx = i + 3;
     const maybeCastFirst = tokens[nextIdx];
     const maybeCastSecond = tokens[nextIdx + 1];

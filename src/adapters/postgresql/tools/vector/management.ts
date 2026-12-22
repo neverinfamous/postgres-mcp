@@ -103,9 +103,9 @@ async function handleVectorIndexOptimize(
       };
     }
 
-    const tableName = sanitizeTableName(parsed.table, parsed.schema);
-    const columnName = sanitizeIdentifier(parsed.column);
     const schemaName = parsed.schema ?? "public";
+    const tableName = sanitizeTableName(parsed.table, schemaName);
+    const columnName = sanitizeIdentifier(parsed.column);
 
     const typeCheck = await checkVectorColumnType(
       adapter,
@@ -218,7 +218,7 @@ async function handleTableDimensionReduce(
 
   const quotedIdCol = sanitizeIdentifier(idColumn ?? "id");
   const quotedCol = sanitizeIdentifier(column);
-  const quotedTable = sanitizeTableName(table);
+  const quotedTable = sanitizeTableName(table, "public");
   const rawLimit = limit ?? 5;
   if (!Number.isInteger(rawLimit) || rawLimit < 1) {
     throw new ValidationError("limit must be a positive integer");

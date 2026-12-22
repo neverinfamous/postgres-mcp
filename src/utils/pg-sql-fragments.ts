@@ -25,12 +25,16 @@ export { splitSqlStatements } from "./pg-sql-splitter.js";
 const DDL_FRAGMENT_FORBIDDEN_FUNCTIONS = new Set([
   ...[...MUTATING_OR_DOS_FUNCTIONS].filter((fn) => fn !== "nextval"),
   "currval",
+  "pg_sequence_last_value",
+  "pg_sequence_parameters",
 ]);
 
 const DDL_FRAGMENT_STRICT_FORBIDDEN_FUNCTIONS = new Set([
   ...MUTATING_OR_DOS_FUNCTIONS,
   "nextval",
   "currval",
+  "pg_sequence_last_value",
+  "pg_sequence_parameters",
 ]);
 
 const SESSION_DIRTYING_VERBS = new Set([
