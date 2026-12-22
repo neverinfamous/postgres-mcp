@@ -3191,16 +3191,19 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     // DDL fragments block both functions globally
     expect(() =>
       assertSafeColumnDefault("pg_sequence_last_value('s')"),
-    ).toThrow();
+    ).toThrow(/disallowed function pg_sequence_last_value\(\)/i);
     expect(() =>
       assertSafeColumnDefault("pg_sequence_parameters('s'::regclass)"),
-    ).toThrow();
+    ).toThrow(/disallowed function pg_sequence_parameters\(\)/i);
     expect(() =>
-      assertSafeSqlFragment("pg_sequence_last_value('s')"),
-    ).toThrow();
+      assertSafeSqlFragment("pg_sequence_last_value('s')", "check constraint"),
+    ).toThrow(/disallowed function pg_sequence_last_value\(\)/i);
     expect(() =>
-      assertSafeSqlFragment("pg_sequence_parameters('s'::regclass)"),
-    ).toThrow();
+      assertSafeSqlFragment(
+        "pg_sequence_parameters('s'::regclass)",
+        "check constraint",
+      ),
+    ).toThrow(/disallowed function pg_sequence_parameters\(\)/i);
   });
 
   it("schema-qualifies public tables in pg_vector_index_optimize and pg_vector_dimension_reduce", async () => {
