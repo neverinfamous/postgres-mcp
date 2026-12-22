@@ -7,6 +7,51 @@
 import { z } from "zod";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
+import { tokenizePgSql } from "../../../utils/pg-sql-lexer.js";
+
+function enforceQueryExportLimit(query: string, effectiveLimit: number): string {
+  const trimmed = query.trim();
+  if (trimmed === "") return query;
+  let tokens;
+  try {
+    tokens = tokenizePgSql(trimmed);
+  } catch {
+    // Defer invalid SQL syntax errors to executeReadQuery's read-only classifier.
+    return query;
+  }
+  const hasTrailingSemi = tokens.length > 0 && tokens[tokens.length - 1]?.kind === "semi";
+  const body = hasTrailingSemi ? tokens.slice(0, -1) : tokens;
+  if (body.length === 0 || body.some((t) => t.kind === "semi")) {
+    return query;
+  }
+  // If the statement already ends with a top-level `LIMIT <digits>` <= effectiveLimit, keep it.
+  if (body.length >= 2) {
+    const last = body[body.length - 1];
+    const prev = body[body.length - 2];
+    if (
+      prev?.kind === "word" &&
+      prev.upper === "LIMIT" &&
+      last?.kind === "word" &&
+      /^\d+$/.test(last.raw)
+    ) {
+      const parsed = Number(last.raw);
+      if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= effectiveLimit) {
+        return query;
+      }
+    }
+  }
+  const firstUpper = body[0]?.kind === "word" ? body[0].upper : "";
+  if (
+    firstUpper === "SELECT" ||
+    firstUpper === "WITH" ||
+    firstUpper === "VALUES" ||
+    firstUpper === "TABLE"
+  ) {
+    const inner = hasTrailingSemi ? trimmed.replace(/;\s*$/, "") : trimmed;
+    return `SELECT * FROM (${inner}) AS _mcp_export LIMIT ${String(effectiveLimit)}`;
+  }
+  return `${query} LIMIT ${String(effectiveLimit)}`;
+}
 
 /**
  * Base schema for MCP visibility (shows all parameters in JSON Schema).
@@ -127,14 +172,9 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
       }
     }
   } else if (query !== undefined && effectiveLimit !== undefined) {
-    // If a custom query is provided and limit is specified, wrap or append LIMIT
-    // Only append if query doesn't already have LIMIT
-    if (!/\bLIMIT\s+\d+\s*$/i.test(query)) {
-      query += ` LIMIT ${String(effectiveLimit)}`;
-      // Track if we're using the default limit (actual truncation determined in handler)
-      if (input.limit === undefined) {
-        usedDefaultLimit = true;
-      }
+    query = enforceQueryExportLimit(query, effectiveLimit);
+    if (input.limit === undefined) {
+      usedDefaultLimit = true;
     }
   }
 

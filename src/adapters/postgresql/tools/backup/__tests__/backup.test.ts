@@ -1140,7 +1140,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied to custom queries too
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      "SELECT 1 as id LIMIT 500",
+      "SELECT * FROM (SELECT 1 as id) AS _mcp_export LIMIT 500",
     );
   });
 

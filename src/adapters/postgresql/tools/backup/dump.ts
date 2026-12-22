@@ -30,6 +30,7 @@ import {
 } from "../../../../utils/log-sanitizer.js";
 import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
 import {
+  MAX_DUMP_DDL_CHARS,
   appendTableData,
   dumpSequenceDdl,
   dumpViewDdl,
@@ -118,6 +119,7 @@ async function handleDumpTable(
       sanitizeLogText(
         `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`,
       ),
+      MAX_DUMP_DDL_CHARS,
     ),
     type: isPartitionedTable ? "partitioned_table" : "table",
     note: isPartitionedTable

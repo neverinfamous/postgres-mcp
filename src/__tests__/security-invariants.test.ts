@@ -2726,6 +2726,17 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     expect(() => PhysicalBackupSchema.parse({ compress: 10 })).toThrow();
     expect(() => AuditListBackupsSchema.parse({ limit: 999 })).toThrow();
     expect(() => AuditListBackupsSchema.parse({ limit: 2.5 })).toThrow();
+
+    const bypassedLimit = CopyExportSchema.parse({
+      query: "SELECT * FROM large_table LIMIT 999999999",
+    });
+    expect(bypassedLimit.query).toBe(
+      "SELECT * FROM (SELECT * FROM large_table LIMIT 999999999) AS _mcp_export LIMIT 500",
+    );
+    const commentBypass = CopyExportSchema.parse({
+      query: "SELECT * FROM large_table -- LIMIT 1",
+    });
+    expect(commentBypass.query).toContain("AS _mcp_export LIMIT 500");
   });
 
   it("skips percentile coercion for oversized arrays before Zod max(100) validation", () => {

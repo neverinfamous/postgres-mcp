@@ -24,6 +24,7 @@ import {
 
 export const MAX_DUMP_DATA_LIMIT = 10_000;
 export const MAX_INSERT_STATEMENTS_BYTES = 100 * 1024;
+export const MAX_DUMP_DDL_CHARS = 100 * 1024;
 
 export function parseDumpTarget(
   table: string,
@@ -131,11 +132,13 @@ export async function dumpViewDdl(
     ]);
     const definition = viewDefResult.rows?.[0]?.["definition"];
     if (typeof definition === "string") {
-      const sanitizedDef = redactPgSqlLiterals(sanitizeLogText(definition.trim()));
+      const cappedDef = definition.trim().slice(0, MAX_DUMP_DDL_CHARS);
+      const sanitizedDef = redactPgSqlLiterals(sanitizeLogText(cappedDef));
       return {
         success: true,
         ddl: fenceUntrustedContent(
           `CREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS\n${sanitizedDef}`,
+          MAX_DUMP_DDL_CHARS,
         ),
         type,
         note: "Use pg_list_views to see all views.",
