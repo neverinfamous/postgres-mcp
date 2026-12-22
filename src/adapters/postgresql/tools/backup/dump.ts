@@ -27,7 +27,6 @@ import {
   fenceUntrustedContent,
   redactInlineSecrets,
   redactPgSqlLiterals,
-  sanitizeLogText,
   stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
 import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
@@ -57,7 +56,7 @@ function formatTableColumnsDdl(
       let def = `    ${sanitizeIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
         const rawDefault = formatDefaultValue(col.defaultValue).slice(0, MAX_DUMP_DDL_CHARS);
-        def += ` DEFAULT ${redactPgSqlLiterals(sanitizeLogText(rawDefault))}`;
+        def += ` DEFAULT ${redactPgSqlLiterals(stripUnsafeControlChars(redactInlineSecrets(rawDefault), true))}`;
       }
       if (col.notNull ?? col.nullable === false) def += " NOT NULL";
       return def;

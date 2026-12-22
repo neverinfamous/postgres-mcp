@@ -221,7 +221,7 @@ async function resolveCurrentRowCount(
         module: "TOOLS" as const,
         schema,
         target,
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
       return undefined;
     }
@@ -276,7 +276,7 @@ async function computeVolumeDrift(
       module: "TOOLS" as const,
       schema,
       target,
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
     return undefined;
   }

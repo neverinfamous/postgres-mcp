@@ -262,10 +262,10 @@ DROP TABLE IF EXISTS stress_my_test_table;
 
 15. Capture the filename for the _first_ `stress_backup_multi` snapshot (before 2nd truncate); at that point it had 2 rows
 16. `pg_audit_diff_backup({filename: <first snapshot>})` → verify `volumeDrift` object present:
-    - `rowCountSnapshot: 2` (row count at snapshot time)
+    - `rowCountSnapshot: 2` (row count at snapshot time; omitted if `-1` at snapshot time)
     - `rowCountCurrent: 0` (table was truncated twice, now 0 rows or 1 depending on test state)
     - `summary` string describes the row count change
-    - `hasDrift` is `true` if any schema drift exists OR `volumeDrift` row counts differ
+    - `hasDrift` is `true` if any schema drift exists OR `volumeDrift` row counts or sizes differ
 17. Verify `sizeBytesSnapshot` and `sizeBytesCurrent` are optional and omitted (never `null`) if size data is unavailable
 
 ### Category 3: restoreAs Non-Destructive Restore
