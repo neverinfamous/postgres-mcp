@@ -115,9 +115,6 @@ const RESERVED_KEYWORDS = new Set([
   "with",
 ]);
 
-/**
- * Error thrown when an identifier is invalid
- */
 export class InvalidIdentifierError extends Error {
   constructor(
     public readonly identifier: string,
@@ -187,7 +184,7 @@ export function sanitizeIdentifier(name: string): string {
 }
 
 /**
- * Check if an identifier needs quoting (is a reserved keyword or has special characters)
+ * Check if an identifier needs quoting (reserved keyword, uppercase characters, leading `_`, or `$`)
  *
  * @param name - The identifier to check
  * @returns True if the identifier needs quoting

@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Resource - Document Store
  *
- * Lists JSONB document collections in the current database.
+ * Lists JSONB document collections in the current schema.
  */
 import type { PostgresAdapter } from "../postgres-adapter.js";
 import type {
@@ -24,7 +24,7 @@ export function createDocstoreResource(
   return {
     uri: "postgres://docstore",
     name: "Document Store Collections",
-    description: "JSONB document collections in the current database",
+    description: "JSONB document collections in the current schema",
     mimeType: "application/json",
     annotations: {
       audience: ["user", "assistant"],

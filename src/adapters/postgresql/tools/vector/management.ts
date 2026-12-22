@@ -18,10 +18,12 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   checkTableAndColumn,
   checkVectorColumnType,
@@ -132,10 +134,11 @@ async function handleVectorIndexOptimize(
     const rawDim = dimResult.rows?.[0]?.["dimensions"];
     const dimensions = typeof rawDim === "number" ? rawDim : undefined;
 
+    const fenceNonce = createResponseFenceNonce();
     const existingIndexes = (indexResult.rows ?? []).map((row) => {
       const next: Record<string, unknown> = { ...row };
       if (typeof next["indexname"] === "string") {
-        next["indexname"] = sanitizeLogText(next["indexname"]);
+        next["indexname"] = fenceMetadataIdentifier(next["indexname"], fenceNonce);
       }
       if (typeof next["indexdef"] === "string") {
         const rawDef = next["indexdef"];
@@ -143,6 +146,7 @@ async function handleVectorIndexOptimize(
         next["indexdef"] = fenceUntrustedContent(
           sanitizeLogText(redactPgSqlLiterals(bounded)),
           4_096,
+          fenceNonce,
         );
       }
       return next;
@@ -402,9 +406,7 @@ export function createVectorEmbedTool(): ToolDefinition {
             ? vector.map(() => 0)
             : vector.map((x) => x / magnitude);
 
-        // Always return object format for output schema compliance
-        // When summarized: use truncateVector helper
-        // When not summarized: wrap full vector in object format with truncated: false
+        // [INVARIANT]: Always return object format to satisfy VectorEmbedOutputSchema.
         const embeddingOutput = shouldSummarize
           ? truncateVector(normalized)
           : {

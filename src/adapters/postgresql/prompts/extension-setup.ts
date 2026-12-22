@@ -248,6 +248,7 @@ export function createExtensionSetupPrompt(): PromptDefinition {
           ? EXTENSION_CONFIG_SECTIONS[extensionName]
           : undefined) ?? EXTENSION_DEFAULT_CONFIG;
 
+      // [INVARIANT]: pgvector installs in PostgreSQL as extension name `vector`, distinct from its package name.
       const sqlExtensionName =
         extensionName === "pgvector" ? "vector" : extensionName;
 

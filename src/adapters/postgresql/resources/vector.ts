@@ -365,6 +365,7 @@ export function createVectorResource(
           ),
         ]);
         const existingIdxRows = existingIdxRes.rows ?? [];
+        // [INVARIANT]: Suppress unindexed suggestions when index queries hit LIMIT to avoid false positives.
         const catalogsTruncated =
           indexes.length >= 200 || existingIdxRows.length >= 500;
         const { unindexedColumns, smallTableCount } = catalogsTruncated

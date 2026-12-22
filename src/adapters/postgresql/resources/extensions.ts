@@ -11,6 +11,11 @@ import type {
 } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { asString } from "../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../metadata-fencing.js";
 
 interface ExtensionRecommendation {
   extension: string;
@@ -67,12 +72,6 @@ function buildExtensionRecommendations(
   return recommendations;
 }
 
-import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
-import {
-  fenceMetadataComment,
-  fenceMetadataIdentifier,
-} from "../metadata-fencing.js";
-
 function fenceExtensionRow(
   row: Record<string, unknown>,
   identKeys: readonly string[],
@@ -119,6 +118,7 @@ export function createExtensionsResource(
                 LEFT JOIN pg_description d ON d.objoid = e.oid AND d.classoid = 'pg_extension'::regclass AND d.objsubid = 0
                 ORDER BY e.extname
             `),
+        // [INVARIANT]: Keep this SQL IN (...) list synchronized with CRITICAL_EXTENSIONS and OPTIONAL_EXTENSIONS.
         adapter.executeQuery(`
                 SELECT name, default_version, comment
                 FROM pg_available_extensions

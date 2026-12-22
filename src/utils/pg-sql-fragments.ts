@@ -72,14 +72,6 @@ function findCalledBlockedFunction(
   return null;
 }
 
-/**
- * Validate a bounded DDL/expression SQL fragment (column type, DEFAULT, CHECK,
- * index expression, PARTITION BY key, or FOR VALUES bound).
- *
- * Enforces balanced parentheses, closed literals/comments, zero semicolons,
- * zero raw comments, zero SELECT subqueries, zero mutating/admin verbs,
- * and zero server-I/O or DoS functions.
- */
 function validateSafeSqlFragmentTokens(
   fragment: string,
   label: string,
@@ -140,6 +132,14 @@ function validateSafeSqlFragmentTokens(
   return { trimmed, tokens };
 }
 
+/**
+ * Validate a bounded DDL/expression SQL fragment (column type, DEFAULT, CHECK,
+ * index expression, PARTITION BY key, or FOR VALUES bound).
+ *
+ * Enforces balanced parentheses, closed literals/comments, zero semicolons,
+ * zero raw comments, zero SELECT subqueries, zero mutating/admin verbs,
+ * and zero server-I/O or DoS functions.
+ */
 export function assertSafeSqlFragment(
   fragment: string,
   label: string,
@@ -433,14 +433,14 @@ function hasSessionDirtyingStatementToken(tokens: readonly PgToken[]): boolean {
 
 /**
  * Detect whether a SQL string may mutate session-level PostgreSQL connection state
- * (requiring `ROLLBACK` / `DISCARD ALL` before returning a `PoolClient` to the pool).
+ * (callers destroy committed `PoolClient`s when session-dirtying SQL ran rather than returning them to the pool).
  */
 export function detectsSessionDirtyingSql(
   sql: string,
   preTokenized?: readonly PgToken[],
 ): boolean {
   if (preTokenized === undefined && typeof sql === "string" && sql.length <= 8192) {
-    // Fast-path for single-statement ASCII-prefixed queries without ';' or session-dirtying functions
+    // Fast-path for ASCII-prefixed queries without ';', NUL, U&"...", or session-dirtying/TEMP tokens
     let i = 0;
     while (i < sql.length && sql.charCodeAt(i) <= 32) i++;
     const firstCode = i < sql.length ? sql.charCodeAt(i) : 0;

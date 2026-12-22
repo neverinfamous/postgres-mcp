@@ -77,23 +77,24 @@ interface FenceableIndexFields {
 export function fenceIndexColumns<T extends { columns: string[] }>(
   indexes: T[],
   fenceDefinition = false,
+  nonce = createResponseFenceNonce(),
 ): T[] {
   return indexes.map((idx) => {
     const nextIdx = { ...idx } as T & FenceableIndexFields;
     const typed = idx as T & FenceableIndexFields;
-    if (typeof typed.name === "string") nextIdx.name = fenceMetadataIdentifier(typed.name);
-    if (typeof typed.tableName === "string") nextIdx.tableName = fenceMetadataIdentifier(typed.tableName);
-    if (typeof typed.schemaName === "string") nextIdx.schemaName = fenceMetadataIdentifier(typed.schemaName);
-    if (typeof typed.predicate === "string") nextIdx.predicate = fenceMetadataSqlExpr(typed.predicate);
+    if (typeof typed.name === "string") nextIdx.name = fenceMetadataIdentifier(typed.name, nonce);
+    if (typeof typed.tableName === "string") nextIdx.tableName = fenceMetadataIdentifier(typed.tableName, nonce);
+    if (typeof typed.schemaName === "string") nextIdx.schemaName = fenceMetadataIdentifier(typed.schemaName, nonce);
+    if (typeof typed.predicate === "string") nextIdx.predicate = fenceMetadataSqlExpr(typed.predicate, nonce);
     if (fenceDefinition && typeof typed.definition === "string") {
-      nextIdx.definition = fenceMetadataSqlExpr(typed.definition);
+      nextIdx.definition = fenceMetadataSqlExpr(typed.definition, nonce);
     }
     if (!Array.isArray(idx.columns)) return nextIdx;
     let changed = false;
     const cols = idx.columns.map((col) => {
       if (SIMPLE_IDENTIFIER_RE.test(col)) return col;
       changed = true;
-      return fenceMetadataSqlExpr(col);
+      return fenceMetadataSqlExpr(col, nonce);
     });
     if (changed) nextIdx.columns = cols;
     return nextIdx;
@@ -109,49 +110,49 @@ interface FenceableTableCommentFields {
 
 export function fenceTableCommentList<
   T extends { comment?: string | undefined },
->(tables: T[]): T[] {
+>(tables: T[], nonce = createResponseFenceNonce()): T[] {
   return tables.map((t) => {
     const next = { ...t } as T & FenceableTableCommentFields;
     const typed = t as T & FenceableTableCommentFields;
-    if (typeof typed.name === "string") next.name = fenceMetadataIdentifier(typed.name);
-    if (typeof typed.schema === "string") next.schema = fenceMetadataIdentifier(typed.schema);
-    if (typeof typed.owner === "string") next.owner = fenceMetadataIdentifier(typed.owner);
-    if (typed.comment !== undefined) next.comment = fenceMetadataComment(typed.comment);
+    if (typeof typed.name === "string") next.name = fenceMetadataIdentifier(typed.name, nonce);
+    if (typeof typed.schema === "string") next.schema = fenceMetadataIdentifier(typed.schema, nonce);
+    if (typeof typed.owner === "string") next.owner = fenceMetadataIdentifier(typed.owner, nonce);
+    if (typed.comment !== undefined) next.comment = fenceMetadataComment(typed.comment, nonce);
     return next;
   });
 }
 
 type ColumnEntry = NonNullable<TableInfo["columns"]>[number];
 
-function fenceColumnInfo(col: ColumnEntry): ColumnEntry {
+function fenceColumnInfo(col: ColumnEntry, nonce: string): ColumnEntry {
   const next: ColumnEntry = {
     ...col,
-    name: fenceMetadataIdentifier(col.name),
+    name: fenceMetadataIdentifier(col.name, nonce),
   };
   if (typeof col.type === "string" && !isSafeBuiltinSqlType(col.type)) {
-    next.type = fenceMetadataSqlExpr(col.type);
+    next.type = fenceMetadataSqlExpr(col.type, nonce);
   }
   if (col.foreignKey !== undefined) {
     next.foreignKey = {
       ...col.foreignKey,
-      table: fenceMetadataIdentifier(col.foreignKey.table),
-      column: fenceMetadataIdentifier(col.foreignKey.column),
+      table: fenceMetadataIdentifier(col.foreignKey.table, nonce),
+      column: fenceMetadataIdentifier(col.foreignKey.column, nonce),
       ...(col.foreignKey.schema !== undefined
-        ? { schema: fenceMetadataIdentifier(col.foreignKey.schema) }
+        ? { schema: fenceMetadataIdentifier(col.foreignKey.schema, nonce) }
         : {}),
     };
   }
   if (col.comment !== undefined) {
-    next.comment = fenceMetadataComment(col.comment);
+    next.comment = fenceMetadataComment(col.comment, nonce);
   }
   if (
     typeof col.defaultValue === "string" &&
     !SIMPLE_IDENTIFIER_RE.test(col.defaultValue)
   ) {
-    next.defaultValue = fenceMetadataSqlExpr(col.defaultValue);
+    next.defaultValue = fenceMetadataSqlExpr(col.defaultValue, nonce);
   }
   if (col.generatedExpression !== undefined) {
-    next.generatedExpression = fenceMetadataSqlExpr(col.generatedExpression);
+    next.generatedExpression = fenceMetadataSqlExpr(col.generatedExpression, nonce);
   }
   return next;
 }
@@ -160,10 +161,10 @@ export function fenceTableInfo(
   info: TableInfo,
   nonce = createResponseFenceNonce(),
 ): TableInfo {
-  const columns = info.columns?.map(fenceColumnInfo);
+  const columns = info.columns?.map((col) => fenceColumnInfo(col, nonce));
 
   const indexes = info.indexes
-    ? fenceIndexColumns(info.indexes, true)
+    ? fenceIndexColumns(info.indexes, true, nonce)
     : undefined;
 
   const constraints = info.constraints?.map((c) => {
@@ -237,7 +238,7 @@ export function fenceSchemaInfo(
         }
       : {}),
     ...(schema.indexes !== undefined
-      ? { indexes: fenceIndexColumns<IndexInfo>(schema.indexes, true) }
+      ? { indexes: fenceIndexColumns<IndexInfo>(schema.indexes, true, nonce) }
       : {}),
   };
 }

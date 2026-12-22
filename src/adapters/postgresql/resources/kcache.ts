@@ -187,6 +187,7 @@ async function fetchKcacheSnapshot(
   topIoQueries: KcacheResourceData["topIoQueries"];
   resourceClassification: KcacheResourceData["resourceClassification"];
 }> {
+  // [BOUNDARY]: `${cols.*}` identifiers originate strictly from the static allowlist in getKcacheColumnNames.
   const combined = await adapter.executeQuery(
     `WITH kbase AS MATERIALIZED (
        SELECT queryid, dbid, userid, ${cols.userTime} as user_time, ${cols.systemTime} as system_time,

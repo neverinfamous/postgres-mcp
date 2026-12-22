@@ -4,7 +4,7 @@
  * Registers:
  * - `postgres://help` (filter-aware JSON directory, SEP-2549 public cacheable)
  * - `postgres://help/{group}` (`ResourceTemplate` serving gotchas + enabled tool groups)
- * - `postgres://table/{name}` (`ResourceTemplate` serving single-table schema with granular OAuth)
+ * - `postgres://table/{name}` (`ResourceTemplate` re-exported from `./table-resource.ts`, granular OAuth)
  * - `postgres://audit` (forensic audit trail + token burn summary, SEP-2549 private `ttlMs: 0`)
  */
 

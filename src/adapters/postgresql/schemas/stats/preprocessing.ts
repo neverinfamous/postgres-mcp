@@ -21,10 +21,10 @@ export * from "./preprocessing-advanced.js";
 
 /**
  * Preprocess basic stats parameters to normalize common input patterns:
- * - tableName → table
- * - col → column
- * - Auto-normalize percentiles from 0-100 to 0-1 format
- * - Replace empty percentiles array with defaults
+ * - tableName → table, col → column, filter → where, fractions → percentiles
+ * - Parse schema.table format (embedded schema takes priority)
+ * - Auto-normalize percentiles from 0-100 to 0-1 format; replace empty array with defaults
+ * - Strictly coerce numeric n, limit, and maxOutliers parameters
  */
 export function preprocessBasicStatsParams(input: unknown): unknown {
   if (!isRecord(input)) {
@@ -112,8 +112,8 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
 
 /**
  * Preprocess correlation parameters:
- * - tableName → table
- * - col1/col2 → column1/column2
+ * - tableName → table, x/col1 → column1, y/col2 → column2, filter → where
+ * - Parse schema.table format (embedded schema takes priority)
  */
 export function preprocessCorrelationParams(input: unknown): unknown {
   if (!isRecord(input)) {
@@ -152,11 +152,9 @@ export function preprocessCorrelationParams(input: unknown): unknown {
 
 /**
  * Preprocess regression parameters:
- * - tableName → table
- * - x → xColumn
- * - y → yColumn
- * - column1 → xColumn (for consistency with correlation)
- * - column2 → yColumn (for consistency with correlation)
+ * - tableName → table, filter → where, parse schema.table format
+ * - x/column1/independentColumn → xColumn
+ * - y/column2/dependentColumn → yColumn
  */
 export function preprocessRegressionParams(input: unknown): unknown {
   if (!isRecord(input)) {

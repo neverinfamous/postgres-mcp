@@ -83,9 +83,7 @@ export const CopyExportSchemaBase = z.object({
     ),
 });
 
-/** Default limit for copyExport when not specified */
 const DEFAULT_EXPORT_LIMIT = 500;
-/** Hard maximum row limit for copyExport */
 const MAX_EXPORT_LIMIT = 10_000;
 
 const CopyExportSchemaParser = CopyExportSchemaBase.extend({
@@ -144,10 +142,10 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
   // Track whether we used the default limit (handler will check actual row count)
   let usedDefaultLimit = false;
 
-  // Auto-generate query from table if provided
   if (!hasQuery && input.table !== undefined) {
     // Parse schema.table format (e.g., 'public.users' -> schema='public', table='users')
-    // If table contains a dot, always parse it as schema.table (embedded schema takes priority)
+    // Split as schema.table only when there are exactly two non-empty dot-separated parts;
+    // otherwise leave tableName unsplit for sanitizeTableName to reject.
     let tableName = input.table;
     let schemaName = input.schema ?? "public";
 
@@ -327,9 +325,6 @@ export const RestoreValidateSchema = z.object({
 
 export const BackupScheduleOptimizeSchema = z.object({});
 
-/**
- * pg_audit_list_backups input schema
- */
 export const AuditListBackupsSchemaBase = z.object({
   tool: z.string().optional().describe("Filter by tool name"),
   target: z.string().optional().describe("Filter by target object name"),
@@ -365,9 +360,6 @@ export const AuditListBackupsSchema = z.object({
   compact: z.boolean().optional(),
 });
 
-/**
- * pg_audit_restore_backup input schema
- */
 export const AuditRestoreBackupSchema = z.object({
   filename: z
     .string()
@@ -390,9 +382,6 @@ export const AuditRestoreBackupSchema = z.object({
     .describe("Required confirmation flag for destructive restore operations"),
 });
 
-/**
- * pg_audit_diff_backup input schema
- */
 export const AuditDiffBackupSchemaBase = z.object({
   filename: z
     .string()

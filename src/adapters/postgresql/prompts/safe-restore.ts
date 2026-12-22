@@ -98,9 +98,6 @@ COMMIT;
 > **Key Principle:** Never restore directly over live data unless the table was dropped.
 > Always use \`restoreAs\` first, compare, then merge or swap.`;
 
-/**
- * Create the pg_safe_restore_workflow prompt.
- */
 export function createSafeRestoreWorkflowPrompt(): PromptDefinition {
   return {
     name: "pg_safe_restore_workflow",

@@ -6,6 +6,9 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
+const ALLOWED_PARTITION_TYPES = new Set(["time", "serial", "id"]);
+const ALLOWED_INTERVALS = new Set(["daily", "weekly", "monthly", "yearly"]);
+
 const PARTMAN_INTRO = `## pg_partman Overview
 
 pg_partman automates partition lifecycle management:
@@ -207,13 +210,6 @@ export function createSetupPartmanPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const ALLOWED_PARTITION_TYPES = new Set(["time", "serial", "id"]);
-      const ALLOWED_INTERVALS = new Set([
-        "daily",
-        "weekly",
-        "monthly",
-        "yearly",
-      ]);
       const rawType = args["partitionType"] ?? "time";
       const partitionType = ALLOWED_PARTITION_TYPES.has(rawType)
         ? rawType

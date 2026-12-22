@@ -1,17 +1,13 @@
 /**
  * postgres-mcp — Resource Suggestion Utility
  *
- * §7: Appends actionable suggestions to resource responses based on
+ * Appends actionable suggestions to resource responses based on
  * configurable thresholds. Each suggestion includes severity, message,
  * and an optional action string (SQL or tool call).
  *
  * This is NOT a singleton — each resource handler calls `generateVacuumSuggestions()`
  * explicitly with its own data. Designed for easy extension to other resources.
  */
-
-// ============================================================================
-// Types
-// ============================================================================
 
 import {
   InvalidIdentifierError,
@@ -71,10 +67,6 @@ export interface WraparoundStats {
   percent_toward_wraparound: number;
 }
 
-// ============================================================================
-// Defaults
-// ============================================================================
-
 export const DEFAULT_VACUUM_THRESHOLDS: VacuumThresholds = {
   deadTupleRatioWarning: 0.2,
   deadTupleRatioCritical: 0.5,
@@ -82,10 +74,6 @@ export const DEFAULT_VACUUM_THRESHOLDS: VacuumThresholds = {
   wraparoundCriticalPct: 75,
   wraparoundWarningPct: 50,
 };
-
-// ============================================================================
-// Suggestion Generators
-// ============================================================================
 
 /**
  * Generate actionable suggestions from vacuum resource data.
@@ -118,7 +106,6 @@ export function generateVacuumSuggestions(
 
   // Per-table dead tuple checks
   for (const table of vacuumStats) {
-    // Skip empty tables
     if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
 
     const deadRatio =
@@ -153,7 +140,6 @@ export function generateVacuumSuggestions(
       });
     }
 
-    // Never-vacuumed warning
     if (
       thresholds.neverVacuumedWarning &&
       table.last_vacuum === null &&
@@ -169,7 +155,6 @@ export function generateVacuumSuggestions(
     }
   }
 
-  // Healthy state
   if (suggestions.length === 0) {
     suggestions.push({
       severity: "info",

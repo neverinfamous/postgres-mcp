@@ -6,6 +6,8 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
+const ALLOWED_FOCUS = new Set(["all", "cpu", "io", "memory"]);
+
 const KCACHE_INTRO = `## pg_stat_kcache Overview
 
 pg_stat_kcache extends pg_stat_statements with OS-level metrics:
@@ -223,7 +225,6 @@ export function createSetupKcachePrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const ALLOWED_FOCUS = new Set(["all", "cpu", "io", "memory"]);
       const rawFocus = args["focus"] ?? "all";
       const focus = ALLOWED_FOCUS.has(rawFocus) ? rawFocus : "all";
       const cpu = focus === "cpu" || focus === "all" ? KCACHE_CPU_SECTION : "";

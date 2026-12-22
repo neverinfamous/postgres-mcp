@@ -15,6 +15,11 @@ import {
   InvalidIdentifierError,
   quoteCatalogIdentifier,
 } from "../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 function tryQuoteTableTarget(schema: string, tableName: string): string | null {
   try {
@@ -24,11 +29,6 @@ function tryQuoteTableTarget(schema: string, tableName: string): string | null {
     throw err;
   }
 }
-import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
-import {
-  fenceMetadataIdentifier,
-  fenceMetadataSqlExpr,
-} from "../metadata-fencing.js";
 
 interface StatsRecommendation {
   priority: "HIGH" | "MEDIUM" | "INFO";
@@ -55,7 +55,6 @@ interface TableStatsRow {
   statsStale: boolean;
 }
 
-/** Safely convert unknown value to number */
 function toNum(value: unknown): number {
   if (typeof value === "number") return value;
   if (typeof value === "string") return Number(value) || 0;
@@ -88,7 +87,7 @@ function buildStatsRecommendations(
 
   for (const table of tables.slice(0, 10)) {
     const pctStale = table.percent_modified_since_analyze;
-    if (table.live_tuples < 100) continue;
+    if (table.live_tuples <= 100) continue;
 
     if (pctStale > 20) {
       const quoted = tryQuoteTableTarget(table.schemaname, table.table_name);

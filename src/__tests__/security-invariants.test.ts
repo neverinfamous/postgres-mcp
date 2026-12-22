@@ -1483,9 +1483,12 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       { table: "t", column: "emb" },
       createMockRequestContext(),
     )) as { existingIndexes: Record<string, unknown>[] };
-    expect(optRes.existingIndexes[0]?.["indexname"]).toBe("idx _vec");
-    expect(String(optRes.existingIndexes[0]?.["indexdef"])).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
-    expect(String(optRes.existingIndexes[0]?.["indexdef"])).not.toContain("secret_idx");
+    const idxName = String(optRes.existingIndexes[0]?.["indexname"]);
+    const idxDef = String(optRes.existingIndexes[0]?.["indexdef"]);
+    const idxNameMatch = /^<untrusted_remote_content_([0-9a-f]{32})>\nidx _vec\n<\/untrusted_remote_content_\1>$/.exec(idxName);
+    expect(idxNameMatch).not.toBeNull();
+    expect(idxDef).toMatch(new RegExp(`^<untrusted_remote_content_${idxNameMatch![1]}>`));
+    expect(idxDef).not.toContain("secret_idx");
   });
 
   it("rejects args.schema spoofing on raw SQL tools (Pass 2 A2) and redacts KV secrets in truncated isolate previews (Pass 2 B1)", async () => {

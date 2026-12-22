@@ -185,7 +185,7 @@ export function mapColumnRow(row: Record<string, unknown>): ColumnInfo {
     name: asString(row["name"]),
     type: asString(row["type"]),
     notNull: !nullable,
-    // Omit false/null defaults to reduce payload — only include when truthy/present
+    // Omit false/null defaults to reduce payload (default_value and comment kept when non-null).
     ...(row["primary_key"] === true ? { primaryKey: true as const } : {}),
     ...(row["default_value"] != null
       ? { defaultValue: row["default_value"] }

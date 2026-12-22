@@ -196,6 +196,7 @@ function sanitizeActivityRow(
   return out;
 }
 
+// [BOUNDARY]: Private uncached (ttlMs: 0) cluster-wide resource; fetchBlockingSummary uses LIMIT 21 as a 20-row truncation sentinel.
 export function createActivityResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {

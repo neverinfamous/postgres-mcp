@@ -16,30 +16,6 @@ import {
   fenceUntrustedContent,
   stripUnsafeControlChars,
 } from "../../../utils/log-sanitizer.js";
-
-const ALLOWED_QUERY_OPERATIONS = new Set([
-  "SELECT",
-  "INSERT",
-  "UPDATE",
-  "DELETE",
-  "JOIN",
-  "CTE",
-]);
-
-function fencePromptArg(
-  raw: string,
-  nonce: string,
-  preserveWhitespace = false,
-  maxChars = 4096,
-): string {
-  if (raw === "") return "";
-  return fenceUntrustedContent(
-    stripUnsafeControlChars(raw, preserveWhitespace),
-    maxChars,
-    nonce,
-  );
-}
-
 import { createDatabaseHealthCheckPrompt } from "./health.js";
 import { createBackupStrategyPrompt } from "./backup.js";
 import { createIndexTuningPrompt } from "./index-tuning.js";
@@ -59,9 +35,30 @@ import { createSetupPgBouncerPrompt } from "./setup-pgbouncer.js";
 import { createSetupPatroniPrompt } from "./setup-patroni.js";
 import { createSetupPgBackRestPrompt } from "./setup-pgbackrest.js";
 
-/**
- * Get all PostgreSQL prompts
- */
+const ALLOWED_QUERY_OPERATIONS = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "JOIN",
+  "CTE",
+]);
+
+// [BOUNDARY]: Strip and nonce-fence untrusted prompt args per request; empty returns "" to omit optional sections.
+function fencePromptArg(
+  raw: string,
+  nonce: string,
+  preserveWhitespace = false,
+  maxChars = 4096,
+): string {
+  if (raw === "") return "";
+  return fenceUntrustedContent(
+    stripUnsafeControlChars(raw, preserveWhitespace),
+    maxChars,
+    nonce,
+  );
+}
+
 export function getPostgresPrompts(
   adapter: PostgresAdapter,
 ): PromptDefinition[] {
@@ -81,7 +78,7 @@ export function getPostgresPrompts(
     createToolIndexPrompt(allToolDefinitions),
     createQuickQueryPrompt(),
     createQuickSchemaPrompt(),
-    // DBA and extension prompts
+    // DBA and extension setup prompts
     createDatabaseHealthCheckPrompt(),
     createBackupStrategyPrompt(),
     createIndexTuningPrompt(),

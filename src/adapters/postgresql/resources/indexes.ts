@@ -20,6 +20,11 @@ import {
   InvalidIdentifierError,
   quoteCatalogIdentifier,
 } from "../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 function tryQuoteIndexTarget(schema: string, indexName: string): string | null {
   try {
@@ -29,12 +34,6 @@ function tryQuoteIndexTarget(schema: string, indexName: string): string | null {
     throw err;
   }
 }
-import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
-import {
-  fenceMetadataIdentifier,
-  fenceMetadataSqlExpr,
-} from "../metadata-fencing.js";
-
 interface IndexRecommendation {
   type:
     | "UNUSED_INDEX"

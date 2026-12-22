@@ -20,6 +20,12 @@ import {
   InvalidIdentifierError,
   quoteCatalogIdentifier,
 } from "../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 function tryQuoteTableTarget(schema: string, tableName: string): string | null {
   try {
@@ -29,13 +35,6 @@ function tryQuoteTableTarget(schema: string, tableName: string): string | null {
     throw err;
   }
 }
-import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
-import {
-  fenceMetadataComment,
-  fenceMetadataIdentifier,
-  fenceMetadataSqlExpr,
-} from "../metadata-fencing.js";
-
 interface VacuumWarning {
   severity: "CRITICAL" | "HIGH" | "MEDIUM" | "INFO";
   message: string;
