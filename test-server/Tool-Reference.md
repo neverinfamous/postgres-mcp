@@ -167,7 +167,7 @@ Database maintenance — vacuum, analyze, reindex, runtime MCP server configurat
 | `pg_reset_stats`       | Reset statistics counters (requires superuser).                                                                                                      |
 | `pg_cluster`           | Physically reorder table data based on an index. Call with no args to re-cluster all previously-clustered tables.                                    |
 | `pg_append_insight`    | Append a business insight to the in-memory insights memo. Accessible via `postgres://insights` resource. Returns `{success, insightCount, message}`. |
-| `pg_server_config`     | Inspect redacted runtime MCP server settings (`get`) or dynamically update safe runtime flags (`set`: `logLevel`, `auditReads`).                      |
+| `pg_server_config`     | Inspect redacted runtime MCP server settings (`get`) or dynamically update safe runtime flags (`set`: `logLevel`).                                    |
 | `pg_audit_search`      | Search and paginate structured MCP audit logs via the `SystemDb` SQLite sidecar (or JSONL fallback) by tool, category, outcome, requestId, or keyword. |
 
 ---
