@@ -370,10 +370,12 @@ export function createVectorResource(
           smallTableCount,
         );
       } catch (err: unknown) {
+        const message = (err instanceof Error ? err.message : String(err)).slice(
+          0,
+          8192,
+        );
         result.error = fenceUntrustedContent(
-          redactPgSqlLiterals(
-            sanitizeLogText(err instanceof Error ? err.message : String(err)),
-          ),
+          redactPgSqlLiterals(sanitizeLogText(message)),
           4096,
         );
         result.recommendations.push(
