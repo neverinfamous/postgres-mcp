@@ -204,6 +204,13 @@ function findUnindexedVectorColumns(
       });
     } catch (err: unknown) {
       if (!(err instanceof InvalidIdentifierError)) throw err;
+      unindexedColumns.push({
+        column: `${c.schema}.${c.table}.${c.column}`,
+        suggestedHnswSql:
+          "-- Create HNSW index manually (identifier could not be safely quoted)",
+        suggestedIvfflatSql:
+          "-- Create IVFFlat index manually (identifier could not be safely quoted)",
+      });
     }
   }
 

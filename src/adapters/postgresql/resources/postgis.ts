@@ -243,6 +243,11 @@ function findUnindexedSpatialColumns(
       });
     } catch (err: unknown) {
       if (!(err instanceof InvalidIdentifierError)) throw err;
+      unindexedColumns.push({
+        column: `${c.schema}.${c.table}.${c.column}`,
+        suggestedGistSql:
+          "-- Create GiST index manually (identifier could not be safely quoted)",
+      });
     }
   }
 
