@@ -108,6 +108,7 @@ const SQL_FRAGMENT_ARG_KEYS = [
   "having",
   "partitionKey",
   "subpartitionKey",
+  "forValues",
 ] as const;
 
 const RELATION_NAME_ALIASES = [
@@ -330,6 +331,63 @@ function extractExplicitSchema(args: Record<string, unknown>): string | undefine
   return undefined;
 }
 
+function collectNamedRelationTargets(
+  toolName: string,
+  args: Record<string, unknown>,
+  defaultSchema: string,
+  explicitSchema: string | undefined,
+  targets: ScopedTarget[],
+): boolean {
+  const siblingEmbeddedSchemas = new Set<string>();
+  const unqualifiedSiblingTables: string[] = [];
+  const collectRelationArg = (val: string): boolean => {
+    if (!pushQualifiedRelation(val, defaultSchema, explicitSchema, targets)) {
+      return false;
+    }
+    if (explicitSchema === undefined) {
+      const parsed = splitQualifiedRelation(val, defaultSchema);
+      if (parsed !== null) {
+        if (parsed.embeddedSchema !== undefined) {
+          siblingEmbeddedSchemas.add(parsed.embeddedSchema);
+        } else if (parsed.target.table !== undefined) {
+          unqualifiedSiblingTables.push(parsed.target.table);
+        }
+      }
+    }
+    return true;
+  };
+  if (SCHEMA_TOOLS_USING_NAME.has(toolName)) {
+    for (const key of SCHEMA_NAME_ALIASES) {
+      const val = args[key];
+      if (typeof val === "string" && val.trim() !== "") {
+        targets.push({ schema: val.replace(/"/g, "").trim() });
+      }
+    }
+  } else if (!NON_RELATION_NAME_TOOLS.has(toolName)) {
+    for (const key of RELATION_NAME_ALIASES) {
+      const val = args[key];
+      if (typeof val === "string" && val.trim() !== "" && !collectRelationArg(val)) {
+        return false;
+      }
+    }
+  }
+  for (const key of TABLE_ARG_KEYS) {
+    const val = args[key];
+    if (typeof val === "string" && val.trim() !== "" && !collectRelationArg(val)) {
+      return false;
+    }
+  }
+  if (explicitSchema === undefined && siblingEmbeddedSchemas.size > 0) {
+    for (const embSchema of siblingEmbeddedSchemas) {
+      if (embSchema === defaultSchema) continue;
+      for (const tbl of unqualifiedSiblingTables) {
+        targets.push({ schema: embSchema, table: tbl });
+      }
+    }
+  }
+  return true;
+}
+
 export function extractTargetsFromArgs(
   toolName: string,
   args: unknown,
@@ -356,26 +414,16 @@ export function extractTargetsFromArgs(
   if (MIGRATION_TRACKING_TOOLS.has(toolName)) {
     targets.push({ schema: defaultSchema, table: "_mcp_schema_versions" });
   }
-  if (SCHEMA_TOOLS_USING_NAME.has(toolName)) {
-    for (const key of SCHEMA_NAME_ALIASES) {
-      const val = args[key];
-      if (typeof val === "string" && val.trim() !== "") {
-        targets.push({ schema: val.replace(/"/g, "").trim() });
-      }
-    }
-  } else if (!NON_RELATION_NAME_TOOLS.has(toolName)) {
-    for (const key of RELATION_NAME_ALIASES) {
-      const val = args[key];
-      if (typeof val === "string" && val.trim() !== "" && !pushQualifiedRelation(val, defaultSchema, explicitSchema, targets)) {
-        return [];
-      }
-    }
-  }
-  for (const key of TABLE_ARG_KEYS) {
-    const val = args[key];
-    if (typeof val === "string" && val.trim() !== "" && !pushQualifiedRelation(val, defaultSchema, explicitSchema, targets)) {
-      return [];
-    }
+  if (
+    !collectNamedRelationTargets(
+      toolName,
+      args,
+      defaultSchema,
+      explicitSchema,
+      targets,
+    )
+  ) {
+    return [];
   }
   if (
     (toolName === "pg_create_table" ||

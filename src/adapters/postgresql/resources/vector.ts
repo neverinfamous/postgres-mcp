@@ -8,10 +8,15 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
-import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import {
+  InvalidIdentifierError,
+  makeBoundedCatalogIndexName,
+  quoteCatalogIdentifier,
+} from "../../../utils/identifiers.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -145,19 +150,6 @@ async function fetchVectorIndexes(
   }));
 }
 
-function makeUniqueIndexName(
-  baseName: string,
-  existingNames: ReadonlySet<string>,
-): string {
-  let candidate = baseName;
-  let suffix = 1;
-  while (existingNames.has(candidate)) {
-    candidate = `${baseName}_${String(suffix)}`;
-    suffix++;
-  }
-  return candidate;
-}
-
 function findUnindexedVectorColumns(
   vectorColumns: readonly VectorColumn[],
   indexes: readonly VectorIndex[],
@@ -184,35 +176,44 @@ function findUnindexedVectorColumns(
       c.rowCount < SMALL_TABLE_THRESHOLD,
   ).length;
 
-  const unindexedColumns = unindexedCols.map((c) => {
-    const hnswName = makeUniqueIndexName(
+  const unindexedColumns: UnindexedVectorColumn[] = [];
+  for (const c of unindexedCols) {
+    const hnswName = makeBoundedCatalogIndexName(
       `idx_${c.table}_${c.column}_hnsw`,
       existingIndexNames,
     );
-    const ivfflatName = makeUniqueIndexName(
+    const ivfflatName = makeBoundedCatalogIndexName(
       `idx_${c.table}_${c.column}_ivfflat`,
       existingIndexNames,
     );
-    return {
-      column: `${c.schema}.${c.table}.${c.column}`,
-      suggestedHnswSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(hnswName)} ON ${quoteCatalogIdentifier(c.schema)}.${quoteCatalogIdentifier(c.table)} USING hnsw (${quoteCatalogIdentifier(c.column)} vector_cosine_ops);`,
-      suggestedIvfflatSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(ivfflatName)} ON ${quoteCatalogIdentifier(c.schema)}.${quoteCatalogIdentifier(c.table)} USING ivfflat (${quoteCatalogIdentifier(c.column)} vector_l2_ops) WITH (lists = 100);`,
-    };
-  });
+    try {
+      const qSchema = quoteCatalogIdentifier(c.schema);
+      const qTable = quoteCatalogIdentifier(c.table);
+      const qCol = quoteCatalogIdentifier(c.column);
+      unindexedColumns.push({
+        column: `${c.schema}.${c.table}.${c.column}`,
+        suggestedHnswSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(hnswName)} ON ${qSchema}.${qTable} USING hnsw (${qCol} vector_cosine_ops);`,
+        suggestedIvfflatSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(ivfflatName)} ON ${qSchema}.${qTable} USING ivfflat (${qCol} vector_l2_ops) WITH (lists = 100);`,
+      });
+    } catch (err: unknown) {
+      if (!(err instanceof InvalidIdentifierError)) throw err;
+    }
+  }
 
   return { unindexedColumns, smallTableCount };
 }
 
-function fenceQualifiedColumn(qualified: string): string {
+function fenceQualifiedColumn(qualified: string, nonce: string): string {
   const parts = qualified.split(".");
   return parts.length === 3
-    ? parts.map((p) => fenceMetadataIdentifier(p)).join(".")
-    : fenceMetadataIdentifier(qualified);
+    ? parts.map((p) => fenceMetadataIdentifier(p, nonce)).join(".")
+    : fenceMetadataIdentifier(qualified, nonce);
 }
 
 function populateVectorRecommendations(
   result: VectorResourceData,
   smallTableCount: number,
+  nonce: string,
 ): void {
   if (result.columnCount === 0) {
     result.recommendations.push(
@@ -222,7 +223,7 @@ function populateVectorRecommendations(
   if (result.unindexedColumns.length > 0) {
     const columnNames = result.unindexedColumns
       .slice(0, 3)
-      .map((c) => fenceQualifiedColumn(c.column))
+      .map((c) => fenceQualifiedColumn(c.column, nonce))
       .join(", ");
     const ellipsis = result.unindexedColumns.length > 3 ? "..." : "";
     result.recommendations.push(
@@ -242,7 +243,7 @@ function populateVectorRecommendations(
     );
     if (col.rowCount > 100000 && isUnindexed) {
       result.recommendations.push(
-        `Large unindexed vector column: ${fenceMetadataIdentifier(col.table)}.${fenceMetadataIdentifier(col.column)} (${String(col.rowCount)} rows). HNSW index strongly recommended.`,
+        `Large unindexed vector column: ${fenceMetadataIdentifier(col.table, nonce)}.${fenceMetadataIdentifier(col.column, nonce)} (${String(col.rowCount)} rows). HNSW index strongly recommended.`,
       );
     }
   }
@@ -274,6 +275,7 @@ function populateFencedVectorData(
   indexes: VectorIndex[],
   unindexedColumns: UnindexedVectorColumn[],
   smallTableCount: number,
+  nonce: string,
 ): void {
   const rawRecommendations: string[] = [];
   const tempResult: VectorResourceData = {
@@ -287,7 +289,7 @@ function populateFencedVectorData(
     unindexedColumns,
     recommendations: rawRecommendations,
   };
-  populateVectorRecommendations(tempResult, smallTableCount);
+  populateVectorRecommendations(tempResult, smallTableCount, nonce);
 
   // [INVARIANT]: Fence catalog identifiers and pg_get_indexdef SQL only at egress after raw lookups finish.
   result.columnCount = tempResult.columnCount;
@@ -296,22 +298,23 @@ function populateFencedVectorData(
   result.ivfflatIndexCount = tempResult.ivfflatIndexCount;
   result.vectorColumns = vectorColumns.map((c) => ({
     ...c,
-    schema: fenceMetadataIdentifier(c.schema),
-    table: fenceMetadataIdentifier(c.table),
-    column: fenceMetadataIdentifier(c.column),
+    schema: fenceMetadataIdentifier(c.schema, nonce),
+    table: fenceMetadataIdentifier(c.table, nonce),
+    column: fenceMetadataIdentifier(c.column, nonce),
   }));
   result.indexes = indexes.map((idx) => ({
     ...idx,
-    schema: fenceMetadataIdentifier(idx.schema),
-    table: fenceMetadataIdentifier(idx.table),
-    indexName: fenceMetadataIdentifier(idx.indexName),
-    column: fenceMetadataIdentifier(idx.column),
-    options: idx.options !== null ? fenceMetadataSqlExpr(idx.options) : null,
+    schema: fenceMetadataIdentifier(idx.schema, nonce),
+    table: fenceMetadataIdentifier(idx.table, nonce),
+    indexName: fenceMetadataIdentifier(idx.indexName, nonce),
+    column: fenceMetadataIdentifier(idx.column, nonce),
+    options:
+      idx.options !== null ? fenceMetadataSqlExpr(idx.options, nonce) : null,
   }));
   result.unindexedColumns = unindexedColumns.map((u) => ({
-    column: fenceQualifiedColumn(u.column),
-    suggestedHnswSql: fenceMetadataSqlExpr(u.suggestedHnswSql),
-    suggestedIvfflatSql: fenceMetadataSqlExpr(u.suggestedIvfflatSql),
+    column: fenceQualifiedColumn(u.column, nonce),
+    suggestedHnswSql: fenceMetadataSqlExpr(u.suggestedHnswSql, nonce),
+    suggestedIvfflatSql: fenceMetadataSqlExpr(u.suggestedIvfflatSql, nonce),
   }));
   if (tempResult.indexTypeGuidance !== undefined) {
     result.indexTypeGuidance = tempResult.indexTypeGuidance;
@@ -343,11 +346,12 @@ export function createVectorResource(
         return stringifyWithTokenEstimate(result);
       }
 
+      const nonce = createResponseFenceNonce();
       result.extensionInstalled = true;
       const extVersion = extCheck.rows[0]?.["extversion"];
       result.extensionVersion =
         typeof extVersion === "string"
-          ? fenceMetadataComment(extVersion)
+          ? fenceMetadataComment(extVersion, nonce)
           : null;
 
       try {
@@ -374,6 +378,7 @@ export function createVectorResource(
           indexes,
           unindexedColumns,
           smallTableCount,
+          nonce,
         );
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
@@ -381,8 +386,9 @@ export function createVectorResource(
           8192,
         );
         result.error = fenceUntrustedContent(
-          redactPgSqlLiterals(sanitizeLogText(message)),
+          sanitizeLogText(redactPgSqlLiterals(message)),
           4096,
+          nonce,
         );
         result.recommendations.push(
           "Error querying pgvector data. Check permissions on vector columns and indexes.",

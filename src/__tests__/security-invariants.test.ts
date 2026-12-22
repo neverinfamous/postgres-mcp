@@ -3093,4 +3093,32 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       'VACUUM ANALYZE "pub""lic"."t; DROP TABLE users; --";',
     );
   });
+
+  it("preserves SQL newlines before -- redaction and extracts forValues/embedded sibling partition targets", async () => {
+    const { fenceMetadataSqlExpr } = await import(
+      "../adapters/postgresql/metadata-fencing.js"
+    );
+    const fenced = fenceMetadataSqlExpr("-- header note\n(col = 'secret')", "a".repeat(32));
+    expect(fenced).toContain("[REDACTED]");
+    expect(fenced).not.toContain("secret");
+    expect(fenced).toContain("col =");
+
+    const { extractTargetsFromArgs } = await import(
+      "../auth/scope-target-extraction.js"
+    );
+    const forValuesTargets = extractTargetsFromArgs("pg_create_partition", {
+      schema: "app",
+      parent: "p",
+      name: "p1",
+      forValues: "IN (nextval('secret.seq'))",
+    });
+    expect(forValuesTargets).toContainEqual({ schema: "secret", table: "seq" });
+
+    const siblingTargets = extractTargetsFromArgs("pg_create_partition", {
+      parent: "secret.parent",
+      name: "p1",
+      isDefault: true,
+    });
+    expect(siblingTargets).toContainEqual({ schema: "secret", table: "p1" });
+  });
 });

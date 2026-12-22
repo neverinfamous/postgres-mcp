@@ -298,6 +298,44 @@ describe("pg_create_partitioned_table", () => {
     expect(call).toContain("NOT NULL");
   });
 
+  it("should reject incompatible relkind and short-circuit existing partitioned table on ifNotExists", async () => {
+    const tool = tools.find((t) => t.name === "pg_create_partitioned_table")!;
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "v" }],
+    });
+    const conflict = (await tool.handler(
+      {
+        name: "events",
+        columns: [{ name: "id", type: "bigint" }],
+        partitionBy: "hash",
+        partitionKey: "id",
+        ifNotExists: true,
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(conflict.success).toBe(false);
+    expect(conflict.error).toContain("incompatible type");
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "p" }],
+    });
+    const existing = (await tool.handler(
+      {
+        name: "events",
+        columns: [{ name: "id", type: "bigint" }],
+        partitionBy: "hash",
+        partitionKey: "id",
+        ifNotExists: true,
+      },
+      mockContext,
+    )) as { success: boolean; alreadyExists?: boolean; table: string };
+    expect(existing.success).toBe(true);
+    expect(existing.alreadyExists).toBe(true);
+    expect(existing.table).toBe("public.events");
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+  });
+
   it("should handle notNull: true column option", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 

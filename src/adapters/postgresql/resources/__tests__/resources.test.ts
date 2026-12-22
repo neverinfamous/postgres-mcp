@@ -6987,4 +6987,113 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       "&lt;untrusted_remote_content_",
     );
   });
+
+  it("bounds long unindexed vector/postgis index names, uses shared vector nonce, and avoids ::int casts", async () => {
+    const longTable = "customer_document_embeddings_v2";
+    const longCol = "semantic_search_vector_col";
+    // Vector resource (H1 + M12)
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "0.7.0-beta" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            schema_name: "public",
+            table_name: longTable,
+            column_name: longCol,
+            dimensions: 1536,
+            row_count: "2500",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const vector = createVectorResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const vecStr = (await vector.handler(
+      "postgres://vector",
+      mockContext,
+    )) as string;
+    const vecRes = JSON.parse(vecStr) as {
+      extensionVersion: string;
+      unindexedColumns: {
+        suggestedHnswSql: string;
+        suggestedIvfflatSql: string;
+      }[];
+      error?: string;
+    };
+    expect(vecRes.error).toBeUndefined();
+    expect(vecRes.unindexedColumns).toHaveLength(1);
+    const nonces = new Set(
+      [...vecStr.matchAll(/<untrusted_remote_content_([0-9a-f]{32})>/g)].map(
+        (m) => m[1],
+      ),
+    );
+    expect(nonces.size).toBe(1);
+
+    // PostGIS resource (H2 + M8 + M10)
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "3.4.0" }] })
+      .mockResolvedValueOnce({ rows: [{ version: "POSTGIS=3.4.0" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            f_table_schema: "public",
+            f_table_name: longTable,
+            f_geometry_column: longCol,
+            type: "POINT",
+            srid: 4326,
+            coord_dimension: 2,
+            row_count: "2500",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const postgis = createPostgisResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const pgisStr = (await postgis.handler(
+      "postgres://postgis",
+      mockContext,
+    )) as string;
+    const pgisRes = JSON.parse(pgisStr) as {
+      unindexedColumns: { suggestedGistSql: string }[];
+      error?: string;
+    };
+    expect(pgisRes.error).toBeUndefined();
+    expect(pgisRes.unindexedColumns).toHaveLength(1);
+
+    // Docstore resource (M5 + M6)
+    mockAdapter.executeQuery.mockRejectedValueOnce(new Error("boom-secret"));
+    const docstore = createDocstoreResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const docErr = (await docstore.handler(
+      "postgres://docstore",
+      mockContext,
+    )) as { error?: string; collectionCount: number };
+    expect(docErr.collectionCount).toBe(0);
+    expect(docErr.error).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    const lastDocSql = mockAdapter.executeQuery.mock.calls.at(-1)?.[0] as string;
+    expect(lastDocSql).toContain("c.relkind IN ('r', 'p', 'm')");
+    expect(lastDocSql).not.toContain("::int");
+
+    // Partman resource (M9 + M11)
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [{ extversion: "5.0.0", schema_name: "partman" }],
+      })
+      .mockRejectedValueOnce(new Error("partman-fail"));
+    const partman = createPartmanResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const pmStr = (await partman.handler(
+      "postgres://partman",
+      mockContext,
+    )) as string;
+    const pmRes = JSON.parse(pmStr) as { error?: string };
+    expect(pmRes.error).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+  });
 });

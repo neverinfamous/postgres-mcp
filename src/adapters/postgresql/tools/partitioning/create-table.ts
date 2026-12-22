@@ -24,7 +24,8 @@ import {
   CreatePartitionedTableSchemaBase,
   CreatePartitionedTableOutputSchema,
 } from "../../schemas/index.js";
-import { checkTablePartitionStatus, parseSchemaTable } from "./management.js";
+import { asOptionalString } from "../../../../utils/type-guards.js";
+import { parseSchemaTable } from "./management.js";
 
 type PartitionedTableInput = ReturnType<
   typeof CreatePartitionedTableSchema.parse
@@ -184,25 +185,41 @@ async function handleCreatePartitionedTable(
     const useTableLevelPK = Boolean(primaryKey && primaryKey.length > 0);
     const sql = buildCreatePartitionedTableSql(parsed, useTableLevelPK);
 
-    let alreadyExisted = false;
+    const parsedName = parseSchemaTable(resolvedName, schema);
     if (ifNotExists) {
-      const parsedName = parseSchemaTable(resolvedName, schema);
-      const existStatus = await checkTablePartitionStatus(
-        adapter,
-        parsedName.table,
-        parsedName.schema,
+      // [INVARIANT]: Check pg_class.relkind across all relation types so non-partitioned
+      // tables, views, sequences, or indexes never silently no-op under IF NOT EXISTS.
+      const checkResult = await adapter.executeQuery(
+        `SELECT c.relkind FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2`,
+        [parsedName.schema, parsedName.table],
       );
-      alreadyExisted = existStatus !== "not_found";
+      const existingRow = checkResult.rows?.[0];
+      if (existingRow !== undefined) {
+        const relkind = asOptionalString(existingRow["relkind"]);
+        if (relkind !== "p") {
+          throw new ValidationError(
+            `Cannot create partitioned table '${parsedName.schema}.${parsedName.table}': relation already exists with incompatible type (relkind='${relkind ?? "unknown"}').`,
+          );
+        }
+        return {
+          success: true,
+          table: `${parsedName.schema}.${parsedName.table}`,
+          partitionBy,
+          partitionKey,
+          ...(useTableLevelPK && { primaryKey }),
+          alreadyExists: true,
+        };
+      }
     }
 
     await adapter.executeQuery(sql);
     return {
       success: true,
-      table: `${schema ?? "public"}.${name ?? ""}`,
+      table: `${parsedName.schema}.${parsedName.table}`,
       partitionBy,
       partitionKey,
       ...(useTableLevelPK && { primaryKey }),
-      ...(ifNotExists && { alreadyExists: alreadyExisted }),
+      ...(ifNotExists && { alreadyExists: false }),
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {

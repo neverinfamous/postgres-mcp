@@ -334,3 +334,39 @@ export function quoteCatalogIdentifier(name: string): string {
   }
   return `"${name.replace(/"/g, '""')}"`;
 }
+
+function truncateUtf8Bytes(input: string, maxBytes: number): string {
+  if (maxBytes <= 0) return "";
+  if (Buffer.byteLength(input, "utf8") <= maxBytes) return input;
+  let result = "";
+  let bytes = 0;
+  for (const ch of Array.from(input)) {
+    const chBytes = Buffer.byteLength(ch, "utf8");
+    if (bytes + chBytes > maxBytes) break;
+    result += ch;
+    bytes += chBytes;
+  }
+  return result;
+}
+
+/**
+ * Produce a collision-free catalog index name bounded to PostgreSQL's 63-byte
+ * `NAMEDATALEN - 1` limit without splitting UTF-8 code points or surrogate pairs.
+ */
+export function makeBoundedCatalogIndexName(
+  baseName: string,
+  existingNames: ReadonlySet<string>,
+): string {
+  let candidate = truncateUtf8Bytes(baseName, MAX_IDENTIFIER_LENGTH);
+  let suffix = 1;
+  while (existingNames.has(candidate)) {
+    const suffixPart = `_${String(suffix)}`;
+    const prefix = truncateUtf8Bytes(
+      baseName,
+      MAX_IDENTIFIER_LENGTH - Buffer.byteLength(suffixPart, "utf8"),
+    );
+    candidate = `${prefix}${suffixPart}`;
+    suffix++;
+  }
+  return candidate;
+}

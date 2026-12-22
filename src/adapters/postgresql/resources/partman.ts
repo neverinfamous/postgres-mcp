@@ -10,8 +10,14 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
-import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 import { logger } from "../../../utils/logger.js";
+import { getPgSqlState } from "../tools/core/error-helpers.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
@@ -50,6 +56,7 @@ interface PartmanResourceData {
   maintenanceJobCount: number;
   maintenanceMethod?: "pg_cron" | "external_or_none" | "unknown";
   recommendations: string[];
+  error?: string;
 }
 
 function createEmptyPartmanData(): PartmanResourceData {
@@ -104,18 +111,16 @@ async function collectAllPartitionSetInfo(
          p.parent_table,
          COALESCE(inh.partition_count, 0) as partition_count,
          inh.total_size,
-         EXISTS(
-           SELECT 1 FROM pg_partitioned_table pt
-           WHERE pt.partrelid = p.parent_oid AND pt.partdefid != 0
-         ) as has_default,
+         (pt.partdefid IS NOT NULL AND pt.partdefid != 0) as has_default,
          COALESCE((
-           SELECT n_live_tup::int FROM pg_stat_user_tables
-           WHERE relid = to_regclass(p.parent_table || '_default')
+           SELECT n_live_tup FROM pg_stat_user_tables
+           WHERE relid = pt.partdefid AND pt.partdefid != 0
          ), 0) as default_rows
        FROM (
          SELECT parent_table, to_regclass(parent_table) as parent_oid
          FROM unnest($1::text[]) AS t(parent_table)
        ) p
+       LEFT JOIN pg_partitioned_table pt ON pt.partrelid = p.parent_oid
        LEFT JOIN LATERAL (
          SELECT COUNT(*)::int as partition_count,
                 pg_size_pretty(SUM(pg_total_relation_size(inhrelid))) as total_size
@@ -193,7 +198,14 @@ async function checkMaintenanceScheduling(
         "Run frequency: Every 30 minutes is typical. Adjust based on partition interval (faster intervals need more frequent runs).",
       );
     }
-  } catch {
+  } catch (err: unknown) {
+    const state = getPgSqlState(err);
+    if (state !== "42P01" && state !== "3F000") {
+      const msg = err instanceof Error ? err.message : String(err);
+      logger.warn("pg_partman cron.job lookup failed", {
+        error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+      });
+    }
     result.maintenanceMethod = "external_or_none";
     if (result.partitionSetCount > 0) {
       result.recommendations.push(
@@ -240,6 +252,9 @@ function fencePartmanResult(
     recommendations: result.recommendations.map((r) =>
       fenceMetadataSqlExpr(r, nonce),
     ),
+    ...(result.error !== undefined
+      ? { error: fenceUntrustedContent(result.error, 4096, nonce) }
+      : {}),
   };
 }
 
@@ -298,7 +313,16 @@ export function createPartmanResource(
             "No partition sets configured. Use pg_partman_create_parent to create managed partitions.",
           );
         }
-      } catch {
+      } catch (err: unknown) {
+        const message = (err instanceof Error ? err.message : String(err)).slice(
+          0,
+          8192,
+        );
+        const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
+        logger.warn("pg_partman resource query failed", {
+          error: sanitized.slice(0, 1024),
+        });
+        result.error = sanitized;
         result.recommendations.push(
           "Error querying pg_partman data. Check permissions on partman schema tables.",
         );

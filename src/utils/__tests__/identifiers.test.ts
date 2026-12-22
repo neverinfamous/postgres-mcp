@@ -10,6 +10,7 @@ import {
   sanitizeColumnRef,
   sanitizeIdentifiers,
   generateIndexName,
+  makeBoundedCatalogIndexName,
   quoteIdentifier,
   InvalidIdentifierError,
 } from "../../utils/identifiers.js";
@@ -358,6 +359,27 @@ describe("Identifier Sanitization", () => {
       expect(() => quoteIdentifier("schema.savepoint")).toThrow(
         InvalidIdentifierError,
       );
+    });
+  });
+
+  describe("makeBoundedCatalogIndexName", () => {
+    it("truncates long UTF-8 names to <= 63 bytes without splitting code points and handles collisions", () => {
+      const longBase = `idx_${"a".repeat(40)}_${"b".repeat(40)}_ivfflat`;
+      const existing = new Set<string>();
+      const first = makeBoundedCatalogIndexName(longBase, existing);
+      expect(Buffer.byteLength(first, "utf8")).toBeLessThanOrEqual(63);
+
+      existing.add(first);
+      const second = makeBoundedCatalogIndexName(longBase, existing);
+      expect(Buffer.byteLength(second, "utf8")).toBeLessThanOrEqual(63);
+      expect(second).not.toBe(first);
+      expect(second.endsWith("_1")).toBe(true);
+
+      // Multi-byte UTF-8 characters (4-byte emoji) must never produce lone surrogates
+      const emojiBase = `idx_${"🚀".repeat(20)}_gist`;
+      const boundedEmoji = makeBoundedCatalogIndexName(emojiBase, new Set());
+      expect(Buffer.byteLength(boundedEmoji, "utf8")).toBeLessThanOrEqual(63);
+      expect(boundedEmoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
     });
   });
 });

@@ -194,7 +194,7 @@ async function fetchKcacheSnapshot(
        FROM pg_stat_kcache()
      ),
      kjoined AS MATERIALIZED (
-       SELECT s.query, s.calls::int as calls,
+       SELECT s.query, s.calls as calls,
               (k.user_time + k.system_time) as raw_cpu, k.reads_bytes, k.writes_bytes
        FROM kbase k JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
        WHERE s.calls > 0

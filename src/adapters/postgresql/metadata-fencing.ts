@@ -55,7 +55,7 @@ export function fenceMetadataSqlExpr(sql: string, nonce?: string): string {
       ? sql.slice(0, MAX_METADATA_SCAN_CHARS)
       : sql;
   return fenceUntrustedContent(
-    redactPgSqlLiterals(sanitizeLogText(bounded)),
+    sanitizeLogText(redactPgSqlLiterals(bounded)),
     MAX_METADATA_TEXT_CHARS,
     nonce,
   );

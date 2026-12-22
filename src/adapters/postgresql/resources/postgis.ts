@@ -10,8 +10,19 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
-import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
-import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  InvalidIdentifierError,
+  makeBoundedCatalogIndexName,
+  quoteCatalogIdentifier,
+} from "../../../utils/identifiers.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
+import { logger } from "../../../utils/logger.js";
+import { getPgSqlState } from "../tools/core/error-helpers.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
@@ -60,6 +71,7 @@ interface PostgisResourceData {
     recommendation: string;
   };
   recommendations: string[];
+  error?: string;
 }
 
 function createEmptyPostgisData(): PostgisResourceData {
@@ -86,7 +98,7 @@ async function fetchSpatialColumns(
     adapter.executeQuery(
       `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geometry_column,
               gc.type, gc.srid, gc.coord_dimension,
-              COALESCE(s.n_live_tup, 0)::int as row_count
+              COALESCE(s.n_live_tup, 0) as row_count
        FROM geometry_columns gc
        LEFT JOIN pg_stat_user_tables s
           ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
@@ -97,14 +109,23 @@ async function fetchSpatialColumns(
       .executeQuery(
         `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geography_column,
                 gc.type, gc.srid, gc.coord_dimension,
-                COALESCE(s.n_live_tup, 0)::int as row_count
+                COALESCE(s.n_live_tup, 0) as row_count
          FROM geography_columns gc
          LEFT JOIN pg_stat_user_tables s
             ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
          ORDER BY gc.f_table_schema, gc.f_table_name
          LIMIT 200`,
       )
-      .catch(() => null),
+      .catch((err: unknown) => {
+        const state = getPgSqlState(err);
+        if (state !== "42P01" && state !== "42883") {
+          const msg = err instanceof Error ? err.message : String(err);
+          logger.warn("PostGIS geography_columns lookup failed", {
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+          });
+        }
+        return null;
+      }),
   ]);
 
   const spatialColumns: SpatialColumn[] = (columnsResult.rows ?? []).map(
@@ -194,18 +215,24 @@ function findUnindexedSpatialColumns(
       c.rowCount < SMALL_TABLE_THRESHOLD,
   ).length;
 
-  const unindexedColumns = unindexedCols.map((c) => {
-    let gistName = `idx_${c.table}_${c.column}_gist`;
-    let suffix = 1;
-    while (existingIndexNames.has(gistName)) {
-      gistName = `idx_${c.table}_${c.column}_gist_${String(suffix)}`;
-      suffix++;
+  const unindexedColumns: UnindexedSpatialColumn[] = [];
+  for (const c of unindexedCols) {
+    const gistName = makeBoundedCatalogIndexName(
+      `idx_${c.table}_${c.column}_gist`,
+      existingIndexNames,
+    );
+    try {
+      const qSchema = quoteCatalogIdentifier(c.schema);
+      const qTable = quoteCatalogIdentifier(c.table);
+      const qCol = quoteCatalogIdentifier(c.column);
+      unindexedColumns.push({
+        column: `${c.schema}.${c.table}.${c.column}`,
+        suggestedGistSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(gistName)} ON ${qSchema}.${qTable} USING GIST (${qCol});`,
+      });
+    } catch (err: unknown) {
+      if (!(err instanceof InvalidIdentifierError)) throw err;
     }
-    return {
-      column: `${c.schema}.${c.table}.${c.column}`,
-      suggestedGistSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(gistName)} ON ${quoteCatalogIdentifier(c.schema)}.${quoteCatalogIdentifier(c.table)} USING GIST (${quoteCatalogIdentifier(c.column)});`,
-    };
-  });
+  }
 
   return { unindexedColumns, smallTableCount };
 }
@@ -309,7 +336,64 @@ function fencePostgisResult(
     recommendations: result.recommendations.map((r) =>
       fenceMetadataComment(r, nonce),
     ),
+    ...(result.error !== undefined
+      ? { error: fenceUntrustedContent(result.error, 4096, nonce) }
+      : {}),
   };
+}
+
+async function populatePostgisData(
+  adapter: PostgresAdapter,
+  result: PostgisResourceData,
+): Promise<void> {
+  const [versionRes, colRes, idxRes, existingIdxRes] = await Promise.all([
+    adapter
+      .executeQuery(`SELECT PostGIS_Full_Version() as version`)
+      .catch((err: unknown) => {
+        const state = getPgSqlState(err);
+        if (state !== "42P01" && state !== "42883") {
+          const msg = err instanceof Error ? err.message : String(err);
+          logger.warn("PostGIS_Full_Version lookup failed", {
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+          });
+        }
+        return null;
+      }),
+    fetchSpatialColumns(adapter),
+    fetchSpatialIndexes(adapter),
+    adapter.executeQuery(
+      `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 500`,
+    ),
+  ]);
+  const fullVersion = versionRes?.rows?.[0]?.["version"];
+  result.fullVersion = typeof fullVersion === "string" ? fullVersion : null;
+  result.spatialColumns = colRes.spatialColumns;
+  result.geographyCount = colRes.geographyCount;
+  result.columnCount = colRes.spatialColumns.length;
+  result.geometryCount = result.columnCount - colRes.geographyCount;
+  result.indexes = idxRes;
+  result.indexCount = idxRes.length;
+
+  const existingIdxRows = existingIdxRes.rows ?? [];
+  const catalogsTruncated =
+    idxRes.length >= 200 || existingIdxRows.length >= 500;
+  const { unindexedColumns, smallTableCount } = catalogsTruncated
+    ? { unindexedColumns: [], smallTableCount: 0 }
+    : findUnindexedSpatialColumns(
+        colRes.spatialColumns,
+        idxRes,
+        existingIdxRows,
+      );
+  result.unindexedColumns = unindexedColumns;
+
+  const sridCounts = new Map<number, number>();
+  for (const col of colRes.spatialColumns) {
+    sridCounts.set(col.srid, (sridCounts.get(col.srid) ?? 0) + 1);
+  }
+  result.sridDistribution = Array.from(sridCounts.entries())
+    .map(([srid, count]) => ({ srid, count }))
+    .sort((a, b) => b.count - a.count);
+  populatePostgisRecommendations(result, smallTableCount);
 }
 
 export function createPostgisResource(
@@ -334,8 +418,8 @@ export function createPostgisResource(
           "PostGIS extension is not installed. Use pg_postgis_create_extension to enable geospatial operations.",
         );
         return stringifyWithTokenEstimate(
-        fencePostgisResult(result, createResponseFenceNonce()),
-      );
+          fencePostgisResult(result, createResponseFenceNonce()),
+        );
       }
 
       result.extensionInstalled = true;
@@ -344,50 +428,17 @@ export function createPostgisResource(
         typeof extVersion === "string" ? extVersion : null;
 
       try {
-        const [versionRes, colRes, idxRes, existingIdxRes] = await Promise.all([
-          adapter
-            .executeQuery(`SELECT PostGIS_Full_Version() as version`)
-            .catch(() => null),
-          fetchSpatialColumns(adapter),
-          fetchSpatialIndexes(adapter),
-          adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 500`,
-          ),
-        ]);
-        const fullVersion = versionRes?.rows?.[0]?.["version"];
-        result.fullVersion =
-          typeof fullVersion === "string" ? fullVersion : null;
-
-        result.spatialColumns = colRes.spatialColumns;
-        result.geographyCount = colRes.geographyCount;
-        result.columnCount = colRes.spatialColumns.length;
-        result.geometryCount = result.columnCount - colRes.geographyCount;
-
-        result.indexes = idxRes;
-        result.indexCount = idxRes.length;
-
-        const existingIdxRows = existingIdxRes.rows ?? [];
-        const catalogsTruncated =
-          idxRes.length >= 200 || existingIdxRows.length >= 500;
-        const { unindexedColumns, smallTableCount } = catalogsTruncated
-          ? { unindexedColumns: [], smallTableCount: 0 }
-          : findUnindexedSpatialColumns(
-              colRes.spatialColumns,
-              idxRes,
-              existingIdxRows,
-            );
-        result.unindexedColumns = unindexedColumns;
-
-        const sridCounts = new Map<number, number>();
-        for (const col of colRes.spatialColumns) {
-          sridCounts.set(col.srid, (sridCounts.get(col.srid) ?? 0) + 1);
-        }
-        result.sridDistribution = Array.from(sridCounts.entries())
-          .map(([srid, count]) => ({ srid, count }))
-          .sort((a, b) => b.count - a.count);
-
-        populatePostgisRecommendations(result, smallTableCount);
-      } catch {
+        await populatePostgisData(adapter, result);
+      } catch (err: unknown) {
+        const message = (err instanceof Error ? err.message : String(err)).slice(
+          0,
+          8192,
+        );
+        const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
+        logger.warn("PostGIS resource query failed", {
+          error: sanitized.slice(0, 1024),
+        });
+        result.error = sanitized;
         result.recommendations.push(
           "Error querying PostGIS data. Check permissions on geometry_columns view.",
         );
