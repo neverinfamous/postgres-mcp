@@ -30,6 +30,7 @@ import {
 } from "./data.js";
 import {
   buildReducedTableRows,
+  fenceReducedRowIds,
   reduceVectorProjection,
 } from "./management-helpers.js";
 import {
@@ -184,57 +185,6 @@ export function createVectorIndexOptimizeTool(
     handler: async (params: unknown, _context: RequestContext) =>
       handleVectorIndexOptimize(adapter, params),
   };
-}
-
-function serializeUntrustedRowId(id: unknown): string | undefined {
-  if (
-    id === null ||
-    id === undefined ||
-    typeof id === "number" ||
-    typeof id === "boolean" ||
-    typeof id === "bigint"
-  ) {
-    return undefined;
-  }
-  if (typeof id === "string") return id;
-  if (id instanceof Uint8Array) {
-    const slice = id.subarray(0, 64);
-    const hex = Buffer.from(
-      slice.buffer,
-      slice.byteOffset,
-      slice.byteLength,
-    ).toString("hex");
-    return id.byteLength > 64
-      ? `[bytes:${String(id.byteLength)}] ${hex}...`
-      : hex;
-  }
-  if (id instanceof Date) {
-    return Number.isNaN(id.getTime()) ? "Invalid Date" : id.toISOString();
-  }
-  try {
-    return JSON.stringify(id) ?? "[unserializable]";
-  } catch {
-    return "[unserializable]";
-  }
-}
-
-function fenceReducedRowIds(
-  rows: Record<string, unknown>[],
-): Record<string, unknown>[] {
-  const nonce = createResponseFenceNonce();
-  return rows.map((row) => {
-    const { id } = row;
-    const rawText = serializeUntrustedRowId(id);
-    if (rawText === undefined) return row;
-    return {
-      ...row,
-      id: fenceUntrustedContent(
-        sanitizeLogText(rawText.slice(0, 8192)),
-        1024,
-        nonce,
-      ),
-    };
-  });
 }
 
 async function handleTableDimensionReduce(

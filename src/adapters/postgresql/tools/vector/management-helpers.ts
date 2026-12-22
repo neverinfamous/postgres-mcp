@@ -5,6 +5,11 @@
  */
 
 import { ValidationError } from "../../../../types/index.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { parseVector, truncateVector } from "./data.js";
 
 /**
@@ -104,4 +109,67 @@ export function buildReducedTableRows(
     });
   }
   return { reducedRows, originalDim };
+}
+
+/**
+ * [INVARIANT] Safe scalar primitives (`null`, `undefined`, `number`, `boolean`,
+ * `bigint`) return `undefined` so callers pass them through unfenced.
+ * [BOUNDARY] `Uint8Array` values are capped at a 64-byte hex preview; objects/arrays
+ * fall back to `"[unserializable]"` if JSON serialization fails or returns `undefined`.
+ */
+function serializeUntrustedRowId(id: unknown): string | undefined {
+  if (
+    id === null ||
+    id === undefined ||
+    typeof id === "number" ||
+    typeof id === "boolean" ||
+    typeof id === "bigint"
+  ) {
+    return undefined;
+  }
+  if (typeof id === "string") return id;
+  if (id instanceof Uint8Array) {
+    const slice = id.subarray(0, 64);
+    const hex = Buffer.from(
+      slice.buffer,
+      slice.byteOffset,
+      slice.byteLength,
+    ).toString("hex");
+    return id.byteLength > 64
+      ? `[bytes:${String(id.byteLength)}] ${hex}...`
+      : hex;
+  }
+  if (id instanceof Date) {
+    return Number.isNaN(id.getTime()) ? "Invalid Date" : id.toISOString();
+  }
+  try {
+    return JSON.stringify(id) ?? "[unserializable]";
+  } catch {
+    return "[unserializable]";
+  }
+}
+
+/**
+ * [INTENT] Fence non-primitive `idColumn` values returned by table-mode dimension
+ * reduction using one shared per-response 128-bit nonce across all rows.
+ * [BOUNDARY] Raw serialized text is sliced to 8192 chars before `sanitizeLogText`,
+ * then truncated to 1024 chars inside `fenceUntrustedContent`.
+ */
+export function fenceReducedRowIds(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rows.map((row) => {
+    const { id } = row;
+    const rawText = serializeUntrustedRowId(id);
+    if (rawText === undefined) return row;
+    return {
+      ...row,
+      id: fenceUntrustedContent(
+        sanitizeLogText(rawText.slice(0, 8192)),
+        1024,
+        nonce,
+      ),
+    };
+  });
 }
