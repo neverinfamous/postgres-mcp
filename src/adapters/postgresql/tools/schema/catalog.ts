@@ -35,7 +35,6 @@ import {
   ListTriggersSchema,
   ListConstraintsSchemaBase,
   ListConstraintsSchema,
-  // Output schemas
   ListFunctionsOutputSchema,
   ListTriggersOutputSchema,
   ListConstraintsOutputSchema,
@@ -238,7 +237,7 @@ function buildConstraintWhereClause(
   type: string | undefined,
   queryParams: unknown[],
 ): string {
-  // [INVARIANT]: Restrict to the 5 mapped constraint types, excluding PG 17+ NOT NULL ('n') and trigger ('t').
+  // [INVARIANT]: Restrict to the 5 mapped constraint types, excluding PG 18+ NOT NULL ('n') and trigger ('t').
   let whereClause =
     "n.nspname NOT IN ('pg_catalog', 'information_schema') AND con.contype IN ('p', 'f', 'u', 'c', 'x')";
   if (schema !== undefined && schema !== "") {

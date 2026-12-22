@@ -163,6 +163,7 @@ export function splitSchemaTable(
   return { schema, table };
 }
 
+// [INVARIANT]: Caller query must alias pg_namespace as 'n' and pg_proc as 'p'.
 export function appendExcludeConditions(
   exclude: readonly string[],
   queryParams: unknown[],

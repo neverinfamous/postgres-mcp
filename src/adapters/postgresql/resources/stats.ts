@@ -1,7 +1,7 @@
 /**
  * Statistics Resource
  *
- * Table and index statistics, cache hit ratios, and stale statistics detection.
+ * Table statistics, cache hit ratios, and stale statistics detection.
  */
 
 import type { PostgresAdapter } from "../postgres-adapter.js";
@@ -136,7 +136,7 @@ export function createStatsResource(
     uri: "postgres://stats",
     name: "Database Statistics",
     description:
-      "Table and index statistics, cache hit ratios, and stale statistics detection",
+      "Table statistics, cache hit ratios, and stale statistics detection",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
     ttlMs: 0,

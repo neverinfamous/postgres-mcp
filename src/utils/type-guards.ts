@@ -5,7 +5,7 @@
  * database rows, parsed JSON, error objects, and untrusted inputs.
  */
 
-/** Check whether an unknown value is a non-null, non-array plain object record. */
+/** Check whether an unknown value is a non-null, non-array object record. */
 export function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === "object" && val !== null && !Array.isArray(val);
 }
@@ -33,7 +33,7 @@ export function asOptionalString(val: unknown): string | undefined {
   return typeof val === "string" ? val : undefined;
 }
 
-/** Narrow an unknown value to a finite number, returning the fallback otherwise. */
+/** Coerce an unknown value (finite number or non-empty numeric string) to a finite number, returning the fallback otherwise. */
 export function asNumber(val: unknown, fallback = 0): number {
   if (typeof val === "number" && Number.isFinite(val)) return val;
   if (typeof val === "string" && val.trim() !== "") {
@@ -43,7 +43,7 @@ export function asNumber(val: unknown, fallback = 0): number {
   return fallback;
 }
 
-/** Narrow an unknown value to a finite number or null. */
+/** Coerce an unknown value (finite number or non-empty numeric string) to a finite number or null. */
 export function asNullableNumber(val: unknown): number | null {
   if (val === null || val === undefined) return null;
   if (typeof val === "number" && Number.isFinite(val)) return val;

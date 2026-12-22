@@ -104,7 +104,7 @@ async function fetchUuidInfo(
       .executeQuery(`SELECT gen_random_uuid()`)
       .then(() => true)
       .catch((err: unknown) => {
-        // SQLSTATE 42883: gen_random_uuid() is unavailable on PostgreSQL < 13 without pgcrypto
+        // SQLSTATE 42883: gen_random_uuid() is unavailable on PostgreSQL < 13 when pgcrypto is outside search_path
         if (getPgSqlState(err) === "42883") {
           return false;
         }

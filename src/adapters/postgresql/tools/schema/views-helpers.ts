@@ -24,6 +24,7 @@ const VIEW_EXTENSION_ALIASES: Record<string, string> = {
 
 export const MAX_VIEW_DEF_CHARS = 4096;
 
+// [INVARIANT]: Caller query must alias pg_namespace as 'n' and pg_class as 'c'.
 export function appendViewExcludeConditions(
   exclude: readonly unknown[],
   queryParams: unknown[],
