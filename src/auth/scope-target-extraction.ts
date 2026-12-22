@@ -285,6 +285,19 @@ function extractSqlTargets(
       }
     }
   }
+  // [INVARIANT]: `key` is a preprocessor alias for `partitionKey` on `pg_create_partitioned_table`
+  // (excluded from global `SQL_FRAGMENT_ARG_KEYS` because pgcrypto tools use `key` for secrets).
+  if (
+    toolName === "pg_create_partitioned_table" &&
+    typeof args["key"] === "string" &&
+    args["key"].trim() !== ""
+  ) {
+    const scanned = scanSqlAndSequenceTargets(args["key"], targets);
+    if (!scanned.ok) return true;
+    for (const rel of scanned.extracted) {
+      targets.push({ schema: rel.schema ?? "public", table: rel.table });
+    }
+  }
   if (Array.isArray(args["statements"])) {
     for (const stmt of args["statements"]) {
       const stmtSql =

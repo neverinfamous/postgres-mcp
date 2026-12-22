@@ -2497,6 +2497,28 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
         },
       ),
     ).toThrow();
+    // High (A1 Pass 6): `key` alias for `partitionKey` must be scanned pre-dispatch
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"], token: "t" },
+        "pg_create_partitioned_table",
+        {
+          name: "p",
+          schema: "public",
+          partitionBy: "range",
+          key: "pg_catalog.nextval('secret.seq')",
+          columns: [{ name: "id", type: "int" }],
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      assertSafeSqlFragment("nextval('secret.seq')", "partitionKey", {
+        allowNextval: false,
+      }),
+    ).toThrow();
+    expect(() =>
+      assertSafeSqlFragment("currval('secret.seq')", "partitionKey"),
+    ).toThrow();
 
     // M5: db:{name} enforces explicit args.database
     expect(() =>

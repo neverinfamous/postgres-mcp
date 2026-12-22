@@ -139,6 +139,7 @@ function buildCreatePartitionedTableSql(
   const resolvedPartitionKey = assertSafeSqlFragment(
     partitionKey ?? "",
     "partitionKey",
+    { allowNextval: false },
   );
   const tableName = sanitizeTableName(resolvedName, schema);
   return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy} (${resolvedPartitionKey})`;

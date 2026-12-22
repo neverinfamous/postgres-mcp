@@ -22,9 +22,16 @@ export {
 } from "./pg-sql-relations.js";
 export { splitSqlStatements } from "./pg-sql-splitter.js";
 
-const DDL_FRAGMENT_FORBIDDEN_FUNCTIONS = new Set(
-  [...MUTATING_OR_DOS_FUNCTIONS].filter((fn) => fn !== "nextval"),
-);
+const DDL_FRAGMENT_FORBIDDEN_FUNCTIONS = new Set([
+  ...[...MUTATING_OR_DOS_FUNCTIONS].filter((fn) => fn !== "nextval"),
+  "currval",
+]);
+
+const DDL_FRAGMENT_STRICT_FORBIDDEN_FUNCTIONS = new Set([
+  ...MUTATING_OR_DOS_FUNCTIONS,
+  "nextval",
+  "currval",
+]);
 
 const SESSION_DIRTYING_VERBS = new Set([
   "SET",
@@ -76,7 +83,7 @@ function findCalledBlockedFunction(
 function validateSafeSqlFragmentTokens(
   fragment: string,
   label: string,
-  options?: { allowOnDeleteUpdate?: boolean },
+  options?: { allowOnDeleteUpdate?: boolean; allowNextval?: boolean },
 ): { trimmed: string; tokens: PgToken[] } {
   const trimmed = fragment.trim();
   if (trimmed === "" || trimmed.includes("\x00")) {
@@ -120,7 +127,9 @@ function validateSafeSqlFragmentTokens(
 
   const blockedFn = findCalledBlockedFunction(
     tokens,
-    DDL_FRAGMENT_FORBIDDEN_FUNCTIONS,
+    options?.allowNextval === false
+      ? DDL_FRAGMENT_STRICT_FORBIDDEN_FUNCTIONS
+      : DDL_FRAGMENT_FORBIDDEN_FUNCTIONS,
   );
   if (blockedFn !== null) {
     throw new ValidationError(
@@ -134,7 +143,7 @@ function validateSafeSqlFragmentTokens(
 export function assertSafeSqlFragment(
   fragment: string,
   label: string,
-  options?: { allowOnDeleteUpdate?: boolean },
+  options?: { allowOnDeleteUpdate?: boolean; allowNextval?: boolean },
 ): string {
   return validateSafeSqlFragmentTokens(fragment, label, options).trimmed;
 }
