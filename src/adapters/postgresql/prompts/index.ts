@@ -114,7 +114,7 @@ Consider these PostgreSQL best practices:
 3. Use RETURNING clause for INSERT/UPDATE/DELETE when appropriate
 4. Consider using CTEs (WITH queries) for complex logic
 5. Add LIMIT for SELECT queries when full results aren't needed
-6. Use proper index hints if performance is critical
+6. Design supporting indexes and verify plans with \`EXPLAIN ANALYZE\` if performance is critical (PostgreSQL has no native SQL index hints without the \`pg_hint_plan\` extension)
 
 Please provide the SQL query with explanations for each part.`);
     },
