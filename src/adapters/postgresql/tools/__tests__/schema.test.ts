@@ -705,6 +705,30 @@ describe("pg_list_views", () => {
     expect(result.truncatedDefinitions).toBe(1);
   });
 
+  it("should preserve newlines while redacting literals/secrets and stripping BiDi controls", async () => {
+    const multilineDef =
+      "SELECT id,\n  'super-secret' AS token,\n  'postgres://admin:pw123@db.internal/app' AS dsn\nFROM users\u202e;";
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { schema: "public", name: "v_multi", type: "view", definition: multilineDef },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_list_views")!;
+    const result = (await tool.handler(
+      { truncateDefinition: 0 },
+      mockContext,
+    )) as {
+      views: Array<{ definition: string }>;
+    };
+
+    const inner = unwrapNonceFence(result.views[0].definition);
+    expect(inner).toContain("\n");
+    expect(inner).not.toContain("super-secret");
+    expect(inner).not.toContain("pw123");
+    expect(inner).not.toContain("\u202e");
+  });
+
   it("should not truncate definitions when truncateDefinition is 0", async () => {
     const longDef = "SELECT " + "a".repeat(1500);
     mockAdapter.executeQuery.mockResolvedValueOnce({

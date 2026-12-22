@@ -11,8 +11,10 @@ import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  redactInlineSecrets,
   redactPgSqlLiterals,
   sanitizeLogText,
+  stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
 
 const VIEW_EXTENSION_ALIASES: Record<string, string> = {
@@ -75,7 +77,10 @@ export function truncateViewDefinitions(
     if (typeof def === "string") {
       // [BOUNDARY]: Bound input to scanCap before regex/literal redaction while leaving margin for literal masking.
       const bounded = def.length > scanCap ? def.slice(0, scanCap) : def;
-      const redacted = sanitizeLogText(redactPgSqlLiterals(bounded));
+      const redacted = stripUnsafeControlChars(
+        redactInlineSecrets(redactPgSqlLiterals(bounded)),
+        true,
+      );
       const isTruncated = def.length > scanCap || redacted.length > effectiveLimit;
       if (isTruncated) {
         truncatedCount++;
