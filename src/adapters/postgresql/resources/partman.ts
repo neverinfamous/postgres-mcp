@@ -54,6 +54,7 @@ interface PartmanResourceData {
   maintenanceScheduled: boolean;
   maintenanceJobCount: number;
   maintenanceMethod?: "pg_cron" | "external_or_none" | "unknown";
+  truncated?: boolean;
   recommendations: string[];
   error?: string;
 }
@@ -75,16 +76,18 @@ function createEmptyPartmanData(): PartmanResourceData {
 async function fetchPartitionConfigs(
   adapter: PostgresAdapter,
   partmanSchema: string,
-): Promise<PartitionConfig[]> {
+): Promise<{ partitionSets: PartitionConfig[]; truncated: boolean }> {
   const quotedSchema = quoteCatalogIdentifier(partmanSchema);
   const configResult = await adapter.executeQuery(
     `SELECT parent_table, control, partition_interval::text,
             retention::text, premake, datetime_string
      FROM ${quotedSchema}.part_config
      ORDER BY parent_table
-     LIMIT 200`,
+     LIMIT 201`,
   );
-  return (configResult.rows ?? []).map((row) => ({
+  const rawRows = configResult.rows ?? [];
+  const truncated = rawRows.length > 200;
+  const partitionSets = rawRows.slice(0, 200).map((row) => ({
     parent_table: toStr(row["parent_table"]),
     control: toStr(row["control"]),
     partition_interval: toStr(row["partition_interval"]),
@@ -95,6 +98,7 @@ async function fetchPartitionConfigs(
         ? row["datetime_string"]
         : null,
   }));
+  return { partitionSets, truncated };
 }
 
 async function collectAllPartitionSetInfo(
@@ -298,11 +302,18 @@ export function createPartmanResource(
         typeof partmanSchemaRaw === "string" ? partmanSchemaRaw : "partman";
 
       try {
-        result.partitionSets = await fetchPartitionConfigs(
+        const fetchedConfigs = await fetchPartitionConfigs(
           adapter,
           partmanSchema,
         );
+        result.partitionSets = fetchedConfigs.partitionSets;
         result.partitionSetCount = result.partitionSets.length;
+        if (fetchedConfigs.truncated) {
+          result.truncated = true;
+          result.recommendations.push(
+            "Partition set analysis stopped at 200 partition sets (additional partition sets were not inspected).",
+          );
+        }
         await Promise.allSettled([
           collectAllPartitionSetInfo(adapter, result.partitionSets, result),
           checkMaintenanceScheduling(adapter, result),

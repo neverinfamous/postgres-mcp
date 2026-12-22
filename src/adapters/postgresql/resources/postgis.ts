@@ -63,6 +63,7 @@ interface PostgisResourceData {
   geographyCount: number;
   indexes: SpatialIndex[];
   indexCount: number;
+  truncated?: boolean;
   unindexedColumns: UnindexedSpatialColumn[];
   sridDistribution: { srid: number; count: number }[];
   typeGuidance?: {
@@ -97,6 +98,7 @@ async function fetchSpatialColumns(
   spatialColumns: SpatialColumn[];
   geographyCount: number;
   geographyLookupFailed: boolean;
+  columnsTruncated: boolean;
 }> {
   let geographyLookupFailed = false;
   const [columnsResult, geoColumnsResult] = await Promise.all([
@@ -108,7 +110,7 @@ async function fetchSpatialColumns(
        LEFT JOIN pg_stat_user_tables s
           ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
        ORDER BY gc.f_table_schema, gc.f_table_name
-       LIMIT 200`,
+       LIMIT 201`,
     ),
     adapter
       .executeQuery(
@@ -119,7 +121,7 @@ async function fetchSpatialColumns(
          LEFT JOIN pg_stat_user_tables s
             ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
          ORDER BY gc.f_table_schema, gc.f_table_name
-         LIMIT 200`,
+         LIMIT 201`,
       )
       .catch((err: unknown) => {
         const state = getPgSqlState(err);
@@ -134,7 +136,10 @@ async function fetchSpatialColumns(
       }),
   ]);
 
-  const spatialColumns: SpatialColumn[] = (columnsResult.rows ?? []).map(
+  const geomRows = columnsResult.rows ?? [];
+  const geoRows = geoColumnsResult?.rows ?? [];
+  const columnsTruncated = geomRows.length > 200 || geoRows.length > 200;
+  const spatialColumns: SpatialColumn[] = geomRows.slice(0, 200).map(
     (row) => ({
       schema: toStr(row["f_table_schema"]),
       table: toStr(row["f_table_name"]),
@@ -147,7 +152,7 @@ async function fetchSpatialColumns(
   );
 
   let geographyCount = 0;
-  for (const row of geoColumnsResult?.rows ?? []) {
+  for (const row of geoRows.slice(0, 200)) {
     spatialColumns.push({
       schema: toStr(row["f_table_schema"]),
       table: toStr(row["f_table_name"]),
@@ -160,7 +165,7 @@ async function fetchSpatialColumns(
     geographyCount++;
   }
 
-  return { spatialColumns, geographyCount, geographyLookupFailed };
+  return { spatialColumns, geographyCount, geographyLookupFailed, columnsTruncated };
 }
 
 async function fetchSpatialIndexes(
@@ -412,7 +417,14 @@ async function populatePostgisData(
     smallTableCount,
     colRes.geographyLookupFailed,
   );
+  if (colRes.columnsTruncated) {
+    result.truncated = true;
+    result.recommendations.push(
+      "Spatial column analysis stopped at 200 geometry/geography columns (additional columns were not inspected).",
+    );
+  }
   if (catalogsTruncated) {
+    result.truncated = true;
     result.recommendations.push(
       "Unindexed spatial column analysis was skipped because the index catalog query reached its LIMIT (200 spatial / 500 total indexes).",
     );

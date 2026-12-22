@@ -61,6 +61,7 @@ interface VectorResourceData {
   hnswIndexCount: number;
   ivfflatIndexCount: number;
   unindexedColumns: UnindexedVectorColumn[];
+  truncated?: boolean;
   indexTypeGuidance?: {
     hnsw: string;
     ivfflat: string;
@@ -87,7 +88,7 @@ function createEmptyVectorData(): VectorResourceData {
 
 async function fetchVectorColumns(
   adapter: PostgresAdapter,
-): Promise<VectorColumn[]> {
+): Promise<{ vectorColumns: VectorColumn[]; truncated: boolean }> {
   const columnsResult = await adapter.executeQuery(
     `SELECT n.nspname as schema_name, c.relname as table_name,
             a.attname as column_name,
@@ -106,16 +107,19 @@ async function fetchVectorColumns(
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
        AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY n.nspname, c.relname, a.attname
-     LIMIT 200`,
+     LIMIT 201`,
   );
 
-  return (columnsResult.rows ?? []).map((row) => ({
+  const rawRows = columnsResult.rows ?? [];
+  const truncated = rawRows.length > 200;
+  const vectorColumns = rawRows.slice(0, 200).map((row) => ({
     schema: toStr(row["schema_name"]),
     table: toStr(row["table_name"]),
     column: toStr(row["column_name"]),
     dimensions: Number(row["dimensions"] ?? 0),
     rowCount: Number(row["row_count"] ?? 0),
   }));
+  return { vectorColumns, truncated };
 }
 
 async function fetchVectorIndexes(
@@ -156,6 +160,7 @@ function findUnindexedVectorColumns(
   existingIndexRows: readonly Record<string, unknown>[],
 ): {
   unindexedColumns: UnindexedVectorColumn[];
+  truncated?: boolean;
   smallTableCount: number;
 } {
   const indexedColumns = new Set(
@@ -324,6 +329,25 @@ function populateFencedVectorData(
   result.recommendations = rawRecommendations;
 }
 
+function recordVectorTruncationNotes(
+  result: VectorResourceData,
+  columnsTruncated: boolean,
+  catalogsTruncated: boolean,
+): void {
+  if (columnsTruncated) {
+    result.truncated = true;
+    result.recommendations.push(
+      "Vector column analysis stopped at 200 columns (additional columns were not inspected).",
+    );
+  }
+  if (catalogsTruncated) {
+    result.truncated = true;
+    result.recommendations.push(
+      "Unindexed vector column analysis was skipped because the index catalog query reached its LIMIT (200 vector / 500 total indexes).",
+    );
+  }
+}
+
 export function createVectorResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -357,13 +381,14 @@ export function createVectorResource(
           : null;
 
       try {
-        const [vectorColumns, indexes, existingIdxRes] = await Promise.all([
+        const [colRes, indexes, existingIdxRes] = await Promise.all([
           fetchVectorColumns(adapter),
           fetchVectorIndexes(adapter),
           adapter.executeQuery(
             `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 500`,
           ),
         ]);
+        const vectorColumns = colRes.vectorColumns;
         const existingIdxRows = existingIdxRes.rows ?? [];
         // [INVARIANT]: Suppress unindexed suggestions when index queries hit LIMIT to avoid false positives.
         const catalogsTruncated =
@@ -383,11 +408,7 @@ export function createVectorResource(
           smallTableCount,
           nonce,
         );
-        if (catalogsTruncated) {
-          result.recommendations.push(
-            "Unindexed vector column analysis was skipped because the index catalog query reached its LIMIT (200 vector / 500 total indexes).",
-          );
-        }
+        recordVectorTruncationNotes(result, colRes.truncated, catalogsTruncated);
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
           0,
