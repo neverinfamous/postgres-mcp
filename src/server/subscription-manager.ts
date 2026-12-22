@@ -53,6 +53,9 @@ export class SubscriptionManager {
   /** SDK McpServer -> Set of session IDs (for O(k) server shutdown cleanup) */
   private readonly serverToSessions = new Map<McpServer, Set<string>>();
 
+  /** Canonical schema.table -> Set of subscribed postgres://table/* URIs (for O(1) DDL dispatch) */
+  private readonly tableSubscriptionsByKey = new Map<string, Set<string>>();
+
   private totalSubscriptions = 0;
   private readonly debounceMs: number;
   private readonly maxConcurrentNotifications: number;
@@ -159,6 +162,7 @@ export class SubscriptionManager {
     if (!sessions) {
       sessions = new Set<string>();
       this.subscriptions.set(uri, sessions);
+      this.indexTableUri(uri);
     }
     sessions.add(sessionId);
 
@@ -186,6 +190,7 @@ export class SubscriptionManager {
     if (this.totalSubscriptions > 0) this.totalSubscriptions--;
     if (sessions.size === 0) {
       this.subscriptions.delete(uri);
+      this.unindexTableUri(uri);
       this.emitSubscriptionChange(uri, false);
     }
 
@@ -213,6 +218,7 @@ export class SubscriptionManager {
         if (this.totalSubscriptions > 0) this.totalSubscriptions--;
         if (sessions.size === 0) {
           this.subscriptions.delete(uri);
+          this.unindexTableUri(uri);
           this.emitSubscriptionChange(uri, false);
         }
       }
@@ -295,26 +301,20 @@ export class SubscriptionManager {
       urisToNotify.add("postgres://tables");
     }
 
-    const targetKeys =
-      event.targets === "all"
-        ? null
-        : new Set(
-            event.targets.map(
-              (t) => `${t.schema.toLowerCase()}.${t.table.toLowerCase()}`,
-            ),
-          );
-
-    for (const uri of this.subscriptions.keys()) {
-      if (!uri.startsWith("postgres://table/")) continue;
-      if (targetKeys === null) {
-        urisToNotify.add(uri);
-        continue;
+    if (event.targets === "all") {
+      for (const uris of this.tableSubscriptionsByKey.values()) {
+        for (const uri of uris) {
+          urisToNotify.add(uri);
+        }
       }
-      const parsed = parseTableResourceTarget(uri);
-      if (parsed === null) continue;
-      const key = `${(parsed.schema ?? "public").toLowerCase()}.${parsed.table.toLowerCase()}`;
-      if (targetKeys.has(key)) {
-        urisToNotify.add(uri);
+    } else {
+      for (const target of event.targets) {
+        const key = `${target.schema.toLowerCase()}.${target.table.toLowerCase()}`;
+        const uris = this.tableSubscriptionsByKey.get(key);
+        if (!uris) continue;
+        for (const uri of uris) {
+          urisToNotify.add(uri);
+        }
       }
     }
 
@@ -370,6 +370,7 @@ export class SubscriptionManager {
     const activeUris = Array.from(this.subscriptions.keys());
     this.pendingSchemaTargets = null;
     this.subscriptions.clear();
+    this.tableSubscriptionsByKey.clear();
     this.sessionToUris.clear();
     this.sessionServers.clear();
     this.serverToSessions.clear();
@@ -392,6 +393,30 @@ export class SubscriptionManager {
   private emitSubscriptionChange(uri: string, hasSubscribers: boolean): void {
     for (const listener of this.subscriptionChangeListeners) {
       listener(uri, hasSubscribers);
+    }
+  }
+
+  private indexTableUri(uri: string): void {
+    const parsed = parseTableResourceTarget(uri);
+    if (parsed === null) return;
+    const key = `${(parsed.schema ?? "public").toLowerCase()}.${parsed.table.toLowerCase()}`;
+    let uris = this.tableSubscriptionsByKey.get(key);
+    if (!uris) {
+      uris = new Set<string>();
+      this.tableSubscriptionsByKey.set(key, uris);
+    }
+    uris.add(uri);
+  }
+
+  private unindexTableUri(uri: string): void {
+    const parsed = parseTableResourceTarget(uri);
+    if (parsed === null) return;
+    const key = `${(parsed.schema ?? "public").toLowerCase()}.${parsed.table.toLowerCase()}`;
+    const uris = this.tableSubscriptionsByKey.get(key);
+    if (!uris) return;
+    uris.delete(uri);
+    if (uris.size === 0) {
+      this.tableSubscriptionsByKey.delete(key);
     }
   }
 

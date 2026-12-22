@@ -503,6 +503,65 @@ describe("SubscriptionManager Optimization & Hardening", () => {
       mgr.dispose();
     }
   });
+
+  it("indexes table subscriptions by canonical schema.table and cleans up on unsubscribe/dispose", async () => {
+    const server = new McpServer(
+      { name: "test-table-index", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+
+    try {
+      mgr.subscribe("postgres://table/users", "s1");
+      mgr.subscribe("postgres://table/public.users", "s1");
+      mgr.subscribe("postgres://table/PUBLIC.Users", "s2");
+      mgr.subscribe("postgres://table/orders", "s2");
+
+      await mgr.notifySchemaSubscribers({
+        targets: [{ schema: "public", table: "users" }],
+      });
+      const firstBatch = sendSpy.mock.calls.map(([arg]) => arg.uri).sort();
+      expect(firstBatch).toEqual([
+        "postgres://table/PUBLIC.Users",
+        "postgres://table/public.users",
+        "postgres://table/users",
+      ]);
+
+      sendSpy.mockClear();
+      mgr.unsubscribe("postgres://table/public.users", "s1");
+      await mgr.notifySchemaSubscribers({
+        targets: [{ schema: "PUBLIC", table: "USERS" }],
+      });
+      expect(sendSpy.mock.calls.map(([arg]) => arg.uri).sort()).toEqual([
+        "postgres://table/PUBLIC.Users",
+        "postgres://table/users",
+      ]);
+
+      sendSpy.mockClear();
+      mgr.unsubscribe("postgres://table/users", "s1");
+      mgr.unsubscribeSession("s2");
+      await mgr.notifySchemaSubscribers({
+        targets: [{ schema: "public", table: "users" }],
+      });
+      expect(sendSpy).not.toHaveBeenCalled();
+
+      mgr.subscribe("postgres://table/orders", "s3");
+      await mgr.notifySchemaSubscribers({ targets: "all" });
+      expect(sendSpy.mock.calls.map(([arg]) => arg.uri)).toEqual([
+        "postgres://table/orders",
+      ]);
+
+      sendSpy.mockClear();
+      mgr.dispose();
+      await mgr.notifySchemaSubscribers({ targets: "all" });
+      expect(sendSpy).not.toHaveBeenCalled();
+    } finally {
+      mgr.dispose();
+    }
+  });
 });
 
 describe("enforceHttpRpcScopeGuard", () => {
