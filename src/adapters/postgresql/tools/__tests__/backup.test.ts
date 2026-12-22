@@ -259,5 +259,8 @@ describe("pg_audit_diff_backup", () => {
 
     const withWhitespaceOnly = CopyExportSchema.safeParse({ query: "   " });
     expect(withWhitespaceOnly.success).toBe(false);
+
+    const withBadTable = CopyExportSchema.safeParse({ table: "a.b.c" });
+    expect(withBadTable.success).toBe(false);
   });
 });

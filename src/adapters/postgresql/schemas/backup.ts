@@ -159,7 +159,16 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
       }
     }
 
-    query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
+    try {
+      query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
+    } catch (err: unknown) {
+      ctx.addIssue({
+        code: "custom",
+        message: err instanceof Error ? err.message : String(err),
+        path: ["table"],
+      });
+      return z.NEVER;
+    }
     if (input.limit === undefined) {
       usedDefaultLimit = true;
     }
