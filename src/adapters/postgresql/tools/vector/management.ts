@@ -25,7 +25,6 @@ import {
 } from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
-  checkTableAndColumn,
   checkVectorColumnType,
   truncateVector,
 } from "./data.js";
@@ -263,13 +262,13 @@ async function handleTableDimensionReduce(
     };
   }
   const schemaName = schema ?? "public";
-  const existenceError = await checkTableAndColumn(
+  const typeCheck = await checkVectorColumnType(
     adapter,
     table,
     column,
     schemaName,
   );
-  if (existenceError !== null) return { success: false, ...existenceError };
+  if (!typeCheck.ok) return typeCheck.error;
 
   const quotedIdCol = sanitizeIdentifier(idColumn ?? "id");
   const quotedCol = sanitizeIdentifier(column);

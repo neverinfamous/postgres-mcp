@@ -2480,7 +2480,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should reduce vectors from table", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [
             { id: 1, vector_text: "[0.1,0.2,0.3,0.4,0.5]" },
@@ -2498,7 +2498,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should handle empty table in table mode", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({ rows: [] });
       const tool = tools.find((t) => t.name === "pg_vector_dimension_reduce")!;
       const result = (await tool.handler(
@@ -2510,7 +2510,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should skip vectors where target >= vector length", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ id: 1, vector_text: "[0.1,0.2]" }],
         });
@@ -2533,7 +2533,7 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
 
     it("should summarize by default in table mode", async () => {
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
         .mockResolvedValueOnce({
           rows: [{ id: 1, vector_text: "[0.1,0.2,0.3,0.4,0.5]" }],
         });
@@ -2700,6 +2700,25 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(bufId).toMatch(
         /^<untrusted_remote_content_[0-9a-f]{32}>[\s\S]*<\/untrusted_remote_content_[0-9a-f]{32}>$/,
       );
+    });
+
+    it("pg_vector_dimension_reduce rejects non-vector columns before SELECT (M5)", async () => {
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ udt_name: "text" }],
+      });
+      const tool = tools.find((t) => t.name === "pg_vector_dimension_reduce")!;
+      const res = (await tool.handler(
+        {
+          table: "embeddings",
+          column: "body",
+          targetDimensions: 2,
+          summarize: false,
+        },
+        mockContext,
+      )) as { success: boolean; code?: string };
+      expect(res.success).toBe(false);
+      expect(res.code).toBe("INVALID_COLUMN_TYPE");
+      expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(1);
     });
 
     it("pg_vector_cluster reports configured sampleSize instead of k (M6)", async () => {
