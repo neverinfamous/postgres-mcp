@@ -14,20 +14,25 @@ const PGBOUNCER_DB_RE = /^[a-zA-Z0-9_$-]{1,63}$/;
 // Input Schemas
 // =============================================================================
 
-export const PgBouncerEmptySchemaBase = z.object({}).strict();
+export const PgBouncerEmptySchemaBase = z.object({});
 
-export const PgBouncerStatsSchemaBase = z
-  .object({
-    mode: z
-      .enum(["all", "totals", "averages"])
-      .optional()
-      .describe("Stats view: all (SHOW STATS), totals (SHOW STATS_TOTALS), or averages (SHOW STATS_AVERAGES)"),
-  })
-  .strict();
+export const PgBouncerStatsSchemaBase = z.object({
+  mode: z
+    .string()
+    .optional()
+    .describe("Stats view: all (SHOW STATS), totals (SHOW STATS_TOTALS), or averages (SHOW STATS_AVERAGES)"),
+});
 
 export const PgBouncerStatsSchema = z.preprocess(
   (val) => val ?? {},
-  PgBouncerStatsSchemaBase,
+  z
+    .object({
+      mode: z
+        .enum(["all", "totals", "averages"])
+        .optional()
+        .describe("Stats view: all (SHOW STATS), totals (SHOW STATS_TOTALS), or averages (SHOW STATS_AVERAGES)"),
+    })
+    .strict(),
 );
 
 export const PgBouncerClientsSchemaBase = z.object({
@@ -72,30 +77,33 @@ export const PgBouncerServersSchema = z.preprocess(
     .strict(),
 );
 
-export const PgBouncerConfigSchemaBase = z
-  .object({
-    pattern: z.string().max(64).optional().describe("Case-insensitive substring filter on config key"),
-  })
-  .strict();
+export const PgBouncerConfigSchemaBase = z.object({
+  pattern: z.string().max(64).optional().describe("Case-insensitive substring filter on config key"),
+});
 
 export const PgBouncerConfigSchema = z.preprocess(
   (val) => val ?? {},
-  PgBouncerConfigSchemaBase,
+  PgBouncerConfigSchemaBase.strict(),
 );
 
-export const PgBouncerDatabaseTargetSchemaBase = z
-  .object({
-    database: z
-      .string()
-      .regex(PGBOUNCER_DB_RE, "Database name must match /^[a-zA-Z0-9_$-]{1,63}$/")
-      .optional()
-      .describe("Optional target database name (omitting applies to all pools)"),
-  })
-  .strict();
+export const PgBouncerDatabaseTargetSchemaBase = z.object({
+  database: z
+    .string()
+    .optional()
+    .describe("Optional target database name (omitting applies to all pools)"),
+});
 
 export const PgBouncerDatabaseTargetSchema = z.preprocess(
   (val) => val ?? {},
-  PgBouncerDatabaseTargetSchemaBase,
+  z
+    .object({
+      database: z
+        .string()
+        .regex(PGBOUNCER_DB_RE, "Database name must match /^[a-zA-Z0-9_$-]{1,63}$/")
+        .optional()
+        .describe("Optional target database name (omitting applies to all pools)"),
+    })
+    .strict(),
 );
 
 // =============================================================================
