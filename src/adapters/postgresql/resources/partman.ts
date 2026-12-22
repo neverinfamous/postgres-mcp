@@ -209,6 +209,13 @@ async function checkMaintenanceScheduling(
       logger.warn("pg_partman cron.job lookup failed", {
         error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
       });
+      result.maintenanceMethod = "unknown";
+      if (result.partitionSetCount > 0) {
+        result.recommendations.push(
+          "Unable to verify pg_cron maintenance jobs due to a lookup error; check privileges on cron.job.",
+        );
+      }
+      return;
     }
     result.maintenanceMethod = "external_or_none";
     if (result.partitionSetCount > 0) {

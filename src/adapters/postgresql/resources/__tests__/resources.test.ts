@@ -5132,7 +5132,11 @@ describe("Partman Resource (Coverage)", () => {
           },
         ],
       })
-      .mockRejectedValueOnce(new Error('relation "cron.job" does not exist')); // pg_cron not installed
+      .mockRejectedValueOnce(
+        Object.assign(new Error('relation "cron.job" does not exist'), {
+          code: "42P01",
+        }),
+      ); // pg_cron not installed
 
     const resource = createPartmanResource(
       mockAdapter as unknown as PostgresAdapter,
