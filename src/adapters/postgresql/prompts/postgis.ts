@@ -163,7 +163,10 @@ export function createSetupPostgisPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "mapping";
+      const rawUseCase = args["useCase"] ?? "mapping";
+      const useCase = Object.hasOwn(POSTGIS_USE_CASES, rawUseCase)
+        ? rawUseCase
+        : "mapping";
       const title = useCase
         .split("_")
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -172,12 +175,7 @@ export function createSetupPostgisPrompt(): PromptDefinition {
         useCase === "mapping" || useCase === "routing"
           ? "Geography for global mapping"
           : "Geometry for local analysis";
-      const example =
-        (Object.hasOwn(POSTGIS_USE_CASES, useCase)
-          ? POSTGIS_USE_CASES[useCase]
-          : undefined) ??
-        POSTGIS_USE_CASES["routing"] ??
-        "";
+      const example = POSTGIS_USE_CASES[useCase] ?? "";
 
       return Promise.resolve(`# PostGIS Setup Guide - ${title}
 

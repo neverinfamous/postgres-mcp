@@ -124,14 +124,15 @@ export function createBackupStrategyPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const backupType = args["backupType"] ?? "logical";
-      const retentionDays = args["retentionDays"] ?? "30";
-      const schedule =
-        (Object.hasOwn(BACKUP_SCHEDULES, backupType)
-          ? BACKUP_SCHEDULES[backupType]
-          : undefined) ??
-        BACKUP_SCHEDULES["continuous"] ??
-        "";
+      const rawBackupType = args["backupType"] ?? "logical";
+      const backupType = Object.hasOwn(BACKUP_SCHEDULES, rawBackupType)
+        ? rawBackupType
+        : "logical";
+      const rawRetention = args["retentionDays"] ?? "30";
+      const retentionDays = /^[1-9]\d{0,4}$/.test(rawRetention)
+        ? rawRetention
+        : "30";
+      const schedule = BACKUP_SCHEDULES[backupType] ?? "";
       const title = backupType.charAt(0).toUpperCase() + backupType.slice(1);
 
       return Promise.resolve(

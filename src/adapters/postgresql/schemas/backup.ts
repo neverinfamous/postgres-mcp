@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { coerceNumber, coerceStrictNumber } from "../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
 
 /**
@@ -35,15 +35,28 @@ export const CopyExportSchemaBase = z.object({
     .number()
     .optional()
     .describe(
-      "Maximum number of rows to export (default: 500 to prevent large payloads). Use 0 for all rows",
+      "Maximum number of rows to export (default: 500, max: 10000; 0 uses max cap 10000)",
     ),
 });
 
 /** Default limit for copyExport when not specified */
 const DEFAULT_EXPORT_LIMIT = 500;
+/** Hard maximum row limit for copyExport */
+const MAX_EXPORT_LIMIT = 10_000;
 
 const CopyExportSchemaParser = CopyExportSchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_EXPORT_LIMIT)
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
 });
 
 /**
@@ -77,13 +90,13 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
 
   // Resolve effective limit:
   // - undefined = use DEFAULT_EXPORT_LIMIT (500)
-  // - 0 = no limit (export all rows)
-  // - positive number = user-specified limit
+  // - 0 = MAX_EXPORT_LIMIT (10000)
+  // - positive number = user-specified limit (<= MAX_EXPORT_LIMIT)
   const effectiveLimit =
     input.limit === undefined
       ? DEFAULT_EXPORT_LIMIT
       : input.limit === 0
-        ? undefined // 0 means no limit
+        ? MAX_EXPORT_LIMIT
         : input.limit;
 
   // Track whether we used the default limit (handler will check actual row count)
@@ -163,7 +176,18 @@ export const CreateBackupPlanSchemaBase = z.object({
 
 export const CreateBackupPlanSchema = z.object({
   frequency: z.string().optional(),
-  retention: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  retention: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(1, "retention must be at least 1")
+        .max(10_000, "retention must be at most 10000")
+        .refine(Number.isSafeInteger, "retention must be a safe integer")
+        .optional(),
+    )
+    .optional(),
 });
 
 export const PhysicalBackupSchemaBase = z.object({
@@ -177,7 +201,18 @@ export const PhysicalBackupSchema = z.object({
   targetDir: z.string().optional(),
   format: z.string().optional(),
   checkpoint: z.string().optional(),
-  compress: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  compress: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(0, "compress must be between 0 and 9")
+        .max(9, "compress must be between 0 and 9")
+        .refine(Number.isSafeInteger, "compress must be a safe integer")
+        .optional(),
+    )
+    .optional(),
 });
 
 export const DumpTableSchemaBase = z.object({
@@ -274,7 +309,18 @@ export const AuditListBackupsSchemaBase = z.object({
 export const AuditListBackupsSchema = z.object({
   tool: z.string().optional(),
   target: z.string().optional(),
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: z
+    .preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int()
+        .min(0)
+        .max(500)
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    )
+    .optional(),
   compact: z.boolean().optional(),
 });
 

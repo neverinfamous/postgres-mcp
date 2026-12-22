@@ -223,14 +223,12 @@ export function createSetupPgcronPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "maintenance";
+      const rawUseCase = args["useCase"] ?? "maintenance";
+      const useCase = Object.hasOwn(PGCRON_USE_CASES, rawUseCase)
+        ? rawUseCase
+        : "maintenance";
       const title = useCase.charAt(0).toUpperCase() + useCase.slice(1);
-      const section =
-        (Object.hasOwn(PGCRON_USE_CASES, useCase)
-          ? PGCRON_USE_CASES[useCase]
-          : undefined) ??
-        PGCRON_USE_CASES["backup"] ??
-        "";
+      const section = PGCRON_USE_CASES[useCase] ?? "";
 
       return Promise.resolve(
         `# pg_cron Setup Guide - ${title}\n\n${PGCRON_INTRO}${section}${PGCRON_FOOTER}`,

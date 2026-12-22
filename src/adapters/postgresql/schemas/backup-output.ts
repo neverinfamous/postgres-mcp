@@ -28,6 +28,10 @@ export const DumpTableOutputSchema = z
       .string()
       .optional()
       .describe("INSERT statements when includeData=true"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether insertStatements was truncated by the byte cap"),
     warning: z.string().optional().describe("Warning message"),
     partial: z
       .boolean()

@@ -23,6 +23,11 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { sanitizeShellDoubleQuotedArg } from "../../../../utils/pg-sql-fragments.js";
 import {
   appendTableData,
@@ -34,6 +39,27 @@ import {
   parseDumpTarget,
   validateDumpTargets,
 } from "./dump-helpers.js";
+
+function formatTableColumnsDdl(
+  columns: {
+    name: string;
+    type: string;
+    defaultValue?: unknown;
+    notNull?: boolean | undefined;
+    nullable?: boolean | undefined;
+  }[] = [],
+): string {
+  return columns
+    .map((col) => {
+      let def = `    ${sanitizeIdentifier(col.name)} ${col.type}`;
+      if (col.defaultValue !== undefined && col.defaultValue !== null) {
+        def += ` DEFAULT ${redactPgSqlLiterals(sanitizeLogText(formatDefaultValue(col.defaultValue)))}`;
+      }
+      if (col.notNull ?? col.nullable === false) def += " NOT NULL";
+      return def;
+    })
+    .join(",\n");
+}
 
 async function handleDumpTable(
   adapter: PostgresAdapter,
@@ -69,17 +95,7 @@ async function handleDumpTable(
     fetchOwnedSequencesDdl(adapter, schemaName, tableName),
     adapter.describeTable(tableName, schemaName),
   ]);
-  const columns =
-    tableInfo.columns
-      ?.map((col) => {
-        let def = `    ${sanitizeIdentifier(col.name)} ${col.type}`;
-        if (col.defaultValue !== undefined && col.defaultValue !== null) {
-          def += ` DEFAULT ${formatDefaultValue(col.defaultValue)}`;
-        }
-        if (col.notNull ?? col.nullable === false) def += " NOT NULL";
-        return def;
-      })
-      .join(",\n") ?? "";
+  const columns = formatTableColumnsDdl(tableInfo.columns);
 
   const result: {
     success: boolean;
@@ -88,6 +104,7 @@ async function handleDumpTable(
     ddl: string;
     type?: string;
     insertStatements?: string;
+    truncated?: boolean;
     note: string;
   } = {
     success: true,
@@ -97,7 +114,11 @@ async function handleDumpTable(
           warning: "Partition metadata query failed; PARTITION BY clause omitted.",
         }
       : {}),
-    ddl: `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`,
+    ddl: fenceUntrustedContent(
+      sanitizeLogText(
+        `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`,
+      ),
+    ),
     type: isPartitionedTable ? "partitioned_table" : "table",
     note: isPartitionedTable
       ? "For partition children use pg_list_partitions, for indexes use pg_get_indexes, for constraints use pg_list_constraints."
@@ -113,7 +134,10 @@ async function handleDumpTable(
       parsed.limit,
     );
     if (inserts !== undefined) {
-      result.insertStatements = inserts;
+      result.insertStatements = inserts.sql;
+      if (inserts.truncated) {
+        result.truncated = true;
+      }
     }
   }
 

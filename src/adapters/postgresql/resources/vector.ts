@@ -8,6 +8,7 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
+import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
 import {
@@ -190,8 +191,8 @@ function findUnindexedVectorColumns(
     );
     return {
       column: `${c.schema}.${c.table}.${c.column}`,
-      suggestedHnswSql: `CREATE INDEX IF NOT EXISTS "${hnswName}" ON "${c.schema}"."${c.table}" USING hnsw ("${c.column}" vector_cosine_ops);`,
-      suggestedIvfflatSql: `CREATE INDEX IF NOT EXISTS "${ivfflatName}" ON "${c.schema}"."${c.table}" USING ivfflat ("${c.column}" vector_l2_ops) WITH (lists = 100);`,
+      suggestedHnswSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(hnswName)} ON ${quoteCatalogIdentifier(c.schema)}.${quoteCatalogIdentifier(c.table)} USING hnsw (${quoteCatalogIdentifier(c.column)} vector_cosine_ops);`,
+      suggestedIvfflatSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(ivfflatName)} ON ${quoteCatalogIdentifier(c.schema)}.${quoteCatalogIdentifier(c.table)} USING ivfflat (${quoteCatalogIdentifier(c.column)} vector_l2_ops) WITH (lists = 100);`,
     };
   });
 

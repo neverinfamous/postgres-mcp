@@ -89,6 +89,15 @@ After running checks, I'll provide:
 
 **Pro Tip:** Run health checks during low-traffic periods for accurate baselines!`;
 
+const ALLOWED_HEALTH_FOCUSES = new Set([
+  "all",
+  "indexes",
+  "connections",
+  "vacuum",
+  "replication",
+  "buffer",
+]);
+
 export function createDatabaseHealthCheckPrompt(): PromptDefinition {
   return {
     name: "pg_database_health_check",
@@ -106,7 +115,8 @@ export function createDatabaseHealthCheckPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const focus = args["focus"] ?? "all";
+      const rawFocus = args["focus"] ?? "all";
+      const focus = ALLOWED_HEALTH_FOCUSES.has(rawFocus) ? rawFocus : "all";
       const title = focus.charAt(0).toUpperCase() + focus.slice(1);
       const areaDetails = HEALTH_AREA_SECTIONS.filter(
         ([key]) => focus === key || focus === "all",

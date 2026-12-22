@@ -7,7 +7,11 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { RequestContext } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -19,6 +23,7 @@ import {
 } from "../../../../utils/progress-utils.js";
 
 export const MAX_DUMP_DATA_LIMIT = 10_000;
+export const MAX_INSERT_STATEMENTS_BYTES = 100 * 1024;
 
 export function parseDumpTarget(
   table: string,
@@ -126,9 +131,12 @@ export async function dumpViewDdl(
     ]);
     const definition = viewDefResult.rows?.[0]?.["definition"];
     if (typeof definition === "string") {
+      const sanitizedDef = redactPgSqlLiterals(sanitizeLogText(definition.trim()));
       return {
         success: true,
-        ddl: `CREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS\n${definition.trim()}`,
+        ddl: fenceUntrustedContent(
+          `CREATE ${createType} ${sanitizeTableName(tableName, schemaName)} AS\n${sanitizedDef}`,
+        ),
         type,
         note: "Use pg_list_views to see all views.",
       };
@@ -224,11 +232,15 @@ export function formatDefaultValue(defaultValue: unknown): string {
   if (
     typeof defaultValue === "string" ||
     typeof defaultValue === "number" ||
-    typeof defaultValue === "boolean"
+    typeof defaultValue === "boolean" ||
+    typeof defaultValue === "bigint"
   ) {
     return String(defaultValue);
   }
-  return JSON.stringify(defaultValue);
+  if (typeof defaultValue === "symbol") {
+    return defaultValue.toString();
+  }
+  return "undefined";
 }
 
 function formatInsertValue(value: unknown): string {
@@ -260,21 +272,34 @@ function buildInsertStatements(
   rows: Record<string, unknown>[],
   tableName: string,
   schemaName: string,
-): string | undefined {
+): { sql: string; truncated: boolean } | undefined {
   const firstRow = rows[0];
   if (firstRow === undefined) return undefined;
   const cols = Object.keys(firstRow)
     .map((c) => sanitizeIdentifier(c))
     .join(", ");
   const qualified = sanitizeTableName(tableName, schemaName);
-  return rows
-    .map((row) => {
-      const vals = Object.entries(row)
-        .map(([, value]) => formatInsertValue(value))
-        .join(", ");
-      return `INSERT INTO ${qualified} (${cols}) VALUES (${vals});`;
-    })
-    .join("\n");
+  const lines: string[] = [];
+  let totalBytes = 0;
+  let truncated = false;
+  for (const row of rows) {
+    const vals = Object.entries(row)
+      .map(([, value]) => formatInsertValue(value))
+      .join(", ");
+    const stmt = `INSERT INTO ${qualified} (${cols}) VALUES (${vals});`;
+    const stmtBytes = Buffer.byteLength(stmt, "utf8") + (lines.length > 0 ? 1 : 0);
+    if (totalBytes + stmtBytes > MAX_INSERT_STATEMENTS_BYTES) {
+      truncated = true;
+      break;
+    }
+    lines.push(stmt);
+    totalBytes += stmtBytes;
+  }
+  const suffix = truncated ? "\n-- Truncated: output exceeded 100 KB byte cap" : "";
+  return {
+    sql: fenceUntrustedContent(sanitizeLogText(lines.join("\n") + suffix)),
+    truncated,
+  };
 }
 
 export async function appendTableData(
@@ -283,7 +308,7 @@ export async function appendTableData(
   schemaName: string,
   tableName: string,
   limit: number | undefined,
-): Promise<string | undefined> {
+): Promise<{ sql: string; truncated: boolean } | undefined> {
   if (
     limit !== undefined &&
     (!Number.isSafeInteger(limit) || limit < 0 || limit > MAX_DUMP_DATA_LIMIT)
@@ -300,7 +325,7 @@ export async function appendTableData(
   const dataResult = await adapter.executeQuery(
     `SELECT * FROM ${sanitizeTableName(tableName, schemaName)}${limitClause}`,
   );
-  let inserts: string | undefined;
+  let inserts: { sql: string; truncated: boolean } | undefined;
   if (dataResult.rows !== undefined && dataResult.rows.length > 0) {
     await sendProgress(
       progress,

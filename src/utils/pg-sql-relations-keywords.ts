@@ -23,6 +23,7 @@ export const RELATION_PREDECESSORS = new Set([
   "CLUSTER",
   "INHERIT",
   "LIKE",
+  "REFERENCES",
 ]);
 
 export const MULTI_RELATION_CLAUSE_KEYWORDS = new Set([

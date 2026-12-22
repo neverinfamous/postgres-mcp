@@ -191,21 +191,43 @@ function scanQuotedSequence(
   );
 }
 
+function skipWhitespaceAndComments(
+  sql: string,
+  start: number,
+  forbidComments: boolean,
+): number {
+  let i = start;
+  while (i < sql.length) {
+    const ch = sql[i] ?? "";
+    const code = sql.charCodeAt(i);
+    if (code <= 32 || (code > 0x7f && /\s/.test(ch))) {
+      i++;
+      continue;
+    }
+    const next = sql[i + 1] ?? "";
+    if ((ch === "-" && next === "-") || (ch === "/" && next === "*")) {
+      i = skipCommentOrThrow(sql, i, forbidComments, true);
+      continue;
+    }
+    break;
+  }
+  return i;
+}
+
 function readOptionalUescape(
   sql: string,
   afterQuoteIdx: number,
+  forbidComments: boolean,
 ): { escChar: string; nextIndex: number } {
-  let i = afterQuoteIdx;
-  while (i < sql.length && /\s/.test(sql[i] ?? "")) i++;
+  let i = skipWhitespaceAndComments(sql, afterQuoteIdx, forbidComments);
   if (sql.slice(i, i + 7).toUpperCase() !== "UESCAPE") {
     return { escChar: "\\", nextIndex: afterQuoteIdx };
   }
   const afterKw = sql[i + 7] ?? "";
-  if (afterKw !== "" && !/\s|'/.test(afterKw)) {
+  if (afterKw !== "" && isIdentPart(sql.charCodeAt(i + 7))) {
     return { escChar: "\\", nextIndex: afterQuoteIdx };
   }
-  i += 7;
-  while (i < sql.length && /\s/.test(sql[i] ?? "")) i++;
+  i = skipWhitespaceAndComments(sql, i + 7, forbidComments);
   if (sql[i] !== "'") {
     throw new ValidationError("Invalid UESCAPE clause in SQL");
   }
@@ -266,6 +288,7 @@ const PREFIXED_QUOTE_CHARS = new Set(["E", "e", "B", "b", "X", "x", "N", "n"]);
 function tryScanLiteralOrIdent(
   sql: string,
   i: number,
+  forbidComments: boolean,
 ): { token: PgToken; nextIndex: number } | null {
   const ch = sql[i] ?? "";
   const next = sql[i + 1] ?? "";
@@ -273,7 +296,7 @@ function tryScanLiteralOrIdent(
     const q = sql[i + 2];
     if (q === "'" || q === '"') {
       const scanned = scanQuotedSequence(sql, i + 2, q, false);
-      const uesc = readOptionalUescape(sql, scanned.nextIndex);
+      const uesc = readOptionalUescape(sql, scanned.nextIndex, forbidComments);
       const decoded = decodeUnicodeEscapes(
         scanned.content,
         uesc.escChar,
@@ -432,7 +455,7 @@ export function tokenizePgSql(
       i = skipCommentOrThrow(sql, i, forbidComments, tokens.length > 0);
       continue;
     }
-    const lit = tryScanLiteralOrIdent(sql, i);
+    const lit = tryScanLiteralOrIdent(sql, i, forbidComments);
     if (lit !== null) {
       tokens.push(lit.token);
       i = lit.nextIndex;

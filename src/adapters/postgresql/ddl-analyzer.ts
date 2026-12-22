@@ -287,17 +287,60 @@ function analyzeSingleStatement(
   return { isDdl: true, schemaWide: true };
 }
 
+function createsTempObject(
+  tokens: readonly PgToken[],
+  startIdx: number,
+  endIdx: number,
+): boolean {
+  const first = tokens[startIdx];
+  if (first?.kind === "word" && first.upper === "CREATE") {
+    let idx = startIdx + 1;
+    while (
+      idx < endIdx &&
+      tokens[idx]?.kind === "word" &&
+      (tokens[idx]?.upper === "OR" ||
+        tokens[idx]?.upper === "REPLACE" ||
+        tokens[idx]?.upper === "GLOBAL" ||
+        tokens[idx]?.upper === "LOCAL")
+    ) {
+      idx++;
+    }
+    const mod = tokens[idx];
+    if (
+      mod?.kind === "word" &&
+      (mod.upper === "TEMP" || mod.upper === "TEMPORARY")
+    ) {
+      return true;
+    }
+  }
+  for (let i = startIdx; i + 1 < endIdx; i++) {
+    const tok = tokens[i];
+    const next = tokens[i + 1];
+    if (
+      tok?.kind === "word" &&
+      tok.upper === "INTO" &&
+      next?.kind === "word" &&
+      (next.upper === "TEMP" || next.upper === "TEMPORARY")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function analyzeTokens(tokens: readonly PgToken[]): {
   ddlChange: SchemaChangeEvent | null;
   searchPathChanged: boolean;
+  tempObjectCreated: boolean;
 } {
   if (tokens.length === 0) {
-    return { ddlChange: null, searchPathChanged: false };
+    return { ddlChange: null, searchPathChanged: false, tempObjectCreated: false };
   }
 
   let hasDdl = false;
   let schemaWide = false;
   let searchPathChanged = false;
+  let tempObjectCreated = false;
   let hasUnqualifiedTarget = false;
   const targetsByKey = new Map<string, DdlTableTarget>();
 
@@ -312,6 +355,9 @@ function analyzeTokens(tokens: readonly PgToken[]): {
     }
     if (modifiesSearchPath(tokens, stmtStart, i)) {
       searchPathChanged = true;
+    }
+    if (createsTempObject(tokens, stmtStart, i)) {
+      tempObjectCreated = true;
     }
     const result = analyzeSingleStatement(tokens, stmtStart, i);
     stmtStart = i + 1;
@@ -333,18 +379,19 @@ function analyzeTokens(tokens: readonly PgToken[]): {
   }
 
   if (!hasDdl) {
-    return { ddlChange: null, searchPathChanged };
+    return { ddlChange: null, searchPathChanged, tempObjectCreated };
   }
   if (
     schemaWide ||
     (searchPathChanged && hasUnqualifiedTarget) ||
     targetsByKey.size === 0
   ) {
-    return { ddlChange: { targets: "all" }, searchPathChanged };
+    return { ddlChange: { targets: "all" }, searchPathChanged, tempObjectCreated };
   }
   return {
     ddlChange: { targets: Array.from(targetsByKey.values()) },
     searchPathChanged,
+    tempObjectCreated,
   };
 }
 
@@ -379,13 +426,18 @@ export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
 export function analyzeTransactionSql(sql: string): {
   ddlChange: SchemaChangeEvent | null;
   searchPathChanged: boolean;
+  tempObjectCreated: boolean;
   tokens?: readonly PgToken[];
 } {
   try {
     const tokens = tokenizePgSql(sql);
     return { ...analyzeTokens(tokens), tokens };
   } catch {
-    return { ddlChange: { targets: "all" }, searchPathChanged: true };
+    return {
+      ddlChange: { targets: "all" },
+      searchPathChanged: true,
+      tempObjectCreated: true,
+    };
   }
 }
 

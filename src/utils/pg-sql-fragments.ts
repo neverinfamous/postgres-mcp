@@ -20,6 +20,7 @@ export {
   extractSqlRelations,
   type ExtractedSqlRelation,
 } from "./pg-sql-relations.js";
+export { splitSqlStatements } from "./pg-sql-splitter.js";
 
 const DDL_FRAGMENT_FORBIDDEN_FUNCTIONS = new Set(
   [...MUTATING_OR_DOS_FUNCTIONS].filter((fn) => fn !== "nextval"),
@@ -234,108 +235,72 @@ export function assertSafeColumnType(colType: string): string {
   return trimmed;
 }
 
-function advanceOverDollarTag(sql: string, pos: number): number | null {
-  const len = sql.length;
-  let end = pos + 1;
-  while (end < len && sql[end] !== "$") {
-    const code = sql.charCodeAt(end);
-    const isTagChar =
-      (code >= 65 && code <= 90) ||
-      (code >= 97 && code <= 122) ||
-      (code >= 48 && code <= 57 && end > pos + 1) ||
-      code === 95 ||
-      code >= 0x80;
-    if (!isTagChar) return null;
-    end++;
-  }
-  if (end >= len || sql[end] !== "$") return null;
-  const tag = sql.slice(pos, end + 1);
-  const closeIdx = sql.indexOf(tag, end + 1);
-  return closeIdx === -1 ? len : closeIdx + tag.length;
-}
-
-function skipCommentOrQuotedSpan(sql: string, i: number): number | null {
-  const len = sql.length;
-  const ch = sql[i];
-  const next = sql[i + 1];
-  if (ch === "-" && next === "-") {
-    const nl = sql.indexOf("\n", i + 2);
-    return nl === -1 ? len : nl + 1;
-  }
-  if (ch === "/" && next === "*") {
-    let depth = 1;
-    let p = i + 2;
-    while (p < len && depth > 0) {
-      if (sql[p] === "/" && sql[p + 1] === "*") {
-        depth++;
-        p += 2;
-      } else if (sql[p] === "*" && sql[p + 1] === "/") {
-        depth--;
-        p += 2;
-      } else {
-        p++;
-      }
-    }
-    return p;
-  }
-  if ((ch === "E" || ch === "e") && next === "'") {
-    let p = i + 2;
-    while (p < len) {
-      if (sql[p] === "\\") p += 2;
-      else if (sql[p] === "'" && sql[p + 1] === "'") p += 2;
-      else if (sql[p] === "'") return p + 1;
-      else p++;
-    }
-    return p;
-  }
-  if (ch === "'" || ch === '"') {
-    const quote = ch;
-    let p = i + 1;
-    while (p < len) {
-      if (sql[p] === quote && sql[p + 1] === quote) p += 2;
-      else if (sql[p] === quote) return p + 1;
-      else p++;
-    }
-    return p;
-  }
-  if (ch === "$") {
-    return advanceOverDollarTag(sql, i);
-  }
-  return null;
-}
+const COLUMN_DEFAULT_FORBIDDEN_KEYWORDS = new Set([
+  "REFERENCES",
+  "CONSTRAINT",
+  "CHECK",
+  "GENERATED",
+  "PRIMARY",
+  "UNIQUE",
+  "LIKE",
+  "INHERIT",
+  "INCLUDING",
+  "EXCLUDING",
+  "EXCLUDE",
+  "USING",
+  "DEFERRABLE",
+  "INITIALLY",
+  "FOREIGN",
+  "KEY",
+  "ENFORCED",
+]);
 
 /**
- * Lexically split a multi-statement SQL string (such as audit snapshot data INSERTs)
- * on top-level `;` tokens without breaking multi-line strings, quoted identifiers,
- * comments, or dollar-quoted blocks, and without applying the 100 KB user-query cap.
+ * [INVARIANT]: Validate a PostgreSQL column DEFAULT expression (`col.default`)
+ * so top-level commas and DDL constraint keywords (`REFERENCES`, `CONSTRAINT`,
+ * `CHECK`, `GENERATED`, `PRIMARY`, `UNIQUE`, etc.) cannot be smuggled into
+ * `pg_create_table` to bypass OAuth `schema:*`/`table:*:*` checks or inject columns.
  */
-export function splitSqlStatements(sql: string): string[] {
-  const statements: string[] = [];
-  const len = sql.length;
-  let stmtStart = 0;
-  let i = 0;
+export function assertSafeColumnDefault(defaultExpr: string): string {
+  const { trimmed, tokens } = validateSafeSqlFragmentTokens(
+    defaultExpr,
+    "column default",
+  );
+  let parenDepth = 0;
 
-  while (i < len) {
-    const skipped = skipCommentOrQuotedSpan(sql, i);
-    if (skipped !== null) {
-      i = skipped;
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (tok === undefined) continue;
+    if (tok.kind === "lparen") {
+      parenDepth++;
       continue;
     }
-    if (sql[i] === ";") {
-      const candidate = sql.slice(stmtStart, i + 1).trim();
-      if (candidate !== "" && candidate !== ";") {
-        statements.push(candidate);
-      }
-      stmtStart = i + 1;
+    if (tok.kind === "rparen") {
+      parenDepth = Math.max(0, parenDepth - 1);
+      continue;
     }
-    i++;
+    if (parenDepth !== 0) continue;
+    if (tok.kind === "comma") {
+      throw new ValidationError(
+        "Invalid column default: top-level commas are not permitted",
+      );
+    }
+    if (tok.kind === "word" && COLUMN_DEFAULT_FORBIDDEN_KEYWORDS.has(tok.upper)) {
+      throw new ValidationError(
+        `Invalid column default: disallowed DDL keyword ${tok.upper}`,
+      );
+    }
+    if (
+      tok.kind === "word" &&
+      tok.upper === "ON" &&
+      (tokens[i + 1]?.upper === "DELETE" || tokens[i + 1]?.upper === "UPDATE")
+    ) {
+      throw new ValidationError(
+        "Invalid column default: disallowed ON DELETE/UPDATE clause",
+      );
+    }
   }
-
-  const trailing = sql.slice(stmtStart).trim();
-  if (trailing !== "") {
-    statements.push(trailing);
-  }
-  return statements;
+  return trimmed;
 }
 
 /**
@@ -376,6 +341,51 @@ export function sanitizeShellDoubleQuotedArg(
 }
 
 const SESSION_DIRTYING_FN_PRE_RE = /set_config|pg_(?:try_)?advisory_lock/i;
+const SESSION_DIRTYING_TEMP_PRE_RE = /\bTEMP(?:ORARY)?\b/i;
+
+function isTempObjectToken(tok: PgToken | undefined): boolean {
+  return (
+    tok?.kind === "word" && (tok.upper === "TEMP" || tok.upper === "TEMPORARY")
+  );
+}
+
+function isCreateTempStatement(
+  tokens: readonly PgToken[],
+  startIdx: number,
+): boolean {
+  if (tokens[startIdx]?.kind !== "word" || tokens[startIdx]?.upper !== "CREATE") {
+    return false;
+  }
+  let k = startIdx + 1;
+  while (
+    tokens[k]?.kind === "word" &&
+    (tokens[k]?.upper === "OR" ||
+      tokens[k]?.upper === "REPLACE" ||
+      tokens[k]?.upper === "GLOBAL" ||
+      tokens[k]?.upper === "LOCAL")
+  ) {
+    k++;
+  }
+  return isTempObjectToken(tokens[k]);
+}
+
+function hasSessionDirtyingStatementToken(tokens: readonly PgToken[]): boolean {
+  for (let t = 0; t < tokens.length; t++) {
+    const tok = tokens[t];
+    if (t === 0 || tokens[t - 1]?.kind === "semi") {
+      if (tok?.kind === "word" && SESSION_DIRTYING_VERBS.has(tok.upper)) {
+        return true;
+      }
+      if (isCreateTempStatement(tokens, t)) {
+        return true;
+      }
+    }
+    if (tok?.kind === "word" && tok.upper === "INTO" && isTempObjectToken(tokens[t + 1])) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Detect whether a SQL string may mutate session-level PostgreSQL connection state
@@ -395,7 +405,8 @@ export function detectsSessionDirtyingSql(
       !sql.includes("\x00") &&
       !sql.includes('U&"') &&
       !sql.includes('u&"') &&
-      !SESSION_DIRTYING_FN_PRE_RE.test(sql)
+      !SESSION_DIRTYING_FN_PRE_RE.test(sql) &&
+      !SESSION_DIRTYING_TEMP_PRE_RE.test(sql)
     ) {
       let end = i + 1;
       while (end < sql.length) {
@@ -419,16 +430,8 @@ export function detectsSessionDirtyingSql(
   }
   try {
     const tokens = preTokenized ?? tokenizePgSql(sql);
-    for (let t = 0; t < tokens.length; t++) {
-      if (t === 0 || tokens[t - 1]?.kind === "semi") {
-        const tok = tokens[t];
-        if (tok?.kind === "word" && SESSION_DIRTYING_VERBS.has(tok.upper)) {
-          return true;
-        }
-      }
-    }
-    const fn = findCalledBlockedFunction(tokens, SESSION_DIRTYING_FUNCTIONS);
-    return fn !== null;
+    if (hasSessionDirtyingStatementToken(tokens)) return true;
+    return findCalledBlockedFunction(tokens, SESSION_DIRTYING_FUNCTIONS) !== null;
   } catch {
     return true;
   }

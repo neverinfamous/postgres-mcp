@@ -11,6 +11,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import {
+  assertSafeColumnDefault,
   assertSafeColumnType,
   assertSafeSqlFragment,
 } from "../../../../utils/pg-sql-fragments.js";
@@ -116,7 +117,7 @@ function buildSingleColumnDef(
   if (col.unique && !pkNameSet.has(col.name)) parts.push("UNIQUE");
   if (col.nullable === false) parts.push("NOT NULL");
   if (col.default !== undefined) {
-    parts.push(`DEFAULT ${assertSafeSqlFragment(col.default, "column default")}`);
+    parts.push(`DEFAULT ${assertSafeColumnDefault(col.default)}`);
   }
   if (col.check !== undefined) {
     parts.push(`CHECK (${assertSafeSqlFragment(col.check, "column check")})`);

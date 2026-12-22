@@ -261,11 +261,12 @@ export function createSetupLtreePrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "categories";
+      const rawUseCase = args["useCase"] ?? "categories";
+      const useCase = Object.hasOwn(LTREE_EXAMPLES, rawUseCase)
+        ? rawUseCase
+        : "categories";
       const example =
-        (Object.hasOwn(LTREE_EXAMPLES, useCase)
-          ? LTREE_EXAMPLES[useCase]
-          : undefined) ??
+        LTREE_EXAMPLES[useCase] ??
         LTREE_EXAMPLES["taxonomy"] ??
         ({ table: "", data: "", tableName: "species", columnName: "taxonomy" });
       const title = useCase

@@ -114,11 +114,12 @@ export async function executeOnTransactionConnection(
   }
   assertNoCopyProgram(sql);
   if (matchedRecord !== undefined) {
-    const { ddlChange, searchPathChanged, tokens } = analyzeTransactionSql(sql);
+    const { ddlChange, searchPathChanged, tempObjectCreated, tokens } =
+      analyzeTransactionSql(sql);
     if (searchPathChanged) {
       matchedRecord.searchPathChanged = true;
       matchedRecord.sessionDirty = true;
-    } else if (detectsSessionDirtyingSql(sql, tokens)) {
+    } else if (tempObjectCreated || detectsSessionDirtyingSql(sql, tokens)) {
       matchedRecord.sessionDirty = true;
     }
     if (ddlChange !== null) {
