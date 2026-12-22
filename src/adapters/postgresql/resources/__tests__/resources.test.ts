@@ -7096,4 +7096,100 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     const pmRes = JSON.parse(pmStr) as { error?: string };
     expect(pmRes.error).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
   });
+
+  it("avoids duplicate suggested index names for colliding truncated prefixes and logs non-25006 WAL errors", async () => {
+    const longTable = "very_long_shared_prefix_table_name_for_truncation_testing";
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "0.7.0" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            schema_name: "public",
+            table_name: longTable,
+            column_name: "embedding_col_alpha",
+            dimensions: 1536,
+            row_count: "2500",
+          },
+          {
+            schema_name: "public",
+            table_name: longTable,
+            column_name: "embedding_col_beta",
+            dimensions: 1536,
+            row_count: "2500",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const vector = createVectorResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const vecRes = JSON.parse(
+      (await vector.handler("postgres://vector", mockContext)) as string,
+    ) as {
+      unindexedColumns: {
+        suggestedHnswSql: string;
+        suggestedIvfflatSql: string;
+      }[];
+    };
+    expect(vecRes.unindexedColumns).toHaveLength(2);
+    expect(vecRes.unindexedColumns[0]?.suggestedHnswSql).not.toBe(
+      vecRes.unindexedColumns[1]?.suggestedHnswSql,
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "3.4.0" }] })
+      .mockResolvedValueOnce({ rows: [{ version: "POSTGIS=3.4.0" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            f_table_schema: "public",
+            f_table_name: longTable,
+            f_geometry_column: "geom_col_alpha",
+            type: "POINT",
+            srid: 4326,
+            coord_dimension: 2,
+            row_count: "2500",
+          },
+          {
+            f_table_schema: "public",
+            f_table_name: longTable,
+            f_geometry_column: "geom_col_beta",
+            type: "POINT",
+            srid: 4326,
+            coord_dimension: 2,
+            row_count: "2500",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const postgis = createPostgisResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const pgisRes = JSON.parse(
+      (await postgis.handler("postgres://postgis", mockContext)) as string,
+    ) as {
+      unindexedColumns: { suggestedGistSql: string }[];
+    };
+    expect(pgisRes.unindexedColumns).toHaveLength(2);
+    expect(pgisRes.unindexedColumns[0]?.suggestedGistSql).not.toBe(
+      pgisRes.unindexedColumns[1]?.suggestedGistSql,
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ is_replica: false }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockRejectedValueOnce(new Error("connection reset"));
+    const replication = createReplicationResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const replRes = (await replication.handler(
+      "postgres://replication",
+      mockContext,
+    )) as { walStatus: { note?: string } };
+    expect(replRes.walStatus.note).toBe("WAL position unavailable");
+  });
 });

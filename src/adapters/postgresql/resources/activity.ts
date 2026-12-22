@@ -139,7 +139,7 @@ async function fetchBlockingSummary(
       8192,
     );
     const msg = fenceUntrustedContent(
-      redactPgSqlLiterals(sanitizeLogText(rawMessage)),
+      sanitizeLogText(redactPgSqlLiterals(rawMessage)),
       4096,
     );
     return {

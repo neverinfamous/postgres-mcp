@@ -274,7 +274,7 @@ export function createCryptoResource(
           8192,
         );
         result.error = fenceUntrustedContent(
-          redactPgSqlLiterals(sanitizeLogText(message)),
+          sanitizeLogText(redactPgSqlLiterals(message)),
           4096,
         );
         result.recommendations.push(

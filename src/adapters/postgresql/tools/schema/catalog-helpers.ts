@@ -24,7 +24,7 @@ export function sanitizeAndFenceSqlField(raw: unknown): unknown {
       ? raw.slice(0, MAX_CATALOG_SQL_CHARS * 2)
       : raw;
   return fenceUntrustedContent(
-    redactPgSqlLiterals(sanitizeLogText(bounded)),
+    sanitizeLogText(redactPgSqlLiterals(bounded)),
     MAX_CATALOG_SQL_CHARS,
   );
 }

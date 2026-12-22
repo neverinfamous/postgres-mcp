@@ -345,7 +345,7 @@ export function createCronResource(
           err instanceof Error ? err.message : String(err)
         ).slice(0, 8192);
         result.error = fenceUntrustedContent(
-          redactPgSqlLiterals(sanitizeLogText(rawMessage)),
+          sanitizeLogText(redactPgSqlLiterals(rawMessage)),
           4096,
           nonce,
         );

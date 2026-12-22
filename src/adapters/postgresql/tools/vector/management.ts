@@ -141,7 +141,7 @@ async function handleVectorIndexOptimize(
         const rawDef = next["indexdef"];
         const bounded = rawDef.length > 8_192 ? rawDef.slice(0, 8_192) : rawDef;
         next["indexdef"] = fenceUntrustedContent(
-          redactPgSqlLiterals(sanitizeLogText(bounded)),
+          sanitizeLogText(redactPgSqlLiterals(bounded)),
           4_096,
         );
       }

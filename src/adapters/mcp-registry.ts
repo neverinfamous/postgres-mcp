@@ -235,7 +235,7 @@ function formatFencedErrorText(raw: string, nonce?: string): string {
   const bounded =
     raw.length > MAX_ERROR_SCAN_CHARS ? raw.slice(0, MAX_ERROR_SCAN_CHARS) : raw;
   return fenceUntrustedContent(
-    redactPgSqlLiterals(sanitizeLogText(bounded)),
+    sanitizeLogText(redactPgSqlLiterals(bounded)),
     4096,
     nonce,
   );

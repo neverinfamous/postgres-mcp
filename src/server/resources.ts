@@ -281,7 +281,7 @@ function fenceAuditEntry(
   const fenced: Record<string, unknown> = { ...entry };
   if (typeof entry.error === "string") {
     fenced["error"] = fenceUntrustedContent(
-      redactPgSqlLiterals(sanitizeLogText(entry.error)),
+      sanitizeLogText(redactPgSqlLiterals(entry.error)),
       4096,
       nonce,
     );
@@ -333,7 +333,7 @@ async function readAuditPayload(
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
-      `Audit log read failed: ${fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(msg)), 4096)}`,
+      `Audit log read failed: ${fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(msg)), 4096)}`,
     );
   }
 }

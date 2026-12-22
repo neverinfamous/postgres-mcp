@@ -13,8 +13,11 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
+import { logger } from "../../../utils/logger.js";
+import { getPgSqlState } from "../tools/core/error-helpers.js";
 import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 
 interface ReplicationInfo {
@@ -98,7 +101,16 @@ async function fetchPrimaryReplicationState(
         SELECT pg_current_wal_lsn() as current_wal_lsn,
                pg_walfile_name(pg_current_wal_lsn()) as current_wal_file
       `)
-      .catch(() => null),
+      .catch((err: unknown) => {
+        const state = getPgSqlState(err);
+        if (state !== "25006" && state !== "42501") {
+          const msg = err instanceof Error ? err.message : String(err);
+          logger.warn("Primary WAL position lookup failed", {
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+          });
+        }
+        return null;
+      }),
   ]);
   const { replicationSlots, replicationStats, rawLabels } =
     fenceReplicationRows(

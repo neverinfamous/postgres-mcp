@@ -333,7 +333,7 @@ async function populateKcacheData(
       8192,
     );
     result.error = fenceUntrustedContent(
-      redactPgSqlLiterals(sanitizeLogText(rawMessage)),
+      sanitizeLogText(redactPgSqlLiterals(rawMessage)),
       4096,
       nonce,
     );

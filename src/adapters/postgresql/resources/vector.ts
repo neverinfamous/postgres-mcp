@@ -182,10 +182,12 @@ function findUnindexedVectorColumns(
       `idx_${c.table}_${c.column}_hnsw`,
       existingIndexNames,
     );
+    existingIndexNames.add(hnswName);
     const ivfflatName = makeBoundedCatalogIndexName(
       `idx_${c.table}_${c.column}_ivfflat`,
       existingIndexNames,
     );
+    existingIndexNames.add(ivfflatName);
     try {
       const qSchema = quoteCatalogIdentifier(c.schema);
       const qTable = quoteCatalogIdentifier(c.table);

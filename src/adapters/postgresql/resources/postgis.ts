@@ -221,6 +221,7 @@ function findUnindexedSpatialColumns(
       `idx_${c.table}_${c.column}_gist`,
       existingIndexNames,
     );
+    existingIndexNames.add(gistName);
     try {
       const qSchema = quoteCatalogIdentifier(c.schema);
       const qTable = quoteCatalogIdentifier(c.table);
