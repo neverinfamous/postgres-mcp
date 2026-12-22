@@ -35,19 +35,15 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
-  // Alias: col → column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
-  // Alias: fractions → percentiles
   if (
     result["fractions"] !== undefined &&
     result["percentiles"] === undefined
@@ -130,27 +126,21 @@ export function preprocessCorrelationParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
-  // Alias: x → column1
   if (result["x"] !== undefined && result["column1"] === undefined) {
     result["column1"] = result["x"];
   }
-  // Alias: y → column2
   if (result["y"] !== undefined && result["column2"] === undefined) {
     result["column2"] = result["y"];
   }
-  // Alias: col1 → column1
   if (result["col1"] !== undefined && result["column1"] === undefined) {
     result["column1"] = result["col1"];
   }
-  // Alias: col2 → column2
   if (result["col2"] !== undefined && result["column2"] === undefined) {
     result["column2"] = result["col2"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
@@ -179,41 +169,33 @@ export function preprocessRegressionParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: tableName → table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
-  // Alias: x → xColumn
   if (result["x"] !== undefined && result["xColumn"] === undefined) {
     result["xColumn"] = result["x"];
   }
-  // Alias: independentColumn → xColumn
   if (
     result["independentColumn"] !== undefined &&
     result["xColumn"] === undefined
   ) {
     result["xColumn"] = result["independentColumn"];
   }
-  // Alias: y → yColumn
   if (result["y"] !== undefined && result["yColumn"] === undefined) {
     result["yColumn"] = result["y"];
   }
-  // Alias: dependentColumn → yColumn
   if (
     result["dependentColumn"] !== undefined &&
     result["yColumn"] === undefined
   ) {
     result["yColumn"] = result["dependentColumn"];
   }
-  // Alias: column1 → xColumn (for consistency with correlation)
   if (result["column1"] !== undefined && result["xColumn"] === undefined) {
     result["xColumn"] = result["column1"];
   }
-  // Alias: column2 → yColumn (for consistency with correlation)
   if (result["column2"] !== undefined && result["yColumn"] === undefined) {
     result["yColumn"] = result["column2"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }

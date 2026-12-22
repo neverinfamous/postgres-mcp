@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Schema Tools - Catalog Listing Helpers
  *
- * Extracted from `catalog.ts` to keep catalog tool definitions below 450 lines.
+ * Shared limit bounds, SQL/identifier fencing, and filter helpers for schema catalog tools.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

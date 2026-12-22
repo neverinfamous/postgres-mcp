@@ -96,6 +96,7 @@ export function redactInlineSecrets(text: string): string {
           if (suffix.startsWith("@")) {
             return `${prefix}[REDACTED]${suffix}`;
           }
+          // [INTENT]: Preserve numeric host:port URLs when no '@' follows while still redacting truncated credential prefixes.
           return CRED_PORT_RE.test(cred) ? full : `${prefix}[REDACTED]${suffix}`;
         },
       )

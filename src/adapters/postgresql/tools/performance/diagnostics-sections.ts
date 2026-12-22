@@ -1,7 +1,6 @@
 /**
  * PostgreSQL Performance Tools - Database Diagnostics Section Runners
  *
- * Extracted from `diagnostics.ts` to keep tool definitions below 450 lines.
  * [INVARIANT]: `diagnoseSlowQueries` and `diagnoseBlockingLocks` filter by
  * `datname = current_database()` so diagnostics do not leak cross-database activity.
  */

@@ -95,6 +95,35 @@ describe("pg_dump_table", () => {
     expect(result.note).toContain("pg_get_indexes");
   });
 
+  it("should respect ColumnInfo.notNull when nullable is omitted", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "r" }],
+    });
+    mockAdapter.describeTable.mockResolvedValueOnce({
+      name: "profiles",
+      schema: "public",
+      type: "table",
+      columns: [
+        { name: "id", type: "integer", notNull: true, primaryKey: true },
+        { name: "bio", type: "text", notNull: false },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const result = (await tool.handler(
+      {
+        table: "profiles",
+      },
+      mockContext,
+    )) as {
+      ddl: string;
+    };
+
+    expect(result.ddl).toContain('"id" integer NOT NULL');
+    expect(result.ddl).toContain('"bio" text');
+    expect(result.ddl).not.toContain('"bio" text NOT NULL');
+  });
+
   it("should return ddl field with note about limitations", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ relkind: "r" }],

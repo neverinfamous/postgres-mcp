@@ -1,7 +1,6 @@
 /**
  * PostgreSQL Backup Tools - Dump Helpers
  *
- * Extracted from `dump.ts` to keep it well below the 470-line watch threshold.
  * Handles sequence/view/partition DDL generation, row INSERT formatting, and target validation.
  */
 

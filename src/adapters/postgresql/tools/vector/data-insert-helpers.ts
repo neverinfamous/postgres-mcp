@@ -1,7 +1,7 @@
 /**
  * PostgreSQL pgvector - Insert & Batch Insert Helpers
  *
- * Extracted from `data-insert.ts` to keep insert tool definitions below 450 lines.
+ * Shared SQL builders, error mappers, and chunked batch transaction helpers for vector inserts.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

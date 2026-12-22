@@ -51,6 +51,7 @@ interface CachedHelpEntry {
   byteLength: number;
 }
 
+// [INVARIANT]: WeakMaps key on enabledTools Set identity; callers must never mutate enabledTools after server registration.
 const helpDirectoryCache = new WeakMap<
   ReadonlySet<string>,
   { payload: CachedHelpDirectory; byteLength: number }

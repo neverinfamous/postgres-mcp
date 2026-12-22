@@ -44,6 +44,7 @@ export {
   type TransactionRecord,
 };
 
+// [INVARIANT]: Reserves active-tx slots before awaiting pool.getConnection() to prevent concurrent beginTransaction() races past maxActiveTransactions.
 const inFlightBeginsByRegistry = new WeakMap<
   Map<string, TransactionRecord>,
   number

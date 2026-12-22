@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Core Tools - CREATE TABLE DDL Builders
  *
- * Extracted from `tables.ts` to keep table tool definitions below 450 lines.
+ * Column, key, and constraint DDL builders for pg_create_table.
  */
 
 import { ValidationError } from "../../../../types/index.js";

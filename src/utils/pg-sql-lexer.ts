@@ -1,5 +1,5 @@
 /**
- * postgres-mcp - PostgreSQL 17-19 Spec-Compliant SQL Lexer & Statement Classifier
+ * postgres-mcp - PostgreSQL 17-19 Spec-Compliant SQL Lexer
  *
  * [BOUNDARY]: Single-pass O(N) PostgreSQL lexical scanner used across:
  *   1. `validateQuery()` / `classifySqlForRead()` / `classifySqlForWrite()`

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - ltree Extension Output Schemas
  *
- * Extracted from `ltree.ts` to keep schema modules below 450 lines.
+ * Output validation schemas for ltree tools.
  */
 
 import { z } from "zod";

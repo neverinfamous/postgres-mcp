@@ -1,7 +1,6 @@
 /**
  * postgres-mcp - PostgreSQL Transaction Helpers
  *
- * Extracted from `transaction-operations.ts` to keep it below the 470-line watch threshold.
  * [INVARIANT]: Tracks principal ownership, session-dirty state, and async-local transaction sets.
  */
 

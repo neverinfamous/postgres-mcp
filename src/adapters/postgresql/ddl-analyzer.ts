@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — Lexical DDL & `search_path` Statement Analyzer
  *
- * Extracted from `adapter-cache.ts` to keep cache storage and SQL analysis
- * independently cohesive and well below the 500-line ceiling.
+ * Single-pass lexical analyzer for DDL mutations and session search_path changes.
  */
 
 import { tokenizePgSql, type PgToken } from "../../utils/pg-sql-lexer.js";

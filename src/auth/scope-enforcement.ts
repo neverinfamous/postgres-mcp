@@ -102,6 +102,7 @@ export function authorizeToolCall(
     ) {
       throw new InsufficientScopeError([`db:${connectedDatabase}`]);
     }
+    // [INVARIANT]: Under db:{name} tokens, fail closed on unfiltered cluster tools, conflicting database/dbname aliases, or omitted DB filters.
     if (UNFILTERED_CLUSTER_DB_TOOLS.has(toolName)) {
       throw new InsufficientScopeError(["db:{name}"]);
     }

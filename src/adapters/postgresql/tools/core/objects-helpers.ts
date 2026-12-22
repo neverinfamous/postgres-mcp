@@ -1,7 +1,6 @@
 /**
  * PostgreSQL Core Tools - Object Detail Helpers
  *
- * Extracted from `objects.ts` to keep core object tools below 450 lines.
  * [INVARIANT]: All catalog identifier fields are fenced with `fenceMetadataIdentifier`
  * and SQL expression/definition/source fields with `fenceMetadataSqlExpr` at egress.
  */

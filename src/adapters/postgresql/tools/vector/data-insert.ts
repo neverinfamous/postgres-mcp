@@ -165,6 +165,7 @@ async function handleVectorInsert(
     const vectorStr = `[${(parsed.vector ?? []).join(",")}]`;
     const txId = parsed.transactionId ?? getOptionalTxId(params);
 
+    // [INVARIANT]: Pre-check inside active txId to avoid aborting the transaction (25P02); defer to catch on auto-commit fast path.
     if (txId !== undefined) {
       const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
       if (missing) return { success: false, recoverable: false, ...missing };
@@ -252,6 +253,7 @@ async function handleVectorBatchInsert(
       return { success: true, rowsInserted: 0, message: "No vectors to insert" };
     }
 
+    // [INVARIANT]: Pre-check inside active txId to avoid aborting the transaction (25P02); defer to catch on auto-commit fast path.
     if (txId !== undefined) {
       const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
       if (existenceError !== null) {

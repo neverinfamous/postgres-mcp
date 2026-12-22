@@ -1,7 +1,6 @@
 /**
  * postgres-mcp — PostgreSQL Query Execution Helpers
  *
- * Extracted from `postgres-adapter.ts` to keep the adapter class below 450 lines.
  * [BOUNDARY]: Enforces Code Mode readonly barriers, COPY ... PROGRAM rejection,
  * query error sanitization, and DDL cache invalidation uniformly across pool,
  * read-only, and transactional query paths.

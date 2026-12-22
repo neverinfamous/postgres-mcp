@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - pgvector Analysis Output Schemas
  *
- * Extracted from `output.ts` to keep schema modules below 450 lines.
+ * Output validation schemas for pgvector analysis and utility tools.
  */
 
 import { ErrorResponseFields } from "../error-response-fields.js";

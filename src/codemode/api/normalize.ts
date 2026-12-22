@@ -182,6 +182,7 @@ export function normalizeParams(
     targetSlotAtLastArg !== undefined &&
     OBJECT_VALUE_SLOTS.has(targetSlotAtLastArg);
 
+  // [INTENT]: Treat a trailing plain object in an OBJECT_VALUE_SLOTS position as a positional value unless it contains a paramMapping key.
   const lastArgIsOptionsObject =
     isRecord(lastArg) &&
     (args.length > paramMapping.length ||

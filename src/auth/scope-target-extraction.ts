@@ -1,7 +1,6 @@
 /**
  * postgres-mcp - Execution-Time Granular Scope Target Extraction
  *
- * Extracted from `scope-enforcement.ts` to keep auth modules below 450 lines.
  * [INVARIANT]: Every exported extractor fails closed (returning `[]` or `false`)
  * when relations cannot be statically scoped or when multi-dot identifiers appear.
  */

@@ -76,7 +76,7 @@ async function handleDumpTable(
         if (col.defaultValue !== undefined && col.defaultValue !== null) {
           def += ` DEFAULT ${formatDefaultValue(col.defaultValue)}`;
         }
-        if (!col.nullable) def += " NOT NULL";
+        if (col.notNull ?? col.nullable === false) def += " NOT NULL";
         return def;
       })
       .join(",\n") ?? "";

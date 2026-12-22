@@ -36,7 +36,7 @@ export type QueryExecutor = (
 ) => Promise<QueryResult>;
 
 /**
- * Cache helpers, matching the getCached/setCache interface on PostgresAdapter.
+ * Cache helpers matching `adapter-cache.ts` (`getCached`/`setCache`/`getInvalidationEpoch`) wrapped by `PostgresAdapter.cachedHelpers`.
  */
 export interface CacheHelpers {
   getCached(key: string): unknown;
@@ -145,7 +145,7 @@ export function extractIndexColumns(
  * E.g., "CREATE INDEX idx ON tbl USING btree (lower(name))" → "lower(name)"
  */
 export function extractIndexExpressionPart(definition: string): string | null {
-  // Find "USING method (" or just the first "(" after ON
+  // Find the opening "(" of the USING <method> (...) column list
   const usingMatch = /USING\s+\w+\s*\(/i.exec(definition);
   if (!usingMatch) {
     return null;
