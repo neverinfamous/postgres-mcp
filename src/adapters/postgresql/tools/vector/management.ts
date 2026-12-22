@@ -125,7 +125,7 @@ async function handleVectorIndexOptimize(
         `SELECT vector_dims(${columnName}) as dimensions FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
       ),
       adapter.executeQuery(
-        `SELECT i.indexname, i.indexdef FROM pg_indexes i WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
+        `SELECT i.indexname, i.indexdef FROM pg_indexes i WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%' ORDER BY i.indexname`,
         [parsed.table, schemaName],
       ),
     ]);
@@ -229,7 +229,7 @@ async function handleTableDimensionReduce(
   }
   const limitVal = Math.min(rawLimit, 100);
   const result = await adapter.executeQuery(
-    `SELECT ${quotedIdCol} as id, ${quotedCol}::text as vector_text FROM ${quotedTable} WHERE ${quotedCol} IS NOT NULL LIMIT ${String(limitVal + 1)}`,
+    `SELECT id, vector_val::text as vector_text FROM (SELECT ${quotedIdCol} as id, ${quotedCol} as vector_val FROM ${quotedTable} WHERE ${quotedCol} IS NOT NULL ORDER BY ${quotedIdCol} LIMIT ${String(limitVal + 1)}) sub ORDER BY id`,
   );
   const rawRows = result.rows ?? [];
   const truncated = rawRows.length > limitVal;

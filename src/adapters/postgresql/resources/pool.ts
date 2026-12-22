@@ -10,6 +10,7 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import { logger } from "../../../utils/logger.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -51,19 +52,42 @@ async function detectExternalPooler(
     }
 
     const appNameCheck = await adapter.executeQuery(`
-      SELECT COUNT(*) as count FROM pg_stat_activity 
+      SELECT
+        COUNT(*) FILTER (WHERE application_name ILIKE '%pgbouncer%') as pgbouncer_count,
+        COUNT(*) FILTER (WHERE application_name ILIKE '%pgpool%') as pgpool_count,
+        COUNT(*) as count
+      FROM pg_stat_activity
       WHERE application_name ILIKE '%pgbouncer%' OR application_name ILIKE '%pgpool%'
     `);
-    const hasPoolerConnections =
-      Number(appNameCheck.rows?.[0]?.["count"] ?? 0) > 0;
-    if (hasPoolerConnections) {
+    const appRow = appNameCheck.rows?.[0];
+    const pgbouncerCount = Number(appRow?.["pgbouncer_count"] ?? 0);
+    const pgpoolCount = Number(appRow?.["pgpool_count"] ?? 0);
+    const totalCount = Number(appRow?.["count"] ?? 0);
+    if (pgbouncerCount > 0) {
+      externalPooler.detected = true;
+      externalPooler.type = "pgbouncer";
+      externalPooler.hint =
+        "Connections via external pooler detected. This resource shows MCP internal pool stats only.";
+    } else if (pgpoolCount > 0) {
+      externalPooler.detected = true;
+      externalPooler.type = "pgpool";
+      externalPooler.hint =
+        "Connections via external pooler detected. This resource shows MCP internal pool stats only.";
+    } else if (totalCount > 0) {
       externalPooler.detected = true;
       externalPooler.type = "pgbouncer";
       externalPooler.hint =
         "Connections via external pooler detected. This resource shows MCP internal pool stats only.";
     }
-  } catch {
-    // Detection failed, continue with default
+  } catch (err: unknown) {
+    const message = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
+    const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
+    logger.warn("External pooler detection failed", {
+      error: sanitized.slice(0, 1024),
+    });
   }
 
   return externalPooler;

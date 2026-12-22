@@ -306,7 +306,7 @@ describe("Health Resource", () => {
     };
 
     // Should not throw, should handle gracefully
-    expect(result).toHaveProperty("overallStatus");
+    expect(["healthy", "warning", "critical"]).toContain(result.overallStatus);
   });
 });
 
@@ -4344,7 +4344,9 @@ describe("Locks Resource (Branch Coverage)", () => {
     // Note: The > 100 check is on locks.length after query, which caps at 50
     // So this tests that the warning logic exists but won't trigger with current mock
     // Let's verify we at least get the INFO message for no contention
-    expect(result.warnings).toBeDefined();
+    expect(result.warnings).toEqual([
+      { severity: "INFO", message: "No lock contention detected" },
+    ]);
   });
 
   it("should detect blocked queries and generate HIGH severity warning", async () => {
@@ -4545,6 +4547,40 @@ describe("Performance Resource (Branch Coverage)", () => {
     expect(result.slowQueries).toEqual([]);
     expect(result.highCostQueries).toEqual([]);
     expect(result.noQueryData).toBeDefined();
+  });
+
+  it("should log a sanitized warning when pg_stat_statements query fails", async () => {
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockRejectedValueOnce(
+          new Error("SELECT * FROM users WHERE secret = 'super-secret-value'"),
+        );
+
+      const resource = createPerformanceResource(
+        mockAdapter as unknown as PostgresAdapter,
+      );
+      const result = (await resource.handler(
+        "postgres://performance",
+        mockContext,
+      )) as {
+        extensionStatus: string;
+        error: string;
+      };
+
+      expect(result.extensionStatus).toBe("installed");
+      expect(result.error).toContain("Error querying pg_stat_statements");
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const [msg, meta] = warnSpy.mock.calls[0] as [
+        string,
+        { error: string },
+      ];
+      expect(msg).toBe("Performance resource query failed");
+      expect(meta.error).not.toContain("super-secret-value");
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
 
@@ -5651,8 +5687,14 @@ describe("Schema Resource", () => {
       mockAdapter as unknown as PostgresAdapter,
     );
     // Should not throw
-    const result = await resource.handler("postgres://schema", mockContext);
-    expect(result).toHaveProperty("tables");
+    const schemaResult = (await resource.handler(
+      "postgres://schema",
+      mockContext,
+    )) as {
+      tables: Array<{ statsStale?: boolean }>;
+    };
+    expect(schemaResult.tables).toHaveLength(1);
+    expect(schemaResult.tables[0]?.statsStale).toBe(false);
   });
 
   it("should handle numeric strings in stats values", async () => {
@@ -6151,6 +6193,70 @@ describe("Pool Resource", () => {
     expect(result.externalPooler.type).toBe("pgbouncer");
   });
 
+  it("should detect pgpool from application_name counts", async () => {
+    const mockPool = {
+      getStats: vi.fn().mockReturnValue({ total: 5, active: 2, idle: 3 }),
+      checkHealth: vi.fn().mockResolvedValue({ healthy: true }),
+      isInitialized: vi.fn().mockReturnValue(true),
+    };
+    (mockAdapter.getPool as ReturnType<typeof vi.fn>).mockReturnValue(mockPool);
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 0 }] }) // No pgbouncer database
+      .mockResolvedValueOnce({
+        rows: [{ pgbouncer_count: 0, pgpool_count: 1, count: 1 }],
+      });
+
+    const resource = createPoolResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler("postgres://pool", mockContext)) as {
+      externalPooler: { detected: boolean; type: string; hint?: string };
+    };
+
+    expect(result.externalPooler.detected).toBe(true);
+    expect(result.externalPooler.type).toBe("pgpool");
+    expect(result.externalPooler.hint).toContain("external pooler");
+  });
+
+  it("should log a sanitized warning when pooler detection fails", async () => {
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    try {
+      const mockPool = {
+        getStats: vi.fn().mockReturnValue({ total: 5, active: 2, idle: 3 }),
+        checkHealth: vi.fn().mockResolvedValue({ healthy: true }),
+        isInitialized: vi.fn().mockReturnValue(true),
+      };
+      (mockAdapter.getPool as ReturnType<typeof vi.fn>).mockReturnValue(
+        mockPool,
+      );
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("SELECT 1 WHERE token = 'pool-secret-123'"),
+      );
+
+      const resource = createPoolResource(
+        mockAdapter as unknown as PostgresAdapter,
+      );
+      const result = (await resource.handler(
+        "postgres://pool",
+        mockContext,
+      )) as {
+        externalPooler: { detected: boolean; type: string };
+      };
+
+      expect(result.externalPooler.detected).toBe(false);
+      expect(result.externalPooler.type).toBe("none");
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const [msg, meta] = warnSpy.mock.calls[0] as [
+        string,
+        { error: string },
+      ];
+      expect(msg).toBe("External pooler detection failed");
+      expect(meta.error).not.toContain("pool-secret-123");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it("should report no external pooler when none detected", async () => {
     const mockPool = {
       getStats: vi.fn().mockReturnValue({ total: 5, active: 2, idle: 3 }),
@@ -6378,8 +6484,7 @@ describe("Stats Resource toStr/toNum helper branches", () => {
     };
 
     // Should have properly converted string to number
-    expect(result.tableStats).toBeDefined();
-    expect(result.tableStats.length).toBe(1);
+    expect(result.tableStats).toHaveLength(1);
     expect(typeof result.tableStats[0].live_tuples).toBe("number");
   });
 
@@ -6410,8 +6515,7 @@ describe("Stats Resource toStr/toNum helper branches", () => {
       }>;
     };
 
-    expect(result.tableStats).toBeDefined();
-    expect(result.tableStats.length).toBe(1);
+    expect(result.tableStats).toHaveLength(1);
     // Null should be converted to 0 by toNum
     expect(result.tableStats[0].live_tuples).toBe(0);
   });
@@ -6442,8 +6546,10 @@ describe("Stats Resource toStr/toNum helper branches", () => {
     };
 
     // Should have converted number to string for schema
-    expect(result.tableStats).toBeDefined();
-    expect(result.tableStats.length).toBe(1);
+    expect(result.tableStats).toHaveLength(1);
+    expect(result.tableStats[0]?.["schemaname"]).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n123\n<\/untrusted_remote_content_\1>$/,
+    );
   });
 });
 

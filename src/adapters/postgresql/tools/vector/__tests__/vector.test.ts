@@ -28,7 +28,7 @@ describe("getVectorTools", () => {
     tools = getVectorTools(adapter);
   });
 
-  it("should return 15 vector tools", () => {
+  it("should return 16 vector tools", () => {
     expect(tools).toHaveLength(16);
   });
 
@@ -124,16 +124,17 @@ describe("Handler Execution", () => {
       >;
 
       expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      expect(result).toBeDefined();
+      expect(result.success).toBe(true);
+      expect(result.message).toBe("pgvector extension enabled");
+      expect(tool.outputSchema?.safeParse(result).success).toBe(true);
     });
   });
 
   describe("pg_vector_search", () => {
     it("should execute vector similarity search", async () => {
-      // Existence check, type check, then search
+      // Combined column existence + udt_name check, then search
       mockAdapter.executeQuery
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // type check
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] }) // column/type check
         .mockResolvedValueOnce({
           rows: [
             { id: 1, distance: 0.1 },
@@ -153,7 +154,11 @@ describe("Handler Execution", () => {
       )) as Record<string, unknown>;
 
       expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      expect(result).toBeDefined();
+      expect(result.success).toBe(true);
+      expect(Array.isArray(result.rows)).toBe(true);
+      expect(result.rows).toHaveLength(2);
+      expect(result.count).toBe(2);
+      expect(tool.outputSchema?.safeParse(result).success).toBe(true);
     });
   });
 
@@ -168,8 +173,9 @@ describe("Handler Execution", () => {
       )) as { normalized: number[] };
 
       // [3, 4] normalized = [0.6, 0.8]
-      expect(result.normalized).toBeDefined();
       expect(result.normalized).toHaveLength(2);
+      expect(result.normalized[0]).toBeCloseTo(0.6, 5);
+      expect(result.normalized[1]).toBeCloseTo(0.8, 5);
     });
   });
 
@@ -184,7 +190,16 @@ describe("Handler Execution", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      expect(result).toBeDefined();
+      expect(result.success).toBe(true);
+      const emb = result.embedding as {
+        preview: number[];
+        dimensions: number;
+        truncated: boolean;
+      };
+      expect(emb.dimensions).toBe(384);
+      expect(Array.isArray(emb.preview)).toBe(true);
+      expect(result.dimensions).toBe(384);
+      expect(tool.outputSchema?.safeParse(result).success).toBe(true);
     });
   });
 
@@ -206,7 +221,11 @@ describe("Handler Execution", () => {
       )) as Record<string, unknown>;
 
       expect(mockAdapter.executeQuery).toHaveBeenCalled();
-      expect(result).toBeDefined();
+      expect(result.success).toBe(true);
+      expect(result.table).toBe("embeddings");
+      expect(result.column).toBe("embedding");
+      expect(result.indexes).toHaveLength(1);
+      expect(result.benchmark).toBeNull();
     });
   });
 });
@@ -444,8 +463,9 @@ describe("Bug Fixes", () => {
   describe("pg_vector_dimension_reduce schema and alias", () => {
     it("should expose targetDimensions in inputSchema", () => {
       const tool = tools.find((t) => t.name === "pg_vector_dimension_reduce")!;
-      // Verify schema exists and is properly defined
-      expect(tool.inputSchema).toBeDefined();
+      const shape = (tool.inputSchema as { shape?: Record<string, unknown> })
+        .shape;
+      expect(shape?.["targetDimensions"]).toBeDefined();
     });
 
     it("should accept dimensions alias for targetDimensions", async () => {
@@ -459,7 +479,7 @@ describe("Bug Fixes", () => {
       )) as Record<string, unknown>;
 
       expect(result.targetDimensions).toBe(2);
-      expect(result.reducedVector).toBeDefined();
+      expect(result.reducedVector).toHaveLength(2);
     });
 
     it("should work with targetDimensions directly", async () => {
@@ -486,7 +506,7 @@ describe("Bug Fixes", () => {
         mockContext,
       )) as { success: boolean; error: string };
       expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
+      expect(result.error).toMatch(/targetDimensions|dimensions/i);
     });
   });
 
@@ -730,7 +750,7 @@ describe("Bug Fixes", () => {
         mockContext,
       )) as { success: boolean; error: string };
       expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
+      expect(result.error).toMatch(/\bk\b|clusters/i);
     });
   });
 
@@ -1329,7 +1349,9 @@ describe("Coverage: Missing Param Validation", () => {
         { table: "t", column: "vec", vector: [0.1] },
         mockContext,
       )) as Record<string, unknown>;
-      expect(result.hint).toBeDefined();
+      expect(result.hint).toContain(
+        "Results only contain distance. Use select param",
+      );
     });
 
     it("should note NULL distance values", async () => {
@@ -1932,7 +1954,7 @@ describe("Coverage: Missing Param Validation", () => {
         mockContext,
       )) as Record<string, unknown>;
       expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
+      expect(String(result.error)).toMatch(/vector|array/i);
     });
   });
 });
@@ -2277,8 +2299,8 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         mockContext,
       )) as Record<string, unknown>;
       const centroids = result.centroids as { vector?: unknown }[];
-      // parseVector("baddata") returns [NaN], so it gets wrapped as {vector: [NaN]}
-      expect(centroids[0].vector).toBeDefined();
+      // parseVector("baddata") returns null, so formatClusterCentroids falls back to raw string
+      expect(centroids[0].vector).toBe("baddata");
     });
   });
 
@@ -2386,7 +2408,9 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         mockContext,
       )) as Record<string, unknown>;
       expect(result.testVectorSource).toBe("auto-generated from first row");
-      expect(result.benchmark).toBeDefined();
+      const benchmark = result.benchmark as Array<Record<string, unknown>>;
+      expect(benchmark).toHaveLength(1);
+      expect(benchmark[0]?.["QUERY PLAN"]).toBe("Seq Scan");
     });
 
     it("should handle hint when no testVector available", async () => {
@@ -2437,7 +2461,12 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         { table: "t", column: "vec", testVector: [0.1, 0.2] },
         mockContext,
       )) as Record<string, unknown>;
-      expect(result.benchmark).toBeDefined();
+      const benchmark = result.benchmark as Array<Record<string, unknown>>;
+      expect(benchmark).toHaveLength(1);
+      expect(benchmark[0]?.["QUERY PLAN"]).toContain(
+        "[...2 dims]'::vector",
+      );
+      expect(benchmark[0]?.["QUERY PLAN"]).not.toContain("[0.1,0.2,0.3]");
     });
 
     it("should include expectedDimensions and providedDimensions passing outputSchema on DIMENSION_MISMATCH", async () => {

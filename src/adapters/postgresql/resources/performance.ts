@@ -11,6 +11,7 @@ import type {
   QueryResult,
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
+import { logger } from "../../../utils/logger.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -127,21 +128,21 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
              round(stddev_exec_time::numeric, 2) as stddev_time_ms,
              rows,
              round(100.0 * shared_blks_hit / NULLIF(shared_blks_hit + shared_blks_read, 0), 2) as cache_hit_pct
-      FROM base ORDER BY total_exec_time DESC LIMIT 20
+      FROM base ORDER BY total_exec_time DESC, calls DESC, query LIMIT 20
     ),
     slow_q AS (
       SELECT LEFT(query, 4096) as query_preview, calls,
              round(mean_exec_time::numeric, 2) as mean_time_ms,
              round(total_exec_time::numeric, 2) as total_time_ms
       FROM base WHERE mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
-      ORDER BY mean_exec_time DESC LIMIT 10
+      ORDER BY mean_exec_time DESC, calls DESC, query LIMIT 10
     ),
     high_q AS (
       SELECT LEFT(query, 4096) as query_preview, calls,
              round(total_exec_time::numeric, 2) as total_time_ms,
              round(mean_exec_time::numeric, 2) as mean_time_ms
       FROM base WHERE total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}
-      ORDER BY total_exec_time DESC LIMIT 10
+      ORDER BY total_exec_time DESC, calls DESC, query LIMIT 10
     ),
     sum_q AS (
       SELECT COUNT(*) as total_queries, SUM(calls) as total_calls,
@@ -252,7 +253,15 @@ export function createPerformanceResource(
 
       try {
         return await fetchPerformanceMetrics(adapter);
-      } catch {
+      } catch (err: unknown) {
+        const message = (err instanceof Error ? err.message : String(err)).slice(
+          0,
+          8192,
+        );
+        const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
+        logger.warn("Performance resource query failed", {
+          error: sanitized.slice(0, 1024),
+        });
         return {
           extensionStatus: "installed",
           error:

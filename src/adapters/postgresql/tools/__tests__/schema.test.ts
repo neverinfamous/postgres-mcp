@@ -1206,7 +1206,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.sequences).toBeDefined();
+    expect(result.sequences).toEqual([]);
   });
 
   it("pg_list_views should work without params", async () => {
@@ -1218,7 +1218,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.views).toBeDefined();
+    expect(result.views).toEqual([]);
   });
 
   it("pg_list_functions should work without params", async () => {
@@ -1230,7 +1230,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.functions).toBeDefined();
+    expect(result.functions).toEqual([]);
   });
 
   it("pg_list_triggers should work without params", async () => {
@@ -1242,7 +1242,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.triggers).toBeDefined();
+    expect(result.triggers).toEqual([]);
   });
 
   it("pg_list_constraints should work without params", async () => {
@@ -1254,7 +1254,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalled();
-    expect(result.constraints).toBeDefined();
+    expect(result.constraints).toEqual([]);
   });
 
   it("pg_create_view should accept sql as alias for query", async () => {
@@ -1600,7 +1600,9 @@ describe("Structured Error Responses", () => {
         mockContext,
       )) as any;
       expect(result.success).toBe(false);
-      expect(result.error).toBeTruthy();
+      expect(typeof result.error).toBe("string");
+      expect(result.error.length).toBeGreaterThan(0);
+      expect(result.code).toBe("VALIDATION_ERROR");
     }
   });
 
@@ -1618,15 +1620,10 @@ describe("Structured Error Responses", () => {
 
       const tool = tools.find((t) => t.name === toolName)!;
       // Many list tools need some schema/table context or nothing string so pass empty object or specific args
-      const result = (await tool.handler(
-        toolName === "pg_list_triggers" || toolName === "pg_list_constraints"
-          ? {}
-          : {},
-        mockContext,
-      )) as any;
+      const result = (await tool.handler({}, mockContext)) as any;
 
       expect(result.success).toBe(false);
-      expect(result.error).toBeDefined();
+      expect(String(result.error)).toContain("mock connection error");
     }
   });
 });
