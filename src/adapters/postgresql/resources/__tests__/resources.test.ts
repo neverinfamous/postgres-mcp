@@ -7641,6 +7641,34 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     }
   });
 
+  it("scopes partman cron.job query to current_database() with parenthesized command OR clauses (M1)", async () => {
+    const queries: string[] = [];
+    mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+      queries.push(sql);
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "5.1.0", schema_name: "partman" }] };
+      }
+      if (sql.includes(".part_config")) {
+        return { rows: [{ parent_table: "public.events" }] };
+      }
+      if (sql.includes("FROM cron.job")) {
+        return { rows: [{ count: 1 }] };
+      }
+      return { rows: [] };
+    });
+    const partman = createPartmanResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const res = JSON.parse(
+      (await partman.handler("postgres://partman", mockContext)) as string,
+    ) as { maintenanceScheduled: boolean; maintenanceJobCount: number };
+    const cronSql = queries.find((q) => q.includes("FROM cron.job")) ?? "";
+    expect(cronSql).toMatch(/WHERE\s+database\s*=\s*current_database\(\)\s+AND\s+\(/);
+    expect(cronSql).toContain("OR command ILIKE '%run_maintenance%'");
+    expect(res.maintenanceScheduled).toBe(true);
+    expect(res.maintenanceJobCount).toBe(1);
+  });
+
   it("skips vector IVFFlat-only exclusivity guidance when indexes exceed LIMIT 200 (201 rows)", async () => {
     const ivfflatRows = Array.from({ length: 201 }, (_, i) => ({
       schema_name: "public",

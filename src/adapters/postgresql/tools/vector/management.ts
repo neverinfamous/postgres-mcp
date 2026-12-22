@@ -190,6 +190,7 @@ export function createVectorIndexOptimizeTool(
 async function handleTableDimensionReduce(
   adapter: PostgresAdapter,
   table: string,
+  schema: string | undefined,
   column: string,
   idColumn: string | undefined,
   limit: number | undefined,
@@ -210,17 +211,18 @@ async function handleTableDimensionReduce(
       requiredParams: ["table", "column"],
     };
   }
+  const schemaName = schema ?? "public";
   const existenceError = await checkTableAndColumn(
     adapter,
     table,
     column,
-    "public",
+    schemaName,
   );
   if (existenceError !== null) return { success: false, ...existenceError };
 
   const quotedIdCol = sanitizeIdentifier(idColumn ?? "id");
   const quotedCol = sanitizeIdentifier(column);
-  const quotedTable = sanitizeTableName(table, "public");
+  const quotedTable = sanitizeTableName(table, schemaName);
   const rawLimit = limit ?? 5;
   if (!Number.isSafeInteger(rawLimit) || rawLimit < 1) {
     throw new ValidationError("limit must be a positive integer");
@@ -319,6 +321,7 @@ async function handleVectorDimensionReduce(
       return await handleTableDimensionReduce(
         adapter,
         parsed.table,
+        parsed.schema,
         parsed.column,
         parsed.idColumn,
         parsed.limit,

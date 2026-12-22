@@ -184,9 +184,10 @@ async function checkMaintenanceScheduling(
   try {
     const cronCheck = await adapter.executeQuery(
       `SELECT COUNT(*)::int as count FROM cron.job
-       WHERE command ILIKE '%partman%'
-          OR command ILIKE '%run_maintenance%'
-          OR command ILIKE '%partition%maintenance%'`,
+       WHERE database = current_database()
+         AND (command ILIKE '%partman%'
+           OR command ILIKE '%run_maintenance%'
+           OR command ILIKE '%partition%maintenance%')`,
     );
 
     const cronCount = Number(cronCheck.rows?.[0]?.["count"] ?? 0);

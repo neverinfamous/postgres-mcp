@@ -2601,6 +2601,57 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(result.rows?.length).toBe(1);
     });
 
+    it("pg_vector_dimension_reduce threads explicit schema and defaults to public (M2)", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({
+          rows: [{ id: 1, vector_text: "[1, 2, 3, 4]" }],
+        })
+        .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })
+        .mockResolvedValueOnce({
+          rows: [{ id: 2, vector_text: "[5, 6, 7, 8]" }],
+        });
+      const tool = tools.find((t) => t.name === "pg_vector_dimension_reduce")!;
+      const explicitRes = (await tool.handler(
+        {
+          schema: "tenant_a",
+          table: "embeddings",
+          column: "vec",
+          targetDimensions: 2,
+          summarize: false,
+        },
+        mockContext,
+      )) as { success: boolean };
+      expect(explicitRes.success).toBe(true);
+      expect(mockAdapter.executeQuery.mock.calls[0]?.[1]).toEqual([
+        "tenant_a",
+        "embeddings",
+        "vec",
+      ]);
+      expect(String(mockAdapter.executeQuery.mock.calls[1]?.[0])).toContain(
+        'FROM "tenant_a"."embeddings"',
+      );
+
+      const defaultRes = (await tool.handler(
+        {
+          table: "embeddings",
+          column: "vec",
+          targetDimensions: 2,
+          summarize: false,
+        },
+        mockContext,
+      )) as { success: boolean };
+      expect(defaultRes.success).toBe(true);
+      expect(mockAdapter.executeQuery.mock.calls[2]?.[1]).toEqual([
+        "public",
+        "embeddings",
+        "vec",
+      ]);
+      expect(String(mockAdapter.executeQuery.mock.calls[3]?.[0])).toContain(
+        'FROM "public"."embeddings"',
+      );
+    });
+
     it("pg_vector_cluster reports configured sampleSize instead of k (M6)", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ udt_name: "vector" }] })

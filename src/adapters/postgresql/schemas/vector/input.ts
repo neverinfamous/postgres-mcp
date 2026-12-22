@@ -393,6 +393,7 @@ export const VectorDimensionReduceSchemaBase = z.object({
   ),
   table: z.string().optional().describe("Table name (for table mode)"),
   tableName: z.string().optional().describe("Alias for table"),
+  schema: z.string().optional().describe("Schema name (default: public)"),
   column: z.string().optional().describe("Vector column name (for table mode)"),
   col: z.string().optional().describe("Alias for column"),
   idColumn: z
@@ -437,6 +438,7 @@ export const VectorDimensionReduceSchema =
   }).transform((data) => ({
     vector: data.vector,
     table: data.table ?? data.tableName,
+    schema: data.schema,
     column: data.column ?? data.col,
     idColumn: data.idColumn,
     targetDimensions:
