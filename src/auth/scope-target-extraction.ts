@@ -190,7 +190,9 @@ function readRegclassSegment(
     if (raw[i] === '"') return null;
     i++;
   }
-  return i === start ? null : { value: raw.slice(start, i).toLowerCase(), next: i };
+  return i === start
+    ? null
+    : { value: raw.slice(start, i).replace(/[A-Z]/g, (c) => c.toLowerCase()), next: i };
 }
 
 function parseRegclassTarget(raw: string): ScopedTarget | null {

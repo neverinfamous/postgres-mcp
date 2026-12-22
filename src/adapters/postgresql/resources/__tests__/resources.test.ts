@@ -7512,7 +7512,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     expect(joined).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
   });
 
-  it("emits truncation recommendation in postgis and vector resources when index catalog hits LIMIT 500", async () => {
+  it("emits truncation recommendation in postgis and vector resources only when index catalog exceeds LIMIT 500 (501 rows)", async () => {
     const truncatedRows = Array.from({ length: 501 }, (_, i) => ({
       indexname: `idx_${String(i)}`,
     }));
@@ -7535,9 +7535,11 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       mockContext,
     )) as string;
     const pgRes = JSON.parse(pgText) as {
+      truncated?: boolean;
       unindexedColumns: unknown[];
       recommendations: string[];
     };
+    expect(pgRes.truncated).toBe(true);
     expect(pgRes.unindexedColumns).toEqual([]);
     expect(
       pgRes.recommendations.some((r) =>
@@ -7555,9 +7557,11 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       mockContext,
     )) as string;
     const vecRes = JSON.parse(vecText) as {
+      truncated?: boolean;
       unindexedColumns: unknown[];
       recommendations: string[];
     };
+    expect(vecRes.truncated).toBe(true);
     expect(vecRes.unindexedColumns).toEqual([]);
     expect(
       vecRes.recommendations.some((r) =>
@@ -7566,5 +7570,27 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
         ),
       ),
     ).toBe(true);
+
+    // Exact 500-row boundary must NOT report truncated
+    const exactRows = Array.from({ length: 500 }, (_, i) => ({
+      indexname: `idx_${String(i)}`,
+    }));
+    mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "3.4.0" }] };
+      }
+      if (sql.includes("SELECT indexname FROM pg_indexes")) {
+        return { rows: exactRows };
+      }
+      return { rows: [] };
+    });
+    const pgExact = JSON.parse(
+      (await postgis.handler("postgres://postgis", mockContext)) as string,
+    ) as { truncated?: boolean };
+    const vecExact = JSON.parse(
+      (await vector.handler("postgres://vector", mockContext)) as string,
+    ) as { truncated?: boolean };
+    expect(pgExact.truncated).toBeUndefined();
+    expect(vecExact.truncated).toBeUndefined();
   });
 });

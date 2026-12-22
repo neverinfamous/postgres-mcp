@@ -3255,7 +3255,10 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     ).toBe(true);
   });
 
-  it("folds unquoted regclass identifiers and preserves quoted case in sequence-target extraction", () => {
+  it("folds unquoted regclass identifiers and preserves quoted case in sequence-target extraction", async () => {
+    const { extractTargetsFromArgs } = await import(
+      "../auth/scope-target-extraction.js"
+    );
     const upperSchemaCtx = {
       authenticated: true,
       scopes: ["read", "write", "schema:Public"],
@@ -3304,6 +3307,21 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
         "prod_db",
       ),
     ).not.toThrow();
+
+    // Unquoted non-ASCII identifiers preserve case (PostgreSQL downcase_identifier is ASCII-only)
+    expect(
+      extractTargetsFromArgs("pg_read_query", {
+        sql: "SELECT pg_sequence_last_value('Über.seq')",
+      }),
+    ).toEqual([{ schema: "Über", table: "seq" }]);
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["read", "schema:app"] },
+        "pg_read_query",
+        { sql: "SELECT pg_sequence_last_value('Über.seq')" },
+        "prod_db",
+      ),
+    ).toThrow(/scope|schema|table|access/i);
     expect(() =>
       authorizeToolCall(
         lowerSchemaCtx,

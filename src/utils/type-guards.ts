@@ -20,7 +20,7 @@ export function asNullableString(val: unknown): string | null {
   return typeof val === "string" ? val : null;
 }
 
-/** Narrow an unknown value (including `node-postgres` Date instances) to an ISO string or null. */
+/** Convert a valid Date to an ISO string (invalid Date -> null), or pass through an existing string unchanged (otherwise null). */
 export function asNullableIsoString(val: unknown): string | null {
   if (val instanceof Date) {
     return Number.isNaN(val.getTime()) ? null : val.toISOString();

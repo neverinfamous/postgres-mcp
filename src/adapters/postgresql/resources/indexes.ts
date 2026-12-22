@@ -150,19 +150,17 @@ function buildIndexRecommendations(
     });
   }
 
-  if (recommendations.length === 0) {
-    recommendations.push(
-      truncated
-        ? {
-            type: "TRUNCATED",
-            message:
-              "Index analysis stopped at 50 indexes (additional indexes were not inspected)",
-          }
-        : {
-            type: "HEALTHY",
-            message: "No obvious index optimization opportunities found",
-          },
-    );
+  if (truncated) {
+    recommendations.push({
+      type: "TRUNCATED",
+      message:
+        "Index analysis stopped at 50 indexes (additional indexes were not inspected)",
+    });
+  } else if (recommendations.length === 0) {
+    recommendations.push({
+      type: "HEALTHY",
+      message: "No obvious index optimization opportunities found",
+    });
   }
 
   return recommendations;
