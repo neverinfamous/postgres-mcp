@@ -1,12 +1,12 @@
 /**
  * postgres-mcp - SQL Fragment, Multi-Statement Splitter, Relation Extractor & Shell Arg Guards
  *
- * [BOUNDARY]: Lexical helpers built on `pg-sql-lexer.ts` for:
- *   - Safe DDL / index / partition SQL fragment validation (`assertSafeSqlFragment`)
- *   - Comment/string/dollar-quote-aware top-level `;` splitting (`splitSqlStatements`)
+ * [BOUNDARY]: SQL guards (`pg-sql-lexer.ts` unless noted):
+ *   - Safe DDL/column fragment validation (`assertSafeSqlFragment`, `assertSafeColumnType`, `assertSafeColumnDefault`)
+ *   - Standalone top-level `;` splitter re-export (`splitSqlStatements`, `pg-sql-splitter.ts`; no 100 KB cap)
  *   - OAuth `schema:*` / `table:*:*` relation extraction (`extractSqlRelations`)
  *   - Session-dirtying statement detection (`detectsSessionDirtyingSql`)
- *   - Fail-closed CLI command argument sanitization (`sanitizeShellDoubleQuotedArg`)
+ *   - Char/regex CLI argument sanitization (`sanitizeShellDoubleQuotedArg`, non-lexical)
  */
 
 import { ValidationError } from "../types/index.js";

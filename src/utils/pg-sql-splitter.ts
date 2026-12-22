@@ -91,11 +91,7 @@ function skipCommentOrQuotedSpan(sql: string, i: number): number | null {
   return null;
 }
 
-/**
- * Lexically split a multi-statement SQL string (such as audit snapshot data INSERTs)
- * on top-level `;` tokens without breaking multi-line strings, quoted identifiers,
- * comments, or dollar-quoted blocks, and without applying the 100 KB user-query cap.
- */
+/** Split multi-statement SQL on top-level semicolons without applying the 100 KB query cap. */
 export function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];
   const len = sql.length;

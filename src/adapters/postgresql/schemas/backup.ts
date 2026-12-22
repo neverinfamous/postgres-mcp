@@ -107,11 +107,9 @@ const CopyExportSchemaParser = CopyExportSchemaBase.extend({
  * Transformed schema with alias resolution, table shortcut, and schema.table parsing.
  */
 export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) => {
-  // Apply alias: sql → query
   let query = input.query ?? input.sql;
   let conflictWarning: string | undefined;
 
-  // Check for conflicting parameters
   if (
     (input.query !== undefined || input.sql !== undefined) &&
     input.table !== undefined
@@ -161,9 +159,7 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
       }
     }
 
-    // Build query with LIMIT using strict identifier validation
     query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
-    // Track if we're using the default limit (actual truncation determined in handler)
     if (input.limit === undefined) {
       usedDefaultLimit = true;
     }

@@ -115,6 +115,7 @@ export function mapVectorInsertError(
   return null;
 }
 
+// [BOUNDARY]: Callers must pre-sanitize tableName (sanitizeTableName) and columnName (sanitizeIdentifier); conflictColumn and additionalColumns keys are sanitized internally.
 export async function executeVectorUpdate(
   adapter: PostgresAdapter,
   tableName: string,
@@ -171,6 +172,7 @@ export interface BatchInsertPlan {
 // [BOUNDARY]: PostgreSQL enforces a hard limit of 1,600 columns per table (1 vector col + data keys).
 const MAX_BATCH_DATA_COLUMNS = 1_600;
 
+// [BOUNDARY]: Callers must pre-sanitize tableName (sanitizeTableName) and columnName (sanitizeIdentifier); vectors[].data keys are sanitized internally.
 export function planBatchInsertChunks(
   tableName: string,
   columnName: string,

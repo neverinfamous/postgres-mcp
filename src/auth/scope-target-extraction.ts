@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Execution-Time Granular Scope Target Extraction
  *
- * [INVARIANT]: Every exported extractor fails closed (returning `[]` or `false`)
+ * [INVARIANT]: Every exported extractor fails closed (returning `[]`)
  * when relations cannot be statically scoped or when multi-dot identifiers appear.
  */
 
@@ -331,6 +331,7 @@ export function extractTargetsFromArgs(
   ) {
     return [];
   }
+  // [INVARIANT]: Cluster-wide diagnostic cannot be statically scoped; fail closed.
   if (toolName === "pg_diagnose_database_performance") return [];
 
   const explicitSchema = extractExplicitSchema(args);

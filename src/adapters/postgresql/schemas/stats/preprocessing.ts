@@ -19,10 +19,6 @@ export {
 } from "./preprocessing-shared.js";
 export * from "./preprocessing-advanced.js";
 
-// =============================================================================
-// Preprocessing Functions
-// =============================================================================
-
 /**
  * Preprocess basic stats parameters to normalize common input patterns:
  * - tableName → table
@@ -62,12 +58,11 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
   // Handle percentiles: normalize 0-100 to 0-1 and replace empty array
   if (Array.isArray(result["percentiles"])) {
     if (result["percentiles"].length === 0) {
-      // Empty array → use defaults
       result["percentiles"] = [0.25, 0.5, 0.75];
     } else if (result["percentiles"].length <= 100) {
       // Determine format: if ALL values are in 0-1, treat as already normalized
       // If ANY value > 1 (but <= 100), treat as 0-100 format and divide all by 100
-      // If ANY value > 100, it's an error (will be caught by refine validation after normalization)
+      // If ANY value > 100, normalization is skipped so refine validation reports the error
       const pctiles: unknown[] = result["percentiles"].map((p) =>
         coerceStrictNumber(p),
       );
@@ -99,7 +94,6 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
           typeof p === "number" ? p / 100 : p,
         );
       }
-      // else: already in 0-1 format, no change needed
     }
   }
   // Handle advanced stats parameters with strict coercion
