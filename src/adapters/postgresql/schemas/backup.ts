@@ -341,7 +341,7 @@ export const AuditListBackupsSchemaBase = z.object({
     .boolean()
     .optional()
     .describe(
-      "If true, omits full schema/type properties on the payload to save tokens (default: auto if > 20)",
+      "If true, omits schema, requestId, and sizeBytes fields to save tokens (default: true)",
     ),
 });
 
