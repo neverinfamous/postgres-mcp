@@ -127,10 +127,9 @@ function splitQualifiedRelation(
   defaultSchema: string,
 ): { target: ScopedTarget; embeddedSchema?: string } | null {
   const clean = rawTable.replace(/"/g, "").trim();
+  if (clean === "") return null;
   const firstDot = clean.indexOf(".");
-  if (firstDot === -1) {
-    return { target: { schema: defaultSchema, table: clean } };
-  }
+  if (firstDot === -1) return { target: { schema: defaultSchema, table: clean } };
   const secondDot = clean.indexOf(".", firstDot + 1);
   if (secondDot !== -1 || firstDot === 0 || firstDot === clean.length - 1) {
     return null;
@@ -368,12 +367,13 @@ function extractSqlTargets(
   return hasTargetlessStatement;
 }
 
-function extractExplicitSchema(args: Record<string, unknown>): string | undefined {
-  if (typeof args["schema"] === "string" && args["schema"].trim() !== "") {
-    return args["schema"].replace(/"/g, "").trim();
-  }
-  if (typeof args["schemaName"] === "string" && args["schemaName"].trim() !== "") {
-    return args["schemaName"].replace(/"/g, "").trim();
+function extractExplicitSchema(args: Record<string, unknown>): string | null | undefined {
+  for (const key of ["schema", "schemaName"] as const) {
+    const val = args[key];
+    if (typeof val === "string" && val.trim() !== "") {
+      const clean = val.replace(/"/g, "").trim();
+      return clean === "" ? null : clean;
+    }
   }
   return undefined;
 }
@@ -407,7 +407,9 @@ function collectNamedRelationTargets(
     for (const key of SCHEMA_NAME_ALIASES) {
       const val = args[key];
       if (typeof val === "string" && val.trim() !== "") {
-        targets.push({ schema: val.replace(/"/g, "").trim() });
+        const clean = val.replace(/"/g, "").trim();
+        if (clean === "") return false;
+        targets.push({ schema: clean });
       }
     }
   } else if (!NON_RELATION_NAME_TOOLS.has(toolName)) {
@@ -455,21 +457,14 @@ export function extractTargetsFromArgs(
   if (toolName === "pg_diagnose_database_performance") return [];
 
   const explicitSchema = extractExplicitSchema(args);
+  if (explicitSchema === null) return [];
   const defaultSchema = explicitSchema ?? "public";
   const targets: ScopedTarget[] = [];
 
   if (MIGRATION_TRACKING_TOOLS.has(toolName)) {
     targets.push({ schema: defaultSchema, table: "_mcp_schema_versions" });
   }
-  if (
-    !collectNamedRelationTargets(
-      toolName,
-      args,
-      defaultSchema,
-      explicitSchema,
-      targets,
-    )
-  ) {
+  if (!collectNamedRelationTargets(toolName, args, defaultSchema, explicitSchema, targets)) {
     return [];
   }
   if (

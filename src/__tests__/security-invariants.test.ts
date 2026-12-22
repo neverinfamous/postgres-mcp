@@ -3351,4 +3351,46 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       ).toThrow(/scope|target|extract/i);
     }
   });
+
+  it("fails closed on quote-only empty identifiers in scope target extraction", async () => {
+    const { extractTargetsFromArgs } = await import(
+      "../auth/scope-target-extraction.js"
+    );
+    const schemaCtx = { authenticated: true, scopes: ["read", "write", "schema:public"] };
+    for (const emptyQuoted of ['""', ' " " ']) {
+      expect(extractTargetsFromArgs("pg_describe_table", { table: emptyQuoted })).toEqual([]);
+      expect(() =>
+        authorizeToolCall(schemaCtx, "pg_describe_table", { table: emptyQuoted }, "prod_db"),
+      ).toThrow(/scope|target|extract/i);
+
+      expect(
+        extractTargetsFromArgs("pg_describe_table", { schema: emptyQuoted, table: "users" }),
+      ).toEqual([]);
+      expect(() =>
+        authorizeToolCall(
+          schemaCtx,
+          "pg_describe_table",
+          { schema: emptyQuoted, table: "users" },
+          "prod_db",
+        ),
+      ).toThrow(/scope|target|extract/i);
+
+      expect(
+        extractTargetsFromArgs("pg_describe_table", { schemaName: emptyQuoted, table: "users" }),
+      ).toEqual([]);
+      expect(() =>
+        authorizeToolCall(
+          schemaCtx,
+          "pg_describe_table",
+          { schemaName: emptyQuoted, table: "users" },
+          "prod_db",
+        ),
+      ).toThrow(/scope|target|extract/i);
+
+      expect(extractTargetsFromArgs("pg_create_schema", { name: emptyQuoted })).toEqual([]);
+      expect(() =>
+        authorizeToolCall(schemaCtx, "pg_create_schema", { name: emptyQuoted }, "prod_db"),
+      ).toThrow(/scope|target|extract/i);
+    }
+  });
 });
