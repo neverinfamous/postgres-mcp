@@ -260,7 +260,7 @@ backup Tool Group (12 tools +1 for code mode)
 9. Setup: `pg_create_table({name: "temp_backup_test", columns: [{name: "id", type: "SERIAL", primaryKey: true}, {name: "name", type: "TEXT"}]})`, then `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Alice"}, {name: "Bob"}]})`
 10. `pg_truncate({table: "temp_backup_test"})` → triggers snapshot creation; verify `{success: true}`
 11. `pg_audit_list_backups({target: "temp_backup_test"})` → verify `{snapshots: [...], count: N}` where `count >= 1`; each snapshot has `timestamp`, `tool`, `target`, `filename`
-12. `pg_audit_list_backups({tool: "pg_truncate"})` → verify filter returns only snapshots created by `pg_truncate`
+12. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify filter returns snapshots created via Code Mode (Code Mode calls attribute snapshots to `logAs` / `pg_execute_code`, not `pg_truncate`)
 13. `pg_audit_list_backups()` → verify returns all snapshots; capture a `filename` from results for diff/restore tests
 
 **Audit diff workflow (V2 — volumeDrift):**
@@ -269,7 +269,7 @@ backup Tool Group (12 tools +1 for code mode)
 15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 3 rows after step 10 truncate vs 2 at snapshot time)
 16. `pg_audit_diff_backup({filename: <captured from item 13>})` → verify:
     - `diff.additions` array contains entries for `drift_col` (added)
-    - `volumeDrift` object present with `rowCountSnapshot: 2`, `rowCountCurrent: 3` (omitted if unanalyzed / `-1`), `summary: "..."` — row count changed
+    - `volumeDrift` object present with `rowCountSnapshot: 2` (omitted if `-1` at snapshot time), `rowCountCurrent: 3` (falls back to `SELECT count(*)::int` when live `reltuples` is `-1`; omitted only if unavailable), `summary: "..."` — row count changed
     - `hasDrift: true`
 17. 🔴 `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → `{success: false, error: "..."}` handler error
 
