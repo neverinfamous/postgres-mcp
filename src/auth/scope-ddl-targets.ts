@@ -59,6 +59,12 @@ function extractColumnTypeTargets(
         (schemaTok?.kind === "word" || schemaTok?.kind === "ident") &&
         (typeTok?.kind === "word" || typeTok?.kind === "ident")
       ) {
+        if (
+          sequenceTargetFunctions.has(typeTok.lower) &&
+          tokens[i + 3]?.kind === "lparen"
+        ) {
+          return false;
+        }
         const schemaName = schemaTok.raw.replace(/"/g, "").trim();
         const typeName = typeTok.raw.replace(/"/g, "").trim();
         if (schemaName === "" || typeName === "") return false;

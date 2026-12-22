@@ -106,6 +106,8 @@ const SQL_FRAGMENT_ARG_KEYS = [
   "condition",
   "filter",
   "having",
+  "partitionKey",
+  "subpartitionKey",
 ] as const;
 
 const RELATION_NAME_ALIASES = [
@@ -363,7 +365,8 @@ export function extractTargetsFromArgs(
     }
   }
   if (
-    toolName === "pg_create_table" &&
+    (toolName === "pg_create_table" ||
+      toolName === "pg_create_partitioned_table") &&
     !extractCreateTableSecondaryTargets(
       args,
       defaultSchema,

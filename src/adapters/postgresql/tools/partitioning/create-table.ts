@@ -15,7 +15,10 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
+import {
+  assertSafeColumnType,
+  assertSafeSqlFragment,
+} from "../../../../utils/pg-sql-fragments.js";
 import {
   CreatePartitionedTableSchema,
   CreatePartitionedTableSchemaBase,
@@ -71,7 +74,7 @@ function buildColumnDefinition(
   col: ColumnDef,
   useTableLevelPK: boolean,
 ): string {
-  let def = `${sanitizeIdentifier(col.name)} ${assertSafeSqlFragment(col.type, "column type")}`;
+  let def = `${sanitizeIdentifier(col.name)} ${assertSafeColumnType(col.type)}`;
 
   if (col.notNull === true || col.nullable === false) {
     def += " NOT NULL";

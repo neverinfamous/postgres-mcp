@@ -2444,6 +2444,60 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       ),
     ).not.toThrow();
 
+    // Critical (A1 Pass 5): pg_create_partitioned_table secondary DDL targets & partitionKey
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"], token: "t" },
+        "pg_create_partitioned_table",
+        {
+          name: "p",
+          schema: "public",
+          partitionBy: "range",
+          partitionKey: "id",
+          columns: [{ name: "id", type: "int REFERENCES secret.users(id)" }],
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"], token: "t" },
+        "pg_create_partitioned_table",
+        {
+          name: "p",
+          schema: "public",
+          partitionBy: "range",
+          partitionKey: "id",
+          columns: [{ name: "id", type: "int DEFAULT nextval('secret.seq')" }],
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"], token: "t" },
+        "pg_create_partitioned_table",
+        {
+          name: "p",
+          schema: "public",
+          partitionBy: "range",
+          partitionKey: "id",
+          columns: [{ name: "id", type: "pg_catalog.nextval('secret.seq')" }],
+        },
+      ),
+    ).toThrow();
+    expect(() =>
+      authorizeToolCall(
+        { authenticated: true, scopes: ["write", "schema:public"], token: "t" },
+        "pg_create_partitioned_table",
+        {
+          name: "p",
+          schema: "public",
+          partitionBy: "range",
+          partitionKey: "nextval('secret.seq')",
+          columns: [{ name: "id", type: "int" }],
+        },
+      ),
+    ).toThrow();
+
     // M5: db:{name} enforces explicit args.database
     expect(() =>
       authorizeToolCall(
