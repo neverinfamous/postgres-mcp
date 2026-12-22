@@ -258,7 +258,9 @@ function populateVectorRecommendations(
         ? "Start with HNSW for best query performance. Use IVFFlat if build time or memory is a constraint."
         : result.hnswIndexCount > 0 && result.ivfflatIndexCount === 0
           ? "Using HNSW indexes - optimal for query performance."
-          : "Mixed index types detected. Consider migrating IVFFlat to HNSW for consistent performance.",
+          : result.ivfflatIndexCount > 0 && result.hnswIndexCount === 0
+            ? "Using IVFFlat indexes only. Consider migrating to HNSW for better query performance."
+            : "Mixed index types detected. Consider migrating IVFFlat to HNSW for consistent performance.",
   };
 }
 

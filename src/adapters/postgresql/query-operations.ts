@@ -113,7 +113,10 @@ export async function executeOnTransactionConnection(
     }
   }
   assertNoCopyProgram(sql);
-  if (matchedRecord !== undefined) {
+  // [INVARIANT]: When `isReadonlyContextActive()` is true, line 106 already verified
+  // `isReadOnlyPostgresStatement(sql)` (blocking DDL, search_path, temp objects, and
+  // session-dirtying statements), avoiding a redundant full-SQL tokenization pass.
+  if (matchedRecord !== undefined && !isReadonlyContextActive()) {
     const { ddlChange, searchPathChanged, tempObjectCreated, tokens } =
       analyzeTransactionSql(sql);
     if (searchPathChanged) {

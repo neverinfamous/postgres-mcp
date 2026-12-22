@@ -8,6 +8,7 @@ import { z } from "zod";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
 import { tokenizePgSql } from "../../../utils/pg-sql-lexer.js";
+import { splitSqlStatements } from "../../../utils/pg-sql-splitter.js";
 
 function enforceQueryExportLimit(query: string, effectiveLimit: number): string {
   const trimmed = query.trim();
@@ -25,22 +26,29 @@ function enforceQueryExportLimit(query: string, effectiveLimit: number): string 
     return query;
   }
   // If the statement already ends with a top-level `LIMIT <digits>` <= effectiveLimit, keep it.
-  if (body.length >= 2) {
-    const last = body[body.length - 1];
-    const prev = body[body.length - 2];
-    if (
-      prev?.kind === "word" &&
-      prev.upper === "LIMIT" &&
-      last?.kind === "word" &&
-      /^\d+$/.test(last.raw)
-    ) {
-      const parsed = Number(last.raw);
+  let digitEnd = body.length - 1;
+  let digits = "";
+  while (digitEnd >= 0) {
+    const t = body[digitEnd];
+    if (t?.kind === "op" && t.raw.length === 1 && t.raw >= "0" && t.raw <= "9") {
+      digits = t.raw + digits;
+      digitEnd--;
+    } else {
+      break;
+    }
+  }
+  if (digits !== "" && digitEnd >= 0) {
+    const limitKw = body[digitEnd];
+    if (limitKw?.kind === "word" && limitKw.upper === "LIMIT") {
+      const parsed = Number(digits);
       if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= effectiveLimit) {
         return query;
       }
     }
   }
-  const inner = hasTrailingSemi ? trimmed.replace(/;\s*$/, "") : trimmed;
+  const inner = hasTrailingSemi
+    ? (splitSqlStatements(trimmed)[0] ?? trimmed).replace(/;\s*$/, "")
+    : trimmed;
   return `SELECT * FROM (\n${inner}\n) AS _mcp_export LIMIT ${String(effectiveLimit)}`;
 }
 

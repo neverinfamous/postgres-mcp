@@ -2756,6 +2756,16 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       query: "SELECT * FROM large_table -- LIMIT 1",
     });
     expect(commentBypass.query).toContain("AS _mcp_export LIMIT 500");
+    const boundedLimit = CopyExportSchema.parse({
+      query: "SELECT * FROM users LIMIT 10",
+    });
+    expect(boundedLimit.query).toBe("SELECT * FROM users LIMIT 10");
+    const semiComment = CopyExportSchema.parse({
+      query: "SELECT * FROM users; -- note",
+    });
+    expect(semiComment.query).toBe(
+      "SELECT * FROM (\nSELECT * FROM users\n) AS _mcp_export LIMIT 500",
+    );
   });
 
   it("skips percentile coercion for oversized arrays before Zod max(100) validation", () => {

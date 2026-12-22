@@ -454,10 +454,11 @@ export function analyzeDdlStatement(sql: string): SchemaChangeEvent | null {
 }
 
 /**
- * Single-pass lexical analysis for transactional statements returning both
- * `searchPathChanged` and `ddlChange` from one `tokenizePgSql` scan and one
- * statement loop.
- * Lexer errors fail closed to `{ ddlChange: { targets: "all" }, searchPathChanged: true }`.
+ * Single-pass lexical analysis for transactional statements returning
+ * `searchPathChanged`, `tempObjectCreated`, `ddlChange`, and optional `tokens`
+ * from one `tokenizePgSql` scan and one statement loop.
+ * Lexer errors fail closed to
+ * `{ ddlChange: { targets: "all" }, searchPathChanged: true, tempObjectCreated: true }`.
  */
 export function analyzeTransactionSql(sql: string): {
   ddlChange: SchemaChangeEvent | null;
