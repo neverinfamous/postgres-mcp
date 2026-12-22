@@ -112,7 +112,7 @@ export function createExtensionsResource(
                     e.extversion,
                     e.extrelocatable,
                     n.nspname as schema,
-                    d.description
+                    LEFT(d.description, 8193) as description
                 FROM pg_extension e
                 LEFT JOIN pg_namespace n ON e.extnamespace = n.oid
                 LEFT JOIN pg_description d ON d.objoid = e.oid AND d.classoid = 'pg_extension'::regclass AND d.objsubid = 0

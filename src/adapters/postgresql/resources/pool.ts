@@ -10,6 +10,16 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../metadata-fencing.js";
 
 interface ExternalPoolerInfo {
   detected: boolean;
@@ -59,6 +69,45 @@ async function detectExternalPooler(
   return externalPooler;
 }
 
+function sanitizePoolHealth(
+  rawHealth: Awaited<
+    ReturnType<NonNullable<ReturnType<PostgresAdapter["getPool"]>>["checkHealth"]>
+  >,
+): Record<string, unknown> {
+  const nonce = createResponseFenceNonce();
+  return {
+    ...rawHealth,
+    ...(typeof rawHealth.error === "string" && rawHealth.error !== ""
+      ? {
+          error: fenceUntrustedContent(
+            sanitizeLogText(redactPgSqlLiterals(rawHealth.error.slice(0, 8192))),
+            4096,
+            nonce,
+          ),
+        }
+      : {}),
+    ...(typeof rawHealth.version === "string" && rawHealth.version !== ""
+      ? { version: fenceMetadataComment(rawHealth.version, nonce) }
+      : {}),
+    ...(rawHealth.details !== undefined
+      ? {
+          details: {
+            ...rawHealth.details,
+            ...(typeof rawHealth.details["database"] === "string" &&
+            rawHealth.details["database"] !== ""
+              ? {
+                  database: fenceMetadataIdentifier(
+                    rawHealth.details["database"],
+                    nonce,
+                  ),
+                }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
 export function createPoolResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -78,7 +127,7 @@ export function createPoolResource(
       }
 
       const stats = pool.getStats();
-      const health = await pool.checkHealth();
+      const health = sanitizePoolHealth(await pool.checkHealth());
 
       let status: "idle" | "active" | "busy" | "empty";
       if (stats.total === 0) {

@@ -643,7 +643,7 @@ describe("enforceHttpRpcScopeGuard", () => {
 
       const granularTableCtx = {
       authenticated: true,
-      scopes: ["read", "table:public.users"],
+      scopes: ["read", "table:public:users"],
       claims: { sub: "u1" },
     };
     runWithAuthContext(granularTableCtx, () => {

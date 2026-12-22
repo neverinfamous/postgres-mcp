@@ -13,6 +13,7 @@ import { ASSISTANT_FOCUSED } from "../../../utils/resource-annotations.js";
 import { asString } from "../../../utils/type-guards.js";
 import { VERSION } from "../../../utils/version.js";
 import { TOOL_GROUPS } from "../../../filtering/tool-constants.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
@@ -317,12 +318,13 @@ export function createCapabilitiesResource(
         (sum, list) => sum + list.length,
         0,
       );
+      const nonce = createResponseFenceNonce();
 
       return {
         serverVersion: VERSION,
         postgresqlVersion:
           typeof pgVersion === "string" && pgVersion !== ""
-            ? fenceMetadataComment(pgVersion)
+            ? fenceMetadataComment(pgVersion, nonce)
             : pgVersion,
         totalTools,
         totalResources:
@@ -342,10 +344,10 @@ export function createCapabilitiesResource(
         installedExtensions: extensions.map((row) => {
           const out: Record<string, unknown> = { ...row };
           if (typeof out["extname"] === "string" && out["extname"] !== "") {
-            out["extname"] = fenceMetadataIdentifier(out["extname"]);
+            out["extname"] = fenceMetadataIdentifier(out["extname"], nonce);
           }
           if (typeof out["extversion"] === "string" && out["extversion"] !== "") {
-            out["extversion"] = fenceMetadataComment(out["extversion"]);
+            out["extversion"] = fenceMetadataComment(out["extversion"], nonce);
           }
           return out;
         }),

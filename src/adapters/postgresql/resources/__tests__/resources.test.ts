@@ -7865,4 +7865,138 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     expect(messages).not.toContain("Vacuum status is healthy — no action needed");
     expect(messages).toContain("additional tables were not inspected");
   });
+
+  it("bounds extension description server-side via LEFT(d.description, 8193)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const resource = createExtensionsResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    await resource.handler("postgres://extensions", mockContext);
+    const firstSql = String(mockAdapter.executeQuery.mock.calls[0]?.[0] ?? "");
+    expect(firstSql).toContain("LEFT(d.description, 8193) as description");
+  });
+
+  it("sanitizes, redacts, bounds, and nonce-fences pool health error and metadata fields", async () => {
+    const rawError = `SELECT * FROM users WHERE secret = 'super-secret-value' ${"x".repeat(5000)}`;
+    const mockUnhealthyPool = {
+      getStats: vi.fn().mockReturnValue({ total: 1, active: 0, idle: 1 }),
+      checkHealth: vi.fn().mockResolvedValue({
+        connected: false,
+        error: rawError,
+        latencyMs: 12,
+      }),
+      isInitialized: vi.fn().mockReturnValue(true),
+    };
+    mockAdapter.getPool = vi.fn().mockReturnValue(mockUnhealthyPool);
+    mockAdapter.executeQuery.mockResolvedValue({ rows: [{ count: 0 }] });
+
+    const resource = createPoolResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const unhealthy = (await resource.handler("postgres://pool", mockContext)) as {
+      health: { error?: string };
+    };
+    expect(unhealthy.health.error).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n/,
+    );
+    expect(unhealthy.health.error).not.toContain("super-secret-value");
+    expect(unhealthy.health.error).toContain("[TRUNCATED]");
+
+    const mockHealthyPool = {
+      getStats: vi.fn().mockReturnValue({ total: 2, active: 1, idle: 1 }),
+      checkHealth: vi.fn().mockResolvedValue({
+        connected: true,
+        latencyMs: 3,
+        version: "PostgreSQL 17.2",
+        details: { database: "weird-db name" },
+      }),
+      isInitialized: vi.fn().mockReturnValue(true),
+    };
+    mockAdapter.getPool = vi.fn().mockReturnValue(mockHealthyPool);
+    const healthy = (await resource.handler("postgres://pool", mockContext)) as {
+      health: { version?: string; details?: { database?: string } };
+    };
+    const versionNonce = /^<untrusted_remote_content_([0-9a-f]{32})>/.exec(
+      healthy.health.version ?? "",
+    )?.[1];
+    const dbNonce = /^<untrusted_remote_content_([0-9a-f]{32})>/.exec(
+      healthy.health.details?.database ?? "",
+    )?.[1];
+    expect(versionNonce).toBeDefined();
+    expect(dbNonce).toBe(versionNonce);
+  });
+
+  it("reuses a single response-scoped nonce in capabilities and performance resources", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ version: "PostgreSQL 17.2" }] })
+      .mockResolvedValueOnce({
+        rows: [{ extname: "bad-ext", extversion: "1.0.0" }],
+      });
+    const capRes = createCapabilitiesResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const capOut = (await capRes.handler("postgres://capabilities", mockContext)) as {
+      postgresqlVersion: string;
+      installedExtensions: Array<{ extname: string; extversion: string }>;
+    };
+    const capNonce = /^<untrusted_remote_content_([0-9a-f]{32})>/.exec(
+      capOut.postgresqlVersion,
+    )?.[1];
+    expect(capNonce).toBeDefined();
+    expect(capOut.installedExtensions[0]?.extname).toContain(
+      `<untrusted_remote_content_${String(capNonce)}>`,
+    );
+    expect(capOut.installedExtensions[0]?.extversion).toContain(
+      `<untrusted_remote_content_${String(capNonce)}>`,
+    );
+
+    mockAdapter.executeQuery.mockReset();
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            top_queries: [
+              {
+                query_preview: "SELECT 1",
+                calls: 5,
+                total_time_ms: 10,
+                mean_time_ms: 2,
+              },
+            ],
+            slow_queries: [
+              {
+                query_preview: "SELECT 2",
+                calls: 1,
+                total_time_ms: 2000,
+                mean_time_ms: 2000,
+              },
+            ],
+            high_cost_queries: [],
+            summary: { total_queries: 2 },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ has_any: true }] });
+    const perfRes = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const perfOut = (await perfRes.handler("postgres://performance", mockContext)) as {
+      topQueries: Array<{ query_preview: string }>;
+      slowQueries: Array<{ query_preview: string }>;
+      untrustedQueryDigest?: string;
+    };
+    const perfNonce = /^<untrusted_remote_content_([0-9a-f]{32})>/.exec(
+      perfOut.untrustedQueryDigest ?? "",
+    )?.[1];
+    expect(perfNonce).toBeDefined();
+    expect(perfOut.topQueries[0]?.query_preview).toContain(
+      `<untrusted_remote_content_${String(perfNonce)}>`,
+    );
+    expect(perfOut.slowQueries[0]?.query_preview).toContain(
+      `<untrusted_remote_content_${String(perfNonce)}>`,
+    );
+  });
 });

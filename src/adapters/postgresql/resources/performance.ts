@@ -12,6 +12,7 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -68,6 +69,7 @@ async function buildNoQueryData(
 function sanitizeQueryPreviewRows(
   rows: Record<string, unknown>[] | undefined,
   digestCollector: string[],
+  nonce: string,
 ): Record<string, unknown>[] {
   return (rows ?? []).map((row) => {
     const raw = row["query_preview"];
@@ -76,7 +78,8 @@ function sanitizeQueryPreviewRows(
     if (cleaned !== "") digestCollector.push(cleaned);
     return {
       ...row,
-      query_preview: cleaned === "" ? "" : fenceUntrustedContent(cleaned),
+      query_preview:
+        cleaned === "" ? "" : fenceUntrustedContent(cleaned, undefined, nonce),
     };
   });
 }
@@ -178,10 +181,11 @@ async function fetchPerformanceMetrics(
   const { topQueries, slowQueries, highCostQueries, summary } =
     await queryPerformanceStats(adapter);
 
+  const nonce = createResponseFenceNonce();
   const untrustedQueries: string[] = [];
-  const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows, untrustedQueries);
-  const sanitizedSlow = sanitizeQueryPreviewRows(slowQueries.rows, untrustedQueries);
-  const sanitizedHighCost = sanitizeQueryPreviewRows(highCostQueries.rows, untrustedQueries);
+  const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows, untrustedQueries, nonce);
+  const sanitizedSlow = sanitizeQueryPreviewRows(slowQueries.rows, untrustedQueries, nonce);
+  const sanitizedHighCost = sanitizeQueryPreviewRows(highCostQueries.rows, untrustedQueries, nonce);
 
   const recommendations = buildPerformanceRecommendations(
     sanitizedSlow.length,
@@ -200,6 +204,7 @@ async function fetchPerformanceMetrics(
           untrustedQueryDigest: fenceUntrustedContent(
             untrustedQueries.join("\n"),
             4096,
+            nonce,
           ),
         }
       : {}),

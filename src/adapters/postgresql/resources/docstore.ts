@@ -16,6 +16,7 @@ import {
 } from "../../../utils/log-sanitizer.js";
 import { logger } from "../../../utils/logger.js";
 import { asNumber } from "../../../utils/type-guards.js";
+import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 
 export function createDocstoreResource(
@@ -26,10 +27,7 @@ export function createDocstoreResource(
     name: "Document Store Collections",
     description: "JSONB document collections in the current schema",
     mimeType: "application/json",
-    annotations: {
-      audience: ["user", "assistant"],
-      priority: 0.5,
-    },
+    annotations: MEDIUM_PRIORITY,
     ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
