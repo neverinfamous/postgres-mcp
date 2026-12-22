@@ -17,4 +17,20 @@ describe("splitSqlStatements", () => {
       "SELECT 1;",
     ]);
   });
+
+  it("does not treat '$' inside an identifier as a dollar-quote opener", () => {
+    const sql = "INSERT INTO t VALUES (a$tag$); INSERT INTO t VALUES (2);";
+    expect(splitSqlStatements(sql)).toEqual([
+      "INSERT INTO t VALUES (a$tag$);",
+      "INSERT INTO t VALUES (2);",
+    ]);
+  });
+
+  it("still treats standalone dollar-quoted strings as quoted spans", () => {
+    const sql = "SELECT $tag$a;b$tag$; SELECT 1;";
+    expect(splitSqlStatements(sql)).toEqual([
+      "SELECT $tag$a;b$tag$;",
+      "SELECT 1;",
+    ]);
+  });
 });

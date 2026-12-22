@@ -85,7 +85,7 @@ function skipCommentOrQuotedSpan(sql: string, i: number): number | null {
     }
     return p;
   }
-  if (ch === "$") {
+  if (ch === "$" && (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))) {
     return advanceOverDollarTag(sql, i);
   }
   return null;
