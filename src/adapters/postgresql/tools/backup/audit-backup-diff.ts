@@ -130,7 +130,7 @@ async function fetchLiveTableDdl(
         );
         line += ` DEFAULT ${rawDefault}`;
       }
-      if (!col.nullable) line += " NOT NULL";
+      if (col.notNull ?? col.nullable === false) line += " NOT NULL";
       return line;
     });
 
@@ -297,6 +297,10 @@ function hasVolumeChanged(drift: VolumeDrift | undefined): boolean {
   return rowsChanged || sizeChanged;
 }
 
+/**
+ * [INVARIANT]: Caps diff output by line count (50 compact / 500 full), per-line
+ * length (`MAX_DUMP_DDL_CHARS`), and cumulative characters (`MAX_DUMP_DDL_CHARS`).
+ */
 function capDiffLines(lines: string[], compact: boolean): string[] {
   const maxLines = compact ? 50 : 500;
   const out: string[] = [];
@@ -320,12 +324,34 @@ function capDiffLines(lines: string[], compact: boolean): string[] {
   return out;
 }
 
-function fenceDdlText(text: string, nonce: string): string {
-  return fenceUntrustedContent(
-    redactPgSqlLiterals(stripUnsafeControlChars(redactInlineSecrets(text), true)),
-    MAX_DUMP_DDL_CHARS,
-    nonce,
+/**
+ * [INTENT]: Redact SQL literals before inline secrets and control-char stripping
+ * (preserving newlines) so multi-line literals/comments are masked prior to diffing.
+ * [INVARIANT]: Output matches `log-sanitizer.ts` canonical redaction order.
+ */
+function redactDdlText(text: string): string {
+  return stripUnsafeControlChars(
+    redactInlineSecrets(redactPgSqlLiterals(text)),
+    true,
   );
+}
+
+function buildDiffField(
+  additions: string[],
+  removals: string[],
+  compact: boolean,
+  nonce: string,
+): { additions?: string[]; removals?: string[] } {
+  const fence = (line: string): string =>
+    fenceUntrustedContent(line, MAX_DUMP_DDL_CHARS, nonce);
+  return {
+    ...(additions.length > 0 && {
+      additions: capDiffLines(additions, compact).map(fence),
+    }),
+    ...(removals.length > 0 && {
+      removals: capDiffLines(removals, compact).map(fence),
+    }),
+  };
 }
 
 async function handleAuditDiffBackup(
@@ -362,7 +388,12 @@ async function handleAuditDiffBackup(
     schema,
     snapshot.ddl,
   );
-  const { additions, removals } = computeLineDiff(snapshot.ddl, currentDdl);
+  const redactedSnapshotDdl = redactDdlText(snapshot.ddl);
+  const redactedCurrentDdl = redactDdlText(currentDdl);
+  const { additions, removals } = computeLineDiff(
+    redactedSnapshotDdl,
+    redactedCurrentDdl,
+  );
   const schemaDrift = additions.length > 0 || removals.length > 0;
 
   const shouldCheckVolume =
@@ -387,23 +418,20 @@ async function handleAuditDiffBackup(
     objectExists,
     hasDrift: schemaDrift || hasVolumeChanged(volumeDrift),
     ...(schemaDrift && {
-      diff: {
-        ...(additions.length > 0 && {
-          additions: capDiffLines(additions, compact).map((line) =>
-            fenceDdlText(line, fenceNonce),
-          ),
-        }),
-        ...(removals.length > 0 && {
-          removals: capDiffLines(removals, compact).map((line) =>
-            fenceDdlText(line, fenceNonce),
-          ),
-        }),
-      },
+      diff: buildDiffField(additions, removals, compact, fenceNonce),
     }),
     ...(volumeDrift !== undefined && { volumeDrift }),
     ...(!compact && {
-      snapshotDdl: fenceDdlText(snapshot.ddl, fenceNonce),
-      currentDdl: fenceDdlText(currentDdl, fenceNonce),
+      snapshotDdl: fenceUntrustedContent(
+        redactedSnapshotDdl,
+        MAX_DUMP_DDL_CHARS,
+        fenceNonce,
+      ),
+      currentDdl: fenceUntrustedContent(
+        redactedCurrentDdl,
+        MAX_DUMP_DDL_CHARS,
+        fenceNonce,
+      ),
     }),
   };
 }

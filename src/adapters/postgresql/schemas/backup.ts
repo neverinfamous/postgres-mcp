@@ -162,15 +162,12 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
     }
 
     // Build query with LIMIT using strict identifier validation
-    query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)}`;
-    if (effectiveLimit !== undefined) {
-      query += ` LIMIT ${String(effectiveLimit)}`;
-      // Track if we're using the default limit (actual truncation determined in handler)
-      if (input.limit === undefined) {
-        usedDefaultLimit = true;
-      }
+    query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
+    // Track if we're using the default limit (actual truncation determined in handler)
+    if (input.limit === undefined) {
+      usedDefaultLimit = true;
     }
-  } else if (query !== undefined && effectiveLimit !== undefined) {
+  } else if (query !== undefined) {
     query = enforceQueryExportLimit(query, effectiveLimit);
     if (input.limit === undefined) {
       usedDefaultLimit = true;
@@ -400,7 +397,7 @@ export const AuditDiffBackupSchemaBase = z.object({
     .boolean()
     .optional()
     .describe(
-      "If true, omits full DDL strings and caps diff additions/removals at 50 lines to save tokens (default: true)",
+      "If true, omits full DDL strings and caps diff additions/removals at 50 lines (compact: false caps at 500 lines / 100 KB) to save tokens (default: true)",
     ),
 });
 

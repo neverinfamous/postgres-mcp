@@ -160,7 +160,8 @@ export function createSetupPgvectorPrompt(): PromptDefinition {
       },
       {
         name: "dimensions",
-        description: "Embedding dimensions (default: 1536 for OpenAI ada-002)",
+        description:
+          "Embedding dimensions, 1-16000 (default: 1536 for OpenAI ada-002; out-of-range values fall back to 1536)",
         required: false,
       },
       {

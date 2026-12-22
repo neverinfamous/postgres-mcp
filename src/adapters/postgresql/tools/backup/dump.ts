@@ -56,7 +56,8 @@ function formatTableColumnsDdl(
       let def = `    ${sanitizeIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
         const rawDefault = formatDefaultValue(col.defaultValue).slice(0, MAX_DUMP_DDL_CHARS);
-        def += ` DEFAULT ${redactPgSqlLiterals(stripUnsafeControlChars(redactInlineSecrets(rawDefault), true))}`;
+        // [INVARIANT]: Match log-sanitizer.ts canonical redaction order (SQL literals -> inline secrets -> control chars, preserving newlines).
+        def += ` DEFAULT ${stripUnsafeControlChars(redactInlineSecrets(redactPgSqlLiterals(rawDefault)), true)}`;
       }
       if (col.notNull ?? col.nullable === false) def += " NOT NULL";
       return def;

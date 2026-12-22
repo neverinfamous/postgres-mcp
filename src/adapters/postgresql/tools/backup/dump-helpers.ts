@@ -73,17 +73,13 @@ export async function dumpSequenceDdl(
     const seq = seqInfo.rows?.[0];
     if (seq !== undefined) {
       const startVal = asNumericString(seq["start_value"]);
-      const incrRaw = seq["increment_by"];
-      const incrVal =
-        typeof incrRaw === "number" || typeof incrRaw === "bigint"
-          ? Number(incrRaw)
-          : null;
+      const incrVal = asNumericString(seq["increment_by"]);
       const minVal = asNumericString(seq["min_value"]);
       const maxVal = asNumericString(seq["max_value"]);
 
       const parts = [
         startVal !== null ? ` START ${startVal}` : "",
-        incrVal !== null && incrVal !== 1 ? ` INCREMENT ${String(incrVal)}` : "",
+        incrVal !== null && incrVal !== "1" ? ` INCREMENT ${incrVal}` : "",
         minVal !== null ? ` MINVALUE ${minVal}` : "",
         maxVal !== null ? ` MAXVALUE ${maxVal}` : "",
         seq["cycle"] === true ? " CYCLE" : "",
@@ -148,8 +144,10 @@ export async function dumpViewDdl(
     const definition = viewDefResult.rows?.[0]?.["definition"];
     if (typeof definition === "string") {
       const cappedDef = definition.trim().slice(0, MAX_DUMP_DDL_CHARS);
-      const sanitizedDef = redactPgSqlLiterals(
-        stripUnsafeControlChars(redactInlineSecrets(cappedDef), true),
+      // [INVARIANT]: Redact SQL literals -> inline secrets -> control chars (preserving newlines) prior to fencing.
+      const sanitizedDef = stripUnsafeControlChars(
+        redactInlineSecrets(redactPgSqlLiterals(cappedDef)),
+        true,
       );
       return {
         success: true,
@@ -291,6 +289,9 @@ function formatInsertValue(value: unknown): string {
     return Number.isFinite(value) ? String(value) : "NULL";
   }
   if (typeof value === "boolean") {
+    return String(value);
+  }
+  if (typeof value === "bigint") {
     return String(value);
   }
   return `'${JSON.stringify(value).replace(/'/g, "''")}'::jsonb`;
