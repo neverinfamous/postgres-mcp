@@ -13,6 +13,8 @@
 // Types
 // ============================================================================
 
+import { quoteCatalogIdentifier } from "./identifiers.js";
+
 /** A single actionable suggestion for agents */
 export interface Suggestion {
   severity: "info" | "warning" | "critical";
@@ -112,18 +114,19 @@ export function generateVacuumSuggestions(
           : 0;
 
     const qualified = `${table.schemaname}.${table.relname}`;
+    const quotedTarget = `${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.relname)}`;
 
     if (deadRatio >= thresholds.deadTupleRatioCritical) {
       suggestions.push({
         severity: "critical",
         message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples (${String(table.n_dead_tup)} dead / ${String(table.n_live_tup)} live)`,
-        action: `VACUUM ANALYZE ${qualified};`,
+        action: `VACUUM ANALYZE ${quotedTarget};`,
       });
     } else if (deadRatio >= thresholds.deadTupleRatioWarning) {
       suggestions.push({
         severity: "warning",
         message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples`,
-        action: `VACUUM ANALYZE ${qualified};`,
+        action: `VACUUM ANALYZE ${quotedTarget};`,
       });
     }
 
@@ -137,7 +140,7 @@ export function generateVacuumSuggestions(
       suggestions.push({
         severity: "warning",
         message: `${qualified}: Never vacuumed (${String(table.n_live_tup)} live rows)`,
-        action: `VACUUM ANALYZE ${qualified};`,
+        action: `VACUUM ANALYZE ${quotedTarget};`,
       });
     }
   }

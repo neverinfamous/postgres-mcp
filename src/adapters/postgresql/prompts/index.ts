@@ -11,6 +11,34 @@ import type {
   RequestContext,
   ToolDefinition,
 } from "../../../types/index.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  stripUnsafeControlChars,
+} from "../../../utils/log-sanitizer.js";
+
+const ALLOWED_QUERY_OPERATIONS = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "JOIN",
+  "CTE",
+]);
+
+function fencePromptArg(
+  raw: string,
+  nonce: string,
+  preserveWhitespace = false,
+  maxChars = 4096,
+): string {
+  if (raw === "") return "";
+  return fenceUntrustedContent(
+    stripUnsafeControlChars(raw, preserveWhitespace),
+    maxChars,
+    nonce,
+  );
+}
 
 import { createDatabaseHealthCheckPrompt } from "./health.js";
 import { createBackupStrategyPrompt } from "./backup.js";
@@ -101,8 +129,13 @@ function createQueryBuilderPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const tables = args["tables"] ?? "";
-      const operation = args["operation"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const tables = fencePromptArg(args["tables"] ?? "", nonce);
+      const rawOperation = args["operation"] ?? "";
+      const opUpper = rawOperation.trim().toUpperCase();
+      const operation = ALLOWED_QUERY_OPERATIONS.has(opUpper)
+        ? opUpper
+        : fencePromptArg(rawOperation, nonce);
       return Promise.resolve(`Please construct a PostgreSQL query for the following requirements:
 
 **Tables:** ${tables}
@@ -141,8 +174,9 @@ function createSchemaDesignPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "";
-      const requirements = args["requirements"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const useCase = fencePromptArg(args["useCase"] ?? "", nonce);
+      const requirements = fencePromptArg(args["requirements"] ?? "", nonce);
       return Promise.resolve(`Please design a PostgreSQL database schema for the following use case:
 
 **Use Case:** ${useCase}
@@ -186,13 +220,12 @@ function createPerformanceAnalysisPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const query = args["query"] ?? "";
-      const context = args["context"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const query = fencePromptArg(args["query"] ?? "", nonce, true);
+      const context = fencePromptArg(args["context"] ?? "", nonce);
       return Promise.resolve(`Please analyze this PostgreSQL query for performance issues:
 
-\`\`\`sql
 ${query}
-\`\`\`
 ${context ? `\n**Context:** ${context}` : ""}
 
 Use these PostgreSQL tools to investigate:
@@ -227,8 +260,9 @@ function createMigrationPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const change = args["change"] ?? "";
-      const table = args["table"] ?? "";
+      const nonce = createResponseFenceNonce();
+      const change = fencePromptArg(args["change"] ?? "", nonce);
+      const table = fencePromptArg(args["table"] ?? "", nonce);
       return Promise.resolve(`Please create a PostgreSQL migration plan for:
 
 **Change:** ${change}
@@ -311,8 +345,9 @@ function createQuickQueryPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const action = args["action"] ?? "";
-      return Promise.resolve(`To "${action}" in PostgreSQL, use:
+      const nonce = createResponseFenceNonce();
+      const action = fencePromptArg(args["action"] ?? "", nonce);
+      return Promise.resolve(`To ${action} in PostgreSQL, use:
 
 **Tool:** \`pg_read_query\` for SELECT, \`pg_write_query\` for INSERT/UPDATE/DELETE
 

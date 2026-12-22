@@ -116,7 +116,8 @@ async function fetchUuidInfo(
          AND c.relkind IN ('r', 'p', 'm')
          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
          AND a.attnum > 0 AND NOT a.attisdropped
-       ORDER BY n.nspname, c.relname, a.attname`,
+       ORDER BY n.nspname, c.relname, a.attname
+       LIMIT 100`,
     ),
   ]);
 

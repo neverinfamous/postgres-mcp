@@ -16,6 +16,7 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
+import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
@@ -121,7 +122,7 @@ function buildVacuumWarnings(
         severity: "MEDIUM",
         table: `${table.schemaname}.${table.relname}`,
         message: `${deadPct.toString()}% dead tuples`,
-        recommendation: `Run VACUUM ANALYZE ${table.schemaname}.${table.relname};`,
+        recommendation: `Run VACUUM ANALYZE ${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.relname)};`,
       });
     }
   }

@@ -16,6 +16,7 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
+import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
@@ -113,7 +114,7 @@ function buildIndexRecommendations(
       table: idx.tablename,
       size: idx.index_size,
       scans: idx.index_scans,
-      action: `DROP INDEX IF EXISTS ${idx.schemaname}.${idx.indexname};`,
+      action: `DROP INDEX IF EXISTS ${quoteCatalogIdentifier(idx.schemaname)}.${quoteCatalogIdentifier(idx.indexname)};`,
       benefit: `Reclaim ${idx.index_size} and reduce write overhead`,
     });
   }

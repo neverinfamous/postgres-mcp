@@ -328,10 +328,12 @@ async function populateKcacheData(
       );
     }
   } catch (err: unknown) {
+    const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
     result.error = fenceUntrustedContent(
-      redactPgSqlLiterals(
-        sanitizeLogText(err instanceof Error ? err.message : String(err)),
-      ),
+      redactPgSqlLiterals(sanitizeLogText(rawMessage)),
       4096,
       nonce,
     );

@@ -31,7 +31,7 @@ const CRED_PORT_RE = /^\d{1,5}$/;
 const AUTH_HEADER_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 
 const KV_SECRET_RE =
-  /\b(sslpassword|oauth_client_secret|password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token)\s*([=:])\s*(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s,;)"']+)/gi;
+  /\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\s*([=:])\s*(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s,;)"']+)/gi;
 
 /**
  * Check whether an object property key holds sensitive credentials or auth config.

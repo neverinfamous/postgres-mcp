@@ -100,7 +100,8 @@ async function fetchVectorColumns(
        AND c.relkind IN ('r', 'p', 'm')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
        AND a.attnum > 0 AND NOT a.attisdropped
-     ORDER BY n.nspname, c.relname, a.attname`,
+     ORDER BY n.nspname, c.relname, a.attname
+     LIMIT 200`,
   );
 
   return (columnsResult.rows ?? []).map((row) => ({
@@ -129,7 +130,8 @@ async function fetchVectorIndexes(
      JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(idx.indkey)
      WHERE am.amname IN ('hnsw', 'ivfflat')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-     ORDER BY n.nspname, t.relname, i.relname`,
+     ORDER BY n.nspname, t.relname, i.relname
+     LIMIT 200`,
   );
 
   return (indexResult.rows ?? []).map((row) => ({
@@ -353,7 +355,7 @@ export function createVectorResource(
           fetchVectorColumns(adapter),
           fetchVectorIndexes(adapter),
           adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') LIMIT 500`,
           ),
         ]);
         const { unindexedColumns, smallTableCount } =

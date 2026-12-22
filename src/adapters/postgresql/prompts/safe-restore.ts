@@ -8,6 +8,10 @@
  */
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
+import {
+  fenceUntrustedContent,
+  stripUnsafeControlChars,
+} from "../../../utils/log-sanitizer.js";
 
 const SAFE_RESTORE_BODY = `Follow these 6 steps in order to safely restore a pre-mutation backup snapshot.
 This workflow uses **non-destructive restore** (\`restoreAs\`) to avoid overwriting live data.
@@ -115,8 +119,11 @@ export function createSafeRestoreWorkflowPrompt(): PromptDefinition {
       _context: RequestContext,
     ): Promise<string> => {
       const snapshot = args["snapshot"] ?? "";
-      const snapshotRef = snapshot
-        ? `\n**Target Snapshot:** \`${snapshot}\`\n`
+      const safeSnapshot = snapshot
+        ? fenceUntrustedContent(stripUnsafeControlChars(snapshot, false), 256)
+        : "";
+      const snapshotRef = safeSnapshot
+        ? `\n**Target Snapshot:** ${safeSnapshot}\n`
         : "";
 
       return Promise.resolve(

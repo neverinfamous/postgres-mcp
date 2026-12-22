@@ -75,7 +75,8 @@ async function fetchPartitionConfigs(
     `SELECT parent_table, control, partition_interval::text,
             retention::text, premake, datetime_string
      FROM ${quotedSchema}.part_config
-     ORDER BY parent_table`,
+     ORDER BY parent_table
+     LIMIT 200`,
   );
   return (configResult.rows ?? []).map((row) => ({
     parent_table: toStr(row["parent_table"]),

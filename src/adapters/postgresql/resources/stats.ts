@@ -11,6 +11,7 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
@@ -83,7 +84,7 @@ function buildStatsRecommendations(
         table: `${table.schemaname}.${table.table_name}`,
         percentStale: pctStale,
         statsStale: true,
-        action: `ANALYZE ${table.schemaname}.${table.table_name};`,
+        action: `ANALYZE ${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.table_name)};`,
         reason: "Stale statistics may lead to poor query plans",
       });
     } else if (pctStale > 10) {
@@ -92,7 +93,7 @@ function buildStatsRecommendations(
         table: `${table.schemaname}.${table.table_name}`,
         percentStale: pctStale,
         statsStale: true,
-        action: `ANALYZE ${table.schemaname}.${table.table_name};`,
+        action: `ANALYZE ${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.table_name)};`,
         reason: "Statistics could be fresher for optimal query planning",
       });
     }

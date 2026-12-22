@@ -90,7 +90,8 @@ async function fetchSpatialColumns(
        FROM geometry_columns gc
        LEFT JOIN pg_stat_user_tables s
           ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
-       ORDER BY gc.f_table_schema, gc.f_table_name`,
+       ORDER BY gc.f_table_schema, gc.f_table_name
+       LIMIT 200`,
     ),
     adapter
       .executeQuery(
@@ -100,7 +101,8 @@ async function fetchSpatialColumns(
          FROM geography_columns gc
          LEFT JOIN pg_stat_user_tables s
             ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
-         ORDER BY gc.f_table_schema, gc.f_table_name`,
+         ORDER BY gc.f_table_schema, gc.f_table_name
+         LIMIT 200`,
       )
       .catch(() => null),
   ]);
@@ -152,7 +154,8 @@ async function fetchSpatialIndexes(
      WHERE am.amname IN ('gist', 'spgist', 'brin')
        AND ty.typname IN ('geometry', 'geography')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-     ORDER BY n.nspname, t.relname, i.relname`,
+     ORDER BY n.nspname, t.relname, i.relname
+     LIMIT 200`,
   );
 
   return (indexResult.rows ?? []).map((row) => ({
@@ -348,7 +351,7 @@ export function createPostgisResource(
           fetchSpatialColumns(adapter),
           fetchSpatialIndexes(adapter),
           adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema')`,
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') LIMIT 500`,
           ),
         ]);
         const fullVersion = versionRes?.rows?.[0]?.["version"];

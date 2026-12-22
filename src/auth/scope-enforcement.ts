@@ -48,6 +48,15 @@ const DB_FILTERABLE_CLUSTER_TOOLS = new Set([
   "pg_kcache_database_stats",
 ]);
 
+const CLUSTER_WIDE_DB_RESOURCES = new Set([
+  "postgres://activity",
+  "postgres://locks",
+  "postgres://kcache",
+  "postgres://cron",
+  "postgres://replication",
+  "postgres://performance",
+]);
+
 function readOptionalDbArg(
   args: unknown,
   key: "database" | "dbname",
@@ -151,9 +160,10 @@ export function authorizeToolCall(
 
 /**
  * Authorize an MCP resource read (`postgres://audit` -> `admin`, all others -> `read`).
- * For non-`admin`/`full` tokens, `db:{name}` tokens must match `connectedDatabase`,
- * and `schema:*`/`table:*:*` tokens fail closed with `InsufficientScopeError([admin])`
- * for any URI outside `postgres://help` and `skill://`.
+ * For non-`admin`/`full` tokens, `db:{name}` tokens must match `connectedDatabase`
+ * and fail closed on cluster-wide diagnostic resources, while `schema:*`/`table:*:*`
+ * tokens fail closed with `InsufficientScopeError([admin])` for any URI outside
+ * `postgres://help` and `skill://`.
  */
 export function authorizeResourceRead(
   context: AuthenticatedContext,
@@ -176,13 +186,17 @@ export function authorizeResourceRead(
     return;
   }
   const granular = hasGranularPatterns(context.scopes);
-  if (
-    granular.hasDb &&
-    connectedDatabase !== undefined &&
-    connectedDatabase !== "" &&
-    !hasDatabaseScope(context.scopes, connectedDatabase)
-  ) {
-    throw new InsufficientScopeError([`db:${connectedDatabase}`]);
+  if (granular.hasDb) {
+    if (
+      connectedDatabase !== undefined &&
+      connectedDatabase !== "" &&
+      !hasDatabaseScope(context.scopes, connectedDatabase)
+    ) {
+      throw new InsufficientScopeError([`db:${connectedDatabase}`]);
+    }
+    if (CLUSTER_WIDE_DB_RESOURCES.has(uri)) {
+      throw new InsufficientScopeError([SCOPES.ADMIN]);
+    }
   }
   if (
     (granular.hasSchema || granular.hasTable) &&

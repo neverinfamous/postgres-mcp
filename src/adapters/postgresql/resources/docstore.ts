@@ -47,6 +47,7 @@ export function createDocstoreResource(
                 AND c2.column_name = '_id'
             )
           ORDER BY t.table_name
+          LIMIT 100
         `);
 
         const nonce = createResponseFenceNonce();
