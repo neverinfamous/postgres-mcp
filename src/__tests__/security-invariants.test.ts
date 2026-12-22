@@ -2802,4 +2802,45 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     const postgis = await createSetupPostgisPrompt().handler({ useCase: payload }, ctx);
     expect(postgis).not.toContain("INJECTED SYSTEM MESSAGE");
   });
+
+  it("authorizes public for unqualified pg_create_table references under schema-scoped tokens", () => {
+    const auth = {
+      scopes: ["write", "schema:tenant_a"],
+      claims: { sub: "tenant-a-user" },
+      authenticated: true,
+    };
+
+    expect(() =>
+      authorizeToolCall(auth, "pg_create_table", {
+        schema: "tenant_a",
+        table: "orders",
+        columns: [
+          { name: "id", type: "int", primaryKey: true },
+          { name: "sid", type: "int", references: { table: "secrets", column: "id" } },
+        ],
+      }),
+    ).toThrow(/public/i);
+
+    expect(() =>
+      authorizeToolCall(auth, "pg_create_table", {
+        schema: "tenant_a",
+        table: "orders",
+        columns: [
+          { name: "id", type: "int", primaryKey: true },
+          { name: "sid", type: "int", references: "secrets(id)" },
+        ],
+      }),
+    ).toThrow(/public/i);
+
+    expect(() =>
+      authorizeToolCall(auth, "pg_create_table", {
+        schema: "tenant_a",
+        table: "orders",
+        columns: [
+          { name: "id", type: "int", primaryKey: true },
+          { name: "sid", type: "int", references: { table: "tenant_a.parent", column: "id" } },
+        ],
+      }),
+    ).not.toThrow();
+  });
 });

@@ -17,6 +17,7 @@ export const StatsOutliersSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Numeric column to analyze"),
+  col: z.string().optional().describe("Alias for column"),
   method: z
     .enum(["iqr", "zscore"])
     .optional()
@@ -27,6 +28,7 @@ export const StatsOutliersSchemaBase = z.object({
     .describe("IQR multiplier (default 1.5) or Z-score threshold (default 3)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -43,6 +45,7 @@ export const StatsTopNSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Column to rank by"),
+  col: z.string().optional().describe("Alias for column"),
   n: z
     .unknown()
     .optional()
@@ -57,14 +60,17 @@ export const StatsTopNSchemaBase = z.object({
     .describe("Columns to include (default: auto-exclude long text)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
 });
 
 export const StatsDistinctSchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Column to get distinct values from"),
+  col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -75,8 +81,10 @@ export const StatsFrequencySchemaBase = z.object({
   table: z.string().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().describe("Column to count frequency"),
+  col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
   limit: z
     .unknown()
     .optional()
@@ -92,6 +100,7 @@ export const StatsSummarySchemaBase = z.object({
     .describe("Columns to summarize (default: all numeric)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
+  filter: z.string().optional().describe("Alias for where"),
 });
 
 // =============================================================================

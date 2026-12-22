@@ -6,6 +6,17 @@
  * comments, or dollar-quoted blocks, and without applying the 100 KB user-query cap.
  */
 
+function isIdentPart(code: number): boolean {
+  return (
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95 ||
+    code === 36 ||
+    code >= 128
+  );
+}
+
 function advanceOverDollarTag(sql: string, pos: number): number | null {
   const len = sql.length;
   let end = pos + 1;
@@ -50,7 +61,11 @@ function skipCommentOrQuotedSpan(sql: string, i: number): number | null {
     }
     return p;
   }
-  if ((ch === "E" || ch === "e") && next === "'") {
+  if (
+    (ch === "E" || ch === "e") &&
+    next === "'" &&
+    (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))
+  ) {
     let p = i + 2;
     while (p < len) {
       if (sql[p] === "\\") p += 2;

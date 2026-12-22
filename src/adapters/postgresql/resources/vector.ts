@@ -90,12 +90,14 @@ async function fetchVectorColumns(
                 (regexp_match(format_type(a.atttypid, a.atttypmod), 'vector\\((\\d+)\\)'))[1]::int,
                 0
             ) as dimensions,
-            COALESCE(s.n_live_tup, 0)::int as row_count
+            COALESCE(s.n_live_tup, 0) as row_count
      FROM pg_attribute a
      JOIN pg_class c ON a.attrelid = c.oid
      JOIN pg_namespace n ON c.relnamespace = n.oid
+     JOIN pg_type t ON a.atttypid = t.oid
      LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
-     WHERE format_type(a.atttypid, a.atttypmod) LIKE 'vector%'
+     WHERE t.typname = 'vector'
+       AND c.relkind IN ('r', 'p', 'm')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
        AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY n.nspname, c.relname, a.attname`,

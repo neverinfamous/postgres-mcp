@@ -1778,6 +1778,17 @@ describe("Coverage: Missing Param Validation", () => {
       expect(result.rowsInserted).toBe(0);
     });
 
+    it("should reject empty-string transactionId even when vectors array is empty", async () => {
+      mockAdapter.getTransactionConnection.mockReturnValueOnce(undefined);
+      const tool = tools.find((t) => t.name === "pg_vector_batch_insert")!;
+      const result = (await tool.handler(
+        { table: "t", column: "vec", vectors: [], transactionId: "" },
+        mockContext,
+      )) as Record<string, unknown>;
+      expect(result.success).toBe(false);
+      expect(String(result.error)).toContain("no longer active");
+    });
+
     it("should handle schema.table format", async () => {
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ "1": 1 }] })

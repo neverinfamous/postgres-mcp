@@ -1655,10 +1655,45 @@ describe("Crypto Resource", () => {
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toBe("1.3");
+    expect(result.extensionVersion).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>\n1\.3\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+    );
     expect(result.uuid.genRandomUuidAvailable).toBe(true);
     expect(result.availableAlgorithms.hashing.secure).toContain("sha256");
+
+    const cryptoSqls = mockAdapter.executeQuery.mock.calls.map((c) => String(c[0]));
+    const attrQueries = cryptoSqls.filter((q) => q.includes("FROM pg_attribute"));
+    expect(attrQueries).toHaveLength(3);
+    for (const q of attrQueries) {
+      expect(q).toContain("c.relkind IN ('r', 'p', 'm')");
+    }
     expect(result.availableAlgorithms.encryption).toContain("aes256");
+  });
+
+  it("should expose sanitized fenced error when pgcrypto sub-queries fail", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.3" }] })
+      .mockRejectedValueOnce(new Error("permission denied for table secrets"))
+      .mockRejectedValueOnce(new Error("permission denied for table secrets"))
+      .mockRejectedValueOnce(new Error("permission denied for table secrets"));
+
+    const resource = createCryptoResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://crypto", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      extensionInstalled: boolean;
+      error?: string;
+      recommendations: string[];
+    };
+
+    expect(result.extensionInstalled).toBe(true);
+    expect(result.error).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>\npermission denied for table secrets\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(result.recommendations).toContain(
+      "Error querying pgcrypto data. Check permissions.",
+    );
   });
 
   it("should detect UUID columns with and without defaults", async () => {
@@ -1710,9 +1745,12 @@ describe("Crypto Resource", () => {
   });
 
   it("should handle gen_random_uuid not available", async () => {
+    const undefFnErr = Object.assign(new Error("function does not exist"), {
+      code: "42883",
+    });
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.3" }] })
-      .mockRejectedValueOnce(new Error("function does not exist")) // uuid not available
+      .mockRejectedValueOnce(undefFnErr) // uuid not available (42883)
       .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [{ count: 0 }] })
       .mockResolvedValueOnce({ rows: [] });
@@ -2931,6 +2969,11 @@ describe("Vector Resource", () => {
     expect(result.columnCount).toBe(1);
     expect(result.hnswIndexCount).toBe(1);
     expect(result.vectorColumns[0]?.dimensions).toBe(1536);
+
+    const colSql = String(mockAdapter.executeQuery.mock.calls[1]?.[0]);
+    expect(colSql).toContain("t.typname = 'vector'");
+    expect(colSql).toContain("c.relkind IN ('r', 'p', 'm')");
+    expect(colSql).not.toContain("n_live_tup, 0)::int");
   });
 
   it("should detect unindexed vector columns", async () => {

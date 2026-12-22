@@ -453,6 +453,35 @@ describe("pg_dump_table", () => {
     expect(result.warning).toContain("includeData is ignored");
   });
 
+  it("should preserve sequence bounds returned as decimal strings by node-postgres", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "S" }],
+    });
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          start_value: "100",
+          increment_by: "5",
+          min_value: "10",
+          max_value: "999999",
+          cycle: false,
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_dump_table")!;
+    const result = (await tool.handler(
+      { table: "custom_seq" },
+      mockContext,
+    )) as { ddl: string; type: string };
+
+    expect(result.type).toBe("sequence");
+    expect(result.ddl).toContain("START 100");
+    expect(result.ddl).toContain("INCREMENT 5");
+    expect(result.ddl).toContain("MINVALUE 10");
+    expect(result.ddl).toContain("MAXVALUE 999999");
+  });
+
   it("should fallback sequence DDL when pg_sequence query fails", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ relkind: "S" }],

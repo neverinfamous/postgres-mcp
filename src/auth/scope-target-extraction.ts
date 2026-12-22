@@ -8,6 +8,11 @@
 import { extractSqlRelations } from "../utils/pg-sql-relations.js";
 import { tokenizePgSql, type PgToken } from "../utils/pg-sql-lexer.js";
 import { isRecord } from "../utils/type-guards.js";
+import {
+  extractCreateTableSecondaryTargets,
+  extractSequenceOwnedByTarget,
+  type DdlTargetDeps,
+} from "./scope-ddl-targets.js";
 
 export interface ScopedTarget {
   readonly schema: string;
@@ -157,8 +162,6 @@ function pushQualifiedRelation(
 
 const SEQUENCE_TARGET_FUNCTIONS = new Set(["nextval", "currval", "setval"]);
 
-const UNQUALIFIED_BUILTIN_SCHEMAS = new Set(["pg_catalog"]);
-
 function extractSequenceFunctionTargets(
   tokens: readonly PgToken[],
   targets: ScopedTarget[],
@@ -224,47 +227,6 @@ function extractSequenceFunctionTargets(
   return { ok: true, count };
 }
 
-function extractColumnTypeTargets(
-  colType: string,
-  targets: ScopedTarget[],
-): boolean {
-  let tokens: ReturnType<typeof tokenizePgSql>;
-  try {
-    tokens = tokenizePgSql(colType);
-  } catch {
-    return false;
-  }
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    const isSeqFn =
-      (tok?.kind === "word" || tok?.kind === "ident") &&
-      SEQUENCE_TARGET_FUNCTIONS.has(tok.lower);
-    if (isSeqFn && tokens[i + 1]?.kind === "lparen") {
-      return false;
-    }
-    if (tokens[i + 1]?.kind === "dot") {
-      if (tokens[i + 3]?.kind === "dot") return false;
-      const schemaTok = tok;
-      const typeTok = tokens[i + 2];
-      if (
-        (schemaTok?.kind === "word" || schemaTok?.kind === "ident") &&
-        (typeTok?.kind === "word" || typeTok?.kind === "ident")
-      ) {
-        const schemaName = schemaTok.raw.replace(/"/g, "").trim();
-        const typeName = typeTok.raw.replace(/"/g, "").trim();
-        if (schemaName === "" || typeName === "") return false;
-        if (!UNQUALIFIED_BUILTIN_SCHEMAS.has(schemaName.toLowerCase())) {
-          targets.push({ schema: schemaName, table: typeName });
-        }
-        i += 2;
-      } else {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 function scanSqlAndSequenceTargets(
   sql: string,
   targets: ScopedTarget[],
@@ -280,93 +242,11 @@ function scanSqlAndSequenceTargets(
   return { ok: seq.ok, extracted, seqCount: seq.count };
 }
 
-function extractSqlExpressionRelations(
-  expr: string,
-  targets: ScopedTarget[],
-): boolean {
-  const scanned = scanSqlAndSequenceTargets(expr, targets);
-  if (!scanned.ok) return false;
-  for (const rel of scanned.extracted) {
-    targets.push({ schema: rel.schema ?? "public", table: rel.table });
-  }
-  return true;
-}
-
-function extractReferenceTarget(
-  refs: unknown,
-  defaultSchema: string,
-  explicitSchema: string | undefined,
-  targets: ScopedTarget[],
-): boolean {
-  if (isRecord(refs) && typeof refs["table"] === "string" && refs["table"].trim() !== "") {
-    return pushQualifiedRelation(refs["table"], defaultSchema, explicitSchema, targets);
-  }
-  if (typeof refs === "string" && refs.trim() !== "") {
-    const parenIdx = refs.indexOf("(");
-    const refTable = parenIdx >= 0 ? refs.slice(0, parenIdx) : refs;
-    return pushQualifiedRelation(refTable, defaultSchema, explicitSchema, targets);
-  }
-  return true;
-}
-
-function extractCreateTableSecondaryTargets(
-  args: Record<string, unknown>,
-  defaultSchema: string,
-  explicitSchema: string | undefined,
-  targets: ScopedTarget[],
-): boolean {
-  const columns = args["columns"];
-  if (Array.isArray(columns)) {
-    for (const col of columns) {
-      if (!isRecord(col)) continue;
-      if (!extractReferenceTarget(col["references"], defaultSchema, explicitSchema, targets)) {
-        return false;
-      }
-      const colType = col["type"];
-      if (typeof colType === "string" && colType.trim() !== "" && !extractColumnTypeTargets(colType, targets)) {
-        return false;
-      }
-      for (const exprKey of ["default", "defaultValue", "check"] as const) {
-        const expr = col[exprKey];
-        if (typeof expr === "string" && expr.trim() !== "" && !extractSqlExpressionRelations(expr, targets)) {
-          return false;
-        }
-      }
-    }
-  }
-  const constraints = args["constraints"];
-  if (Array.isArray(constraints)) {
-    for (const c of constraints) {
-      if (!isRecord(c)) continue;
-      if (!extractReferenceTarget(c["references"], defaultSchema, explicitSchema, targets)) {
-        return false;
-      }
-      const expr = c["expression"];
-      if (typeof expr === "string" && expr.trim() !== "" && !extractSqlExpressionRelations(expr, targets)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-function extractSequenceOwnedByTarget(
-  ownedBy: unknown,
-  defaultSchema: string,
-  targets: ScopedTarget[],
-): boolean {
-  if (typeof ownedBy !== "string" || ownedBy.trim() === "") return true;
-  const parts = ownedBy.split(".").map((p) => p.replace(/"/g, "").trim());
-  if (parts.length === 2 && parts[0] && parts[1]) {
-    targets.push({ schema: defaultSchema, table: parts[0] });
-    return true;
-  }
-  if (parts.length === 3 && parts[0] && parts[1] && parts[2]) {
-    targets.push({ schema: parts[0], table: parts[1] });
-    return true;
-  }
-  return false;
-}
+const DDL_TARGET_DEPS: DdlTargetDeps = {
+  sequenceTargetFunctions: SEQUENCE_TARGET_FUNCTIONS,
+  pushQualifiedRelation,
+  scanSqlAndSequenceTargets,
+};
 
 function extractSqlTargets(
   toolName: string,
@@ -481,7 +361,16 @@ export function extractTargetsFromArgs(
       return [];
     }
   }
-  if (toolName === "pg_create_table" && !extractCreateTableSecondaryTargets(args, defaultSchema, explicitSchema, targets)) {
+  if (
+    toolName === "pg_create_table" &&
+    !extractCreateTableSecondaryTargets(
+      args,
+      defaultSchema,
+      explicitSchema,
+      targets,
+      DDL_TARGET_DEPS,
+    )
+  ) {
     return [];
   }
   if (toolName === "pg_create_sequence" && !extractSequenceOwnedByTarget(args["ownedBy"], defaultSchema, targets)) {

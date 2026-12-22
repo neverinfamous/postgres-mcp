@@ -22,7 +22,7 @@ export function resolveTxClient(
   adapter: PostgresAdapter,
   txId: string | undefined,
 ): ReturnType<PostgresAdapter["getTransactionConnection"]> {
-  if (!txId) return undefined;
+  if (txId === undefined) return undefined;
   const client = adapter.getTransactionConnection(txId);
   if (client === undefined) {
     throw new ValidationError(`Transaction '${txId}' is no longer active.`);

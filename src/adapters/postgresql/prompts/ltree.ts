@@ -214,8 +214,7 @@ CREATE INDEX ON categories USING GIST (path);
 -- B-tree for exact matches and sorting
 CREATE INDEX ON categories (path);
 
--- GIN for full-text search in paths
-CREATE INDEX ON categories USING GIN (path);
+-- Note: ltree supports GiST (hierarchical <@, @>, ~ and ltxtquery @) and B-tree indexes only (no GIN operator class).
 \`\`\`
 
 ## Best Practices

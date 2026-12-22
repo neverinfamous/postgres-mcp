@@ -41,10 +41,20 @@ export function parseDumpTarget(
   return { schemaName: schema ?? "public", tableName: table };
 }
 
+const SIGNED_INT_RE = /^-?\d+$/;
+
 function asNumericString(val: unknown): string | null {
-  return typeof val === "number" || typeof val === "bigint"
-    ? String(val)
-    : null;
+  if (typeof val === "number") {
+    return Number.isFinite(val) ? String(val) : null;
+  }
+  if (typeof val === "bigint") {
+    return String(val);
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    return SIGNED_INT_RE.test(trimmed) ? trimmed : null;
+  }
+  return null;
 }
 
 export async function dumpSequenceDdl(

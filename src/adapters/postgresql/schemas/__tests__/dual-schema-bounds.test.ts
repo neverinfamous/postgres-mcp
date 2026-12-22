@@ -63,6 +63,13 @@ import {
   PgcryptoRandomBytesSchemaBase,
 } from "../extensions/pgcrypto.js";
 import { StatsRankSchema, StatsRankSchemaBase } from "../stats/window.js";
+import {
+  StatsDistinctSchemaBase,
+  StatsFrequencySchemaBase,
+  StatsOutliersSchemaBase,
+  StatsSummarySchemaBase,
+  StatsTopNSchemaBase,
+} from "../stats/advanced.js";
 import { createListExtensionsTool } from "../../tools/core/objects.js";
 import { ObjectDetailsOutputSchema } from "../../tools/core/schemas/output.js";
 import { createRoleListTool } from "../../tools/roles/management.js";
@@ -330,5 +337,18 @@ describe("dual-schema registration vs. handler bounds", () => {
         percentiles: ["abc"],
       }).success,
     ).toBe(false);
+  });
+
+  it("declares col and filter alias keys on advanced stats *SchemaBase definitions", () => {
+    for (const schema of [
+      StatsOutliersSchemaBase,
+      StatsTopNSchemaBase,
+      StatsDistinctSchemaBase,
+      StatsFrequencySchemaBase,
+    ]) {
+      expect(schema.shape).toHaveProperty("col");
+      expect(schema.shape).toHaveProperty("filter");
+    }
+    expect(StatsSummarySchemaBase.shape).toHaveProperty("filter");
   });
 });

@@ -9,10 +9,21 @@ import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../metadata-fencing.js";
+import { getPgSqlState } from "../tools/core/error-helpers.js";
 
 interface CryptoResourceData {
   extensionInstalled: boolean;
   extensionVersion: string | null;
+  error?: string;
   availableAlgorithms: {
     hashing: {
       secure: string[];
@@ -87,7 +98,12 @@ async function fetchUuidInfo(
     adapter
       .executeQuery(`SELECT gen_random_uuid()`)
       .then(() => true)
-      .catch(() => false),
+      .catch((err: unknown) => {
+        if (getPgSqlState(err) === "42883") {
+          return false;
+        }
+        throw err;
+      }),
     adapter.executeQuery(
       `SELECT n.nspname as schema_name, c.relname as table_name,
               a.attname as column_name, d.adbin IS NOT NULL as has_default
@@ -97,6 +113,7 @@ async function fetchUuidInfo(
        JOIN pg_type t ON a.atttypid = t.oid
        LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
        WHERE t.typname = 'uuid'
+         AND c.relkind IN ('r', 'p', 'm')
          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
          AND a.attnum > 0 AND NOT a.attisdropped
        ORDER BY n.nspname, c.relname, a.attname`,
@@ -104,9 +121,9 @@ async function fetchUuidInfo(
   ]);
 
   const uuidColumns = (uuidResult.rows ?? []).map((row) => ({
-    schema: toStr(row["schema_name"]),
-    table: toStr(row["table_name"]),
-    column: toStr(row["column_name"]),
+    schema: fenceMetadataIdentifier(toStr(row["schema_name"])),
+    table: fenceMetadataIdentifier(toStr(row["table_name"])),
+    column: fenceMetadataIdentifier(toStr(row["column_name"])),
     hasDefault: Boolean(row["has_default"]),
   }));
 
@@ -126,15 +143,16 @@ async function fetchPasswordHashingInfo(
          a.attname ILIKE '%pass%hash%' OR a.attname = 'password_digest' OR
          a.attname = 'encrypted_password'
      )
+     AND c.relkind IN ('r', 'p', 'm')
      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
      AND a.attnum > 0 AND NOT a.attisdropped
      LIMIT 20`,
   );
 
   const detectedColumns = (pwdHashResult.rows ?? []).map((row) => ({
-    schema: toStr(row["schema_name"]),
-    table: toStr(row["table_name"]),
-    column: toStr(row["column_name"]),
+    schema: fenceMetadataIdentifier(toStr(row["schema_name"])),
+    table: fenceMetadataIdentifier(toStr(row["table_name"])),
+    column: fenceMetadataIdentifier(toStr(row["column_name"])),
   }));
 
   return {
@@ -157,6 +175,7 @@ async function fetchEncryptedColumns(
            a.attname ILIKE '%encrypt%' OR a.attname ILIKE '%secret%' OR
            a.attname ILIKE '%secure%' OR a.attname ILIKE '%cipher%'
        )
+       AND c.relkind IN ('r', 'p', 'm')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
        AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY n.nspname, c.relname, a.attname
@@ -164,9 +183,9 @@ async function fetchEncryptedColumns(
   );
 
   return (byteaResult.rows ?? []).map((row) => ({
-    schema: toStr(row["schema_name"]),
-    table: toStr(row["table_name"]),
-    column: toStr(row["column_name"]),
+    schema: fenceMetadataIdentifier(toStr(row["schema_name"])),
+    table: fenceMetadataIdentifier(toStr(row["table_name"])),
+    column: fenceMetadataIdentifier(toStr(row["column_name"])),
     byteaType: true,
   }));
 }
@@ -215,7 +234,7 @@ export function createCryptoResource(
       "pgcrypto extension availability, algorithms, and security recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyCryptoData();
@@ -233,7 +252,9 @@ export function createCryptoResource(
       result.extensionInstalled = true;
       const extVersion = extCheck.rows[0]?.["extversion"];
       result.extensionVersion =
-        typeof extVersion === "string" ? extVersion : null;
+        typeof extVersion === "string"
+          ? fenceMetadataComment(extVersion)
+          : null;
       result.availableAlgorithms = AVAILABLE_ALGORITHMS;
 
       try {
@@ -246,7 +267,12 @@ export function createCryptoResource(
         result.passwordHashing = passwordHashing;
         result.encryptedColumns = encryptedColumns;
         populateCryptoRecommendations(result);
-      } catch {
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        result.error = fenceUntrustedContent(
+          redactPgSqlLiterals(sanitizeLogText(message)),
+          4096,
+        );
         result.recommendations.push(
           "Error querying pgcrypto data. Check permissions.",
         );
