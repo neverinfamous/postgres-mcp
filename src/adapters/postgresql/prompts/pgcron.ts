@@ -62,9 +62,9 @@ const PGCRON_USE_CASES: Record<string, string> = {
 SELECT cron.schedule('vacuum-analyze', '0 3 * * *',
     'VACUUM ANALYZE');
 
--- Weekly REINDEX on weekends
+-- Weekly REINDEX on weekends (replace mydb with your database name)
 SELECT cron.schedule('weekend-reindex', '0 4 * * 0',
-    'REINDEX DATABASE CONCURRENTLY current_database()');
+    'REINDEX DATABASE CONCURRENTLY mydb');
 
 -- Hourly statistics refresh
 SELECT cron.schedule('refresh-stats', '0 * * * *',

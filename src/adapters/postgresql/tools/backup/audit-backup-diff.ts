@@ -12,7 +12,10 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "../core/error-helpers.js";
 import { ValidationError, QueryError } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
 import {
@@ -137,10 +140,7 @@ async function fetchLiveTableDdl(
       currentDdl: prependSequenceIfNeeded(baseDdl, snapshotDdl, schema, target),
     };
   } catch (error: unknown) {
-    const pgCode =
-      isRecord(error) && typeof error["code"] === "string"
-        ? error["code"]
-        : undefined;
+    const pgCode = getPgSqlState(error);
     const msg = error instanceof Error ? error.message : String(error);
     if (pgCode === "42P01" || /does not exist/i.test(msg)) {
       return {

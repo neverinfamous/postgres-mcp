@@ -50,19 +50,19 @@ function buildDistanceMetricsSection(
 ): string {
   return `### 3. Distance Metrics
 
-**Cosine (${distanceMetric === "cosine" ? "✓ Selected" : ""})** - Most common for embeddings:
+**Cosine${distanceMetric === "cosine" ? " (✓ Selected)" : ""}** - Most common for embeddings:
 \`\`\`sql
 SELECT id, 1 - (embedding <=> query_vector) as similarity
 FROM ${contentType} ORDER BY embedding <=> query_vector LIMIT 10;
 \`\`\`
 
-**L2/Euclidean (${distanceMetric === "l2" ? "✓ Selected" : ""}):**
+**L2/Euclidean${distanceMetric === "l2" ? " (✓ Selected)" : ""}:**
 \`\`\`sql
 SELECT id, embedding <-> query_vector as distance
 FROM ${contentType} ORDER BY embedding <-> query_vector LIMIT 10;
 \`\`\`
 
-**Inner Product (${distanceMetric === "inner_product" ? "✓ Selected" : ""}):**
+**Inner Product${distanceMetric === "inner_product" ? " (✓ Selected)" : ""}:**
 \`\`\`sql
 SELECT id, (embedding <#> query_vector) * -1 as similarity
 FROM ${contentType} ORDER BY embedding <#> query_vector LIMIT 10;

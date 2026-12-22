@@ -71,13 +71,14 @@ WHERE ST_DWithin(geometry,
 `,
 };
 
+const POSTGIS_INDEX_TARGETS: Record<string, { table: string; column: string }> = {
+  mapping: { table: "locations", column: "location" },
+  distance_calc: { table: "points_of_interest", column: "location" },
+  spatial_analysis: { table: "regions", column: "boundary" },
+  routing: { table: "roads", column: "geometry" },
+};
+
 const POSTGIS_FOOTER = `
-### 4. Create Spatial Index
-
-\`\`\`sql
-CREATE INDEX idx_locations_geog ON locations USING GIST (location);
-\`\`\`
-
 ### 5. Common Spatial Queries
 
 **Distance Queries:**
@@ -172,10 +173,24 @@ export function createSetupPostgisPrompt(): PromptDefinition {
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(" ");
       const typeAdvice =
-        useCase === "mapping" || useCase === "routing"
-          ? "Geography for global mapping"
-          : "Geometry for local analysis";
+        useCase === "mapping" ||
+        useCase === "routing" ||
+        useCase === "distance_calc"
+          ? "Geography for global/spherical distance calculations"
+          : "Geography (used in the example below) or Geometry for projected local analysis";
+      const target =
+        POSTGIS_INDEX_TARGETS[useCase] ?? {
+          table: "locations",
+          column: "location",
+        };
       const example = POSTGIS_USE_CASES[useCase] ?? "";
+      const indexSection = `
+### 4. Create Spatial Index
+
+\`\`\`sql
+CREATE INDEX idx_${target.table}_geog ON ${target.table} USING GIST (${target.column});
+\`\`\`
+`;
 
       return Promise.resolve(`# PostGIS Setup Guide - ${title}
 
@@ -204,7 +219,7 @@ SELECT PostGIS_Full_Version();
 **For ${useCase}:** Use ${typeAdvice}.
 
 ### 3. Create Spatial Table
-${example}${POSTGIS_FOOTER}`);
+${example}${indexSection}${POSTGIS_FOOTER}`);
     },
   };
 }

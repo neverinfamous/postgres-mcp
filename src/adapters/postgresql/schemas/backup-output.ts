@@ -268,6 +268,10 @@ export const AuditListBackupsOutputSchema = z
           type: z.enum(["ddl", "ddl+data"]).describe("Snapshot type"),
           requestId: z.string().optional().describe("Audit request ID"),
           sizeBytes: z.number().optional().describe("Snapshot file size"),
+          rowCount: z
+            .number()
+            .optional()
+            .describe("Estimated row count at snapshot time"),
           filename: z
             .string()
             .optional()
@@ -277,6 +281,10 @@ export const AuditListBackupsOutputSchema = z
       .optional()
       .describe("Available backup snapshots"),
     count: z.number().optional().describe("Number of snapshots returned"),
+    compact: z
+      .boolean()
+      .optional()
+      .describe("Whether compact projection was applied"),
     truncated: z
       .boolean()
       .optional()
@@ -315,8 +323,8 @@ export const AuditRestoreBackupOutputSchema = z
     error: z.string().optional().describe("Error message if failed"),
     hint: z.string().optional().describe("Hint for next steps"),
   })
-  .loose()
-  .extend(ErrorResponseFields.shape);
+  .extend(ErrorResponseFields.shape)
+  .loose();
 
 /**
  * pg_audit_diff_backup output - schema drift comparison
@@ -372,5 +380,5 @@ export const AuditDiffBackupOutputSchema = z
     currentDdl: z.string().optional().describe("Current live DDL"),
     error: z.string().optional().describe("Error message if failed"),
   })
-  .loose()
-  .extend(ErrorResponseFields.shape);
+  .extend(ErrorResponseFields.shape)
+  .loose();

@@ -269,7 +269,7 @@ backup Tool Group (12 tools +1 for code mode)
 **Audit diff workflow (V2 — volumeDrift):**
 
 14. After item 10: `pg_write_query({sql: "ALTER TABLE temp_backup_test ADD COLUMN drift_col TEXT"})` → introduces schema drift
-15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 5 rows vs 2 at snapshot time)
+15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 3 rows after step 10 truncate vs 2 at snapshot time)
 16. `pg_audit_diff_backup({filename: <captured from item 13>})` → verify:
     - `diff.additions` array contains entries for `drift_col` (added)
     - `volumeDrift` object present (Note: `rowCountSnapshot` and `rowCountCurrent` may be omitted if table is unanalyzed, but `sizeBytesSnapshot` and `summary` should be present)
@@ -292,10 +292,10 @@ backup Tool Group (12 tools +1 for code mode)
 23. `pg_execute_code({code: "await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); await pg.core.createTable({name: 'temp_codemode_audit', columns: [{name: 'id', type: 'SERIAL', primaryKey: true}]}); await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); return 'done'"})` → verify `{result: "done"}` then:
 24. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify `count >= 1`; snapshots from Code Mode sandbox should appear with `tool: "pg_execute_code"` and a `target` matching `temp_codemode_audit`
 
-**Zod validation / disabled-state error paths (🔴):**
+**Handler validation / disabled-state error paths (🔴):**
 
-25. 🔴 `pg_audit_diff_backup({})` → `{success: false, error: "..."}` (Zod validation — missing required `filename`)
-26. 🔴 `pg_audit_restore_backup({})` → `{success: false, error: "..."}` (Zod validation — missing required `filename`)
+25. 🔴 `pg_audit_diff_backup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
+26. 🔴 `pg_audit_restore_backup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
 
 **Code mode parity:**
 
@@ -307,7 +307,7 @@ backup Tool Group (12 tools +1 for code mode)
 29. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
 30. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
 
-31. `pg_copy_import()` → verify happy path expected behavior
+31. `pg_copy_import({table: "test_products"})` → verify happy path expected behavior
 32. 🔴 `pg_copy_import({})` → verify structured P154 error response or valid defaults
 33. `pg_dump_schema()` → verify happy path expected behavior
 34. 🔴 `pg_dump_schema({})` → verify structured P154 error response or valid defaults

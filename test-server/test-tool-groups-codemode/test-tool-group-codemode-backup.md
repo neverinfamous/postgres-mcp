@@ -28,9 +28,9 @@ The test database (`postgres`) contains these tables:
 | `test_orders`       | 20   | id, product_id (FK), quantity, total_price, status                                 | —                        | Core, Stats, Trans    |
 | `test_jsonb_docs`   | 3    | id                                                                                 | metadata, settings, tags | JSONB (20 tools)      |
 | `test_articles`     | 3    | id, title, body, search_vector (TSVECTOR)                                          | —                        | Text                  |
-| `test_measurements` | 500  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
-| `test_embeddings`   | 50   | id, content, category, embedding (vector 384d)                                     | —                        | Vector (16 tools)     |
-| `test_locations`    | 5    | id, name, location (GEOMETRY POINT SRID 4326)                                      | —                        | PostGIS (15 tools)    |
+| `test_measurements` | 640  | id, sensor_id (INT 1-6), temperature, humidity, pressure                           | —                        | Stats (19 tools)      |
+| `test_embeddings`   | 75   | id, content, category, embedding (vector 384d)                                     | —                        | Vector (16 tools)     |
+| `test_locations`    | 25   | id, name, location (GEOMETRY POINT SRID 4326)                                      | —                        | PostGIS (15 tools)    |
 | `test_users`        | 3    | id, username (CITEXT), email (CITEXT)                                              | —                        | Citext (6 tools)      |
 | `test_categories`   | 6    | id, name, path (LTREE)                                                             | —                        | Ltree (8 tools)       |
 | `test_secure_data`  | 0    | id, user_id, sensitive_data (BYTEA), created_at                                    | —                        | pgcrypto (9 tools)    |
@@ -266,10 +266,10 @@ backup Tool Group (12 tools +1 for code mode)
 **Audit diff workflow (V2 — volumeDrift):**
 
 14. After item 10: `pg_write_query({sql: "ALTER TABLE temp_backup_test ADD COLUMN drift_col TEXT"})` → introduces schema drift
-15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 5 rows vs 2 at snapshot time)
+15. Also `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Carol"}, {name: "Dave"}, {name: "Eve"}]})` → introduces row-count drift (now 3 rows after step 10 truncate vs 2 at snapshot time)
 16. `pg_audit_diff_backup({filename: <captured from item 13>})` → verify:
     - `diff.additions` array contains entries for `drift_col` (added)
-    - `volumeDrift` object present with `rowCountSnapshot: 2`, `rowCountCurrent: 5` (omitted if unanalyzed / `-1`), `summary: "..."` — row count changed
+    - `volumeDrift` object present with `rowCountSnapshot: 2`, `rowCountCurrent: 3` (omitted if unanalyzed / `-1`), `summary: "..."` — row count changed
     - `hasDrift: true`
 17. 🔴 `pg_audit_diff_backup({filename: "nonexistent_snapshot_xyz.json"})` → `{success: false, error: "..."}` handler error
 
@@ -286,25 +286,25 @@ backup Tool Group (12 tools +1 for code mode)
 
 **Code Mode audit coverage (Audit Interceptor integration):**
 
-23. `pg_execute_code({code: "await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); await pg.core.createTable({name: 'temp_codemode_audit', columns: [{name: 'id', type: 'SERIAL', primaryKey: true}]}); await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); return 'done'"})` → verify `{result: "done"}` then:
+23. `await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true}); await pg.core.createTable({name: 'temp_codemode_audit', columns: [{name: 'id', type: 'SERIAL', primaryKey: true}]}); await pg.core.dropTable({table: 'temp_codemode_audit', ifExists: true});` → verify destructive ops succeed then:
 24. `pg_audit_list_backups({tool: "pg_execute_code"})` → verify `count >= 1`; snapshots from Code Mode sandbox should appear with `tool: "pg_execute_code"` and a `target` matching `temp_codemode_audit`
 
-**Zod validation / disabled-state error paths (🔴):**
+**Handler validation / disabled-state error paths (🔴):**
 
-25. 🔴 `pg_audit_diff_backup({})` → `{success: false, error: "..."}` (Zod validation — missing required `filename`)
-26. 🔴 `pg_audit_restore_backup({})` → `{success: false, error: "..."}` (Zod validation — missing required `filename`)
+25. 🔴 `pg_audit_diff_backup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
+26. 🔴 `pg_audit_restore_backup({})` → `{success: false, error: "..."}` (handler validation — missing required `filename`)
 
 **Code mode parity:**
 
-27. `pg_execute_code({code: "return await pg.backup.help()"})` → verify lists audit backup methods (`listBackups`, `diffBackup`, `restoreBackup`)
-28. `pg_execute_code({code: "return await pg.backup.listBackups()"})` → verify same structure as item 13
+27. `await pg.backup.help()` → verify lists audit backup methods (`listBackups`, `diffBackup`, `restoreBackup`)
+28. `await pg.backup.listBackups()` → verify same structure as item 13
 
 **Cleanup:**
 
 29. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
 30. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
 
-31. `pg_copy_import()` → verify happy path expected behavior
+31. `pg_copy_import({table: "test_products"})` → verify happy path expected behavior
 32. 🔴 `pg_copy_import({})` → verify structured P154 error response or valid defaults
 33. `pg_dump_schema()` → verify happy path expected behavior
 34. 🔴 `pg_dump_schema({})` → verify structured P154 error response or valid defaults
