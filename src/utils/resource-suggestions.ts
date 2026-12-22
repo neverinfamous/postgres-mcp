@@ -83,6 +83,7 @@ export function generateVacuumSuggestions(
   vacuumStats: VacuumStatsRow[],
   wraparound: WraparoundStats | null,
   thresholds: VacuumThresholds = DEFAULT_VACUUM_THRESHOLDS,
+  truncated = false,
 ): Suggestion[] {
   const suggestions: Suggestion[] = [];
 
@@ -158,7 +159,9 @@ export function generateVacuumSuggestions(
   if (suggestions.length === 0) {
     suggestions.push({
       severity: "info",
-      message: "Vacuum status is healthy — no action needed",
+      message: truncated
+        ? "Top 20 tables by dead tuples appear healthy, but additional tables were not inspected"
+        : "Vacuum status is healthy — no action needed",
     });
   }
 

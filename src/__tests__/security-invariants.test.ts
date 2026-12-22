@@ -31,7 +31,6 @@ import {
   CreateBackupPlanSchema,
   PhysicalBackupSchema,
 } from "../adapters/postgresql/schemas/backup.js";
-import { StatsPercentilesSchema } from "../adapters/postgresql/schemas/stats/input.js";
 import { createBackupStrategyPrompt } from "../adapters/postgresql/prompts/backup.js";
 import { createDatabaseHealthCheckPrompt } from "../adapters/postgresql/prompts/health.js";
 import { createSetupLtreePrompt } from "../adapters/postgresql/prompts/ltree.js";
@@ -50,6 +49,7 @@ import {
 import {
   StatsDistributionSchema,
   StatsHypothesisSchema,
+  StatsPercentilesSchema,
   StatsSamplingSchema,
   StatsTimeSeriesSchema,
 } from "../adapters/postgresql/schemas/stats/input.js";
@@ -76,10 +76,6 @@ import {
   formatHandlerErrorResponse,
   sanitizePgErrorCause,
 } from "../adapters/postgresql/tools/core/error-helpers.js";
-import {
-  ListFunctionsSchema,
-  ListViewsSchema,
-} from "../adapters/postgresql/schemas/schema-mgmt-list.js";
 import { QueryError } from "../types/errors.js";
 import {
   handleDuplicateIndexes,
@@ -102,7 +98,10 @@ import {
   registerToolScopeMetadata,
   resolveToolRequiredScope,
 } from "../auth/scope-map.js";
-import { authorizeToolCall } from "../auth/scope-enforcement.js";
+import {
+  authorizeResourceRead,
+  authorizeToolCall,
+} from "../auth/scope-enforcement.js";
 import { SCOPES, type StandardScope } from "../auth/scopes.js";
 import { createPgApi } from "../codemode/api/index.js";
 import { CodeModeSandbox } from "../codemode/sandbox.js";
@@ -110,8 +109,15 @@ import { CodeModeSecurityManager } from "../codemode/security.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { parseJsonbValue } from "../adapters/postgresql/schemas/jsonb/utils.js";
 import { parseDocFilter } from "../adapters/postgresql/tools/docstore/helpers.js";
-import { assertHttpBindIsSafe } from "../transports/http/body-and-bind.js";
-import { redactSensitiveValue } from "../utils/log-sanitizer.js";
+import {
+  assertHttpBindIsSafe,
+  assertJsonShapeBounds,
+} from "../transports/http/body-and-bind.js";
+import {
+  fenceUntrustedContent,
+  redactSensitiveValue,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 import { parseColumnsArray, parseIndexExpressions, extractIndexExpressionPart } from "../adapters/postgresql/schema-operations/describe.js";
 import { createMigrationRisksTool } from "../adapters/postgresql/tools/introspection/migration-risks.js";
 import {
@@ -121,10 +127,8 @@ import {
 import { createLocksResource } from "../adapters/postgresql/resources/locks.js";
 import { resolveColumnDefault } from "../adapters/postgresql/schemas/core/reference-helpers.js";
 import { getMonitoringTools } from "../adapters/postgresql/tools/monitoring/index.js";
-import { assertJsonShapeBounds } from "../transports/http/body-and-bind.js";
 import { HttpTransport } from "../transports/http/server.js";
 import { validateHostHeader } from "../transports/http/security.js";
-import { fenceUntrustedContent } from "../utils/log-sanitizer.js";
 import {
   assertSafeSqlFragment,
   classifySqlForRead,
@@ -145,6 +149,7 @@ import {
 } from "../adapters/postgresql/schemas/vector/input.js";
 import {
   ListFunctionsSchema,
+  ListViewsSchema,
   ListTriggersSchema,
   ListConstraintsSchema,
 } from "../adapters/postgresql/schemas/schema-mgmt-list.js";
@@ -2942,8 +2947,7 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     ).not.toThrow();
   });
 
-  it("redactSensitiveValue preserves shared DAG arrays while detecting true cycles", async () => {
-    const { redactSensitiveValue } = await import("../utils/log-sanitizer.js");
+  it("redactSensitiveValue preserves shared DAG arrays while detecting true cycles", () => {
     const sharedCols = ["id"];
     const dag = {
       primaryKey: sharedCols,
@@ -2980,10 +2984,7 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     expect(parsed._meta.tokenEstimate).toBeGreaterThan(0);
   });
 
-  it("blocks cluster-wide diagnostic resources under db:{name} tokens without admin/full", async () => {
-    const { authorizeResourceRead } = await import(
-      "../auth/scope-enforcement.js"
-    );
+  it("blocks cluster-wide diagnostic resources under db:{name} tokens without admin/full", () => {
     const dbScoped = {
       scopes: ["read", "db:app_db"],
       claims: { sub: "tenant-user" },
@@ -3022,8 +3023,7 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     ).not.toThrow();
   });
 
-  it("redacts prefixed env-var and libpq credential assignments in sanitizeLogText", async () => {
-    const { sanitizeLogText } = await import("../utils/log-sanitizer.js");
+  it("redacts prefixed env-var and libpq credential assignments in sanitizeLogText", () => {
     const sample =
       "POSTGRES_PASSWORD=supersecret PGPASSWORD=abc MCP_AUTH_TOKEN=tok123 PATRONI_PASSWORD=pat PGBOUNCER_PASSWORD=pgb DB_SECRET=s3cr3t";
     const cleaned = sanitizeLogText(sample);
@@ -3125,10 +3125,7 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     expect(siblingTargets).toContainEqual({ schema: "secret", table: "p1" });
   });
 
-  it("enforces OAuth sequence-target extraction and DDL blocking for pg_sequence_last_value/pg_sequence_parameters", async () => {
-    const { assertSafeSqlFragment } = await import(
-      "../utils/pg-sql-fragments.js"
-    );
+  it("enforces OAuth sequence-target extraction and DDL blocking for pg_sequence_last_value/pg_sequence_parameters", () => {
     const appCtx = { authenticated: true, scopes: ["read", "schema:app"] };
     const tableCtx = { authenticated: true, scopes: ["read", "table:app:allowed"] };
     const secretSchemaCtx = { authenticated: true, scopes: ["read", "schema:secret"] };

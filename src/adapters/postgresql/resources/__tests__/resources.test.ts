@@ -493,9 +493,12 @@ describe("Vacuum Resource", () => {
 
     // Should only have INFO message, no MEDIUM warning for healthy table
     const tableWarning = result.warnings.find(
-      (w) => w.table === "public.healthy_table",
+      (w) =>
+        w.table !== undefined &&
+        /public\.healthy_table/.test(w.table),
     );
     expect(tableWarning).toBeUndefined();
+    expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0].severity).toBe("INFO");
   });
 });
@@ -986,7 +989,7 @@ describe("Indexes Resource", () => {
   });
 
   it("should detect unused indexes", async () => {
-    // First query is for indexes, second is for existing index names
+    // Executes a single pg_stat_user_indexes query
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -1655,7 +1658,7 @@ describe("Crypto Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "1.3" }] }) // extension check
       .mockResolvedValueOnce({ rows: [{ gen_random_uuid: "test-uuid" }] }) // uuid check
       .mockResolvedValueOnce({ rows: [] }) // uuid columns
-      .mockResolvedValueOnce({ rows: [{ count: 0 }] }) // password hash columns
+      .mockResolvedValueOnce({ rows: [] }) // password hash columns
       .mockResolvedValueOnce({ rows: [] }); // bytea columns
 
     const resource = createCryptoResource(
@@ -1771,7 +1774,7 @@ describe("Crypto Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "1.3" }] })
       .mockRejectedValueOnce(undefFnErr) // uuid not available (42883)
       .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ count: 0 }] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({ rows: [] });
 
     const resource = createCryptoResource(
@@ -1794,7 +1797,7 @@ describe("Crypto Resource", () => {
       .mockResolvedValueOnce({ rows: [{ extversion: "1.3" }] })
       .mockResolvedValueOnce({ rows: [{}] })
       .mockResolvedValueOnce({ rows: [] })
-      .mockResolvedValueOnce({ rows: [{ count: 0 }] })
+      .mockResolvedValueOnce({ rows: [] })
       .mockResolvedValueOnce({
         rows: [
           {
@@ -3129,7 +3132,11 @@ describe("Vector Resource", () => {
     );
     const resultStr = await resource.handler("postgres://vector", mockContext);
     const result = JSON.parse(resultStr as string) as {
-      unindexedColumns: string[];
+      unindexedColumns: {
+        column: string;
+        suggestedHnswSql: string;
+        suggestedIvfflatSql: string;
+      }[];
       recommendations: string[];
     };
 
@@ -5171,10 +5178,15 @@ describe("Partman Resource (Coverage)", () => {
         ],
       })
       .mockResolvedValueOnce({
-        rows: [{ partition_count: 30, total_size: "500 MB" }],
-      })
-      .mockResolvedValueOnce({
-        rows: [{ has_default: false, default_rows: 0 }],
+        rows: [
+          {
+            parent_table: "public.logs",
+            partition_count: 30,
+            total_size: "500 MB",
+            has_default: false,
+            default_rows: 0,
+          },
+        ],
       })
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }); // pg_cron exists but no maintenance jobs
 
@@ -6588,7 +6600,8 @@ describe("Vacuum Resource — uncovered branches", () => {
     };
 
     // Empty table should NOT generate a warning; should fall through to INFO
-    expect(result.warnings.some((w) => w.table === "public.empty")).toBe(false);
+    expect(result.warnings.every((w) => w.table === undefined)).toBe(true);
+    expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0].severity).toBe("INFO");
   });
 });
@@ -6801,10 +6814,9 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          schema: "public",
-          name: "docs",
-          estimated_rows: 10,
-          size_bytes: 8192,
+          collection_name: "docs",
+          row_count: 10,
+          size: "8192 bytes",
         },
       ],
     });
@@ -7592,5 +7604,265 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     ) as { truncated?: boolean };
     expect(pgExact.truncated).toBeUndefined();
     expect(vecExact.truncated).toBeUndefined();
+  });
+
+  it("keeps partman maintenanceMethod unknown on non-missing cron.job errors", async () => {
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes("FROM pg_extension")) {
+          return { rows: [{ extversion: "5.1.0", schema_name: "partman" }] };
+        }
+        if (sql.includes(".part_config")) {
+          return { rows: [{ parent_table: "public.events" }] };
+        }
+        if (sql.includes("FROM cron.job")) {
+          const err = new Error("permission denied for table job");
+          Object.assign(err, { code: "42501" });
+          throw err;
+        }
+        return { rows: [] };
+      });
+      const partman = createPartmanResource(
+        mockAdapter as unknown as PostgresAdapter,
+      );
+      const res = JSON.parse(
+        (await partman.handler("postgres://partman", mockContext)) as string,
+      ) as { maintenanceMethod: string; recommendations: string[] };
+      expect(res.maintenanceMethod).toBe("unknown");
+      expect(
+        res.recommendations.some((r) =>
+          r.includes("Unable to verify pg_cron maintenance jobs"),
+        ),
+      ).toBe(true);
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("skips vector IVFFlat-only exclusivity guidance when indexes exceed LIMIT 200 (201 rows)", async () => {
+    const ivfflatRows = Array.from({ length: 201 }, (_, i) => ({
+      schema_name: "public",
+      table_name: "items",
+      index_name: `idx_vec_${String(i)}`,
+      index_type: "ivfflat",
+      column_name: "embedding",
+      index_size: "16 kB",
+      options: "lists='100'",
+    }));
+    mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "0.7.0" }] };
+      }
+      if (sql.includes("USING ivfflat") || sql.includes("indexdef")) {
+        return { rows: ivfflatRows };
+      }
+      return { rows: [] };
+    });
+    const vector = createVectorResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const res = JSON.parse(
+      (await vector.handler("postgres://vector", mockContext)) as string,
+    ) as {
+      recommendations: string[];
+      indexTypeGuidance: { recommendation: string };
+    };
+    expect(
+      res.recommendations.some((r) => r.includes("Using IVFFlat indexes only")),
+    ).toBe(false);
+    expect(res.indexTypeGuidance.recommendation).toContain(
+      "Vector index catalog exceeded 200 entries",
+    );
+  });
+
+  it("fences manual-review index comment fallbacks in postgis and vector without redaction corruption", async () => {
+    mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "3.4.0" }] };
+      }
+      if (sql.includes("geometry_columns")) {
+        return {
+          rows: [
+            {
+              f_table_schema: "public",
+              f_table_name: "bad\u0000table",
+              f_geometry_column: "geom",
+              srid: 4326,
+              type: "POINT",
+              row_count: 50000,
+            },
+          ],
+        };
+      }
+      if (sql.includes("pg_attribute") && sql.includes("vector")) {
+        return {
+          rows: [
+            {
+              schema_name: "public",
+              table_name: "bad\u0000table",
+              column_name: "embedding",
+              dimensions: 384,
+              row_count: 50000,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    const postgis = createPostgisResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const pgRes = JSON.parse(
+      (await postgis.handler("postgres://postgis", mockContext)) as string,
+    ) as { unindexedColumns: Array<{ suggestedGistSql: string }> };
+    expect(pgRes.unindexedColumns.length).toBe(1);
+    expect(pgRes.unindexedColumns[0]?.suggestedGistSql).toContain(
+      "-- Create GiST index manually",
+    );
+    expect(pgRes.unindexedColumns[0]?.suggestedGistSql).not.toContain("***");
+    expect(pgRes.unindexedColumns[0]?.suggestedGistSql).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+
+    const vector = createVectorResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const vecRes = JSON.parse(
+      (await vector.handler("postgres://vector", mockContext)) as string,
+    ) as {
+      unindexedColumns: Array<{
+        suggestedHnswSql: string;
+        suggestedIvfflatSql: string;
+      }>;
+    };
+    expect(vecRes.unindexedColumns.length).toBe(1);
+    expect(vecRes.unindexedColumns[0]?.suggestedHnswSql).toContain(
+      "-- Create HNSW index manually",
+    );
+    expect(vecRes.unindexedColumns[0]?.suggestedIvfflatSql).toContain(
+      "-- Create IVFFlat index manually",
+    );
+    expect(vecRes.unindexedColumns[0]?.suggestedHnswSql).not.toContain("***");
+    expect(vecRes.unindexedColumns[0]?.suggestedHnswSql).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+  });
+
+  it("enforces indexes 50 vs 51 row truncation boundary", async () => {
+    const makeRows = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        schemaname: "public",
+        tablename: "users",
+        indexname: `idx_${String(i)}`,
+        index_size: "16 kB",
+        size_bytes: 16384,
+        index_scans: 100,
+        tuples_read: 500,
+        tuples_fetched: 500,
+        index_definition: `CREATE INDEX idx_${String(i)} ON public.users (id)`,
+      }));
+    const indexes = createIndexesResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: makeRows(50) });
+    const exactRes = (await indexes.handler(
+      "postgres://indexes",
+      mockContext,
+    )) as { truncated?: boolean; recommendations: Array<{ type: string }> };
+    expect(exactRes.truncated).toBeUndefined();
+    expect(exactRes.recommendations.some((r) => r.type === "HEALTHY")).toBe(
+      true,
+    );
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: makeRows(51) });
+    const truncRes = (await indexes.handler(
+      "postgres://indexes",
+      mockContext,
+    )) as { truncated?: boolean; recommendations: Array<{ type: string }> };
+    expect(truncRes.truncated).toBe(true);
+    expect(truncRes.recommendations.some((r) => r.type === "TRUNCATED")).toBe(
+      true,
+    );
+  });
+
+  it("post-caps postgis warning-log error strings to 1024 chars after redaction expansion", async () => {
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const longSecretMsg = `fail ${"password=x ".repeat(150)}`;
+      mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+        if (sql.includes("FROM pg_extension")) {
+          return { rows: [{ extversion: "3.4.0" }] };
+        }
+        if (
+          sql.includes("PostGIS_Full_Version") ||
+          sql.includes("geography_columns")
+        ) {
+          throw new Error(longSecretMsg);
+        }
+        return { rows: [] };
+      });
+      const postgis = createPostgisResource(
+        mockAdapter as unknown as PostgresAdapter,
+      );
+      await postgis.handler("postgres://postgis", mockContext);
+      const calls = warnSpy.mock.calls.filter(
+        ([msg]) =>
+          msg === "PostGIS geography_columns lookup failed" ||
+          msg === "PostGIS_Full_Version lookup failed",
+      );
+      expect(calls.length).toBeGreaterThanOrEqual(1);
+      for (const [, meta] of calls) {
+        const errText = String(
+          (meta as { error?: unknown } | undefined)?.error ?? "",
+        );
+        expect(errText.length).toBeLessThanOrEqual(1024);
+      }
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("suppresses unconditional healthy suggestion in vacuum resource when truncated", async () => {
+    const healthyRows = Array.from({ length: 21 }, (_, i) => ({
+      schemaname: "public",
+      relname: `t_${String(i)}`,
+      last_vacuum: "2026-01-01T00:00:00Z",
+      last_autovacuum: null,
+      last_analyze: null,
+      last_autoanalyze: null,
+      vacuum_count: 1,
+      autovacuum_count: 0,
+      analyze_count: 0,
+      autoanalyze_count: 0,
+      n_dead_tup: 0,
+      n_live_tup: 1000,
+      dead_tuple_percent: 0,
+    }));
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: healthyRows })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            datname: "postgres",
+            xid_age: 100,
+            xids_until_wraparound: 2147483548,
+            percent_toward_wraparound: 0.01,
+          },
+        ],
+      });
+    const vacuum = createVacuumResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const res = (await vacuum.handler("postgres://vacuum", mockContext)) as {
+      truncated?: boolean;
+      suggestions: Array<{ message: string }>;
+    };
+    expect(res.truncated).toBe(true);
+    const messages = res.suggestions.map((s) => s.message).join("\n");
+    expect(messages).not.toContain("Vacuum status is healthy — no action needed");
+    expect(messages).toContain("additional tables were not inspected");
   });
 });

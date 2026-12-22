@@ -226,7 +226,7 @@ export function createIndexesResource(
                 FROM pg_stat_user_indexes sui
                 LEFT JOIN pg_stat_user_tables sut ON sui.relid = sut.relid
                 WHERE sui.schemaname NOT IN ('pg_catalog', 'information_schema')
-                ORDER BY sui.idx_scan ASC, pg_relation_size(sui.indexrelid) DESC
+                ORDER BY sui.idx_scan ASC, pg_relation_size(sui.indexrelid) DESC, sui.schemaname, sui.relname, sui.indexrelname
                 LIMIT 51
             `);
       const allRows = indexResult.rows ?? [];

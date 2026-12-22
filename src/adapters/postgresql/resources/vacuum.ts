@@ -129,7 +129,7 @@ function buildVacuumWarnings(
     const deadPct = isFinite(table.dead_tuple_percent)
       ? table.dead_tuple_percent
       : 0;
-    if (deadPct > 20) {
+    if (deadPct >= 20) {
       const quoted = tryQuoteTableTarget(table.schemaname, table.relname);
       warnings.push({
         severity: "MEDIUM",
@@ -226,11 +226,12 @@ export function createVacuumResource(
                     CASE
                         WHEN n_live_tup > 0
                         THEN round(100.0 * n_dead_tup / n_live_tup, 2)
+                        WHEN n_dead_tup > 0 THEN 100
                         ELSE 0
                     END as dead_tuple_percent
                 FROM pg_stat_user_tables
                 WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
-                ORDER BY n_dead_tup DESC
+                ORDER BY n_dead_tup DESC, schemaname, relname
                 LIMIT 21
             `),
         adapter.executeQuery(`
@@ -262,7 +263,7 @@ export function createVacuumResource(
         wraparoundInfo.percent_toward_wraparound,
         truncated,
       );
-      const suggestions = generateVacuumSuggestions(vacuumStats, wraparoundRow);
+      const suggestions = generateVacuumSuggestions(vacuumStats, wraparoundRow, undefined, truncated);
       const fenced = fenceVacuumOutput(
         vacuumStats,
         wraparoundInfo,

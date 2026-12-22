@@ -139,7 +139,7 @@ async function fetchVectorIndexes(
      JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(idx.indkey)
      WHERE am.amname IN ('hnsw', 'ivfflat')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-     ORDER BY n.nspname, t.relname, i.relname
+     ORDER BY n.nspname, t.relname, i.relname, a.attname
      LIMIT 201`,
   );
 
@@ -160,11 +160,11 @@ function findUnindexedVectorColumns(
   existingIndexRows: readonly Record<string, unknown>[],
 ): {
   unindexedColumns: UnindexedVectorColumn[];
-  truncated?: boolean;
+  unindexedKeys: Set<string>;
   smallTableCount: number;
 } {
   const indexedColumns = new Set(
-    indexes.map((i) => `${i.schema}.${i.table}.${i.column}`),
+    indexes.map((i) => JSON.stringify([i.schema, i.table, i.column])),
   );
   const existingIndexNames = new Set(
     existingIndexRows.map((r) => asString(r["indexname"])),
@@ -172,12 +172,12 @@ function findUnindexedVectorColumns(
 
   const unindexedCols = vectorColumns.filter(
     (c) =>
-      !indexedColumns.has(`${c.schema}.${c.table}.${c.column}`) &&
+      !indexedColumns.has(JSON.stringify([c.schema, c.table, c.column])) &&
       c.rowCount >= SMALL_TABLE_THRESHOLD,
   );
   const smallTableCount = vectorColumns.filter(
     (c) =>
-      !indexedColumns.has(`${c.schema}.${c.table}.${c.column}`) &&
+      !indexedColumns.has(JSON.stringify([c.schema, c.table, c.column])) &&
       c.rowCount < SMALL_TABLE_THRESHOLD,
   ).length;
 
@@ -214,7 +214,11 @@ function findUnindexedVectorColumns(
     }
   }
 
-  return { unindexedColumns, smallTableCount };
+  return {
+    unindexedColumns,
+    unindexedKeys: new Set(unindexedCols.map((c) => JSON.stringify([c.schema, c.table, c.column]))),
+    smallTableCount,
+  };
 }
 
 function fenceQualifiedColumn(qualified: string, nonce: string): string {
@@ -229,6 +233,7 @@ function populateVectorRecommendations(
   smallTableCount: number,
   nonce: string,
   indexesTruncated: boolean,
+  unindexedKeys: ReadonlySet<string> = new Set(),
 ): void {
   if (result.columnCount === 0) {
     result.recommendations.push(
@@ -251,10 +256,10 @@ function populateVectorRecommendations(
     );
   }
 
-  const unindexedSet = new Set(result.unindexedColumns.map((u) => u.column));
+  const unindexedSet = unindexedKeys;
   for (const col of result.vectorColumns) {
     const isUnindexed = unindexedSet.has(
-      `${col.schema}.${col.table}.${col.column}`,
+      JSON.stringify([col.schema, col.table, col.column]),
     );
     if (col.rowCount > 100000 && isUnindexed) {
       result.recommendations.push(
@@ -294,6 +299,7 @@ function populateFencedVectorData(
   vectorColumns: VectorColumn[],
   indexes: VectorIndex[],
   unindexedColumns: UnindexedVectorColumn[],
+  unindexedKeys: ReadonlySet<string>,
   smallTableCount: number,
   nonce: string,
   indexesTruncated: boolean,
@@ -315,6 +321,7 @@ function populateFencedVectorData(
     smallTableCount,
     nonce,
     indexesTruncated,
+    unindexedKeys,
   );
 
   // [INVARIANT]: Fence catalog identifiers and pg_get_indexdef SQL only at egress after raw lookups finish.
@@ -417,8 +424,8 @@ export function createVectorResource(
         // [INVARIANT]: Suppress unindexed suggestions when index queries exceed LIMIT to avoid false positives.
         const catalogsTruncated =
           indexes.length > 200 || existingIdxRows.length > 500;
-        const { unindexedColumns, smallTableCount } = catalogsTruncated
-          ? { unindexedColumns: [], smallTableCount: 0 }
+        const { unindexedColumns, unindexedKeys, smallTableCount } = catalogsTruncated
+          ? { unindexedColumns: [], unindexedKeys: new Set<string>(), smallTableCount: 0 }
           : findUnindexedVectorColumns(
               vectorColumns,
               cappedIndexes,
@@ -429,6 +436,7 @@ export function createVectorResource(
           vectorColumns,
           cappedIndexes,
           unindexedColumns,
+          unindexedKeys,
           smallTableCount,
           nonce,
           indexes.length > 200,

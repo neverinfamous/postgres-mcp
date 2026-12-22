@@ -257,6 +257,14 @@ export const VectorDimensionReduceOutputSchema = z
       .optional()
       .describe("Reduced vectors (table mode)"),
     rowsProcessed: z.number().optional().describe("Rows processed"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether table-mode results were truncated at limit"),
+    truncationNotice: z
+      .string()
+      .optional()
+      .describe("Truncation notice when more rows exist beyond limit"),
     summarized: z
       .boolean()
       .optional()

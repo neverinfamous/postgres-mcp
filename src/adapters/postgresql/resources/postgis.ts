@@ -109,7 +109,7 @@ async function fetchSpatialColumns(
        FROM geometry_columns gc
        LEFT JOIN pg_stat_user_tables s
           ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
-       ORDER BY gc.f_table_schema, gc.f_table_name
+       ORDER BY gc.f_table_schema, gc.f_table_name, gc.f_geometry_column
        LIMIT 201`,
     ),
     adapter
@@ -120,7 +120,7 @@ async function fetchSpatialColumns(
          FROM geography_columns gc
          LEFT JOIN pg_stat_user_tables s
             ON s.schemaname = gc.f_table_schema AND s.relname = gc.f_table_name
-         ORDER BY gc.f_table_schema, gc.f_table_name
+         ORDER BY gc.f_table_schema, gc.f_table_name, gc.f_geography_column
          LIMIT 201`,
       )
       .catch((err: unknown) => {
@@ -129,7 +129,7 @@ async function fetchSpatialColumns(
           geographyLookupFailed = true;
           const msg = err instanceof Error ? err.message : String(err);
           logger.warn("PostGIS geography_columns lookup failed", {
-            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
           });
         }
         return null;
@@ -186,7 +186,7 @@ async function fetchSpatialIndexes(
      WHERE am.amname IN ('gist', 'spgist', 'brin')
        AND ty.typname IN ('geometry', 'geography')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-     ORDER BY n.nspname, t.relname, i.relname
+     ORDER BY n.nspname, t.relname, i.relname, a.attname
      LIMIT 201`,
   );
 
@@ -206,10 +206,11 @@ function findUnindexedSpatialColumns(
   existingIndexRows: readonly Record<string, unknown>[],
 ): {
   unindexedColumns: UnindexedSpatialColumn[];
+  unindexedKeys: Set<string>;
   smallTableCount: number;
 } {
   const indexedColumns = new Set(
-    indexes.map((i) => `${i.schema}.${i.table}.${i.column}`),
+    indexes.map((i) => JSON.stringify([i.schema, i.table, i.column])),
   );
   const existingIndexNames = new Set(
     existingIndexRows.map((r) => asString(r["indexname"])),
@@ -217,12 +218,12 @@ function findUnindexedSpatialColumns(
 
   const unindexedCols = spatialColumns.filter(
     (c) =>
-      !indexedColumns.has(`${c.schema}.${c.table}.${c.column}`) &&
+      !indexedColumns.has(JSON.stringify([c.schema, c.table, c.column])) &&
       c.rowCount >= SMALL_TABLE_THRESHOLD,
   );
   const smallTableCount = spatialColumns.filter(
     (c) =>
-      !indexedColumns.has(`${c.schema}.${c.table}.${c.column}`) &&
+      !indexedColumns.has(JSON.stringify([c.schema, c.table, c.column])) &&
       c.rowCount < SMALL_TABLE_THRESHOLD,
   ).length;
 
@@ -251,13 +252,19 @@ function findUnindexedSpatialColumns(
     }
   }
 
-  return { unindexedColumns, smallTableCount };
+  return {
+    unindexedColumns,
+    unindexedKeys: new Set(unindexedCols.map((c) => JSON.stringify([c.schema, c.table, c.column]))),
+    smallTableCount,
+  };
 }
 
 function populatePostgisRecommendations(
   result: PostgisResourceData,
   smallTableCount: number,
   geographyLookupFailed = false,
+  columnsTruncated = false,
+  unindexedKeys: ReadonlySet<string> = new Set(),
 ): void {
   if (result.columnCount === 0) {
     result.recommendations.push(
@@ -281,9 +288,7 @@ function populatePostgisRecommendations(
   }
 
   for (const col of result.spatialColumns) {
-    const isUnindexed = result.unindexedColumns.some(
-      (u) => u.column === `${col.schema}.${col.table}.${col.column}`,
-    );
+    const isUnindexed = unindexedKeys.has(JSON.stringify([col.schema, col.table, col.column]));
     if (col.rowCount > 10000 && isUnindexed) {
       result.recommendations.push(
         `Large unindexed spatial column: ${col.table}.${col.column} (${String(col.rowCount)} rows). GiST index strongly recommended.`,
@@ -295,7 +300,7 @@ function populatePostgisRecommendations(
     result.recommendations.push(
       "geography_columns lookup failed; geography column counts and type guidance may be incomplete.",
     );
-  } else if (result.geometryCount > 0 && result.geographyCount === 0) {
+  } else if (!columnsTruncated && result.geometryCount > 0 && result.geographyCount === 0) {
     result.recommendations.push(
       "Only geometry columns found. Consider geography type for global distance calculations over large areas.",
     );
@@ -308,11 +313,15 @@ function populatePostgisRecommendations(
       "Geography type: Spherical (round-earth) calculations. Accurate for global distances. Best for: global datasets, long-distance queries, GPS coordinates. Uses geodetic math.",
     recommendation: geographyLookupFailed
       ? "Geography column lookup failed; unable to verify whether geography columns are present."
-      : result.geographyCount > 0 && result.geometryCount > 0
-        ? "Using both types appropriately. Geometry for local operations, geography for global calculations."
-        : result.geographyCount > 0
-          ? "Using geography type - correct for global distance calculations."
-          : "Using geometry only. If calculating distances across continents or between far-apart cities, geography type provides more accurate results.",
+      : columnsTruncated
+        ? "Spatial column catalog exceeded 200 entries; geometry/geography exclusivity guidance skipped."
+        : result.geographyCount > 0 && result.geometryCount > 0
+          ? "Using both types appropriately. Geometry for local operations, geography for global calculations."
+          : result.geographyCount > 0
+            ? "Using geography type - correct for global distance calculations."
+            : result.columnCount === 0
+              ? "No spatial columns found yet. Use geometry for local/projected data or geography for global distance calculations."
+              : "Using geometry only. If calculating distances across continents or between far-apart cities, geography type provides more accurate results.",
   };
 
   const unknownSrid = result.spatialColumns.filter((c) => c.srid === 0);
@@ -379,7 +388,7 @@ async function populatePostgisData(
         if (state !== "42P01" && state !== "42883") {
           const msg = err instanceof Error ? err.message : String(err);
           logger.warn("PostGIS_Full_Version lookup failed", {
-            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
           });
         }
         return null;
@@ -404,13 +413,9 @@ async function populatePostgisData(
   // [INVARIANT]: Suppress unindexed suggestions when index queries exceed LIMIT to avoid false positives.
   const catalogsTruncated =
     idxRes.length > 200 || existingIdxRows.length > 500;
-  const { unindexedColumns, smallTableCount } = catalogsTruncated
-    ? { unindexedColumns: [], smallTableCount: 0 }
-    : findUnindexedSpatialColumns(
-        colRes.spatialColumns,
-        cappedIdx,
-        existingIdxRows,
-      );
+  const { unindexedColumns, unindexedKeys, smallTableCount } = catalogsTruncated
+    ? { unindexedColumns: [], unindexedKeys: new Set<string>(), smallTableCount: 0 }
+    : findUnindexedSpatialColumns(colRes.spatialColumns, cappedIdx, existingIdxRows);
   result.unindexedColumns = unindexedColumns;
 
   const sridCounts = new Map<number, number>();
@@ -419,12 +424,8 @@ async function populatePostgisData(
   }
   result.sridDistribution = Array.from(sridCounts.entries())
     .map(([srid, count]) => ({ srid, count }))
-    .sort((a, b) => b.count - a.count);
-  populatePostgisRecommendations(
-    result,
-    smallTableCount,
-    colRes.geographyLookupFailed,
-  );
+    .sort((a, b) => b.count - a.count || a.srid - b.srid);
+  populatePostgisRecommendations(result, smallTableCount, colRes.geographyLookupFailed, colRes.columnsTruncated, unindexedKeys);
   if (colRes.columnsTruncated) {
     result.truncated = true;
     result.recommendations.push(

@@ -99,6 +99,7 @@ async function handleVectorIndexOptimize(
             : "column (or col) parameter is required",
         code: "VALIDATION_ERROR",
         category: "validation",
+        recoverable: true,
         requiredParams: ["table", "column"],
       };
     }
@@ -205,6 +206,7 @@ async function handleTableDimensionReduce(
           : "column (or col) parameter is required for table mode",
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: true,
       requiredParams: ["table", "column"],
     };
   }
@@ -220,29 +222,29 @@ async function handleTableDimensionReduce(
   const quotedCol = sanitizeIdentifier(column);
   const quotedTable = sanitizeTableName(table, "public");
   const rawLimit = limit ?? 5;
-  if (!Number.isInteger(rawLimit) || rawLimit < 1) {
+  if (!Number.isSafeInteger(rawLimit) || rawLimit < 1) {
     throw new ValidationError("limit must be a positive integer");
   }
   const limitVal = Math.min(rawLimit, 100);
   const result = await adapter.executeQuery(
-    `SELECT ${quotedIdCol} as id, ${quotedCol}::text as vector_text FROM ${quotedTable} WHERE ${quotedCol} IS NOT NULL LIMIT ${String(limitVal)}`,
+    `SELECT ${quotedIdCol} as id, ${quotedCol}::text as vector_text FROM ${quotedTable} WHERE ${quotedCol} IS NOT NULL LIMIT ${String(limitVal + 1)}`,
   );
-  const rows = result.rows ?? [];
+  const rawRows = result.rows ?? [];
+  const truncated = rawRows.length > limitVal;
+  const rows = rawRows.slice(0, limitVal);
   if (rows.length === 0) {
     return {
       success: false,
       error: "No vectors found in table",
+      code: "NO_VECTORS_FOUND",
+      category: "validation",
+      recoverable: true,
       suggestion: "Ensure the table is populated",
     };
   }
 
   const shouldSummarize = summarize ?? true;
-  const { reducedRows, originalDim } = buildReducedTableRows(
-    rows,
-    targetDim,
-    seed,
-    shouldSummarize,
-  );
+  const { reducedRows, originalDim } = buildReducedTableRows(rows, targetDim, seed, shouldSummarize);
   return {
     success: true,
     mode: "table",
@@ -252,6 +254,7 @@ async function handleTableDimensionReduce(
     targetDimensions: targetDim,
     rowsProcessed: reducedRows.length,
     rows: reducedRows,
+    ...(truncated ? { truncated: true, truncationNotice: `Results truncated at limit=${String(limitVal)}; additional rows exist.` } : {}),
     method: "random_projection",
     note: "For PCA or UMAP, use external libraries",
     ...(shouldSummarize
@@ -281,6 +284,7 @@ async function handleVectorDimensionReduce(
         error: `Validation error: targetDimensions must be an integer between 1 and 16000, received "${String(parsed.targetDimensions)}"`,
         code: "VALIDATION_ERROR",
         category: "validation",
+        recoverable: true,
         suggestion:
           "Provide an integer value between 1 and 16000 for targetDimensions (e.g., 128, 256)",
       };
@@ -293,6 +297,9 @@ async function handleVectorDimensionReduce(
         return {
           success: false,
           error: "Target dimensions must be less than original",
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          recoverable: true,
           originalDimensions: originalDim,
           targetDimensions: targetDim,
           suggestion: `Reduce from ${String(originalDim)} to a smaller number`,
@@ -327,6 +334,7 @@ async function handleVectorDimensionReduce(
         "Either vector (for direct mode) or table+column (for table mode) must be provided",
       code: "VALIDATION_ERROR",
       category: "validation",
+      recoverable: true,
       suggestion: "Provide vector: [...] OR table: '...' and column: '...'",
     };
   } catch (error: unknown) {
@@ -374,19 +382,20 @@ export function createVectorEmbedTool(): ToolDefinition {
               "Validation error: text parameter is required and must be non-empty",
             code: "VALIDATION_ERROR",
             category: "validation",
+            recoverable: true,
             suggestion: "Provide text content to generate an embedding",
           });
         }
 
         if (parsed.text.length > 100_000) {
-          return Promise.resolve({ success: false, error: "Validation error: text exceeds maximum length of 100000 characters", code: "VALIDATION_ERROR", category: "validation", suggestion: "Shorten text to at most 100000 characters" });
+          return Promise.resolve({ success: false, error: "Validation error: text exceeds maximum length of 100000 characters", code: "VALIDATION_ERROR", category: "validation", recoverable: true, suggestion: "Shorten text to at most 100000 characters" });
         }
         const dims = parsed.dimensions ?? 384;
         if (!Number.isSafeInteger(dims) || dims < 1 || dims > 16_000) {
-          return Promise.resolve({ success: false, error: `Validation error: dimensions must be an integer between 1 and 16000, received "${String(parsed.dimensions)}"`, code: "VALIDATION_ERROR", category: "validation", suggestion: "Provide an integer value between 1 and 16000 for dimensions (e.g., 384, 768, 1536)" });
+          return Promise.resolve({ success: false, error: `Validation error: dimensions must be an integer between 1 and 16000, received "${String(parsed.dimensions)}"`, code: "VALIDATION_ERROR", category: "validation", recoverable: true, suggestion: "Provide an integer value between 1 and 16000 for dimensions (e.g., 384, 768, 1536)" });
         }
         if (dims * parsed.text.length > 10_000_000) {
-          return Promise.resolve({ success: false, error: "Validation error: embedding work (dimensions * text length) exceeds maximum allowed (10000000)", code: "VALIDATION_ERROR", category: "validation" });
+          return Promise.resolve({ success: false, error: "Validation error: embedding work (dimensions * text length) exceeds maximum allowed (10000000)", code: "VALIDATION_ERROR", category: "validation", recoverable: true, suggestion: "Reduce dimensions or shorten text so dimensions * text.length <= 10000000" });
         }
         const shouldSummarize = parsed.summarize ?? true;
 

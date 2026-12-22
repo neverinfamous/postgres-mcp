@@ -160,7 +160,7 @@ export function createStatsResource(
                            ELSE false
                        END as stats_stale
                 FROM pg_stat_user_tables
-                ORDER BY n_live_tup DESC
+                ORDER BY n_live_tup DESC, schemaname, relname
                 LIMIT 51
             `),
         adapter.executeQuery(`

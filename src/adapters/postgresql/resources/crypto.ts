@@ -49,12 +49,14 @@ interface CryptoResourceData {
   };
   passwordHashing: {
     status: "detected" | "none_found" | "not_checked";
+    truncated?: boolean;
     detectedColumns: {
       schema: string;
       table: string;
       column: string;
     }[];
   };
+  encryptedColumnsTruncated?: boolean;
   encryptedColumns: {
     schema: string;
     table: string;
@@ -158,10 +160,13 @@ async function fetchPasswordHashingInfo(
      AND c.relkind IN ('r', 'p', 'm')
      AND n.nspname NOT IN ('pg_catalog', 'information_schema')
      AND a.attnum > 0 AND NOT a.attisdropped
-     LIMIT 20`,
+     ORDER BY n.nspname, c.relname, a.attname
+     LIMIT 21`,
   );
 
-  const detectedColumns = (pwdHashResult.rows ?? []).map((row) => ({
+  const rawRows = pwdHashResult.rows ?? [];
+  const truncated = rawRows.length > 20;
+  const detectedColumns = rawRows.slice(0, 20).map((row) => ({
     schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
     table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
     column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
@@ -169,6 +174,7 @@ async function fetchPasswordHashingInfo(
 
   return {
     status: detectedColumns.length > 0 ? "detected" : "none_found",
+    ...(truncated ? { truncated: true } : {}),
     detectedColumns,
   };
 }
@@ -176,7 +182,10 @@ async function fetchPasswordHashingInfo(
 async function fetchEncryptedColumns(
   adapter: PostgresAdapter,
   nonce: string,
-): Promise<CryptoResourceData["encryptedColumns"]> {
+): Promise<{
+  columns: CryptoResourceData["encryptedColumns"];
+  truncated: boolean;
+}> {
   const byteaResult = await adapter.executeQuery(
     `SELECT n.nspname as schema_name, c.relname as table_name, a.attname as column_name
      FROM pg_attribute a
@@ -192,15 +201,19 @@ async function fetchEncryptedColumns(
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
        AND a.attnum > 0 AND NOT a.attisdropped
      ORDER BY n.nspname, c.relname, a.attname
-     LIMIT 20`,
+     LIMIT 21`,
   );
 
-  return (byteaResult.rows ?? []).map((row) => ({
-    schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
-    table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
-    column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
-    byteaType: true,
-  }));
+  const rawRows = byteaResult.rows ?? [];
+  return {
+    truncated: rawRows.length > 20,
+    columns: rawRows.slice(0, 20).map((row) => ({
+      schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
+      table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
+      column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
+      byteaType: true,
+    })),
+  };
 }
 
 function populateCryptoRecommendations(result: CryptoResourceData): void {
@@ -281,7 +294,10 @@ export function createCryptoResource(
         ]);
         result.uuid = uuid;
         result.passwordHashing = passwordHashing;
-        result.encryptedColumns = encryptedColumns;
+        result.encryptedColumns = encryptedColumns.columns;
+        if (encryptedColumns.truncated) {
+          result.encryptedColumnsTruncated = true;
+        }
         populateCryptoRecommendations(result);
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(

@@ -192,7 +192,8 @@ const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
  * literals, nested parentheses, top-level commas, and non-word/comma/ASCII-digit
  * tokens inside parentheses cannot be smuggled in `pg_create_table` or
  * `pg_create_partitioned_table`. Bare
- * `nextval`/`currval`/`setval(...)` calls are blocked by `extractColumnTypeTargets`.
+ * `nextval`/`currval`/`setval`/`pg_sequence_last_value`/`pg_sequence_parameters(...)`
+ * calls are blocked by `extractColumnTypeTargets`.
  */
 export function assertSafeColumnType(colType: string): string {
   const { trimmed, tokens } = validateSafeSqlFragmentTokens(
