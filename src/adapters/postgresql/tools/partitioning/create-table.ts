@@ -173,7 +173,11 @@ async function handleCreatePartitionedTable(
     primaryKey,
   );
   if (pkError !== null) {
-    return { success: false, error: pkError };
+    return formatHandlerErrorResponse(new ValidationError(pkError), {
+      tool: "pg_create_partitioned_table",
+      table: resolvedName,
+      ...(schema !== undefined && { schema }),
+    });
   }
 
   try {

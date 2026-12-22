@@ -186,7 +186,8 @@ const COLUMN_TYPE_FORBIDDEN_KEYWORDS = new Set([
  * strictly so constraint keywords (`REFERENCES`, `DEFAULT`, `CHECK`, `GENERATED`,
  * `LIKE`, `INCLUDING`, `EXCLUDING`, `EXCLUDE`, `INHERIT`, `USING`, etc.), string
  * literals, nested parentheses, top-level commas, and non-word/comma/ASCII-digit
- * tokens inside parentheses cannot be smuggled in `pg_create_table`. Bare
+ * tokens inside parentheses cannot be smuggled in `pg_create_table` or
+ * `pg_create_partitioned_table`. Bare
  * `nextval`/`currval`/`setval(...)` calls are blocked by `extractColumnTypeTargets`.
  */
 export function assertSafeColumnType(colType: string): string {

@@ -2,7 +2,8 @@
  * postgres-mcp - DDL Secondary Scope Target Extraction
  *
  * [INTENT]: Extracts secondary relation, column-type, constraint-expression,
- * and sequence `OWNED BY` targets for `pg_create_table` and `pg_create_sequence`.
+ * and sequence `OWNED BY` targets for `pg_create_table`, `pg_create_partitioned_table`,
+ * and `pg_create_sequence`.
  * [INVARIANT]: Every exported extractor fails closed (returning `false`) when
  * targets cannot be statically scoped or when multi-dot identifiers appear.
  */
