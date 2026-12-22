@@ -41,7 +41,8 @@ interface IndexRecommendation {
     | "RARELY_USED"
     | "RECENTLY_CREATED"
     | "EMPTY_TABLE"
-    | "HEALTHY";
+    | "HEALTHY"
+    | "TRUNCATED";
   priority?: "HIGH" | "MEDIUM" | "LOW" | "INFO";
   index?: string;
   table?: string;
@@ -88,6 +89,7 @@ function buildIndexRecommendations(
   potentiallyNewIndexes: readonly IndexRow[],
   trulyUnusedIndexes: readonly IndexRow[],
   rarelyUsed: readonly IndexRow[],
+  truncated: boolean,
 ): IndexRecommendation[] {
   const recommendations: IndexRecommendation[] = [];
 
@@ -149,10 +151,18 @@ function buildIndexRecommendations(
   }
 
   if (recommendations.length === 0) {
-    recommendations.push({
-      type: "HEALTHY",
-      message: "No obvious index optimization opportunities found",
-    });
+    recommendations.push(
+      truncated
+        ? {
+            type: "TRUNCATED",
+            message:
+              "Index analysis stopped at 50 indexes (additional indexes were not inspected)",
+          }
+        : {
+            type: "HEALTHY",
+            message: "No obvious index optimization opportunities found",
+          },
+    );
   }
 
   return recommendations;
@@ -219,9 +229,11 @@ export function createIndexesResource(
                 LEFT JOIN pg_stat_user_tables sut ON sui.relid = sut.relid
                 WHERE sui.schemaname NOT IN ('pg_catalog', 'information_schema')
                 ORDER BY sui.idx_scan ASC, pg_relation_size(sui.indexrelid) DESC
-                LIMIT 50
+                LIMIT 51
             `);
-      const indexes = (indexResult.rows ?? []).map(mapIndexRow);
+      const allRows = indexResult.rows ?? [];
+      const truncated = allRows.length > 50;
+      const indexes = allRows.slice(0, 50).map(mapIndexRow);
 
       const emptyTableIndexes = indexes.filter(
         (idx) => idx.index_scans === 0 && idx.table_rows === 0,
@@ -249,11 +261,13 @@ export function createIndexesResource(
         potentiallyNewIndexes,
         trulyUnusedIndexes,
         rarelyUsed,
+        truncated,
       );
       const fenced = fenceIndexesOutput(indexes, recommendations);
 
       return {
         totalIndexes: indexes.length,
+        ...(truncated ? { truncated: true } : {}),
         emptyTableIndexes: emptyTableIndexes.length,
         potentiallyNewIndexes: potentiallyNewIndexes.length,
         unusedIndexes: trulyUnusedIndexes.length,

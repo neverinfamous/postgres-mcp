@@ -55,11 +55,13 @@ export function createDocstoreResource(
                 AND c2.column_name = '_id'
             )
           ORDER BY t.table_name
-          LIMIT 100
+          LIMIT 101
         `);
 
+        const rawRows = result.rows ?? [];
+        const truncated = rawRows.length > 100;
         const nonce = createResponseFenceNonce();
-        const collections = (result.rows ?? []).map((row) => ({
+        const collections = rawRows.slice(0, 100).map((row) => ({
           ...row,
           row_count: asNumber(row["row_count"]),
           ...(typeof row["collection_name"] === "string"
@@ -73,6 +75,7 @@ export function createDocstoreResource(
         }));
         return {
           collectionCount: collections.length,
+          ...(truncated ? { truncated: true } : {}),
           collections,
           note: "JSONB document collections detected by convention (doc JSONB + _id column)",
         };

@@ -82,10 +82,11 @@ function mapTableStatsRow(row: Record<string, unknown>): TableStatsRow {
 
 function buildStatsRecommendations(
   tables: readonly TableStatsRow[],
+  truncated: boolean,
 ): StatsRecommendation[] {
   const recommendations: StatsRecommendation[] = [];
 
-  for (const table of tables.slice(0, 10)) {
+  for (const table of tables) {
     const pctStale = table.percent_modified_since_analyze;
     if (table.live_tuples <= 100) continue;
 
@@ -115,7 +116,9 @@ function buildStatsRecommendations(
   if (recommendations.length === 0) {
     recommendations.push({
       priority: "INFO",
-      message: "Table statistics are up to date",
+      message: truncated
+        ? "First 50 tables have up-to-date statistics (additional tables were not inspected)"
+        : "Table statistics are up to date",
     });
   }
 
@@ -154,7 +157,7 @@ export function createStatsResource(
                        END as stats_stale
                 FROM pg_stat_user_tables
                 ORDER BY n_live_tup DESC
-                LIMIT 50
+                LIMIT 51
             `),
         adapter.executeQuery(`
                 SELECT 
@@ -168,8 +171,10 @@ export function createStatsResource(
             `),
       ]);
 
-      const tables = (tableStats.rows ?? []).map(mapTableStatsRow);
-      const recommendations = buildStatsRecommendations(tables);
+      const allRows = tableStats.rows ?? [];
+      const truncated = allRows.length > 50;
+      const tables = allRows.slice(0, 50).map(mapTableStatsRow);
+      const recommendations = buildStatsRecommendations(tables, truncated);
       const nonce = createResponseFenceNonce();
       const fencedTables = tables.map((t) => ({
         ...t,

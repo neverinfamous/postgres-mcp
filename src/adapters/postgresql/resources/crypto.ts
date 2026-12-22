@@ -39,6 +39,7 @@ interface CryptoResourceData {
   } | null;
   uuid: {
     genRandomUuidAvailable: boolean;
+    truncated?: boolean;
     uuidColumns: {
       schema: string;
       table: string;
@@ -120,18 +121,24 @@ async function fetchUuidInfo(
          AND n.nspname NOT IN ('pg_catalog', 'information_schema')
          AND a.attnum > 0 AND NOT a.attisdropped
        ORDER BY n.nspname, c.relname, a.attname
-       LIMIT 100`,
+       LIMIT 101`,
     ),
   ]);
 
-  const uuidColumns = (uuidResult.rows ?? []).map((row) => ({
+  const rawUuidRows = uuidResult.rows ?? [];
+  const truncated = rawUuidRows.length > 100;
+  const uuidColumns = rawUuidRows.slice(0, 100).map((row) => ({
     schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
     table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
     column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
     hasDefault: Boolean(row["has_default"]),
   }));
 
-  return { genRandomUuidAvailable, uuidColumns };
+  return {
+    genRandomUuidAvailable,
+    ...(truncated ? { truncated: true } : {}),
+    uuidColumns,
+  };
 }
 
 async function fetchPasswordHashingInfo(
@@ -205,7 +212,9 @@ function populateCryptoRecommendations(result: CryptoResourceData): void {
   const withoutDefault = result.uuid.uuidColumns.filter((c) => !c.hasDefault);
   if (withoutDefault.length > 0) {
     result.recommendations.push(
-      `${String(withoutDefault.length)} UUID columns without default. Consider adding DEFAULT gen_random_uuid().`,
+      result.uuid.truncated
+        ? `At least ${String(withoutDefault.length)} UUID columns without default (first 100 columns inspected). Consider adding DEFAULT gen_random_uuid().`
+        : `${String(withoutDefault.length)} UUID columns without default. Consider adding DEFAULT gen_random_uuid().`,
     );
   }
   if (result.passwordHashing.status === "none_found") {

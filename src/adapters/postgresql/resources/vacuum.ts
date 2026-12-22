@@ -105,6 +105,7 @@ function mapWraparoundRow(row: Record<string, unknown>): WraparoundInfo {
 function buildVacuumWarnings(
   vacuumStats: readonly VacuumRow[],
   pctWraparound: number,
+  truncated: boolean,
 ): VacuumWarning[] {
   const warnings: VacuumWarning[] = [];
 
@@ -123,7 +124,7 @@ function buildVacuumWarnings(
     });
   }
 
-  for (const table of vacuumStats.slice(0, 5)) {
+  for (const table of vacuumStats) {
     if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
     const deadPct = isFinite(table.dead_tuple_percent)
       ? table.dead_tuple_percent
@@ -145,7 +146,9 @@ function buildVacuumWarnings(
   if (warnings.length === 0) {
     warnings.push({
       severity: "INFO",
-      message: "Vacuum status looks healthy",
+      message: truncated
+        ? "First 20 tables by dead tuples look healthy (additional tables were not inspected)"
+        : "Vacuum status looks healthy",
     });
   }
 
@@ -224,7 +227,7 @@ export function createVacuumResource(
                 FROM pg_stat_user_tables
                 WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
                 ORDER BY n_dead_tup DESC
-                LIMIT 20
+                LIMIT 21
             `),
         adapter.executeQuery(`
                 SELECT
@@ -236,7 +239,9 @@ export function createVacuumResource(
                 WHERE datname = current_database()
             `),
       ]);
-      const vacuumStats = (vacuumResult.rows ?? []).map(mapVacuumRow);
+      const rawVacuumRows = vacuumResult.rows ?? [];
+      const truncated = rawVacuumRows.length > 20;
+      const vacuumStats = rawVacuumRows.slice(0, 20).map(mapVacuumRow);
       const rawWraparound = wraparoundResult.rows?.[0];
       const wraparoundRow = rawWraparound
         ? mapWraparoundRow(rawWraparound)
@@ -251,6 +256,7 @@ export function createVacuumResource(
       const warnings = buildVacuumWarnings(
         vacuumStats,
         wraparoundInfo.percent_toward_wraparound,
+        truncated,
       );
       const suggestions = generateVacuumSuggestions(vacuumStats, wraparoundRow);
       const fenced = fenceVacuumOutput(
