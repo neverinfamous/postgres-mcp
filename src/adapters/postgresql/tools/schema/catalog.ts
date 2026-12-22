@@ -324,7 +324,7 @@ export function createListConstraintsTool(
   return {
     name: "pg_list_constraints",
     description:
-      "List table constraints (primary keys, foreign keys, unique, check).",
+      "List table constraints (primary keys, foreign keys, unique, check, exclusion).",
     group: "schema",
     inputSchema: ListConstraintsSchemaBase,
     outputSchema: ListConstraintsOutputSchema,
