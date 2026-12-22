@@ -141,9 +141,13 @@ async function handleListTriggers(
 ): Promise<Record<string, unknown> | ErrorResponse> {
   try {
     const parsed = ListTriggersSchema.parse(params ?? {});
+    const inputSchema =
+      parsed.schema !== undefined && parsed.schema !== ""
+        ? parsed.schema
+        : undefined;
     const { schema: schemaName, table: tableName } = splitSchemaTable(
       parsed.table,
-      parsed.schema,
+      inputSchema,
     );
     const resolvedSchema = schemaName ?? "public";
 
@@ -271,7 +275,11 @@ async function handleListConstraints(
       );
     }
 
-    const { schema, table } = splitSchemaTable(parsed.table, parsed.schema);
+    const inputSchema =
+      parsed.schema !== undefined && parsed.schema !== ""
+        ? parsed.schema
+        : undefined;
+    const { schema, table } = splitSchemaTable(parsed.table, inputSchema);
     const schemaName = schema ?? "public";
 
     const effectiveSchema =

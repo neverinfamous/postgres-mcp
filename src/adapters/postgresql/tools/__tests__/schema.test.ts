@@ -1687,6 +1687,31 @@ describe("schema tools — empty param error paths", () => {
     expect(conCall[1]).toEqual(["public", "users"]);
   });
 
+  it("pg_list_triggers and pg_list_constraints normalize empty schema strings before splitting", async () => {
+    const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;
+    const constraintsTool = tools.find((t) => t.name === "pg_list_constraints")!;
+
+    for (const tool of [triggersTool, constraintsTool]) {
+      mockAdapter.executeQuery.mockClear();
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+      await tool.handler({ schema: "", table: "orders" }, mockContext);
+      const unqualifiedCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+      expect(unqualifiedCall[0]).toContain("n.nspname = $1");
+      expect(unqualifiedCall[1]).toEqual(["public", "orders"]);
+
+      mockAdapter.executeQuery.mockClear();
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({ rows: [{ schema_exists: true, table_exists: true }] });
+      await tool.handler({ schema: "", table: "custom.orders" }, mockContext);
+      const qualifiedCall = mockAdapter.executeQuery.mock.calls[0] as [string, unknown[]];
+      expect(qualifiedCall[0]).toContain("n.nspname = $1");
+      expect(qualifiedCall[1]).toEqual(["custom", "orders"]);
+    }
+  });
+
   it("pg_list_triggers checks INSTEAD OF bit (64) before BEFORE bit (2)", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
     const triggersTool = tools.find((t) => t.name === "pg_list_triggers")!;

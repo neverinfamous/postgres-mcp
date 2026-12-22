@@ -208,6 +208,8 @@ export const VectorPerformanceOutputSchema = z
     testVectorSource: z.string().optional().describe("Test vector source"),
     hint: z.string().optional().describe("Helpful hint"),
     error: z.string().optional().describe("Error message"),
+    expectedDimensions: z.number().optional().describe("Expected dimensions"),
+    providedDimensions: z.number().optional().describe("Provided dimensions"),
     requiredParams: z
       .array(z.string())
       .optional()

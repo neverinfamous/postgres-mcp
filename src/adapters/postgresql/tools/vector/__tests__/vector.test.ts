@@ -10,6 +10,7 @@ import { getVectorTools } from "../index.js";
 import {
   VectorClusterOutputSchema,
   VectorCreateExtensionOutputSchema,
+  VectorPerformanceOutputSchema,
 } from "../../../schemas/vector/output.js";
 import type { PostgresAdapter } from "../../../postgres-adapter.js";
 import {
@@ -2437,6 +2438,28 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
         mockContext,
       )) as Record<string, unknown>;
       expect(result.benchmark).toBeDefined();
+    });
+
+    it("should include expectedDimensions and providedDimensions passing outputSchema on DIMENSION_MISMATCH", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ "1": 1 }] })
+        .mockResolvedValueOnce({ rows: [] })
+        .mockResolvedValueOnce({
+          rows: [{ estimated_rows: "50", table_size: "1 MB" }],
+        })
+        .mockRejectedValueOnce(
+          new Error("different vector dimensions 3 and 2"),
+        );
+      const tool = tools.find((t) => t.name === "pg_vector_performance")!;
+      const result = (await tool.handler(
+        { table: "t", column: "vec", testVector: [0.1, 0.2] },
+        mockContext,
+      )) as Record<string, unknown>;
+      expect(result.code).toBe("DIMENSION_MISMATCH");
+      expect(result.expectedDimensions).toBe(3);
+      expect(result.providedDimensions).toBe(2);
+      const parsed = VectorPerformanceOutputSchema.safeParse(result);
+      expect(parsed.success).toBe(true);
     });
   });
 
