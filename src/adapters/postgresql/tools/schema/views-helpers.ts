@@ -65,10 +65,10 @@ export function truncateViewDefinitions(
   const updated = views.map((v) => {
     const { total_count: _tc, ...next } = v;
     if (typeof v["schema"] === "string") {
-      next["schema"] = fenceMetadataIdentifier(v["schema"]);
+      next["schema"] = fenceMetadataIdentifier(v["schema"], nonce);
     }
     if (typeof v["name"] === "string") {
-      next["name"] = fenceMetadataIdentifier(v["name"]);
+      next["name"] = fenceMetadataIdentifier(v["name"], nonce);
     }
     const def = v["definition"];
     if (typeof def === "string") {

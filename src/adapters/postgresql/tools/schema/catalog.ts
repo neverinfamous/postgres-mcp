@@ -15,6 +15,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   CONSTRAINT_TYPE_MAP,
   MAX_CATALOG_LIMIT,
@@ -94,8 +95,14 @@ async function handleListFunctions(
       await assertSchemaExists(adapter, parsed.schema);
     }
     const truncated = limitVal > 0 && allRows.length > limitVal;
+    const nonce = createResponseFenceNonce();
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
-      sanitizeCatalogRow(r, ["schema", "name", "language"], ["arguments", "returns"]),
+      sanitizeCatalogRow(
+        r,
+        ["schema", "name", "language"],
+        ["arguments", "returns"],
+        nonce,
+      ),
     );
     return {
       functions: rows,
@@ -190,7 +197,10 @@ async function handleListTriggers(
       await assertSchemaAndTableExist(adapter, schemaName, resolvedSchema, tableName);
     }
     const truncated = limitVal > 0 && allRows.length > limitVal;
-    const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) => sanitizeCatalogRow(r, ["schema", "table_name", "name", "function_name"], []));
+    const nonce = createResponseFenceNonce();
+    const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
+      sanitizeCatalogRow(r, ["schema", "table_name", "name", "function_name"], [], nonce),
+    );
     return {
       triggers: rows,
       count: rows.length,
@@ -298,8 +308,9 @@ async function handleListConstraints(
       await assertSchemaAndTableExist(adapter, schema, schemaName, table);
     }
     const truncated = limitVal > 0 && allRows.length > limitVal;
+    const nonce = createResponseFenceNonce();
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
-      sanitizeCatalogRow(r, ["schema", "table_name", "name"], ["definition"]),
+      sanitizeCatalogRow(r, ["schema", "table_name", "name"], ["definition"], nonce),
     );
     return {
       constraints: rows,

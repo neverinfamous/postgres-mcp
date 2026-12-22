@@ -10,6 +10,7 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -93,6 +94,7 @@ function createEmptyCryptoData(): CryptoResourceData {
 
 async function fetchUuidInfo(
   adapter: PostgresAdapter,
+  nonce: string,
 ): Promise<CryptoResourceData["uuid"]> {
   const [genRandomUuidAvailable, uuidResult] = await Promise.all([
     adapter
@@ -123,9 +125,9 @@ async function fetchUuidInfo(
   ]);
 
   const uuidColumns = (uuidResult.rows ?? []).map((row) => ({
-    schema: fenceMetadataIdentifier(toStr(row["schema_name"])),
-    table: fenceMetadataIdentifier(toStr(row["table_name"])),
-    column: fenceMetadataIdentifier(toStr(row["column_name"])),
+    schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
+    table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
+    column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
     hasDefault: Boolean(row["has_default"]),
   }));
 
@@ -134,6 +136,7 @@ async function fetchUuidInfo(
 
 async function fetchPasswordHashingInfo(
   adapter: PostgresAdapter,
+  nonce: string,
 ): Promise<CryptoResourceData["passwordHashing"]> {
   const pwdHashResult = await adapter.executeQuery(
     `SELECT n.nspname as schema_name, c.relname as table_name, a.attname as column_name
@@ -152,9 +155,9 @@ async function fetchPasswordHashingInfo(
   );
 
   const detectedColumns = (pwdHashResult.rows ?? []).map((row) => ({
-    schema: fenceMetadataIdentifier(toStr(row["schema_name"])),
-    table: fenceMetadataIdentifier(toStr(row["table_name"])),
-    column: fenceMetadataIdentifier(toStr(row["column_name"])),
+    schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
+    table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
+    column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
   }));
 
   return {
@@ -165,6 +168,7 @@ async function fetchPasswordHashingInfo(
 
 async function fetchEncryptedColumns(
   adapter: PostgresAdapter,
+  nonce: string,
 ): Promise<CryptoResourceData["encryptedColumns"]> {
   const byteaResult = await adapter.executeQuery(
     `SELECT n.nspname as schema_name, c.relname as table_name, a.attname as column_name
@@ -185,9 +189,9 @@ async function fetchEncryptedColumns(
   );
 
   return (byteaResult.rows ?? []).map((row) => ({
-    schema: fenceMetadataIdentifier(toStr(row["schema_name"])),
-    table: fenceMetadataIdentifier(toStr(row["table_name"])),
-    column: fenceMetadataIdentifier(toStr(row["column_name"])),
+    schema: fenceMetadataIdentifier(toStr(row["schema_name"]), nonce),
+    table: fenceMetadataIdentifier(toStr(row["table_name"]), nonce),
+    column: fenceMetadataIdentifier(toStr(row["column_name"]), nonce),
     byteaType: true,
   }));
 }
@@ -251,19 +255,20 @@ export function createCryptoResource(
         return stringifyWithTokenEstimate(result);
       }
 
+      const nonce = createResponseFenceNonce();
       result.extensionInstalled = true;
       const extVersion = extCheck.rows[0]?.["extversion"];
       result.extensionVersion =
         typeof extVersion === "string"
-          ? fenceMetadataComment(extVersion)
+          ? fenceMetadataComment(extVersion, nonce)
           : null;
       result.availableAlgorithms = AVAILABLE_ALGORITHMS;
 
       try {
         const [uuid, passwordHashing, encryptedColumns] = await Promise.all([
-          fetchUuidInfo(adapter),
-          fetchPasswordHashingInfo(adapter),
-          fetchEncryptedColumns(adapter),
+          fetchUuidInfo(adapter, nonce),
+          fetchPasswordHashingInfo(adapter, nonce),
+          fetchEncryptedColumns(adapter, nonce),
         ]);
         result.uuid = uuid;
         result.passwordHashing = passwordHashing;
@@ -277,6 +282,7 @@ export function createCryptoResource(
         result.error = fenceUntrustedContent(
           sanitizeLogText(redactPgSqlLiterals(message)),
           4096,
+          nonce,
         );
         result.recommendations.push(
           "Error querying pgcrypto data. Check permissions.",

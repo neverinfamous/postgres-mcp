@@ -369,5 +369,33 @@ describe("Extension Setup Prompt", () => {
       );
       expect(content).toContain("pg_available_extensions");
     });
+
+    it("should double-quote non-simple extension names and reject leading hyphens", async () => {
+      const hyphenated = await prompt.handler(
+        { extensionName: "uuid-ossp" },
+        mockContext,
+      );
+      expect(hyphenated).toContain('CREATE EXTENSION IF NOT EXISTS "uuid-ossp";');
+      expect(hyphenated).toContain("WHERE name = 'uuid-ossp';");
+      expect(hyphenated).toContain("WHERE extname = 'uuid-ossp';");
+
+      const mixedCase = await prompt.handler(
+        { extensionName: "MyExt" },
+        mockContext,
+      );
+      expect(mixedCase).toContain('CREATE EXTENSION IF NOT EXISTS "MyExt";');
+
+      const digitLeading = await prompt.handler(
+        { extensionName: "123ext" },
+        mockContext,
+      );
+      expect(digitLeading).toContain('CREATE EXTENSION IF NOT EXISTS "123ext";');
+
+      const leadingHyphen = await prompt.handler(
+        { extensionName: "--flag" },
+        mockContext,
+      );
+      expect(leadingHyphen).toContain("CREATE EXTENSION IF NOT EXISTS pg_stat_statements;");
+    });
   });
 });

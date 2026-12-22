@@ -233,7 +233,7 @@ export function createExtensionSetupPrompt(): PromptDefinition {
       _context: RequestContext,
     ): Promise<string> => {
       const rawExt = args["extensionName"] ?? "pg_stat_statements";
-      const extensionName = /^[a-zA-Z0-9_-]{1,63}$/.test(rawExt)
+      const extensionName = /^[a-zA-Z0-9_][a-zA-Z0-9_-]{0,62}$/.test(rawExt)
         ? rawExt
         : "pg_stat_statements";
       const info =
@@ -251,6 +251,9 @@ export function createExtensionSetupPrompt(): PromptDefinition {
       // [INVARIANT]: pgvector installs in PostgreSQL as extension name `vector`, distinct from its package name.
       const sqlExtensionName =
         extensionName === "pgvector" ? "vector" : extensionName;
+      const quotedSqlExtName = /^[a-z_][a-z0-9_]*$/.test(sqlExtensionName)
+        ? sqlExtensionName
+        : `"${sqlExtensionName}"`;
 
       return Promise.resolve(`# Extension Setup Guide - ${extensionName}
 
@@ -279,7 +282,7 @@ brew install ${extensionName}
 ### 2. Install Extension
 
 \`\`\`sql
-CREATE EXTENSION IF NOT EXISTS ${sqlExtensionName};
+CREATE EXTENSION IF NOT EXISTS ${quotedSqlExtName};
 \`\`\`
 
 Verify: \`SELECT extname, extversion FROM pg_extension WHERE extname = '${sqlExtensionName}';\`

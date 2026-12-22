@@ -163,9 +163,10 @@ async function collectAllPartitionSetInfo(
       }
     }
   } catch (error: unknown) {
+    const rawError = (error instanceof Error ? error.message : String(error)).slice(0, 8192);
     logger.warn("Failed to collect pg_partman partition set details", {
       module: "RESOURCES" as const,
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(redactPgSqlLiterals(rawError)).slice(0, 1024),
     });
     result.recommendations.push(
       "Unable to collect per-table partition sizes and default-partition row counts; verify pg_stat_user_tables and relation privileges.",
@@ -203,7 +204,7 @@ async function checkMaintenanceScheduling(
     if (state !== "42P01" && state !== "3F000") {
       const msg = err instanceof Error ? err.message : String(err);
       logger.warn("pg_partman cron.job lookup failed", {
-        error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+        error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
       });
     }
     result.maintenanceMethod = "external_or_none";

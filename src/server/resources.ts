@@ -280,14 +280,18 @@ function fenceAuditEntry(
 ): Record<string, unknown> {
   const fenced: Record<string, unknown> = { ...entry };
   if (typeof entry.error === "string") {
+    const boundedError =
+      entry.error.length > 8192 ? entry.error.slice(0, 8192) : entry.error;
     fenced["error"] = fenceUntrustedContent(
-      sanitizeLogText(redactPgSqlLiterals(entry.error)),
+      sanitizeLogText(redactPgSqlLiterals(boundedError)),
       4096,
       nonce,
     );
   }
   if (typeof entry.user === "string") {
-    fenced["user"] = fenceUntrustedContent(sanitizeLogText(entry.user), 256, nonce);
+    const boundedUser =
+      entry.user.length > 8192 ? entry.user.slice(0, 8192) : entry.user;
+    fenced["user"] = fenceUntrustedContent(sanitizeLogText(boundedUser), 256, nonce);
   }
   if (entry.args !== undefined) {
     let serialized: string;
@@ -330,7 +334,8 @@ async function readAuditPayload(
     if (err instanceof ProtocolError) {
       throw err;
     }
-    const msg = err instanceof Error ? err.message : String(err);
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const msg = rawMsg.length > 8192 ? rawMsg.slice(0, 8192) : rawMsg;
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
       `Audit log read failed: ${fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(msg)), 4096)}`,

@@ -95,6 +95,7 @@ const BLOCKING_QUERY = `
 async function fetchBlockingSummary(
   adapter: PostgresAdapter,
   rawUntrusted: string[],
+  nonce: string,
 ): Promise<BlockingSummary> {
   try {
     const blockingResult = await adapter.executeQuery(BLOCKING_QUERY);
@@ -110,7 +111,7 @@ async function fetchBlockingSummary(
       const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw))).substring(0, 100);
       if (sanitized === "") return "";
       rawUntrusted.push(sanitized);
-      return fenceUntrustedContent(sanitized);
+      return fenceUntrustedContent(sanitized, undefined, nonce);
     };
 
     const blockingRelationships = slicedRows.map((row) => ({
@@ -141,6 +142,7 @@ async function fetchBlockingSummary(
     const msg = fenceUntrustedContent(
       sanitizeLogText(redactPgSqlLiterals(rawMessage)),
       4096,
+      nonce,
     );
     return {
       blockingRelationships: [],
@@ -210,11 +212,12 @@ export function createActivityResource(
     ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
+      const nonce = createResponseFenceNonce();
       const rawUntrusted: string[] = [];
       const [result, counts, blockingSummary] = await Promise.all([
         adapter.executeQuery(ACTIVITY_QUERY),
         adapter.executeQuery(STATE_COUNTS_QUERY),
-        fetchBlockingSummary(adapter, rawUntrusted),
+        fetchBlockingSummary(adapter, rawUntrusted, nonce),
       ]);
       const {
         blockingRelationships,
@@ -224,7 +227,6 @@ export function createActivityResource(
         blockingError,
       } = blockingSummary;
 
-      const nonce = createResponseFenceNonce();
       const rawRows = result.rows ?? [];
       const rowUntrusted: string[] = [];
       const rows = rawRows.map((r: Record<string, unknown>) =>

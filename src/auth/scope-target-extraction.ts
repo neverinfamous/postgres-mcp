@@ -57,7 +57,6 @@ const NON_SQL_FILTER_TOOLS = new Set([
   "pg_doc_find",
   "pg_doc_modify",
   "pg_doc_remove",
-  "pg_doc_count",
 ]);
 
 const NON_RELATION_NAME_TOOLS = new Set([

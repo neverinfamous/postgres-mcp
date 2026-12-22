@@ -40,9 +40,12 @@ import {
   startHealthSubscriptionPoller,
 } from "../subscriptions.js";
 import {
+  registerAuditResource,
   registerDynamicTableResource,
   registerHelpResources,
 } from "../resources.js";
+import type { DatabaseAdapter } from "../../adapters/database-adapter.js";
+import type { AuditLogger } from "../../audit/index.js";
 import {
   enforceHttpRpcScopeGuard,
   MAX_RPC_BATCH_SIZE,
@@ -835,6 +838,69 @@ describe("enforceHttpRpcScopeGuard", () => {
       expect(caughtMessage).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
       expect(caughtMessage).not.toContain("secret_table_tok");
       expect(caughtMessage).toContain("'***'");
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("redacts and bounds audit read errors and entry errors on postgres://audit", async () => {
+    const adapter = {
+      executeQuery: vi.fn(),
+      getTableInfo: vi.fn(),
+      getCapabilities: vi.fn().mockReturnValue({}),
+      getToolGroups: vi.fn().mockReturnValue([]),
+      getPoolStats: vi.fn().mockReturnValue({ total: 0, idle: 0, waiting: 0 }),
+      getConnectedDatabaseName: vi.fn().mockReturnValue("postgres"),
+    } as unknown as DatabaseAdapter;
+    const auditLogger = {
+      recent: vi
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            timestamp: "2026-12-22T00:00:00Z",
+            tool: "pg_read_query",
+            error: `fail near 'secret_entry_tok' ${"a".repeat(9000)}`,
+          },
+        ])
+        .mockRejectedValueOnce(
+          new Error(`read fail near 'secret_read_tok' ${"b".repeat(9000)}`),
+        ),
+    } as unknown as AuditLogger;
+
+    const server = new McpServer({ name: "test-audit", version: "1.0.0" });
+    registerAuditResource(server, adapter, auditLogger, null);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      const okRes = await client.readResource({ uri: "postgres://audit" });
+      const okText = (okRes.contents[0] as { text?: string }).text ?? "";
+      const parsed = JSON.parse(okText) as {
+        entries: { error?: string }[];
+      };
+      const entryErr = parsed.entries[0]?.error ?? "";
+      expect(entryErr).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(entryErr).not.toContain("secret_entry_tok");
+      expect(entryErr).toContain("'***'");
+      expect(entryErr.length).toBeLessThan(4300);
+
+      let readErr = "";
+      try {
+        await client.readResource({ uri: "postgres://audit" });
+      } catch (err: unknown) {
+        readErr = err instanceof Error ? err.message : String(err);
+      }
+      expect(readErr).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(readErr).not.toContain("secret_read_tok");
+      expect(readErr).toContain("'***'");
+      expect(readErr.length).toBeLessThan(4300);
     } finally {
       await client.close();
       await server.close();

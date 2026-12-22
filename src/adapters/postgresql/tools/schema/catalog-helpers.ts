@@ -8,6 +8,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -16,7 +17,7 @@ import {
 export const MAX_CATALOG_LIMIT = 10_000;
 export const MAX_CATALOG_SQL_CHARS = 4_096;
 
-export function sanitizeAndFenceSqlField(raw: unknown): unknown {
+export function sanitizeAndFenceSqlField(raw: unknown, nonce?: string): unknown {
   if (typeof raw !== "string") return raw;
   if (raw === "") return "";
   const bounded =
@@ -26,6 +27,7 @@ export function sanitizeAndFenceSqlField(raw: unknown): unknown {
   return fenceUntrustedContent(
     sanitizeLogText(redactPgSqlLiterals(bounded)),
     MAX_CATALOG_SQL_CHARS,
+    nonce,
   );
 }
 
@@ -33,12 +35,13 @@ export function sanitizeCatalogRow(
   row: Record<string, unknown>,
   identKeys: readonly string[],
   sqlKeys: readonly string[],
+  nonce = createResponseFenceNonce(),
 ): Record<string, unknown> {
   const next: Record<string, unknown> = { ...row };
   for (const k of identKeys) {
-    if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k]);
+    if (typeof next[k] === "string") next[k] = fenceMetadataIdentifier(next[k], nonce);
   }
-  for (const k of sqlKeys) next[k] = sanitizeAndFenceSqlField(next[k]);
+  for (const k of sqlKeys) next[k] = sanitizeAndFenceSqlField(next[k], nonce);
   return next;
 }
 
@@ -92,7 +95,7 @@ export async function assertSchemaExists(
   );
   if ((schemaCheck.rows?.length ?? 0) === 0) {
     throw new ValidationError(
-      `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+      `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
     );
   }
 }
@@ -114,12 +117,12 @@ export async function assertSchemaAndTableExist(
     const row = res.rows?.[0];
     if (row?.["schema_exists"] !== true) {
       throw new ValidationError(
-        `Schema '${schema}' does not exist. Use pg_list_schemas to see available schemas.`,
+        `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
       );
     }
     if (row["table_exists"] !== true) {
       throw new ValidationError(
-        `Table '${resolvedSchema}.${table}' not found. Use pg_list_tables to see available tables.`,
+        `Table '${sanitizeLogText(resolvedSchema)}.${sanitizeLogText(table)}' not found. Use pg_list_tables to see available tables.`,
       );
     }
     return;
@@ -133,7 +136,7 @@ export async function assertSchemaAndTableExist(
     );
     if ((tableCheck.rows?.length ?? 0) === 0) {
       throw new ValidationError(
-        `Table '${resolvedSchema}.${table}' not found. Use pg_list_tables to see available tables.`,
+        `Table '${sanitizeLogText(resolvedSchema)}.${sanitizeLogText(table)}' not found. Use pg_list_tables to see available tables.`,
       );
     }
   }

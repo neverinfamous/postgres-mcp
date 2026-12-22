@@ -7215,4 +7215,143 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       warnSpy.mockRestore();
     }
   });
+
+  it("should redact and bound partman partition-set warning logs", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "5.0.0" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            parent_table: "public.events",
+            control: "created_at",
+            partition_interval: "1 day",
+            retention: null,
+            premake: 4,
+            datetime_string: null,
+          },
+        ],
+      })
+      .mockRejectedValueOnce(
+        new Error(`query failed near 'secret_partman_tok'\x1b[31m ${"x".repeat(9000)}`),
+      )
+      .mockResolvedValueOnce({ rows: [{ count: 0 }] });
+
+    const partman = createPartmanResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const warnSpy = vi.spyOn(logger, "warn");
+    try {
+      await partman.handler("postgres://partman", mockContext);
+      const call = warnSpy.mock.calls.find(
+        (c) => c[0] === "Failed to collect pg_partman partition set details",
+      );
+      expect(call).toBeDefined();
+      const loggedError = (call?.[1] as { error?: string })?.error ?? "";
+      expect(loggedError).not.toContain("secret_partman_tok");
+      expect(loggedError).not.toContain("\x1b");
+      expect(loggedError).toContain("'***'");
+      expect(loggedError.length).toBeLessThanOrEqual(1024);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("should share one response-scoped nonce across activity and crypto resources", async () => {
+    const nonceRe = /<untrusted_remote_content_([0-9a-f]{32})>/g;
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            pid: 1,
+            usename: "u-bad",
+            datname: "d-bad",
+            state: "active",
+            query_preview: "SELECT 1",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ state: "active", count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            blocker_pid: 2,
+            blocker_query: "UPDATE t SET a = 1",
+            blocked_pid: 1,
+            blocked_query: "SELECT 1",
+            blocked_duration: "00:00:05",
+          },
+        ],
+      });
+    const activity = createActivityResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const actJson = JSON.stringify(
+      await activity.handler("postgres://activity", mockContext),
+    );
+    const actNonces = new Set([...actJson.matchAll(nonceRe)].map((m) => m[1]));
+    expect(actNonces.size).toBe(1);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.3-beta" }] })
+      .mockResolvedValueOnce({ rows: [{ "?column?": "uuid" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            schema_name: "my-schema",
+            table_name: "my-table",
+            column_name: "my-col",
+            has_default: false,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const crypto = createCryptoResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const cryptoJson = (await crypto.handler(
+      "postgres://crypto",
+      mockContext,
+    )) as string;
+    const cryptoNonces = new Set(
+      [...cryptoJson.matchAll(nonceRe)].map((m) => m[1]),
+    );
+    expect(cryptoNonces.size).toBe(1);
+
+    // Error-path nonce sharing: activity blockingError and crypto result.error
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            pid: 1,
+            usename: "u-err",
+            datname: "d-err",
+            state: "active",
+            query_preview: "SELECT 1",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [{ state: "active", count: 1 }] })
+      .mockRejectedValueOnce(new Error("blocking query failed"));
+    const actErrJson = JSON.stringify(
+      await activity.handler("postgres://activity", mockContext),
+    );
+    const actErrNonces = new Set(
+      [...actErrJson.matchAll(nonceRe)].map((m) => m[1]),
+    );
+    expect(actErrNonces.size).toBe(1);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.3-err" }] })
+      .mockRejectedValueOnce(new Error("crypto query failed"));
+    const cryptoErrJson = (await crypto.handler(
+      "postgres://crypto",
+      mockContext,
+    )) as string;
+    const cryptoErrNonces = new Set(
+      [...cryptoErrJson.matchAll(nonceRe)].map((m) => m[1]),
+    );
+    expect(cryptoErrNonces.size).toBe(1);
+  });
 });
