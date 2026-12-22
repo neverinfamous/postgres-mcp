@@ -7509,7 +7509,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
   });
 
   it("emits truncation recommendation in postgis and vector resources when index catalog hits LIMIT 500", async () => {
-    const truncatedRows = Array.from({ length: 500 }, (_, i) => ({
+    const truncatedRows = Array.from({ length: 501 }, (_, i) => ({
       indexname: `idx_${String(i)}`,
     }));
 

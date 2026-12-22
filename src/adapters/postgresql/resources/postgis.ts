@@ -187,7 +187,7 @@ async function fetchSpatialIndexes(
        AND ty.typname IN ('geometry', 'geography')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
      ORDER BY n.nspname, t.relname, i.relname
-     LIMIT 200`,
+     LIMIT 201`,
   );
 
   return (indexResult.rows ?? []).map((row) => ({
@@ -387,7 +387,7 @@ async function populatePostgisData(
     fetchSpatialColumns(adapter),
     fetchSpatialIndexes(adapter),
     adapter.executeQuery(
-      `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 500`,
+      `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 501`,
     ),
   ]);
   const fullVersion = versionRes?.rows?.[0]?.["version"];
@@ -396,18 +396,19 @@ async function populatePostgisData(
   result.geographyCount = colRes.geographyCount;
   result.columnCount = colRes.spatialColumns.length;
   result.geometryCount = result.columnCount - colRes.geographyCount;
-  result.indexes = idxRes;
-  result.indexCount = idxRes.length;
+  const cappedIdx = idxRes.slice(0, 200);
+  result.indexes = cappedIdx;
+  result.indexCount = cappedIdx.length;
 
   const existingIdxRows = existingIdxRes.rows ?? [];
-  // [INVARIANT]: Suppress unindexed suggestions when index queries hit LIMIT to avoid false positives.
+  // [INVARIANT]: Suppress unindexed suggestions when index queries exceed LIMIT to avoid false positives.
   const catalogsTruncated =
-    idxRes.length >= 200 || existingIdxRows.length >= 500;
+    idxRes.length > 200 || existingIdxRows.length > 500;
   const { unindexedColumns, smallTableCount } = catalogsTruncated
     ? { unindexedColumns: [], smallTableCount: 0 }
     : findUnindexedSpatialColumns(
         colRes.spatialColumns,
-        idxRes,
+        cappedIdx,
         existingIdxRows,
       );
   result.unindexedColumns = unindexedColumns;

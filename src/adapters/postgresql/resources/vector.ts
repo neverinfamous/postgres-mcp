@@ -140,7 +140,7 @@ async function fetchVectorIndexes(
      WHERE am.amname IN ('hnsw', 'ivfflat')
        AND n.nspname NOT IN ('pg_catalog', 'information_schema')
      ORDER BY n.nspname, t.relname, i.relname
-     LIMIT 200`,
+     LIMIT 201`,
   );
 
   return (indexResult.rows ?? []).map((row) => ({
@@ -396,25 +396,26 @@ export function createVectorResource(
           fetchVectorColumns(adapter),
           fetchVectorIndexes(adapter),
           adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 500`,
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 501`,
           ),
         ]);
         const vectorColumns = colRes.vectorColumns;
+        const cappedIndexes = indexes.slice(0, 200);
         const existingIdxRows = existingIdxRes.rows ?? [];
-        // [INVARIANT]: Suppress unindexed suggestions when index queries hit LIMIT to avoid false positives.
+        // [INVARIANT]: Suppress unindexed suggestions when index queries exceed LIMIT to avoid false positives.
         const catalogsTruncated =
-          indexes.length >= 200 || existingIdxRows.length >= 500;
+          indexes.length > 200 || existingIdxRows.length > 500;
         const { unindexedColumns, smallTableCount } = catalogsTruncated
           ? { unindexedColumns: [], smallTableCount: 0 }
           : findUnindexedVectorColumns(
               vectorColumns,
-              indexes,
+              cappedIndexes,
               existingIdxRows,
             );
         populateFencedVectorData(
           result,
           vectorColumns,
-          indexes,
+          cappedIndexes,
           unindexedColumns,
           smallTableCount,
           nonce,
