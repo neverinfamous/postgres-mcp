@@ -416,7 +416,10 @@ export async function validateDumpTargets(
         )
       : Promise.resolve(null),
   ]);
-  if (schema !== undefined && schemaRes?.rows?.length === 0) {
+  if (
+    schema !== undefined &&
+    (schemaRes?.rows === undefined || schemaRes.rows.length === 0)
+  ) {
     throw new Error(`Schema "${schema}" does not exist`);
   }
   if (

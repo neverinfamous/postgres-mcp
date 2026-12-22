@@ -265,7 +265,7 @@ DROP TABLE IF EXISTS stress_my_test_table;
     - `rowCountSnapshot: 2` (row count at snapshot time; omitted if `-1` at snapshot time)
     - `rowCountCurrent: 0` (table was truncated twice, now 0 rows or 1 depending on test state)
     - `summary` string describes the row count change
-    - `hasDrift` is `true` if any schema drift exists OR `volumeDrift` row counts or sizes differ
+    - Top-level `hasDrift` is `true` if any schema drift exists OR `volumeDrift` row counts or sizes differ
 17. Verify `sizeBytesSnapshot` and `sizeBytesCurrent` are optional and omitted (never `null`) if size data is unavailable
 
 ### Category 3: restoreAs Non-Destructive Restore
