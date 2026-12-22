@@ -33,6 +33,7 @@ import { createSettingsResource } from "../settings.js";
 import { createTablesResource } from "../tables.js";
 import { createInsightsResource } from "../insights.js";
 import { createDocstoreResource } from "../docstore.js";
+import { logger } from "../../../../utils/logger.js";
 
 describe("Health Resource", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
@@ -7024,6 +7025,14 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     };
     expect(vecRes.error).toBeUndefined();
     expect(vecRes.unindexedColumns).toHaveLength(1);
+    for (const sql of [
+      vecRes.unindexedColumns[0]?.suggestedHnswSql ?? "",
+      vecRes.unindexedColumns[0]?.suggestedIvfflatSql ?? "",
+    ]) {
+      const idxMatch = /CREATE INDEX IF NOT EXISTS "([^"]+)"/.exec(sql);
+      expect(idxMatch?.[1]).toBeDefined();
+      expect(Buffer.byteLength(idxMatch?.[1] ?? "", "utf8")).toBeLessThanOrEqual(63);
+    }
     const nonces = new Set(
       [...vecStr.matchAll(/<untrusted_remote_content_([0-9a-f]{32})>/g)].map(
         (m) => m[1],
@@ -7064,6 +7073,11 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     };
     expect(pgisRes.error).toBeUndefined();
     expect(pgisRes.unindexedColumns).toHaveLength(1);
+    const gistMatch = /CREATE INDEX IF NOT EXISTS "([^"]+)"/.exec(
+      pgisRes.unindexedColumns[0]?.suggestedGistSql ?? "",
+    );
+    expect(gistMatch?.[1]).toBeDefined();
+    expect(Buffer.byteLength(gistMatch?.[1] ?? "", "utf8")).toBeLessThanOrEqual(63);
 
     // Docstore resource (M5 + M6)
     mockAdapter.executeQuery.mockRejectedValueOnce(new Error("boom-secret"));
@@ -7186,10 +7200,19 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     const replication = createReplicationResource(
       mockAdapter as unknown as PostgresAdapter,
     );
-    const replRes = (await replication.handler(
-      "postgres://replication",
-      mockContext,
-    )) as { walStatus: { note?: string } };
-    expect(replRes.walStatus.note).toBe("WAL position unavailable");
+    const warnSpy = vi.spyOn(logger, "warn");
+    try {
+      const replRes = (await replication.handler(
+        "postgres://replication",
+        mockContext,
+      )) as { walStatus: { note?: string } };
+      expect(replRes.walStatus.note).toBe("WAL position unavailable");
+      expect(warnSpy).toHaveBeenCalledWith(
+        "Primary WAL position lookup failed",
+        expect.objectContaining({ error: expect.stringContaining("connection reset") }),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 });
