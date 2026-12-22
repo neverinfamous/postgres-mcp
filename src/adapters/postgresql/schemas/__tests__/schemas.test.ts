@@ -3328,6 +3328,16 @@ describe("StatsPercentilesSchema", () => {
     expect(result.percentiles).toEqual([0.001, 0.5]);
     expect(result._percentileScaleWarning).toContain("Mixed percentile");
   });
+
+  it("should not emit mixed percentile scale warning for integer 1 on 0-100 scale", () => {
+    const result = StatsPercentilesSchema.parse({
+      table: "sales",
+      column: "amount",
+      percentiles: [1, 50, 99],
+    });
+    expect(result.percentiles).toEqual([0.01, 0.5, 0.99]);
+    expect(result._percentileScaleWarning).toBeUndefined();
+  });
 });
 
 describe("StatsCorrelationSchema (preprocessCorrelationParams)", () => {

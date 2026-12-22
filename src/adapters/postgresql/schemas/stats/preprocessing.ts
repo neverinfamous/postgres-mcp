@@ -68,7 +68,7 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
       );
       result["percentiles"] = pctiles;
       const hasValuesInZeroToOne = pctiles.some(
-        (p) => typeof p === "number" && p > 0 && p <= 1,
+        (p) => typeof p === "number" && p > 0 && p < 1,
       );
       const hasValuesOver1 = pctiles.some(
         (p) => typeof p === "number" && p > 1,
@@ -77,7 +77,7 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
         (p) => typeof p === "number" && p > 100,
       );
 
-      // Detect mixed scales: some values in 0-1 range and some in 1-100 range
+      // Detect mixed scales: some fractional values in (0, 1) and some values > 1 (1 is valid on 0-100)
       // This produces unexpected keys (e.g., [0.1, 50] → p0, p50 not p10, p50)
       if (hasValuesInZeroToOne && hasValuesOver1 && !hasValuesOver100) {
         result["_percentileScaleWarning"] =
