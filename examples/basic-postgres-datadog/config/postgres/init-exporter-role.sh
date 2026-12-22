@@ -17,6 +17,8 @@ END
 $$;
 RESET app.exporter_pass;
 
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+GRANT USAGE ON SCHEMA public TO metrics_exporter;
 GRANT pg_monitor TO metrics_exporter;
 
 DO $$

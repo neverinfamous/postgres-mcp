@@ -22,9 +22,17 @@ try {
   process.exit(1);
 }
 
+let failed = false;
 for (const d of dashboards) {
-  const targetPath = join(dashboardsDir, d.file);
-  const json = fetchDashboardPortableJson(d.id);
-  const changed = writeIfChanged(targetPath, json);
-  console.log(`${changed ? "Updated" : "Unchanged"}: ${d.file}`);
+  try {
+    const targetPath = join(dashboardsDir, d.file);
+    const json = fetchDashboardPortableJson(d.id);
+    const changed = writeIfChanged(targetPath, json);
+    console.log(`${changed ? "Updated" : "Unchanged"}: ${d.file}`);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`Error backing up ${d.file}: ${msg}`);
+    failed = true;
+  }
 }
+if (failed) process.exit(1);

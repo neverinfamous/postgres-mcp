@@ -12,3 +12,5 @@ PostgreSQL 18.7 Primary (`127.0.0.1:5432`) + Hot-Standby Streaming Replica (`127
 cp .env.example .env
 docker compose up -d
 ```
+
+> **Datadog Secret Handles (`ENC[...]`)**: Autodiscovery labels intentionally use `ENC[...]` placeholders instead of plaintext passwords or bearer tokens so credentials never appear in `docker inspect`. Configure `DD_SECRET_BACKEND_COMMAND` on `datadog-agent` (or substitute your secret manager backend) before enabling live Datadog checks.

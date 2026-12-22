@@ -11,7 +11,7 @@ if [ ! -s "${DATA_DIR}/PG_VERSION" ]; then
   until pg_isready -h "${POSTGRES_PRIMARY_HOST}" -U "${POSTGRES_USER}"; do
     sleep 2
   done
-  su - postgres -c "PGPASSWORD='${PGPASSWORD}' pg_basebackup -h '${POSTGRES_PRIMARY_HOST}' -D '${DATA_DIR}' -U '${POSTGRES_USER}' -Fp -Xs -P -R"
+  gosu postgres pg_basebackup -h "$POSTGRES_PRIMARY_HOST" -D "$DATA_DIR" -U "$POSTGRES_USER" -Fp -Xs -P -R
 fi
 
 exec docker-entrypoint.sh postgres -c hot_standby=on

@@ -10,3 +10,5 @@ docker compose up -d
 ```
 
 Point your MCP client at `postgresql://postgres:postgres@127.0.0.1:5432/postgres` with `--audit-log ./logs/mcp-audit.jsonl --audit-reads`. Import dashboards from `../dashboards/`.
+
+> **Datadog Secret Handles (`ENC[...]`)**: Autodiscovery labels intentionally use `ENC[...]` placeholders instead of plaintext passwords or bearer tokens so credentials never appear in `docker inspect`. Configure `DD_SECRET_BACKEND_COMMAND` on `datadog-agent` (or substitute your secret manager backend) before enabling live Datadog checks.

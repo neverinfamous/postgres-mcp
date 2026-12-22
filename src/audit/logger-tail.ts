@@ -6,7 +6,7 @@
  * diagnostics to stderr rather than failing silently.
  */
 
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, type Stats } from "node:fs";
 import { open } from "node:fs/promises";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
@@ -30,7 +30,7 @@ export async function readRecentAuditJsonlWithMeta(opts: {
   count: number;
   tailReadBytes: number;
   allowedIoRoots: readonly string[] | undefined;
-  assertNotSymlink: (targetPath: string) => Promise<unknown>;
+  assertNotSymlink: (targetPath: string) => Promise<Stats | null>;
   parseAuditEntry: (raw: unknown) => AuditEntry | null;
 }): Promise<AuditTailReadResult> {
   const count = Math.trunc(opts.count);
@@ -42,9 +42,8 @@ export async function readRecentAuditJsonlWithMeta(opts: {
       assertSafeIoPath(opts.logPath, opts.allowedIoRoots);
     }
     const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
-    if (noFollowFlag === 0) {
-      await opts.assertNotSymlink(opts.logPath);
-    }
+    const preStat =
+      noFollowFlag === 0 ? await opts.assertNotSymlink(opts.logPath) : null;
     // Open directly — avoids TOCTOU race between stat() and open()
     let fh: Awaited<ReturnType<typeof open>>;
     try {
@@ -60,6 +59,13 @@ export async function readRecentAuditJsonlWithMeta(opts: {
       // fstat on open descriptor — avoids path-based TOCTOU race
       const info = await fh.stat();
       if (!info.isFile()) return { entries: [], tailTruncated: false };
+      if (
+        preStat !== null &&
+        preStat.ino !== 0 &&
+        (info.dev !== preStat.dev || info.ino !== preStat.ino)
+      ) {
+        return { entries: [], tailTruncated: false };
+      }
       const fileSize = info.size;
       if (fileSize === 0) return { entries: [], tailTruncated: false };
 

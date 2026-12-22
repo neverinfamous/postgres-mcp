@@ -19,10 +19,21 @@ try {
   process.exit(1);
 }
 
+let failed = false;
 for (const d of dashboards) {
-  const filePath = join(dashboardsDir, d.file);
-  validateDashboardJson(filePath);
-  console.log(`Uploading ${d.file} -> ${d.id}...`);
-  execFileSync("pup", ["dashboards", "update", d.id, "--file", filePath, "-y"], { stdio: "inherit" });
-  console.log("  -> Successfully uploaded.");
+  try {
+    const filePath = join(dashboardsDir, d.file);
+    validateDashboardJson(filePath);
+    console.log(`Uploading ${d.file} -> ${d.id}...`);
+    execFileSync("pup", ["dashboards", "update", d.id, "--file", filePath, "-y"], {
+      stdio: "inherit",
+      timeout: 30_000,
+    });
+    console.log("  -> Successfully uploaded.");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`Error uploading ${d.file}: ${msg}`);
+    failed = true;
+  }
 }
+if (failed) process.exit(1);

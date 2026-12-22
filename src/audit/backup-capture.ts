@@ -13,6 +13,7 @@ import {
   asString,
   isRecord,
 } from "../utils/type-guards.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   quoteCatalogIdentifier,
   sanitizeTableName,
@@ -135,7 +136,7 @@ export async function buildTableDdl(
   } catch (seqErr) {
     const msg = seqErr instanceof Error ? seqErr.message : String(seqErr);
     process.stderr.write(
-      `[AUDIT-BACKUP] Sequence query failed for ${tableName}: ${msg}\n`,
+      `[AUDIT-BACKUP] Sequence query failed for ${sanitizeLogText(tableName)}: ${sanitizeLogText(msg)}\n`,
     );
   }
 
@@ -183,7 +184,7 @@ export async function captureVolumeMetadata(
     const qualifiedTable = sanitizeTableName(tableName, schemaName);
     const sizeResult = await adapter.executeQuery(
       `SELECT reltuples::bigint AS row_count,
-              relpages * current_setting('block_size')::int AS total_size_bytes
+              relpages::bigint * current_setting('block_size')::bigint AS total_size_bytes
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE c.relname = $1 AND n.nspname = $2`,
@@ -210,15 +211,19 @@ export async function captureVolumeMetadata(
     }
 
     const totalSizeBytes =
-      typeof sizeRow["total_size_bytes"] === "number"
-        ? sizeRow["total_size_bytes"]
+      sizeRow["total_size_bytes"] !== undefined
+        ? (asNullableNumber(sizeRow["total_size_bytes"]) ?? undefined)
         : undefined;
 
     return {
       ...(rowCount !== undefined && { rowCount }),
       ...(totalSizeBytes !== undefined && { totalSizeBytes }),
     };
-  } catch {
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `[AUDIT-BACKUP] Volume metadata query failed for ${sanitizeLogText(tableName)}: ${sanitizeLogText(msg)}\n`,
+    );
     return {};
   }
 }
@@ -280,8 +285,15 @@ export async function captureTableData(
         .join("\n");
       return { data, dataSkipped: false };
     }
-  } catch {
-    // Data capture is best-effort
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `[AUDIT-BACKUP] Data capture query failed for ${sanitizeLogText(tableName)}: ${sanitizeLogText(msg)}\n`,
+    );
+    return {
+      dataSkipped: true,
+      dataSkippedReason: "Data capture query failed",
+    };
   }
 
   return { dataSkipped: false };

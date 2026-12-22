@@ -6,9 +6,12 @@ Turnkey observability stack combining PostgreSQL 18.7 (`jsonlog` + least-privile
 ```bash
 cp .env.example .env
 # Set DD_API_KEY in .env (if using Datadog) and override MCP_EXPORTER_AUTH_TOKEN for non-local use.
+# Compose mounts secrets/mcp_exporter_auth_token as uid/gid 65534 (nobody) mode 0400 for Prometheus.
 mkdir -p secrets && printf '%s' "${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}" > secrets/mcp_exporter_auth_token && chmod 0400 secrets/mcp_exporter_auth_token
 docker compose up -d
 ```
+
+> **Datadog Secret Handles (`ENC[...]`)**: Autodiscovery labels intentionally use `ENC[...]` placeholders instead of plaintext passwords or bearer tokens so credentials never appear in `docker inspect`. Configure `DD_SECRET_BACKEND_COMMAND` on `datadog-agent` (or substitute your secret manager backend) before enabling live Datadog checks.
 
 ## Auto-Provisioned Grafana Dashboards (`5`)
 - **Postgres-MCP Tool, Pool & Cache Telemetry** (`grafana-dashboard.json`)

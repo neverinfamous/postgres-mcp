@@ -42,27 +42,32 @@ export function resolveDashboardIds(env = process.env) {
   });
 }
 
+export function validateDashboardObject(parsed, source) {
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.widgets)) {
+    throw new Error(`Invalid dashboard JSON (missing widgets array): ${source}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed, "pause_auto_refresh") && parsed.pause_auto_refresh === null) {
+    throw new Error(`Dashboard JSON contains null pause_auto_refresh (strip before upload): ${source}`);
+  }
+  return parsed;
+}
+
 export function validateDashboardJson(filePath) {
   if (!existsSync(filePath)) {
     throw new Error(`Dashboard file not found: ${filePath}`);
   }
   const raw = readFileSync(filePath, "utf8");
-  const parsed = JSON.parse(raw);
-  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.widgets)) {
-    throw new Error(`Invalid dashboard JSON (missing widgets array): ${filePath}`);
-  }
-  if (Object.prototype.hasOwnProperty.call(parsed, "pause_auto_refresh") && parsed.pause_auto_refresh === null) {
-    throw new Error(`Dashboard JSON contains null pause_auto_refresh (strip before upload): ${filePath}`);
-  }
-  return parsed;
+  return validateDashboardObject(JSON.parse(raw), filePath);
 }
 
 export function fetchDashboardPortableJson(dashboardId) {
-  return execFileSync(
+  const output = execFileSync(
     "pup",
     ["dashboards", "get", dashboardId, "--read-only", "-o", "json", "--jq", JQ_STRIP_METADATA],
-    { encoding: "utf8" },
+    { encoding: "utf8", timeout: 30_000 },
   );
+  validateDashboardObject(JSON.parse(output), `pup dashboards get ${dashboardId}`);
+  return output;
 }
 
 export function writeIfChanged(filePath, content) {

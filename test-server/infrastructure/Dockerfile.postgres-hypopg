@@ -21,16 +21,22 @@ RUN apt-get update \
         postgresql-${PG_MAJOR}-cron \
         # For pg_partman (partition management)
         postgresql-${PG_MAJOR}-partman \
-    # Build hypopg from source (not in apt for PG18)
-    && git clone --depth 1 https://github.com/HypoPG/hypopg.git /tmp/hypopg \
+    # Build hypopg from source (not in apt for PG18; pinned SHA for reproducibility)
+    && mkdir -p /tmp/hypopg \
     && cd /tmp/hypopg \
+    && git init -q \
+    && git fetch --depth 1 https://github.com/HypoPG/hypopg.git b11f08b8556d551115c9fd65cf304c290fdc9e64 \
+    && git checkout -q FETCH_HEAD \
     && make \
     && make install \
     && rm -rf /tmp/hypopg \
     && cd / \
-    # Build pg_stat_kcache from source (not in apt for PG18)
-    && git clone --depth 1 https://github.com/powa-team/pg_stat_kcache.git /tmp/pg_stat_kcache \
+    # Build pg_stat_kcache from source (not in apt for PG18; pinned SHA for reproducibility)
+    && mkdir -p /tmp/pg_stat_kcache \
     && cd /tmp/pg_stat_kcache \
+    && git init -q \
+    && git fetch --depth 1 https://github.com/powa-team/pg_stat_kcache.git 1e39814453ab747a3817cfdf4f6f6bd5c0fb9507 \
+    && git checkout -q FETCH_HEAD \
     && make \
     && make install \
     && rm -rf /tmp/pg_stat_kcache \
@@ -69,12 +75,13 @@ RUN echo "-- Enable core extensions" > /docker-entrypoint-initdb.d/01-extensions
     && echo "CREATE EXTENSION IF NOT EXISTS pg_cron;" >> /docker-entrypoint-initdb.d/01-extensions.sql \
     && echo "CREATE EXTENSION IF NOT EXISTS pg_partman;" >> /docker-entrypoint-initdb.d/01-extensions.sql
 
-# Create least-privilege Datadog monitoring role (pg_monitor + extension stats read access)
+# Create least-privilege Datadog monitoring role (pg_monitor + extension stats read access).
+# Password is intentionally unset here; run scripts/ensure-datadog-role.mjs with DD_PG_PASSWORD.
 RUN cat <<'EOF' > /docker-entrypoint-initdb.d/02-datadog.sql
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'datadog') THEN
-    CREATE ROLE datadog WITH LOGIN PASSWORD 'datadog';
+    CREATE ROLE datadog WITH LOGIN;
   END IF;
 END
 $$;

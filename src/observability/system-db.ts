@@ -13,6 +13,7 @@ import type { Database, Statement } from "better-sqlite3";
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
+import { safeChmod } from "../audit/backup-io.js";
 import { ErrorCategory } from "../types/error-types.js";
 import { PostgresMcpError } from "../types/errors.js";
 import { logger } from "../utils/logger.js";
@@ -108,6 +109,11 @@ export class SystemDb {
 
       initializeSystemDbSchema(db);
       if (this.config.dbPath !== ":memory:") {
+        if (process.platform !== "win32") {
+          await safeChmod(this.config.dbPath, 0o600);
+          await safeChmod(`${this.config.dbPath}-wal`, 0o600);
+          await safeChmod(`${this.config.dbPath}-shm`, 0o600);
+        }
         this.pruneInterval = setInterval(() => {
           this.pruneAsync();
         }, 5 * 60_000);
@@ -198,10 +204,13 @@ export class SystemDb {
   }
 
   queryRecentAuditLogs(limit: number): AuditEntry[] {
+    const safeLimit = Number.isFinite(limit)
+      ? Math.min(Math.max(1, Math.trunc(limit)), 1000)
+      : 50;
     const stmt = this.prepareCached(
       "SELECT * FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT ?",
     );
-    const rows: unknown[] = stmt.all(limit);
+    const rows: unknown[] = stmt.all(safeLimit);
     return rows.map((r) => mapSqliteRowToAuditEntry(r));
   }
 
@@ -210,8 +219,16 @@ export class SystemDb {
     totalCount: number;
   } {
     const { whereSql, params } = this.buildAuditWhereClause(filters);
-    const limit = Math.min(Math.max(1, Math.trunc(filters.limit ?? 50)), 1000);
-    const offset = Math.max(0, Math.trunc(filters.offset ?? 0));
+    const rawLimit =
+      typeof filters.limit === "number" && Number.isFinite(filters.limit)
+        ? filters.limit
+        : 50;
+    const rawOffset =
+      typeof filters.offset === "number" && Number.isFinite(filters.offset)
+        ? filters.offset
+        : 0;
+    const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), 1000);
+    const offset = Math.max(0, Math.trunc(rawOffset));
 
     const countRow: unknown = this.prepareCached(
       `SELECT COUNT(*) AS c FROM audit_logs ${whereSql}`,
@@ -229,6 +246,7 @@ export class SystemDb {
       )
       SELECT a.* FROM top_ids
       CROSS JOIN audit_logs a ON a.id = top_ids.id
+      ORDER BY a.timestamp DESC, a.id DESC
     `;
     const rows: unknown[] = this.prepareCached(dataSql).all(
       ...params,
@@ -245,6 +263,7 @@ export class SystemDb {
     tools: ReadonlyMap<string, MetricSummary>,
     resources: ReadonlyMap<string, ResourceMetricSummary>,
     cache?: CacheMetricSummary,
+    maxAuditId?: number,
   ): void {
     saveMetricsSnapshotToDb(
       this.getDb(),
@@ -252,6 +271,7 @@ export class SystemDb {
       tools,
       resources,
       cache,
+      maxAuditId,
     );
   }
 

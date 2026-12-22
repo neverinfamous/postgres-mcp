@@ -29,6 +29,7 @@ export function saveMetricsSnapshotToDb(
   tools: ReadonlyMap<string, MetricSummary>,
   resources: ReadonlyMap<string, ResourceMetricSummary>,
   cache?: CacheMetricSummary,
+  maxAuditId?: number,
 ): void {
   const now = new Date().toISOString();
   const toolStmt = prepareCached(`
@@ -73,13 +74,27 @@ export function saveMetricsSnapshotToDb(
     ) {
       cacheStmt.run(now, cache.hits, cache.misses, cache.items, cache.evictions);
     }
-    // Atomically record the exact audit_logs watermark covered by this snapshot
-    // so crash recovery or sibling startups never miss un-flushed tail rows.
-    prepareCached(`
-      INSERT INTO snapshot_meta (id, max_audit_id)
-      VALUES (1, (SELECT COALESCE(MAX(id), 0) FROM audit_logs))
-      ON CONFLICT(id) DO UPDATE SET max_audit_id = excluded.max_audit_id
-    `).run();
+    // [INVARIANT]: When the caller supplies a synced watermark (`maxAuditId > 0`),
+    // persist it directly so flushing never jumps past un-synced sibling `audit_logs`
+    // rows. On initial bootstrap (`0` or omitted), fall back to `MAX(id)` so
+    // pre-existing rows are not replayed on top of the first hydrated snapshot.
+    if (
+      typeof maxAuditId === "number" &&
+      Number.isFinite(maxAuditId) &&
+      maxAuditId > 0
+    ) {
+      prepareCached(`
+        INSERT INTO snapshot_meta (id, max_audit_id)
+        VALUES (1, ?)
+        ON CONFLICT(id) DO UPDATE SET max_audit_id = excluded.max_audit_id
+      `).run(Math.trunc(maxAuditId));
+    } else {
+      prepareCached(`
+        INSERT INTO snapshot_meta (id, max_audit_id)
+        VALUES (1, (SELECT COALESCE(MAX(id), 0) FROM audit_logs))
+        ON CONFLICT(id) DO UPDATE SET max_audit_id = excluded.max_audit_id
+      `).run();
+    }
   }).immediate();
 }
 
@@ -117,7 +132,13 @@ export function loadLatestMetricsSnapshotFromDb(
     const metaRow: unknown = prepareCached(
       "SELECT max_audit_id FROM snapshot_meta WHERE id = 1",
     ).get();
-    const maxAuditId = isRecord(metaRow) ? asNumber(metaRow["max_audit_id"]) : 0;
+    let maxAuditId = isRecord(metaRow) ? asNumber(metaRow["max_audit_id"]) : 0;
+    if (!isRecord(metaRow) && (toolRows.length > 0 || resRows.length > 0)) {
+      const fallbackRow: unknown = prepareCached(
+        "SELECT COALESCE(MAX(id), 0) AS max_id FROM audit_logs",
+      ).get();
+      maxAuditId = isRecord(fallbackRow) ? asNumber(fallbackRow["max_id"]) : 0;
+    }
 
     return {
       tools: mapPersistedToolRows(toolRows),
@@ -138,14 +159,19 @@ export function queryAuditDeltaRowsFromDb(
   afterId: number,
   limit = 1000,
 ): AuditDeltaRow[] {
-  const safeLimit = Math.min(Math.max(1, Math.trunc(limit)), 1000);
+  const safeLimit = Number.isFinite(limit)
+    ? Math.min(Math.max(1, Math.trunc(limit)), 1000)
+    : 1000;
+  const safeAfterId = Number.isFinite(afterId)
+    ? Math.max(0, Math.trunc(afterId))
+    : 0;
   const rows: unknown[] = prepareCached(`
     SELECT id, requestId, tool, durationMs, success, inputTokens, tokenEstimate, errorCategory
     FROM audit_logs
     WHERE id > ?
     ORDER BY id ASC
     LIMIT ?
-  `).all(Math.max(0, Math.trunc(afterId)), safeLimit);
+  `).all(safeAfterId, safeLimit);
 
   const out: AuditDeltaRow[] = [];
   for (const r of rows) {

@@ -52,7 +52,11 @@ function parseStrictHostHeader(hostHeader: string): string | null {
     if (closeIdx <= 1) return null;
     const ipv6Host = trimmed.slice(1, closeIdx).toLowerCase();
     const rest = trimmed.slice(closeIdx + 1);
-    if (rest !== "" && !/^:\d{1,5}$/.test(rest)) return null;
+    if (rest !== "") {
+      if (!/^:\d{1,5}$/.test(rest)) return null;
+      const portNum = Number(rest.slice(1));
+      if (portNum < 1 || portNum > 65535) return null;
+    }
     return ipv6Host;
   }
 

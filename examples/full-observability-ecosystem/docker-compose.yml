@@ -175,9 +175,13 @@ services:
       - "127.0.0.1:9092:9090"
     volumes:
       - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      # Create a gitignored 0400 file containing MCP_EXPORTER_AUTH_TOKEN before starting.
-      - ./secrets/mcp_exporter_auth_token:/etc/prometheus/secrets/mcp_exporter_auth_token:ro
       - pg-prometheus-data:/prometheus
+    secrets:
+      - source: mcp_exporter_auth_token
+        target: /etc/prometheus/secrets/mcp_exporter_auth_token
+        uid: "65534"
+        gid: "65534"
+        mode: 0400
     security_opt:
       - no-new-privileges:true
     extra_hosts:
@@ -417,3 +421,9 @@ volumes:
   pg-grafana-data:
   pg-dozzle-data:
     name: pg-dozzle-data
+
+secrets:
+  mcp_exporter_auth_token:
+    # Create a gitignored file containing MCP_EXPORTER_AUTH_TOKEN before starting.
+    # Mounted as uid/gid 65534 (nobody) mode 0400 so prom/prometheus can read it safely.
+    file: ./secrets/mcp_exporter_auth_token

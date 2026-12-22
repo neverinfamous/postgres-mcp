@@ -48,7 +48,10 @@ function parsePersistedCategories(
     const map = new Map<MetricErrorCategory, number>();
     for (const [k, v] of Object.entries(parsed)) {
       if (typeof v === "number" && v > 0) {
-        map.set(normalizeMetricErrorCategory(k), clampNonNegativeInt(v));
+        const count = clampNonNegativeInt(v);
+        if (count <= 0) continue;
+        const cat = normalizeMetricErrorCategory(k);
+        map.set(cat, (map.get(cat) ?? 0) + count);
       }
     }
     return map.size > 0 ? map : null;

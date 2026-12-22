@@ -28,6 +28,23 @@ import type {
 } from "../observability/system-db.js";
 import type { AuditConfig, AuditEntry } from "./types.js";
 
+/**
+ * [INVARIANT]: `open(..., O_CREAT, 0o600)` only applies mode on newly created
+ * files. Calling `fh.chmod(0o600)` on the open descriptor tightens pre-existing
+ * POSIX audit logs without a path-based `chmod()` symlink/TOCTOU race (skips `win32`).
+ */
+async function ensurePrivateFileMode(
+  fh: Awaited<ReturnType<typeof open>>,
+  mode: number,
+): Promise<void> {
+  if (process.platform === "win32" || (mode & 0o777) === 0o600) return;
+  try {
+    await fh.chmod(0o600);
+  } catch {
+    // Non-fatal: best-effort permission tightening on pre-existing files
+  }
+}
+
 /** Maximum entries to buffer before forcing a flush */
 const BUFFER_HIGH_WATER = 50;
 
@@ -54,6 +71,7 @@ export class AuditLogger {
   readonly config: AuditConfig;
 
   private buffer: string[] = [];
+  private bufferHead = 0;
   private sqliteQueue: AuditEntry[] = [];
   private sqliteQueueHead = 0;
   private sqliteEnabled = true;
@@ -134,6 +152,13 @@ export class AuditLogger {
     if (this.closed || !this.config.enabled) return;
 
     this.buffer.push(serializeAuditLine(entry));
+    if (this.buffer.length - this.bufferHead > MAX_BUFFER_ENTRIES) {
+      this.bufferHead++;
+      if (this.bufferHead >= MAX_BUFFER_ENTRIES) {
+        this.buffer = this.buffer.slice(this.bufferHead);
+        this.bufferHead = 0;
+      }
+    }
     if (this.sqliteEnabled && !this.stderrMode) {
       this.sqliteQueue.push(entry);
       if (this.sqliteQueue.length - this.sqliteQueueHead > MAX_BUFFER_ENTRIES) {
@@ -145,7 +170,7 @@ export class AuditLogger {
       }
     }
 
-    if (this.buffer.length >= BUFFER_HIGH_WATER && this.activeFlush === null) {
+    if (this.buffer.length - this.bufferHead >= BUFFER_HIGH_WATER && this.activeFlush === null) {
       void this.flush();
     }
   }
@@ -162,7 +187,7 @@ export class AuditLogger {
       return this.flush();
     }
 
-    if (this.buffer.length === 0) {
+    if (this.buffer.length - this.bufferHead === 0) {
       this.flushSqliteQueue();
       return;
     }
@@ -171,8 +196,10 @@ export class AuditLogger {
       const rotation = await this.rotateIfNeeded();
 
       // Swap the buffer so new entries can accumulate while we write
-      const lines = this.buffer;
+      const lines =
+        this.bufferHead > 0 ? this.buffer.slice(this.bufferHead) : this.buffer;
       this.buffer = [];
+      this.bufferHead = 0;
 
       try {
         if (this.stderrMode) {
@@ -206,6 +233,7 @@ export class AuditLogger {
             ) {
               throw new Error("Refusing to write to audit log file replaced between lstat and open");
             }
+            await ensurePrivateFileMode(fh, fileStat.mode);
             await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
           } finally {
             await fh.close();
@@ -217,11 +245,14 @@ export class AuditLogger {
         const message = err instanceof Error ? err.message : String(err);
         process.stderr.write(`[AUDIT] Write failed: ${sanitizeLogText(message)}\n`);
         // Re-queue failed lines up to MAX_BUFFER_ENTRIES to prevent OOM
-        const combined = [...lines, ...this.buffer];
+        const pendingBuffer =
+          this.bufferHead > 0 ? this.buffer.slice(this.bufferHead) : this.buffer;
+        const combined = [...lines, ...pendingBuffer];
         this.buffer =
           combined.length > MAX_BUFFER_ENTRIES
             ? combined.slice(combined.length - MAX_BUFFER_ENTRIES)
             : combined;
+        this.bufferHead = 0;
       }
     };
 

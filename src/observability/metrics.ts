@@ -62,7 +62,12 @@ export class MetricsRegistry {
   private maxSeenAuditId = 0;
   private readonly localRequestIds = new Map<string, number>();
 
+  // [INVARIANT]: `preRegisterTools`/`preRegisterResources` bump only `prefixVersion`
+  // to invalidate the cached Prometheus static prefix without marking the registry
+  // dirty for `SystemDb` flushes. `toPrometheus()` sums `dirtyVersion + prefixVersion`
+  // so neither counter can be collapsed or omitted safely.
   private dirtyVersion = 0;
+  private prefixVersion = 0;
   private lastFlushedVersion = 0;
   private cachedPrefixVersion = -1;
   private cachedPrefixText = "";
@@ -129,6 +134,7 @@ export class MetricsRegistry {
         this.getToolSnapshot(true),
         this.getResourceSnapshot(),
         this.getCacheSnapshot(),
+        this.maxSeenAuditId,
       );
       this.lastFlushedVersion = this.dirtyVersion;
     } catch (err: unknown) {
@@ -205,6 +211,7 @@ export class MetricsRegistry {
     this.localRequestIds.clear();
     this.maxSeenAuditId = 0;
     this.dirtyVersion++;
+    this.prefixVersion++;
     this.lastFlushedVersion = this.dirtyVersion;
     this.cachedPrefixVersion = -1;
   }
@@ -217,7 +224,7 @@ export class MetricsRegistry {
         changed = true;
       }
     }
-    if (changed) this.dirtyVersion++;
+    if (changed) this.prefixVersion++;
   }
 
   preRegisterResources(uris: readonly string[]): void {
@@ -228,7 +235,7 @@ export class MetricsRegistry {
         changed = true;
       }
     }
-    if (changed) this.dirtyVersion++;
+    if (changed) this.prefixVersion++;
   }
 
   recordToolCall(
@@ -391,9 +398,10 @@ export class MetricsRegistry {
   }
 
   toPrometheus(): string {
-    if (this.cachedPrefixVersion !== this.dirtyVersion) {
+    const currentPrefixVersion = this.dirtyVersion + this.prefixVersion;
+    if (this.cachedPrefixVersion !== currentPrefixVersion) {
       this.cachedPrefixText = formatPrometheusStaticPrefix(this);
-      this.cachedPrefixVersion = this.dirtyVersion;
+      this.cachedPrefixVersion = currentPrefixVersion;
     }
     const tail = formatPrometheusRuntimeTail(this);
     return this.cachedPrefixText.length > 0
