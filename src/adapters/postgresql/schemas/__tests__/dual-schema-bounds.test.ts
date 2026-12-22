@@ -38,7 +38,7 @@ import {
   StatsPercentilesSchemaBase,
   StatsSamplingSchemaBase,
 } from "../stats/base-schemas.js";
-import { StatsHypothesisSchema } from "../stats/input.js";
+import { StatsHypothesisSchema, StatsPercentilesSchema } from "../stats/input.js";
 import {
   ListViewsSchema,
   ListViewsSchemaBase,
@@ -306,5 +306,29 @@ describe("dual-schema registration vs. handler bounds", () => {
       extraDynamicField: "ok",
     });
     expect(parsedDetails.success).toBe(true);
+  });
+
+  it("coerces string elements in StatsPercentilesSchema percentiles and rejects invalid strings", () => {
+    const unit = StatsPercentilesSchema.parse({
+      table: "t",
+      column: "v",
+      percentiles: ["0.25", "0.5"],
+    });
+    expect(unit.percentiles).toEqual([0.25, 0.5]);
+
+    const pct = StatsPercentilesSchema.parse({
+      table: "t",
+      column: "v",
+      fractions: ["25", "50"],
+    });
+    expect(pct.percentiles).toEqual([0.25, 0.5]);
+
+    expect(
+      StatsPercentilesSchema.safeParse({
+        table: "t",
+        column: "v",
+        percentiles: ["abc"],
+      }).success,
+    ).toBe(false);
   });
 });

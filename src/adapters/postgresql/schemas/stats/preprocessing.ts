@@ -72,7 +72,10 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
       // Determine format: if ALL values are in 0-1, treat as already normalized
       // If ANY value > 1 (but <= 100), treat as 0-100 format and divide all by 100
       // If ANY value > 100, it's an error (will be caught by refine validation after normalization)
-      const pctiles: unknown[] = result["percentiles"];
+      const pctiles: unknown[] = result["percentiles"].map((p) =>
+        coerceStrictNumber(p),
+      );
+      result["percentiles"] = pctiles;
       const hasValuesInZeroToOne = pctiles.some(
         (p) => typeof p === "number" && p > 0 && p <= 1,
       );
