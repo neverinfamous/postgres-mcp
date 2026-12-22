@@ -256,15 +256,14 @@ Test distance calculations between cities (e.g., New York ↔ London).
 4. 🔴 `pg_distance({table: "nonexistent_xyz", column: "geom", lat: 0, lng: 0, distance: 100})` → `{success: false, error: "..."}` handler error
 5. 🔴 `pg_distance({table: "test_locations", column: "location", lat: 40.7128, lng: -74.006, distance: "abc"})` → must NOT return raw MCP `-32602` error — must return `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 
-6. `pg_point_in_polygon()` → verify happy path expected behavior
-7. 🔴 `pg_point_in_polygon({})` → verify structured P154 error response or valid defaults
-8. `pg_buffer()` → verify happy path expected behavior
-9. 🔴 `pg_buffer({})` → verify structured P154 error response or valid defaults
-10. `pg_intersection()` → verify happy path expected behavior
-11. 🔴 `pg_intersection({})` → verify structured P154 error response or valid defaults
-12. `pg_postgis_create_extension()` → verify happy path expected behavior
-13. 🔴 `pg_postgis_create_extension({})` → verify structured P154 error response or valid defaults
-14. `pg_geometry_column()` → verify happy path expected behavior
-15. 🔴 `pg_geometry_column({})` → verify structured P154 error response or valid defaults
-16. `pg_spatial_index()` → verify happy path expected behavior
-17. 🔴 `pg_spatial_index({})` → verify structured P154 error response or valid defaults
+6. `pg_point_in_polygon({table: "test_locations", column: "location", point: {lat: 40.7128, lng: -74.006}})` → verify boolean containment response (or empty match for point column)
+7. 🔴 `pg_point_in_polygon({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+8. `pg_buffer({table: "test_locations", column: "location", distance: 1000})` → verify GeoJSON/WKT buffered rows returned
+9. 🔴 `pg_buffer({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+10. `pg_intersection({table: "test_locations", column: "location", geometry: "POLYGON((-75 40, -73 40, -73 42, -75 42, -75 40))"})` → verify intersecting rows returned
+11. 🔴 `pg_intersection({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+12. `pg_postgis_create_extension()` → verify idempotent success
+13. `pg_geometry_column({table: "temp_geo_test", column: "geom", srid: 4326})` (create `temp_geo_test(id serial primary key)` first, `DROP` after) → verify column added
+14. 🔴 `pg_geometry_column({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
+15. `pg_spatial_index({table: "temp_geo_test", column: "geom"})` (drop `temp_geo_test` after) → verify GiST index created
+16. 🔴 `pg_spatial_index({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`

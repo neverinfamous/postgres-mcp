@@ -191,6 +191,13 @@ function findUnindexedVectorColumns(
   return { unindexedColumns, smallTableCount };
 }
 
+function fenceQualifiedColumn(qualified: string): string {
+  const parts = qualified.split(".");
+  return parts.length === 3
+    ? parts.map((p) => fenceMetadataIdentifier(p)).join(".")
+    : fenceMetadataIdentifier(qualified);
+}
+
 function populateVectorRecommendations(
   result: VectorResourceData,
   smallTableCount: number,
@@ -203,7 +210,7 @@ function populateVectorRecommendations(
   if (result.unindexedColumns.length > 0) {
     const columnNames = result.unindexedColumns
       .slice(0, 3)
-      .map((c) => c.column)
+      .map((c) => fenceQualifiedColumn(c.column))
       .join(", ");
     const ellipsis = result.unindexedColumns.length > 3 ? "..." : "";
     result.recommendations.push(
@@ -222,7 +229,7 @@ function populateVectorRecommendations(
     );
     if (col.rowCount > 100000 && isUnindexed) {
       result.recommendations.push(
-        `Large unindexed vector column: ${col.table}.${col.column} (${String(col.rowCount)} rows). HNSW index strongly recommended.`,
+        `Large unindexed vector column: ${fenceMetadataIdentifier(col.table)}.${fenceMetadataIdentifier(col.column)} (${String(col.rowCount)} rows). HNSW index strongly recommended.`,
       );
     }
   }
@@ -286,18 +293,11 @@ function populateFencedVectorData(
     column: fenceMetadataIdentifier(idx.column),
     options: idx.options !== null ? fenceMetadataSqlExpr(idx.options) : null,
   }));
-  result.unindexedColumns = unindexedColumns.map((u) => {
-    const parts = u.column.split(".");
-    const fencedColumn =
-      parts.length === 3
-        ? parts.map((p) => fenceMetadataIdentifier(p)).join(".")
-        : fenceMetadataIdentifier(u.column);
-    return {
-      column: fencedColumn,
-      suggestedHnswSql: fenceMetadataSqlExpr(u.suggestedHnswSql),
-      suggestedIvfflatSql: fenceMetadataSqlExpr(u.suggestedIvfflatSql),
-    };
-  });
+  result.unindexedColumns = unindexedColumns.map((u) => ({
+    column: fenceQualifiedColumn(u.column),
+    suggestedHnswSql: fenceMetadataSqlExpr(u.suggestedHnswSql),
+    suggestedIvfflatSql: fenceMetadataSqlExpr(u.suggestedIvfflatSql),
+  }));
   if (tempResult.indexTypeGuidance !== undefined) {
     result.indexTypeGuidance = tempResult.indexTypeGuidance;
   }
