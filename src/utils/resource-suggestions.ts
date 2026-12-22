@@ -13,7 +13,22 @@
 // Types
 // ============================================================================
 
-import { quoteCatalogIdentifier } from "./identifiers.js";
+import {
+  InvalidIdentifierError,
+  quoteCatalogIdentifier,
+} from "./identifiers.js";
+
+function tryQuoteCatalogTarget(
+  schema: string,
+  relation: string,
+): string | null {
+  try {
+    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(relation)}`;
+  } catch (err: unknown) {
+    if (err instanceof InvalidIdentifierError) return null;
+    throw err;
+  }
+}
 
 /** A single actionable suggestion for agents */
 export interface Suggestion {
@@ -114,19 +129,27 @@ export function generateVacuumSuggestions(
           : 0;
 
     const qualified = `${table.schemaname}.${table.relname}`;
-    const quotedTarget = `${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.relname)}`;
+    let quotedTarget: string | null | undefined;
+    const getQuotedTarget = (): string | null => {
+      if (quotedTarget === undefined) {
+        quotedTarget = tryQuoteCatalogTarget(table.schemaname, table.relname);
+      }
+      return quotedTarget;
+    };
 
     if (deadRatio >= thresholds.deadTupleRatioCritical) {
+      const target = getQuotedTarget();
       suggestions.push({
         severity: "critical",
         message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples (${String(table.n_dead_tup)} dead / ${String(table.n_live_tup)} live)`,
-        action: `VACUUM ANALYZE ${quotedTarget};`,
+        ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
       });
     } else if (deadRatio >= thresholds.deadTupleRatioWarning) {
+      const target = getQuotedTarget();
       suggestions.push({
         severity: "warning",
         message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples`,
-        action: `VACUUM ANALYZE ${quotedTarget};`,
+        ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
       });
     }
 
@@ -137,10 +160,11 @@ export function generateVacuumSuggestions(
       table.last_autovacuum === null &&
       table.n_live_tup > 100
     ) {
+      const target = getQuotedTarget();
       suggestions.push({
         severity: "warning",
         message: `${qualified}: Never vacuumed (${String(table.n_live_tup)} live rows)`,
-        action: `VACUUM ANALYZE ${quotedTarget};`,
+        ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
       });
     }
   }

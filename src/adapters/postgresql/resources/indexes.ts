@@ -16,7 +16,19 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
-import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import {
+  InvalidIdentifierError,
+  quoteCatalogIdentifier,
+} from "../../../utils/identifiers.js";
+
+function tryQuoteIndexTarget(schema: string, indexName: string): string | null {
+  try {
+    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(indexName)}`;
+  } catch (err: unknown) {
+    if (err instanceof InvalidIdentifierError) return null;
+    throw err;
+  }
+}
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
@@ -107,6 +119,7 @@ function buildIndexRecommendations(
   }
 
   for (const idx of trulyUnusedIndexes.slice(0, 5)) {
+    const quotedIndex = tryQuoteIndexTarget(idx.schemaname, idx.indexname);
     recommendations.push({
       type: "UNUSED_INDEX",
       priority: "HIGH",
@@ -114,7 +127,10 @@ function buildIndexRecommendations(
       table: idx.tablename,
       size: idx.index_size,
       scans: idx.index_scans,
-      action: `DROP INDEX IF EXISTS ${quoteCatalogIdentifier(idx.schemaname)}.${quoteCatalogIdentifier(idx.indexname)};`,
+      action:
+        quotedIndex !== null
+          ? `DROP INDEX IF EXISTS ${quotedIndex};`
+          : "-- Review index manually (identifier could not be safely quoted)",
       benefit: `Reclaim ${idx.index_size} and reduce write overhead`,
     });
   }

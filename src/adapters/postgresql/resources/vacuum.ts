@@ -16,7 +16,19 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
-import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import {
+  InvalidIdentifierError,
+  quoteCatalogIdentifier,
+} from "../../../utils/identifiers.js";
+
+function tryQuoteTableTarget(schema: string, tableName: string): string | null {
+  try {
+    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(tableName)}`;
+  } catch (err: unknown) {
+    if (err instanceof InvalidIdentifierError) return null;
+    throw err;
+  }
+}
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
@@ -118,11 +130,15 @@ function buildVacuumWarnings(
       ? table.dead_tuple_percent
       : 0;
     if (deadPct > 20) {
+      const quoted = tryQuoteTableTarget(table.schemaname, table.relname);
       warnings.push({
         severity: "MEDIUM",
         table: `${table.schemaname}.${table.relname}`,
         message: `${deadPct.toString()}% dead tuples`,
-        recommendation: `Run VACUUM ANALYZE ${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.relname)};`,
+        recommendation:
+          quoted !== null
+            ? `Run VACUUM ANALYZE ${quoted};`
+            : "Review table vacuum status manually (identifier could not be safely quoted)",
       });
     }
   }

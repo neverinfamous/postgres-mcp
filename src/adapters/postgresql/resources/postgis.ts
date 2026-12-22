@@ -351,7 +351,7 @@ export function createPostgisResource(
           fetchSpatialColumns(adapter),
           fetchSpatialIndexes(adapter),
           adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') LIMIT 500`,
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 500`,
           ),
         ]);
         const fullVersion = versionRes?.rows?.[0]?.["version"];
@@ -366,12 +366,16 @@ export function createPostgisResource(
         result.indexes = idxRes;
         result.indexCount = idxRes.length;
 
-        const { unindexedColumns, smallTableCount } =
-          findUnindexedSpatialColumns(
-            colRes.spatialColumns,
-            idxRes,
-            existingIdxRes.rows ?? [],
-          );
+        const existingIdxRows = existingIdxRes.rows ?? [];
+        const catalogsTruncated =
+          idxRes.length >= 200 || existingIdxRows.length >= 500;
+        const { unindexedColumns, smallTableCount } = catalogsTruncated
+          ? { unindexedColumns: [], smallTableCount: 0 }
+          : findUnindexedSpatialColumns(
+              colRes.spatialColumns,
+              idxRes,
+              existingIdxRows,
+            );
         result.unindexedColumns = unindexedColumns;
 
         const sridCounts = new Map<number, number>();

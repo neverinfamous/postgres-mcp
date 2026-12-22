@@ -11,7 +11,19 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
-import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import {
+  InvalidIdentifierError,
+  quoteCatalogIdentifier,
+} from "../../../utils/identifiers.js";
+
+function tryQuoteTableTarget(schema: string, tableName: string): string | null {
+  try {
+    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(tableName)}`;
+  } catch (err: unknown) {
+    if (err instanceof InvalidIdentifierError) return null;
+    throw err;
+  }
+}
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
@@ -79,21 +91,23 @@ function buildStatsRecommendations(
     if (table.live_tuples < 100) continue;
 
     if (pctStale > 20) {
+      const quoted = tryQuoteTableTarget(table.schemaname, table.table_name);
       recommendations.push({
         priority: "HIGH",
         table: `${table.schemaname}.${table.table_name}`,
         percentStale: pctStale,
         statsStale: true,
-        action: `ANALYZE ${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.table_name)};`,
+        ...(quoted !== null ? { action: `ANALYZE ${quoted};` } : {}),
         reason: "Stale statistics may lead to poor query plans",
       });
     } else if (pctStale > 10) {
+      const quoted = tryQuoteTableTarget(table.schemaname, table.table_name);
       recommendations.push({
         priority: "MEDIUM",
         table: `${table.schemaname}.${table.table_name}`,
         percentStale: pctStale,
         statsStale: true,
-        action: `ANALYZE ${quoteCatalogIdentifier(table.schemaname)}.${quoteCatalogIdentifier(table.table_name)};`,
+        ...(quoted !== null ? { action: `ANALYZE ${quoted};` } : {}),
         reason: "Statistics could be fresher for optimal query planning",
       });
     }
