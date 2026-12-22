@@ -36,9 +36,9 @@ export const PgBouncerStatsSchema = z.preprocess(
 );
 
 export const PgBouncerClientsSchemaBase = z.object({
-  database: z.string().max(63).optional().describe("Filter clients by database name"),
-  user: z.string().max(63).optional().describe("Filter clients by username"),
-  state: z.string().max(32).optional().describe("Filter clients by state (active, waiting, etc.)"),
+  database: z.string().optional().describe("Filter clients by database name"),
+  user: z.string().optional().describe("Filter clients by username"),
+  state: z.string().optional().describe("Filter clients by state (active, waiting, etc.)"),
   limit: z
     .union([z.number(), z.string()])
     .optional()
@@ -58,8 +58,8 @@ export const PgBouncerClientsSchema = z.preprocess(
 );
 
 export const PgBouncerServersSchemaBase = z.object({
-  database: z.string().max(63).optional().describe("Filter servers by database name"),
-  state: z.string().max(32).optional().describe("Filter servers by state (active, idle, used, etc.)"),
+  database: z.string().optional().describe("Filter servers by database name"),
+  state: z.string().optional().describe("Filter servers by state (active, idle, used, etc.)"),
   limit: z
     .union([z.number(), z.string()])
     .optional()
@@ -78,12 +78,16 @@ export const PgBouncerServersSchema = z.preprocess(
 );
 
 export const PgBouncerConfigSchemaBase = z.object({
-  pattern: z.string().max(64).optional().describe("Case-insensitive substring filter on config key"),
+  pattern: z.string().optional().describe("Case-insensitive substring filter on config key"),
 });
 
 export const PgBouncerConfigSchema = z.preprocess(
   (val) => val ?? {},
-  PgBouncerConfigSchemaBase.strict(),
+  z
+    .object({
+      pattern: z.string().max(64).optional(),
+    })
+    .strict(),
 );
 
 export const PgBouncerDatabaseTargetSchemaBase = z.object({
