@@ -6,7 +6,7 @@
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests, run any other test files, or do anything other than these tests. Ignore distractions in terminal from work being done in other thread.
 - All changes **MUST** be consistent with other postgres-mcp tools and `code-map.md`.
-- Allow me to handle Lint, typecheck, Vitest, and Playwright. You cannot restart the server in Antigravity as the cache has to be refreshed manually.
+- Allow me to handle Lint, typecheck, Vitest, and Playwright. Restart or refresh the MCP client cache manually after server rebuilds.
 - If you have trouble saving task.md because it already exists, use a different filename.
 - Please let me handle checking lint, typecheck, vitest, and playwright manually after edits.
 

@@ -257,7 +257,7 @@ vector Tool Group (16 tools +1 for code mode)
 7. 🔴 `pg_vector_cluster({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 8. `pg_vector_index_optimize({table: "test_embeddings", column: "embedding"})` → verify index recommendations returned
 9. 🔴 `pg_vector_index_optimize({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
-10. `pg_vector_dimension_reduce({vectors: [[1,0,0,1],[0,1,1,0]], targetDimensions: 2})` → verify reduced vectors returned
+10. `pg_vector_dimension_reduce({vector: [1,0,0,1], targetDimensions: 2})` → verify reduced vector returned
 11. 🔴 `pg_vector_dimension_reduce({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 12. `pg_vector_embed({text: "postgresql vector search", dimensions: 8})` → verify embedding vector returned
 13. 🔴 `pg_vector_embed({})` → structured `{ success: false, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`

@@ -11,6 +11,7 @@ import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
 import {
+  fenceMetadataComment,
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
@@ -331,7 +332,9 @@ export function createVectorResource(
       result.extensionInstalled = true;
       const extVersion = extCheck.rows[0]?.["extversion"];
       result.extensionVersion =
-        typeof extVersion === "string" ? extVersion : null;
+        typeof extVersion === "string"
+          ? fenceMetadataComment(extVersion)
+          : null;
 
       try {
         const [vectorColumns, indexes, existingIdxRes] = await Promise.all([

@@ -13,6 +13,10 @@ import { ASSISTANT_FOCUSED } from "../../../utils/resource-annotations.js";
 import { asString } from "../../../utils/type-guards.js";
 import { VERSION } from "../../../utils/version.js";
 import { TOOL_GROUPS } from "../../../filtering/tool-constants.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../metadata-fencing.js";
 
 interface ExtensionStatus {
   installed: boolean;
@@ -316,7 +320,10 @@ export function createCapabilitiesResource(
 
       return {
         serverVersion: VERSION,
-        postgresqlVersion: pgVersion,
+        postgresqlVersion:
+          typeof pgVersion === "string" && pgVersion !== ""
+            ? fenceMetadataComment(pgVersion)
+            : pgVersion,
         totalTools,
         totalResources:
           typeof adapter.getResourceDefinitions === "function"
@@ -332,7 +339,16 @@ export function createCapabilitiesResource(
           patroni: Boolean(eco?.patroni),
           pgbackrest: Boolean(eco?.pgbackrest),
         },
-        installedExtensions: extensions,
+        installedExtensions: extensions.map((row) => {
+          const out: Record<string, unknown> = { ...row };
+          if (typeof out["extname"] === "string" && out["extname"] !== "") {
+            out["extname"] = fenceMetadataIdentifier(out["extname"]);
+          }
+          if (typeof out["extversion"] === "string" && out["extversion"] !== "") {
+            out["extversion"] = fenceMetadataComment(out["extversion"]);
+          }
+          return out;
+        }),
         criticalExtensions,
         recommendations,
       };

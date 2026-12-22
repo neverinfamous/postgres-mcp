@@ -374,8 +374,8 @@ async function handleDumpTable(
     ddl: `${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionClause};`,
     type: isPartitionedTable ? "partitioned_table" : "table",
     note: isPartitionedTable
-      ? "For partition children use pg_list_partitions, for indexes use pg_get_indexes, for constraints use pg_get_constraints."
-      : "Basic CREATE TABLE only. For indexes use pg_get_indexes, for constraints use pg_get_constraints.",
+      ? "For partition children use pg_list_partitions, for indexes use pg_get_indexes, for constraints use pg_list_constraints."
+      : "Basic CREATE TABLE only. For indexes use pg_get_indexes, for constraints use pg_list_constraints.",
   };
 
   if (parsed.includeData) {

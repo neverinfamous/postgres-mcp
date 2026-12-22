@@ -2922,7 +2922,9 @@ describe("Vector Resource", () => {
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toBe("0.7.0");
+    expect(result.extensionVersion).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>\n0\.7\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+    );
     expect(result.columnCount).toBe(1);
     expect(result.hnswIndexCount).toBe(1);
     expect(result.vectorColumns[0]?.dimensions).toBe(1536);

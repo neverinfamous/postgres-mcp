@@ -303,7 +303,7 @@ export function createObjectDetailsTool(
   return {
     name: "pg_object_details",
     description:
-      "Get detailed metadata for a specific database object (table, view, function, sequence, index).",
+      "Get detailed metadata for a specific database object (table, view, materialized_view, partitioned_table, function, sequence, index).",
     group: "core",
     inputSchema: ObjectDetailsSchemaBase,
     outputSchema: ObjectDetailsOutputSchema,
