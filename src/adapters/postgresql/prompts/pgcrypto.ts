@@ -10,7 +10,7 @@ const PGCRYPTO_INTRO = `## pgcrypto Overview
 
 pgcrypto provides cryptographic functions for PostgreSQL:
 - **Hashing:** SHA-256, SHA-512, MD5, etc.
-- **Password hashing:** bcrypt, scrypt (via crypt/gen_salt)
+- **Password hashing:** bcrypt (via crypt/gen_salt('bf'))
 - **Symmetric encryption:** AES with PGP
 - **Random generation:** Secure UUIDs, random bytes
 - **HMAC:** Message authentication
@@ -295,17 +295,15 @@ export function createSetupPgcryptoPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "password_hashing";
+      const rawUseCase = args["useCase"] ?? "password_hashing";
+      const useCase = Object.hasOwn(PGCRYPTO_USE_CASES, rawUseCase)
+        ? rawUseCase
+        : "password_hashing";
       const title = useCase
         .split("_")
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
         .join(" ");
-      const section =
-        (Object.hasOwn(PGCRYPTO_USE_CASES, useCase)
-          ? PGCRYPTO_USE_CASES[useCase]
-          : undefined) ??
-        PGCRYPTO_USE_CASES["hmac"] ??
-        "";
+      const section = PGCRYPTO_USE_CASES[useCase] ?? "";
 
       return Promise.resolve(
         `# pgcrypto Setup Guide - ${title}\n\n${PGCRYPTO_INTRO}\n${section}\n${PGCRYPTO_FOOTER}`,

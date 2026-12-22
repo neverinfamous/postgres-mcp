@@ -10,10 +10,12 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
+import { fenceMetadataComment } from "../metadata-fencing.js";
 
 interface KcacheResourceData {
   extensionInstalled: boolean;
@@ -129,14 +131,21 @@ function asRowArray(val: unknown): Record<string, unknown>[] {
     : [];
 }
 
-function mapKcacheCpuRows(rows: Record<string, unknown>[], rawUntrusted: string[]): KcacheResourceData["topCpuQueries"] {
+function mapKcacheCpuRows(
+  rows: Record<string, unknown>[],
+  rawUntrusted: string[],
+  nonce: string,
+): KcacheResourceData["topCpuQueries"] {
   return rows.map((r) => {
     const cleanQuery = sanitizeLogText(
       redactPgSqlLiterals(toStr(r["query"])),
     ).substring(0, 100);
     if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
-      queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
+      queryPreview:
+        cleanQuery === ""
+          ? ""
+          : fenceUntrustedContent(cleanQuery, undefined, nonce),
       calls: Number(r["calls"] ?? 0),
       cpuTimeSeconds: Number(r["cpu_time"] ?? 0),
       cpuPerCall: Number(r["cpu_per_call"] ?? 0),
@@ -144,14 +153,21 @@ function mapKcacheCpuRows(rows: Record<string, unknown>[], rawUntrusted: string[
   });
 }
 
-function mapKcacheIoRows(rows: Record<string, unknown>[], rawUntrusted: string[]): KcacheResourceData["topIoQueries"] {
+function mapKcacheIoRows(
+  rows: Record<string, unknown>[],
+  rawUntrusted: string[],
+  nonce: string,
+): KcacheResourceData["topIoQueries"] {
   return rows.map((r) => {
     const cleanQuery = sanitizeLogText(
       redactPgSqlLiterals(toStr(r["query"])),
     ).substring(0, 100);
     if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
     return {
-      queryPreview: cleanQuery === "" ? "" : fenceUntrustedContent(cleanQuery),
+      queryPreview:
+        cleanQuery === ""
+          ? ""
+          : fenceUntrustedContent(cleanQuery, undefined, nonce),
       calls: Number(r["calls"] ?? 0),
       readsBytes: Number(r["reads"] ?? 0),
       writesBytes: Number(r["writes"] ?? 0),
@@ -164,6 +180,7 @@ async function fetchKcacheSnapshot(
   cols: KcacheColumns,
   cpuUntrusted: string[],
   ioUntrusted: string[],
+  nonce: string,
 ): Promise<{
   summary: KcacheResourceData["summary"];
   topCpuQueries: KcacheResourceData["topCpuQueries"];
@@ -225,8 +242,16 @@ async function fetchKcacheSnapshot(
       totalReads: Number(row?.["total_reads"] ?? 0),
       totalWrites: Number(row?.["total_writes"] ?? 0),
     },
-    topCpuQueries: mapKcacheCpuRows(asRowArray(row?.["top_cpu"]), cpuUntrusted),
-    topIoQueries: mapKcacheIoRows(asRowArray(row?.["top_io"]), ioUntrusted),
+    topCpuQueries: mapKcacheCpuRows(
+      asRowArray(row?.["top_cpu"]),
+      cpuUntrusted,
+      nonce,
+    ),
+    topIoQueries: mapKcacheIoRows(
+      asRowArray(row?.["top_io"]),
+      ioUntrusted,
+      nonce,
+    ),
     resourceClassification,
   };
 }
@@ -280,13 +305,14 @@ function populateKcacheRecommendations(result: KcacheResourceData): void {
 async function populateKcacheData(
   adapter: PostgresAdapter,
   result: KcacheResourceData,
+  nonce: string,
 ): Promise<void> {
   try {
     const cols = await getKcacheColumnNames(adapter);
     const cpuUntrusted: string[] = [];
     const ioUntrusted: string[] = [];
     const { summary, topCpuQueries, topIoQueries, resourceClassification } =
-      await fetchKcacheSnapshot(adapter, cols, cpuUntrusted, ioUntrusted);
+      await fetchKcacheSnapshot(adapter, cols, cpuUntrusted, ioUntrusted, nonce);
     result.summary = summary;
     result.topCpuQueries = topCpuQueries;
     result.topIoQueries = topIoQueries;
@@ -298,6 +324,7 @@ async function populateKcacheData(
       result.untrustedQueryDigest = fenceUntrustedContent(
         untrustedQueries.join("\n"),
         4096,
+        nonce,
       );
     }
   } catch (err: unknown) {
@@ -306,6 +333,7 @@ async function populateKcacheData(
         sanitizeLogText(err instanceof Error ? err.message : String(err)),
       ),
       4096,
+      nonce,
     );
     result.recommendations.push(
       "Error querying pg_stat_kcache data. Check permissions on pg_stat_kcache() function.",
@@ -347,10 +375,13 @@ export function createKcacheResource(
         return stringifyWithTokenEstimate(result);
       }
 
+      const nonce = createResponseFenceNonce();
       result.extensionInstalled = true;
       const extVersion = kcacheRow["extversion"];
       result.extensionVersion =
-        typeof extVersion === "string" ? extVersion : null;
+        typeof extVersion === "string"
+          ? fenceMetadataComment(extVersion, nonce)
+          : null;
 
       if (!result.pgStatStatementsInstalled) {
         result.recommendations.push(
@@ -359,7 +390,7 @@ export function createKcacheResource(
         return stringifyWithTokenEstimate(result);
       }
 
-      await populateKcacheData(adapter, result);
+      await populateKcacheData(adapter, result, nonce);
 
       return stringifyWithTokenEstimate(result);
     },

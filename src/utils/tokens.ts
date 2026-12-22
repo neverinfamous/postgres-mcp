@@ -181,11 +181,15 @@ export function estimatePayloadTokens(value: unknown): number {
  * Serialize a JSON object payload with an inline `_meta.tokenEstimate` field.
  */
 export function stringifyWithTokenEstimate(payload: object): string {
-  const initial = JSON.stringify(
-    { ...payload, _meta: { tokenEstimate: 0 } },
-    null,
-    2,
-  );
+  // [INVARIANT]: Emit `_meta` last so `lastIndexOf()` splices the outer envelope field in one pass.
+  let body: Record<string, unknown>;
+  if (Object.hasOwn(payload, "_meta")) {
+    const entries = Object.entries(payload).filter(([key]) => key !== "_meta");
+    body = { ...Object.fromEntries(entries), _meta: { tokenEstimate: 0 } };
+  } else {
+    body = { ...payload, _meta: { tokenEstimate: 0 } };
+  }
+  const initial = JSON.stringify(body, null, 2);
   const tokenEstimate = estimateTokens(initial, "json");
   const needle = '"tokenEstimate": 0';
   const idx = initial.lastIndexOf(needle);

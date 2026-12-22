@@ -50,14 +50,16 @@ SELECT * FROM pg_extension WHERE extname IN ('pg_stat_statements', 'pg_stat_kcac
 
 ### 3. Understanding the Metrics
 
+> **Compatibility:** \`pg_stat_kcache >= 2.2\` (PostgreSQL 13+) uses the \`exec_*\` column names below (older \`< 2.2\` versions omitted the \`exec_\` prefix).
+
 | Metric | Description | Unit |
 |--------|-------------|------|
-| \`user_time\` | CPU time in user mode | seconds |
-| \`system_time\` | CPU time in kernel mode | seconds |
-| \`reads\` | Bytes read from disk | bytes |
-| \`writes\` | Bytes written to disk | bytes |
-| \`minflts\` | Minor page faults (soft) | count |
-| \`majflts\` | Major page faults (hard) | count |
+| \`exec_user_time\` | CPU time in user mode | seconds |
+| \`exec_system_time\` | CPU time in kernel mode | seconds |
+| \`exec_reads\` | Bytes read from disk | bytes |
+| \`exec_writes\` | Bytes written to disk | bytes |
+| \`exec_minflts\` | Minor page faults (soft) | count |
+| \`exec_majflts\` | Major page faults (hard) | count |
 `;
 
 const KCACHE_CPU_SECTION = `
@@ -68,19 +70,19 @@ const KCACHE_CPU_SECTION = `
 SELECT 
     substring(query, 1, 80) as query_preview,
     calls,
-    round((user_time + system_time)::numeric, 3) as total_cpu_sec,
-    round(((user_time + system_time) / calls)::numeric, 6) as cpu_per_call
+    round((exec_user_time + exec_system_time)::numeric, 3) as total_cpu_sec,
+    round(((exec_user_time + exec_system_time) / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
 FROM pg_stat_kcache k
 JOIN pg_stat_statements s USING (queryid, dbid, userid)
-ORDER BY (user_time + system_time) DESC
+ORDER BY (exec_user_time + exec_system_time) DESC
 LIMIT 10;
 \`\`\`
 
 Or use: \`pg_kcache_top_cpu\`
 
 **CPU-bound indicators:**
-- High user_time + system_time
-- Low reads/writes relative to CPU
+- High \`exec_user_time + exec_system_time\`
+- Low \`exec_reads\`/\`exec_writes\` relative to CPU
 - Common causes: complex calculations, string operations, JSON processing
 `;
 
@@ -92,19 +94,19 @@ const KCACHE_IO_SECTION = `
 SELECT 
     substring(query, 1, 80) as query_preview,
     calls,
-    pg_size_pretty(reads::bigint) as total_reads,
-    pg_size_pretty(writes::bigint) as total_writes,
-    pg_size_pretty((reads / NULLIF(calls, 0))::bigint) as reads_per_call
+    pg_size_pretty(exec_reads::bigint) as total_reads,
+    pg_size_pretty(exec_writes::bigint) as total_writes,
+    pg_size_pretty((exec_reads / NULLIF(calls, 0))::bigint) as reads_per_call
 FROM pg_stat_kcache k
 JOIN pg_stat_statements s USING (queryid, dbid, userid)
-ORDER BY reads DESC
+ORDER BY exec_reads DESC
 LIMIT 10;
 \`\`\`
 
 Or use: \`pg_kcache_top_io\`
 
 **I/O-bound indicators:**
-- High reads/writes
+- High \`exec_reads\`/\`exec_writes\`
 - Lower CPU time relative to I/O
 - Common causes: sequential scans, missing indexes, large result sets
 `;
@@ -117,12 +119,12 @@ const KCACHE_MEMORY_SECTION = `
 SELECT 
     substring(query, 1, 80) as query_preview,
     calls,
-    minflts as minor_page_faults,
-    majflts as major_page_faults,
-    minflts / NULLIF(calls, 0) as minflts_per_call
+    exec_minflts as minor_page_faults,
+    exec_majflts as major_page_faults,
+    exec_minflts / NULLIF(calls, 0) as minflts_per_call
 FROM pg_stat_kcache k
 JOIN pg_stat_statements s USING (queryid, dbid, userid)
-ORDER BY majflts DESC
+ORDER BY exec_majflts DESC
 LIMIT 10;
 \`\`\`
 
@@ -142,13 +144,13 @@ Use \`pg_kcache_resource_analysis\` to automatically classify queries:
 WITH metrics AS (
     SELECT 
         queryid,
-        (user_time + system_time) as cpu_time,
-        reads + writes as io_bytes
+        (exec_user_time + exec_system_time) as cpu_time,
+        exec_reads + exec_writes as io_bytes
     FROM pg_stat_kcache
 )
 SELECT 
     CASE 
-        WHEN cpu_time > io_bytes / 1000000 THEN 'CPU-bound'
+        WHEN cpu_time > io_bytes / 1000000.0 THEN 'CPU-bound'
         ELSE 'I/O-bound'
     END as classification,
     COUNT(*) as query_count
@@ -221,7 +223,9 @@ export function createSetupKcachePrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const focus = args["focus"] ?? "all";
+      const ALLOWED_FOCUS = new Set(["all", "cpu", "io", "memory"]);
+      const rawFocus = args["focus"] ?? "all";
+      const focus = ALLOWED_FOCUS.has(rawFocus) ? rawFocus : "all";
       const cpu = focus === "cpu" || focus === "all" ? KCACHE_CPU_SECTION : "";
       const io = focus === "io" || focus === "all" ? KCACHE_IO_SECTION : "";
       const memory =

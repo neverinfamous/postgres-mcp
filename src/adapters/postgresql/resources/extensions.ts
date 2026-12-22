@@ -67,6 +67,7 @@ function buildExtensionRecommendations(
   return recommendations;
 }
 
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
@@ -76,16 +77,17 @@ function fenceExtensionRow(
   row: Record<string, unknown>,
   identKeys: readonly string[],
   commentKeys: readonly string[],
+  nonce: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
   for (const key of identKeys) {
     if (typeof out[key] === "string" && out[key] !== "") {
-      out[key] = fenceMetadataIdentifier(out[key]);
+      out[key] = fenceMetadataIdentifier(out[key], nonce);
     }
   }
   for (const key of commentKeys) {
     if (typeof out[key] === "string" && out[key] !== "") {
-      out[key] = fenceMetadataComment(out[key]);
+      out[key] = fenceMetadataComment(out[key], nonce);
     }
   }
   return out;
@@ -125,14 +127,20 @@ export function createExtensionsResource(
                 ORDER BY name
             `),
       ]);
+      const nonce = createResponseFenceNonce();
       const installed = (installedResult.rows ?? []).map((row) =>
-        fenceExtensionRow(row, ["extname", "schema"], ["extversion", "description"]),
+        fenceExtensionRow(
+          row,
+          ["extname", "schema"],
+          ["extversion", "description"],
+          nonce,
+        ),
       );
       const installedNames = (installedResult.rows ?? []).map(
         (e: Record<string, unknown>) => asString(e["extname"]),
       );
       const available = (availableResult.rows ?? []).map((row) =>
-        fenceExtensionRow(row, ["name"], ["default_version", "comment"]),
+        fenceExtensionRow(row, ["name"], ["default_version", "comment"], nonce),
       );
 
       return {

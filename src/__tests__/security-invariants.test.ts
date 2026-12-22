@@ -1242,8 +1242,12 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     const ctx = createMockRequestContext();
     const act = createActivityResource(mockAdapter as unknown as PostgresAdapter);
     const actRes = (await act.handler("postgres://activity", ctx)) as { connections: Record<string, unknown>[] };
-    expect(actRes.connections[0]?.["usename"]).toBe("u ser");
-    expect(actRes.connections[0]?.["datname"]).toBe("d b");
+    expect(String(actRes.connections[0]?.["usename"])).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nu ser\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
+    expect(String(actRes.connections[0]?.["datname"])).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nd b\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(String(actRes.connections[0]?.["usename"])).not.toContain("\u0000");
     expect(String(actRes.connections[0]?.["datname"])).not.toContain("\u202e");
     expect(String(actRes.connections[0]?.["query_preview"])).not.toContain("supersecret");
@@ -2933,5 +2937,43 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
         ],
       }),
     ).not.toThrow();
+  });
+
+  it("redactSensitiveValue preserves shared DAG arrays while detecting true cycles", async () => {
+    const { redactSensitiveValue } = await import("../utils/log-sanitizer.js");
+    const sharedCols = ["id"];
+    const dag = {
+      primaryKey: sharedCols,
+      constraints: [{ name: "pk", columns: sharedCols }],
+    };
+    const redactedDag = redactSensitiveValue(dag) as {
+      primaryKey: string[];
+      constraints: { name: string; columns: string[] }[];
+    };
+    expect(redactedDag.primaryKey).toEqual(["id"]);
+    expect(redactedDag.constraints[0]?.columns).toEqual(["id"]);
+
+    const cyclic: Record<string, unknown> = { ok: true };
+    cyclic["self"] = cyclic;
+    const redactedCyclic = redactSensitiveValue(cyclic) as Record<
+      string,
+      unknown
+    >;
+    expect(redactedCyclic["self"]).toBe("[Circular]");
+  });
+
+  it("stringifyWithTokenEstimate strips pre-existing _meta and emits it last", async () => {
+    const { stringifyWithTokenEstimate } = await import("../utils/tokens.js");
+    const raw = stringifyWithTokenEstimate({
+      _meta: { stale: true },
+      hello: "world",
+    });
+    const keys = Object.keys(JSON.parse(raw) as Record<string, unknown>);
+    expect(keys[keys.length - 1]).toBe("_meta");
+    const parsed = JSON.parse(raw) as {
+      _meta: { tokenEstimate: number; stale?: boolean };
+    };
+    expect(parsed._meta.stale).toBeUndefined();
+    expect(parsed._meta.tokenEstimate).toBeGreaterThan(0);
   });
 });

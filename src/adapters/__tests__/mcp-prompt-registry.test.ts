@@ -110,7 +110,9 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
             name: "test_err_prompt",
             arguments: { topic: "ok" },
           }),
-        ).rejects.toThrow(/Prompt execution failed: boom/);
+        ).rejects.toThrow(
+          /Prompt execution failed: <untrusted_remote_content_([0-9a-f]{32})>\nboom[^\n]*\n<\/untrusted_remote_content_\1>$/,
+        );
       },
     );
   });
@@ -237,6 +239,49 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
           code: ProtocolErrorCode.InvalidRequest,
           message: expect.stringContaining("Forbidden:") as unknown,
         });
+      },
+    );
+  });
+
+  it("maps ValidationError to InvalidParams and fences internal errors", async () => {
+    const { ValidationError } = await import("../../types/errors.js");
+    const validationPrompt: PromptDefinition = {
+      name: "test_validation_err_prompt",
+      description: "Throws ValidationError from handler",
+      handler: () => Promise.reject(new ValidationError("Bad argument value")),
+    };
+    const internalPrompt: PromptDefinition = {
+      name: "test_internal_err_prompt",
+      description: "Throws internal SQL error from handler",
+      handler: () =>
+        Promise.reject(new Error("SELECT 'secret_literal' failed")),
+    };
+
+    await withClientServer(
+      (server) => {
+        registerSinglePrompt(adapter, server, validationPrompt);
+        registerSinglePrompt(adapter, server, internalPrompt);
+      },
+      async (client) => {
+        await expect(
+          client.getPrompt({ name: "test_validation_err_prompt" }),
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidParams,
+          message: expect.stringContaining("Bad argument value") as unknown,
+        });
+        let internalErr: unknown;
+        try {
+          await client.getPrompt({ name: "test_internal_err_prompt" });
+        } catch (err: unknown) {
+          internalErr = err;
+        }
+        expect(internalErr).toMatchObject({
+          code: ProtocolErrorCode.InternalError,
+          message: expect.stringMatching(
+            /Prompt execution failed: <untrusted_remote_content_([0-9a-f]{32})>\nSELECT '\*\*\*' failed\n<\/untrusted_remote_content_\1>$/,
+          ) as unknown,
+        });
+        expect((internalErr as Error).message).not.toContain("secret_literal");
       },
     );
   });

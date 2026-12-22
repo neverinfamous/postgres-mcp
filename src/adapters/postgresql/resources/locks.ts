@@ -12,10 +12,12 @@ import type {
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { asBoolean, asNumber, asString } from "../../../utils/type-guards.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 
 interface LockWarning {
   severity: "HIGH" | "MEDIUM" | "INFO";
@@ -42,27 +44,34 @@ interface LockRow {
 function mapLockRow(
   row: Record<string, unknown>,
   rawUntrusted: string[],
+  nonce: string,
 ): LockRow {
   const appName = sanitizeLogText(asString(row["application_name"]));
   const queryPreview = sanitizeLogText(
     redactPgSqlLiterals(asString(row["query_preview"])),
-  );
+  ).substring(0, 100);
   if (queryPreview !== "") rawUntrusted.push(queryPreview);
   if (appName !== "") rawUntrusted.push(appName);
+  const rawUsename = asString(row["usename"]);
+  const rawRelation = asString(row["relation"]);
   return {
     locktype: asString(row["locktype"]),
     mode: asString(row["mode"]),
     granted: asBoolean(row["granted"]),
     pid: asNumber(row["pid"]),
-    usename: asString(row["usename"]),
-    application_name: appName === "" ? "" : fenceUntrustedContent(appName),
+    usename: rawUsename === "" ? "" : fenceMetadataIdentifier(rawUsename, nonce),
+    application_name:
+      appName === "" ? "" : fenceUntrustedContent(appName, undefined, nonce),
     client_addr: asString(row["client_addr"]),
     state: asString(row["state"]),
     wait_event_type: asString(row["wait_event_type"]),
     wait_event: asString(row["wait_event"]),
-    relation: asString(row["relation"]),
+    relation:
+      rawRelation === "" ? "" : fenceMetadataIdentifier(rawRelation, nonce),
     query_preview:
-      queryPreview === "" ? "" : fenceUntrustedContent(queryPreview),
+      queryPreview === ""
+        ? ""
+        : fenceUntrustedContent(queryPreview, undefined, nonce),
     query_duration_seconds: asNumber(row["query_duration_seconds"]),
   };
 }
@@ -114,7 +123,7 @@ const LOCKS_QUERY = `
                     a.wait_event_type,
                     a.wait_event,
                     COALESCE(r.relname, l.relation::text) as relation,
-                    LEFT(a.query, 100) as query_preview,
+                    LEFT(a.query, 4096) as query_preview,
                     EXTRACT(EPOCH FROM age(now(), a.query_start)) as query_duration_seconds,
                     COUNT(*) OVER () as total_count
                 FROM pg_locks l
@@ -147,9 +156,10 @@ export function createLocksResource(
         adapter.executeQuery(LOCKS_QUERY),
         adapter.executeQuery(ACTIVE_SESSIONS_QUERY),
       ]);
+      const nonce = createResponseFenceNonce();
       const untrustedItems: string[] = [];
       const locks = (locksResult.rows ?? []).map((row) =>
-        mapLockRow(row, untrustedItems),
+        mapLockRow(row, untrustedItems, nonce),
       );
       const totalLocks = Number(
         locksResult.rows?.[0]?.["total_count"] ?? locks.length,
@@ -186,6 +196,7 @@ export function createLocksResource(
               untrustedQueryDigest: fenceUntrustedContent(
                 untrustedItems.join("\n"),
                 4096,
+                nonce,
               ),
             }
           : {}),

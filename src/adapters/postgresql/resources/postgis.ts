@@ -10,6 +10,13 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr, SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";
 import { asString } from "../../../utils/type-guards.js";
+import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface SpatialColumn {
   schema: string;
@@ -193,7 +200,7 @@ function findUnindexedSpatialColumns(
     }
     return {
       column: `${c.schema}.${c.table}.${c.column}`,
-      suggestedGistSql: `CREATE INDEX IF NOT EXISTS "${gistName}" ON "${c.schema}"."${c.table}" USING GIST ("${c.column}");`,
+      suggestedGistSql: `CREATE INDEX IF NOT EXISTS ${quoteCatalogIdentifier(gistName)} ON ${quoteCatalogIdentifier(c.schema)}.${quoteCatalogIdentifier(c.table)} USING GIST (${quoteCatalogIdentifier(c.column)});`,
     };
   });
 
@@ -263,6 +270,45 @@ function populatePostgisRecommendations(
   }
 }
 
+function fencePostgisResult(
+  result: PostgisResourceData,
+  nonce: string,
+): PostgisResourceData {
+  return {
+    ...result,
+    extensionVersion:
+      result.extensionVersion !== null
+        ? fenceMetadataComment(result.extensionVersion, nonce)
+        : null,
+    fullVersion:
+      result.fullVersion !== null
+        ? fenceMetadataComment(result.fullVersion, nonce)
+        : null,
+    spatialColumns: result.spatialColumns.map((c) => ({
+      ...c,
+      schema: fenceMetadataIdentifier(c.schema, nonce),
+      table: fenceMetadataIdentifier(c.table, nonce),
+      column: fenceMetadataIdentifier(c.column, nonce),
+      type: fenceMetadataComment(c.type, nonce),
+    })),
+    indexes: result.indexes.map((idx) => ({
+      ...idx,
+      schema: fenceMetadataIdentifier(idx.schema, nonce),
+      table: fenceMetadataIdentifier(idx.table, nonce),
+      indexName: fenceMetadataIdentifier(idx.indexName, nonce),
+      column: fenceMetadataIdentifier(idx.column, nonce),
+      indexType: fenceMetadataIdentifier(idx.indexType, nonce),
+    })),
+    unindexedColumns: result.unindexedColumns.map((u) => ({
+      column: fenceMetadataComment(u.column, nonce),
+      suggestedGistSql: fenceMetadataSqlExpr(u.suggestedGistSql, nonce),
+    })),
+    recommendations: result.recommendations.map((r) =>
+      fenceMetadataComment(r, nonce),
+    ),
+  };
+}
+
 export function createPostgisResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -273,7 +319,7 @@ export function createPostgisResource(
       "PostGIS extension status, spatial columns, index usage, and optimization recommendations",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyPostgisData();
@@ -284,7 +330,9 @@ export function createPostgisResource(
         result.recommendations.push(
           "PostGIS extension is not installed. Use pg_postgis_create_extension to enable geospatial operations.",
         );
-        return stringifyWithTokenEstimate(result);
+        return stringifyWithTokenEstimate(
+        fencePostgisResult(result, createResponseFenceNonce()),
+      );
       }
 
       result.extensionInstalled = true;
@@ -338,7 +386,9 @@ export function createPostgisResource(
         );
       }
 
-      return stringifyWithTokenEstimate(result);
+      return stringifyWithTokenEstimate(
+        fencePostgisResult(result, createResponseFenceNonce()),
+      );
     },
   };
 }

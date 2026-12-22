@@ -120,7 +120,7 @@ async function fetchVectorIndexes(
             i.relname as index_name, am.amname as index_type,
             a.attname as column_name,
             pg_size_pretty(pg_relation_size(i.oid)) as index_size,
-            pg_get_indexdef(idx.indexrelid) as options
+            LEFT(pg_get_indexdef(idx.indexrelid), 8193) as options
      FROM pg_index idx
      JOIN pg_class i ON idx.indexrelid = i.oid
      JOIN pg_class t ON idx.indrelid = t.oid

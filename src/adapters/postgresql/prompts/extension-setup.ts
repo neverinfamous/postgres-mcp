@@ -248,6 +248,9 @@ export function createExtensionSetupPrompt(): PromptDefinition {
           ? EXTENSION_CONFIG_SECTIONS[extensionName]
           : undefined) ?? EXTENSION_DEFAULT_CONFIG;
 
+      const sqlExtensionName =
+        extensionName === "pgvector" ? "vector" : extensionName;
+
       return Promise.resolve(`# Extension Setup Guide - ${extensionName}
 
 **Purpose:** ${info.purpose}
@@ -260,13 +263,13 @@ ${info.useCases.map((uc) => `- ${uc}`).join("\n")}
 ### 1. Check Availability
 
 \`\`\`sql
-SELECT * FROM pg_available_extensions WHERE name = '${extensionName}';
+SELECT * FROM pg_available_extensions WHERE name = '${sqlExtensionName}';
 \`\`\`
 
 If not available, install at system level:
 \`\`\`bash
-# Ubuntu/Debian
-sudo apt-get install postgresql-${extensionName}
+# Ubuntu/Debian (replace <pg_major> with your PostgreSQL version; contrib extensions ship in postgresql-contrib)
+sudo apt-get install postgresql-<pg_major>-${extensionName}
 
 # macOS (Homebrew)
 brew install ${extensionName}
@@ -275,10 +278,10 @@ brew install ${extensionName}
 ### 2. Install Extension
 
 \`\`\`sql
-CREATE EXTENSION IF NOT EXISTS ${extensionName};
+CREATE EXTENSION IF NOT EXISTS ${sqlExtensionName};
 \`\`\`
 
-Verify: \`SELECT extname, extversion FROM pg_extension WHERE extname = '${extensionName}';\`
+Verify: \`SELECT extname, extversion FROM pg_extension WHERE extname = '${sqlExtensionName}';\`
 
 ### 3. Configuration
 ${configSection}${EXTENSION_FOOTER}`);

@@ -10,8 +10,11 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { HIGH_PRIORITY } from "../../../utils/resource-annotations.js";
+import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { getPgSqlState } from "../tools/core/error-helpers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
@@ -34,12 +37,7 @@ interface BlockingSummary {
 }
 
 function isUndefinedFunctionError(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    (err as { code?: unknown }).code === "42883"
-  );
+  return getPgSqlState(err) === "42883";
 }
 
 const ACTIVITY_QUERY = `
@@ -178,19 +176,21 @@ function summarizeConnectionCounts(
 function sanitizeActivityRow(
   r: Record<string, unknown>,
   rowUntrusted: string[],
+  nonce: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...r };
   if (typeof out["usename"] === "string") {
-    out["usename"] = sanitizeLogText(out["usename"]);
+    out["usename"] = fenceMetadataIdentifier(out["usename"], nonce);
   }
   if (typeof out["datname"] === "string") {
-    out["datname"] = sanitizeLogText(out["datname"]);
+    out["datname"] = fenceMetadataIdentifier(out["datname"], nonce);
   }
   const rawPreview = out["query_preview"];
   if (typeof rawPreview !== "string") return out;
   const cleaned = sanitizeLogText(redactPgSqlLiterals(rawPreview)).substring(0, 200);
   if (cleaned !== "") rowUntrusted.push(cleaned);
-  out["query_preview"] = cleaned === "" ? "" : fenceUntrustedContent(cleaned);
+  out["query_preview"] =
+    cleaned === "" ? "" : fenceUntrustedContent(cleaned, undefined, nonce);
   return out;
 }
 
@@ -221,10 +221,11 @@ export function createActivityResource(
         blockingError,
       } = blockingSummary;
 
+      const nonce = createResponseFenceNonce();
       const rawRows = result.rows ?? [];
       const rowUntrusted: string[] = [];
       const rows = rawRows.map((r: Record<string, unknown>) =>
-        sanitizeActivityRow(r, rowUntrusted),
+        sanitizeActivityRow(r, rowUntrusted, nonce),
       );
       const untrustedQueries = [...rowUntrusted, ...rawUntrusted];
       const countRows = Array.isArray(counts.rows) ? counts.rows : [];
@@ -251,6 +252,7 @@ export function createActivityResource(
               untrustedQueryDigest: fenceUntrustedContent(
                 untrustedQueries.join("\n"),
                 4096,
+                nonce,
               ),
             }
           : {}),

@@ -99,7 +99,7 @@ ltree labels:
 - Use \`.\` as separator
 - Labels can contain letters, numbers, underscores
 - Case-sensitive
-- Up to 256 labels per path
+- Up to 65,535 labels per path (up to 1,000 characters per label in PG 16+; 255/256 bytes in older versions)
 
 \`\`\`
 electronics.computers.laptops.gaming
@@ -143,13 +143,13 @@ lquery uses special syntax for pattern matching:
 
 | Pattern | Meaning |
 |---------|---------|
-| \`*\` | Match any single label |
+| \`*\` | Match zero or more labels |
 | \`*{n}\` | Match exactly n labels |
 | \`*{n,}\` | Match n or more labels |
 | \`*{n,m}\` | Match between n and m labels |
 | \`word\` | Match exact label |
 | \`word*\` | Match label starting with word |
-| \`%word%\` | Match label containing word |
+| \`word%\` | Match initial underscore-separated word(s) |
 
 \`\`\`sql
 -- Find all leaf nodes (no children)

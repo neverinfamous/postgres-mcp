@@ -418,7 +418,11 @@ describe("Vacuum Resource", () => {
     };
 
     const tableWarning = result.warnings.find(
-      (w) => w.table === "public.users",
+      (w) =>
+        w.table !== undefined &&
+        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.users\n<\/untrusted_remote_content_\1>$/.test(
+          w.table,
+        ),
     );
     expect(tableWarning?.severity).toBe("MEDIUM");
   });
@@ -655,7 +659,13 @@ describe("Stats Resource", () => {
       }>;
     };
 
-    const rec = result.recommendations.find((r) => r.table === "public.orders");
+    const rec = result.recommendations.find(
+      (r) =>
+        r.table !== undefined &&
+        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.orders\n<\/untrusted_remote_content_\1>$/.test(
+          r.table,
+        ),
+    );
     expect(rec?.priority).toBe("HIGH");
     expect(rec?.action).toContain("ANALYZE");
   });
@@ -685,7 +695,13 @@ describe("Stats Resource", () => {
       recommendations: Array<{ priority: string; table?: string }>;
     };
 
-    const rec = result.recommendations.find((r) => r.table === "public.users");
+    const rec = result.recommendations.find(
+      (r) =>
+        r.table !== undefined &&
+        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.users\n<\/untrusted_remote_content_\1>$/.test(
+          r.table,
+        ),
+    );
     expect(rec?.priority).toBe("MEDIUM");
   });
 
@@ -1307,7 +1323,9 @@ describe("Cron Resource", () => {
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toBe("1.6");
+    expect(result.extensionVersion).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n1\.6\n<\/untrusted_remote_content_\1>$/,
+    );
     expect(result.jobCount).toBe(1);
     expect(result.activeJobCount).toBe(1);
     expect(result.jobs[0]?.jobname).toMatch(
@@ -2329,9 +2347,13 @@ describe("Partman Resource", () => {
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toBe("5.0");
+    expect(result.extensionVersion).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n5\.0\n<\/untrusted_remote_content_\1>$/,
+    );
     expect(result.partitionSetCount).toBe(1);
-    expect(result.partitionSets[0]?.parent_table).toBe("public.events");
+    expect(result.partitionSets[0]?.parent_table).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.events\n<\/untrusted_remote_content_\1>$/,
+    );
     expect(result.partitionInfo[0]?.partition_count).toBe(15);
   });
 
@@ -2621,7 +2643,9 @@ describe("PostGIS Resource", () => {
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toBe("3.4.0");
+    expect(result.extensionVersion).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n3\.4\.0\n<\/untrusted_remote_content_\1>$/,
+    );
     expect(result.columnCount).toBe(1);
     expect(result.indexCount).toBe(1);
     expect(result.sridDistribution).toContainEqual({ srid: 4326, count: 1 });
@@ -2656,8 +2680,10 @@ describe("PostGIS Resource", () => {
       recommendations: string[];
     };
 
-    expect(result.unindexedColumns.map((c) => c.column)).toContain(
-      "public.areas.boundary",
+    expect(result.unindexedColumns.map((c) => c.column)).toContainEqual(
+      expect.stringMatching(
+        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.areas\.boundary\n<\/untrusted_remote_content_\1>$/,
+      ),
     );
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("without GiST indexes"),
@@ -2758,7 +2784,9 @@ describe("PostGIS Resource", () => {
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toBe("2.5.0");
+    expect(result.extensionVersion).toMatch(
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n2\.5\.0\n<\/untrusted_remote_content_\1>$/,
+    );
     expect(result.fullVersion).toBeNull();
   });
 
@@ -4775,7 +4803,9 @@ describe("Vacuum Resource (Branch Coverage)", () => {
     expect(result.warnings).toContainEqual(
       expect.objectContaining({
         severity: "MEDIUM",
-        table: "public.big_table",
+        table: expect.stringMatching(
+          /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.big_table\n<\/untrusted_remote_content_\1>$/,
+        ) as unknown,
         message: expect.stringContaining("50") as unknown,
       }),
     );
@@ -6506,7 +6536,11 @@ describe("Vacuum Resource — uncovered branches", () => {
     };
 
     const tableWarning = result.warnings.find(
-      (w) => w.table === "public.bloated",
+      (w) =>
+        w.table !== undefined &&
+        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.bloated\n<\/untrusted_remote_content_\1>$/.test(
+          w.table,
+        ),
     );
     expect(tableWarning).toBeDefined();
     expect(tableWarning!.severity).toBe("MEDIUM");

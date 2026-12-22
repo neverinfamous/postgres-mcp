@@ -132,6 +132,18 @@ describe("Extension Setup Prompt", () => {
       );
       expect(content).toContain("pg_setup_pgvector");
     });
+
+    it("should emit CREATE EXTENSION IF NOT EXISTS vector while keeping pgvector heading", async () => {
+      const content = await prompt.handler(
+        { extensionName: "pgvector" },
+        mockContext,
+      );
+      expect(content).toContain("# Extension Setup Guide - pgvector");
+      expect(content).toContain("CREATE EXTENSION IF NOT EXISTS vector;");
+      expect(content).toContain("WHERE name = 'vector'");
+      expect(content).toContain("WHERE extname = 'vector'");
+      expect(content).not.toContain("CREATE EXTENSION IF NOT EXISTS pgvector;");
+    });
   });
 
   describe("postgis extension", () => {

@@ -16,6 +16,11 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface IndexRecommendation {
   type:
@@ -136,6 +141,33 @@ function buildIndexRecommendations(
   return recommendations;
 }
 
+function fenceIndexesOutput(
+  indexes: readonly IndexRow[],
+  recommendations: readonly IndexRecommendation[],
+): { indexDetails: IndexRow[]; recommendations: IndexRecommendation[] } {
+  const nonce = createResponseFenceNonce();
+  return {
+    indexDetails: indexes.slice(0, 20).map((idx) => ({
+      ...idx,
+      schemaname: fenceMetadataIdentifier(idx.schemaname, nonce),
+      tablename: fenceMetadataIdentifier(idx.tablename, nonce),
+      indexname: fenceMetadataIdentifier(idx.indexname, nonce),
+    })),
+    recommendations: recommendations.map((r) => ({
+      ...r,
+      ...(r.index !== undefined
+        ? { index: fenceMetadataIdentifier(r.index, nonce) }
+        : {}),
+      ...(r.table !== undefined
+        ? { table: fenceMetadataIdentifier(r.table, nonce) }
+        : {}),
+      ...(r.action !== undefined
+        ? { action: fenceMetadataSqlExpr(r.action, nonce) }
+        : {}),
+    })),
+  };
+}
+
 export function createIndexesResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -146,7 +178,7 @@ export function createIndexesResource(
       "Index usage statistics with unused/rarely-used detection and DROP recommendations",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const indexResult = await adapter.executeQuery(`
@@ -197,6 +229,7 @@ export function createIndexesResource(
         trulyUnusedIndexes,
         rarelyUsed,
       );
+      const fenced = fenceIndexesOutput(indexes, recommendations);
 
       return {
         totalIndexes: indexes.length,
@@ -204,8 +237,8 @@ export function createIndexesResource(
         potentiallyNewIndexes: potentiallyNewIndexes.length,
         unusedIndexes: trulyUnusedIndexes.length,
         rarelyUsedIndexes: rarelyUsed.length,
-        indexDetails: indexes.slice(0, 20),
-        recommendations,
+        indexDetails: fenced.indexDetails,
+        recommendations: fenced.recommendations,
         summary: `Analyzed ${indexes.length.toString()} indexes. Found ${trulyUnusedIndexes.length.toString()} unused on active tables, ${emptyTableIndexes.length.toString()} on empty tables, ${potentiallyNewIndexes.length.toString()} potentially new, and ${rarelyUsed.length.toString()} rarely-used.`,
       };
     },

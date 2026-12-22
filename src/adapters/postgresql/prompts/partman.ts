@@ -49,14 +49,14 @@ CREATE TABLE orders_default PARTITION OF orders DEFAULT;
 SELECT partman.create_parent(
     p_parent_table => 'public.orders',
     p_control => 'id',
-    p_type => 'native',
     p_interval => '1000000',  -- 1 million rows per partition
     p_premake => 4
 );
 \`\`\`
 `;
 
-const PARTMAN_FOOTER = `Or use the tool: \`pg_partman_set_retention\`
+function buildPartmanFooter(parentTable: string): string {
+  return `Or use the tool: \`pg_partman_set_retention\`
 
 ### 5. Schedule Maintenance
 
@@ -78,14 +78,14 @@ SELECT cron.schedule('partman-maintenance', '0 * * * *',
 Use \`pg_partman_show_config\` or:
 \`\`\`sql
 SELECT * FROM partman.part_config
-WHERE parent_table = 'public.events';
+WHERE parent_table = '${parentTable}';
 \`\`\`
 
 ### 7. Monitor Partitions
 
 Use \`pg_partman_show_partitions\` or:
 \`\`\`sql
-SELECT * FROM partman.show_partitions('public.events');
+SELECT * FROM partman.show_partitions('${parentTable}');
 \`\`\`
 
 ### 8. Check for Data in Default Partition
@@ -96,6 +96,7 @@ Use \`pg_partman_check_default\` — data in default means partitions need adjus
 
 | Tool | Purpose |
 |------|---------|
+| \`pg_partman_create_extension\` | Enable pg_partman extension |
 | \`pg_partman_create_parent\` | Create managed partition set |
 | \`pg_partman_run_maintenance\` | Execute maintenance |
 | \`pg_partman_show_partitions\` | List partitions |
@@ -145,6 +146,7 @@ DROP TABLE events_old;
 \`\`\`
 
 **Pro Tip:** pg_partman + pg_cron = fully automated partition lifecycle!`;
+}
 
 function buildPartmanTimeSection(interval: string): string {
   const pgInterval =
@@ -176,7 +178,6 @@ CREATE TABLE events_default PARTITION OF events DEFAULT;
 SELECT partman.create_parent(
     p_parent_table => 'public.events',
     p_control => 'event_time',
-    p_type => 'native',
     p_interval => '${pgInterval}',
     p_premake => 4,  -- Create 4 future partitions
     p_start_partition => (NOW() - INTERVAL '1 month')::text
@@ -206,12 +207,28 @@ export function createSetupPartmanPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const partitionType = args["partitionType"] ?? "time";
-      const interval = args["interval"] ?? "daily";
+      const ALLOWED_PARTITION_TYPES = new Set(["time", "serial", "id"]);
+      const ALLOWED_INTERVALS = new Set([
+        "daily",
+        "weekly",
+        "monthly",
+        "yearly",
+      ]);
+      const rawType = args["partitionType"] ?? "time";
+      const partitionType = ALLOWED_PARTITION_TYPES.has(rawType)
+        ? rawType
+        : "time";
+      const rawInterval = args["interval"] ?? "daily";
+      const interval = ALLOWED_INTERVALS.has(rawInterval)
+        ? rawInterval
+        : "daily";
       const title =
         partitionType.charAt(0).toUpperCase() + partitionType.slice(1);
-      const retention =
-        interval === "daily"
+      const isSerial = partitionType === "serial" || partitionType === "id";
+      const parentTable = isSerial ? "public.orders" : "public.events";
+      const retention = isSerial
+        ? "10000000"
+        : interval === "daily"
           ? "90 days"
           : interval === "weekly"
             ? "52 weeks"
@@ -222,9 +239,7 @@ export function createSetupPartmanPrompt(): PromptDefinition {
       const typeSection =
         partitionType === "time"
           ? buildPartmanTimeSection(interval)
-          : partitionType === "serial" || partitionType === "id"
-            ? PARTMAN_SERIAL_SECTION
-            : "";
+          : PARTMAN_SERIAL_SECTION;
 
       return Promise.resolve(`# pg_partman Setup Guide - ${title} Partitioning
 
@@ -234,12 +249,11 @@ ${PARTMAN_INTRO}${typeSection}
 \`\`\`sql
 UPDATE partman.part_config
 SET retention = '${retention}',
-    retention_keep_table = false,  -- Drop old partitions
-    retention_keep_index = false
-WHERE parent_table = 'public.events';
+    retention_keep_table = false  -- Drop old partitions
+WHERE parent_table = '${parentTable}';
 \`\`\`
 
-${PARTMAN_FOOTER}`);
+${buildPartmanFooter(parentTable)}`);
     },
   };
 }

@@ -8,6 +8,7 @@
 
 import type { IndexInfo, SchemaInfo, TableInfo } from "../../types/index.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../utils/log-sanitizer.js";
@@ -36,7 +37,7 @@ function isSafeBuiltinSqlType(raw: string): boolean {
   return m?.[1] !== undefined && BUILTIN_SQL_TYPES.has(m[1].trim());
 }
 
-export function fenceMetadataComment(comment: string): string {
+export function fenceMetadataComment(comment: string, nonce?: string): string {
   const bounded =
     comment.length > MAX_METADATA_SCAN_CHARS
       ? comment.slice(0, MAX_METADATA_SCAN_CHARS)
@@ -44,10 +45,11 @@ export function fenceMetadataComment(comment: string): string {
   return fenceUntrustedContent(
     sanitizeLogText(bounded),
     MAX_METADATA_TEXT_CHARS,
+    nonce,
   );
 }
 
-export function fenceMetadataSqlExpr(sql: string): string {
+export function fenceMetadataSqlExpr(sql: string, nonce?: string): string {
   const bounded =
     sql.length > MAX_METADATA_SCAN_CHARS
       ? sql.slice(0, MAX_METADATA_SCAN_CHARS)
@@ -55,11 +57,12 @@ export function fenceMetadataSqlExpr(sql: string): string {
   return fenceUntrustedContent(
     redactPgSqlLiterals(sanitizeLogText(bounded)),
     MAX_METADATA_TEXT_CHARS,
+    nonce,
   );
 }
 
-export function fenceMetadataIdentifier(id: string): string {
-  return SIMPLE_IDENTIFIER_RE.test(id) ? id : fenceMetadataComment(id);
+export function fenceMetadataIdentifier(id: string, nonce?: string): string {
+  return SIMPLE_IDENTIFIER_RE.test(id) ? id : fenceMetadataComment(id, nonce);
 }
 
 interface FenceableIndexFields {
@@ -153,7 +156,10 @@ function fenceColumnInfo(col: ColumnEntry): ColumnEntry {
   return next;
 }
 
-export function fenceTableInfo(info: TableInfo): TableInfo {
+export function fenceTableInfo(
+  info: TableInfo,
+  nonce = createResponseFenceNonce(),
+): TableInfo {
   const columns = info.columns?.map(fenceColumnInfo);
 
   const indexes = info.indexes
@@ -163,44 +169,48 @@ export function fenceTableInfo(info: TableInfo): TableInfo {
   const constraints = info.constraints?.map((c) => {
     const next = {
       ...c,
-      name: fenceMetadataIdentifier(c.name),
+      name: fenceMetadataIdentifier(c.name, nonce),
       ...(c.columns !== undefined
-        ? { columns: c.columns.map(fenceMetadataIdentifier) }
+        ? { columns: c.columns.map((id) => fenceMetadataIdentifier(id, nonce)) }
         : {}),
     };
     return c.definition !== undefined
-      ? { ...next, definition: fenceMetadataSqlExpr(c.definition) }
+      ? { ...next, definition: fenceMetadataSqlExpr(c.definition, nonce) }
       : next;
   });
 
   const foreignKeys = info.foreignKeys?.map((fk) => ({
     ...fk,
-    name: fenceMetadataIdentifier(fk.name),
-    column: fenceMetadataIdentifier(fk.column),
-    referencedTable: fenceMetadataIdentifier(fk.referencedTable),
-    referencedColumn: fenceMetadataIdentifier(fk.referencedColumn),
+    name: fenceMetadataIdentifier(fk.name, nonce),
+    column: fenceMetadataIdentifier(fk.column, nonce),
+    referencedTable: fenceMetadataIdentifier(fk.referencedTable, nonce),
+    referencedColumn: fenceMetadataIdentifier(fk.referencedColumn, nonce),
     ...(fk.referencedSchema !== undefined
-      ? { referencedSchema: fenceMetadataIdentifier(fk.referencedSchema) }
+      ? { referencedSchema: fenceMetadataIdentifier(fk.referencedSchema, nonce) }
       : {}),
   }));
 
   return {
     ...info,
-    name: fenceMetadataIdentifier(info.name),
+    name: fenceMetadataIdentifier(info.name, nonce),
     ...(info.schema !== undefined
-      ? { schema: fenceMetadataIdentifier(info.schema) }
+      ? { schema: fenceMetadataIdentifier(info.schema, nonce) }
       : {}),
     ...(typeof info.owner === "string"
-      ? { owner: fenceMetadataIdentifier(info.owner) }
+      ? { owner: fenceMetadataIdentifier(info.owner, nonce) }
       : {}),
     ...(info.comment !== undefined
-      ? { comment: fenceMetadataComment(info.comment) }
+      ? { comment: fenceMetadataComment(info.comment, nonce) }
       : {}),
     ...(typeof info.partitionKey === "string"
-      ? { partitionKey: fenceMetadataSqlExpr(info.partitionKey) }
+      ? { partitionKey: fenceMetadataSqlExpr(info.partitionKey, nonce) }
       : {}),
     ...(Array.isArray(info.primaryKey)
-      ? { primaryKey: info.primaryKey.map(fenceMetadataIdentifier) }
+      ? {
+          primaryKey: info.primaryKey.map((id) =>
+            fenceMetadataIdentifier(id, nonce),
+          ),
+        }
       : {}),
     ...(columns !== undefined ? { columns } : {}),
     ...(indexes !== undefined ? { indexes } : {}),
@@ -209,15 +219,22 @@ export function fenceTableInfo(info: TableInfo): TableInfo {
   };
 }
 
-export function fenceSchemaInfo(schema: SchemaInfo): SchemaInfo {
+export function fenceSchemaInfo(
+  schema: SchemaInfo,
+  nonce = createResponseFenceNonce(),
+): SchemaInfo {
   return {
     ...schema,
-    tables: (schema.tables ?? []).map(fenceTableInfo),
+    tables: (schema.tables ?? []).map((t) => fenceTableInfo(t, nonce)),
     ...(schema.views !== undefined
-      ? { views: schema.views.map(fenceTableInfo) }
+      ? { views: schema.views.map((v) => fenceTableInfo(v, nonce)) }
       : {}),
     ...(schema.materializedViews !== undefined
-      ? { materializedViews: schema.materializedViews.map(fenceTableInfo) }
+      ? {
+          materializedViews: schema.materializedViews.map((m) =>
+            fenceTableInfo(m, nonce),
+          ),
+        }
       : {}),
     ...(schema.indexes !== undefined
       ? { indexes: fenceIndexColumns<IndexInfo>(schema.indexes, true) }

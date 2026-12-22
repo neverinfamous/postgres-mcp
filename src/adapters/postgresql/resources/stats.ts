@@ -11,6 +11,11 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface StatsRecommendation {
   priority: "HIGH" | "MEDIUM" | "INFO";
@@ -113,7 +118,7 @@ export function createStatsResource(
       "Table and index statistics, cache hit ratios, and stale statistics detection",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const [tableStats, cacheStats] = await Promise.all([
@@ -150,11 +155,27 @@ export function createStatsResource(
       ]);
 
       const tables = (tableStats.rows ?? []).map(mapTableStatsRow);
+      const recommendations = buildStatsRecommendations(tables);
+      const nonce = createResponseFenceNonce();
+      const fencedTables = tables.map((t) => ({
+        ...t,
+        schemaname: fenceMetadataIdentifier(t.schemaname, nonce),
+        table_name: fenceMetadataIdentifier(t.table_name, nonce),
+      }));
+      const fencedRecs = recommendations.map((r) => ({
+        ...r,
+        ...(r.table !== undefined
+          ? { table: fenceMetadataIdentifier(r.table, nonce) }
+          : {}),
+        ...(r.action !== undefined
+          ? { action: fenceMetadataSqlExpr(r.action, nonce) }
+          : {}),
+      }));
 
       return {
-        tableStats: tables,
+        tableStats: fencedTables,
         cacheHitRatio: cacheStats.rows?.[0],
-        recommendations: buildStatsRecommendations(tables),
+        recommendations: fencedRecs,
       };
     },
   };

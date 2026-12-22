@@ -29,7 +29,7 @@ pg_audit_diff_backup { filename: "<snapshot_filename>" }
 \`\`\`
 
 Review:
-- **Schema drift** (\`hasDifferences\`): Were columns added, removed, or modified?
+- **Schema or volume drift** (\`hasDrift\`): Did schema or row volume change (when schema drifted, inspect \`diff.additions\` / \`diff.removals\`)?
 - **Volume drift** (\`volumeDrift\`): Did row count or table size change significantly?
 - If the object was **dropped** (\`objectExists: false\`), a direct restore may be appropriate.
 

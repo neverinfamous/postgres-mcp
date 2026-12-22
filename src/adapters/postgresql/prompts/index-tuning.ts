@@ -23,11 +23,8 @@ const INDEX_TUNING_FOOTER = `
 -- Safe index creation (doesn't block table)
 CREATE INDEX CONCURRENTLY idx_name ON table(column);
 
--- Safe index removal
-BEGIN;
-DROP INDEX IF EXISTS idx_old_unused;
--- Test queries here
-COMMIT; -- or ROLLBACK if issues
+-- Safe index removal (validate in staging or with HypoPG first; never wrap DROP INDEX in a transaction on production)
+DROP INDEX CONCURRENTLY IF EXISTS idx_old_unused;
 \`\`\`
 
 **Pro Tip:** Use CONCURRENTLY when creating indexes on production databases!`;
@@ -69,15 +66,19 @@ Test recommendations with \`pg_explain_analyze\` and hypothetical indexes.
     parts.push(`
 ### 4. Duplicate/Redundant Indexes
 
+Use \`pg_duplicate_indexes\` or run:
+
 \`\`\`sql
 SELECT
-    t.tablename,
-    array_agg(i.indexname) as index_names,
-    i.indexdef
-FROM pg_indexes i
-JOIN pg_tables t ON i.tablename = t.tablename
-WHERE t.schemaname = '${schema}'
-GROUP BY t.tablename, i.indexdef
+    t.relname as tablename,
+    array_agg(i.relname ORDER BY i.relname) as index_names,
+    pg_get_expr(ix.indpred, ix.indrelid) as predicate
+FROM pg_index ix
+JOIN pg_class t ON t.oid = ix.indrelid
+JOIN pg_class i ON i.oid = ix.indexrelid
+JOIN pg_namespace n ON n.oid = t.relnamespace
+WHERE n.nspname = '${schema}'
+GROUP BY t.relname, ix.indrelid, ix.indkey, ix.indclass, pg_get_expr(ix.indexprs, ix.indrelid), pg_get_expr(ix.indpred, ix.indrelid)
 HAVING COUNT(*) > 1;
 \`\`\`
 

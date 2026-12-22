@@ -10,7 +10,13 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { quoteCatalogIdentifier } from "../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import { logger } from "../../../utils/logger.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface PartitionConfig {
   parent_table: string;
@@ -199,6 +205,43 @@ async function checkMaintenanceScheduling(
   }
 }
 
+function fencePartmanResult(
+  result: PartmanResourceData,
+  nonce: string,
+): PartmanResourceData {
+  return {
+    ...result,
+    extensionVersion:
+      result.extensionVersion !== null
+        ? fenceMetadataComment(result.extensionVersion, nonce)
+        : null,
+    partitionSets: result.partitionSets.map((ps) => ({
+      ...ps,
+      parent_table: fenceMetadataIdentifier(ps.parent_table, nonce),
+      control: fenceMetadataIdentifier(ps.control, nonce),
+      partition_interval: fenceMetadataComment(ps.partition_interval, nonce),
+      retention:
+        ps.retention !== null ? fenceMetadataComment(ps.retention, nonce) : null,
+      datetime_string:
+        ps.datetime_string !== null
+          ? fenceMetadataComment(ps.datetime_string, nonce)
+          : null,
+    })),
+    partitionInfo: result.partitionInfo.map((pi) => ({
+      ...pi,
+      parent_table: fenceMetadataIdentifier(pi.parent_table, nonce),
+    })),
+    healthIssues: result.healthIssues.map((h) => ({
+      ...h,
+      table: fenceMetadataIdentifier(h.table, nonce),
+      issue: fenceMetadataComment(h.issue, nonce),
+    })),
+    recommendations: result.recommendations.map((r) =>
+      fenceMetadataSqlExpr(r, nonce),
+    ),
+  };
+}
+
 export function createPartmanResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -209,7 +252,7 @@ export function createPartmanResource(
       "pg_partman partition set configuration, partition counts, and health status",
     mimeType: "application/json",
     annotations: LOW_PRIORITY,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyPartmanData();
@@ -224,7 +267,9 @@ export function createPartmanResource(
         result.recommendations.push(
           "pg_partman extension is not installed. Use pg_partman_create_extension to enable automated partition management.",
         );
-        return stringifyWithTokenEstimate(result);
+        return stringifyWithTokenEstimate(
+        fencePartmanResult(result, createResponseFenceNonce()),
+      );
       }
 
       result.extensionInstalled = true;
@@ -258,7 +303,9 @@ export function createPartmanResource(
         );
       }
 
-      return stringifyWithTokenEstimate(result);
+      return stringifyWithTokenEstimate(
+        fencePartmanResult(result, createResponseFenceNonce()),
+      );
     },
   };
 }

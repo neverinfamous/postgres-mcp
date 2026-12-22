@@ -47,7 +47,7 @@ export const DESCRIBE_COLUMNS_SQL = `
                 a.attname as name,
                 pg_catalog.format_type(a.atttypid, a.atttypmod) as type,
                 NOT a.attnotnull as nullable,
-                pg_get_expr(d.adbin, d.adrelid) as default_value,
+                LEFT(pg_get_expr(d.adbin, d.adrelid), 8193) as default_value,
                 a.attgenerated != '' as is_generated,
                 col_description(a.attrelid, a.attnum) as comment
             FROM pg_catalog.pg_attribute a
@@ -73,7 +73,7 @@ export const DESCRIBE_TABLE_SQL = `
                 (c.reltuples = -1) as stats_stale,
                 obj_description(c.oid, 'pg_class') as comment,
                 c.relkind = 'p' as is_partitioned,
-                pg_get_partkeydef(c.oid) as partition_key
+                LEFT(pg_get_partkeydef(c.oid), 8193) as partition_key
             FROM pg_catalog.pg_class c
             LEFT JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
             LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
@@ -88,7 +88,7 @@ export const DESCRIBE_INDEXES_SQL = `
                 am.amname as type,
                 ix.indisunique as is_unique,
                 ix.indisprimary as is_primary,
-                pg_get_indexdef(ix.indexrelid) as definition,
+                LEFT(pg_get_indexdef(ix.indexrelid), 8193) as definition,
                 array_agg(a.attname ORDER BY x.ordinality) as columns
             FROM pg_index ix
             JOIN pg_class t ON t.oid = ix.indrelid
@@ -111,7 +111,7 @@ export const DESCRIBE_CONSTRAINTS_SQL = `
                     WHEN 'u' THEN 'unique'
                     WHEN 'x' THEN 'exclusion'
                 END as type,
-                pg_get_constraintdef(c.oid) as definition,
+                LEFT(pg_get_constraintdef(c.oid), 8193) as definition,
                 array_agg(a.attname ORDER BY x.ordinality) FILTER (WHERE a.attname IS NOT NULL) as columns
             FROM pg_constraint c
             JOIN pg_class t ON t.oid = c.conrelid

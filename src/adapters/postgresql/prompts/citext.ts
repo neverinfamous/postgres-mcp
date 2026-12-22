@@ -164,12 +164,12 @@ SELECT 'ABC'::citext = 'abc'::citext;  -- true
 SELECT 'ABC'::citext = 'abc';          -- true (text promoted)
 SELECT 'Café'::citext = 'café'::citext; -- true (proper Unicode handling)
 
--- Sorting is still case-sensitive by default
+-- citext sorts case-insensitively by default (compares lower() internally)
 SELECT * FROM tags ORDER BY name;
--- JavaScript, Python, go (capital letters first)
+-- go, JavaScript, Python
 
--- For case-insensitive sort, use collation
-SELECT * FROM tags ORDER BY name COLLATE "C";
+-- For case-sensitive ASCII/byte-order sorting, cast to text with COLLATE "C"
+SELECT * FROM tags ORDER BY name::text COLLATE "C";
 \`\`\`
 
 ## Index Considerations
@@ -191,14 +191,14 @@ SELECT * FROM users WHERE email LIKE '%@example%';  -- Case-insensitive!
 1. **Use for identifiers** — Emails, usernames, domain names, tags
 2. **Check for duplicates before converting** — Migration can fail
 3. **Don't use for content** — Full names, descriptions should preserve case
-4. **Consider collation for sorting** — citext equality is case-insensitive, but sorting depends on collation
+4. **Consider collation for sorting** — citext sorts case-insensitively by default; cast to \`text COLLATE "C"\` when case-sensitive byte order is required
 5. **Document the type usage** — Help future developers understand
 
 ## Common Pitfalls
 
 - ❌ Using citext for all text columns (only use for identifiers)
 - ❌ Forgetting to check for duplicates before migration
-- ❌ Expecting case-insensitive sorting without proper collation
+- ❌ Expecting \`COLLATE "C"\` on \`citext\` to sort case-insensitively (use default \`citext\` order, or \`::text COLLATE "C"\` for case-sensitive byte order)
 - ❌ Using with binary data or non-text identifiers
 
 ## Performance Notes
@@ -226,17 +226,21 @@ export function createSetupCitextPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const useCase = args["useCase"] ?? "email";
-      const title = useCase.charAt(0).toUpperCase() + useCase.slice(1);
-      const example =
-        (Object.hasOwn(CITEXT_USE_CASES, useCase)
-          ? CITEXT_USE_CASES[useCase]
-          : undefined) ??
-        CITEXT_USE_CASES["domains"] ??
-        "";
+      const CITEXT_TITLES: Record<string, string> = {
+        email: "Emails",
+        username: "Usernames",
+        tags: "Tags",
+        domains: "Domains",
+      };
+      const rawUseCase = args["useCase"] ?? "email";
+      const useCase = Object.hasOwn(CITEXT_USE_CASES, rawUseCase)
+        ? rawUseCase
+        : "email";
+      const title = CITEXT_TITLES[useCase] ?? "Emails";
+      const example = CITEXT_USE_CASES[useCase] ?? "";
 
       return Promise.resolve(
-        `# citext Setup Guide - ${title}s\n\n${CITEXT_INTRO}\n${example}\n${CITEXT_FOOTER}`,
+        `# citext Setup Guide - ${title}\n\n${CITEXT_INTRO}\n${example}\n${CITEXT_FOOTER}`,
       );
     },
   };

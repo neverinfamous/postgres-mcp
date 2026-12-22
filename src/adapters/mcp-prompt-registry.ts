@@ -12,7 +12,12 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { logger } from "../utils/logger.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
+import { ValidationError } from "../types/errors.js";
 import type { PromptDefinition } from "../types/index.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { authorizePromptRead } from "../auth/scope-enforcement.js";
@@ -165,10 +170,16 @@ async function invokePromptSafely(
         `Forbidden: ${sanitizeLogText(err.message)}`,
       );
     }
+    if (err instanceof ValidationError) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        sanitizeLogText(err.message),
+      );
+    }
     const msg = err instanceof Error ? err.message : String(err);
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
-      `Prompt execution failed: ${sanitizeLogText(msg)}`,
+      `Prompt execution failed: ${fenceUntrustedContent(redactPgSqlLiterals(sanitizeLogText(msg)), 4096)}`,
     );
   }
 }

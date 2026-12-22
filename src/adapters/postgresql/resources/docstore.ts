@@ -8,6 +8,8 @@ import type {
   ResourceDefinition,
   RequestContext,
 } from "../../../types/index.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 
 export function createDocstoreResource(
   adapter: PostgresAdapter,
@@ -21,7 +23,7 @@ export function createDocstoreResource(
       audience: ["user", "assistant"],
       priority: 0.5,
     },
-    ttlMs: 60_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       try {
@@ -47,9 +49,21 @@ export function createDocstoreResource(
           ORDER BY t.table_name
         `);
 
+        const nonce = createResponseFenceNonce();
+        const collections = (result.rows ?? []).map((row) => ({
+          ...row,
+          ...(typeof row["collection_name"] === "string"
+            ? {
+                collection_name: fenceMetadataIdentifier(
+                  row["collection_name"],
+                  nonce,
+                ),
+              }
+            : {}),
+        }));
         return {
-          collectionCount: result.rows?.length ?? 0,
-          collections: result.rows ?? [],
+          collectionCount: collections.length,
+          collections,
           note: "JSONB document collections detected by convention (doc JSONB + _id column)",
         };
       } catch {

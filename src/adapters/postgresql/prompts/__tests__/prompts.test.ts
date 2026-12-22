@@ -898,7 +898,7 @@ describe("pg_setup_citext useCase branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Tagss");
+    expect(result).toContain("# citext Setup Guide - Tags");
     expect(result).toContain("CREATE TABLE tags");
     expect(result).toContain("name CITEXT UNIQUE");
     expect(result).toContain("post_tags");
@@ -911,7 +911,7 @@ describe("pg_setup_citext useCase branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Domainss");
+    expect(result).toContain("# citext Setup Guide - Domains");
     expect(result).toContain("CREATE TABLE websites");
     expect(result).toContain("domain CITEXT UNIQUE");
   });

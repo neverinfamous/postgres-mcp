@@ -115,6 +115,8 @@ export function sanitizeLogText(text: string): string {
   return stripUnsafeControlChars(redactInlineSecrets(text), false);
 }
 
+const MAX_REDACT_NODES = 10_000;
+
 /**
  * Recursively redact sensitive keys and inline secrets across nested objects and arrays.
  */
@@ -122,6 +124,7 @@ export function redactSensitiveValue(
   value: unknown,
   depth = 0,
   seen = new WeakSet(),
+  budget: { remaining: number } = { remaining: MAX_REDACT_NODES },
 ): unknown {
   if (depth > 16) return "[MAX_DEPTH]";
   if (typeof value === "string") {
@@ -139,46 +142,56 @@ export function redactSensitiveValue(
   if (seen.has(value)) {
     return "[Circular]";
   }
+  if (budget.remaining <= 0) {
+    return "[TRUNCATED]";
+  }
+  budget.remaining--;
   seen.add(value);
-  if (Array.isArray(value)) {
-    return value.map((item) => redactSensitiveValue(item, depth + 1, seen));
-  }
-  if (!isRecord(value)) {
-    return value;
-  }
-  const out: Record<string, unknown> = {};
-  for (const [key, val] of Object.entries(value)) {
-    if (key === "__proto__" || key === "constructor" || key === "prototype") {
-      continue;
-    }
-    let nextVal: unknown;
-    if (isSensitiveKey(key) && val !== undefined && val !== null) {
-      nextVal = "[REDACTED]";
-    } else if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
-      nextVal = stripUnsafeControlChars(
-        redactInlineSecrets(redactPgSqlLiterals(val)),
-        true,
+  try {
+    if (Array.isArray(value)) {
+      return value.map((item) =>
+        redactSensitiveValue(item, depth + 1, seen, budget),
       );
-    } else if (Array.isArray(val) && SQL_ARRAY_FIELD_KEY_RE.test(key)) {
-      nextVal = val.map((item) =>
-        typeof item === "string"
-          ? stripUnsafeControlChars(
-              redactInlineSecrets(redactPgSqlLiterals(item)),
-              true,
-            )
-          : redactSensitiveValue(item, depth + 1, seen),
-      );
-    } else {
-      nextVal = redactSensitiveValue(val, depth + 1, seen);
     }
-    Object.defineProperty(out, key, {
-      value: nextVal,
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+    if (!isRecord(value)) {
+      return value;
+    }
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value)) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") {
+        continue;
+      }
+      let nextVal: unknown;
+      if (isSensitiveKey(key) && val !== undefined && val !== null) {
+        nextVal = "[REDACTED]";
+      } else if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
+        nextVal = stripUnsafeControlChars(
+          redactInlineSecrets(redactPgSqlLiterals(val)),
+          true,
+        );
+      } else if (Array.isArray(val) && SQL_ARRAY_FIELD_KEY_RE.test(key)) {
+        nextVal = val.map((item) =>
+          typeof item === "string"
+            ? stripUnsafeControlChars(
+                redactInlineSecrets(redactPgSqlLiterals(item)),
+                true,
+              )
+            : redactSensitiveValue(item, depth + 1, seen, budget),
+        );
+      } else {
+        nextVal = redactSensitiveValue(val, depth + 1, seen, budget);
+      }
+      Object.defineProperty(out, key, {
+        value: nextVal,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
+    return out;
+  } finally {
+    seen.delete(value);
   }
-  return out;
 }
 
 const SAFE_PG_SETTING_NAMES = new Set(["password_encryption"]);

@@ -10,10 +10,15 @@ import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../metadata-fencing.js";
 
 interface CronJob {
   jobid: number;
@@ -68,6 +73,7 @@ function createEmptyCronData(): CronResourceData {
 async function fetchCronJobs(
   adapter: PostgresAdapter,
   rawUntrusted: string[],
+  nonce: string,
 ): Promise<{
   jobs: CronJob[];
   truncated: boolean;
@@ -111,14 +117,25 @@ async function fetchCronJobs(
       jobid: Number(row["jobid"]),
       jobname:
         cleanJobname !== null && cleanJobname !== ""
-          ? fenceUntrustedContent(cleanJobname, 256)
+          ? fenceUntrustedContent(cleanJobname, 256, nonce)
           : cleanJobname,
-      schedule: sanitizeLogText(toStr(row["schedule"])),
-      command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
-      nodename: sanitizeLogText(toStr(row["nodename"])),
+      schedule: fenceUntrustedContent(
+        sanitizeLogText(toStr(row["schedule"])),
+        128,
+        nonce,
+      ),
+      command:
+        cleanCommand === ""
+          ? ""
+          : fenceUntrustedContent(cleanCommand, undefined, nonce),
+      nodename: fenceUntrustedContent(
+        sanitizeLogText(toStr(row["nodename"])),
+        256,
+        nonce,
+      ),
       nodeport: Number(row["nodeport"]),
-      database: sanitizeLogText(toStr(row["database"])),
-      username: sanitizeLogText(toStr(row["username"])),
+      database: fenceMetadataIdentifier(toStr(row["database"]), nonce),
+      username: fenceMetadataIdentifier(toStr(row["username"]), nonce),
       active: Boolean(row["active"]),
     };
   });
@@ -174,6 +191,7 @@ const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
 async function fetchCronRunDetailsSnapshot(
   adapter: PostgresAdapter,
   rawUntrusted: string[],
+  nonce: string,
 ): Promise<{
   recentRuns: { total: number; successful: number; failed: number };
   oldCount: number;
@@ -200,9 +218,14 @@ async function fetchCronRunDetailsSnapshot(
     if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
     return {
       jobid: Number(r["jobid"]),
-      command: cleanCommand === "" ? "" : fenceUntrustedContent(cleanCommand),
+      command:
+        cleanCommand === ""
+          ? ""
+          : fenceUntrustedContent(cleanCommand, undefined, nonce),
       lastFailure:
-        cleanFailure === "" ? "" : fenceUntrustedContent(cleanFailure),
+        cleanFailure === ""
+          ? ""
+          : fenceUntrustedContent(cleanFailure, undefined, nonce),
       failureCount: Number(r["failure_count"]),
     };
   });
@@ -221,12 +244,13 @@ async function fetchCronRunDetailsSnapshot(
 async function populateCronData(
   adapter: PostgresAdapter,
   result: CronResourceData,
+  nonce: string,
 ): Promise<void> {
   const jobUntrusted: string[] = [];
   const failedUntrusted: string[] = [];
   const [jobSnapshot, runDetails] = await Promise.all([
-    fetchCronJobs(adapter, jobUntrusted),
-    fetchCronRunDetailsSnapshot(adapter, failedUntrusted),
+    fetchCronJobs(adapter, jobUntrusted, nonce),
+    fetchCronRunDetailsSnapshot(adapter, failedUntrusted, nonce),
   ]);
   result.jobs = jobSnapshot.jobs;
   if (jobSnapshot.truncated) result.truncated = true;
@@ -248,6 +272,7 @@ async function populateCronData(
     result.untrustedCommandDigest = fenceUntrustedContent(
       untrustedCommands.join("\n"),
       4096,
+      nonce,
     );
   }
 
@@ -305,19 +330,23 @@ export function createCronResource(
         return stringifyWithTokenEstimate(result);
       }
 
+      const nonce = createResponseFenceNonce();
       result.extensionInstalled = true;
       const extVersion = extCheck.rows[0]?.["extversion"];
       result.extensionVersion =
-        typeof extVersion === "string" ? extVersion : null;
+        typeof extVersion === "string"
+          ? fenceMetadataComment(extVersion, nonce)
+          : null;
 
       try {
-        await populateCronData(adapter, result);
+        await populateCronData(adapter, result, nonce);
       } catch (err: unknown) {
         result.error = fenceUntrustedContent(
           redactPgSqlLiterals(
             sanitizeLogText(err instanceof Error ? err.message : String(err)),
           ),
           4096,
+          nonce,
         );
         result.recommendations.push(
           "Error querying pg_cron data. Check permissions on cron schema tables.",

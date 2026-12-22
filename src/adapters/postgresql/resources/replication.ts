@@ -11,9 +11,11 @@ import type {
 } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../metadata-fencing.js";
 
 interface ReplicationInfo {
   role: string;
@@ -25,12 +27,60 @@ interface ReplicationInfo {
   untrustedClientLabels?: string;
 }
 
-async function fetchPrimaryReplicationState(adapter: PostgresAdapter): Promise<{
+function fenceReplicationRows(
+  slotRows: readonly Record<string, unknown>[],
+  statRows: readonly Record<string, unknown>[],
+  nonce: string,
+): {
+  replicationSlots: Record<string, unknown>[];
+  replicationStats: Record<string, unknown>[];
+  rawLabels: string[];
+} {
+  const rawLabels: string[] = [];
+  const replicationSlots = slotRows.map((row): Record<string, unknown> => {
+    const slotName =
+      typeof row["slot_name"] === "string"
+        ? sanitizeLogText(row["slot_name"])
+        : undefined;
+    if (slotName) rawLabels.push(slotName);
+    const database =
+      typeof row["database"] === "string" ? row["database"] : undefined;
+    return {
+      ...row,
+      ...(slotName !== undefined
+        ? { slot_name: fenceUntrustedContent(slotName, 256, nonce) }
+        : {}),
+      ...(database !== undefined
+        ? { database: fenceMetadataIdentifier(database, nonce) }
+        : {}),
+    };
+  });
+  const replicationStats = statRows.map((row): Record<string, unknown> => {
+    const appName =
+      typeof row["application_name"] === "string"
+        ? sanitizeLogText(row["application_name"])
+        : undefined;
+    if (appName) rawLabels.push(appName);
+    return {
+      ...row,
+      ...(appName !== undefined
+        ? { application_name: fenceUntrustedContent(appName, 256, nonce) }
+        : {}),
+    };
+  });
+  return { replicationSlots, replicationStats, rawLabels };
+}
+
+async function fetchPrimaryReplicationState(
+  adapter: PostgresAdapter,
+  nonce: string,
+): Promise<{
   role: string;
   statusMessage: string;
   replicationSlots: Record<string, unknown>[];
   replicationStats: Record<string, unknown>[];
   walStatus: Record<string, unknown>;
+  rawLabels: string[];
 }> {
   const [slotsResult, statsResult, walResult] = await Promise.all([
     adapter.executeQuery(`
@@ -50,22 +100,12 @@ async function fetchPrimaryReplicationState(adapter: PostgresAdapter): Promise<{
       `)
       .catch(() => null),
   ]);
-  const replicationSlots: Record<string, unknown>[] = (slotsResult.rows ?? []).map(
-    (row): Record<string, unknown> => ({
-      ...row,
-      ...(typeof row["slot_name"] === "string"
-        ? { slot_name: sanitizeLogText(row["slot_name"]) }
-        : {}),
-    }),
-  );
-  const replicationStats: Record<string, unknown>[] = (statsResult.rows ?? []).map(
-    (row): Record<string, unknown> => ({
-      ...row,
-      ...(typeof row["application_name"] === "string"
-        ? { application_name: sanitizeLogText(row["application_name"]) }
-        : {}),
-    }),
-  );
+  const { replicationSlots, replicationStats, rawLabels } =
+    fenceReplicationRows(
+      slotsResult.rows ?? [],
+      statsResult.rows ?? [],
+      nonce,
+    );
   const walStatus: Record<string, unknown> =
     walResult?.rows?.[0] ?? { note: "WAL position unavailable" };
 
@@ -74,13 +114,14 @@ async function fetchPrimaryReplicationState(adapter: PostgresAdapter): Promise<{
 
   if (!hasReplicationSlots && !hasConnectedReplicas) {
     return {
-      role: "standalone",
-      statusMessage:
-        "Standalone PostgreSQL server with no replication configured. This is expected if you do not require high availability or read replicas.",
-      replicationSlots,
-      replicationStats,
-      walStatus,
-    };
+    role: "standalone",
+    statusMessage:
+      "Standalone PostgreSQL server with no replication configured. This is expected if you do not require high availability or read replicas.",
+    replicationSlots,
+    replicationStats,
+    walStatus,
+    rawLabels,
+  };
   }
 
   const activeSlots = replicationSlots.filter(
@@ -98,6 +139,7 @@ async function fetchPrimaryReplicationState(adapter: PostgresAdapter): Promise<{
     replicationSlots,
     replicationStats,
     walStatus,
+    rawLabels,
   };
 }
 
@@ -143,25 +185,22 @@ export function createReplicationResource(
         };
       }
 
-      const state = await fetchPrimaryReplicationState(adapter);
-      const labels = [
-        ...state.replicationSlots
-          .map((s) => (typeof s["slot_name"] === "string" ? s["slot_name"] : ""))
-          .filter(Boolean),
-        ...state.replicationStats
-          .map((r) =>
-            typeof r["application_name"] === "string" ? r["application_name"] : "",
-          )
-          .filter(Boolean),
-      ];
+      const nonce = createResponseFenceNonce();
+      const state = await fetchPrimaryReplicationState(adapter, nonce);
       const replicationInfo: ReplicationInfo = {
         role: state.role,
         replicationSlots: state.replicationSlots,
         replicationStats: state.replicationStats,
         walStatus: state.walStatus,
         statusMessage: state.statusMessage,
-        ...(labels.length > 0
-          ? { untrustedClientLabels: fenceUntrustedContent(labels.join(", ")) }
+        ...(state.rawLabels.length > 0
+          ? {
+              untrustedClientLabels: fenceUntrustedContent(
+                state.rawLabels.join(", "),
+                4096,
+                nonce,
+              ),
+            }
           : {}),
       };
       return replicationInfo;

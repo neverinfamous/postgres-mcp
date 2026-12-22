@@ -157,7 +157,7 @@ const PGCRON_FOOTER = `
 SELECT cron.schedule_in_database(
     'other-db-cleanup',
     '0 4 * * *',
-    $$DELETE FROM logs WHERE age > INTERVAL '30 days'$$,
+    $$DELETE FROM logs WHERE created_at < NOW() - INTERVAL '30 days'$$,
     'other_database'
 );
 \`\`\`

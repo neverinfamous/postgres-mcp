@@ -16,6 +16,12 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../metadata-fencing.js";
 
 interface VacuumWarning {
   severity: "CRITICAL" | "HIGH" | "MEDIUM" | "INFO";
@@ -130,6 +136,50 @@ function buildVacuumWarnings(
   return warnings;
 }
 
+function fenceVacuumOutput(
+  vacuumStats: readonly VacuumRow[],
+  wraparoundInfo: WraparoundInfo,
+  warnings: readonly VacuumWarning[],
+  suggestions: ReturnType<typeof generateVacuumSuggestions>,
+): {
+  vacuumStatistics: VacuumRow[];
+  wraparoundInfo: WraparoundInfo;
+  warnings: VacuumWarning[];
+  suggestions: ReturnType<typeof generateVacuumSuggestions>;
+} {
+  const nonce = createResponseFenceNonce();
+  return {
+    vacuumStatistics: vacuumStats.map((row) => ({
+      ...row,
+      schemaname: fenceMetadataIdentifier(row.schemaname, nonce),
+      relname: fenceMetadataIdentifier(row.relname, nonce),
+    })),
+    wraparoundInfo: {
+      ...wraparoundInfo,
+      datname:
+        wraparoundInfo.datname === ""
+          ? ""
+          : fenceMetadataIdentifier(wraparoundInfo.datname, nonce),
+    },
+    warnings: warnings.map((w) => ({
+      ...w,
+      ...(w.table !== undefined
+        ? { table: fenceMetadataIdentifier(w.table, nonce) }
+        : {}),
+      ...(w.recommendation !== undefined
+        ? { recommendation: fenceMetadataSqlExpr(w.recommendation, nonce) }
+        : {}),
+    })),
+    suggestions: suggestions.map((s) => ({
+      ...s,
+      message: fenceMetadataComment(s.message, nonce),
+      ...(s.action !== undefined
+        ? { action: fenceMetadataSqlExpr(s.action, nonce) }
+        : {}),
+    })),
+  };
+}
+
 export function createVacuumResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -140,7 +190,7 @@ export function createVacuumResource(
       "Vacuum statistics, dead tuples, and transaction ID wraparound warnings",
     mimeType: "application/json",
     annotations: MEDIUM_PRIORITY,
-    ttlMs: 10_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const [vacuumResult, wraparoundResult] = await Promise.all([
@@ -187,15 +237,21 @@ export function createVacuumResource(
         wraparoundInfo.percent_toward_wraparound,
       );
       const suggestions = generateVacuumSuggestions(vacuumStats, wraparoundRow);
-
-      return {
-        vacuumStatistics: vacuumStats,
-        transactionIdWraparound: {
-          ...wraparoundInfo,
-          thresholdExplanation: WRAPAROUND_EXPLANATION,
-        },
+      const fenced = fenceVacuumOutput(
+        vacuumStats,
+        wraparoundInfo,
         warnings,
         suggestions,
+      );
+
+      return {
+        vacuumStatistics: fenced.vacuumStatistics,
+        transactionIdWraparound: {
+          ...fenced.wraparoundInfo,
+          thresholdExplanation: WRAPAROUND_EXPLANATION,
+        },
+        warnings: fenced.warnings,
+        suggestions: fenced.suggestions,
       };
     },
   };
