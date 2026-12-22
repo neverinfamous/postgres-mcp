@@ -133,6 +133,7 @@ src/
 │   ├── pg-sql-relations.ts         # SQL relation/table extractor for OAuth scope enforcement
 │   ├── pg-sql-relations-keywords.ts # SQL keyword/relation sets for OAuth scope & write classification
 │   ├── pg-sql-sets.ts              # PostgreSQL keyword & clause token sets
+│   ├── pg-sql-splitter.ts          # Quote/comment-aware SQL statement splitter
 │   ├── progress-utils.ts           # MCP progress notification helpers
 │   ├── resource-annotations.ts     # MCP resource annotation helpers
 │   ├── security-utils.ts           # Security validation & nonce-fencing helpers
@@ -235,6 +236,7 @@ src/
 │       ├── postgres-adapter.ts     # PostgresAdapter class (extends DatabaseAdapter)
 │       ├── query-operations.ts     # Pooled read/write & read-only transaction query helpers
 │       ├── tool-registry.ts        # PostgreSQL tool group registration helpers
+│       ├── transaction-helpers.ts     # Transaction timeout & session-dirty state helpers
 │       ├── transaction-operations.ts  # Transaction helper operations (extracted from adapter)
 │       ├── index.ts                # Barrel
 │       ├── schema-operations/      # Schema introspection queries

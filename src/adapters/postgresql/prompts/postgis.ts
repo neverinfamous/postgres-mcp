@@ -117,15 +117,15 @@ FROM locations;
 | \`pg_geometry_column\` | Add geometry/geography column |
 | \`pg_spatial_index\` | Create spatial GiST index |
 | \`pg_distance\` | Calculate distance between points |
-| \`pg_buffer\` | Create buffer around geometry |
-| \`pg_intersection\` | Find intersection of geometries |
+| \`pg_buffer\` | Create buffer around table geometries |
+| \`pg_intersection\` | Find intersection of table geometries |
 | \`pg_point_in_polygon\` | Check if a point lies within table polygons |
 | \`pg_bounding_box\` | Get bounding box of geometry |
-| \`pg_geocode\` | Geocode addresses (if geocoder installed) |
-| \`pg_geometry_buffer\` | Buffer operations on table data |
-| \`pg_geometry_intersection\` | Intersection operations on table data |
-| \`pg_geometry_transform\` | Reproject table geometries between SRIDs |
-| \`pg_geo_transform\` | Transform geometry coordinates between SRIDs |
+| \`pg_geocode\` | Create point geometry from latitude/longitude coordinates |
+| \`pg_geometry_buffer\` | Create buffer around standalone WKT/GeoJSON geometry |
+| \`pg_geometry_intersection\` | Compute intersection of two standalone WKT/GeoJSON geometries |
+| \`pg_geometry_transform\` | Reproject standalone WKT/GeoJSON geometry between SRIDs |
+| \`pg_geo_transform\` | Transform table geometry column coordinates between SRIDs |
 | \`pg_geo_cluster\` | Cluster spatial data |
 | \`pg_geo_index_optimize\` | Analyze spatial index performance |
 

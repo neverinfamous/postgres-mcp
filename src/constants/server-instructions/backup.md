@@ -4,7 +4,7 @@ Core: `dumpTable()`, `dumpSchema()`, `copyExport()`, `copyImport()`, `createBack
 
 Response Structures:
 
-- `dumpTable`: `{ddl, type, note, insertStatements?}` — `insertStatements` only with `includeData: true` (separate field from `ddl`)
+- `dumpTable`: `{ddl, type, note, insertStatements?, truncated?, partial?, warning?}` — `insertStatements` only with `includeData: true` (separate field from `ddl`), `truncated: true` when `ddl` or `insertStatements` hits the 100KB cap, `partial`/`warning` on degraded fallback
 - `copyExport`: `{data, rowCount, truncated?, limit?}` — `data` contains CSV/text content. `truncated: true` + `limit` when rows returned equals applied limit (indicating more rows likely exist)
 - `copyImport`: `{command, stdinCommand, notes}` — Both file and stdin COPY commands
 - `createBackupPlan`: `{strategy: {fullBackup, walArchiving}, estimates}`
@@ -13,10 +13,10 @@ Response Structures:
 - `physical`: `{command, notes, requirements}`
 - `scheduleOptimize`: `{analysis, recommendation, commands}`
 
-📦 **AI-Optimized Payloads**: `copyExport` limits results to 500 rows by default, and implements a hard 50KB safe payload truncation ceiling to protect context window limits. Use `limit: 0` for all rows (which is still bounded by the 50KB limit).
+📦 **AI-Optimized Payloads**: `copyExport` limits results to 500 rows by default (hard `10,000`-row cap; `limit: 0` uses the `10,000`-row cap and `limit > 10000` is rejected), and implements a hard 50KB safe payload truncation ceiling to protect context window limits.
 
-- `pg_copy_export`: Use `query`/`sql` OR `table`. ⚠️ If both provided, `query` takes precedence with warning. Supports `schema.table` format (auto-parsed, takes priority over `schema` param). Format: `csv` (default, comma-delimited), `text` (tab-delimited). Both formats support `header: true` (default). ⛔ `binary` not supported via MCP—use `pg_dump_schema` for binary exports. Default `limit: 500` (use `0` for all rows). Optional `delimiter` to customize
-- `pg_dump_table`: Returns `ddl` + `insertStatements` when `includeData: true`. Supports sequences (`type: 'sequence'`), views (`type: 'view'`), and partitioned tables (`type: 'partitioned_table'` with `PARTITION BY` clause). **PRIMARY KEYS, INDEXES, CONSTRAINTS NOT included**—use `pg_get_indexes`/`pg_list_constraints`. Supports `schema.table` format
+- `pg_copy_export`: Use `query`/`sql` OR `table`. ⚠️ If both provided, `query` takes precedence with warning. Supports `schema.table` format (auto-parsed, takes priority over `schema` param). Format: `csv` (default, comma-delimited), `text` (tab-delimited). Both formats support `header: true` (default). ⛔ `binary` not supported via MCP—use `pg_dump_schema` for binary exports. Default `limit: 500` (max: `10000`; `0` uses `10000`-row cap). Optional `delimiter` to customize
+- `pg_dump_table`: Returns `ddl` + `insertStatements` when `includeData: true` (`limit`: default `500`, max `10000`, `0` uses `10000`-row cap; 100KB egress cap on `ddl` and `insertStatements` with `truncated?: true`). Supports sequences (`type: 'sequence'`), views (`type: 'view'`), materialized views (`type: 'materialized_view'`), and partitioned tables (`type: 'partitioned_table'` with `PARTITION BY` clause). **PRIMARY KEYS, INDEXES, CONSTRAINTS NOT included**—use `pg_get_indexes`/`pg_list_constraints`. Supports `schema.table` format
 - `pg_dump_schema`: Generates pg_dump command. Optional `schema`, `table`, `filename`
 - `pg_copy_import`: Generates COPY FROM command. Supports `schema.table` format (auto-parsed, takes priority over `schema` param). `columns` array, `filePath`, `format`, `header`, `delimiter`
 - `pg_restore_command`: Use `filename` (alias for `backupFile`). Include `database` parameter for complete command. Optional `schemaOnly`, `dataOnly`

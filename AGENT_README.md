@@ -59,7 +59,7 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (31 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (370 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── adapters/ (372 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (13 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (24 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (20 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
@@ -71,7 +71,7 @@ postgres-mcp/
 │   ├── server/ (15 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (14 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
-│   ├── utils/ (35 files)                         # SQL identifier quoting, error formatting, and token estimation
+│   ├── utils/ (36 files)                         # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps

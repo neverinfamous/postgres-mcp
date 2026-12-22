@@ -406,11 +406,39 @@ describe("Extension setup prompts", () => {
     expect(result).toContain("CREATE TABLE products");
   });
 
+  it("pg_setup_pgvector should reject zero/out-of-range dimensions and accept 16000", async () => {
+    const prompt = prompts.find((p) => p.name === "pg_setup_pgvector")!;
+    const zeroResult = (await prompt.handler(
+      { dimensions: "0" },
+      mockContext,
+    )) as string;
+    const leadingZeroResult = (await prompt.handler(
+      { dimensions: "00000" },
+      mockContext,
+    )) as string;
+    const tooLargeResult = (await prompt.handler(
+      { dimensions: "16001" },
+      mockContext,
+    )) as string;
+    const maxValidResult = (await prompt.handler(
+      { dimensions: "16000" },
+      mockContext,
+    )) as string;
+
+    expect(zeroResult).toContain("vector(1536)");
+    expect(leadingZeroResult).toContain("vector(1536)");
+    expect(tooLargeResult).toContain("vector(1536)");
+    expect(maxValidResult).toContain("vector(16000)");
+  });
+
   it("pg_setup_postgis should provide PostGIS setup guidance", async () => {
     const prompt = prompts.find((p) => p.name === "pg_setup_postgis")!;
-    const result = await prompt.handler({}, mockContext);
+    const result = (await prompt.handler({}, mockContext)) as string;
 
     expect(result).toContain("PostGIS");
+    expect(result).toContain(
+      "| `pg_geocode` | Create point geometry from latitude/longitude coordinates |",
+    );
   });
 
   it("pg_setup_pgcron should provide pg_cron setup guidance", async () => {

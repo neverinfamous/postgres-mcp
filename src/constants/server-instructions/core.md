@@ -16,7 +16,7 @@ Core CRUD, parameterized SQL query execution with cursor pagination and MCP prog
   - `pg_describe_table`: Full columns, primary keys, indexes, constraints, and foreign keys (`{ table, schema? }` or `'myschema.users'`). Also available via `postgres://table/{name}`.
   - `pg_list_objects` / `pg_object_details`: Filter or inspect tables, views, materialized views, sequences, functions, and indexes.
 - **Convenience CRUD & DDL**:
-  - `pg_upsert`: `INSERT ... ON CONFLICT DO UPDATE` (`conflictColumns`, `data`, optional explicit `returning` column list — `'*'` wildcard not allowed).
+  - `pg_upsert`: `INSERT ... ON CONFLICT DO UPDATE` (`conflictColumns`, `data`, optional `returning` column list or `["*"]`).
   - `pg_batch_insert`: Multi-row parameterized insert (`rows: [...]`, optional `returning`).
   - `pg_count` / `pg_exists`: Parameterized `where` + `params` helpers.
   - `pg_create_table` / `pg_drop_table` / `pg_truncate` / `pg_create_index` / `pg_drop_index` / `pg_get_indexes`.

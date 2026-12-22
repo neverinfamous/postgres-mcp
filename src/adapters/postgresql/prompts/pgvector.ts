@@ -178,9 +178,10 @@ export function createSetupPgvectorPrompt(): PromptDefinition {
         ? rawContentType
         : "documents";
       const rawDimensions = args["dimensions"] ?? "1536";
-      const dimensions = /^\d{1,5}$/.test(rawDimensions)
-        ? rawDimensions
-        : "1536";
+      const dimensions =
+        /^[1-9]\d{0,4}$/.test(rawDimensions) && Number(rawDimensions) <= 16_000
+          ? rawDimensions
+          : "1536";
       const rawMetric = args["distanceMetric"] ?? "cosine";
       const distanceMetric = ["cosine", "l2", "inner_product"].includes(
         rawMetric,
