@@ -396,6 +396,11 @@ async function populatePostgisData(
     .map(([srid, count]) => ({ srid, count }))
     .sort((a, b) => b.count - a.count);
   populatePostgisRecommendations(result, smallTableCount);
+  if (catalogsTruncated) {
+    result.recommendations.push(
+      "Unindexed spatial column analysis was skipped because the index catalog query reached its LIMIT (200 spatial / 500 total indexes).",
+    );
+  }
 }
 
 export function createPostgisResource(

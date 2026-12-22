@@ -76,7 +76,7 @@ async function handleListFunctions(
                           JOIN pg_namespace n ON n.oid = p.pronamespace
                           JOIN pg_language l ON l.oid = p.prolang
                           WHERE ${conditions.join(" AND ")}
-                          ORDER BY n.nspname, p.proname
+                          ORDER BY n.nspname, p.proname, p.oid
                           ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
                         )
                         SELECT schema, name,
@@ -84,7 +84,7 @@ async function handleListFunctions(
                           LEFT(pg_get_function_result(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as returns,
                           language, volatility
                         FROM page
-                        ORDER BY schema, name`;
+                        ORDER BY schema, name, oid`;
 
     const result =
       queryParams.length > 0

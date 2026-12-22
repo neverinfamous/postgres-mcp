@@ -3313,8 +3313,11 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       ),
     ).toThrow(/scope|schema|table|access/i);
 
-    // Malformed / unclosed / 3-part / empty regclass literals fail closed
+    // Malformed / numeric OID / unclosed / 3-part / empty regclass literals fail closed
     for (const bad of [
+      "16384",
+      " 16384 ",
+      "+16384",
       "\"unclosed.seq",
       "a.b.c",
       "\"\"",

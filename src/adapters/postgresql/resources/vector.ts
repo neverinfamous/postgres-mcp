@@ -383,6 +383,11 @@ export function createVectorResource(
           smallTableCount,
           nonce,
         );
+        if (catalogsTruncated) {
+          result.recommendations.push(
+            "Unindexed vector column analysis was skipped because the index catalog query reached its LIMIT (200 vector / 500 total indexes).",
+          );
+        }
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(
           0,

@@ -183,6 +183,8 @@ function readRegclassSegment(
     }
     return null;
   }
+  const ch = raw[start];
+  if (ch === undefined || !/[a-zA-Z_\u0080-\uFFFF]/.test(ch)) return null;
   let i = start;
   while (i < raw.length && raw[i] !== "." && !/\s/.test(raw[i] ?? "")) {
     if (raw[i] === '"') return null;

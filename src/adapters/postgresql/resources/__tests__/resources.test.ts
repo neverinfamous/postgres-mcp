@@ -7507,4 +7507,60 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     expect(joined).not.toContain("'***'");
     expect(joined).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
   });
+
+  it("emits truncation recommendation in postgis and vector resources when index catalog hits LIMIT 500", async () => {
+    const truncatedRows = Array.from({ length: 500 }, (_, i) => ({
+      indexname: `idx_${String(i)}`,
+    }));
+
+    mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "3.4.0" }] };
+      }
+      if (sql.includes("SELECT indexname FROM pg_indexes")) {
+        return { rows: truncatedRows };
+      }
+      return { rows: [] };
+    });
+
+    const postgis = createPostgisResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const pgText = (await postgis.handler(
+      "postgres://postgis",
+      mockContext,
+    )) as string;
+    const pgRes = JSON.parse(pgText) as {
+      unindexedColumns: unknown[];
+      recommendations: string[];
+    };
+    expect(pgRes.unindexedColumns).toEqual([]);
+    expect(
+      pgRes.recommendations.some((r) =>
+        r.includes(
+          "Unindexed spatial column analysis was skipped because the index catalog query reached its LIMIT",
+        ),
+      ),
+    ).toBe(true);
+
+    const vector = createVectorResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const vecText = (await vector.handler(
+      "postgres://vector",
+      mockContext,
+    )) as string;
+    const vecRes = JSON.parse(vecText) as {
+      unindexedColumns: unknown[];
+      recommendations: string[];
+    };
+    expect(vecRes.unindexedColumns).toEqual([]);
+    expect(
+      vecRes.recommendations.some((r) =>
+        r.includes(
+          "Unindexed vector column analysis was skipped because the index catalog query reached its LIMIT",
+        ),
+      ),
+    ).toBe(true);
+  });
 });
