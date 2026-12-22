@@ -400,7 +400,7 @@ export const AuditDiffBackupSchemaBase = z.object({
     .boolean()
     .optional()
     .describe(
-      "If true, omits full DDL strings from response to save tokens (default: true)",
+      "If true, omits full DDL strings and caps diff additions/removals at 50 lines to save tokens (default: true)",
     ),
 });
 
