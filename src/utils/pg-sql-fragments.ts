@@ -395,12 +395,20 @@ function hasSessionDirtyingStatementToken(tokens: readonly PgToken[]): boolean {
     if (inCreate && isPgTempSchemaPrefix(tokens, t)) {
       return true;
     }
-    if (
-      tok?.kind === "word" &&
-      tok.upper === "INTO" &&
-      (isTempObjectToken(tokens[t + 1]) || isPgTempSchemaPrefix(tokens, t + 1))
-    ) {
-      return true;
+    if (tok?.kind === "word" && tok.upper === "INTO") {
+      let intoTargetIdx = t + 1;
+      if (isTempObjectToken(tokens[intoTargetIdx])) {
+        return true;
+      }
+      if (tokens[intoTargetIdx]?.kind === "word" && tokens[intoTargetIdx]?.upper === "UNLOGGED") {
+        intoTargetIdx++;
+      }
+      if (tokens[intoTargetIdx]?.kind === "word" && tokens[intoTargetIdx]?.upper === "TABLE") {
+        intoTargetIdx++;
+      }
+      if (isPgTempSchemaPrefix(tokens, intoTargetIdx)) {
+        return true;
+      }
     }
   }
   return false;

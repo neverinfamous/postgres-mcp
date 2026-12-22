@@ -342,7 +342,14 @@ function createsTempObject(
       ) {
         return true;
       }
-      if (isPgTempSchemaPrefix(tokens, i + 1, endIdx)) {
+      let intoTargetIdx = i + 1;
+      if (tokens[intoTargetIdx]?.kind === "word" && tokens[intoTargetIdx]?.upper === "UNLOGGED") {
+        intoTargetIdx++;
+      }
+      if (tokens[intoTargetIdx]?.kind === "word" && tokens[intoTargetIdx]?.upper === "TABLE") {
+        intoTargetIdx++;
+      }
+      if (isPgTempSchemaPrefix(tokens, intoTargetIdx, endIdx)) {
         return true;
       }
     }
