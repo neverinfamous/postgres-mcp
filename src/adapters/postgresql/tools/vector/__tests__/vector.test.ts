@@ -2460,6 +2460,10 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(result.providedDimensions).toBe(2);
       const parsed = VectorPerformanceOutputSchema.safeParse(result);
       expect(parsed.success).toBe(true);
+      if (parsed.success) {
+        expect(parsed.data.expectedDimensions).toBe(3);
+        expect(parsed.data.providedDimensions).toBe(2);
+      }
     });
   });
 
