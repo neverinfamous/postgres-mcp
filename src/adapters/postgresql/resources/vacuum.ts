@@ -143,12 +143,16 @@ function buildVacuumWarnings(
     }
   }
 
-  if (warnings.length === 0) {
+  if (truncated) {
     warnings.push({
       severity: "INFO",
-      message: truncated
-        ? "First 20 tables by dead tuples look healthy (additional tables were not inspected)"
-        : "Vacuum status looks healthy",
+      message:
+        "Vacuum analysis stopped at 20 tables by dead tuples (additional tables were not inspected)",
+    });
+  } else if (warnings.length === 0) {
+    warnings.push({
+      severity: "INFO",
+      message: "Vacuum status looks healthy",
     });
   }
 
@@ -268,6 +272,7 @@ export function createVacuumResource(
 
       return {
         vacuumStatistics: fenced.vacuumStatistics,
+        ...(truncated ? { truncated: true } : {}),
         transactionIdWraparound: {
           ...fenced.wraparoundInfo,
           thresholdExplanation: WRAPAROUND_EXPLANATION,

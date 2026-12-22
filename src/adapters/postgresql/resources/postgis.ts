@@ -93,7 +93,12 @@ function createEmptyPostgisData(): PostgisResourceData {
 
 async function fetchSpatialColumns(
   adapter: PostgresAdapter,
-): Promise<{ spatialColumns: SpatialColumn[]; geographyCount: number }> {
+): Promise<{
+  spatialColumns: SpatialColumn[];
+  geographyCount: number;
+  geographyLookupFailed: boolean;
+}> {
+  let geographyLookupFailed = false;
   const [columnsResult, geoColumnsResult] = await Promise.all([
     adapter.executeQuery(
       `SELECT gc.f_table_schema, gc.f_table_name, gc.f_geometry_column,
@@ -119,6 +124,7 @@ async function fetchSpatialColumns(
       .catch((err: unknown) => {
         const state = getPgSqlState(err);
         if (state !== "42P01" && state !== "42883") {
+          geographyLookupFailed = true;
           const msg = err instanceof Error ? err.message : String(err);
           logger.warn("PostGIS geography_columns lookup failed", {
             error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
@@ -154,7 +160,7 @@ async function fetchSpatialColumns(
     geographyCount++;
   }
 
-  return { spatialColumns, geographyCount };
+  return { spatialColumns, geographyCount, geographyLookupFailed };
 }
 
 async function fetchSpatialIndexes(
@@ -241,6 +247,7 @@ function findUnindexedSpatialColumns(
 function populatePostgisRecommendations(
   result: PostgisResourceData,
   smallTableCount: number,
+  geographyLookupFailed = false,
 ): void {
   if (result.columnCount === 0) {
     result.recommendations.push(
@@ -274,7 +281,11 @@ function populatePostgisRecommendations(
     }
   }
 
-  if (result.geometryCount > 0 && result.geographyCount === 0) {
+  if (geographyLookupFailed) {
+    result.recommendations.push(
+      "geography_columns lookup failed; geography column counts and type guidance may be incomplete.",
+    );
+  } else if (result.geometryCount > 0 && result.geographyCount === 0) {
     result.recommendations.push(
       "Only geometry columns found. Consider geography type for global distance calculations over large areas.",
     );
@@ -285,8 +296,9 @@ function populatePostgisRecommendations(
       "Geometry type: Planar (flat-earth) calculations. Faster computations. Best for: local areas, projected data, city/region level. Uses cartesian math.",
     geography:
       "Geography type: Spherical (round-earth) calculations. Accurate for global distances. Best for: global datasets, long-distance queries, GPS coordinates. Uses geodetic math.",
-    recommendation:
-      result.geographyCount > 0 && result.geometryCount > 0
+    recommendation: geographyLookupFailed
+      ? "Geography column lookup failed; unable to verify whether geography columns are present."
+      : result.geographyCount > 0 && result.geometryCount > 0
         ? "Using both types appropriately. Geometry for local operations, geography for global calculations."
         : result.geographyCount > 0
           ? "Using geography type - correct for global distance calculations."
@@ -395,7 +407,11 @@ async function populatePostgisData(
   result.sridDistribution = Array.from(sridCounts.entries())
     .map(([srid, count]) => ({ srid, count }))
     .sort((a, b) => b.count - a.count);
-  populatePostgisRecommendations(result, smallTableCount);
+  populatePostgisRecommendations(
+    result,
+    smallTableCount,
+    colRes.geographyLookupFailed,
+  );
   if (catalogsTruncated) {
     result.recommendations.push(
       "Unindexed spatial column analysis was skipped because the index catalog query reached its LIMIT (200 spatial / 500 total indexes).",

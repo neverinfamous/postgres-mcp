@@ -113,12 +113,16 @@ function buildStatsRecommendations(
     }
   }
 
-  if (recommendations.length === 0) {
+  if (truncated) {
     recommendations.push({
       priority: "INFO",
-      message: truncated
-        ? "First 50 tables have up-to-date statistics (additional tables were not inspected)"
-        : "Table statistics are up to date",
+      message:
+        "Table statistics analysis stopped at 50 tables (additional tables were not inspected)",
+    });
+  } else if (recommendations.length === 0) {
+    recommendations.push({
+      priority: "INFO",
+      message: "Table statistics are up to date",
     });
   }
 
@@ -193,6 +197,7 @@ export function createStatsResource(
 
       return {
         tableStats: fencedTables,
+        ...(truncated ? { truncated: true } : {}),
         cacheHitRatio: cacheStats.rows?.[0],
         recommendations: fencedRecs,
       };
