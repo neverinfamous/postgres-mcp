@@ -10,7 +10,7 @@ Run `postgres-mcp` over Streamable HTTP with full OAuth 2.1 JWT/JWKS validation 
 ## Included Files
 
 - [`docker-compose.yml`](./docker-compose.yml) — Launches PostgreSQL 18, Keycloak 26.8.4 (`:8080`) with realm auto-import, and `postgres-mcp` (`:3000`) sharing Keycloak's loopback network namespace.
-- [`realm-export.json`](./realm-export.json) — Pre-configured `postgres-mcp` realm defining the 4 access scopes (`read`, `write`, `admin`, `full`), the confidential `postgres-mcp-client` service-account client, and an OIDC Audience Mapper setting `aud: "postgres-mcp-client"`.
+- [`realm-export.json`](./realm-export.json) — Pre-configured `postgres-mcp` realm defining the 4 access scopes (`read`, `write`, `admin`, `full`), the confidential `postgres-mcp-client` service-account client (hardened with `fullScopeAllowed: false`, PKCE `S256`, and `redirectUris: ["http://localhost:3000/callback"]`), and an OIDC Audience Mapper setting `aud: "postgres-mcp-client"`.
 
 ---
 

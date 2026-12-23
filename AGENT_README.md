@@ -12,7 +12,7 @@ pnpm run typecheck           # tsgo --noEmit (tsconfig.json + tsconfig.scripts.j
 pnpm run build               # Clean & compile TypeScript to dist/
 pnpm test                    # Vitest unit/integration suite
 pnpm run test:e2e            # Playwright E2E suite (serial workers recommended)
-pnpm run generate:instructions # Compile markdown help into src/constants/server-instructions.ts
+pnpm run generate:instructions # Compile markdown help into src/constants/server-instructions{,-data-1,-data-2,-data-3}.ts
 pnpm run generate:code-map   # Regenerate tool-group tables in test-server/code-map.md
 ```
 
@@ -59,7 +59,7 @@ postgres-mcp/
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
 │   ├── __tests__/ (31 files)                     # Co-located adapter, CLI, and server unit tests
-│   ├── adapters/ (372 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
+│   ├── adapters/ (375 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (13 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (25 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (20 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
