@@ -775,6 +775,47 @@ describe("pg_list_views", () => {
     expect(result.views[0].definitionTruncated).toBe(true);
     expect(result.truncatedDefinitions).toBe(1);
   });
+
+  it("should preserve hasMatViews from window aggregate when results are truncated", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          schema: "public",
+          name: "a_view",
+          type: "view",
+          definition: "SELECT 1",
+          total_count: 2,
+          has_mat_views: true,
+        },
+        {
+          schema: "public",
+          name: "z_matview",
+          type: "materialized_view",
+          definition: "SELECT 2",
+          total_count: 2,
+          has_mat_views: true,
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_list_views")!;
+    const result = (await tool.handler({ limit: 1 }, mockContext)) as {
+      views: Array<Record<string, unknown>>;
+      count: number;
+      hasMatViews: boolean;
+      truncated: boolean;
+      totalCount: number;
+    };
+
+    expect(result.count).toBe(1);
+    expect(result.truncated).toBe(true);
+    expect(result.totalCount).toBe(2);
+    expect(result.hasMatViews).toBe(true);
+    expect(result.views[0]).not.toHaveProperty("has_mat_views");
+    expect(result.views[0]).not.toHaveProperty("total_count");
+    const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
+    expect(sql).toContain("BOOL_OR(c.relkind = 'm') OVER() as has_mat_views");
+  });
 });
 
 describe("pg_create_view", () => {

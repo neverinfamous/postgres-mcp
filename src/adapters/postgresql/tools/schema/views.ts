@@ -67,13 +67,13 @@ async function handleListViews(
     const { scanCap } = resolveViewScanCap(truncateLimit);
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
     const sql = `WITH page AS (
-      SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind, COUNT(*) OVER()::int as total_count
+      SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind, COUNT(*) OVER()::int as total_count, BOOL_OR(c.relkind = 'm') OVER() as has_mat_views
       FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
       WHERE ${conditions.join(" AND ")} ORDER BY n.nspname, c.relname ${limitClause}
     )
     SELECT schema, name,
       CASE relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END as type,
-      LEFT(TRIM(pg_get_viewdef(oid, true)), ${String(scanCap + 1)}) as definition, total_count
+      LEFT(TRIM(pg_get_viewdef(oid, true)), ${String(scanCap + 1)}) as definition, total_count, has_mat_views
       FROM page ORDER BY schema, name`;
     const result = queryParams.length > 0 ? await adapter.executeQuery(sql, queryParams) : await adapter.executeQuery(sql);
     const rawViews = result.rows ?? [];
@@ -85,13 +85,17 @@ async function handleListViews(
       await assertSchemaExists(adapter, parsed.schema);
     }
     const rawTotal = rawViews[0]?.["total_count"];
+    const rawHasMatViews = rawViews[0]?.["has_mat_views"];
     const hasMore = limitVal > 0 && rawViews.length > limitVal;
     const truncated = truncateViewDefinitions(hasMore ? rawViews.slice(0, limitVal) : rawViews, truncateLimit);
     const views = truncated.views;
     const response: Record<string, unknown> = {
       views,
       count: views.length,
-      hasMatViews: views.some((v) => v["type"] === "materialized_view"),
+      hasMatViews:
+        typeof rawHasMatViews === "boolean"
+          ? rawHasMatViews
+          : views.some((v) => v["type"] === "materialized_view"),
       truncated: hasMore,
       ...(truncated.truncatedCount > 0 && { truncatedDefinitions: truncated.truncatedCount }),
       ...(hasMore && {

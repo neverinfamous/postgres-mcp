@@ -104,7 +104,7 @@ export function truncateViewDefinitions(
   const { effectiveLimit, scanCap } = resolveViewScanCap(truncateLimit);
   const nonce = createResponseFenceNonce();
   const updated = views.map((v) => {
-    const { total_count: _tc, ...next } = v;
+    const { total_count: _tc, has_mat_views: _hmv, ...next } = v;
     if (typeof v["schema"] === "string") {
       next["schema"] = fenceMetadataIdentifier(v["schema"], nonce);
     }
