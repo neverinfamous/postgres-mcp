@@ -80,6 +80,7 @@ async function runListToolsCommand(options: ListToolsOptions): Promise<void> {
 }
 
 const SERVER_BUILT_IN_RESOURCE_COUNT = 3; // postgres://help, postgres://audit, postgres://metrics
+const SERVER_RESOURCE_TEMPLATE_COUNT = 2; // postgres://help/{group}, postgres://table/{name}
 
 async function runInfoCommand(options: InfoOptions): Promise<void> {
   const { PostgresAdapter } = await import("../adapters/postgresql/index.js");
@@ -98,6 +99,7 @@ async function runInfoCommand(options: InfoOptions): Promise<void> {
       counts: {
         tools: tools.length,
         resources: totalResources,
+        resourceTemplates: SERVER_RESOURCE_TEMPLATE_COUNT,
         prompts: prompts.length,
       },
       toolGroups: groups,
@@ -114,7 +116,7 @@ async function runInfoCommand(options: InfoOptions): Promise<void> {
   process.stdout.write("=====================\n");
   process.stdout.write(`Version: ${VERSION}\n`);
   process.stdout.write(`Tools: ${String(tools.length)}\n`);
-  process.stdout.write(`Resources: ${String(totalResources)}\n`);
+  process.stdout.write(`Resources: ${String(totalResources)} static (+ ${String(SERVER_RESOURCE_TEMPLATE_COUNT)} templates)\n`);
   process.stdout.write(`Prompts: ${String(prompts.length)}\n`);
   process.stdout.write(`Tool Groups: ${groups.join(", ")}\n`);
   process.stdout.write("\nTransports: stdio (default), http\n");

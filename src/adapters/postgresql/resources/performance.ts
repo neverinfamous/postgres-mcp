@@ -152,9 +152,9 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
       FROM base
     )
     SELECT
-      COALESCE((SELECT json_agg(t) FROM top_q t), '[]'::json) as top_queries,
-      COALESCE((SELECT json_agg(t) FROM slow_q t), '[]'::json) as slow_queries,
-      COALESCE((SELECT json_agg(t) FROM high_q t), '[]'::json) as high_cost_queries,
+      COALESCE((SELECT json_agg(t ORDER BY t.total_time_ms DESC, t.calls DESC, t.query_preview) FROM top_q t), '[]'::json) as top_queries,
+      COALESCE((SELECT json_agg(t ORDER BY t.mean_time_ms DESC, t.calls DESC, t.query_preview) FROM slow_q t), '[]'::json) as slow_queries,
+      COALESCE((SELECT json_agg(t ORDER BY t.total_time_ms DESC, t.calls DESC, t.query_preview) FROM high_q t), '[]'::json) as high_cost_queries,
       (SELECT row_to_json(s) FROM sum_q s) as summary
   `);
   const row = combined.rows?.[0];

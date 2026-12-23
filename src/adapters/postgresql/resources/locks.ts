@@ -61,7 +61,7 @@ function mapLockRow(
     pid: asNumber(row["pid"]),
     usename: rawUsename === "" ? "" : fenceMetadataIdentifier(rawUsename, nonce),
     application_name:
-      appName === "" ? "" : fenceUntrustedContent(appName, undefined, nonce),
+      appName === "" ? "" : fenceUntrustedContent(appName, 256, nonce),
     client_addr: asString(row["client_addr"]),
     state: asString(row["state"]),
     wait_event_type: asString(row["wait_event_type"]),
@@ -117,7 +117,7 @@ const LOCKS_QUERY = `
                     l.granted,
                     l.pid,
                     a.usename,
-                    a.application_name,
+                    LEFT(a.application_name, 256) as application_name,
                     a.client_addr::text as client_addr,
                     a.state,
                     a.wait_event_type,

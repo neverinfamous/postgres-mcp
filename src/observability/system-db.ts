@@ -10,11 +10,9 @@
  */
 
 import type { Database, Statement } from "better-sqlite3";
-import { constants as fsConstants } from "node:fs";
-import { lstat, mkdir, open } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
-import { isEnoentError } from "../audit/backup-io.js";
 import { ErrorCategory } from "../types/error-types.js";
 import { PostgresMcpError } from "../types/errors.js";
 import { logger } from "../utils/logger.js";
@@ -22,9 +20,12 @@ import { assertSafeIoPath } from "../utils/security-utils.js";
 import { asNumber, isRecord } from "../utils/type-guards.js";
 import {
   SYSTEM_DB_PRUNE_TARGETS,
+  assertNotSymlink,
+  chmodFileNoFollow,
   escapeLikePattern,
   initializeSystemDbSchema,
   mapSqliteRowToAuditEntry,
+  preCreateDbFileNoFollow,
 } from "./system-db-schema.js";
 import {
   loadLatestMetricsSnapshotFromDb,
@@ -45,44 +46,6 @@ export { mapSqliteRowToAuditEntry } from "./system-db-schema.js";
 
 const PRUNE_BATCH_SIZE = 1500;
 const MAX_PRUNE_BATCHES_PER_TABLE = 67;
-
-/**
- * [BOUNDARY]: Checks only the leaf path (relying on `assertSafeIoPath` for ancestor/root containment).
- * [INVARIANT]: Intentionally permits `ENOENT` because dir/DB/WAL/SHM may not exist pre-open; rethrows all other `lstat` errors.
- */
-async function assertNotSymlink(filePath: string): Promise<void> {
-  try {
-    if ((await lstat(filePath)).isSymbolicLink()) {
-      throw new Error(`Refusing to use symlinked SystemDb path: ${filePath}`);
-    }
-  } catch (err: unknown) {
-    if (isEnoentError(err)) return;
-    throw err;
-  }
-}
-
-/** Tighten POSIX file mode via open fd + O_NOFOLLOW to avoid symlink-following chmod TOCTOU. */
-async function chmodFileNoFollow(filePath: string, mode: number): Promise<void> {
-  try {
-    const fh = await open(
-      filePath,
-      fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0),
-    );
-    try {
-      if ((await fh.stat()).isFile()) {
-        await fh.chmod(mode);
-      }
-    } finally {
-      await fh.close();
-    }
-  } catch (err: unknown) {
-    if (!isEnoentError(err)) {
-      logger.warn("SystemDb chmod skipped", {
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  }
-}
 
 export interface AuditSearchFilters {
   tool?: string | undefined;
@@ -107,6 +70,8 @@ export class SystemDb {
   private pruneInterval: ReturnType<typeof setInterval> | null = null;
   private pruneSliceTimer: ReturnType<typeof setImmediate> | null = null;
   private pruneInFlight = false;
+  private initPromise: Promise<void> | null = null;
+  private initEpoch = 0;
   private readonly stmtCache = new Map<string, Statement>();
   private insertAuditBatchTx: ((entries: readonly AuditEntry[]) => void) | null =
     null;
@@ -122,8 +87,19 @@ export class SystemDb {
   }
 
   async init(): Promise<void> {
+    if (this.initPromise !== null) return this.initPromise;
+    if (this.db !== null) return;
+    this.initPromise = this.runInit().finally(() => {
+      this.initPromise = null;
+    });
+    return this.initPromise;
+  }
+
+  private async runInit(): Promise<void> {
+    const epoch = ++this.initEpoch;
     try {
       const BetterSqlite3 = (await import("better-sqlite3")).default;
+      if (epoch !== this.initEpoch) return;
       if (this.config.dbPath !== ":memory:") {
         const walPath = `${this.config.dbPath}-wal`;
         const shmPath = `${this.config.dbPath}-shm`;
@@ -132,7 +108,11 @@ export class SystemDb {
           for (const p of [this.config.dbPath, walPath, shmPath]) assertSafeIoPath(p, this.config.allowedIoRoots);
         }
         await Promise.all([dirPath, this.config.dbPath, walPath, shmPath].map((p) => assertNotSymlink(p)));
+        if (epoch !== this.initEpoch) return;
         await mkdir(dirPath, { recursive: true, mode: 0o700 });
+        if (epoch !== this.initEpoch) return;
+        await preCreateDbFileNoFollow(this.config.dbPath);
+        if (epoch !== this.initEpoch) return;
       }
 
       const db = new BetterSqlite3(this.config.dbPath);
@@ -153,6 +133,10 @@ export class SystemDb {
           await chmodFileNoFollow(this.config.dbPath, 0o600);
           await chmodFileNoFollow(`${this.config.dbPath}-wal`, 0o600);
           await chmodFileNoFollow(`${this.config.dbPath}-shm`, 0o600);
+        }
+        if (epoch !== this.initEpoch) {
+          this.closeQuietly();
+          return;
         }
         this.pruneInterval = setInterval(() => {
           this.pruneAsync();
@@ -182,6 +166,7 @@ export class SystemDb {
   }
 
   close(): void {
+    this.initEpoch++;
     if (this.pruneInterval !== null) {
       clearInterval(this.pruneInterval);
       this.pruneInterval = null;

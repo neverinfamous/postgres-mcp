@@ -210,7 +210,7 @@ const EXTENSION_FOOTER = `
 ### 5. Troubleshooting
 
 **Extension not found:** Verify system-level installation, check pg_config --sharedir
-**Permission denied:** Must be superuser to install extensions
+**Permission denied:** PG 13+ trusted extensions (e.g., \`citext\`, \`pgcrypto\`, \`ltree\`, \`pg_trgm\`, \`fuzzystrmatch\`) require database \`CREATE\` privilege; untrusted extensions require superuser
 **Version mismatch:** Ensure extension compatible with PostgreSQL version
 
 **Pro Tip:** PostgreSQL's extension ecosystem is one of its greatest strengths!

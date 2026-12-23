@@ -78,15 +78,16 @@ const POSTGIS_INDEX_TARGETS: Record<string, { table: string; column: string }> =
   routing: { table: "roads", column: "geometry" },
 };
 
-const POSTGIS_FOOTER = `
+function buildPostgisFooter(target: { table: string; column: string }): string {
+  return `
 ### 5. Common Spatial Queries
 
 **Distance Queries:**
 Use \`pg_distance\`:
 \`\`\`
 pg_distance(
-    table: "locations",
-    column: "location",
+    table: "${target.table}",
+    column: "${target.column}",
     point: { lat: 37.7749, lng: -122.4194 },
     maxDistance: 10000,
     unit: "meters"
@@ -104,10 +105,10 @@ Use \`pg_buffer\` or \`pg_geometry_buffer\` to create buffer zones.
 \`\`\`sql
 SELECT jsonb_build_object(
     'type', 'Feature',
-    'geometry', ST_AsGeoJSON(location)::jsonb,
+    'geometry', ST_AsGeoJSON(${target.column})::jsonb,
     'properties', jsonb_build_object('name', name)
 ) as geojson
-FROM locations;
+FROM ${target.table};
 \`\`\`
 
 ## Available Tools
@@ -148,6 +149,7 @@ FROM locations;
 **Pro Tip:** PostGIS is PostgreSQL's GIS superpower - it's the industry standard for spatial databases!
 
 Inspect live spatial columns and indexes with \`postgres://postgis\`.`;
+}
 
 export function createSetupPostgisPrompt(): PromptDefinition {
   return {
@@ -221,7 +223,7 @@ SELECT PostGIS_Full_Version();
 **For ${useCase}:** Use ${typeAdvice}.
 
 ### 3. Create Spatial Table
-${example}${indexSection}${POSTGIS_FOOTER}`);
+${example}${indexSection}${buildPostgisFooter(target)}`);
     },
   };
 }

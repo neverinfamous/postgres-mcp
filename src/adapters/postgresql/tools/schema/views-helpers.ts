@@ -156,6 +156,24 @@ function skipQuotedToken(
   return i;
 }
 
+function skipBlockComment(query: string, start: number): number {
+  const len = query.length;
+  let i = start + 2;
+  let depth = 1;
+  while (i < len && depth > 0) {
+    if (query[i] === "/" && query[i + 1] === "*") {
+      depth++;
+      i += 2;
+    } else if (query[i] === "*" && query[i + 1] === "/") {
+      depth--;
+      i += 2;
+    } else {
+      i++;
+    }
+  }
+  return i;
+}
+
 /**
  * Strip trailing statement-terminating semicolons while skipping SQL comments,
  * dollar-quoted strings, E-strings, quoted strings/identifiers, and whitespace so
@@ -178,19 +196,7 @@ export function stripTrailingViewSemicolons(query: string): string {
       continue;
     }
     if (ch === "/" && next === "*") {
-      i += 2;
-      let depth = 1;
-      while (i < len && depth > 0) {
-        if (query[i] === "/" && query[i + 1] === "*") {
-          depth++;
-          i += 2;
-        } else if (query[i] === "*" && query[i + 1] === "/") {
-          depth--;
-          i += 2;
-        } else {
-          i++;
-        }
-      }
+      i = skipBlockComment(query, i);
       continue;
     }
     if (ch === "$" && (i === 0 || !isIdentPartCode(query.charCodeAt(i - 1)))) {

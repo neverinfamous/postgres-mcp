@@ -139,6 +139,7 @@ services:
     command:
       - --extend.query-path=/etc/postgres-exporter/queries.yaml
     environment:
+      # sslmode=disable is for local unencrypted Docker-network demos only; use sslmode=require or verify-full in non-local deployments.
       - DATA_SOURCE_URI=postgres-server:5432/postgres?sslmode=disable
       - DATA_SOURCE_USER=metrics_exporter
       - DATA_SOURCE_PASS=${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
@@ -253,6 +254,7 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    # Disabled because the minimal Loki image omits curl/wget.
     healthcheck:
       disable: true
 

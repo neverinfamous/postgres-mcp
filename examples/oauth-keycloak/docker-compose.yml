@@ -20,6 +20,7 @@ services:
   postgres:
     image: postgres:18-alpine
     container_name: pg-oauth-dev-db
+    # Local-dev example only (default credentials; no cap_drop/no-new-privileges hardening applied to DB/IdP).
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
@@ -106,7 +107,6 @@ services:
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
       - POSTGRES_DATABASE=${POSTGRES_DB:-postgres}
       - ALLOWED_IO_ROOTS=/var/lib/postgres-mcp-audit
-      - OAUTH_ENABLED=true
       - OAUTH_ISSUER=http://localhost:8080/realms/postgres-mcp
       - OAUTH_AUDIENCE=postgres-mcp-client
       - OAUTH_JWKS_URI=http://localhost:8080/realms/postgres-mcp/protocol/openid-connect/certs

@@ -199,6 +199,7 @@ export class SubscriptionManager {
       this.unindexTableUri(uri);
       this.emitSubscriptionChange(uri, false);
     }
+    this.clearDebounceIfIdle();
 
     const uris = this.sessionToUris.get(sessionId);
     if (uris) {
@@ -230,6 +231,7 @@ export class SubscriptionManager {
       }
     }
     this.sessionToUris.delete(sessionId);
+    this.clearDebounceIfIdle();
     if (removed > 0) {
       logger.debug(
         `Session ${sessionId} disconnected, removed ${String(removed)} subscription(s)`,
@@ -452,6 +454,14 @@ export class SubscriptionManager {
     uris.delete(uri);
     if (uris.size === 0) {
       map.delete(key);
+    }
+  }
+
+  private clearDebounceIfIdle(): void {
+    if (this.subscriptions.size === 0 && this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+      this.pendingSchemaTargets = null;
     }
   }
 

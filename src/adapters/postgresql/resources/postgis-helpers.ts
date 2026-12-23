@@ -52,7 +52,7 @@ export interface PostgisResourceData {
   geographyCount: number;
   indexes: SpatialIndex[];
   indexCount: number;
-  truncated?: boolean;
+  truncated: boolean;
   unindexedColumns: UnindexedSpatialColumn[];
   sridDistribution: { srid: number; count: number }[];
   typeGuidance?: {
@@ -75,6 +75,7 @@ export function createEmptyPostgisData(): PostgisResourceData {
     geographyCount: 0,
     indexes: [],
     indexCount: 0,
+    truncated: false,
     unindexedColumns: [],
     sridDistribution: [],
     recommendations: [],

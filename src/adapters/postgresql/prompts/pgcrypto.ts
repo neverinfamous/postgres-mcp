@@ -151,7 +151,7 @@ CREATE TABLE sessions (
 
 -- Insert without specifying ID
 INSERT INTO sessions (user_id, token, expires_at)
-VALUES (1, gen_random_bytes(32)::text, NOW() + INTERVAL '24 hours')
+VALUES (1, encode(gen_random_bytes(32), 'hex'), NOW() + INTERVAL '24 hours')
 RETURNING id;
 \`\`\`
 

@@ -39,7 +39,7 @@ interface CronResourceData {
   extensionInstalled: boolean;
   extensionVersion: string | null;
   jobs: CronJob[];
-  truncated?: boolean;
+  truncated: boolean;
   jobCount: number;
   activeJobCount: number;
   recentRuns: {
@@ -63,6 +63,7 @@ function createEmptyCronData(): CronResourceData {
     extensionInstalled: false,
     extensionVersion: null,
     jobs: [],
+    truncated: false,
     jobCount: 0,
     activeJobCount: 0,
     recentRuns: { total: 0, successful: 0, failed: 0 },
@@ -146,7 +147,7 @@ async function fetchCronJobs(
 }
 
 const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
-       SELECT jobid, status, start_time,
+       SELECT jobid, runid, status, start_time,
               CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN LEFT(return_message, 4096) END as return_message
        FROM cron.job_run_details
      ),
@@ -161,7 +162,7 @@ const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
      last_runs AS (
        SELECT DISTINCT ON (jobid) jobid, status as last_status, start_time as last_run_time
        FROM runs
-       ORDER BY jobid, start_time DESC
+       ORDER BY jobid, start_time DESC, runid DESC
      ),
      failed_top AS (
        SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
@@ -179,7 +180,7 @@ const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
      SELECT
        c.total_recent, c.successful_recent, c.failed_recent, c.old_count,
        COALESCE((SELECT json_agg(lr) FROM last_runs lr), '[]'::json) as last_runs,
-       COALESCE((SELECT json_agg(f) FROM failed f), '[]'::json) as failed_jobs
+       COALESCE((SELECT json_agg(f ORDER BY f.failure_count DESC, f.jobid, f.return_message) FROM failed f), '[]'::json) as failed_jobs
      FROM counts c`;
 
 async function fetchCronRunDetailsSnapshot(
@@ -247,7 +248,7 @@ async function populateCronData(
     fetchCronRunDetailsSnapshot(adapter, failedUntrusted, nonce),
   ]);
   result.jobs = jobSnapshot.jobs;
-  if (jobSnapshot.truncated) result.truncated = true;
+  result.truncated = jobSnapshot.truncated;
   result.jobCount = jobSnapshot.totalJobs ?? result.jobs.length;
   result.activeJobCount =
     jobSnapshot.activeJobs ?? result.jobs.filter((j) => j.active).length;

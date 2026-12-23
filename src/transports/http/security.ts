@@ -284,6 +284,8 @@ function applyCommonCorsHeaders(res: ServerResponse, origin: string): void {
 }
 
 function isWildcardSubdomainMatch(allowed: string, requestOrigin: string): boolean {
+  // Reject degenerate "*." patterns with no domain suffix.
+  if (allowed.length <= 2) return false;
   // Wildcard subdomain matching: "*.example.com" -> ".example.com" on HTTP(S) hostname
   try {
     const parsedOrigin = new URL(requestOrigin);
@@ -349,6 +351,10 @@ export function setCorsHeaders(
   }
 
   // --- NO-CREDENTIAL PATH ---
+  if (origins.includes("*")) {
+    applyCommonCorsHeaders(res, "*");
+    return;
+  }
   if (isNonCredentialOriginAllowed(origins, requestOrigin)) {
     applyCommonCorsHeaders(res, requestOrigin);
   }

@@ -7744,7 +7744,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     const vecExact = JSON.parse(
       (await vector.handler("postgres://vector", mockContext)) as string,
     ) as { truncated?: boolean };
-    expect(pgExact.truncated).toBeUndefined();
+    expect(pgExact.truncated).toBe(false);
     expect(vecExact.truncated).toBeUndefined();
   });
 

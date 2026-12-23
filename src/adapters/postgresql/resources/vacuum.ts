@@ -272,7 +272,7 @@ export function createVacuumResource(
 
       return {
         vacuumStatistics: fenced.vacuumStatistics,
-        ...(truncated ? { truncated: true } : {}),
+        truncated,
         transactionIdWraparound: {
           ...fenced.wraparoundInfo,
           thresholdExplanation: WRAPAROUND_EXPLANATION,

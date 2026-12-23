@@ -214,8 +214,8 @@ async function fetchKcacheSnapshot(
        FROM kbase
      )
      SELECT t.total_queries, t.total_cpu, t.total_reads, t.total_writes,
-            COALESCE((SELECT json_agg(tc) FROM top_cpu tc), '[]'::json) as top_cpu,
-            COALESCE((SELECT json_agg(ti) FROM top_io ti), '[]'::json) as top_io,
+            COALESCE((SELECT json_agg(tc ORDER BY tc.cpu_time DESC, tc.calls DESC, tc.query) FROM top_cpu tc), '[]'::json) as top_cpu,
+            COALESCE((SELECT json_agg(ti ORDER BY ti.reads DESC, ti.calls DESC, ti.query) FROM top_io ti), '[]'::json) as top_io,
             COALESCE((SELECT json_agg(c) FROM cls c), '[]'::json) as classification
      FROM totals t`,
   );

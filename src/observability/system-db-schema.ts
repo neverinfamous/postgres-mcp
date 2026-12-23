@@ -3,7 +3,11 @@
  */
 
 import type { Database } from "better-sqlite3";
+import { constants as fsConstants } from "node:fs";
+import { lstat, open } from "node:fs/promises";
 import type { AuditCategory, AuditEntry } from "../audit/types.js";
+import { isEnoentError } from "../audit/backup-io.js";
+import { logger } from "../utils/logger.js";
 import {
   asNumber,
   asOptionalString,
@@ -229,4 +233,53 @@ export function initializeSystemDbSchema(db: Database): void {
     db.pragma(`user_version = ${String(CURRENT_SYSTEM_DB_SCHEMA_VERSION)}`);
   }).immediate();
   db.pragma("optimize");
+}
+
+/**
+ * [BOUNDARY]: Checks only the leaf path (relying on `assertSafeIoPath` for ancestor/root containment).
+ * [INVARIANT]: Intentionally permits `ENOENT` because dir/DB/WAL/SHM may not exist pre-open; rethrows all other `lstat` errors.
+ */
+export async function assertNotSymlink(filePath: string): Promise<void> {
+  try {
+    if ((await lstat(filePath)).isSymbolicLink()) {
+      throw new Error(`Refusing to use symlinked SystemDb path: ${filePath}`);
+    }
+  } catch (err: unknown) {
+    if (isEnoentError(err)) return;
+    throw err;
+  }
+}
+
+/** Pre-create POSIX SQLite file with O_NOFOLLOW and mode 0o600 to close the umask window before open. */
+export async function preCreateDbFileNoFollow(filePath: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const flags =
+    fsConstants.O_CREAT |
+    fsConstants.O_RDWR |
+    (typeof fsConstants.O_NOFOLLOW === "number" ? fsConstants.O_NOFOLLOW : 0);
+  const preHandle = await open(filePath, flags, 0o600);
+  await preHandle.close();
+}
+
+/** Tighten POSIX file mode via open fd + O_NOFOLLOW to avoid symlink-following chmod TOCTOU. */
+export async function chmodFileNoFollow(filePath: string, mode: number): Promise<void> {
+  try {
+    const fh = await open(
+      filePath,
+      fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0),
+    );
+    try {
+      if ((await fh.stat()).isFile()) {
+        await fh.chmod(mode);
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch (err: unknown) {
+    if (!isEnoentError(err)) {
+      logger.warn("SystemDb chmod skipped", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
 }

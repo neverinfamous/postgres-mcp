@@ -15,6 +15,7 @@ import {
   type Variables,
 } from "@modelcontextprotocol/server";
 import type { DatabaseAdapter } from "../adapters/database-adapter.js";
+import { getPgSqlState } from "../adapters/postgresql/tools/core/error-helpers.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import { authorizeToolCall } from "../auth/scope-enforcement.js";
 import { isOAuthError } from "../auth/errors.js";
@@ -199,12 +200,7 @@ function fenceTableMetadataInPlace(
 
 function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError {
   if (err instanceof ProtocolError) return err;
-  const causeCode =
-    err instanceof Error && isRecord(err.cause)
-      ? err.cause["code"]
-      : isRecord(err)
-        ? err["code"]
-        : undefined;
+  const causeCode = getPgSqlState(err);
   if (
     err instanceof ResourceNotFoundError ||
     ((err instanceof ValidationError || err instanceof QueryError) &&
