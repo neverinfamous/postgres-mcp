@@ -78,6 +78,7 @@ src/
 │   ├── table-resource.ts           # postgres://table/{name} resource template handler
 │   ├── help-formatters.ts          # WeakMap-cached help directory and tool-group JSON formatters
 │   ├── schema-extractor.ts         # Zod 4 ~standard JSON Schema parameter extractor
+│   ├── subscription-index.ts       # O(1) table URI reverse index and schema-target merger
 │   ├── subscription-manager.ts     # Session-bounded SubscriptionManager (MAX 64/session, 4096 total)
 │   └── subscriptions.ts            # resources/subscribe & resources/unsubscribe handlers + OAuth scope gate
 │
