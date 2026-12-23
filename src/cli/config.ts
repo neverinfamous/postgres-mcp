@@ -182,7 +182,7 @@ function populateDatabaseFromFields(
 
 /**
  * Build database configuration from CLI options and environment.
- * [BOUNDARY]: Eagerly rejects blank `--postgres`/`--host`/`--user`/`--database` flags and redacts raw URLs on parse errors.
+ * [BOUNDARY]: Eagerly rejects blank `--postgres`/`--host`/`--user`/`--database` flags, forbids combining `--postgres` with individual connection flags (`--host`, `--pg-port`, `--user`, `--password`, `--database`), and redacts raw URLs on parse errors.
  * [INVARIANT]: Layers `--ssl` additively over connection URLs.
  */
 export function buildDatabaseConfig(

@@ -389,6 +389,7 @@ function hasUrlShadowedByFieldOverride(
   isExplicitCliOption: (optionName: string) => boolean,
   env: NodeJS.ProcessEnv,
 ): boolean {
+  // URL-shadowing checks pass preserveEmptyPasswords=false so empty PGPASSWORD=""/PGBOUNCER_PASSWORD="" do not wipe a config-file URL.
   if (key === "postgres") {
     return [...DB_CONNECTION_FILE_KEYS].some(
       (k) =>

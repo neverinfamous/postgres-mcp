@@ -144,7 +144,7 @@ async function fetchCronJobs(
   return { jobs, truncated, totalJobs, activeJobs };
 }
 
-// [INVARIANT]: Keep single-pass DISTINCT ON + JOIN top_jobs (not CROSS JOIN LATERAL) because pg_cron's cron.job_run_details only has PRIMARY KEY (runid) and no (jobid, start_time DESC, runid DESC) index.
+// [INVARIANT]: Keep single-pass DISTINCT ON + JOIN top_jobs (not CROSS JOIN LATERAL) because pg_cron's cron.job_run_details only has PRIMARY KEY (runid) and no (jobid, start_time DESC NULLS LAST, runid DESC) index.
 const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        SELECT
          COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int as total_recent,

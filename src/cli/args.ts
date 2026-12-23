@@ -101,6 +101,7 @@ function buildDatabaseFromAcc(
   env: NodeJS.ProcessEnv,
 ): DatabaseConfig | undefined {
   if (acc.pgConnectionString) {
+    // Mirrors buildDatabaseConfig mutual-exclusion guard in src/cli/config.ts.
     if (
       acc.pgHost !== undefined ||
       acc.pgPort !== undefined ||

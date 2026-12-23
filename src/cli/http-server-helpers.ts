@@ -383,7 +383,7 @@ export function initHttpFilterAndInstructions(
 }
 
 /**
- * [SIDE-EFFECT]: Stops transport, clears `adapter` hooks, and closes `auditLogger`/`systemDb`/global `metrics`.
+ * [SIDE-EFFECT]: Stops transport and `activeSessionServers`, clears `adapter` hooks, flushes `backupManager`, and closes `auditLogger`/global `metrics` before `systemDb`.
  * Logs sanitized teardown errors without masking the primary startup error.
  */
 export async function runHttpStartupRollback(

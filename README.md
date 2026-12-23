@@ -537,7 +537,7 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--config <path>`                      | Load configuration from a YAML (`.yaml`/`.yml`) or JSON (`.json`) file                                                                            |
 | `--dump-config`                        | Print effective secret-redacted configuration as JSON and exit                                                                                    |
-| `--postgres <url>`                     | Connection string                                                                                                                                 |
+| `--postgres <url>`                     | Connection string (cannot be combined with `--host`, `--pg-port`, `--user`, `--password`, or `--database`; `--ssl` and `--pool-max` remain allowed) |
 | `--host <host>`                        | PostgreSQL host (default: `localhost`)                                                                                                            |
 | `--pg-port <port>`                     | PostgreSQL port (default: `5432`)                                                                                                                 |
 | `--user <user>`                        | Username                                                                                                                                          |

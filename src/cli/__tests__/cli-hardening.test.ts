@@ -1228,7 +1228,17 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     }
   });
 
-  it("validates oauthResourceUri in buildRedactedConfigDump when OAuth is enabled (M1)", () => {
+  it("validates oauthResourceUri in buildRedactedConfigDump regardless of oauthEnabled (M1)", () => {
+    expect(() =>
+      buildRedactedConfigDump(
+        {
+          oauthEnabled: false,
+          oauthResourceUri: "https://user:secret@api.example.com/mcp",
+        },
+        {},
+      ),
+    ).toThrow(/embedded URL credentials/);
+
     expect(() =>
       buildRedactedConfigDump(
         {

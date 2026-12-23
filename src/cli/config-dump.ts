@@ -156,9 +156,9 @@ function buildRedactedOAuthDump(
     nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) ??
     null;
   const resourceUri =
-    oauthEnabled && rawResourceUri !== null
+    rawResourceUri !== null
       ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
-      : rawResourceUri;
+      : null;
   return {
     enabled: oauthEnabled,
     issuer: issuer !== null ? sanitizeLogText(issuer) : null,

@@ -141,8 +141,7 @@ function buildVacuumWarnings(
   if (truncated) {
     warnings.push({
       severity: "INFO",
-      message:
-        "Vacuum analysis stopped at 20 tables by dead tuples (additional tables were not inspected)",
+      message: `Vacuum analysis stopped at ${String(vacuumStats.length)} tables by dead tuples (additional tables were not inspected)`,
     });
   } else if (warnings.length === 0) {
     warnings.push({
