@@ -96,6 +96,7 @@ export class SystemDb {
   }
 
   private async runInit(): Promise<void> {
+    // [INVARIANT]: Re-check epoch !== this.initEpoch after every await so concurrent close() cannot leak a DB handle or pruneInterval.
     const epoch = ++this.initEpoch;
     try {
       const BetterSqlite3 = (await import("better-sqlite3")).default;
@@ -254,6 +255,37 @@ export class SystemDb {
         : 0;
     const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), 1000);
     const offset = Math.max(0, Math.trunc(rawOffset));
+
+    if (filters.search) {
+      // [INVARIANT]: Single-pass MATERIALIZED CTE avoids scanning audit_logs twice on leading-wildcard LIKE filters while preserving totalCount when offset >= totalCount.
+      const singlePassSql = `
+        WITH matched AS MATERIALIZED (
+          SELECT id, timestamp FROM audit_logs ${whereSql}
+        ),
+        total AS (SELECT COUNT(*) AS __total_count FROM matched),
+        page AS (
+          SELECT id FROM matched
+          ORDER BY timestamp DESC, id DESC
+          LIMIT ? OFFSET ?
+        )
+        SELECT t.__total_count, a.*
+        FROM total t
+        LEFT JOIN page p ON 1=1
+        LEFT JOIN audit_logs a ON a.id = p.id
+        ORDER BY a.timestamp DESC, a.id DESC
+      `;
+      const rows: unknown[] = this.prepareCached(singlePassSql).all(
+        ...params,
+        limit,
+        offset,
+      );
+      const first = rows[0];
+      const totalCount = isRecord(first) ? asNumber(first["__total_count"]) : 0;
+      const entries = rows
+        .filter((r) => isRecord(r) && r["id"] !== null && r["id"] !== undefined)
+        .map((r) => mapSqliteRowToAuditEntry(r));
+      return { entries, totalCount };
+    }
 
     const countRow: unknown = this.prepareCached(
       `SELECT COUNT(*) AS c FROM audit_logs ${whereSql}`,

@@ -83,7 +83,7 @@ export function createEmptyPostgisData(): PostgisResourceData {
 }
 
 /**
- * [INTENT] Identify spatial columns on larger tables lacking a GiST/SP-GiST/BRIN index.
+ * [INTENT] Identify spatial columns on larger tables lacking a spatial index (callers pre-filter `indexes` to GiST/SP-GiST/BRIN).
  * [INVARIANT] Keys use JSON.stringify([schema, table, column]) to avoid delimiter collisions.
  */
 export function findUnindexedSpatialColumns(

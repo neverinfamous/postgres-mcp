@@ -250,7 +250,7 @@ export async function assertNotSymlink(filePath: string): Promise<void> {
   }
 }
 
-/** Pre-create POSIX SQLite file with O_NOFOLLOW and mode 0o600 to close the umask window before open. */
+/** Pre-create POSIX SQLite file with O_NOFOLLOW and mode 0o600 to close the default-mode creation window before open. */
 export async function preCreateDbFileNoFollow(filePath: string): Promise<void> {
   if (process.platform === "win32") return;
   const flags =
@@ -261,7 +261,7 @@ export async function preCreateDbFileNoFollow(filePath: string): Promise<void> {
   await preHandle.close();
 }
 
-/** Tighten POSIX file mode via open fd + O_NOFOLLOW to avoid symlink-following chmod TOCTOU. */
+/** Tighten POSIX file mode via open fd + O_NOFOLLOW to avoid symlink-following chmod TOCTOU. Caller must skip on win32. */
 export async function chmodFileNoFollow(filePath: string, mode: number): Promise<void> {
   try {
     const fh = await open(

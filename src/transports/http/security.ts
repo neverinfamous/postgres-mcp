@@ -237,10 +237,6 @@ export function checkRateLimit(
   return { allowed: true };
 }
 
-// =============================================================================
-// Security Headers
-// =============================================================================
-
 /**
  * Set security headers for all responses
  */
@@ -336,10 +332,7 @@ export function setCorsHeaders(
   if (!requestOrigin) return;
 
   if (config.corsAllowCredentials) {
-    // --- CREDENTIAL PATH ---
-    // Only exact string matches are safe for credential-bearing cross-origin requests.
-    // IMPORTANT: emit `allowlistedOrigin` (config-sourced, trusted) — NOT `requestOrigin`
-    // — to sever the taint chain for CodeQL js/cors-misconfiguration-for-credentials.
+    // [INVARIANT]: Emit config-sourced allowlistedOrigin (not requestOrigin) to sever CodeQL CORS credential taint.
     const allowlistedOrigin = origins.find(
       (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
     );
@@ -350,7 +343,6 @@ export function setCorsHeaders(
     return;
   }
 
-  // --- NO-CREDENTIAL PATH ---
   if (origins.includes("*")) {
     applyCommonCorsHeaders(res, "*");
     return;
@@ -380,10 +372,6 @@ export function isPublicPath(
   }
   return false;
 }
-
-// =============================================================================
-// Body Parsing Re-exports
-// =============================================================================
 
 export {
   BodyReadError,

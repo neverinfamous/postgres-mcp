@@ -36,15 +36,10 @@ import {
   DropViewSchema,
   ListViewsSchemaBase,
   ListViewsSchema,
-  // Output schemas
   ListViewsOutputSchema,
   CreateViewOutputSchema,
   DropViewOutputSchema,
 } from "../../schemas/index.js";
-
-// =============================================================================
-// pg_list_views
-// =============================================================================
 
 async function handleListViews(
   adapter: PostgresAdapter,
@@ -127,10 +122,6 @@ export function createListViewsTool(adapter: PostgresAdapter): ToolDefinition {
       handleListViews(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_create_view
-// =============================================================================
 
 async function recreateViewAtomically(
   adapter: PostgresAdapter,
@@ -267,10 +258,6 @@ export function createCreateViewTool(adapter: PostgresAdapter): ToolDefinition {
       handleCreateView(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_drop_view
-// =============================================================================
 
 export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
   return {

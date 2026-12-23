@@ -110,6 +110,7 @@ function buildLockWarnings(
   return warnings;
 }
 
+// [INVARIANT]: ORDER BY l.granted (false < true) prioritizes ungranted/blocking locks ahead of granted locks before LIMIT 50 truncation.
 const LOCKS_QUERY = `
                 SELECT
                     l.locktype,

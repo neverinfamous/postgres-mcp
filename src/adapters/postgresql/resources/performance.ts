@@ -107,6 +107,7 @@ function buildPerformanceRecommendations(
   return recommendations;
 }
 
+// [INVARIANT]: Scope pg_stat_statements to current_user and bound SQL text to 4096 chars before client-side literal redaction and per-response nonce fencing.
 async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
   topQueries: QueryResult;
   slowQueries: QueryResult;

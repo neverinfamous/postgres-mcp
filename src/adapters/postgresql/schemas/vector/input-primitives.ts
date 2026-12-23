@@ -22,10 +22,7 @@ export function coerceNumber(val: unknown): unknown {
   return val;
 }
 
-/**
- * Validates that an array contains only finite numbers (rejects Infinity, -Infinity, NaN).
- * Provides clear error message instead of confusing "expected number, received number".
- */
+/** Validates that a vector array (max 16,000 elements) contains only finite numbers (rejects Infinity, -Infinity, NaN). */
 export const FiniteNumberArray = z
   .array(z.number())
   .max(16_000)
