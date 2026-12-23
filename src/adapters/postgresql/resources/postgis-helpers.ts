@@ -1,8 +1,7 @@
 /**
  * PostGIS Status Resource Helpers
  *
- * Extracted recommendation, index-analysis, and per-response nonce-fencing
- * helpers so `postgis.ts` stays well below the 500-line ceiling.
+ * Recommendation, index-analysis, and per-response nonce-fencing helpers for the PostGIS status resource.
  */
 
 import { SMALL_TABLE_THRESHOLD } from "../../../utils/query-helpers.js";

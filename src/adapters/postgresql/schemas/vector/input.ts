@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - pgvector Tool Schemas
  *
- * Input validation schemas for vector similarity search.
+ * Input validation schemas for vector search, indexing, clustering, optimization, reduction, and embedding.
  * Supports parameter smoothing: col -> column, tableName -> table
  */
 
@@ -127,7 +127,6 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
       });
       return z.NEVER;
     }
-    // Resolve metric vs distanceMetric
     const resolvedMetric = data.metric ?? validDistanceMetric;
     if (
       resolvedMetric !== undefined &&
@@ -157,7 +156,6 @@ export const VectorSearchSchema = VectorSearchSchemaBase.transform(
   },
 );
 
-// Base schema for MCP exposure
 export const VectorCreateIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -197,7 +195,6 @@ export const VectorCreateIndexSchemaBase = z.object({
   name: z.string().optional().describe("Alias for indexName"),
 });
 
-// Transformed schema with alias resolution
 export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
   lists: z.preprocess(coerceNumber, z.number().int().min(1).max(1_000_000).optional()),
   m: z.preprocess(coerceNumber, z.number().int().min(2).max(100).optional()),
@@ -207,7 +204,6 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
   (data, ctx) => {
     const resolvedType = data.type ?? data.method;
 
-    // Resolve metric vs distanceMetric
     const validDistanceMetric =
       data.distanceMetric === "cosine" ||
       data.distanceMetric === "l2" ||
@@ -252,7 +248,6 @@ export const VectorCreateIndexSchema = VectorCreateIndexSchemaBase.extend({
   },
 );
 
-// Base schema exposure for MCP
 export const VectorCreateExtensionSchemaBase = z.object({
   schema: z
     .string()

@@ -2,7 +2,7 @@
  * postgres-mcp — Server Observability & `SystemDb` Bootstrap
  *
  * Registers `postgres://metrics` and manages non-blocking `SystemDb` SQLite
- * sidecar startup/shutdown so MCP `initialize` handshakes are never stalled.
+ * sidecar startup so MCP `initialize` handshakes are never stalled.
  */
 
 import {

@@ -150,7 +150,7 @@ export const DEFAULTS = {
 /**
  * Extract the client IP address from the request.
  * When `trustProxy` is enabled, walks `X-Forwarded-For` right-to-left to select
- * the rightmost non-private/non-loopback IP (falling back to rightmost valid IP),
+ * the rightmost non-private/non-loopback IP (falling back to rightmost non-empty entry),
  * preventing attacker-prepended `X-Forwarded-For` spoofing.
  */
 export function getClientIp(
@@ -248,20 +248,14 @@ export function setSecurityHeaders(
   res: ServerResponse,
   config: HttpTransportConfig,
 ): void {
-  // Prevent MIME type sniffing
   res.setHeader("X-Content-Type-Options", "nosniff");
-  // Prevent clickjacking
   res.setHeader("X-Frame-Options", "DENY");
-  // Prevent caching
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
-  // Referrer policy
   res.setHeader("Referrer-Policy", "no-referrer");
-  // Permissions policy (restrict browser features)
   res.setHeader(
     "Permissions-Policy",
     "camera=(), microphone=(), geolocation=()",
   );
-  // Content Security Policy (restrict origins)
   res.setHeader(
     "Content-Security-Policy",
     "default-src 'none'; frame-ancestors 'none'",

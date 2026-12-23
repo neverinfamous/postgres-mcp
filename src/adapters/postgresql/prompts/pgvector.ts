@@ -178,6 +178,7 @@ export function createSetupPgvectorPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
+      // [BOUNDARY]: Restrict identifiers and dimensions (pgvector max 16,000) before SQL/Markdown interpolation.
       const rawContentType = args["contentType"] ?? "documents";
       const contentType = /^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(rawContentType)
         ? rawContentType

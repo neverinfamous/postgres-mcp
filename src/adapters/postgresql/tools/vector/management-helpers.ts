@@ -1,7 +1,7 @@
 /**
  * PostgreSQL pgvector - Dimension Reduction Helpers
  *
- * Pure seeded Rademacher random-projection helpers for pg_vector_dimension_reduce.
+ * Pure seeded Rademacher random-projection and CSPRNG row-ID fencing helpers for pg_vector_dimension_reduce.
  */
 
 import { ValidationError } from "../../../../types/index.js";
@@ -150,7 +150,7 @@ function serializeUntrustedRowId(id: unknown): string | undefined {
 }
 
 /**
- * [INTENT] Fence non-primitive `idColumn` values returned by table-mode dimension
+ * [INTENT] Fence string and non-primitive `idColumn` values returned by table-mode dimension
  * reduction using one shared per-response 128-bit nonce across all rows.
  * [BOUNDARY] Raw serialized text is sliced to 8192 chars before `sanitizeLogText`,
  * then truncated to 1024 chars inside `fenceUntrustedContent`.
