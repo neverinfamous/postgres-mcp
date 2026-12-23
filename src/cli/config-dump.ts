@@ -124,6 +124,20 @@ function buildRedactedServerDump(
   };
 }
 
+function redactDumpUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username !== "" || parsed.password !== "") {
+      parsed.username = "";
+      parsed.password = "";
+      return sanitizeLogText(parsed.href);
+    }
+  } catch {
+    // Non-URL string falls through to plain log sanitization.
+  }
+  return sanitizeLogText(raw);
+}
+
 function buildRedactedOAuthDump(
   options: MergeableCliOptions,
   env: NodeJS.ProcessEnv,
@@ -161,9 +175,9 @@ function buildRedactedOAuthDump(
       : null;
   return {
     enabled: oauthEnabled,
-    issuer: issuer !== null ? sanitizeLogText(issuer) : null,
+    issuer: issuer !== null ? redactDumpUrl(issuer) : null,
     audience: audience !== null ? sanitizeLogText(audience) : null,
-    jwksUri: jwksUri !== null ? sanitizeLogText(jwksUri) : null,
+    jwksUri: jwksUri !== null ? redactDumpUrl(jwksUri) : null,
     resourceUri: resourceUri !== null ? sanitizeLogText(resourceUri) : null,
     clockTolerance,
   };

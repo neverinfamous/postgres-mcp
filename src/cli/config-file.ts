@@ -384,6 +384,20 @@ function normalizeFileValueForCli(
   return val;
 }
 
+function hasNonTlsOverride(
+  keys: ReadonlySet<keyof ValidatedConfigFile>,
+  tlsKey: keyof ValidatedConfigFile,
+  isExplicitCliOption: (optionName: string) => boolean,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  for (const k of keys) {
+    if (k !== tlsKey && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env, false))) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasUrlShadowedByFieldOverride(
   key: keyof ValidatedConfigFile,
   isExplicitCliOption: (optionName: string) => boolean,
@@ -391,17 +405,10 @@ function hasUrlShadowedByFieldOverride(
 ): boolean {
   // URL-shadowing checks pass preserveEmptyPasswords=false so empty PGPASSWORD=""/PGBOUNCER_PASSWORD="" do not wipe a config-file URL.
   if (key === "postgres") {
-    return [...DB_CONNECTION_FILE_KEYS].some(
-      (k) =>
-        k !== "ssl" && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env, false)),
-    );
+    return hasNonTlsOverride(DB_CONNECTION_FILE_KEYS, "ssl", isExplicitCliOption, env);
   }
   if (key === "pgbouncer") {
-    return [...PGBOUNCER_CONNECTION_FILE_KEYS].some(
-      (k) =>
-        k !== "pgbouncerSsl" &&
-        (isExplicitCliOption(k) || hasActiveEnvOverride(k, env, false)),
-    );
+    return hasNonTlsOverride(PGBOUNCER_CONNECTION_FILE_KEYS, "pgbouncerSsl", isExplicitCliOption, env);
   }
   if (
     PGBOUNCER_CONNECTION_FILE_KEYS.has(key) &&

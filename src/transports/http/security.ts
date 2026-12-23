@@ -209,6 +209,21 @@ export function getClientIp(
   return req.socket.remoteAddress ?? "unknown";
 }
 
+let cachedRateLimitEnvRaw: string | undefined;
+let cachedRateLimitMax: number = DEFAULTS.RATE_LIMIT_MAX_REQUESTS;
+
+function getDefaultRateLimitMax(): number {
+  const raw = process.env["MCP_RATE_LIMIT_MAX"];
+  if (raw !== cachedRateLimitEnvRaw) {
+    cachedRateLimitEnvRaw = raw;
+    cachedRateLimitMax = parseStrictPositiveInt(
+      raw,
+      DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
+    );
+  }
+  return cachedRateLimitMax;
+}
+
 /**
  * Check rate limit for a request (capped at 10,000 tracked IPs).
  */
@@ -236,10 +251,7 @@ export function checkRateLimit(
     Number.isSafeInteger(rawMaxRequests) &&
     rawMaxRequests > 0
       ? rawMaxRequests
-      : parseStrictPositiveInt(
-          process.env["MCP_RATE_LIMIT_MAX"],
-          DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
-        );
+      : getDefaultRateLimitMax();
 
   const entry = rateLimitMap.get(clientIp);
 

@@ -33,12 +33,15 @@ import {
   buildPatroniConfig,
   buildPgBouncerConfig,
 } from "../ecosystem-options.js";
+import { buildPgBackRestConfig } from "../pgbackrest-options.js";
 import { readBoundedRegularFile } from "../bounded-file-reader.js";
 import {
   buildHttpTransportConfig,
   initSharedHttpAudit,
   resolveHttpBindAndIoConfig,
+  runHttpStartupRollback,
 } from "../http-server-helpers.js";
+import { metrics } from "../../observability/metrics.js";
 import {
   resolveAllowedHostsOption,
   splitAllowedHosts,
@@ -1339,6 +1342,108 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       ).toThrow(/allowedIoRoots/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("redacts issuer/jwksUri userinfo and validates OAUTH_RESOURCE_URI env in --dump-config", () => {
+    const dump = buildRedactedConfigDump(
+      {
+        oauthIssuer: "https://admin:s3cr3t@auth.example.com/issuer",
+        oauthJwksUri: "https://client:tok@auth.example.com/jwks",
+      },
+      {},
+    );
+    const oauth = dump["oauth"] as Record<string, unknown>;
+    expect(oauth["issuer"]).toBe("https://auth.example.com/issuer");
+    expect(oauth["jwksUri"]).toBe("https://auth.example.com/jwks");
+    expect(JSON.stringify(dump)).not.toContain("s3cr3t");
+    expect(JSON.stringify(dump)).not.toContain("tok@");
+
+    expect(() =>
+      buildRedactedConfigDump(
+        {},
+        { OAUTH_RESOURCE_URI: "https://user:secret@api.example.com/mcp" },
+      ),
+    ).toThrow(/embedded URL credentials/);
+  });
+
+  it("rejects blank or relative entries mixed into allowedIoRoots", () => {
+    expect(() =>
+      resolveHttpBindAndIoConfig(
+        { allowedIoRoots: [tmpdir(), "relative/dir"] },
+        {},
+      ),
+    ).toThrow(/absolute directory path/);
+    expect(() =>
+      resolveHttpBindAndIoConfig({ allowedIoRoots: [tmpdir(), "   "] }, {}),
+    ).toThrow(/absolute directory path/);
+  });
+
+  it("validates explicit ecosystem ports and timeouts even when unconfigured", () => {
+    expect(() => buildPgBouncerConfig({ pgbouncerPort: 99999 }, {})).toThrow(
+      /--pgbouncer-port/,
+    );
+    expect(() => buildPgBouncerConfig({ pgbouncerTimeout: 10 }, {})).toThrow(
+      /--pgbouncer-timeout/,
+    );
+    expect(() => buildPatroniConfig({ patroniTimeout: 10 }, {})).toThrow(
+      /--patroni-timeout/,
+    );
+    expect(() =>
+      buildPgBackRestConfig({ pgbackrestTimeout: 10 }, {}),
+    ).toThrow(/--pgbackrest-timeout/);
+  });
+
+  it("drains activeSessionServers, flushes backupManager, and closes metrics before systemDb on rollback", async () => {
+    const order: string[] = [];
+    const sessionStop = vi.fn(async () => {
+      order.push("sessionServer.stop");
+    });
+    const backupFlush = vi.fn(async () => {
+      order.push("backupManager.flush");
+    });
+    const systemDbClose = vi.fn(() => {
+      order.push("systemDb.close");
+    });
+    const metricsSpy = vi.spyOn(metrics, "close").mockImplementation(() => {
+      order.push("metrics.close");
+    });
+    const activeSessionServers = new Set([
+      { stop: sessionStop } as unknown as Parameters<
+        typeof runHttpStartupRollback
+      >[0]["activeSessionServers"] extends Set<infer T> | undefined
+        ? T
+        : never,
+    ]);
+    try {
+      await runHttpStartupRollback({
+        activeSessionServers,
+        adapter: {
+          setAuditLogger: vi.fn(),
+          setAuditInterceptor: vi.fn(),
+          setBackupManager: vi.fn(),
+          setSchemaChangeListener: vi.fn(),
+        } as unknown as Parameters<typeof runHttpStartupRollback>[0]["adapter"],
+        auditLogger: null,
+        backupManager: { flush: backupFlush } as unknown as Parameters<
+          typeof runHttpStartupRollback
+        >[0]["backupManager"],
+        systemDb: { close: systemDbClose },
+        systemDbInitPromise: null,
+        stopHealthPoller: null,
+        sharedSubscriptionManager: null,
+      });
+      expect(sessionStop).toHaveBeenCalledOnce();
+      expect(backupFlush).toHaveBeenCalledOnce();
+      expect(activeSessionServers.size).toBe(0);
+      expect(order).toEqual([
+        "sessionServer.stop",
+        "backupManager.flush",
+        "metrics.close",
+        "systemDb.close",
+      ]);
+    } finally {
+      metricsSpy.mockRestore();
     }
   });
 });
