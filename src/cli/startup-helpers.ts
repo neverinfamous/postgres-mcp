@@ -176,7 +176,7 @@ function resolveValidatedMetricsPort(
     (!Number.isSafeInteger(metricsPort) || metricsPort < 1 || metricsPort > 65535)
   ) {
     throw new ValidationError(
-      `Invalid metricsPort "${String(metricsPort)}": expected integer between 1 and 65535`,
+      `Invalid --metrics-port "${String(metricsPort)}": expected integer between 1 and 65535`,
     );
   }
   return metricsPort;

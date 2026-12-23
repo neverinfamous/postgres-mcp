@@ -16,6 +16,7 @@ import {
   rejectBlankCliOption,
   resolveLogLevelOption,
   resolveMetricsExportOption,
+  resolveOAuthClockTolerance,
   resolveTransportOption,
 } from "./config.js";
 
@@ -126,20 +127,10 @@ function buildRedactedOAuthDump(
   const oauthEnabled =
     options.oauthEnabled ??
     (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
-  const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
-  const clockTolerance =
-    options.oauthClockTolerance !== undefined
-      ? parseStrictCliInt(
-          String(options.oauthClockTolerance),
-          "--oauth-clock-tolerance",
-          { min: 0, max: 3600 },
-        )
-      : rawTolerance !== undefined && rawTolerance.trim() !== ""
-        ? parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
-            min: 0,
-            max: 3600,
-          })
-        : 60;
+  const clockTolerance = resolveOAuthClockTolerance(
+    options.oauthClockTolerance,
+    env,
+  );
   const issuer =
     rejectBlankCliOption(options.oauthIssuer, "--oauth-issuer") ??
     nonEmptyEnv(env["OAUTH_ISSUER"]) ??

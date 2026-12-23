@@ -78,7 +78,7 @@ export function resolveEnvPostgresUrl(
   options: EnvUrlResolutionOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): string | undefined {
-  if (options.postgres) return undefined;
+  if (options.postgres !== undefined) return undefined;
   const raw = env["POSTGRES_URL"];
   if (raw === undefined || raw.trim() === "") return undefined;
   const hasExplicitConnectionFlag =
@@ -147,16 +147,10 @@ function populateDatabaseFromFields(
     nonEmptyEnv(env["POSTGRES_HOST"]) ??
     "localhost";
   if (options.pgPort !== undefined) {
-    if (
-      !Number.isSafeInteger(options.pgPort) ||
-      options.pgPort < 1 ||
-      options.pgPort > 65535
-    ) {
-      throw new ValidationError(
-        `Port out of valid range (1-65535): ${String(options.pgPort)}`,
-      );
-    }
-    config.port = options.pgPort;
+    config.port = parseStrictCliInt(String(options.pgPort), "--pg-port", {
+      min: 1,
+      max: 65535,
+    });
   } else {
     const pgPort = nonEmptyEnv(env["PGPORT"]);
     const portSource = pgPort !== undefined ? "PGPORT" : "POSTGRES_PORT";
@@ -201,6 +195,12 @@ export function buildDatabaseConfig(
   rejectBlankCliOption(options.host, "--host");
   rejectBlankCliOption(options.user, "--user");
   rejectBlankCliOption(options.database, "--database");
+  if (options.pgPort !== undefined) {
+    parseStrictCliInt(String(options.pgPort), "--pg-port", {
+      min: 1,
+      max: 65535,
+    });
+  }
   const envUrl = resolveEnvPostgresUrl(options, env);
   const connectionUrl = explicitUrl ?? envUrl;
 
@@ -233,7 +233,7 @@ export function buildDatabaseConfig(
   return config;
 }
 
-function resolveOAuthClockTolerance(
+export function resolveOAuthClockTolerance(
   explicit: number | undefined,
   env: NodeJS.ProcessEnv,
 ): number {

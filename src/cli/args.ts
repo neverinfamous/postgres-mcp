@@ -174,6 +174,12 @@ function applyMappedFlag(
 ): number | null {
   const srKey = STRING_RESULT_FLAGS.get(arg);
   if (srKey) {
+    const allowsLeadingDash = srKey === "authToken";
+    if (allowsLeadingDash) {
+      if (nextArg === undefined) throw new ValidationError(`Missing value for ${arg}`);
+      result[srKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
+      return 1;
+    }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
     result[srKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
     return 1;
@@ -186,14 +192,18 @@ function applyMappedFlag(
   }
   const saKey = STRING_ACC_FLAGS.get(arg);
   if (saKey) {
-    const isPassword =
+    const allowsLeadingDash =
       saKey === "pgPassword" ||
       saKey === "pgbouncerPassword" ||
-      saKey === "patroniPassword";
-    // [INTENT]: Password flags (and --tool-filter below) check nextArg === undefined instead of hasValue() because values may legitimately start with "-".
-    if (isPassword) {
+      saKey === "patroniPassword" ||
+      saKey === "patroniAuthToken";
+    // [INTENT]: Password/token flags (and --tool-filter below) check nextArg === undefined instead of hasValue() because values may legitimately start with "-".
+    if (allowsLeadingDash) {
       if (nextArg === undefined) throw new ValidationError(`Missing value for ${arg}`);
-      acc[saKey] = nextArg;
+      acc[saKey] =
+        saKey === "patroniAuthToken"
+          ? (rejectBlankCliOption(nextArg, arg) ?? nextArg)
+          : nextArg;
       return 1;
     }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);

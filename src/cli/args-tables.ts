@@ -290,12 +290,6 @@ export function buildOAuthFromEnv(
   const enabled =
     acc.oauthEnabled ||
     (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
-  if (!enabled) return undefined;
-  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
-  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
-  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
-  const resourceUri =
-    acc.oauthResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
   const rawTolerance = nonEmptyEnv(env["OAUTH_CLOCK_TOLERANCE"]);
   const clockTolerance =
     acc.oauthClockTolerance ??
@@ -304,7 +298,13 @@ export function buildOAuthFromEnv(
           min: 0,
           max: 3600,
         })
-      : undefined);
+      : 60);
+  if (!enabled) return undefined;
+  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
+  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
+  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
+  const resourceUri =
+    acc.oauthResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
 
   const oauth: OAuthConfig = { enabled: true };
   if (issuer) {
@@ -314,7 +314,7 @@ export function buildOAuthFromEnv(
   if (audience) oauth.audience = audience;
   if (jwksUri) oauth.jwksUri = jwksUri;
   if (resourceUri) oauth.resourceUri = resourceUri;
-  if (clockTolerance !== undefined) oauth.clockTolerance = clockTolerance;
+  oauth.clockTolerance = clockTolerance;
   return oauth;
 }
 

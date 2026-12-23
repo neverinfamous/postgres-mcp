@@ -281,6 +281,14 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
   }
   const data = validated.data;
   if (
+    data.postgres !== undefined &&
+    [...DB_CONNECTION_FILE_KEYS].some((k) => k !== "ssl" && data[k] !== undefined)
+  ) {
+    throw new ConfigurationError(
+      `Invalid configuration in '${safePath}': cannot combine 'postgres' URL with individual database connection fields`,
+    );
+  }
+  if (
     data.pgbouncer !== undefined &&
     [...PGBOUNCER_CONNECTION_FILE_KEYS].some(
       (k) => k !== "pgbouncerSsl" && data[k] !== undefined,
