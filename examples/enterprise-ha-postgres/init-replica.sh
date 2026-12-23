@@ -2,6 +2,17 @@
 set -euo pipefail
 
 DATA_DIR="${PGDATA:-/var/lib/postgresql/18/docker}"
+case "${DATA_DIR}" in
+  *..*)
+    echo "ERROR: Refusing to initialize unsafe DATA_DIR=${DATA_DIR}" >&2
+    exit 1
+    ;;
+  /var/lib/postgresql/*) ;;
+  *)
+    echo "ERROR: Refusing to initialize unsafe DATA_DIR=${DATA_DIR}" >&2
+    exit 1
+    ;;
+esac
 if [ ! -s "${DATA_DIR}/PG_VERSION" ]; then
   echo "Bootstrapping streaming standby replica from ${POSTGRES_PRIMARY_HOST}..."
   rm -rf "${DATA_DIR:?}"/*
@@ -18,7 +29,7 @@ if [ ! -s "${DATA_DIR}/PG_VERSION" ]; then
     fi
     sleep 2
   done
-  # Production recommendation: use a dedicated least-privilege REPLICATION role instead of POSTGRES_USER.
+  # Connect with the dedicated least-privilege REPLICATION-only role provisioned on the primary.
   gosu postgres pg_basebackup -h "$POSTGRES_PRIMARY_HOST" -D "$DATA_DIR" -U "$POSTGRES_USER" -Fp -Xs -P -R
 fi
 

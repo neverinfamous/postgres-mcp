@@ -132,7 +132,7 @@ services:
     cap_drop:
       - ALL
     tmpfs:
-      - /tmp
+      - /tmp:noexec,nosuid,nodev,size=64m
       - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
     stop_grace_period: 30s
     mem_limit: 256m

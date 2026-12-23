@@ -18,9 +18,11 @@
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18.7-alpine
     container_name: pg-oauth-dev-db
-    # Local-dev example only (default credentials; no cap_drop/no-new-privileges hardening applied to DB/IdP).
+    # Local-dev example only (default credentials; no cap_drop hardening applied to DB/IdP).
+    security_opt:
+      - no-new-privileges:true
     environment:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
@@ -59,6 +61,8 @@ services:
     ports:
       - '127.0.0.1:${KC_HOST_PORT:-8080}:8080'
       - '127.0.0.1:${MCP_HOST_PORT:-3000}:3000'
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     stop_grace_period: 30s
     mem_limit: 1024m
@@ -80,7 +84,7 @@ services:
 
   postgres-mcp:
     # Override with POSTGRES_MCP_IMAGE to test a locally built image (`docker build -t postgres-mcp:local .`).
-    image: ${POSTGRES_MCP_IMAGE:-writenotenow/postgres-mcp:latest}
+    image: ${POSTGRES_MCP_IMAGE:-writenotenow/postgres-mcp:4.0.0}
     container_name: pg-mcp-oauth-dev
     network_mode: 'service:keycloak'
     depends_on:
@@ -117,7 +121,7 @@ services:
     cap_drop:
       - ALL
     tmpfs:
-      - /tmp
+      - /tmp:noexec,nosuid,nodev,size=64m
       - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
     restart: unless-stopped
     stop_grace_period: 15s

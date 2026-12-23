@@ -29,6 +29,8 @@ const ServiceSchema = z.object({
   network_mode: z.string().optional(),
   command: z.union([z.array(z.string()), z.string()]).optional(),
   environment: EnvSchema.optional(),
+  security_opt: z.array(z.string()).optional(),
+  tmpfs: z.array(z.string()).optional(),
   volumes: z.array(z.string()).optional(),
   ports: z.array(z.string()).optional(),
   healthcheck: z
@@ -194,10 +196,25 @@ describe("examples/oauth-keycloak consistency", () => {
 
   it("mounts PostgreSQL 18+ data at /var/lib/postgresql (not .../data)", () => {
     const postgres = compose.services["postgres"];
-    expect(postgres?.image ?? "").toMatch(/^postgres:(?:1[89]|[2-9]\d)/);
+    expect(postgres?.image ?? "").toMatch(/^postgres:18\.\d+-alpine$/);
     const volumes = postgres?.volumes ?? [];
     expect(volumes.some((v) => v.endsWith(":/var/lib/postgresql"))).toBe(true);
     expect(volumes.some((v) => v.endsWith(":/var/lib/postgresql/data"))).toBe(false);
+  });
+
+  it("pins default postgres-mcp image and applies container hardening options", () => {
+    expect(server?.image ?? "").not.toMatch(/:latest\}?$/);
+    expect(compose.services["postgres"]?.security_opt).toContain(
+      "no-new-privileges:true",
+    );
+    expect(keycloak?.security_opt).toContain("no-new-privileges:true");
+    const tmpMount = (server?.tmpfs ?? []).find((entry) =>
+      entry.startsWith("/tmp"),
+    );
+    expect(tmpMount).toBeDefined();
+    expect(tmpMount).toContain("noexec");
+    expect(tmpMount).toContain("nosuid");
+    expect(tmpMount).toContain("nodev");
   });
 
   it("connects through variables the server actually reads", () => {

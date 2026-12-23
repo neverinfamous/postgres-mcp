@@ -1484,6 +1484,19 @@ describe("HttpTransport", () => {
       expect(getClientIp(req, transport.config)).toBe("1.2.3.4");
     });
 
+    it("should respect trustProxyHops for RFC1918 clients behind internal proxies", () => {
+      const req = createMockRequest({
+        headers: { "x-forwarded-for": "203.0.113.9, 10.10.0.5, 10.0.0.1" },
+      });
+
+      expect(
+        getClientIp(req, { trustProxy: true, trustProxyHops: 1 }),
+      ).toBe("10.0.0.1");
+      expect(
+        getClientIp(req, { trustProxy: true, trustProxyHops: 2 }),
+      ).toBe("10.10.0.5");
+    });
+
     it("should ignore X-Forwarded-For when trustProxy is false (default)", () => {
       const transport = new HttpTransport({ port: 3000 });
 

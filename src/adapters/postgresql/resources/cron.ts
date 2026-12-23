@@ -84,7 +84,7 @@ async function fetchCronJobs(
 }> {
   const MAX_CRON_JOBS = 100;
   const jobsResult = await adapter.executeQuery(
-    `SELECT jobid, jobname, schedule, LEFT(command, 4096) as command, nodename, nodeport, database, username, active,
+    `SELECT jobid, LEFT(jobname, 256) as jobname, LEFT(schedule, 128) as schedule, LEFT(command, 4096) as command, LEFT(nodename, 256) as nodename, nodeport, database, username, active,
             COUNT(*) OVER ()::int as total_jobs,
             COUNT(*) FILTER (WHERE active) OVER ()::int as active_jobs
      FROM cron.job ORDER BY jobid LIMIT ${String(MAX_CRON_JOBS + 1)}`,
@@ -146,28 +146,36 @@ async function fetchCronJobs(
   return { jobs, truncated, totalJobs, activeJobs };
 }
 
-const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
-       SELECT jobid, runid, status, start_time,
-              CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN LEFT(return_message, 4096) END as return_message
-       FROM cron.job_run_details
-     ),
-     counts AS (
+const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        SELECT
          COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int as total_recent,
          COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'succeeded')::int as successful_recent,
          COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days' AND status = 'failed')::int as failed_recent,
          COUNT(*) FILTER (WHERE start_time < NOW() - INTERVAL '30 days')::int as old_count
-       FROM runs
+       FROM cron.job_run_details
+     ),
+     top_jobs AS (
+       SELECT jobid FROM cron.job ORDER BY jobid LIMIT 100
      ),
      last_runs AS (
-       SELECT DISTINCT ON (jobid) jobid, status as last_status, start_time as last_run_time
-       FROM runs
-       ORDER BY jobid, start_time DESC, runid DESC
+       SELECT tj.jobid, lr.last_status, lr.last_run_time
+       FROM top_jobs tj
+       CROSS JOIN LATERAL (
+         SELECT LEFT(r.status, 128) as last_status, r.start_time as last_run_time
+         FROM cron.job_run_details r
+         WHERE r.jobid = tj.jobid
+         ORDER BY r.start_time DESC, r.runid DESC
+         LIMIT 1
+       ) lr
+     ),
+     failed_recent AS (
+       SELECT jobid, LEFT(return_message, 4096) as return_message
+       FROM cron.job_run_details
+       WHERE status = 'failed' AND start_time > NOW() - INTERVAL '7 days'
      ),
      failed_top AS (
        SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
-       FROM runs r
-       WHERE r.status = 'failed' AND r.start_time > NOW() - INTERVAL '7 days'
+       FROM failed_recent r
        GROUP BY r.jobid, r.return_message
        ORDER BY failure_count DESC, r.jobid, r.return_message
        LIMIT 5
@@ -257,7 +265,12 @@ async function populateCronData(
     const lastRun = runDetails.lastRunMap.get(job.jobid);
     if (lastRun) {
       job.lastRunTime = lastRun.time;
-      job.lastRunStatus = lastRun.status;
+      // [BOUNDARY] Sanitize and nonce-fence status alongside other cron.* text columns.
+      const cleanStatus = sanitizeLogText(lastRun.status);
+      job.lastRunStatus =
+        cleanStatus === ""
+          ? ""
+          : fenceUntrustedContent(cleanStatus, 128, nonce);
     }
   }
   result.failedJobs = runDetails.failedJobs;

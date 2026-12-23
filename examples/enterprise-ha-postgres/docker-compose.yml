@@ -12,6 +12,7 @@ services:
       POSTGRES_INITDB_ARGS: "--data-checksums"
       METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
       PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:?Set PGBOUNCER_AUTH_PASSWORD in .env}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
     command: >
       postgres
       -c wal_level=replica
@@ -114,9 +115,9 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGPASSWORD: ${REPLICATION_PASSWORD:?Set REPLICATION_PASSWORD in .env}
       POSTGRES_PRIMARY_HOST: postgres-primary
-      POSTGRES_USER: postgres
+      POSTGRES_USER: replicator
     entrypoint: ["/bin/bash", "/scripts/init-replica.sh"]
     volumes:
       - pg-replica-data:/var/lib/postgresql
@@ -239,7 +240,7 @@ services:
     cap_drop:
       - ALL
     tmpfs:
-      - /tmp
+      - /tmp:noexec,nosuid,nodev,size=64m
       - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
     stop_grace_period: 30s
     mem_limit: 256m

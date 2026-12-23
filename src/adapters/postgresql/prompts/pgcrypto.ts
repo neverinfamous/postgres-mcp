@@ -74,7 +74,7 @@ CREATE TABLE users (
 CREATE OR REPLACE FUNCTION hash_password()
 RETURNS TRIGGER AS $$
 BEGIN
-    IF NEW.password_hash !~ '^\\$2[aby]\\$' THEN
+    IF NEW.password_hash !~ '^\\$2[aby]\\$(0[4-9]|[12][0-9]|3[01])\\$[./A-Za-z0-9]{53}$' THEN
         NEW.password_hash := crypt(NEW.password_hash, gen_salt('bf', 10));
     END IF;
     RETURN NEW;
@@ -119,7 +119,7 @@ CREATE INDEX ON secrets (name);
 
 **Encryption options:**
 \`\`\`sql
--- With compression
+-- With compression (avoid on attacker-controlled + secret data due to CRIME/BREACH length side-channels)
 SELECT pgp_sym_encrypt('data', 'key', 'compress-algo=1');
 
 -- With specific cipher

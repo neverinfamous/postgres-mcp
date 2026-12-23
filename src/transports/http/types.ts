@@ -106,11 +106,21 @@ export interface HttpTransportConfig {
 
   /**
    * Trust proxy headers for client IP extraction (default: false)
-   * When enabled, walks X-Forwarded-For right-to-left and selects the rightmost
-   * non-private/non-reserved IP (falling back to rightmost) to prevent spoofing.
+   * When enabled without a positive safe-integer `trustProxyHops`, walks
+   * X-Forwarded-For right-to-left and selects the rightmost non-private/non-reserved
+   * IP (falling back to rightmost) to prevent spoofing; when `trustProxyHops` is set,
+   * selects that hop count from the right instead.
    * Only enable when running behind a trusted reverse proxy.
    */
   trustProxy?: boolean;
+
+  /**
+   * Number of trusted reverse-proxy hops when `trustProxy` is true.
+   * When set to a positive safe integer `N`, `getClientIp` selects the IP `N` hops
+   * from the right of `X-Forwarded-For` instead of skipping all private/reserved IPs,
+   * preventing rate-limit key rotation for RFC1918 clients behind internal proxies.
+   */
+  trustProxyHops?: number | undefined;
 
   /**
    * Override HTTP headers timeout (ms)

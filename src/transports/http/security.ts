@@ -149,18 +149,28 @@ export const DEFAULTS = {
 
 /**
  * Extract the client IP address from the request.
- * When `trustProxy` is enabled, walks `X-Forwarded-For` right-to-left to select
- * the rightmost non-private/non-loopback IP (falling back to rightmost non-empty entry),
- * preventing attacker-prepended `X-Forwarded-For` spoofing.
+ * [BOUNDARY] When `trustProxy` is enabled and `trustProxyHops` is a positive safe
+ * integer `N`, selects the entry `N` hops from the right of `X-Forwarded-For`
+ * (clamping to index `0` via `Math.max(0, candidates.length - trustProxyHops)` when
+ * fewer than `N` entries are present) so private-network clients behind internal
+ * proxies cannot spoof public IPs to rotate rate-limit keys. Otherwise walks
+ * right-to-left for the rightmost non-private IP, falling back to the rightmost
+ * entry when all candidates are private/reserved.
  */
 export function getClientIp(
   req: IncomingMessage,
-  trustProxyOrConfig: boolean | Pick<HttpTransportConfig, "trustProxy">,
+  trustProxyOrConfig:
+    | boolean
+    | Pick<HttpTransportConfig, "trustProxy" | "trustProxyHops">,
 ): string {
   const trustProxy =
     typeof trustProxyOrConfig === "boolean"
       ? trustProxyOrConfig
       : (trustProxyOrConfig.trustProxy ?? false);
+  const trustProxyHops =
+    typeof trustProxyOrConfig === "boolean"
+      ? undefined
+      : trustProxyOrConfig.trustProxyHops;
   if (trustProxy) {
     const forwarded = req.headers["x-forwarded-for"];
     if (typeof forwarded === "string") {
@@ -168,6 +178,18 @@ export function getClientIp(
         .split(",")
         .map((s) => s.trim())
         .filter((s) => s.length > 0);
+      if (
+        candidates.length > 0 &&
+        trustProxyHops !== undefined &&
+        Number.isSafeInteger(trustProxyHops) &&
+        trustProxyHops >= 1
+      ) {
+        const idx = Math.max(0, candidates.length - trustProxyHops);
+        const hopIp = candidates[idx];
+        if (hopIp !== undefined) {
+          return hopIp;
+        }
+      }
       for (let i = candidates.length - 1; i >= 0; i--) {
         const candidate = candidates[i];
         if (candidate !== undefined && !isPrivateOrReservedIp(candidate)) {
@@ -195,7 +217,7 @@ export function checkRateLimit(
     return { allowed: true };
   }
 
-  const clientIp = getClientIp(req, config.trustProxy ?? false);
+  const clientIp = getClientIp(req, config);
   const now = Date.now();
   const windowMs = config.rateLimitWindowMs ?? DEFAULTS.RATE_LIMIT_WINDOW_MS;
   const maxRequests =
