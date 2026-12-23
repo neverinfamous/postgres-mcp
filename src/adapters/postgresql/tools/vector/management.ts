@@ -17,12 +17,8 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import {
-  createResponseFenceNonce,
-  fenceUntrustedContent,
-  redactPgSqlLiterals,
-  sanitizeLogText,
-} from "../../../../utils/log-sanitizer.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { sanitizeAndFenceSqlField } from "../schema/catalog-helpers.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   checkVectorColumnType,
@@ -142,13 +138,7 @@ async function handleVectorIndexOptimize(
         next["indexname"] = fenceMetadataIdentifier(next["indexname"], fenceNonce);
       }
       if (typeof next["indexdef"] === "string") {
-        const rawDef = next["indexdef"];
-        const bounded = rawDef.length > 8_192 ? rawDef.slice(0, 8_192) : rawDef;
-        next["indexdef"] = fenceUntrustedContent(
-          sanitizeLogText(redactPgSqlLiterals(bounded)),
-          4_096,
-          fenceNonce,
-        );
+        next["indexdef"] = sanitizeAndFenceSqlField(next["indexdef"], fenceNonce);
       }
       return next;
     });
@@ -310,6 +300,7 @@ async function handleVectorDimensionReduce(
       }
       return {
         success: true,
+        mode: "direct",
         originalDimensions: originalDim,
         targetDimensions: targetDim,
         reducedVector: reduceVectorProjection(parsed.vector, targetDim, seed),

@@ -193,10 +193,14 @@ CREATE OR REPLACE FUNCTION verify_webhook_signature(
     signature TEXT,
     secret TEXT
 ) RETURNS BOOLEAN AS $$
+DECLARE
+    nonce TEXT := encode(gen_random_bytes(32), 'hex');
+    computed TEXT := encode(hmac(payload, secret, 'sha256'), 'hex');
 BEGIN
-    RETURN encode(hmac(payload, secret, 'sha256'), 'hex') = signature;
+    -- Constant-time double-HMAC comparison avoids timing side channels
+    RETURN hmac(computed, nonce, 'sha256') = hmac(signature, nonce, 'sha256');
 END;
-$$ LANGUAGE plpgsql IMMUTABLE;
+$$ LANGUAGE plpgsql VOLATILE;
 
 -- Use in webhook processing
 SELECT * FROM webhooks

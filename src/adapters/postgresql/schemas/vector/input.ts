@@ -6,48 +6,14 @@
  */
 
 import { z } from "zod";
+import {
+  coerceNumber,
+  FiniteNumberArray,
+  POSITIVE_INT_RE,
+} from "./input-primitives.js";
 
-const STRICT_DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
-const POSITIVE_INT_RE = /^[1-9]\d*$/;
-
-function coerceNumber(val: unknown): unknown {
-  if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!STRICT_DECIMAL_RE.test(trimmed)) return val;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? n : val;
-  }
-  return val;
-}
-
-/**
- * Validates that an array contains only finite numbers (rejects Infinity, -Infinity, NaN).
- * Provides clear error message instead of confusing "expected number, received number".
- */
-export const FiniteNumberArray = z
-  .array(z.number())
-  .max(16_000)
-  .superRefine((arr: number[], ctx) => {
-    let invalidIndexes: number[] | undefined;
-    for (let i = 0; i < arr.length; i++) {
-      if (!Number.isFinite(arr[i])) {
-        invalidIndexes ??= [];
-        invalidIndexes.push(i);
-      }
-    }
-
-    if (invalidIndexes !== undefined) {
-      const invalidValues = invalidIndexes
-        .map((i: number) => String(arr[i]))
-        .join(", ");
-      ctx.addIssue({
-        code: "custom",
-        message: `Vector contains invalid values at index ${invalidIndexes.join(", ")}: ${invalidValues}. Only finite numbers are allowed (no Infinity or NaN).`,
-      });
-    }
-  });
+export { FiniteNumberArray };
+export * from "./input-management.js";
 
 // Base schema for MCP exposure (shows all accepted parameters)
 export const VectorSearchSchemaBase = z.object({
@@ -381,94 +347,3 @@ export const IndexOptimizeSchema = IndexOptimizeSchemaBase.transform(
     schema: data.schema,
   }),
 );
-
-export const VectorDimensionReduceSchemaBase = z.object({
-  vector: FiniteNumberArray.optional().describe(
-    "Vector to reduce (for direct mode)",
-  ),
-  table: z.string().optional().describe("Table name (for table mode)"),
-  tableName: z.string().optional().describe("Alias for table"),
-  schema: z.string().optional().describe("Schema name (default: public)"),
-  column: z.string().optional().describe("Vector column name (for table mode)"),
-  col: z.string().optional().describe("Alias for column"),
-  idColumn: z
-    .string()
-    .optional()
-    .describe("ID column to include in results (default: id)"),
-  limit: z
-    .unknown()
-    .optional()
-    .describe("Max rows to process (default: 5, max: 100)"),
-  targetDimensions: z
-    .unknown()
-    .optional()
-    .describe("Target number of dimensions (1-16000)"),
-  target_dimensions: z
-    .unknown()
-    .optional()
-    .describe("Alias for targetDimensions"),
-  dimensions: z
-    .unknown()
-    .optional()
-    .describe("Alias for targetDimensions"),
-  seed: z
-    .unknown()
-    .optional()
-    .describe("Random seed for reproducibility"),
-  summarize: z
-    .boolean()
-    .optional()
-    .describe(
-      "Summarize reduced vectors to preview format in table mode (default: true)",
-    ),
-});
-
-export const VectorDimensionReduceSchema =
-  VectorDimensionReduceSchemaBase.extend({
-    limit: z.preprocess(coerceNumber, z.number().int().min(1).max(100).optional()),
-    targetDimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
-    target_dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
-    dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
-    seed: z.preprocess(coerceNumber, z.number().optional()),
-  }).transform((data) => ({
-    vector: data.vector,
-    table: data.table ?? data.tableName,
-    schema: data.schema,
-    column: data.column ?? data.col,
-    idColumn: data.idColumn,
-    targetDimensions:
-      data.targetDimensions ?? data.target_dimensions ?? data.dimensions,
-    limit: data.limit,
-    seed: data.seed,
-    summarize: data.summarize,
-  })).refine((data) => data.targetDimensions !== undefined, {
-    error: "targetDimensions (or target_dimensions/dimensions alias) is required",
-  });
-
-export const EmbedSchemaBase = z.object({
-  text: z.string().max(100_000).optional().describe("Text to embed"),
-  input: z.string().max(100_000).optional().describe("Alias for text"),
-  model: z
-    .string()
-    .optional()
-    .describe("Model name (ignored, for compatibility)"),
-  dimensions: z
-    .unknown()
-    .optional()
-    .describe("Vector dimensions (1-16000, default: 384)"),
-  summarize: z
-    .boolean()
-    .optional()
-    .describe("Truncate embedding for display (default: true)"),
-});
-
-export const EmbedSchema = EmbedSchemaBase.extend({
-  text: z.string().max(100_000).optional(),
-  input: z.string().max(100_000).optional(),
-  dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
-}).transform((data) => ({
-  text: data.text ?? data.input,
-  model: data.model,
-  dimensions: data.dimensions,
-  summarize: data.summarize,
-}));

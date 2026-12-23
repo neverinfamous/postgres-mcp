@@ -56,6 +56,12 @@ export class SubscriptionManager {
   /** Canonical schema.table -> Set of subscribed postgres://table/* URIs (for O(1) DDL dispatch) */
   private readonly tableSubscriptionsByKey = new Map<string, Set<string>>();
 
+  /** Lowercase table name -> Set of subscribed unqualified postgres://table/{name} URIs */
+  private readonly unqualifiedTableSubscriptionsByName = new Map<
+    string,
+    Set<string>
+  >();
+
   private totalSubscriptions = 0;
   private readonly debounceMs: number;
   private readonly maxConcurrentNotifications: number;
@@ -307,13 +313,27 @@ export class SubscriptionManager {
           urisToNotify.add(uri);
         }
       }
+      for (const uris of this.unqualifiedTableSubscriptionsByName.values()) {
+        for (const uri of uris) {
+          urisToNotify.add(uri);
+        }
+      }
     } else {
       for (const target of event.targets) {
         const key = `${target.schema.toLowerCase()}.${target.table.toLowerCase()}`;
-        const uris = this.tableSubscriptionsByKey.get(key);
-        if (!uris) continue;
-        for (const uri of uris) {
-          urisToNotify.add(uri);
+        const qualifiedUris = this.tableSubscriptionsByKey.get(key);
+        if (qualifiedUris) {
+          for (const uri of qualifiedUris) {
+            urisToNotify.add(uri);
+          }
+        }
+        const unqualifiedUris = this.unqualifiedTableSubscriptionsByName.get(
+          target.table.toLowerCase(),
+        );
+        if (unqualifiedUris) {
+          for (const uri of unqualifiedUris) {
+            urisToNotify.add(uri);
+          }
         }
       }
     }
@@ -371,6 +391,7 @@ export class SubscriptionManager {
     this.pendingSchemaTargets = null;
     this.subscriptions.clear();
     this.tableSubscriptionsByKey.clear();
+    this.unqualifiedTableSubscriptionsByName.clear();
     this.sessionToUris.clear();
     this.sessionServers.clear();
     this.serverToSessions.clear();
@@ -399,11 +420,18 @@ export class SubscriptionManager {
   private indexTableUri(uri: string): void {
     const parsed = parseTableResourceTarget(uri);
     if (parsed === null) return;
-    const key = `${(parsed.schema ?? "public").toLowerCase()}.${parsed.table.toLowerCase()}`;
-    let uris = this.tableSubscriptionsByKey.get(key);
+    const map =
+      parsed.schema !== undefined
+        ? this.tableSubscriptionsByKey
+        : this.unqualifiedTableSubscriptionsByName;
+    const key =
+      parsed.schema !== undefined
+        ? `${parsed.schema.toLowerCase()}.${parsed.table.toLowerCase()}`
+        : parsed.table.toLowerCase();
+    let uris = map.get(key);
     if (!uris) {
       uris = new Set<string>();
-      this.tableSubscriptionsByKey.set(key, uris);
+      map.set(key, uris);
     }
     uris.add(uri);
   }
@@ -411,12 +439,19 @@ export class SubscriptionManager {
   private unindexTableUri(uri: string): void {
     const parsed = parseTableResourceTarget(uri);
     if (parsed === null) return;
-    const key = `${(parsed.schema ?? "public").toLowerCase()}.${parsed.table.toLowerCase()}`;
-    const uris = this.tableSubscriptionsByKey.get(key);
+    const map =
+      parsed.schema !== undefined
+        ? this.tableSubscriptionsByKey
+        : this.unqualifiedTableSubscriptionsByName;
+    const key =
+      parsed.schema !== undefined
+        ? `${parsed.schema.toLowerCase()}.${parsed.table.toLowerCase()}`
+        : parsed.table.toLowerCase();
+    const uris = map.get(key);
     if (!uris) return;
     uris.delete(uri);
     if (uris.size === 0) {
-      this.tableSubscriptionsByKey.delete(key);
+      map.delete(key);
     }
   }
 

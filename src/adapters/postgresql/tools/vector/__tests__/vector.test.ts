@@ -492,6 +492,7 @@ describe("Bug Fixes", () => {
         mockContext,
       )) as Record<string, unknown>;
 
+      expect(result.mode).toBe("direct");
       expect(result.targetDimensions).toBe(3);
       expect((result.reducedVector as number[]).length).toBe(3);
     });

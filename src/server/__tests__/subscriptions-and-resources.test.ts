@@ -230,6 +230,35 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     mgr.dispose();
   });
 
+  it("notifies unqualified postgres://table/{name} subscriptions for non-public schema DDL targets", async () => {
+    const server = new McpServer(
+      { name: "test-unqualified", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server);
+    mgr.subscribe("postgres://table/users", "s1");
+    mgr.subscribe("postgres://table/public.users", "s1");
+
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "app", table: "users" }],
+    });
+    const notified = sendSpy.mock.calls.map((c) => c[0].uri);
+    expect(notified).toEqual(["postgres://table/users"]);
+
+    mgr.unsubscribe("postgres://table/users", "s1");
+    sendSpy.mockClear();
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "app", table: "users" }],
+    });
+    expect(sendSpy).not.toHaveBeenCalled();
+    mgr.dispose();
+  });
+
   it("debounces rapid DDL bursts and cancels pending timers on dispose", async () => {
     vi.useFakeTimers();
     const server = new McpServer(

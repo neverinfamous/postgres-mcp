@@ -6180,7 +6180,7 @@ describe("Pool Resource", () => {
     (mockAdapter.getPool as ReturnType<typeof vi.fn>).mockReturnValue(mockPool);
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }) // No pgbouncer database
-      .mockResolvedValueOnce({ rows: [{ count: 1 }] }); // But has pooler in app_name
+      .mockResolvedValueOnce({ rows: [{ pgbouncer_count: 1, pgpool_count: 0 }] }); // But has pooler in app_name
 
     const resource = createPoolResource(
       mockAdapter as unknown as PostgresAdapter,

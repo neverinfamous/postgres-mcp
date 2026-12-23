@@ -54,15 +54,13 @@ async function detectExternalPooler(
     const appNameCheck = await adapter.executeQuery(`
       SELECT
         COUNT(*) FILTER (WHERE application_name ILIKE '%pgbouncer%') as pgbouncer_count,
-        COUNT(*) FILTER (WHERE application_name ILIKE '%pgpool%') as pgpool_count,
-        COUNT(*) as count
+        COUNT(*) FILTER (WHERE application_name ILIKE '%pgpool%') as pgpool_count
       FROM pg_stat_activity
       WHERE application_name ILIKE '%pgbouncer%' OR application_name ILIKE '%pgpool%'
     `);
     const appRow = appNameCheck.rows?.[0];
     const pgbouncerCount = Number(appRow?.["pgbouncer_count"] ?? 0);
     const pgpoolCount = Number(appRow?.["pgpool_count"] ?? 0);
-    const totalCount = Number(appRow?.["count"] ?? 0);
     if (pgbouncerCount > 0) {
       externalPooler.detected = true;
       externalPooler.type = "pgbouncer";
@@ -71,11 +69,6 @@ async function detectExternalPooler(
     } else if (pgpoolCount > 0) {
       externalPooler.detected = true;
       externalPooler.type = "pgpool";
-      externalPooler.hint =
-        "Connections via external pooler detected. This resource shows MCP internal pool stats only.";
-    } else if (totalCount > 0) {
-      externalPooler.detected = true;
-      externalPooler.type = "pgbouncer";
       externalPooler.hint =
         "Connections via external pooler detected. This resource shows MCP internal pool stats only.";
     }

@@ -76,7 +76,7 @@ async function handleListFunctions(
                           JOIN pg_language l ON l.oid = p.prolang
                           WHERE ${conditions.join(" AND ")}
                           ORDER BY n.nspname, p.proname, p.oid
-                          ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
+                          LIMIT ${String(limitVal + 1)}
                         )
                         SELECT schema, name,
                           LEFT(pg_get_function_arguments(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as arguments,
@@ -93,7 +93,7 @@ async function handleListFunctions(
     if (allRows.length === 0 && parsed.schema !== undefined) {
       await assertSchemaExists(adapter, parsed.schema);
     }
-    const truncated = limitVal > 0 && allRows.length > limitVal;
+    const truncated = allRows.length > limitVal;
     const nonce = createResponseFenceNonce();
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
       sanitizeCatalogRow(
@@ -187,8 +187,7 @@ async function handleListTriggers(
                           ORDER BY n.nspname, c.relname, t.tgname`;
 
     const limitVal = resolveCatalogLimit(parsed.limit);
-    const finalSql =
-      limitVal > 0 ? `${sql} LIMIT ${String(limitVal + 1)}` : sql;
+    const finalSql = `${sql} LIMIT ${String(limitVal + 1)}`;
 
     const result =
       queryParams.length > 0
@@ -199,7 +198,7 @@ async function handleListTriggers(
     if (allRows.length === 0) {
       await assertSchemaAndTableExist(adapter, schemaName, resolvedSchema, tableName);
     }
-    const truncated = limitVal > 0 && allRows.length > limitVal;
+    const truncated = allRows.length > limitVal;
     const nonce = createResponseFenceNonce();
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
       sanitizeCatalogRow(r, ["schema", "table_name", "name", "function_name"], [], nonce),
@@ -300,7 +299,7 @@ async function handleListConstraints(
     const finalSql = `WITH page AS (
       SELECT con.oid, n.nspname as schema, c.relname as table_name, con.conname as name, con.contype
       FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE ${whereClause} ORDER BY n.nspname, c.relname, con.conname ${limitVal > 0 ? `LIMIT ${String(limitVal + 1)}` : ""}
+      WHERE ${whereClause} ORDER BY n.nspname, c.relname, con.conname LIMIT ${String(limitVal + 1)}
     )
     SELECT schema, table_name, name, CASE contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key' WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' END as type,
       LEFT(pg_get_constraintdef(oid), ${String(MAX_CATALOG_SQL_CHARS * 2 + 1)}) as definition FROM page ORDER BY schema, table_name, name`;
@@ -314,7 +313,7 @@ async function handleListConstraints(
     if (allRows.length === 0) {
       await assertSchemaAndTableExist(adapter, schema, schemaName, table);
     }
-    const truncated = limitVal > 0 && allRows.length > limitVal;
+    const truncated = allRows.length > limitVal;
     const nonce = createResponseFenceNonce();
     const rows = (truncated ? allRows.slice(0, limitVal) : allRows).map((r) =>
       sanitizeCatalogRow(r, ["schema", "table_name", "name"], ["definition"], nonce),
