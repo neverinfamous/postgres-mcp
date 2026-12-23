@@ -49,6 +49,7 @@ const RealmSchema = z.object({
     z.object({
       clientId: z.string(),
       publicClient: z.boolean(),
+      fullScopeAllowed: z.boolean(),
       serviceAccountsEnabled: z.boolean(),
       secret: z.string().optional(),
       defaultClientScopes: z.array(z.string()),
@@ -155,6 +156,7 @@ describe("examples/oauth-keycloak consistency", () => {
     const client = realm.clients.find((c) => c.clientId === EXPECTED.clientId);
     expect(client, "client must exist in the realm export").toBeDefined();
     expect(client?.publicClient).toBe(false);
+    expect(client?.fullScopeAllowed).toBe(false);
     expect(client?.serviceAccountsEnabled).toBe(true);
     const audiences = (client?.protocolMappers ?? [])
       .filter((m) => m.protocolMapper === "oidc-audience-mapper")
