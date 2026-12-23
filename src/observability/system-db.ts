@@ -14,7 +14,7 @@ import { constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
-import { isEnoentError, safeChmod } from "../audit/backup-io.js";
+import { isEnoentError } from "../audit/backup-io.js";
 import { ErrorCategory } from "../types/error-types.js";
 import { PostgresMcpError } from "../types/errors.js";
 import { logger } from "../utils/logger.js";
@@ -46,7 +46,10 @@ export { mapSqliteRowToAuditEntry } from "./system-db-schema.js";
 const PRUNE_BATCH_SIZE = 1500;
 const MAX_PRUNE_BATCHES_PER_TABLE = 67;
 
-/** Reject symlinked SystemDb directory, database, or WAL/SHM sidecar paths before open. */
+/**
+ * [BOUNDARY]: Checks only the leaf path (relying on `assertSafeIoPath` for ancestor/root containment).
+ * [INVARIANT]: Intentionally permits `ENOENT` because dir/DB/WAL/SHM may not exist pre-open; rethrows all other `lstat` errors.
+ */
 async function assertNotSymlink(filePath: string): Promise<void> {
   try {
     if ((await lstat(filePath)).isSymbolicLink()) {
@@ -130,7 +133,6 @@ export class SystemDb {
         }
         await Promise.all([dirPath, this.config.dbPath, walPath, shmPath].map((p) => assertNotSymlink(p)));
         await mkdir(dirPath, { recursive: true, mode: 0o700 });
-        await safeChmod(dirPath, 0o700);
       }
 
       const db = new BetterSqlite3(this.config.dbPath);

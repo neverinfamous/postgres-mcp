@@ -256,8 +256,11 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
           try {
             symlinkSync(target, linkPath, "file");
             created = true;
-          } catch {
-            // Non-elevated Windows without Developer Mode disallows file symlinks.
+          } catch (err: unknown) {
+            const code = (err as NodeJS.ErrnoException).code;
+            if (process.platform !== "win32" || code !== "EPERM") {
+              throw err;
+            }
           }
           if (created) {
             const sysDb = new SystemDb({

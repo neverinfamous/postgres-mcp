@@ -255,28 +255,22 @@ export class SubscriptionManager {
     if (targetServers.size === 0) return;
 
     const serverList = Array.from(targetServers);
-    const chunks: McpServer[][] = [];
     for (let i = 0; i < serverList.length; i += this.maxConcurrentNotifications) {
-      chunks.push(serverList.slice(i, i + this.maxConcurrentNotifications));
-    }
-    await chunks.reduce<Promise<void>>(
-      (chain, chunk) =>
-        chain.then(async () => {
-          await Promise.allSettled(
-            chunk.map(async (targetServer) => {
-              try {
-                await targetServer.server.sendResourceUpdated({ uri });
-              } catch (error: unknown) {
-                logger.error(`Failed to notify subscribers for ${uri}`, {
-                  module: "RESOURCES",
-                  error: error instanceof Error ? error.message : String(error),
-                });
-              }
-            }),
-          );
+      const chunk = serverList.slice(i, i + this.maxConcurrentNotifications);
+      // eslint-disable-next-line no-await-in-loop -- intentional bounded-batch backpressure without eager promise chaining
+      await Promise.allSettled(
+        chunk.map(async (targetServer) => {
+          try {
+            await targetServer.server.sendResourceUpdated({ uri });
+          } catch (error: unknown) {
+            logger.error(`Failed to notify subscribers for ${uri}`, {
+              module: "RESOURCES",
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
         }),
-      Promise.resolve(),
-    );
+      );
+    }
   }
 
   private mergePendingTargets(event: SchemaChangeEvent): void {
@@ -339,11 +333,11 @@ export class SubscriptionManager {
     }
 
     if (urisToNotify.size === 0) return;
-    // Dispatch URIs sequentially so total in-flight calls stay <= maxConcurrentNotifications.
-    await Array.from(urisToNotify).reduce<Promise<void>>(
-      (chain, uri) => chain.then(() => this.notifyResourceUpdated(uri)),
-      Promise.resolve(),
-    );
+    // [INVARIANT]: Per dispatch, iterate URIs lazily so in-flight calls stay <= maxConcurrentNotifications without O(N) eager promise chaining.
+    for (const uri of urisToNotify) {
+      // eslint-disable-next-line no-await-in-loop -- intentional sequential per-dispatch backpressure
+      await this.notifyResourceUpdated(uri);
+    }
   }
 
   public async flushPendingNotifications(): Promise<void> {
