@@ -208,9 +208,16 @@ export function checkRateLimit(
   const entry = rateLimitMap.get(clientIp);
 
   if (!entry || now > entry.resetTime) {
-    if (!rateLimitMap.has(clientIp) && rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
+    if (entry) {
+      // Delete before re-insert so Map insertion order stays monotonic with resetTime.
+      rateLimitMap.delete(clientIp);
+    } else if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
       for (const [ip, existing] of rateLimitMap) {
-        if (now > existing.resetTime) rateLimitMap.delete(ip);
+        if (now > existing.resetTime) {
+          rateLimitMap.delete(ip);
+        } else {
+          break;
+        }
       }
       if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
         const oldestIp = rateLimitMap.keys().next().value;
@@ -270,6 +277,45 @@ export function setSecurityHeaders(
   }
 }
 
+function applyCommonCorsHeaders(res: ServerResponse, origin: string): void {
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
+  );
+  res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
+  res.setHeader("Access-Control-Max-Age", "86400");
+  res.setHeader("Vary", "Origin");
+}
+
+function isWildcardSubdomainMatch(allowed: string, requestOrigin: string): boolean {
+  // Wildcard subdomain matching: "*.example.com" -> ".example.com" on HTTP(S) hostname
+  try {
+    const parsedOrigin = new URL(requestOrigin);
+    if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+      return false;
+    }
+    const domain = allowed.slice(1).toLowerCase();
+    const hostname = parsedOrigin.hostname.toLowerCase();
+    return hostname.endsWith(domain) && hostname.length > domain.length;
+  } catch {
+    return false;
+  }
+}
+
+function isNonCredentialOriginAllowed(
+  origins: readonly string[],
+  requestOrigin: string,
+): boolean {
+  if (origins.includes("*")) return true;
+  return origins.some((allowed) =>
+    allowed.startsWith("*.")
+      ? isWildcardSubdomainMatch(allowed, requestOrigin)
+      : requestOrigin === allowed,
+  );
+}
+
 /**
  * Set CORS headers based on configuration.
  *
@@ -296,71 +342,21 @@ export function setCorsHeaders(
   if (config.corsAllowCredentials) {
     // --- CREDENTIAL PATH ---
     // Only exact string matches are safe for credential-bearing cross-origin requests.
-    // Wildcards and subdomain patterns are explicitly rejected here to prevent
-    // credential leakage to untrusted origins.
-    //
-    // IMPORTANT: we use `allowlistedOrigin` (a value from the config array, a
-    // trusted source) as the ACAO header value — NOT `requestOrigin` (user input).
-    // This severs the taint chain that CodeQL's js/cors-misconfiguration-for-credentials
-    // rule tracks from req.headers.origin → Access-Control-Allow-Origin.
+    // IMPORTANT: emit `allowlistedOrigin` (config-sourced, trusted) — NOT `requestOrigin`
+    // — to sever the taint chain for CodeQL js/cors-misconfiguration-for-credentials.
     const allowlistedOrigin = origins.find(
       (o) => o !== "*" && !o.startsWith("*.") && o === requestOrigin,
     );
     if (allowlistedOrigin !== undefined) {
-      res.setHeader("Access-Control-Allow-Origin", allowlistedOrigin);
-      res.setHeader(
-        "Access-Control-Allow-Methods",
-        "GET, POST, DELETE, OPTIONS",
-      );
-      res.setHeader(
-        "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
-      );
-      res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
-      res.setHeader("Access-Control-Max-Age", "86400");
-      res.setHeader("Vary", "Origin");
+      applyCommonCorsHeaders(res, allowlistedOrigin);
       res.setHeader("Access-Control-Allow-Credentials", "true");
     }
     return;
   }
 
   // --- NO-CREDENTIAL PATH ---
-  // No Access-Control-Allow-Credentials header is emitted here, so reflecting
-  // the request origin (even for wildcard/subdomain matches) is safe per spec.
-  const isAllowed =
-    origins.includes("*") ||
-    origins.some((allowed) => {
-      if (allowed === "*") return true;
-      if (allowed.startsWith("*.")) {
-        // Wildcard subdomain matching: "*.example.com" → ".example.com" on HTTP(S) hostname
-        try {
-          const parsedOrigin = new URL(requestOrigin);
-          if (
-            parsedOrigin.protocol !== "http:" &&
-            parsedOrigin.protocol !== "https:"
-          ) {
-            return false;
-          }
-          const domain = allowed.slice(1).toLowerCase();
-          const hostname = parsedOrigin.hostname.toLowerCase();
-          return hostname.endsWith(domain) && hostname.length > domain.length;
-        } catch {
-          return false;
-        }
-      }
-      return requestOrigin === allowed;
-    });
-
-  if (isAllowed) {
-    res.setHeader("Access-Control-Allow-Origin", requestOrigin);
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-    res.setHeader(
-      "Access-Control-Allow-Headers",
-      "Content-Type, Authorization, Mcp-Session-Id, Mcp-Protocol-Version, Last-Event-ID",
-    );
-    res.setHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
-    res.setHeader("Access-Control-Max-Age", "86400");
-    res.setHeader("Vary", "Origin");
+  if (isNonCredentialOriginAllowed(origins, requestOrigin)) {
+    applyCommonCorsHeaders(res, requestOrigin);
   }
 }
 

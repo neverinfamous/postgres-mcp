@@ -136,10 +136,11 @@ export class ToolMetric {
   }
 
   private buildErrorCategoriesRecord(): Record<string, number> {
-    if (this.errorCategories === null || this.errorCategories.size === 0) {
-      return {};
-    }
     const out: Record<string, number> = {};
+    Object.setPrototypeOf(out, null);
+    if (this.errorCategories === null || this.errorCategories.size === 0) {
+      return out;
+    }
     for (const [cat, count] of this.errorCategories) {
       out[cat] = count;
     }

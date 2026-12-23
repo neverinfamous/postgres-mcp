@@ -7,7 +7,20 @@
  */
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+
+function assertNotSymlink(filePath) {
+  try {
+    if (lstatSync(filePath).isSymbolicLink()) {
+      throw new Error(`Refusing to follow symlink: ${filePath}`);
+    }
+  } catch (err) {
+    if (err && typeof err === "object" && err.code === "ENOENT") {
+      return;
+    }
+    throw err;
+  }
+}
 
 export const MANAGED_DASHBOARDS = [
   { envVar: "DD_DASHBOARD_ID_TOOL_PERFORMANCE", file: "datadog-tool-performance.json", optional: false },
@@ -53,6 +66,7 @@ export function validateDashboardObject(parsed, source) {
 }
 
 export function validateDashboardJson(filePath) {
+  assertNotSymlink(filePath);
   if (!existsSync(filePath)) {
     throw new Error(`Dashboard file not found: ${filePath}`);
   }
@@ -71,6 +85,7 @@ export function fetchDashboardPortableJson(dashboardId) {
 }
 
 export function writeIfChanged(filePath, content) {
+  assertNotSymlink(filePath);
   const normalized = content.endsWith("\n") ? content : `${content}\n`;
   if (existsSync(filePath) && readFileSync(filePath, "utf8") === normalized) {
     return false;

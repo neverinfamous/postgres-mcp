@@ -26,7 +26,7 @@ const BASE_URL = `http://127.0.0.1:${String(PORT)}`;
 test.describe.configure({ mode: "serial" });
 
 test.describe("Payload Contracts: PgBouncer", () => {
-  let stub: PgBouncerWireStub;
+  let stub: PgBouncerWireStub | undefined;
 
   test.beforeAll(async () => {
     stub = await startPgBouncerWireStub();
@@ -35,7 +35,7 @@ test.describe("Payload Contracts: PgBouncer", () => {
 
   test.afterAll(async () => {
     stopServer(PORT);
-    await stub.close();
+    await stub?.close();
   });
 
   test("covers all 7 read-only PgBouncer tools and redacts auth secrets", async () => {
@@ -120,14 +120,15 @@ test.describe("Payload Contracts: PgBouncer", () => {
 
   test("fails closed with PGBOUNCER_NOT_CONFIGURED when unconfigured", async () => {
     const uncfgPort = 3210;
-    await startServer(uncfgPort, [], "pgbouncer-unconfigured");
-    const client = await createClient(`http://127.0.0.1:${String(uncfgPort)}`);
+    let client: Awaited<ReturnType<typeof createClient>> | undefined;
     try {
+      await startServer(uncfgPort, [], "pgbouncer-unconfigured");
+      client = await createClient(`http://127.0.0.1:${String(uncfgPort)}`);
       const res = await callToolAndParse(client, "pg_bouncer_pools", {});
       expect(res.success).toBe(false);
       expect(res.code).toBe("PGBOUNCER_NOT_CONFIGURED");
     } finally {
-      await client.close();
+      await client?.close();
       stopServer(uncfgPort);
     }
   });

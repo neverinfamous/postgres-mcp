@@ -10,10 +10,11 @@
  */
 
 import type { Database, Statement } from "better-sqlite3";
-import { mkdir } from "node:fs/promises";
+import { constants as fsConstants } from "node:fs";
+import { mkdir, open } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
-import { safeChmod } from "../audit/backup-io.js";
+import { isEnoentError } from "../audit/backup-io.js";
 import { ErrorCategory } from "../types/error-types.js";
 import { PostgresMcpError } from "../types/errors.js";
 import { logger } from "../utils/logger.js";
@@ -44,6 +45,29 @@ export { mapSqliteRowToAuditEntry } from "./system-db-schema.js";
 
 const PRUNE_BATCH_SIZE = 1500;
 const MAX_PRUNE_BATCHES_PER_TABLE = 67;
+
+/** Tighten POSIX file mode via open fd + O_NOFOLLOW to avoid symlink-following chmod TOCTOU. */
+async function chmodFileNoFollow(filePath: string, mode: number): Promise<void> {
+  try {
+    const fh = await open(
+      filePath,
+      fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0),
+    );
+    try {
+      if ((await fh.stat()).isFile()) {
+        await fh.chmod(mode);
+      }
+    } finally {
+      await fh.close();
+    }
+  } catch (err: unknown) {
+    if (!isEnoentError(err)) {
+      logger.warn("SystemDb chmod skipped", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}
 
 export interface AuditSearchFilters {
   tool?: string | undefined;
@@ -110,9 +134,9 @@ export class SystemDb {
       initializeSystemDbSchema(db);
       if (this.config.dbPath !== ":memory:") {
         if (process.platform !== "win32") {
-          await safeChmod(this.config.dbPath, 0o600);
-          await safeChmod(`${this.config.dbPath}-wal`, 0o600);
-          await safeChmod(`${this.config.dbPath}-shm`, 0o600);
+          await chmodFileNoFollow(this.config.dbPath, 0o600);
+          await chmodFileNoFollow(`${this.config.dbPath}-wal`, 0o600);
+          await chmodFileNoFollow(`${this.config.dbPath}-shm`, 0o600);
         }
         this.pruneInterval = setInterval(() => {
           this.pruneAsync();
@@ -345,6 +369,29 @@ export class SystemDb {
     return stmt;
   }
 
+  private resolvePruneCutoffId(table: string, limit: number): number | null {
+    const countRow: unknown = this.prepareCached(
+      `SELECT COUNT(*) AS c FROM ${table}`,
+    ).get();
+    const rowCount = isRecord(countRow) ? asNumber(countRow["c"]) : 0;
+    if (rowCount <= limit) return null;
+    const cutoff: unknown = this.prepareCached(
+      `SELECT id FROM ${table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
+    ).get(limit);
+    return isRecord(cutoff) && typeof cutoff["id"] === "number"
+      ? cutoff["id"]
+      : null;
+  }
+
+  private deletePruneBatch(db: Database, table: string, maxId: number): number {
+    const delStmt = this.prepareCached(
+      `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE id <= ? LIMIT ${String(PRUNE_BATCH_SIZE)})`,
+    );
+    return db
+      .transaction((cutoffId: number) => delStmt.run(cutoffId).changes)
+      .immediate(maxId);
+  }
+
   private pruneAsync(): void {
     if (!this.db || this.pruneInFlight) return;
     this.pruneInFlight = true;
@@ -363,42 +410,17 @@ export class SystemDb {
       }
       try {
         if (currentCutoffId === undefined) {
-          const countRow: unknown = this.prepareCached(
-            `SELECT COUNT(*) AS c FROM ${target.table}`,
-          ).get();
-          const rowCount = isRecord(countRow) ? asNumber(countRow["c"]) : 0;
-          if (rowCount <= target.limit) {
-            currentCutoffId = null;
-          } else {
-            const cutoff: unknown = this.prepareCached(
-              `SELECT id FROM ${target.table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
-            ).get(target.limit);
-            currentCutoffId =
-              isRecord(cutoff) && typeof cutoff["id"] === "number"
-                ? cutoff["id"]
-                : null;
-          }
+          currentCutoffId = this.resolvePruneCutoffId(target.table, target.limit);
         }
-        if (currentCutoffId === null) {
+        const advanceTarget =
+          currentCutoffId === null ||
+          this.deletePruneBatch(db, target.table, currentCutoffId) <
+            PRUNE_BATCH_SIZE ||
+          ++batchCount >= MAX_PRUNE_BATCHES_PER_TABLE;
+        if (advanceTarget) {
           idx += 1;
           batchCount = 0;
           currentCutoffId = undefined;
-        } else {
-          const delStmt = this.prepareCached(
-            `DELETE FROM ${target.table} WHERE id IN (SELECT id FROM ${target.table} WHERE id <= ? LIMIT ${String(PRUNE_BATCH_SIZE)})`,
-          );
-          const deleted = db
-            .transaction((maxId: number) => delStmt.run(maxId).changes)
-            .immediate(currentCutoffId);
-          batchCount += 1;
-          if (
-            deleted < PRUNE_BATCH_SIZE ||
-            batchCount >= MAX_PRUNE_BATCHES_PER_TABLE
-          ) {
-            idx += 1;
-            batchCount = 0;
-            currentCutoffId = undefined;
-          }
         }
         if (idx < targets.length && this.db !== null) {
           this.pruneSliceTimer = setImmediate(runSlice);

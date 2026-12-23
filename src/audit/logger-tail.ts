@@ -25,6 +25,30 @@ export interface AuditTailReadResult {
   tailTruncated: boolean;
 }
 
+function parseTailLines(
+  chunk: string,
+  count: number,
+  startOffset: number,
+  parseAuditEntry: (raw: unknown) => AuditEntry | null,
+): AuditEntry[] {
+  // If we started mid-file, discard the first (likely partial) line
+  const rawLines = chunk.split("\n");
+  const lines = (startOffset > 0 ? rawLines.slice(1) : rawLines).filter(
+    Boolean,
+  );
+  const tail = lines.slice(-count);
+  const entries: AuditEntry[] = [];
+  for (const line of tail) {
+    try {
+      const entry = parseAuditEntry(JSON.parse(line));
+      if (entry) entries.push(entry);
+    } catch {
+      // Gracefully ignore corrupted or partial log entries
+    }
+  }
+  return entries;
+}
+
 export async function readRecentAuditJsonlWithMeta(opts: {
   logPath: string;
   count: number;
@@ -66,34 +90,20 @@ export async function readRecentAuditJsonlWithMeta(opts: {
       ) {
         return { entries: [], tailTruncated: false };
       }
-      const fileSize = info.size;
-      if (fileSize === 0) return { entries: [], tailTruncated: false };
+      if (info.size === 0) return { entries: [], tailTruncated: false };
 
       // Read only the tail of the file — avoids loading entire log into memory
-      const readSize = Math.min(fileSize, opts.tailReadBytes);
-      const startOffset = fileSize - readSize;
-
+      const readSize = Math.min(info.size, opts.tailReadBytes);
+      const startOffset = info.size - readSize;
       const buf = Buffer.alloc(readSize);
       const { bytesRead } = await fh.read(buf, 0, readSize, startOffset);
       const chunk = buf.subarray(0, bytesRead).toString("utf-8");
-
-      // Split into lines: if we started mid-file, discard the first
-      // (likely partial) line
-      const rawLines = chunk.split("\n");
-      const lines = (startOffset > 0 ? rawLines.slice(1) : rawLines).filter(
-        Boolean,
+      const entries = parseTailLines(
+        chunk,
+        count,
+        startOffset,
+        opts.parseAuditEntry,
       );
-      const tail = lines.slice(-count);
-
-      const entries = tail.reduce<AuditEntry[]>((acc, line) => {
-        try {
-          const entry = opts.parseAuditEntry(JSON.parse(line));
-          if (entry) acc.push(entry);
-        } catch {
-          // Gracefully ignore corrupted or partial log entries
-        }
-        return acc;
-      }, []);
       return { entries, tailTruncated: startOffset > 0 };
     } finally {
       await fh.close();

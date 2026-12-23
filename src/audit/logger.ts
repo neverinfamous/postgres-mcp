@@ -78,6 +78,7 @@ export class AuditLogger {
   private systemDb: SystemDb | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private activeFlush: Promise<void> | null = null;
+  private lastFlushFailed = false;
   private closed = false;
   private dirEnsured = false;
   private readonly stderrMode: boolean;
@@ -99,6 +100,7 @@ export class AuditLogger {
     if (config.enabled) {
       // Use unref() so the timer doesn't keep the process alive
       this.flushTimer = setInterval(() => {
+        this.lastFlushFailed = false;
         void this.flush();
       }, FLUSH_INTERVAL_MS);
       this.flushTimer.unref();
@@ -151,6 +153,7 @@ export class AuditLogger {
   log(entry: AuditEntry): void {
     if (this.closed || !this.config.enabled) return;
 
+    this.lastFlushFailed = false;
     this.buffer.push(serializeAuditLine(entry));
     if (this.buffer.length - this.bufferHead > MAX_BUFFER_ENTRIES) {
       this.bufferHead++;
@@ -175,15 +178,60 @@ export class AuditLogger {
     }
   }
 
+  private async writeLinesToFile(
+    lines: readonly string[],
+    rotation: { checked: boolean; stat: Stats | null },
+  ): Promise<void> {
+    await this.ensureDirectory();
+    const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
+    const preStat = !hasNoFollow
+      ? rotation.checked && rotation.stat !== null
+        ? rotation.stat
+        : await this.assertNotSymlink(this.config.logPath)
+      : null;
+    if (!rotation.checked && hasNoFollow && this.allowedIoRoots !== undefined) {
+      assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
+    }
+    const fh = await open(
+      this.config.logPath,
+      fsConstants.O_APPEND |
+        fsConstants.O_CREAT |
+        fsConstants.O_WRONLY |
+        (fsConstants.O_NOFOLLOW ?? 0),
+      0o600,
+    );
+    try {
+      const fileStat = await fh.stat();
+      if (!fileStat.isFile()) {
+        throw new Error("Refusing to write to non-regular audit log file");
+      }
+      if (
+        preStat !== null &&
+        preStat.ino !== 0 &&
+        (fileStat.dev !== preStat.dev || fileStat.ino !== preStat.ino)
+      ) {
+        throw new Error(
+          "Refusing to write to audit log file replaced between lstat and open",
+        );
+      }
+      await ensurePrivateFileMode(fh, fileStat.mode);
+      await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
+    } finally {
+      await fh.close();
+    }
+  }
+
   /**
    * Flush the buffer to disk.
    * Safe to call concurrently — serialises via `this.activeFlush` Promise.
    */
   async flush(): Promise<void> {
     // If a flush is currently running, wait for it to finish and re-check
-    // so multiple concurrent waiters serialize rather than racing doFlush()
+    // so multiple concurrent waiters serialize rather than racing doFlush().
+    // When the awaited attempt failed, return immediately to avoid retry storms.
     if (this.activeFlush) {
       await this.activeFlush;
+      if (this.lastFlushFailed) return;
       return this.flush();
     }
 
@@ -193,6 +241,7 @@ export class AuditLogger {
     }
 
     const doFlush = async (): Promise<void> => {
+      this.lastFlushFailed = false;
       const rotation = await this.rotateIfNeeded();
 
       // Swap the buffer so new entries can accumulate while we write
@@ -205,42 +254,11 @@ export class AuditLogger {
         if (this.stderrMode) {
           process.stderr.write(lines.join("\n") + "\n");
         } else {
-          await this.ensureDirectory();
-          const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
-          const preStat = !hasNoFollow
-            ? rotation.checked && rotation.stat !== null
-              ? rotation.stat
-              : await this.assertNotSymlink(this.config.logPath)
-            : null;
-          if (!rotation.checked && hasNoFollow && this.allowedIoRoots !== undefined) {
-            assertSafeIoPath(this.config.logPath, this.allowedIoRoots);
-          }
-          const fh = await open(
-            this.config.logPath,
-            fsConstants.O_APPEND |
-              fsConstants.O_CREAT |
-              fsConstants.O_WRONLY |
-              (fsConstants.O_NOFOLLOW ?? 0),
-            0o600,
-          );
-          try {
-            const fileStat = await fh.stat();
-            if (!fileStat.isFile()) throw new Error("Refusing to write to non-regular audit log file");
-            if (
-              preStat !== null &&
-              preStat.ino !== 0 &&
-              (fileStat.dev !== preStat.dev || fileStat.ino !== preStat.ino)
-            ) {
-              throw new Error("Refusing to write to audit log file replaced between lstat and open");
-            }
-            await ensurePrivateFileMode(fh, fileStat.mode);
-            await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
-          } finally {
-            await fh.close();
-          }
+          await this.writeLinesToFile(lines, rotation);
           this.flushSqliteQueue();
         }
       } catch (err) {
+        this.lastFlushFailed = true;
         // Never throw — audit must not break tool execution
         const message = err instanceof Error ? err.message : String(err);
         process.stderr.write(`[AUDIT] Write failed: ${sanitizeLogText(message)}\n`);
@@ -286,7 +304,9 @@ export class AuditLogger {
    * @param count Maximum number of entries to return (default 50)
    */
   async recent(count: number = DEFAULT_RECENT_COUNT): Promise<AuditEntry[]> {
-    if (this.stderrMode) return [];
+    if (this.stderrMode || !Number.isFinite(count) || Math.trunc(count) <= 0) {
+      return [];
+    }
 
     // Force flush buffered entries to ensure the read includes up-to-the-millisecond events
     await this.flush();

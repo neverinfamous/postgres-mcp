@@ -86,7 +86,6 @@ function extractSequenceFallbackDdls(
   }[],
   schemaName: string,
 ): string {
-  const quotedSchema = quoteCatalogIdentifier(schemaName);
   let ddls = "";
   for (const col of columns) {
     if (
@@ -97,8 +96,9 @@ function extractSequenceFallbackDdls(
       if (match?.[1]) {
         const rawRef = match[1].replace(/"/g, "");
         const dotIdx = rawRef.lastIndexOf(".");
+        const seqSchema = dotIdx >= 0 ? rawRef.slice(0, dotIdx) : schemaName;
         const seqName = dotIdx >= 0 ? rawRef.slice(dotIdx + 1) : rawRef;
-        ddls += `CREATE SEQUENCE IF NOT EXISTS ${quotedSchema}.${quoteCatalogIdentifier(seqName)};\n`;
+        ddls += `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(seqSchema)}.${quoteCatalogIdentifier(seqName)};\n`;
       }
     }
   }
@@ -232,7 +232,13 @@ function formatSqlValue(v: unknown): string {
   if (v === null || v === undefined) return "NULL";
   if (typeof v === "string") return `'${v.replace(/'/g, "''")}'`;
   if (typeof v === "number") return Number.isFinite(v) ? String(v) : "NULL";
+  if (typeof v === "bigint") return String(v);
   if (typeof v === "boolean") return String(v);
+  if (v instanceof Date) {
+    return Number.isFinite(v.getTime())
+      ? `'${v.toISOString().replace(/'/g, "''")}'`
+      : "NULL";
+  }
   return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
 }
 
@@ -255,7 +261,10 @@ export async function captureTableData(
     return { dataSkipped: false };
   }
 
-  const maxDataSize = maxDataSizeBytes || DEFAULT_MAX_DATA_SIZE_BYTES;
+  const maxDataSize =
+    Number.isFinite(maxDataSizeBytes) && maxDataSizeBytes > 0
+      ? maxDataSizeBytes
+      : DEFAULT_MAX_DATA_SIZE_BYTES;
   if (totalSizeBytes !== undefined && totalSizeBytes > maxDataSize) {
     const sizeMB = Math.round(totalSizeBytes / (1024 * 1024));
     const thresholdMB = Math.round(maxDataSize / (1024 * 1024));

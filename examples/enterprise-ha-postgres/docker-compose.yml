@@ -170,6 +170,9 @@ services:
       ADMIN_USERS: postgres
       STATS_USERS: metrics_exporter,postgres
       AUTH_TYPE: scram-sha-256
+      # Enable dynamic auth lookup so STATS_USERS (metrics_exporter) can authenticate on cold start.
+      AUTH_USER: postgres
+      AUTH_QUERY: SELECT usename, passwd FROM pg_shadow WHERE usename=$$1
     stop_grace_period: 30s
     mem_limit: 128m
     security_opt:
@@ -192,8 +195,8 @@ services:
           {
             "host": "%%host%%",
             "port": 6432,
-            "username": "postgres",
-            "password": "ENC[postgres_password]",
+            "username": "metrics_exporter",
+            "password": "ENC[metrics_exporter_password]",
             "reported_hostname": "${DD_HOSTNAME:-postgres-mcp-host}",
             "tags": ["service:pgbouncer", "env:development"]
           }
@@ -221,7 +224,7 @@ services:
       - MCP_ALLOWED_HOSTS=postgres-mcp-exporter,localhost,127.0.0.1
       - AUDIT_READ_PATH=/var/log/postgres-mcp/mcp-audit.jsonl
       - POSTGRES_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@postgres-primary:5432/postgres
-      - PGBOUNCER_URL=postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@pgbouncer:6432/pgbouncer
+      - PGBOUNCER_URL=postgresql://metrics_exporter:${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}@pgbouncer:6432/pgbouncer
       # Set MCP_EXPORTER_AUTH_TOKEN to a strong secret in non-local deployments
       - MCP_AUTH_TOKEN=${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}
       - LOG_LEVEL=warning

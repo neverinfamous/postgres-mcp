@@ -25,7 +25,7 @@ docker compose up -d
 - **OTLP Telemetry**: Alloy listens on `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP) and forwards `gen_ai.server.*` histograms to Prometheus remote-write.
 
 ## Local UIs (Loopback-Bound)
-- **Grafana**: `http://127.0.0.1:3003` (`admin` / `admin`)
+- **Grafana**: `http://127.0.0.1:3003` (`admin` / `GF_ADMIN_PASSWORD` from `.env`, default `admin` in `.env.example`)
 - **Prometheus**: `http://127.0.0.1:9092`
 - **Dozzle**: `http://127.0.0.1:8083`
 - **Adminer**: `http://127.0.0.1:8084` (Server: `postgres-server`, User: `postgres`, DB: `postgres`)
