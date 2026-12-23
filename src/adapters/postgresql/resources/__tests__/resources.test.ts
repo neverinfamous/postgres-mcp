@@ -8248,16 +8248,18 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
         ),
       ),
     ).toBe(true);
+    const pairedFenceRe =
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n[\s\S]+\n<\/untrusted_remote_content_\1>$/;
     expect(cronParsed.jobs.length).toBe(1);
     const job = cronParsed.jobs[0]!;
-    expect(job.jobname).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
-    expect(job.jobname!.length).toBeGreaterThan(100);
+    expect(job.jobname).toMatch(pairedFenceRe);
+    expect(job.jobname!.length).toBeGreaterThan(130);
     expect(job.jobname!.length).toBeLessThan(400);
-    expect(job.schedule).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
-    expect(job.schedule.length).toBeGreaterThan(100);
+    expect(job.schedule).toMatch(pairedFenceRe);
+    expect(job.schedule.length).toBeGreaterThan(130);
     expect(job.schedule.length).toBeLessThan(280);
-    expect(job.nodename).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
-    expect(job.nodename.length).toBeGreaterThan(100);
+    expect(job.nodename).toMatch(pairedFenceRe);
+    expect(job.nodename.length).toBeGreaterThan(130);
     expect(job.nodename.length).toBeLessThan(400);
 
     adapter.executeQuery.mockClear();

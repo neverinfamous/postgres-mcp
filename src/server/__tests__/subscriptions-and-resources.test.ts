@@ -1045,4 +1045,46 @@ describe("enforceHttpRpcScopeGuard", () => {
       await server.close();
     }
   });
+
+  it("caps, redacts -- SQL comments, and fences ResourceNotFoundError in mapDescribeTableError", async () => {
+    const adapter = {
+      describeTable: vi.fn().mockRejectedValueOnce(
+        new ResourceNotFoundError(
+          `relation missing -- nf_comment_tok\nSELECT 'nf_lit_tok' ${"n".repeat(9000)}`,
+        ),
+      ),
+      getConnectedDatabaseName: () => "postgres",
+      getEnabledToolNames: () => new Set<string>(["pg_describe_table"]),
+    } as unknown as DatabaseAdapter;
+
+    const server = new McpServer({
+      name: "test-table-not-found",
+      version: "1.0.0",
+    });
+    registerDynamicTableResource(server, adapter);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      let msg = "";
+      try {
+        await client.readResource({ uri: "postgres://table/users" });
+      } catch (err: unknown) {
+        msg = err instanceof Error ? err.message : String(err);
+      }
+      expect(msg).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(msg).not.toContain("nf_comment_tok");
+      expect(msg).not.toContain("nf_lit_tok");
+      expect(msg.length).toBeLessThan(4300);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

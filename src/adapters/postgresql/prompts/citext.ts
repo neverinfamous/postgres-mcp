@@ -244,8 +244,12 @@ export function createSetupCitextPrompt(): PromptDefinition {
         : "Emails";
       const example = CITEXT_USE_CASES[useCase] ?? "";
 
+      const sections = [CITEXT_INTRO, example, CITEXT_FOOTER]
+        .map((s) => s.trim())
+        .filter(Boolean);
+
       return Promise.resolve(
-        `# citext Setup Guide - ${title}\n\n${CITEXT_INTRO}\n${example}\n${CITEXT_FOOTER}`,
+        `# citext Setup Guide - ${title}\n\n${sections.join("\n\n")}`,
       );
     },
   };

@@ -307,8 +307,12 @@ export function createSetupPgcryptoPrompt(): PromptDefinition {
         .join(" ");
       const section = PGCRYPTO_USE_CASES[useCase] ?? "";
 
+      const sections = [PGCRYPTO_INTRO, section, PGCRYPTO_FOOTER]
+        .map((s) => s.trim())
+        .filter(Boolean);
+
       return Promise.resolve(
-        `# pgcrypto Setup Guide - ${title}\n\n${PGCRYPTO_INTRO}\n${section}\n${PGCRYPTO_FOOTER}`,
+        `# pgcrypto Setup Guide - ${title}\n\n${sections.join("\n\n")}`,
       );
     },
   };

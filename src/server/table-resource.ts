@@ -217,7 +217,10 @@ function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError
     ).slice(0, 8192);
     return new McpResourceNotFoundError(
       resourceUri,
-      sanitizeLogText(redactPgSqlLiterals(rawNotFoundMsg)),
+      fenceUntrustedContent(
+        sanitizeLogText(redactPgSqlLiterals(rawNotFoundMsg)),
+        4096,
+      ),
     );
   }
   const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
