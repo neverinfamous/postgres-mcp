@@ -144,6 +144,7 @@ function buildStdioMetricsOptions(
   const resolvedAuthToken =
     rejectBlankCliOption(options.authToken, "--auth-token") ??
     nonEmptyEnv(env["MCP_AUTH_TOKEN"]);
+  // [INVARIANT]: Keep stdio metrics bound to loopback unless --server-host is explicit (never widen via ambient HOST/MCP_HOST).
   const resolvedHost = rejectBlankCliOption(options.serverHost, "--server-host");
   const parsedAllowedHosts = resolveAllowedHostsOption(
     options.allowedHosts,
