@@ -139,7 +139,7 @@ export class SystemDb {
           await chmodFileNoFollow(`${this.config.dbPath}-shm`, 0o600);
         }
         if (epoch !== this.initEpoch) {
-          this.closeQuietly();
+          if (this.db === db) this.closeQuietly();
           return;
         }
         this.pruneInterval = setInterval(() => {
@@ -149,7 +149,7 @@ export class SystemDb {
       }
       logger.debug(`SystemDb initialized at ${this.config.dbPath}`);
     } catch (err: unknown) {
-      this.closeQuietly();
+      if (epoch === this.initEpoch) this.closeQuietly();
       throw err;
     }
   }
