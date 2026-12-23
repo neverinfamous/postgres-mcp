@@ -28,6 +28,7 @@ export interface ServerCliOptions {
   stateless?: boolean;
   enableHsts?: boolean;
   trustProxy?: boolean;
+  trustProxyHops?: number;
   allowedHosts?: string;
   allowedIoRoots?: readonly string[];
   allowUnauthenticatedNetwork?: boolean;

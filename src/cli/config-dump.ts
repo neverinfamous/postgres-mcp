@@ -18,6 +18,7 @@ import {
   resolveMetricsExportOption,
   resolveOAuthClockTolerance,
   resolveTransportOption,
+  resolveTrustProxyHopsOption,
 } from "./config.js";
 
 function resolveDumpPort(
@@ -113,6 +114,8 @@ function buildRedactedServerDump(
       env["TRUST_PROXY"],
       "TRUST_PROXY",
     ),
+    trustProxyHops:
+      resolveTrustProxyHopsOption(options.trustProxyHops, env) ?? null,
     authToken:
       authToken !== undefined && authToken.length > 0
         ? "***REDACTED***"

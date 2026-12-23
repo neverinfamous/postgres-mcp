@@ -126,7 +126,10 @@ export function readBoundedRegularFile(
     }
     assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
 
-    fd = openSync(resolved, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    fd = openSync(
+      resolved,
+      constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
+    );
     const st = fstatSync(fd);
     if (!st.isFile()) {
       throw new ConfigurationError(

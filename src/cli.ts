@@ -256,6 +256,11 @@ program
     "Trust X-Forwarded-For header for client IP (enable behind reverse proxy)",
   )
   .option(
+    "--trust-proxy-hops <hops>",
+    "Number of trusted reverse-proxy hops for X-Forwarded-For clamping (1-100, env: TRUST_PROXY_HOPS)",
+    makeCommanderIntParser("--trust-proxy-hops", { min: 1, max: 100 }),
+  )
+  .option(
     "--auth-token <token>",
     "Simple bearer token for HTTP authentication (env: MCP_AUTH_TOKEN)",
   )

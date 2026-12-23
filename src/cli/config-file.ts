@@ -66,6 +66,7 @@ export const ConfigFileSchema = z
     stateless: z.boolean().optional(),
     enableHsts: z.boolean().optional(),
     trustProxy: z.boolean().optional(),
+    trustProxyHops: z.number().int().min(1).max(100).optional(),
     oauthEnabled: z.boolean().optional(),
     oauthIssuer: z.string().trim().min(1).optional(),
     oauthAudience: z.string().trim().min(1).optional(),
@@ -146,6 +147,7 @@ export interface MergeableCliOptions
   oauthResourceUri?: string;
   oauthClockTolerance?: number;
   trustProxy?: boolean;
+  trustProxyHops?: number;
   allowedHosts?: string;
   allowedIoRoots?: string;
   allowUnauthenticatedNetwork?: boolean;
@@ -179,6 +181,7 @@ const OPTION_ENV_OVERRIDES: Readonly<
   authToken: ["MCP_AUTH_TOKEN"],
   enableHsts: ["MCP_ENABLE_HSTS"],
   trustProxy: ["TRUST_PROXY"],
+  trustProxyHops: ["TRUST_PROXY_HOPS"],
   oauthEnabled: ["OAUTH_ENABLED"],
   oauthIssuer: ["OAUTH_ISSUER"],
   oauthAudience: ["OAUTH_AUDIENCE"],

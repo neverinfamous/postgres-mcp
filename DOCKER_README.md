@@ -178,6 +178,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `MCP_HEADERS_TIMEOUT` | `66000` | HTTP headers timeout (ms, 66s) |
 | `MCP_AUTH_TOKEN` | — | Simple bearer token for HTTP (and stdio `/metrics`) auth |
 | `TRUST_PROXY` | `false` | Trust `X-Forwarded-For` for client IP |
+| `TRUST_PROXY_HOPS` | — | Trusted reverse-proxy hops (`1`–`100`) for `X-Forwarded-For` clamping |
 | `MCP_ENABLE_HSTS` | `false` | Enable `Strict-Transport-Security` header on HTTP responses |
 | `OAUTH_ENABLED` | `false` | Enable OAuth 2.1 authentication |
 | `OAUTH_ISSUER` | — | Authorization server URL |

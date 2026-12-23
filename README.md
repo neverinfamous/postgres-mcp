@@ -455,6 +455,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `MCP_REQUEST_TIMEOUT`              | `120000`    | HTTP request timeout (ms, 120s) for Slowloris protection                                    | —                                  |
 | `MCP_HEADERS_TIMEOUT`              | `66000`     | HTTP headers timeout (ms, 66s)                                                              | —                                  |
 | `TRUST_PROXY`                      | `false`     | Trust `X-Forwarded-For` for client IP                                                       | `--trust-proxy`                    |
+| `TRUST_PROXY_HOPS`                 | —           | Trusted reverse-proxy hop count (`1`–`100`) for right-to-left `X-Forwarded-For` clamping    | `--trust-proxy-hops`               |
 | `MCP_ENABLE_HSTS`                  | `false`     | Enable `Strict-Transport-Security` header on HTTP responses                                 | `--enable-hsts`                    |
 | `OAUTH_ENABLED`                    | `false`     | Enable OAuth 2.1 authentication                                                             | `--oauth-enabled`                  |
 | `OAUTH_ISSUER`                     | —           | Authorization server URL                                                                    | `--oauth-issuer`                   |
@@ -566,6 +567,7 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 | `--oauth-resource-uri <url>`           | Public RFC 9728 protected resource identifier URI                                                                                                 |
 | `--oauth-clock-tolerance <seconds>`    | Clock tolerance in seconds (default: `60`)                                                                                                        |
 | `--trust-proxy`                        | Trust reverse proxy headers                                                                                                                       |
+| `--trust-proxy-hops <hops>`            | Trusted reverse-proxy hop count (`1`–`100`) for `X-Forwarded-For` clamping                                                                        |
 | `--audit-log <path>`                   | Enable JSONL audit trail + `SystemDb` sidecar (`stderr` for container logs)                                                                       |
 | `--audit-read-path <path>`             | Override read-only JSONL audit tail path (Split-Path `:ro` exporter mounts)                                                                       |
 | `--audit-redact`                       | Omit tool arguments from audit entries                                                                                                            |

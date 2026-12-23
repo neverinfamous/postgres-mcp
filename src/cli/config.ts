@@ -253,6 +253,76 @@ export function resolveOAuthClockTolerance(
   return 60;
 }
 
+function hasForbiddenResourceUriChar(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const code = raw.charCodeAt(i);
+    if (
+      code <= 0x1f ||
+      code === 0x7f ||
+      code === 0x22 || // "
+      code === 0x5c // \
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * [BOUNDARY]: Validates OAuth 2.1 RFC 9728 `resourceUri` before it is echoed
+ * into `WWW-Authenticate: Bearer realm="..."` headers.
+ */
+function validateOAuthResourceUri(raw: string, label: string): string {
+  if (hasForbiddenResourceUriChar(raw)) {
+    throw new ValidationError(
+      `Invalid ${label}: contains forbidden quote, backslash, or control characters.`,
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new ValidationError(
+      `Invalid ${label}: must be a valid absolute http:// or https:// URI.`,
+    );
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new ValidationError(
+      `Invalid ${label}: scheme must be http: or https: (got ${sanitizeLogText(parsed.protocol)}).`,
+    );
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    throw new ValidationError(
+      `Invalid ${label}: embedded URL credentials are not allowed.`,
+    );
+  }
+  return raw;
+}
+
+/**
+ * [BOUNDARY]: Resolves optional `--trust-proxy-hops` / `TRUST_PROXY_HOPS` (1-100)
+ * for exact right-to-left `X-Forwarded-For` clamping behind reverse proxies.
+ */
+export function resolveTrustProxyHopsOption(
+  explicit: number | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+): number | undefined {
+  if (explicit !== undefined) {
+    return parseStrictCliInt(String(explicit), "--trust-proxy-hops", {
+      min: 1,
+      max: 100,
+    });
+  }
+  const envVal = nonEmptyEnv(env["TRUST_PROXY_HOPS"]);
+  if (envVal !== undefined) {
+    return parseStrictCliInt(envVal, "TRUST_PROXY_HOPS", {
+      min: 1,
+      max: 100,
+    });
+  }
+  return undefined;
+}
+
 /**
  * Build OAuth 2.1 configuration from CLI options and environment.
  *
@@ -298,8 +368,16 @@ export async function buildOAuthConfig(
   const issuer = explicitIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
   const audience = explicitAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
   let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
-  const resourceUri =
+  const resourceUriSource =
+    explicitResourceUri !== undefined
+      ? "--oauth-resource-uri"
+      : "OAUTH_RESOURCE_URI";
+  const rawResourceUri =
     explicitResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
+  const resourceUri =
+    rawResourceUri !== undefined
+      ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
+      : undefined;
 
   if (!issuer) {
     throw new ValidationError(

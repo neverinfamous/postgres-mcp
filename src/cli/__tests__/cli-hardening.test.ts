@@ -21,6 +21,7 @@ import {
   resolveLogLevelOption,
   resolveMetricsExportOption,
   resolveTransportOption,
+  resolveTrustProxyHopsOption,
 } from "../config.js";
 import { buildAuditConfigFromOptions } from "../audit-options.js";
 import {
@@ -1116,6 +1117,94 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       expect(resolved["password"]).toBeUndefined();
       expect(resolved["pgbouncerPassword"]).toBeUndefined();
       expect(resolved["patroniPassword"]).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("validates OAuth resourceUri scheme, credentials, and forbidden chars (L2)", async () => {
+    const base = {
+      oauthEnabled: true,
+      oauthIssuer: "https://auth.example.com",
+      oauthAudience: "postgres-mcp",
+      oauthJwksUri: "https://auth.example.com/jwks",
+    };
+    const valid = await buildOAuthConfig(
+      { ...base, oauthResourceUri: "https://api.example.com/mcp" },
+      {},
+    );
+    expect(valid?.resourceUri).toBe("https://api.example.com/mcp");
+
+    await expect(
+      buildOAuthConfig({ ...base, oauthResourceUri: "ftp://api.example.com" }, {}),
+    ).rejects.toThrow(/scheme must be http: or https:/);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://user:secret@api.example.com/mcp" },
+        {},
+      ),
+    ).rejects.toThrow(/embedded URL credentials/);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: 'https://api.example.com/mcp"injected' },
+        {},
+      ),
+    ).rejects.toThrow(/forbidden quote, backslash, or control characters/);
+    await expect(
+      buildOAuthConfig({ ...base, oauthResourceUri: "not-a-uri" }, {}),
+    ).rejects.toThrow(/valid absolute http:\/\/ or https:\/\/ URI/);
+    await expect(
+      buildOAuthConfig(base, { OAUTH_RESOURCE_URI: "https://evil.example.com/\r\nX: 1" }),
+    ).rejects.toThrow(/OAUTH_RESOURCE_URI/);
+  });
+
+  it("wires --trust-proxy-hops and TRUST_PROXY_HOPS with bounds 1..100 across CLI, config file, dump, and HTTP (L3)", () => {
+    expect(resolveTrustProxyHopsOption(undefined, {})).toBeUndefined();
+    expect(resolveTrustProxyHopsOption(undefined, { TRUST_PROXY_HOPS: "2" })).toBe(2);
+    expect(resolveTrustProxyHopsOption(3, { TRUST_PROXY_HOPS: "2" })).toBe(3);
+    expect(() => resolveTrustProxyHopsOption(0, {})).toThrow(/--trust-proxy-hops/);
+    expect(() => resolveTrustProxyHopsOption(101, {})).toThrow(/--trust-proxy-hops/);
+    expect(() =>
+      resolveTrustProxyHopsOption(undefined, { TRUST_PROXY_HOPS: "abc" }),
+    ).toThrow(/TRUST_PROXY_HOPS/);
+
+    const httpCfg = buildHttpTransportConfig(
+      3000,
+      "127.0.0.1",
+      undefined,
+      { trustProxy: true, trustProxyHops: 2 },
+      undefined,
+      undefined,
+      {},
+    );
+    expect(httpCfg.trustProxy).toBe(true);
+    expect(httpCfg.trustProxyHops).toBe(2);
+
+    const dump = buildRedactedConfigDump({}, { TRUST_PROXY_HOPS: "4" });
+    expect((dump["server"] as Record<string, unknown>)["trustProxyHops"]).toBe(4);
+
+    const parsed = parseArgs(["node", "cli", "--trust-proxy-hops", "3"], {});
+    expect(parsed.trustProxyHops).toBe(3);
+    expect(() => parseArgs(["node", "cli", "--trust-proxy-hops", "0"], {})).toThrow();
+
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-trust-hops-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(cfgPath, JSON.stringify({ trustProxyHops: 2 }), "utf8");
+      const fromFile = resolveCliOptionsWithConfigFile({ config: cfgPath }, () => false, {});
+      expect(fromFile["trustProxyHops"]).toBe(2);
+
+      const shadowedByEnv = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        { TRUST_PROXY_HOPS: "5" },
+      );
+      expect(shadowedByEnv["trustProxyHops"]).toBeUndefined();
+
+      writeFileSync(cfgPath, JSON.stringify({ trustProxyHops: 0 }), "utf8");
+      expect(() =>
+        resolveCliOptionsWithConfigFile({ config: cfgPath }, () => false, {}),
+      ).toThrow(/trustProxyHops/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

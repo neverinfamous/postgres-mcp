@@ -58,6 +58,7 @@ export interface CliOptions extends CliAuditOptions, CliEcosystemOptions {
   oauthResourceUri?: string;
   oauthClockTolerance?: number;
   trustProxy?: boolean;
+  trustProxyHops?: number;
   allowedHosts?: string;
   allowedIoRoots?: string;
   allowUnauthenticatedNetwork?: boolean;

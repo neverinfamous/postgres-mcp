@@ -44,6 +44,7 @@ import {
   parseStrictCliInt,
   parseStrictEnvBoolean,
   rejectBlankCliOption,
+  resolveTrustProxyHopsOption,
 } from "./config.js";
 import type { ServerCliOptions } from "./server.js";
 import {
@@ -221,6 +222,10 @@ export function buildHttpTransportConfig(
       "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
     ) ??
     false;
+  const trustProxyHops = resolveTrustProxyHopsOption(
+    options.trustProxyHops,
+    env,
+  );
   const transportConfig: HttpTransportConfig = {
     port,
     host,
@@ -231,6 +236,7 @@ export function buildHttpTransportConfig(
     trustProxy:
       options.trustProxy ??
       (parseStrictEnvBoolean(env["TRUST_PROXY"], "TRUST_PROXY") ?? false),
+    ...(trustProxyHops !== undefined ? { trustProxyHops } : {}),
     ...(allowedHosts !== undefined ? { allowedHosts } : {}),
     allowUnauthenticatedNetwork,
     ...(options.metricsExport === true ||

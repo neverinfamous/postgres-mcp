@@ -94,6 +94,7 @@ export const INT_RESULT_FLAGS: ReadonlyMap<
     | "auditBackupMaxCount"
     | "auditBackupMaxDataSize"
     | "metricsPort"
+    | "trustProxyHops"
   >
 > = new Map([
   ["--port", { key: "port", bounds: { min: 1, max: 65535 } }],
@@ -103,6 +104,7 @@ export const INT_RESULT_FLAGS: ReadonlyMap<
   ["--audit-backup-max-count", { key: "auditBackupMaxCount", bounds: { min: 1, max: 100_000 } }],
   ["--audit-backup-max-data-size", { key: "auditBackupMaxDataSize", bounds: { min: 1, max: 1_073_741_824 } }],
   ["--metrics-port", { key: "metricsPort", bounds: { min: 1, max: 65535 } }],
+  ["--trust-proxy-hops", { key: "trustProxyHops", bounds: { min: 1, max: 100 } }],
 ]);
 
 export const STRING_ACC_FLAGS: ReadonlyMap<
@@ -222,6 +224,7 @@ Server Options:
   --metrics-export [fmt]    Expose Prometheus /metrics endpoint (format: prometheus, env: MCP_METRICS_EXPORT)
   --metrics-port <port>     Standalone Prometheus HTTP port in stdio mode (default: 9464, env: MCP_METRICS_PORT)
   --trust-proxy             Trust X-Forwarded-For header for client IP (behind reverse proxy)
+  --trust-proxy-hops <hops> Trusted reverse-proxy hop count for X-Forwarded-For clamping (1-100, env: TRUST_PROXY_HOPS)
   --auth-token <token>      Simple bearer token for HTTP authentication (env: MCP_AUTH_TOKEN)
   --stateless               Enable stateless HTTP mode (no sessions, no SSE)
   --enable-hsts             Enable HSTS header for HTTP transport (env: MCP_ENABLE_HSTS)

@@ -10,7 +10,7 @@
  * `ALLOWED_IO_ROOTS`, `MCP_METRICS_*`, `MCP_OPENTELEMETRY`). Production `cli.ts`,
  * `startup-helpers.ts`, `config-dump.ts`, and `audit-options.ts` handle the full
  * set including `PORT`, `MCP_CONFIG_FILE`, `MCP_AUTH_TOKEN`, `MCP_ALLOWED_HOSTS`,
- * `MCP_ENABLE_HSTS`, `TRUST_PROXY`, `MCP_ALLOW_UNAUTHENTICATED_NETWORK`,
+ * `MCP_ENABLE_HSTS`, `TRUST_PROXY`, `TRUST_PROXY_HOPS`, `MCP_ALLOW_UNAUTHENTICATED_NETWORK`,
  * `ALLOW_COPY_PROGRAM`, and `AUDIT_*`.
  */
 
@@ -87,6 +87,7 @@ export interface ParsedArgs {
   stateless?: boolean;
   enableHsts?: boolean;
   trustProxy?: boolean;
+  trustProxyHops?: number;
   allowUnauthenticatedNetwork?: boolean;
   allowCopyProgram?: boolean;
 }
