@@ -76,6 +76,7 @@ function parseQualifiedTableVariable(variables: Variables): {
 }
 
 const MAX_METADATA_FENCE_CHARS = 4096;
+const MAX_METADATA_SCAN_CHARS = 8192;
 
 interface RawMetadataBuffer {
   parts: string[];
@@ -114,7 +115,11 @@ function fenceRecordFields(
     const val = out[k];
     if (typeof val === "string" && val.length > 0) {
       const redacted = SQL_EXPR_METADATA_KEYS.has(k)
-        ? redactPgSqlLiterals(val)
+        ? redactPgSqlLiterals(
+            val.length > MAX_METADATA_SCAN_CHARS
+              ? val.slice(0, MAX_METADATA_SCAN_CHARS)
+              : val,
+          )
         : val;
       pushRawMetadata(rawBuf, redacted);
       out[k] = fenceUntrustedContent(redacted, MAX_METADATA_FENCE_CHARS, nonce);
@@ -137,7 +142,13 @@ function fenceStringArray(
   if (!Array.isArray(arr)) return arr;
   return arr.map((el: unknown): unknown => {
     if (typeof el === "string" && el.length > 0) {
-      const sanitized = redactSqlExpr ? redactPgSqlLiterals(el) : el;
+      const sanitized = redactSqlExpr
+        ? redactPgSqlLiterals(
+            el.length > MAX_METADATA_SCAN_CHARS
+              ? el.slice(0, MAX_METADATA_SCAN_CHARS)
+              : el,
+          )
+        : el;
       pushRawMetadata(rawBuf, sanitized);
       return fenceUntrustedContent(sanitized, MAX_METADATA_FENCE_CHARS, nonce);
     }

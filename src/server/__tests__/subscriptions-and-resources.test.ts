@@ -259,6 +259,26 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     mgr.dispose();
   });
 
+  it("preserves synchronous re-subscription inside onSubscriptionChange during unsubscribe", () => {
+    const mgr = new SubscriptionManager();
+    let reSubscribed = false;
+    mgr.onSubscriptionChange((uri, hasSubscribers) => {
+      if (!hasSubscribers && uri === "postgres://health" && !reSubscribed) {
+        reSubscribed = true;
+        mgr.subscribe(uri, "sess-reentrant");
+      }
+    });
+
+    mgr.subscribe("postgres://health", "sess-reentrant");
+    mgr.unsubscribe("postgres://health", "sess-reentrant");
+
+    expect(reSubscribed).toBe(true);
+    expect(mgr.hasSubscribers("postgres://health")).toBe(true);
+    mgr.unsubscribeSession("sess-reentrant");
+    expect(mgr.hasSubscribers("postgres://health")).toBe(false);
+    mgr.dispose();
+  });
+
   it("debounces rapid DDL bursts and cancels pending timers on dispose", async () => {
     vi.useFakeTimers();
     const server = new McpServer(

@@ -322,7 +322,6 @@ function isNonCredentialOriginAllowed(
   origins: readonly string[],
   requestOrigin: string,
 ): boolean {
-  if (origins.includes("*")) return true;
   return origins.some((allowed) =>
     allowed.startsWith("*.")
       ? isWildcardSubdomainMatch(allowed, requestOrigin)

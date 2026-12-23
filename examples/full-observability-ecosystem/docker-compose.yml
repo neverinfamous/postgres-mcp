@@ -145,6 +145,9 @@ services:
       - DATA_SOURCE_PASS=${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
     volumes:
       - ./config/postgres-exporter/queries.yaml:/etc/postgres-exporter/queries.yaml:ro
+    read_only: true
+    cap_drop:
+      - ALL
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s

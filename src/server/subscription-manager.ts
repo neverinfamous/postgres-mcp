@@ -15,24 +15,17 @@ import type { DdlTableTarget, SchemaChangeEvent } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 
+import {
+  TableSubscriptionIndex,
+  mergePendingSchemaTargets,
+} from "./subscription-index.js";
+
+export { parseTableResourceTarget } from "./subscription-index.js";
+
 export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
 export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
 export const DEFAULT_SCHEMA_DEBOUNCE_MS = 50;
 export const DEFAULT_MAX_CONCURRENT_NOTIFICATIONS = 32;
-
-const VALID_TABLE_URI_RE =
-  /^postgres:\/\/table\/(?:([a-zA-Z_][a-zA-Z0-9_$]{0,62})\.)?([a-zA-Z_][a-zA-Z0-9_$]{0,62})$/;
-
-export function parseTableResourceTarget(
-  uri: string,
-): { schema?: string; table: string } | null {
-  const match = VALID_TABLE_URI_RE.exec(uri);
-  if (!match) return null;
-  const schema = match[1];
-  const table = match[2];
-  if (!table) return null;
-  return schema !== undefined ? { schema, table } : { table };
-}
 
 export interface SubscriptionManagerOptions {
   debounceMs?: number | undefined;
@@ -54,14 +47,8 @@ export class SubscriptionManager {
   /** SDK McpServer -> Set of session IDs (for O(k) server shutdown cleanup) */
   private readonly serverToSessions = new Map<McpServer, Set<string>>();
 
-  /** Canonical schema.table -> Set of subscribed postgres://table/* URIs (for O(1) DDL dispatch) */
-  private readonly tableSubscriptionsByKey = new Map<string, Set<string>>();
-
-  /** Lowercase table name -> Set of subscribed unqualified postgres://table/{name} URIs */
-  private readonly unqualifiedTableSubscriptionsByName = new Map<
-    string,
-    Set<string>
-  >();
+  /** Reverse indexes for O(1) DDL dispatch on postgres://table/* URIs */
+  private readonly tableIndex = new TableSubscriptionIndex();
 
   private totalSubscriptions = 0;
   private readonly debounceMs: number;
@@ -78,15 +65,16 @@ export class SubscriptionManager {
     options?: SubscriptionManagerOptions,
   ) {
     this.primaryServer = primaryServer;
-    this.debounceMs = Math.max(
-      0,
-      options?.debounceMs ?? DEFAULT_SCHEMA_DEBOUNCE_MS,
-    );
-    this.maxConcurrentNotifications = Math.max(
-      1,
-      options?.maxConcurrentNotifications ??
-        DEFAULT_MAX_CONCURRENT_NOTIFICATIONS,
-    );
+    const rawDebounceMs = options?.debounceMs;
+    this.debounceMs =
+      typeof rawDebounceMs === "number" && Number.isFinite(rawDebounceMs)
+        ? Math.max(0, Math.trunc(rawDebounceMs))
+        : DEFAULT_SCHEMA_DEBOUNCE_MS;
+    const rawMaxConcurrent = options?.maxConcurrentNotifications;
+    this.maxConcurrentNotifications =
+      typeof rawMaxConcurrent === "number" && Number.isFinite(rawMaxConcurrent)
+        ? Math.max(1, Math.trunc(rawMaxConcurrent))
+        : DEFAULT_MAX_CONCURRENT_NOTIFICATIONS;
   }
 
   public registerSessionServer(
@@ -169,7 +157,7 @@ export class SubscriptionManager {
     if (!sessions) {
       sessions = new Set<string>();
       this.subscriptions.set(uri, sessions);
-      this.indexTableUri(uri);
+      this.tableIndex.indexTableUri(uri);
     }
     sessions.add(sessionId);
 
@@ -198,13 +186,6 @@ export class SubscriptionManager {
 
     sessions.delete(sessionId);
     if (this.totalSubscriptions > 0) this.totalSubscriptions--;
-    if (sessions.size === 0) {
-      this.subscriptions.delete(uri);
-      this.unindexTableUri(uri);
-      this.emitSubscriptionChange(uri, false);
-    }
-    this.clearDebounceIfIdle();
-
     const uris = this.sessionToUris.get(sessionId);
     if (uris) {
       uris.delete(uri);
@@ -212,6 +193,12 @@ export class SubscriptionManager {
         this.sessionToUris.delete(sessionId);
       }
     }
+    if (sessions.size === 0) {
+      this.subscriptions.delete(uri);
+      this.tableIndex.unindexTableUri(uri);
+      this.emitSubscriptionChange(uri, false);
+    }
+    this.clearDebounceIfIdle();
     logger.debug(
       `Session ${sanitizeLogText(sessionId)} unsubscribed from ${sanitizeLogText(uri)}`,
       {
@@ -224,6 +211,7 @@ export class SubscriptionManager {
     this.unregisterSessionServer(sessionId);
     const uris = this.sessionToUris.get(sessionId);
     if (!uris) return;
+    this.sessionToUris.delete(sessionId);
     let removed = 0;
     for (const uri of uris) {
       const sessions = this.subscriptions.get(uri);
@@ -232,12 +220,11 @@ export class SubscriptionManager {
         if (this.totalSubscriptions > 0) this.totalSubscriptions--;
         if (sessions.size === 0) {
           this.subscriptions.delete(uri);
-          this.unindexTableUri(uri);
+          this.tableIndex.unindexTableUri(uri);
           this.emitSubscriptionChange(uri, false);
         }
       }
     }
-    this.sessionToUris.delete(sessionId);
     this.clearDebounceIfIdle();
     if (removed > 0) {
       logger.debug(
@@ -292,22 +279,6 @@ export class SubscriptionManager {
     }
   }
 
-  private mergePendingTargets(event: SchemaChangeEvent): void {
-    if (event.targets === "all" || this.pendingSchemaTargets === "all") {
-      this.pendingSchemaTargets = "all";
-      return;
-    }
-    const targetMap =
-      this.pendingSchemaTargets ?? new Map<string, DdlTableTarget>();
-    for (const target of event.targets) {
-      targetMap.set(
-        `${target.schema.toLowerCase()}.${target.table.toLowerCase()}`,
-        target,
-      );
-    }
-    this.pendingSchemaTargets = targetMap;
-  }
-
   private async dispatchSchemaNotifications(
     event: SchemaChangeEvent,
   ): Promise<void> {
@@ -320,36 +291,7 @@ export class SubscriptionManager {
       urisToNotify.add("postgres://tables");
     }
 
-    if (event.targets === "all") {
-      for (const uris of this.tableSubscriptionsByKey.values()) {
-        for (const uri of uris) {
-          urisToNotify.add(uri);
-        }
-      }
-      for (const uris of this.unqualifiedTableSubscriptionsByName.values()) {
-        for (const uri of uris) {
-          urisToNotify.add(uri);
-        }
-      }
-    } else {
-      for (const target of event.targets) {
-        const key = `${target.schema.toLowerCase()}.${target.table.toLowerCase()}`;
-        const qualifiedUris = this.tableSubscriptionsByKey.get(key);
-        if (qualifiedUris) {
-          for (const uri of qualifiedUris) {
-            urisToNotify.add(uri);
-          }
-        }
-        const unqualifiedUris = this.unqualifiedTableSubscriptionsByName.get(
-          target.table.toLowerCase(),
-        );
-        if (unqualifiedUris) {
-          for (const uri of unqualifiedUris) {
-            urisToNotify.add(uri);
-          }
-        }
-      }
-    }
+    this.tableIndex.collectMatchingTableUris(event, urisToNotify);
 
     if (urisToNotify.size === 0) return;
     // [INVARIANT]: Per dispatch, iterate URIs lazily so in-flight calls stay <= maxConcurrentNotifications without O(N) eager promise chaining.
@@ -382,7 +324,10 @@ export class SubscriptionManager {
       await this.dispatchSchemaNotifications(event);
       return;
     }
-    this.mergePendingTargets(event);
+    this.pendingSchemaTargets = mergePendingSchemaTargets(
+      this.pendingSchemaTargets,
+      event,
+    );
     if (this.debounceTimer === null) {
       this.debounceTimer = setTimeout(() => {
         this.debounceTimer = null;
@@ -407,8 +352,7 @@ export class SubscriptionManager {
     const activeUris = Array.from(this.subscriptions.keys());
     this.pendingSchemaTargets = null;
     this.subscriptions.clear();
-    this.tableSubscriptionsByKey.clear();
-    this.unqualifiedTableSubscriptionsByName.clear();
+    this.tableIndex.clear();
     this.sessionToUris.clear();
     this.sessionServers.clear();
     this.serverToSessions.clear();
@@ -431,44 +375,6 @@ export class SubscriptionManager {
   private emitSubscriptionChange(uri: string, hasSubscribers: boolean): void {
     for (const listener of this.subscriptionChangeListeners) {
       listener(uri, hasSubscribers);
-    }
-  }
-
-  private indexTableUri(uri: string): void {
-    const parsed = parseTableResourceTarget(uri);
-    if (parsed === null) return;
-    const map =
-      parsed.schema !== undefined
-        ? this.tableSubscriptionsByKey
-        : this.unqualifiedTableSubscriptionsByName;
-    const key =
-      parsed.schema !== undefined
-        ? `${parsed.schema.toLowerCase()}.${parsed.table.toLowerCase()}`
-        : parsed.table.toLowerCase();
-    let uris = map.get(key);
-    if (!uris) {
-      uris = new Set<string>();
-      map.set(key, uris);
-    }
-    uris.add(uri);
-  }
-
-  private unindexTableUri(uri: string): void {
-    const parsed = parseTableResourceTarget(uri);
-    if (parsed === null) return;
-    const map =
-      parsed.schema !== undefined
-        ? this.tableSubscriptionsByKey
-        : this.unqualifiedTableSubscriptionsByName;
-    const key =
-      parsed.schema !== undefined
-        ? `${parsed.schema.toLowerCase()}.${parsed.table.toLowerCase()}`
-        : parsed.table.toLowerCase();
-    const uris = map.get(key);
-    if (!uris) return;
-    uris.delete(uri);
-    if (uris.size === 0) {
-      map.delete(key);
     }
   }
 

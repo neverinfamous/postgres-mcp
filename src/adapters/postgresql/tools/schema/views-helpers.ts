@@ -228,13 +228,21 @@ export function stripTrailingViewSemicolons(query: string): string {
   while (i < len) {
     const ch = query[i];
     const next = query[i + 1];
-    if (ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === ";") {
+    if (
+      ch === " " ||
+      ch === "\t" ||
+      ch === "\r" ||
+      ch === "\n" ||
+      ch === "\f" ||
+      ch === "\v" ||
+      ch === ";"
+    ) {
       i++;
       continue;
     }
     if (ch === "-" && next === "-") {
       i += 2;
-      while (i < len && query[i] !== "\n") i++;
+      while (i < len && query[i] !== "\n" && query[i] !== "\r") i++;
       continue;
     }
     if (ch === "/" && next === "*") {

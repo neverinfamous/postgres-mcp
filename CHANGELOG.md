@@ -182,7 +182,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Raw Zod Error Handling Leaks** — Added missing `try/catch` and P154 structuring across Admin, JSONB, Vector, Text, Citext, Partitioning, and Monitoring tools. Fixed `-32602` SDK SDK errors triggering on empty requisite params, invalid numeric formats, and arbitrary ENUM rejections. Enforced "Split Schema" pattern ensuring the MCP client filters properly without crashing server handlers.
+- **Raw Zod Error Handling Leaks** — Added missing `try/catch` and P154 structuring across Admin, JSONB, Vector, Text, Citext, Partitioning, and Monitoring tools. Fixed `-32602` SDK errors triggering on empty requisite params, invalid numeric formats, and arbitrary ENUM rejections. Enforced "Split Schema" pattern ensuring the MCP client filters properly without crashing server handlers.
 - **Duplicate Hash Checking** — Abstracted redundant 20-line block across migration execution paths to enforce consistent detection.
 - **Index Generation Typo** — Duplicate `pg_vector_create_index` exceptions now correctly refer to "Index" instead of "Table".
 - **Legacy Transport Resolution** — The server can now fall back to legacy SSE protocols (`/sse`/`POST /messages`) concurrently with the modern `StreamableHTTPServerTransport` (`/mcp`), enabling standard tools like the Python SSE client.

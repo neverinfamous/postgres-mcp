@@ -178,10 +178,9 @@ async function handleCreateView(
 
     let alreadyExists: boolean | undefined;
     if (orReplace === true) {
-      const relkind = materialized === true ? "m" : "v";
       const existsResult = await adapter.executeQuery(
         `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,
-        [relkind, schemaName, name],
+        ["v", schemaName, name],
       );
       alreadyExists = (existsResult.rows?.length ?? 0) > 0;
     }
