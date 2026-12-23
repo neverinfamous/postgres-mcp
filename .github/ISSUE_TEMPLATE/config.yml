@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 📚 Documentation
+    url: https://github.com/neverinfamous/postgres-mcp/blob/main/README.md
+    about: Check the comprehensive README for setup instructions and usage examples
+  - name: 📖 GitHub Wiki
+    url: https://github.com/neverinfamous/postgres-mcp/wiki
+    about: Browse full documentation, guides, and troubleshooting references
+  - name: 🐳 Docker Hub
+    url: https://hub.docker.com/r/writenotenow/postgres-mcp
+    about: View the official Docker images and installation instructions

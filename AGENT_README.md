@@ -32,7 +32,7 @@ pnpm run generate:code-map   # Regenerate tool-group tables in test-server/code-
 <!-- BEGIN: REPO_TREE -->
 ```text
 postgres-mcp/
-├── .github/ (17 files)                           # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
+├── .github/ (18 files)                           # GitHub Actions CI, E2E, CodeQL, Docker, and Dependabot workflows
 ├── docs/                                         # Architecture references and benchmark history
 │   └── benchmarks.jsonl                          # Recorded Vitest benchmark history log
 ├── examples/                                     # Runnable local deployment templates
