@@ -54,6 +54,7 @@ function safeParseJson(raw: string | undefined): unknown {
   try {
     return JSON.parse(raw) as unknown;
   } catch {
+    // Intentional best-effort fallback: skip malformed persisted JSON metadata instead of failing audit queries.
     return undefined;
   }
 }

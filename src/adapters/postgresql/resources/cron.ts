@@ -294,6 +294,10 @@ async function populateCronData(
     result.recommendations.push(
       `${String(distinctFailedJobs)}${result.failedJobs.length >= 5 ? "+" : ""} job(s) (${String(result.recentRuns.failed)} run(s)) have failed recently. Review job_run_details for errors.`,
     );
+  } else if (result.recentRuns.failed > 0) {
+    result.recommendations.push(
+      `${String(result.recentRuns.failed)} recent run(s) failed for unscheduled/deleted cron job(s). Review job_run_details for errors.`,
+    );
   }
   const inactiveJobCount = Math.max(0, result.jobCount - result.activeJobCount);
   if (inactiveJobCount > 0) {
