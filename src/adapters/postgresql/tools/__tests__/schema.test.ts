@@ -991,6 +991,41 @@ describe("pg_create_view", () => {
     expect(noneRes.materialized).toBe(true);
   });
 
+  it("should validate inputs before alreadyExists query and fail closed if transaction methods are missing on 42P16", async () => {
+    const createTool = tools.find((t) => t.name === "pg_create_view")!;
+    const badCheckRes = (await createTool.handler(
+      {
+        name: "bad_check_view",
+        query: "SELECT 1",
+        orReplace: true,
+        checkOption: "bogus",
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(badCheckRes.success).toBe(false);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+
+    const noTxAdapter = {
+      executeQuery: vi
+        .fn()
+        .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+        .mockRejectedValueOnce(
+          Object.assign(new Error("cannot drop columns from view"), {
+            code: "42P16",
+          }),
+        ),
+    };
+    const noTxTools = getSchemaTools(noTxAdapter as unknown as PostgresAdapter);
+    const noTxCreate = noTxTools.find((t) => t.name === "pg_create_view")!;
+    const res = (await noTxCreate.handler(
+      { name: "v_atomic", query: "SELECT 1", orReplace: true },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(res.success).toBe(false);
+    expect(res.error).toContain("transaction methods are unavailable");
+    expect(noTxAdapter.executeQuery).toHaveBeenCalledTimes(2);
+  });
+
   it("should accept viewName as alias for name parameter", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 

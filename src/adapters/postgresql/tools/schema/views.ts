@@ -132,11 +132,14 @@ async function recreateViewAtomically(
   const retrySql = `CREATE VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
   if (
     typeof adapter.beginTransaction !== "function" ||
-    typeof adapter.executeOnConnection !== "function"
+    typeof adapter.getTransactionConnection !== "function" ||
+    typeof adapter.executeOnConnection !== "function" ||
+    typeof adapter.commitTransaction !== "function" ||
+    typeof adapter.rollbackTransaction !== "function"
   ) {
-    await adapter.executeQuery(dropSql);
-    await adapter.executeQuery(retrySql);
-    return;
+    throw new ValidationError(
+      "Cannot replace view atomically because transaction methods are unavailable on the database adapter.",
+    );
   }
   const txId = await adapter.beginTransaction();
   try {
@@ -176,15 +179,6 @@ async function handleCreateView(
       );
     }
 
-    let alreadyExists: boolean | undefined;
-    if (orReplace === true) {
-      const existsResult = await adapter.executeQuery(
-        `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,
-        ["v", schemaName, name],
-      );
-      alreadyExists = (existsResult.rows?.length ?? 0) > 0;
-    }
-
     const schemaPrefix = `${sanitizeIdentifier(schemaName)}.`;
     const replaceClause = orReplace && !materialized ? "OR REPLACE " : "";
     const matClause = materialized ? "MATERIALIZED " : "";
@@ -193,6 +187,15 @@ async function handleCreateView(
     classifySqlForRead(query);
     const cleanedQuery = stripTrailingViewSemicolons(query);
     const checkClause = buildViewCheckOptionClause(checkOption, materialized);
+
+    let alreadyExists: boolean | undefined;
+    if (orReplace === true) {
+      const existsResult = await adapter.executeQuery(
+        `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,
+        ["v", schemaName, name],
+      );
+      alreadyExists = (existsResult.rows?.length ?? 0) > 0;
+    }
 
     const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
     try {
