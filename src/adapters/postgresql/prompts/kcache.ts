@@ -207,7 +207,9 @@ GROUP BY 1;
 - ❌ Analyzing stale statistics
 - ❌ Ignoring the difference between user and system CPU
 
-**Pro Tip:** Combine pg_stat_kcache with EXPLAIN (ANALYZE, BUFFERS) for complete query diagnostics!`;
+**Pro Tip:** Combine pg_stat_kcache with EXPLAIN (ANALYZE, BUFFERS) for complete query diagnostics!
+
+Inspect live CPU/I/O metrics with \`postgres://kcache\`.`;
 
 export function createSetupKcachePrompt(): PromptDefinition {
   return {
@@ -231,9 +233,12 @@ export function createSetupKcachePrompt(): PromptDefinition {
       const io = focus === "io" || focus === "all" ? KCACHE_IO_SECTION : "";
       const memory =
         focus === "memory" || focus === "all" ? KCACHE_MEMORY_SECTION : "";
+      const sections = [KCACHE_INTRO, cpu, io, memory, KCACHE_FOOTER]
+        .map((s) => s.trim())
+        .filter(Boolean);
 
       return Promise.resolve(
-        `# pg_stat_kcache Setup Guide - ${focus.toUpperCase()} Analysis\n\n${KCACHE_INTRO}\n${cpu}\n\n${io}\n\n${memory}\n${KCACHE_FOOTER}`,
+        `# pg_stat_kcache Setup Guide - ${focus.toUpperCase()} Analysis\n\n${sections.join("\n\n")}`,
       );
     },
   };

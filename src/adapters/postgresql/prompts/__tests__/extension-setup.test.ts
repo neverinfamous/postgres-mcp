@@ -396,6 +396,21 @@ describe("Extension Setup Prompt", () => {
         mockContext,
       );
       expect(leadingHyphen).toContain("CREATE EXTENSION IF NOT EXISTS pg_stat_statements;");
+
+      const breakouts = [
+        "pg_trgm'; DROP TABLE users; --",
+        "pg_trgm`\n## Injected",
+        "pg_trgm\"test",
+      ];
+      for (const payload of breakouts) {
+        const result = await prompt.handler(
+          { extensionName: payload },
+          mockContext,
+        );
+        expect(result).toContain("CREATE EXTENSION IF NOT EXISTS pg_stat_statements;");
+        expect(result).not.toContain("DROP TABLE users");
+        expect(result).not.toContain("## Injected");
+      }
     });
   });
 });

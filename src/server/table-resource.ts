@@ -212,17 +212,22 @@ function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError
         err.details?.["code"] === "TABLE_NOT_FOUND")) ||
     causeCode === "42P01"
   ) {
+    const rawNotFoundMsg = (
+      err instanceof Error ? err.message : String(err)
+    ).slice(0, 8192);
     return new McpResourceNotFoundError(
       resourceUri,
-      sanitizeLogText(err instanceof Error ? err.message : String(err)),
+      sanitizeLogText(redactPgSqlLiterals(rawNotFoundMsg)),
     );
   }
+  const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
+    0,
+    8192,
+  );
   return new ProtocolError(
     ProtocolErrorCode.InternalError,
     fenceUntrustedContent(
-      redactPgSqlLiterals(
-        sanitizeLogText(err instanceof Error ? err.message : String(err)),
-      ),
+      sanitizeLogText(redactPgSqlLiterals(rawMessage)),
       4096,
     ),
   );

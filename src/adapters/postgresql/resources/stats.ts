@@ -198,7 +198,7 @@ export function createStatsResource(
 
       return {
         tableStats: fencedTables,
-        ...(truncated ? { truncated: true } : {}),
+        truncated,
         cacheHitRatio: cacheStats.rows?.[0],
         recommendations: fencedRecs,
       };

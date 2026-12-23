@@ -44,6 +44,8 @@ import {
   registerDynamicTableResource,
   registerHelpResources,
 } from "../resources.js";
+import { registerMetricsResource } from "../observability.js";
+import { metrics } from "../../observability/index.js";
 import type { DatabaseAdapter } from "../../adapters/database-adapter.js";
 import type { AuditLogger } from "../../audit/index.js";
 import {
@@ -962,6 +964,83 @@ describe("enforceHttpRpcScopeGuard", () => {
       expect(readErr).toContain("'***'");
       expect(readErr.length).toBeLessThan(4300);
     } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("caps and redacts -- SQL comments before newline stripping in mapDescribeTableError", async () => {
+    const adapter = {
+      describeTable: vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error(`db boom -- secret_comment_tok\nSELECT 'secret_lit_tok' ${"x".repeat(9000)}`),
+        ),
+      getConnectedDatabaseName: () => "postgres",
+      getEnabledToolNames: () => new Set<string>(["pg_describe_table"]),
+    } as unknown as DatabaseAdapter;
+
+    const server = new McpServer({ name: "test-table-err", version: "1.0.0" });
+    registerDynamicTableResource(server, adapter);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      let msg = "";
+      try {
+        await client.readResource({ uri: "postgres://table/users" });
+      } catch (err: unknown) {
+        msg = err instanceof Error ? err.message : String(err);
+      }
+      expect(msg).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(msg).not.toContain("secret_comment_tok");
+      expect(msg).not.toContain("secret_lit_tok");
+      expect(msg.length).toBeLessThan(4300);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("wraps postgres://metrics errors in a bounded fenced InternalError", async () => {
+    const spy = vi
+      .spyOn(metrics, "getSummary")
+      .mockImplementationOnce(() => {
+        throw new Error(`metrics fail -- metrics_secret_tok\n${"m".repeat(9000)}`);
+      });
+    const adapter = {
+      getConnectedDatabaseName: () => "postgres",
+    } as unknown as DatabaseAdapter;
+
+    const server = new McpServer({ name: "test-metrics-err", version: "1.0.0" });
+    registerMetricsResource(server, adapter, true);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      let msg = "";
+      try {
+        await client.readResource({ uri: "postgres://metrics" });
+      } catch (err: unknown) {
+        msg = err instanceof Error ? err.message : String(err);
+      }
+      expect(msg).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>/);
+      expect(msg).not.toContain("metrics_secret_tok");
+      expect(msg.length).toBeLessThan(4300);
+    } finally {
+      spy.mockRestore();
       await client.close();
       await server.close();
     }

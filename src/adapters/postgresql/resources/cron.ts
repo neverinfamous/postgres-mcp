@@ -108,7 +108,9 @@ async function fetchCronJobs(
   const jobs = sliced.map((row) => {
     const rawJobname = row["jobname"];
     const cleanJobname =
-      typeof rawJobname === "string" ? sanitizeLogText(rawJobname) : null;
+      typeof rawJobname === "string"
+        ? sanitizeLogText(rawJobname.slice(0, 8192))
+        : null;
     const cleanCommand = sanitizeLogText(
       redactPgSqlLiterals(toStr(row["command"])),
     );
@@ -120,7 +122,7 @@ async function fetchCronJobs(
           ? fenceUntrustedContent(cleanJobname, 256, nonce)
           : cleanJobname,
       schedule: fenceUntrustedContent(
-        sanitizeLogText(toStr(row["schedule"])),
+        sanitizeLogText(toStr(row["schedule"]).slice(0, 8192)),
         128,
         nonce,
       ),
@@ -129,7 +131,7 @@ async function fetchCronJobs(
           ? ""
           : fenceUntrustedContent(cleanCommand, undefined, nonce),
       nodename: fenceUntrustedContent(
-        sanitizeLogText(toStr(row["nodename"])),
+        sanitizeLogText(toStr(row["nodename"]).slice(0, 8192)),
         256,
         nonce,
       ),
@@ -174,7 +176,7 @@ const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
        FROM runs r
        WHERE r.status = 'failed' AND r.start_time > NOW() - INTERVAL '7 days'
        GROUP BY r.jobid, r.return_message
-       ORDER BY failure_count DESC
+       ORDER BY failure_count DESC, r.jobid, r.return_message
        LIMIT 5
      ),
      failed AS (

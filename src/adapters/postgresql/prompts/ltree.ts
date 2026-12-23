@@ -242,7 +242,9 @@ CREATE INDEX ON categories (path);
 | Find ancestors | ✓ Fast with index | Slow (recursive CTE) |
 | Move subtree | Requires updating all paths | Update one parent_id |
 | Storage | Path in each row | Single integer |
-| Insert | Simple | Simple |`;
+| Insert | Simple | Simple |
+
+Inspect installed extensions with \`postgres://extensions\`.`;
 
 export function createSetupLtreePrompt(): PromptDefinition {
   return {

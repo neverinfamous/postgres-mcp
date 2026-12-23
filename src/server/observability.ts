@@ -21,7 +21,11 @@ import { isOAuthError } from "../auth/errors.js";
 import { authorizeResourceRead } from "../auth/scope-enforcement.js";
 import { SystemDb, metrics } from "../observability/index.js";
 import { JsonlDeltaLoader } from "../observability/jsonl-loader.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { getResourceIcons } from "../utils/icons.js";
 import { stringifyWithTokenEstimate } from "./help-formatters.js";
@@ -158,24 +162,40 @@ export function registerMetricsResource(
         }
       }
 
-      const summary = metrics.getSummary();
-      const text = stringifyWithTokenEstimate(summary);
-      metrics.recordResourceRead(
-        "postgres://metrics",
-        Buffer.byteLength(text, "utf8"),
-      );
+      try {
+        const summary = metrics.getSummary();
+        const text = stringifyWithTokenEstimate(summary);
+        metrics.recordResourceRead(
+          "postgres://metrics",
+          Buffer.byteLength(text, "utf8"),
+        );
 
-      return {
-        contents: [
-          {
-            uri: "postgres://metrics",
-            mimeType: "application/json",
-            text,
-          },
-        ],
-        ttlMs: 0,
-        cacheScope: "private" as const,
-      };
+        return {
+          contents: [
+            {
+              uri: "postgres://metrics",
+              mimeType: "application/json",
+              text,
+            },
+          ],
+          ttlMs: 0,
+          cacheScope: "private" as const,
+        };
+      } catch (err: unknown) {
+        if (err instanceof ProtocolError) {
+          throw err;
+        }
+        const rawMessage = (
+          err instanceof Error ? err.message : String(err)
+        ).slice(0, 8192);
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          fenceUntrustedContent(
+            sanitizeLogText(redactPgSqlLiterals(rawMessage)),
+            4096,
+          ),
+        );
+      }
     },
   );
 

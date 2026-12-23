@@ -42,7 +42,9 @@ Use \`pg_vector_performance\` to benchmark your configuration.
 3. Use HNSW indexes for production
 4. VACUUM ANALYZE after bulk inserts
 
-**Pro Tip:** pgvector is PostgreSQL's killer AI feature - no other database does vector search this well!`;
+**Pro Tip:** pgvector is PostgreSQL's killer AI feature - no other database does vector search this well!
+
+Inspect live vector columns and indexes with \`postgres://vector\`.`;
 
 function buildDistanceMetricsSection(
   contentType: string,
@@ -76,7 +78,9 @@ const DISTANCE_OPS_CLASS: Record<string, string> = {
 };
 
 function getDistanceOpsClass(distanceMetric: string): string {
-  return DISTANCE_OPS_CLASS[distanceMetric] ?? "vector_cosine_ops";
+  return Object.hasOwn(DISTANCE_OPS_CLASS, distanceMetric)
+    ? (DISTANCE_OPS_CLASS[distanceMetric] ?? "vector_cosine_ops")
+    : "vector_cosine_ops";
 }
 
 function buildPgvectorPromptText(

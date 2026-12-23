@@ -60,7 +60,7 @@ const ACTIVITY_QUERY = `
            wait_event
     FROM pg_stat_activity
     WHERE pid != pg_backend_pid()
-    ORDER BY query_start NULLS LAST
+    ORDER BY query_start NULLS LAST, pid
     LIMIT 100
 `;
 
@@ -89,6 +89,7 @@ const BLOCKING_QUERY = `
     JOIN pg_stat_activity blocker ON blocker.pid = blocker_pid
     WHERE blocked.pid != pg_backend_pid()
       AND blocked.wait_event_type = 'Lock'
+    ORDER BY blocked.query_start NULLS LAST, blocked.pid, blocker.pid
     LIMIT 21
 `;
 
@@ -250,7 +251,7 @@ export function createActivityResource(
         blockingRelationships,
         blockingCount,
         blockedCount,
-        ...(blockingTruncated ? { blockingTruncated: true } : {}),
+        blockingTruncated: Boolean(blockingTruncated),
         ...(blockingError !== undefined ? { blockingError } : {}),
         ...(untrustedQueries.length > 0
           ? {

@@ -145,7 +145,9 @@ FROM locations;
 - ❌ Using wrong SRID for coordinate system
 - ❌ Calculating area/distance on lat/lon without geography type
 
-**Pro Tip:** PostGIS is PostgreSQL's GIS superpower - it's the industry standard for spatial databases!`;
+**Pro Tip:** PostGIS is PostgreSQL's GIS superpower - it's the industry standard for spatial databases!
+
+Inspect live spatial columns and indexes with \`postgres://postgis\`.`;
 
 export function createSetupPostgisPrompt(): PromptDefinition {
   return {

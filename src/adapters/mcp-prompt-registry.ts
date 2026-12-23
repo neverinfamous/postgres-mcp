@@ -176,7 +176,10 @@ async function invokePromptSafely(
         sanitizeLogText(err.message),
       );
     }
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
       `Prompt execution failed: ${fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(msg)), 4096)}`,

@@ -213,7 +213,9 @@ const EXTENSION_FOOTER = `
 **Permission denied:** Must be superuser to install extensions
 **Version mismatch:** Ensure extension compatible with PostgreSQL version
 
-**Pro Tip:** PostgreSQL's extension ecosystem is one of its greatest strengths!`;
+**Pro Tip:** PostgreSQL's extension ecosystem is one of its greatest strengths!
+
+Inspect installed and available extensions with \`postgres://extensions\`.`;
 
 export function createExtensionSetupPrompt(): PromptDefinition {
   return {

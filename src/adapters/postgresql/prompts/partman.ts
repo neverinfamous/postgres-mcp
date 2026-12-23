@@ -148,7 +148,9 @@ WHERE event_time >= '2024-01-01' AND event_time < '2024-02-01';
 DROP TABLE events_old;
 \`\`\`
 
-**Pro Tip:** pg_partman + pg_cron = fully automated partition lifecycle!`;
+**Pro Tip:** pg_partman + pg_cron = fully automated partition lifecycle!
+
+Inspect partition sets and maintenance status with \`postgres://partman\`.`;
 }
 
 function buildPartmanTimeSection(interval: string): string {

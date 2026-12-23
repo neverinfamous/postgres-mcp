@@ -208,7 +208,16 @@ SELECT * FROM users WHERE email LIKE '%@example%';  -- Case-insensitive!
 - B-tree indexes work normally
 - Slightly slower than text for exact matches
 
-**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!`;
+**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!
+
+Inspect installed extensions with \`postgres://extensions\`.`;
+
+const CITEXT_TITLES: Record<string, string> = {
+  email: "Emails",
+  username: "Usernames",
+  tags: "Tags",
+  domains: "Domains",
+};
 
 export function createSetupCitextPrompt(): PromptDefinition {
   return {
@@ -226,17 +235,13 @@ export function createSetupCitextPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const CITEXT_TITLES: Record<string, string> = {
-        email: "Emails",
-        username: "Usernames",
-        tags: "Tags",
-        domains: "Domains",
-      };
       const rawUseCase = args["useCase"] ?? "email";
       const useCase = Object.hasOwn(CITEXT_USE_CASES, rawUseCase)
         ? rawUseCase
         : "email";
-      const title = CITEXT_TITLES[useCase] ?? "Emails";
+      const title = Object.hasOwn(CITEXT_TITLES, useCase)
+        ? (CITEXT_TITLES[useCase] ?? "Emails")
+        : "Emails";
       const example = CITEXT_USE_CASES[useCase] ?? "";
 
       return Promise.resolve(

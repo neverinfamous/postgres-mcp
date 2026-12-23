@@ -277,7 +277,9 @@ SELECT encode(digest('data', 'md5'), 'hex');
 | Unique identifiers | \`gen_random_uuid()\` |
 | Session tokens | \`gen_random_bytes(32)\` |
 
-**Pro Tip:** pgcrypto + citext = secure authentication done right!`;
+**Pro Tip:** pgcrypto + citext = secure authentication done right!
+
+Inspect extension status and encryption helpers with \`postgres://crypto\`.`;
 
 export function createSetupPgcryptoPrompt(): PromptDefinition {
   return {

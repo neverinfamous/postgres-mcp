@@ -8133,4 +8133,149 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       `<untrusted_remote_content_${String(perfNonce)}>`,
     );
   });
+
+  it("uses deterministic ORDER BY tie-breakers across activity, locks, cron, and kcache and pre-caps cron fields", async () => {
+    const adapter = createMockPostgresAdapter();
+    adapter.executeQuery.mockImplementation((sql: string) => {
+      if (sql.includes("pg_extension") && sql.includes("pg_cron")) {
+        return Promise.resolve({ rows: [{ extversion: "1.6" }] });
+      }
+      if (sql.includes("FROM cron.job ORDER BY jobid")) {
+        return Promise.resolve({
+          rows: [
+            {
+              jobid: 1,
+              jobname: "n".repeat(9500),
+              schedule: "* * * * *" + " ".repeat(9500),
+              command: "SELECT 1",
+              nodename: "h".repeat(9500),
+              nodeport: 5432,
+              database: "postgres",
+              username: "postgres",
+              active: true,
+              total_jobs: 1,
+              active_jobs: 1,
+            },
+          ],
+        });
+      }
+      if (sql.includes("FROM cron.job_run_details")) {
+        return Promise.resolve({
+          rows: [
+            {
+              total_recent: 0,
+              successful_recent: 0,
+              failed_recent: 0,
+              old_count: 0,
+              last_runs: [],
+              failed_jobs: [],
+            },
+          ],
+        });
+      }
+      if (sql.includes("pg_extension") && sql.includes("pg_stat_kcache")) {
+        return Promise.resolve({
+          rows: [
+            { extname: "pg_stat_kcache", extversion: "2.2.3" },
+            { extname: "pg_stat_statements", extversion: "1.10" },
+          ],
+        });
+      }
+      if (sql.includes("WITH kbase")) {
+        return Promise.resolve({
+          rows: [
+            {
+              total_queries: 0,
+              total_cpu: 0,
+              total_reads: 0,
+              total_writes: 0,
+              top_cpu: [],
+              top_io: [],
+              cls: [],
+            },
+          ],
+        });
+      }
+      if (sql.includes("information_schema.columns")) {
+        return Promise.resolve({
+          rows: [{ column_name: "exec_user_time" }],
+        });
+      }
+      return Promise.resolve({ rows: [] });
+    });
+
+    const activityRes = createActivityResource(
+      adapter as unknown as PostgresAdapter,
+    );
+    await activityRes.handler("postgres://activity", mockContext);
+    const activitySqls = adapter.executeQuery.mock.calls.map((c) =>
+      String(c[0]),
+    );
+    expect(
+      activitySqls.some((s) =>
+        s.includes("ORDER BY query_start NULLS LAST, pid"),
+      ),
+    ).toBe(true);
+    expect(
+      activitySqls.some((s) =>
+        s.includes("ORDER BY blocked.query_start NULLS LAST, blocked.pid, blocker.pid"),
+      ),
+    ).toBe(true);
+
+    adapter.executeQuery.mockClear();
+    const locksRes = createLocksResource(adapter as unknown as PostgresAdapter);
+    await locksRes.handler("postgres://locks", mockContext);
+    expect(
+      adapter.executeQuery.mock.calls.some((c) =>
+        String(c[0]).includes(
+          "ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST",
+        ),
+      ),
+    ).toBe(true);
+
+    adapter.executeQuery.mockClear();
+    const cronRes = createCronResource(adapter as unknown as PostgresAdapter);
+    const cronRaw = await cronRes.handler("postgres://cron", mockContext);
+    const cronParsed = (
+      typeof cronRaw === "string" ? JSON.parse(cronRaw) : cronRaw
+    ) as {
+      jobs: Array<{ jobname: string | null; schedule: string; nodename: string }>;
+    };
+    expect(
+      adapter.executeQuery.mock.calls.some((c) =>
+        String(c[0]).includes(
+          "ORDER BY failure_count DESC, r.jobid, r.return_message",
+        ),
+      ),
+    ).toBe(true);
+    expect(cronParsed.jobs.length).toBe(1);
+    const job = cronParsed.jobs[0]!;
+    expect(job.jobname).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(job.jobname!.length).toBeGreaterThan(100);
+    expect(job.jobname!.length).toBeLessThan(400);
+    expect(job.schedule).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(job.schedule.length).toBeGreaterThan(100);
+    expect(job.schedule.length).toBeLessThan(280);
+    expect(job.nodename).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(job.nodename.length).toBeGreaterThan(100);
+    expect(job.nodename.length).toBeLessThan(400);
+
+    adapter.executeQuery.mockClear();
+    const kcacheRes = createKcacheResource(
+      adapter as unknown as PostgresAdapter,
+    );
+    await kcacheRes.handler("postgres://kcache", mockContext);
+    const kcacheSqls = adapter.executeQuery.mock.calls.map((c) => String(c[0]));
+    expect(
+      kcacheSqls.some(
+        (s) =>
+          s.includes(
+            "ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid LIMIT 5",
+          ) &&
+          s.includes(
+            "ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid LIMIT 5",
+          ),
+      ),
+    ).toBe(true);
+  });
 });

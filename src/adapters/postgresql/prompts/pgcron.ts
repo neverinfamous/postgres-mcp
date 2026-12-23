@@ -205,7 +205,9 @@ SELECT cron.schedule_in_database(
 - ❌ Not checking job failure status
 - ❌ Overlapping job schedules causing conflicts
 
-**Pro Tip:** Combine pg_cron with pg_partman for automatic partition maintenance!`;
+**Pro Tip:** Combine pg_cron with pg_partman for automatic partition maintenance!
+
+Inspect scheduled jobs and run history with \`postgres://cron\`.`;
 
 export function createSetupPgcronPrompt(): PromptDefinition {
   return {

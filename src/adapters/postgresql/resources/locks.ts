@@ -130,7 +130,7 @@ const LOCKS_QUERY = `
                 LEFT JOIN pg_stat_activity a ON l.pid = a.pid
                 LEFT JOIN pg_class r ON l.relation = r.oid
                 WHERE l.pid != pg_backend_pid()
-                ORDER BY l.granted, a.query_start NULLS LAST
+                ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST
                 LIMIT 50
             `;
 
