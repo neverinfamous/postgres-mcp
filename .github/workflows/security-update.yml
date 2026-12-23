@@ -23,10 +23,10 @@ concurrency:
 jobs:
   security-scan:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
       contents: read
       security-events: write
-      issues: write
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
 
@@ -80,9 +80,20 @@ jobs:
           trivyignores: ".trivyignore"
           skip-dirs: "/usr/local/lib/node_modules/npm"
 
+  create-security-issue:
+    needs: [security-scan]
+    if: failure() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
       - name: Create security issue if vulnerabilities found
-        if: failure()
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCAN_DATE: ${{ github.event.schedule || 'Manual trigger' }}
         with:
           script: |
             const title = '🚨 Security vulnerabilities detected in Docker images'
@@ -100,7 +111,7 @@ jobs:
               return
             }
 
-            github.rest.issues.create({
+            await github.rest.issues.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
               title,
@@ -116,9 +127,9 @@ jobs:
               4. Deploy updated images
 
               **Scan Details:**
-              - Workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+              - Workflow run: ${process.env.RUN_URL}
               - Triggered by: Weekly security scan
-              - Scan Date: ${{ github.event.schedule || 'Manual trigger' }}
+              - Scan Date: ${process.env.SCAN_DATE}
 
               **Next Steps:**
               - [ ] Review vulnerability details

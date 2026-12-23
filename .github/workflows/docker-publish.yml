@@ -26,6 +26,7 @@ jobs:
   security-scan:
     if: always()
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
@@ -60,50 +61,16 @@ jobs:
 
       - name: Docker Scout security scan
         timeout-minutes: 10
-        env:
-          DOCKER_SCOUT_HUB_USER: ${{ secrets.DOCKER_USERNAME }}
-          DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/docker/scout-cli/main/install.sh | sh -s --
-          docker images local-scan:latest
-          echo "🔍 Running Docker Scout security scan for local-scan:latest"
-
-          echo "⏱️ Running Docker Scout scan for ALL FIXABLE vulnerabilities..."
-
-          # Use --only-fixed to find CVEs that HAVE fixes available
-          # Scan all severities to catch medium/low CVEs (e.g. zlib) that have available fixes
-          if timeout 480 docker scout cves local-scan:latest --only-fixed --only-severity critical,high,medium,low > scout_fixable.txt 2>&1; then
-            echo "📊 Scan completed"
-
-            # Check if any fixable CVEs were found at any severity
-            if grep -qE "(CRITICAL|HIGH|MEDIUM|LOW)" scout_fixable.txt 2>/dev/null; then
-              echo "❌ Fixable CVEs detected - blocking deploy"
-              cat scout_fixable.txt
-              echo ""
-              echo "🚨 Deploy blocked: These vulnerabilities have available fixes."
-              echo "   Update dependencies or Dockerfile to resolve."
-              exit 1
-            else
-              echo "✅ No fixable CVEs found"
-            fi
-          else
-            exit_code=$?
-            if [ $exit_code -eq 2 ]; then
-              # Exit code 2 means vulnerabilities found
-              echo "❌ Fixable CVEs detected by Docker Scout"
-              cat scout_fixable.txt
-              exit 1
-            elif [ $exit_code -eq 124 ]; then
-              echo "⚠️ Docker Scout scan timed out"
-              echo "🔄 Continuing build - scan timeout is not a security failure"
-            else
-              echo "❌ Docker Scout scan failed with exit code $exit_code"
-              cat scout_fixable.txt 2>/dev/null || true
-              exit 1
-            fi
-          fi
-
-          echo "✅ Docker Scout security gate passed"
+        uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
+        with:
+          command: cves
+          image: local-scan:latest
+          only-fixed: true
+          only-severities: critical,high,medium,low
+          exit-code: true
+          write-comment: false
+          dockerhub-user: ${{ secrets.DOCKER_USERNAME }}
+          dockerhub-password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Trivy security scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -127,7 +94,7 @@ jobs:
           timeout: 10m
 
       - name: Upload Trivy results to GitHub Security
-        if: always()
+        if: always() && hashFiles('trivy-results.sarif') != ''
         uses: github/codeql-action/upload-sarif@85fbd84f16fa50e45d9220231f4d97196476e3bf # codeql-bundle-v2.27.7
         with:
           sarif_file: trivy-results.sarif
@@ -208,11 +175,9 @@ jobs:
             runner: ubuntu-24.04-arm
 
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
-      id-token: write
-      attestations: write
 
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -270,10 +235,11 @@ jobs:
           sbom: true
 
       - name: Export digest
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
-          touch "/tmp/digests/${digest#sha256:}"
+          touch "/tmp/digests/${IMAGE_DIGEST#sha256:}"
 
       - name: Upload digest
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -286,13 +252,11 @@ jobs:
   # Merge platform images into multi-arch manifest
   merge-and-push:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     needs: [build-platform]
     if: always() && needs.build-platform.result == 'success' && github.event_name != 'pull_request'
     permissions:
       contents: read
-      packages: write
-      id-token: write
-      attestations: write
       deployments: write
 
     environment:
@@ -350,8 +314,10 @@ jobs:
             $(printf '${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@sha256:%s ' *)
 
       - name: Inspect manifest
+        env:
+          IMAGE_REF: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
         run: |
-          docker buildx imagetools inspect ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.version }}
+          docker buildx imagetools inspect "$IMAGE_REF"
 
       # Update Docker Hub description
       - name: Update Docker Hub Description
@@ -367,12 +333,17 @@ jobs:
 
       - name: Deployment Summary
         if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          IMAGE_FULL: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          IMAGE_TAGS: ${{ steps.meta.outputs.tags }}
+          COMMIT_SHA: ${{ github.sha }}
+          ACTOR_NAME: ${{ github.actor }}
         run: |
           echo "✅ Successfully published Docker images to production"
-          echo "🐳 Registry: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}"
-          echo "🏷️ Tags: ${{ steps.meta.outputs.tags }}"
-          echo "📝 Commit: ${{ github.sha }}"
-          echo "👤 Published by: ${{ github.actor }}"
+          echo "🐳 Registry: $IMAGE_FULL"
+          echo "🏷️ Tags: $IMAGE_TAGS"
+          echo "📝 Commit: $COMMIT_SHA"
+          echo "👤 Published by: $ACTOR_NAME"
 
   # Publish to npm AFTER Docker images are successfully pushed
   # This ensures npm and Docker releases are always in sync:

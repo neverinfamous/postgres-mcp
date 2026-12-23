@@ -7,6 +7,7 @@ import { constants as fsConstants } from "node:fs";
 import { lstat, open } from "node:fs/promises";
 import type { AuditCategory, AuditEntry } from "../audit/types.js";
 import { isEnoentError } from "../audit/backup-io.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import {
   asNumber,
@@ -22,15 +23,12 @@ import type {
 
 export const CURRENT_SYSTEM_DB_SCHEMA_VERSION = 3;
 
-export const SYSTEM_DB_PRUNE_TARGETS: readonly {
-  table: string;
-  limit: number;
-}[] = [
+export const SYSTEM_DB_PRUNE_TARGETS = [
   { table: "audit_logs", limit: 100_000 },
   { table: "metrics_snapshots", limit: 10_000 },
   { table: "resource_metrics_snapshots", limit: 10_000 },
   { table: "cache_metrics_snapshots", limit: 10_000 },
-];
+] as const;
 
 function toAuditCategory(raw: string): AuditCategory {
   switch (raw) {
@@ -279,7 +277,7 @@ export async function chmodFileNoFollow(filePath: string, mode: number): Promise
   } catch (err: unknown) {
     if (!isEnoentError(err)) {
       logger.warn("SystemDb chmod skipped", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
     }
   }

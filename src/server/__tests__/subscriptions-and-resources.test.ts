@@ -230,7 +230,7 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     mgr.dispose();
   });
 
-  it("notifies unqualified postgres://table/{name} subscriptions for non-public schema DDL targets", async () => {
+  it("does not notify unqualified postgres://table/{name} subscriptions for non-public schema DDL targets", async () => {
     const server = new McpServer(
       { name: "test-unqualified", version: "4.0.0" },
       { capabilities: { resources: { subscribe: true } } },
@@ -247,8 +247,14 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     await mgr.notifySchemaSubscribers({
       targets: [{ schema: "app", table: "users" }],
     });
+    expect(sendSpy).not.toHaveBeenCalled();
+
+    await mgr.notifySchemaSubscribers({
+      targets: [{ schema: "public", table: "users" }],
+    });
     const notified = sendSpy.mock.calls.map((c) => c[0].uri);
-    expect(notified).toEqual(["postgres://table/users"]);
+    expect(notified).toContain("postgres://table/users");
+    expect(notified).toContain("postgres://table/public.users");
 
     mgr.unsubscribe("postgres://table/users", "s1");
     sendSpy.mockClear();

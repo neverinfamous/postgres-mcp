@@ -2,17 +2,29 @@
 set -euo pipefail
 
 DATA_DIR="${PGDATA:-/var/lib/postgresql/18/docker}"
-case "${DATA_DIR}" in
-  *..*)
-    echo "ERROR: Refusing to initialize unsafe DATA_DIR=${DATA_DIR}" >&2
-    exit 1
+DATA_DIR_NO_SLASH="${DATA_DIR}"
+while [[ "${DATA_DIR_NO_SLASH}" == */ ]]; do
+  DATA_DIR_NO_SLASH="${DATA_DIR_NO_SLASH%/}"
+done
+if [ -z "${DATA_DIR_NO_SLASH}" ] || [ -L "${DATA_DIR_NO_SLASH}" ]; then
+  echo "ERROR: Refusing symlink or root DATA_DIR=${DATA_DIR}" >&2
+  exit 1
+fi
+CANON_DIR="$(realpath -m -- "${DATA_DIR}")"
+case "${CANON_DIR}" in
+  /var/lib/postgresql/*)
+    subpath="${CANON_DIR#/var/lib/postgresql/}"
+    if [ -z "${subpath}" ] || [ "${subpath}" = "/" ]; then
+      echo "ERROR: Refusing empty subpath in DATA_DIR=${DATA_DIR}" >&2
+      exit 1
+    fi
     ;;
-  /var/lib/postgresql/*) ;;
   *)
-    echo "ERROR: Refusing to initialize unsafe DATA_DIR=${DATA_DIR}" >&2
+    echo "ERROR: Refusing to initialize unsafe DATA_DIR=${DATA_DIR} (resolved: ${CANON_DIR})" >&2
     exit 1
     ;;
 esac
+DATA_DIR="${CANON_DIR}"
 if [ ! -s "${DATA_DIR}/PG_VERSION" ]; then
   echo "Bootstrapping streaming standby replica from ${POSTGRES_PRIMARY_HOST}..."
   rm -rf "${DATA_DIR:?}"/*

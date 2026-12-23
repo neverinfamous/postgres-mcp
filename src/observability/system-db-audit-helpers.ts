@@ -5,8 +5,20 @@
  */
 
 import type { Database, Statement } from "better-sqlite3";
-import { asNumber, isRecord } from "../utils/type-guards.js";
-import { escapeLikePattern } from "./system-db-schema.js";
+import { isRecord } from "../utils/type-guards.js";
+import { SYSTEM_DB_PRUNE_TARGETS, escapeLikePattern } from "./system-db-schema.js";
+
+export type PruneTargetTable = (typeof SYSTEM_DB_PRUNE_TARGETS)[number]["table"];
+
+const ALLOWED_PRUNE_TABLES: ReadonlySet<string> = new Set(
+  SYSTEM_DB_PRUNE_TARGETS.map((t) => t.table),
+);
+
+function assertAllowedPruneTable(table: string): asserts table is PruneTargetTable {
+  if (!ALLOWED_PRUNE_TABLES.has(table)) {
+    throw new Error(`Invalid SystemDb prune target table: ${table}`);
+  }
+}
 
 export const PRUNE_BATCH_SIZE = 1500;
 export const MAX_PRUNE_BATCHES_PER_TABLE = 67;
@@ -64,17 +76,13 @@ export function buildAuditWhereClause(filters: AuditSearchFilters): {
   return { whereSql: `WHERE ${clauses.join(" AND ")}`, params };
 }
 
-// [BOUNDARY]: `table` is interpolated directly into SQL here and in deletePruneBatch; callers must only pass static allowlisted names from SYSTEM_DB_PRUNE_TARGETS.
+// [BOUNDARY]: `table` is validated against ALLOWED_PRUNE_TABLES before SQL interpolation.
 export function resolvePruneCutoffId(
   prepareCached: (sql: string) => Statement,
-  table: string,
+  table: PruneTargetTable,
   limit: number,
 ): number | null {
-  const countRow: unknown = prepareCached(
-    `SELECT COUNT(*) AS c FROM ${table}`,
-  ).get();
-  const rowCount = isRecord(countRow) ? asNumber(countRow["c"]) : 0;
-  if (rowCount <= limit) return null;
+  assertAllowedPruneTable(table);
   const cutoff: unknown = prepareCached(
     `SELECT id FROM ${table} ORDER BY id DESC LIMIT 1 OFFSET ?`,
   ).get(limit);
@@ -86,9 +94,10 @@ export function resolvePruneCutoffId(
 export function deletePruneBatch(
   db: Database,
   prepareCached: (sql: string) => Statement,
-  table: string,
+  table: PruneTargetTable,
   maxId: number,
 ): number {
+  assertAllowedPruneTable(table);
   const delStmt = prepareCached(
     `DELETE FROM ${table} WHERE id IN (SELECT id FROM ${table} WHERE id <= ? LIMIT ${String(PRUNE_BATCH_SIZE)})`,
   );

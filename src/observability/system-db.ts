@@ -15,6 +15,7 @@ import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
 import { ErrorCategory } from "../types/error-types.js";
 import { PostgresMcpError } from "../types/errors.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import { asNumber, isRecord } from "../utils/type-guards.js";
@@ -140,7 +141,7 @@ export class SystemDb {
         }, 5 * 60_000);
         this.pruneInterval.unref();
       }
-      logger.debug(`SystemDb initialized at ${this.config.dbPath}`);
+      logger.debug(`SystemDb initialized at ${sanitizeLogText(this.config.dbPath)}`);
     } catch (err: unknown) {
       if (epoch === this.initEpoch) this.closeQuietly();
       throw err;
@@ -405,7 +406,7 @@ export class SystemDb {
       } catch (err: unknown) {
         this.pruneInFlight = false;
         logger.warn("SystemDb prune slice failed", {
-          error: err instanceof Error ? err.message : String(err),
+          error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
         });
       }
     };

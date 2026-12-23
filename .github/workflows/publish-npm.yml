@@ -24,6 +24,7 @@ concurrency:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -35,7 +36,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+          ref: ${{ github.ref }}
           persist-credentials: false
 
       - name: Install pnpm
@@ -60,10 +61,22 @@ jobs:
           echo "version=$VERSION" >> $GITHUB_OUTPUT
           echo "Detected version: $VERSION"
 
+      - name: Validate requested version
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PKG_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ -n "$INPUT_VERSION" ] && [ "$INPUT_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Requested version '$INPUT_VERSION' does not match package.json version '$PKG_VERSION'"
+            exit 1
+          fi
+
       - name: Check if version already published
         id: check
+        env:
+          PKG_VERSION: ${{ steps.version.outputs.version }}
         run: |
-          PKG_VERSION="${{ steps.version.outputs.version }}"
           PUBLISHED=$(npm view @neverinfamous/postgres-mcp version 2>/dev/null || echo "none")
           echo "published=$PUBLISHED" >> $GITHUB_OUTPUT
           if [ "$PUBLISHED" = "$PKG_VERSION" ]; then
@@ -86,10 +99,11 @@ jobs:
 
       - name: Verify publication
         if: steps.check.outputs.skip != 'true'
+        env:
+          EXPECTED: ${{ steps.version.outputs.version }}
         run: |
           sleep 10
           PUBLISHED=$(npm view @neverinfamous/postgres-mcp version)
-          EXPECTED="${{ steps.version.outputs.version }}"
           echo "Published: $PUBLISHED | Expected: $EXPECTED"
           if [ "$PUBLISHED" != "$EXPECTED" ]; then
             echo "::warning::Version mismatch after publish"

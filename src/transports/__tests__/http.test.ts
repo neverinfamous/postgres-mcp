@@ -472,6 +472,21 @@ describe("HttpTransport", () => {
       expect(allowedHeaders).toContain("Mcp-Protocol-Version");
       expect(allowedHeaders).toContain("Authorization");
     });
+
+    it("should reject non-canonical Origin strings against wildcard subdomain patterns", () => {
+      const transport = new HttpTransport({
+        port: 3000,
+        corsOrigins: ["*.example.com"],
+      });
+      const req = createMockRequest({
+        headers: { origin: "https://user@sub.example.com/path" },
+      });
+      const res = createMockResponse();
+
+      setCorsHeaders(req, res, transport.config);
+
+      expect(res._headers["access-control-allow-origin"]).toBeUndefined();
+    });
   });
 
   describe("Public Path Matching", () => {

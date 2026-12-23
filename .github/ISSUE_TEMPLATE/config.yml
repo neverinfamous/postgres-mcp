@@ -9,3 +9,6 @@ contact_links:
   - name: 🐳 Docker Hub
     url: https://hub.docker.com/r/writenotenow/postgres-mcp
     about: View the official Docker images and installation instructions
+  - name: 🔒 Report a Security Vulnerability
+    url: https://github.com/neverinfamous/postgres-mcp/security/advisories/new
+    about: Privately report security vulnerabilities via GitHub Security Advisories

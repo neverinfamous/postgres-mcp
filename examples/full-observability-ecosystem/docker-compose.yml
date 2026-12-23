@@ -93,7 +93,7 @@ services:
       - ALL
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=64m
-      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
     stop_grace_period: 30s
     mem_limit: 256m
     logging:
@@ -192,6 +192,8 @@ services:
         mode: 0400
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     extra_hosts:
       - "host.docker.internal:${WINDOWS_HOST_IP:-host-gateway}"
     stop_grace_period: 30s
@@ -225,6 +227,8 @@ services:
       - pg-grafana-data:/var/lib/grafana
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 30s
     mem_limit: 512m
     logging:
@@ -250,6 +254,8 @@ services:
       - GOMEMLIMIT=400MiB
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 30s
     mem_limit: 512m
     logging:
@@ -272,9 +278,11 @@ services:
       - ./config/alloy/alloy-config.alloy:/etc/alloy/config.alloy:ro
       - ../../logs:/var/log/postgres-mcp:ro
       - pg-server-logs:/var/log/postgresql:ro
-    command: run --server.http.listen-addr=0.0.0.0:12345 /etc/alloy/config.alloy
+    command: run --server.http.listen-addr=127.0.0.1:12345 /etc/alloy/config.alloy
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 30s
     mem_limit: 128m
     logging:
@@ -310,8 +318,10 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     tmpfs:
-      - /run
+      - /run:noexec,nosuid,nodev,size=16m
     stop_grace_period: 15s
     mem_limit: 64m
     logging:
@@ -364,6 +374,8 @@ services:
       - "127.0.0.1:8084:8080"
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     stop_grace_period: 15s
     mem_limit: 256m
     logging:

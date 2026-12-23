@@ -103,10 +103,12 @@ export class TableSubscriptionIndex {
           out.add(uri);
         }
       }
-      const unqualifiedUris = this.unqualified.get(target.table.toLowerCase());
-      if (unqualifiedUris) {
-        for (const uri of unqualifiedUris) {
-          out.add(uri);
+      if (target.schema.toLowerCase() === "public") {
+        const unqualifiedUris = this.unqualified.get(target.table.toLowerCase());
+        if (unqualifiedUris) {
+          for (const uri of unqualifiedUris) {
+            out.add(uri);
+          }
         }
       }
     }

@@ -157,6 +157,32 @@ export const DEFAULTS = {
  * right-to-left for the rightmost non-private IP, falling back to the rightmost
  * entry when all candidates are private/reserved.
  */
+function extractForwardedClientIp(
+  forwarded: string,
+  trustProxyHops: number | undefined,
+): string | undefined {
+  const hasHopCount =
+    trustProxyHops !== undefined &&
+    Number.isSafeInteger(trustProxyHops) &&
+    trustProxyHops >= 1;
+  let end = forwarded.length;
+  let seen = 0;
+  let lastNonEmpty: string | undefined;
+  let leftmostNonEmpty: string | undefined;
+  while (end > 0) {
+    const commaIdx = forwarded.lastIndexOf(",", end - 1);
+    const candidate = forwarded.slice(commaIdx + 1, end).trim();
+    end = commaIdx;
+    if (candidate.length === 0) continue;
+    seen++;
+    lastNonEmpty ??= candidate;
+    leftmostNonEmpty = candidate;
+    if (hasHopCount && seen === trustProxyHops) return candidate;
+    if (!hasHopCount && !isPrivateOrReservedIp(candidate)) return candidate;
+  }
+  return hasHopCount ? leftmostNonEmpty : lastNonEmpty;
+}
+
 export function getClientIp(
   req: IncomingMessage,
   trustProxyOrConfig:
@@ -174,31 +200,9 @@ export function getClientIp(
   if (trustProxy) {
     const forwarded = req.headers["x-forwarded-for"];
     if (typeof forwarded === "string") {
-      const candidates = forwarded
-        .split(",")
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0);
-      if (
-        candidates.length > 0 &&
-        trustProxyHops !== undefined &&
-        Number.isSafeInteger(trustProxyHops) &&
-        trustProxyHops >= 1
-      ) {
-        const idx = Math.max(0, candidates.length - trustProxyHops);
-        const hopIp = candidates[idx];
-        if (hopIp !== undefined) {
-          return hopIp;
-        }
-      }
-      for (let i = candidates.length - 1; i >= 0; i--) {
-        const candidate = candidates[i];
-        if (candidate !== undefined && !isPrivateOrReservedIp(candidate)) {
-          return candidate;
-        }
-      }
-      const rightmost = candidates[candidates.length - 1];
-      if (rightmost !== undefined) {
-        return rightmost;
+      const resolved = extractForwardedClientIp(forwarded, trustProxyHops);
+      if (resolved !== undefined) {
+        return resolved;
       }
     }
   }
@@ -305,6 +309,9 @@ function isWildcardSubdomainMatch(allowed: string, requestOrigin: string): boole
   try {
     const parsedOrigin = new URL(requestOrigin);
     if (parsedOrigin.protocol !== "http:" && parsedOrigin.protocol !== "https:") {
+      return false;
+    }
+    if (parsedOrigin.origin !== requestOrigin) {
       return false;
     }
     const domain = allowed.slice(1).toLowerCase();
