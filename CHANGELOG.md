@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased](https://github.com/neverinfamous/postgres-mcp/compare/v3.1.0...HEAD)
 
-_No unreleased changes yet._
+### Added
+
+- **Replication & Ecosystem Integrations**: Split `replication` (7 tools) into its own group and added opt-in ecosystem integrations for `pgbouncer` (11 tools), `patroni` (10 tools), and `pgbackrest` (10 tools), plus the `ecosystem` meta-group (39 tools) and 4 `pg_setup_*` prompts (320 tools across 29 groups, 13 meta-groups, 25 prompts).
+- **Observability, Metrics & Audit Search**: Added `MetricsRegistry` with 35 Prometheus v0.0.4 metric families (`:3000/metrics` HTTP, `:9464/metrics` stdio), `postgres://metrics`, opt-in `@opentelemetry/api` `gen_ai.server.*` telemetry (`--opentelemetry` / `MCP_OPENTELEMETRY`), `SystemDb` v3 SQLite sidecar (`pg_audit_search`), split-path `:ro` JSONL delta ingestion (`AUDIT_READ_PATH`), and 5 Grafana + 5 portable Datadog dashboards (`examples/`).
+- **SEP-2640 Bundled Skills & Resource Templates**: Added bundled `skill://` skills (`postgres`, `opentelemetry`, `datadog`), `ResourceTemplate` URIs (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, and SEP-2549 `cacheHints`.
+- **Config File & CLI Inspection**: Added YAML/JSON `--config <path>` (`MCP_CONFIG_FILE`), `--dump-config` (secret-redacted effective JSON), and `info`/`list-tools` CLI subcommands.
+
+### Changed
+
+- **MCP SDK v2.5.0 & Runtime**: Upgraded to `@modelcontextprotocol/server` `^2.5.0` / `@modelcontextprotocol/node` `^2.1.2` and Node.js `>= 24.0.0`.
+- **Code Mode (`isolated-vm` Only)**: Consolidated `pg_execute_code` strictly onto `isolated-vm` V8 isolates (`vm`/`worker` modes removed) with `acorn` AST validation and strict RPC/egress limits (`MAX_RPC_CALLS = 200`, `MAX_RPC_ARGS_BYTES = 2 MiB`, `MAX_CONCURRENT_RPCS = 16`, `MAX_REVIVE_DEPTH = 32`).
+
+### Security
+
+- **HTTP & Filesystem Sandboxing**: Enforced mandatory `--allowed-io-roots` (`ALLOWED_IO_ROOTS`) on `--transport http`, `O_NOFOLLOW`/ancestor-symlink bounded file loading for `--config` and `--patroni-tls-*`, non-loopback authentication guard, and `StreamableSessionManager` session/rate quotas.
+- **OAuth 2.1, Scope Floor & Nonce Fencing**: Enforced DNS-pinned HTTPS outbound OAuth/JWKS fetches (`redirect: "error"`), HTTP JSON-RPC scope/batch guards (`MAX_RPC_BATCH_SIZE = 16`), monotonic scope floors (`74` `TOOL_SCOPE_OVERRIDES`), `db:{name}` fail-closed guards on cluster-wide diagnostics, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing, and pull-only per-principal `postgres://insights`.
 
 ## [3.1.0](https://github.com/neverinfamous/postgres-mcp/releases/tag/v3.1.0) - 2026-05-14
 
