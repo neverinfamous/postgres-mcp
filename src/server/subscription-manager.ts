@@ -378,8 +378,10 @@ export class SubscriptionManager {
         listener(uri, hasSubscribers);
       } catch (err: unknown) {
         logger.error("Subscription change listener failed", {
-          uri,
-          error: err instanceof Error ? err.message : String(err),
+          uri: sanitizeLogText(uri),
+          error: sanitizeLogText(
+            err instanceof Error ? err.message : String(err),
+          ),
         });
       }
     }
