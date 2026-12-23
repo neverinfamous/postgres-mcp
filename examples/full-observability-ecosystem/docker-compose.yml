@@ -204,7 +204,7 @@ services:
       retries: 3
 
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     container_name: pg-obs-grafana
     restart: unless-stopped
     depends_on:
@@ -316,7 +316,7 @@ services:
         max-file: "3"
 
   dozzle:
-    image: amir20/dozzle:v11.6.4
+    image: amir20/dozzle:v11.6.5
     container_name: pg-obs-dozzle
     restart: unless-stopped
     depends_on:
@@ -373,7 +373,7 @@ services:
       retries: 3
 
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.86.3
+    image: gcr.io/datadoghq/agent:7.87.0
     container_name: pg-obs-datadog
     restart: unless-stopped
     pid: host

@@ -1,6 +1,6 @@
 # Basic PostgreSQL + Datadog Example
 
-Lightweight single-node PostgreSQL 18.7 + `postgres-mcp-exporter` + Datadog Agent (`7.86.3`) stack with Docker Autodiscovery v2 (`postgres` DBM + `openmetrics` for `postgres_mcp*`, `gen_ai*`, `nodejs*`).
+Lightweight single-node PostgreSQL 18.7 + `postgres-mcp-exporter` + Datadog Agent (`7.87.0`) stack with Docker Autodiscovery v2 (`postgres` DBM + `openmetrics` for `postgres_mcp*`, `gen_ai*`, `nodejs*`).
 
 ## Quick Start
 ```bash

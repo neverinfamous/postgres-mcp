@@ -201,7 +201,7 @@ services:
         max-file: "3"
 
   datadog-agent:
-    image: gcr.io/datadoghq/agent:7.86.3
+    image: gcr.io/datadoghq/agent:7.87.0
     container_name: example-basic-pg-datadog
     restart: unless-stopped
     pid: host
