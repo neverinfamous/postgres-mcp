@@ -1,18 +1,18 @@
 ---
 name: datadog
 metadata:
-  version: "3.3.0"
+  version: "3.3.1"
   tags: "agent-skill"
 compatibility: "pup CLI (v1.6.x / v3.3.0+), Node.js 22+ for npx @datadog/pup, Docker/WSL2"
 description: |
   Datadog monitoring, dashboards, APM, logs, RUM, SLOs, Audit Trail, downtimes, WSL2 agent hardening, and `pup` CLI workflows (`v1.6.x` / `v3.3.0+`). Use when working with Datadog resources, `DD_API_KEY`, `pup`, Datadog app URLs, or Datadog container integrations. Do NOT trigger for generic observability/tracing without Datadog explicitly mentioned (use opentelemetry instead).
 references:
-  - dd-pup
-  - dd-monitors
-  - dd-logs
-  - dd-audit
-  - dd-docs
-  - dd-apm
+  - dd-pup/SKILL.md
+  - dd-monitors/SKILL.md
+  - dd-logs/SKILL.md
+  - dd-audit/SKILL.md
+  - dd-docs/SKILL.md
+  - dd-apm/SKILL.md
 ---
 
 # Datadog Skills (`pup v1.6.x` / `v3.3.0+`)
@@ -54,6 +54,7 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 | Audit logs & auth status | `pup audit-logs search --query "@action:deleted" --from 24h` / `pup auth status` |
 
 - **Core Flags (`1.6.2+`)**: `-o json`, `--jq "<expr>"`, `--org <name>`, `--read-only` (blocks create/update/delete), `--no-agent`, `--trust-site`, and `-y` / `--yes` (`v3.2.0+` adds `--enable-pii-redaction` / `PUP_ENABLE_PII_REDACTION` / `DD_ENABLE_PII_REDACTION=true` / `enable_pii_redaction: true` in `config.yaml` to redact PII/secrets via `flare-redact` before `--jq` and output formatting).
+- **Invalid Flag Clarification**: `--agent-bypass` and `--silent` are **not** valid `pup` flags (they belong to wrapper interceptors); do not pass them to `pup`.
 - **Auth Lifecycle**: `pup auth login [--site <site>] [--org <name>]`, `pup auth status`, `pup auth refresh`, `pup auth test` (tokens last ~1h; `401` triggers refresh, `403` means missing scope such as `--extra-scopes`).
 
 ### Version Notes (`pup 1.6.x` vs `v2.0.0`–`v3.3.0`)
@@ -84,11 +85,11 @@ pup dashboards update <id> --file dashboard.json -y
 ```
 
 > [!CAUTION]
-> **`$scope` Variable Safety**: When constructing dashboard JSON programmatically (e.g., `node -e`), `$scope` inside queries such as `avg:metric{$scope}` can be stripped by PowerShell or shell variable expansion. Build it as `String.fromCharCode(36) + 'scope'` or write JSON to a file first.
+> **`$scope` Variable Safety**: When constructing dashboard JSON programmatically (e.g., `node -e`), `$scope` inside queries such as `avg:metric{$scope}` can be stripped by shell or wrapper variable expansion. Build it as `String.fromCharCode(36) + 'scope'` or write JSON to a file first.
 
 ### Ecosystem Batch Scripts (`backup-dashboards.mjs` & `upload-dashboards.mjs`)
 1. Confirm auth (`pup auth status`).
-2. Run `node <infra_dir>/scripts/backup-dashboards.mjs`, inspect deltas via `git diff --stat`, and commit explicit paths via `git commit`.
+2. Run `node <infra_dir>/scripts/backup-dashboards.mjs`, inspect deltas via `git status` / `git diff`, and commit explicit paths via `git commit`.
 3. Upload via `node <infra_dir>/scripts/upload-dashboards.mjs`, verify `-> Successfully uploaded.`, and spot-check live widgets.
 
 ## 3. Integration Configuration Anti-Patterns
