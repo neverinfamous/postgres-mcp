@@ -42,15 +42,7 @@ export function resolveEcosystemIntOption(
   fallback: number,
 ): number {
   if (explicit !== undefined) {
-    const min = bounds.min ?? 0;
-    if (
-      !Number.isSafeInteger(explicit) ||
-      explicit < min ||
-      (bounds.max !== undefined && explicit > bounds.max)
-    ) {
-      throw new ValidationError(`Out-of-range ${cliLabel}: ${String(explicit)}`);
-    }
-    return explicit;
+    return parseStrictCliInt(String(explicit), cliLabel, bounds);
   }
   const envVal = nonEmptyEnv(rawEnv);
   if (envVal !== undefined) {

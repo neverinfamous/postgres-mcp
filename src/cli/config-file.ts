@@ -279,7 +279,23 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
       `Invalid configuration in '${safePath}': ${sanitizeLogText(issues)}`,
     );
   }
-  return validated.data;
+  const data = validated.data;
+  if (
+    data.pgbouncer !== undefined &&
+    [...PGBOUNCER_CONNECTION_FILE_KEYS].some(
+      (k) => k !== "pgbouncerSsl" && data[k] !== undefined,
+    )
+  ) {
+    throw new ConfigurationError(
+      `Invalid configuration in '${safePath}': cannot combine 'pgbouncer' URL with individual pgbouncer connection fields`,
+    );
+  }
+  if (data.patroniUrl !== undefined && data.patroniUrls !== undefined) {
+    throw new ConfigurationError(
+      `Invalid configuration in '${safePath}': cannot combine 'patroniUrl' and 'patroniUrls'`,
+    );
+  }
+  return data;
 }
 
 const PGBOUNCER_CONNECTION_FILE_KEYS = new Set<keyof ValidatedConfigFile>([

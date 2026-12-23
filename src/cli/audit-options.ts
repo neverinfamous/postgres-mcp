@@ -13,6 +13,7 @@ import {
 
 import { ValidationError } from "../types/index.js";
 import {
+  nonEmptyEnv,
   parseStrictCliInt,
   parseStrictEnvBoolean,
   type IntBounds,
@@ -36,11 +37,6 @@ export const MAX_AUDIT_BACKUP_MAX_AGE_DAYS = 3650;
 export const MAX_AUDIT_BACKUP_MAX_COUNT = 100_000;
 export const MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES = 1_073_741_824; // 1 GiB
 
-function nonEmpty(val: string | undefined): string | undefined {
-  const trimmed = val?.trim();
-  return trimmed !== undefined && trimmed !== "" ? trimmed : undefined;
-}
-
 function resolveAuditPaths(
   options: CliAuditOptions,
   env: NodeJS.ProcessEnv,
@@ -55,11 +51,11 @@ function resolveAuditPaths(
       "Invalid --audit-read-path: must be a non-empty file path",
     );
   }
-  const cliLog = nonEmpty(options.auditLog);
-  const envLog = nonEmpty(env["AUDIT_LOG_PATH"]);
+  const cliLog = nonEmptyEnv(options.auditLog);
+  const envLog = nonEmptyEnv(env["AUDIT_LOG_PATH"]);
   const logPath = cliLog ?? envLog;
   const explicitRead =
-    nonEmpty(options.auditReadPath) ?? nonEmpty(env["AUDIT_READ_PATH"]);
+    nonEmptyEnv(options.auditReadPath) ?? nonEmptyEnv(env["AUDIT_READ_PATH"]);
   if (logPath === undefined) {
     if (explicitRead !== undefined) {
       throw new ValidationError(

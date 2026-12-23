@@ -286,6 +286,11 @@ export async function buildOAuthConfig(
     options.oauthEnabled ??
     (parseStrictEnvBoolean(env["OAUTH_ENABLED"], "OAUTH_ENABLED") ?? false);
 
+  const clockTolerance = resolveOAuthClockTolerance(
+    options.oauthClockTolerance,
+    env,
+  );
+
   if (!oauthEnabled) {
     return undefined;
   }
@@ -295,10 +300,6 @@ export async function buildOAuthConfig(
   let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
   const resourceUri =
     explicitResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
-  const clockTolerance = resolveOAuthClockTolerance(
-    options.oauthClockTolerance,
-    env,
-  );
 
   if (!issuer) {
     throw new ValidationError(

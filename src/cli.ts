@@ -11,7 +11,7 @@ import { logger } from "./utils/logger.js";
 import { VERSION } from "./utils/version.js";
 import { sanitizeLogText } from "./utils/log-sanitizer.js";
 import { buildOAuthConfig, type IntBounds } from "./cli/config.js";
-import { parseStrictCliInt } from "./cli/option-parsers.js";
+import { nonEmptyEnv, parseStrictCliInt } from "./cli/option-parsers.js";
 import { registerAuditCliOptions } from "./cli/audit-options.js";
 import { registerEcosystemCliOptions } from "./cli/ecosystem-options-cli.js";
 import { registerCliSubcommands } from "./cli/commands.js";
@@ -41,7 +41,7 @@ async function resolveStartupOptionsOrExit(
     let options = rawOptions;
     if (
       rawOptions.config !== undefined ||
-      process.env["MCP_CONFIG_FILE"] !== undefined
+      nonEmptyEnv(process.env["MCP_CONFIG_FILE"]) !== undefined
     ) {
       const { resolveCliOptionsWithConfigFile } = await import(
         "./cli/config-file.js"

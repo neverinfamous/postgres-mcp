@@ -142,20 +142,20 @@ export function buildPgBouncerConfig(
     explicitDatabase !== undefined;
   const connectionUrl =
     explicitUrl ?? (hasExplicitField ? undefined : nonEmptyEnv(env["PGBOUNCER_URL"]));
-  const timeoutMs = resolveIntOption(
-    options.pgbouncerTimeout,
-    env["PGBOUNCER_TIMEOUT_MS"],
-    "--pgbouncer-timeout",
-    "PGBOUNCER_TIMEOUT_MS",
-    { min: 1000, max: 60000 },
-    5000,
-  );
   if (connectionUrl !== undefined) {
     if (explicitUrl !== undefined && hasExplicitField) {
       throw new ValidationError(
         "Cannot combine --pgbouncer URL with individual --pgbouncer-{host,port,user,password,database} options",
       );
     }
+    const timeoutMs = resolveIntOption(
+      options.pgbouncerTimeout,
+      env["PGBOUNCER_TIMEOUT_MS"],
+      "--pgbouncer-timeout",
+      "PGBOUNCER_TIMEOUT_MS",
+      { min: 1000, max: 60000 },
+      5000,
+    );
     return parsePgBouncerUrl(
       connectionUrl,
       options,
@@ -166,6 +166,14 @@ export function buildPgBouncerConfig(
   }
   const host = explicitHost ?? nonEmptyEnv(env["PGBOUNCER_HOST"]);
   if (host === undefined) return undefined;
+  const timeoutMs = resolveIntOption(
+    options.pgbouncerTimeout,
+    env["PGBOUNCER_TIMEOUT_MS"],
+    "--pgbouncer-timeout",
+    "PGBOUNCER_TIMEOUT_MS",
+    { min: 1000, max: 60000 },
+    5000,
+  );
   const port = resolveIntOption(
     options.pgbouncerPort, env["PGBOUNCER_PORT"], "--pgbouncer-port", "PGBOUNCER_PORT", { min: 1, max: 65535 }, 6432,
   );
