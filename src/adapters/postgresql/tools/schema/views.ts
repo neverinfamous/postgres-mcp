@@ -278,6 +278,7 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
 
         const normalizedSchema = normalizeOptionalSchema(schema);
         const schemaName = normalizedSchema ?? "public";
+        const qualifiedView = sanitizeTableName(name, schemaName);
 
         // Check if view exists before dropping (for accurate response)
         const relkind = materialized === true ? "m" : "v";
@@ -287,7 +288,6 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
         );
         const existed = (existsResult.rows?.length ?? 0) > 0;
 
-        const qualifiedView = sanitizeTableName(name, schemaName);
         const matClause = materialized === true ? "MATERIALIZED " : "";
         const ifExistsClause = ifExists === true ? "IF EXISTS " : "";
         const cascadeClause = cascade === true ? " CASCADE" : "";
