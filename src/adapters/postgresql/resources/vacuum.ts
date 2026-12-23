@@ -10,14 +10,16 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
-import { generateVacuumSuggestions } from "../../../utils/resource-suggestions.js";
+import {
+  generateVacuumSuggestions,
+  tryQuoteCatalogTarget,
+} from "../../../utils/resource-suggestions.js";
 import {
   asNullableIsoString,
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
-import { tryQuoteCatalogTarget } from "../../../utils/resource-suggestions.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,

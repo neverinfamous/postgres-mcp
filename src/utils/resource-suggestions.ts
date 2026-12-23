@@ -59,7 +59,8 @@ export interface VacuumStatsRow {
   last_autovacuum: string | null;
   n_dead_tup: number;
   n_live_tup: number;
-  dead_tuple_percent: number;
+  /** Optional pre-computed percent for structural compatibility with `VacuumRow`; ratios are derived from tuple counts. */
+  dead_tuple_percent?: number;
 }
 
 /** Wraparound info from the resource */

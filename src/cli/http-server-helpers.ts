@@ -295,7 +295,10 @@ export function createHttpTransportInstance(
         deps.activeSessionServers.add(sessionMcpServer);
       }
       const origOnClose = transport.onclose;
+      let sessionClosed = false;
       transport.onclose = () => {
+        if (sessionClosed) return;
+        sessionClosed = true;
         origOnClose?.();
         if (!deps.stateless) {
           deps.activeSessionServers.delete(sessionMcpServer);
@@ -308,7 +311,12 @@ export function createHttpTransportInstance(
           });
         });
       };
-      await sessionMcpServer.getMcpServer().connect(transport);
+      try {
+        await sessionMcpServer.getMcpServer().connect(transport);
+      } catch (connectErr: unknown) {
+        transport.onclose = origOnClose;
+        throw connectErr;
+      }
     } catch (err: unknown) {
       if (!deps.stateless) {
         deps.activeSessionServers.delete(sessionMcpServer);

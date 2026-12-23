@@ -12,7 +12,7 @@ import { loadBundledSkillCatalog } from "../server/bundled-skills.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
-import type { AuditConfig, AuditLogger } from "../audit/index.js";
+import type { AuditConfig, AuditLogger, BackupManager } from "../audit/index.js";
 import type { OAuthConfig, ToolFilterConfig } from "../types/index.js";
 import type { HttpTransportConfig } from "../transports/http/index.js";
 import { VERSION } from "../utils/version.js";
@@ -107,6 +107,7 @@ async function cleanupHttpStartupRollback(
     systemDbInitPromise: Promise<void> | null;
     systemDb: { close(): void } | null;
     auditLogger: AuditLogger | null;
+    backupManager: BackupManager | null;
   },
 ): Promise<void> {
   await runHttpStartupRollback(deps, "HTTP startup rollback");
@@ -242,6 +243,7 @@ export async function startHttpServer(
         systemDbInitPromise,
         systemDb,
         auditLogger,
+        backupManager,
       });
     }
     throw err;

@@ -394,7 +394,12 @@ export class SubscriptionManager {
   }
 
   private clearDebounceIfIdle(): void {
-    if (this.subscriptions.size === 0 && this.debounceTimer) {
+    if (
+      this.debounceTimer &&
+      !this.subscriptions.has("postgres://schema") &&
+      !this.subscriptions.has("postgres://tables") &&
+      !this.tableIndex.hasSubscriptions
+    ) {
       clearTimeout(this.debounceTimer);
       this.debounceTimer = null;
       this.pendingSchemaTargets = null;

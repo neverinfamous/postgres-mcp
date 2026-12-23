@@ -292,7 +292,11 @@ export function setSecurityHeaders(
 
   // HSTS header — only set if explicitly enabled (requires HTTPS)
   if (config.enableHSTS) {
-    const maxAge = config.hstsMaxAge ?? DEFAULTS.HSTS_MAX_AGE;
+    const rawMaxAge = config.hstsMaxAge;
+    const maxAge =
+      rawMaxAge !== undefined && Number.isSafeInteger(rawMaxAge) && rawMaxAge >= 0
+        ? rawMaxAge
+        : DEFAULTS.HSTS_MAX_AGE;
     res.setHeader(
       "Strict-Transport-Security",
       `max-age=${String(maxAge)}; includeSubDomains`,
