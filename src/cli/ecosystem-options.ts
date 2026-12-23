@@ -113,6 +113,15 @@ function parsePgBouncerUrl(
   };
 }
 
+function validateExplicitPgBouncerNumbers(options: CliEcosystemOptions): void {
+  if (options.pgbouncerPort !== undefined) {
+    resolveIntOption(options.pgbouncerPort, undefined, "--pgbouncer-port", "PGBOUNCER_PORT", { min: 1, max: 65535 }, 6432);
+  }
+  if (options.pgbouncerTimeout !== undefined) {
+    resolveIntOption(options.pgbouncerTimeout, undefined, "--pgbouncer-timeout", "PGBOUNCER_TIMEOUT_MS", { min: 1000, max: 60000 }, 5000);
+  }
+}
+
 /**
  * [BOUNDARY]: Eagerly rejects blank CLI flags and forbids combining `--pgbouncer` with field flags.
  * [INVARIANT]: Layers `PGBOUNCER_SSL` additively over URLs when `pgbouncerSsl` is unset; returns `undefined` if unconfigured.
@@ -122,18 +131,9 @@ export function buildPgBouncerConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): PgBouncerConfig | undefined {
   const explicitUrl = rejectBlankCliOption(options.pgbouncer, "--pgbouncer");
-  const explicitHost = rejectBlankCliOption(
-    options.pgbouncerHost,
-    "--pgbouncer-host",
-  );
-  const explicitUser = rejectBlankCliOption(
-    options.pgbouncerUser,
-    "--pgbouncer-user",
-  );
-  const explicitDatabase = rejectBlankCliOption(
-    options.pgbouncerDatabase,
-    "--pgbouncer-database",
-  );
+  const explicitHost = rejectBlankCliOption(options.pgbouncerHost, "--pgbouncer-host");
+  const explicitUser = rejectBlankCliOption(options.pgbouncerUser, "--pgbouncer-user");
+  const explicitDatabase = rejectBlankCliOption(options.pgbouncerDatabase, "--pgbouncer-database");
   const hasExplicitField =
     explicitHost !== undefined ||
     options.pgbouncerPort !== undefined ||
@@ -149,38 +149,24 @@ export function buildPgBouncerConfig(
       );
     }
     const timeoutMs = resolveIntOption(
-      options.pgbouncerTimeout,
-      env["PGBOUNCER_TIMEOUT_MS"],
-      "--pgbouncer-timeout",
-      "PGBOUNCER_TIMEOUT_MS",
-      { min: 1000, max: 60000 },
-      5000,
+      options.pgbouncerTimeout, env["PGBOUNCER_TIMEOUT_MS"], "--pgbouncer-timeout", "PGBOUNCER_TIMEOUT_MS", { min: 1000, max: 60000 }, 5000,
     );
-    return parsePgBouncerUrl(
-      connectionUrl,
-      options,
-      env,
-      timeoutMs,
-      explicitUrl === undefined,
-    );
+    return parsePgBouncerUrl(connectionUrl, options, env, timeoutMs, explicitUrl === undefined);
   }
   const host = explicitHost ?? nonEmptyEnv(env["PGBOUNCER_HOST"]);
-  if (host === undefined) return undefined;
+  if (host === undefined) {
+    validateExplicitPgBouncerNumbers(options);
+    return undefined;
+  }
   const timeoutMs = resolveIntOption(
-    options.pgbouncerTimeout,
-    env["PGBOUNCER_TIMEOUT_MS"],
-    "--pgbouncer-timeout",
-    "PGBOUNCER_TIMEOUT_MS",
-    { min: 1000, max: 60000 },
-    5000,
+    options.pgbouncerTimeout, env["PGBOUNCER_TIMEOUT_MS"], "--pgbouncer-timeout", "PGBOUNCER_TIMEOUT_MS", { min: 1000, max: 60000 }, 5000,
   );
   const port = resolveIntOption(
     options.pgbouncerPort, env["PGBOUNCER_PORT"], "--pgbouncer-port", "PGBOUNCER_PORT", { min: 1, max: 65535 }, 6432,
   );
   const user = explicitUser ?? nonEmptyEnv(env["PGBOUNCER_USER"]) ?? "pgbouncer";
   const password = options.pgbouncerPassword ?? env["PGBOUNCER_PASSWORD"];
-  const database =
-    explicitDatabase ?? nonEmptyEnv(env["PGBOUNCER_DATABASE"]) ?? "pgbouncer";
+  const database = explicitDatabase ?? nonEmptyEnv(env["PGBOUNCER_DATABASE"]) ?? "pgbouncer";
   const ssl = options.pgbouncerSsl ?? (parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL") ?? false);
   return {
     host, port, user,
@@ -346,7 +332,19 @@ export function buildPatroniConfig(
   rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");
 
   const urls = resolvePatroniUrls(options, env);
-  if (urls === undefined) return undefined;
+  if (urls === undefined) {
+    if (options.patroniTimeout !== undefined) {
+      resolveIntOption(
+        options.patroniTimeout,
+        undefined,
+        "--patroni-timeout",
+        "PATRONI_TIMEOUT_MS",
+        { min: 1000, max: 60000 },
+        10000,
+      );
+    }
+    return undefined;
+  }
 
   const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
 

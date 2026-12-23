@@ -9,7 +9,12 @@ import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
-import { asRecordArray } from "../../../utils/type-guards.js";
+import {
+  asBoolean,
+  asNullableNumber,
+  asNumber,
+  asRecordArray,
+} from "../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -93,16 +98,8 @@ async function fetchCronJobs(
     return { jobs: [], truncated: false, totalJobs: 0, activeJobs: 0 };
   }
   const firstRow = jobsResult.rows[0];
-  const rawTotal = firstRow?.["total_jobs"];
-  const rawActive = firstRow?.["active_jobs"];
-  const totalJobs =
-    rawTotal !== undefined && rawTotal !== null && Number.isFinite(Number(rawTotal))
-      ? Number(rawTotal)
-      : null;
-  const activeJobs =
-    rawActive !== undefined && rawActive !== null && Number.isFinite(Number(rawActive))
-      ? Number(rawActive)
-      : null;
+  const totalJobs = asNullableNumber(firstRow?.["total_jobs"]);
+  const activeJobs = asNullableNumber(firstRow?.["active_jobs"]);
   const truncated = jobsResult.rows.length > MAX_CRON_JOBS;
   const sliced = truncated
     ? jobsResult.rows.slice(0, MAX_CRON_JOBS)
@@ -113,34 +110,34 @@ async function fetchCronJobs(
       typeof rawJobname === "string"
         ? sanitizeLogText(rawJobname.slice(0, 8192))
         : null;
+    const cleanSchedule = sanitizeLogText(toStr(row["schedule"]).slice(0, 8192));
     const cleanCommand = sanitizeLogText(
       redactPgSqlLiterals(toStr(row["command"]).slice(0, 8192)),
     );
+    const cleanNodename = sanitizeLogText(toStr(row["nodename"]).slice(0, 8192));
     if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     return {
-      jobid: Number(row["jobid"]),
+      jobid: asNumber(row["jobid"]),
       jobname:
         cleanJobname !== null && cleanJobname !== ""
           ? fenceUntrustedContent(cleanJobname, 256, nonce)
           : cleanJobname,
-      schedule: fenceUntrustedContent(
-        sanitizeLogText(toStr(row["schedule"]).slice(0, 8192)),
-        128,
-        nonce,
-      ),
+      schedule:
+        cleanSchedule === ""
+          ? ""
+          : fenceUntrustedContent(cleanSchedule, 128, nonce),
       command:
         cleanCommand === ""
           ? ""
           : fenceUntrustedContent(cleanCommand, 4096, nonce),
-      nodename: fenceUntrustedContent(
-        sanitizeLogText(toStr(row["nodename"]).slice(0, 8192)),
-        256,
-        nonce,
-      ),
-      nodeport: Number(row["nodeport"]),
+      nodename:
+        cleanNodename === ""
+          ? ""
+          : fenceUntrustedContent(cleanNodename, 256, nonce),
+      nodeport: asNumber(row["nodeport"]),
       database: fenceMetadataIdentifier(toStr(row["database"]), nonce),
       username: fenceMetadataIdentifier(toStr(row["username"]), nonce),
-      active: Boolean(row["active"]),
+      active: asBoolean(row["active"]),
     };
   });
   return { jobs, truncated, totalJobs, activeJobs };
@@ -208,7 +205,7 @@ async function fetchCronRunDetailsSnapshot(
   const row = res.rows?.[0];
   const lastRunMap = new Map<number, { status: string; time: string }>();
   for (const r of asRecordArray(row?.["last_runs"])) {
-    lastRunMap.set(Number(r["jobid"]), {
+    lastRunMap.set(asNumber(r["jobid"]), {
       status: toStr(r["last_status"]),
       time: toStr(r["last_run_time"]),
     });
@@ -225,7 +222,7 @@ async function fetchCronRunDetailsSnapshot(
     if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
     return {
-      jobid: Number(r["jobid"]),
+      jobid: asNumber(r["jobid"]),
       command:
         cleanCommand === ""
           ? ""
@@ -234,16 +231,16 @@ async function fetchCronRunDetailsSnapshot(
         cleanFailure === ""
           ? ""
           : fenceUntrustedContent(cleanFailure, 4096, nonce),
-      failureCount: Number(r["failure_count"]),
+      failureCount: asNumber(r["failure_count"]),
     };
   });
   return {
     recentRuns: {
-      total: Number(row?.["total_recent"] ?? 0),
-      successful: Number(row?.["successful_recent"] ?? 0),
-      failed: Number(row?.["failed_recent"] ?? 0),
+      total: asNumber(row?.["total_recent"]),
+      successful: asNumber(row?.["successful_recent"]),
+      failed: asNumber(row?.["failed_recent"]),
     },
-    oldCount: Number(row?.["old_count"] ?? 0),
+    oldCount: asNumber(row?.["old_count"]),
     lastRunMap,
     failedJobs,
     failedJobsTruncated,

@@ -16,25 +16,13 @@ import {
   asNumber,
   asString,
 } from "../../../utils/type-guards.js";
-import {
-  InvalidIdentifierError,
-  quoteCatalogIdentifier,
-} from "../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
+import { tryQuoteCatalogTarget } from "../../../utils/resource-suggestions.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
-
-function tryQuoteTableTarget(schema: string, tableName: string): string | null {
-  try {
-    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(tableName)}`;
-  } catch (err: unknown) {
-    if (err instanceof InvalidIdentifierError) return null;
-    throw err;
-  }
-}
 interface VacuumWarning {
   severity: "CRITICAL" | "HIGH" | "MEDIUM" | "INFO";
   message: string;
@@ -128,7 +116,7 @@ function buildVacuumWarnings(
     if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
     const deadPct = table.dead_tuple_percent;
     if (deadPct >= 20) {
-      const quoted = tryQuoteTableTarget(table.schemaname, table.relname);
+      const quoted = tryQuoteCatalogTarget(table.schemaname, table.relname);
       warnings.push({
         severity: "MEDIUM",
         table: `${table.schemaname}.${table.relname}`,

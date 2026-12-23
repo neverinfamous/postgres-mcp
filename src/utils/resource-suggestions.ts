@@ -14,7 +14,7 @@ import {
   quoteCatalogIdentifier,
 } from "./identifiers.js";
 
-function tryQuoteCatalogTarget(
+export function tryQuoteCatalogTarget(
   schema: string,
   relation: string,
 ): string | null {

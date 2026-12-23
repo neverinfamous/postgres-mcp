@@ -100,6 +100,16 @@ export function buildPgBackRestConfig(
     repoPath === undefined &&
     dockerContainer === undefined
   ) {
+    if (options.pgbackrestTimeout !== undefined) {
+      resolveEcosystemIntOption(
+        options.pgbackrestTimeout,
+        undefined,
+        "--pgbackrest-timeout",
+        "PGBACKREST_TIMEOUT_MS",
+        { min: 1000, max: 600000 },
+        60000,
+      );
+    }
     return undefined;
   }
 

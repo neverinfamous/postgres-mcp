@@ -223,13 +223,23 @@ export function checkRateLimit(
 
   const clientIp = getClientIp(req, config);
   const now = Date.now();
-  const windowMs = config.rateLimitWindowMs ?? DEFAULTS.RATE_LIMIT_WINDOW_MS;
+  const rawWindowMs = config.rateLimitWindowMs;
+  const windowMs =
+    rawWindowMs !== undefined &&
+    Number.isSafeInteger(rawWindowMs) &&
+    rawWindowMs > 0
+      ? rawWindowMs
+      : DEFAULTS.RATE_LIMIT_WINDOW_MS;
+  const rawMaxRequests = config.rateLimitMaxRequests;
   const maxRequests =
-    config.rateLimitMaxRequests ??
-    parseStrictPositiveInt(
-      process.env["MCP_RATE_LIMIT_MAX"],
-      DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
-    );
+    rawMaxRequests !== undefined &&
+    Number.isSafeInteger(rawMaxRequests) &&
+    rawMaxRequests > 0
+      ? rawMaxRequests
+      : parseStrictPositiveInt(
+          process.env["MCP_RATE_LIMIT_MAX"],
+          DEFAULTS.RATE_LIMIT_MAX_REQUESTS,
+        );
 
   const entry = rateLimitMap.get(clientIp);
 

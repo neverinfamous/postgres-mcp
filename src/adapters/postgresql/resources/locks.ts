@@ -10,7 +10,12 @@ import type {
   RequestContext,
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
-import { asBoolean, asNumber, asString } from "../../../utils/type-guards.js";
+import {
+  asBoolean,
+  asNullableNumber,
+  asNumber,
+  asString,
+} from "../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -79,6 +84,9 @@ function mapLockRow(
 function buildLockWarnings(
   totalLocks: number,
   blockingCount: number,
+  truncated: boolean,
+  shownCount: number,
+  hasExactCounts: boolean,
 ): LockWarning[] {
   const warnings: LockWarning[] = [];
 
@@ -97,6 +105,13 @@ function buildLockWarnings(
       message: `High number of locks (${totalLocks.toString()}) - showing top 50`,
       recommendation:
         "May indicate lock contention or long-running transactions",
+    });
+  } else if (truncated) {
+    warnings.push({
+      severity: "MEDIUM",
+      message: hasExactCounts
+        ? `Showing ${String(shownCount)} of ${String(totalLocks)} locks.`
+        : `Showing ${String(shownCount)} of ${String(totalLocks)} locks (counts reflect the fetched slice).`,
     });
   }
 
@@ -164,32 +179,24 @@ export function createLocksResource(
       const locks = (locksResult.rows ?? []).map((row) =>
         mapLockRow(row, untrustedItems, nonce),
       );
-      const totalLocks = Number(
-        locksResult.rows?.[0]?.["total_count"] ?? locks.length,
-      );
-      const activeSessions = Number(sessionResult.rows?.[0]?.["count"] ?? 0);
-
-      const blockingCount = Number(
-        locksResult.rows?.[0]?.["total_blocking"] ??
-          locks.filter((lock) => !lock.granted).length,
-      );
-      const activeCount = Number(
-        locksResult.rows?.[0]?.["total_active"] ??
-          locks.filter((lock) => lock.granted).length,
-      );
-      const hasExactCounts =
-        locksResult.rows?.[0]?.["total_blocking"] !== undefined &&
-        locksResult.rows?.[0]?.["total_active"] !== undefined;
+      const firstRow = locksResult.rows?.[0];
+      const totalLocks = asNumber(firstRow?.["total_count"], locks.length);
+      const activeSessions = asNumber(sessionResult.rows?.[0]?.["count"], 0);
+      const rawBlocking = asNullableNumber(firstRow?.["total_blocking"]);
+      const rawActive = asNullableNumber(firstRow?.["total_active"]);
+      const blockingCount =
+        rawBlocking ?? locks.filter((lock) => !lock.granted).length;
+      const activeCount =
+        rawActive ?? locks.filter((lock) => lock.granted).length;
+      const hasExactCounts = rawBlocking !== null && rawActive !== null;
       const truncated = totalLocks > locks.length;
-      const warnings = buildLockWarnings(totalLocks, blockingCount);
-      if (truncated && !warnings.some((w) => w.message.includes("showing top"))) {
-        warnings.push({
-          severity: "MEDIUM",
-          message: hasExactCounts
-            ? `Showing ${String(locks.length)} of ${String(totalLocks)} locks.`
-            : `Showing ${String(locks.length)} of ${String(totalLocks)} locks (counts reflect the fetched slice).`,
-        });
-      }
+      const warnings = buildLockWarnings(
+        totalLocks,
+        blockingCount,
+        truncated,
+        locks.length,
+        hasExactCounts,
+      );
 
       const summary =
         totalLocks === 0

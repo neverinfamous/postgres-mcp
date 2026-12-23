@@ -375,8 +375,10 @@ export function initHttpFilterAndInstructions(
 export async function runHttpStartupRollback(
   deps: {
     httpTransport?: HttpTransport;
+    activeSessionServers?: Set<PostgresMcpServer>;
     adapter: PostgresAdapter;
     auditLogger: AuditLogger | null;
+    backupManager?: BackupManager | null;
     systemDb: { close(): void } | null;
     systemDbInitPromise: Promise<void> | null;
     stopHealthPoller: (() => void) | null;
@@ -397,6 +399,17 @@ export async function runHttpStartupRollback(
       logRollbackError("httpTransport.stop", err);
     });
   }
+  if (deps.activeSessionServers) {
+    const sessionResults = await Promise.allSettled(
+      [...deps.activeSessionServers].map((s) => s.stop()),
+    );
+    for (const res of sessionResults) {
+      if (res.status === "rejected") {
+        logRollbackError("sessionServer.stop", res.reason);
+      }
+    }
+    deps.activeSessionServers.clear();
+  }
   if (deps.systemDbInitPromise) {
     await deps.systemDbInitPromise.catch((err: unknown) => {
       logRollbackError("systemDbInitPromise", err);
@@ -405,6 +418,11 @@ export async function runHttpStartupRollback(
   deps.adapter.setAuditLogger(null);
   deps.adapter.setAuditInterceptor(null);
   deps.adapter.setBackupManager(null);
+  if (deps.backupManager) {
+    await deps.backupManager.flush().catch((err: unknown) => {
+      logRollbackError("backupManager.flush", err);
+    });
+  }
   if (deps.auditLogger) {
     await deps.auditLogger.close().catch((err: unknown) => {
       logRollbackError("auditLogger.close", err);
