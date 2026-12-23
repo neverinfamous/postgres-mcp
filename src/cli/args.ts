@@ -222,7 +222,7 @@ function applyMappedFlag(
     }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
     if (saKey === "oauthResourceUri") {
-      // [INVARIANT]: Preserve raw leading/trailing CTLs so validateOAuthResourceUri in args-tables.ts matches config.ts.
+      // [INVARIANT]: Preserve raw leading/trailing CTLs/whitespace/Unicode separators so validateOAuthResourceUri in args-tables.ts matches config.ts.
       rejectBlankCliOption(nextArg, arg);
       acc[saKey] = nextArg;
     } else {
