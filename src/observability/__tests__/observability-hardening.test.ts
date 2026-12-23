@@ -202,10 +202,13 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       const closeSpy = vi.spyOn(db, "close").mockImplementationOnce(() => {
         throw new Error("close boom");
       });
-      expect(() => sysDb.close()).toThrow("close boom");
-      expect(sysDb.isReady()).toBe(false);
-      closeSpy.mockRestore();
-      db.close();
+      try {
+        expect(() => sysDb.close()).toThrow("close boom");
+        expect(sysDb.isReady()).toBe(false);
+      } finally {
+        closeSpy.mockRestore();
+        db.close();
+      }
     });
 
     it("tails JSONL deltas incrementally and resets cleanly on truncation", () => {

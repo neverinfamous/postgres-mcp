@@ -1728,7 +1728,9 @@ describe("Cron Resource", () => {
       "4+ job(s) (12 run(s)) have failed recently. Review job_run_details for errors.",
     );
     const runDetailsSql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
-    expect(runDetailsSql).toContain("JOIN cron.job j ON j.jobid = r.jobid");
+    expect(runDetailsSql).toContain(
+      "WHERE EXISTS (SELECT 1 FROM cron.job j WHERE j.jobid = r.jobid)",
+    );
     expect(runDetailsSql).toContain("LIMIT 6");
   });
 

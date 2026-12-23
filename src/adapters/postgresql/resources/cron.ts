@@ -170,20 +170,21 @@ const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        WHERE status = 'failed' AND start_time > NOW() - INTERVAL '7 days'
      ),
      failed_top AS (
-       SELECT jobid, command, return_message, failure_count,
+       SELECT jobid, return_message, failure_count,
               ROW_NUMBER() OVER (ORDER BY failure_count DESC, jobid, return_message) as rn
        FROM (
-         SELECT r.jobid, LEFT(j.command, 4096) as command, r.return_message, COUNT(*)::int as failure_count
+         SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
          FROM failed_recent r
-         JOIN cron.job j ON j.jobid = r.jobid
-         GROUP BY r.jobid, j.command, r.return_message
+         WHERE EXISTS (SELECT 1 FROM cron.job j WHERE j.jobid = r.jobid)
+         GROUP BY r.jobid, r.return_message
          ORDER BY failure_count DESC, r.jobid, r.return_message
          LIMIT 6
        ) sub
      ),
      failed AS (
-       SELECT f.jobid, f.command, f.return_message, f.failure_count, f.rn
+       SELECT f.jobid, LEFT(j.command, 4096) as command, f.return_message, f.failure_count, f.rn
        FROM failed_top f
+       JOIN cron.job j ON j.jobid = f.jobid
      )
      SELECT
        c.total_recent, c.successful_recent, c.failed_recent, c.old_count,
