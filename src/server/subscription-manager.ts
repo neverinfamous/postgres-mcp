@@ -374,7 +374,14 @@ export class SubscriptionManager {
 
   private emitSubscriptionChange(uri: string, hasSubscribers: boolean): void {
     for (const listener of this.subscriptionChangeListeners) {
-      listener(uri, hasSubscribers);
+      try {
+        listener(uri, hasSubscribers);
+      } catch (err: unknown) {
+        logger.error("Subscription change listener failed", {
+          uri,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }
   }
 

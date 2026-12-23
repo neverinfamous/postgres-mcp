@@ -61,14 +61,13 @@ export const MAX_VIEW_DEF_CHARS = 4096;
 
 // [INVARIANT]: Caller query must alias pg_namespace as 'n' and pg_class as 'c'.
 export function appendViewExcludeConditions(
-  exclude: readonly unknown[],
+  exclude: readonly string[],
   queryParams: unknown[],
   conditions: string[],
 ): void {
-  const normalizedExclude = exclude.flatMap((s: unknown) => {
-    const str = String(s);
-    const alias = EXTENSION_ALIASES.get(str);
-    return alias !== undefined && alias !== str ? [str, alias] : [str];
+  const normalizedExclude = exclude.flatMap((s: string) => {
+    const alias = EXTENSION_ALIASES.get(s);
+    return alias !== undefined && alias !== s ? [s, alias] : [s];
   });
   const uniqueExclude = [...new Set(normalizedExclude)];
   queryParams.push(uniqueExclude);

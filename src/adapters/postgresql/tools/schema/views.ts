@@ -185,9 +185,7 @@ async function handleCreateView(
       alreadyExists = (existsResult.rows?.length ?? 0) > 0;
     }
 
-    const schemaPrefix = normalizedSchema
-      ? `${sanitizeIdentifier(normalizedSchema)}.`
-      : "";
+    const schemaPrefix = `${sanitizeIdentifier(schemaName)}.`;
     const replaceClause = orReplace && !materialized ? "OR REPLACE " : "";
     const matClause = materialized ? "MATERIALIZED " : "";
     const viewName = sanitizeIdentifier(name);

@@ -1690,7 +1690,49 @@ describe("Cron Resource", () => {
     );
   });
 
-  it("should count distinct failed jobids and mark capped 5-row failedJobs results", async () => {
+  it("should count distinct failed jobids and mark truncated >5-row failedJobs via LIMIT 6 lookahead", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            total_recent: 20,
+            successful_recent: 8,
+            failed_recent: 12,
+            old_count: 0,
+            last_runs: [],
+            failed_jobs: [
+              { jobid: 1, command: "SELECT 1", return_message: "err A", failure_count: 4 },
+              { jobid: 1, command: "SELECT 1", return_message: "err B", failure_count: 3 },
+              { jobid: 2, command: "SELECT 2", return_message: "err C", failure_count: 2 },
+              { jobid: 3, command: "SELECT 3", return_message: "err D", failure_count: 2 },
+              { jobid: 4, command: "SELECT 4", return_message: "err E", failure_count: 1 },
+              { jobid: 5, command: "SELECT 5", return_message: "err F", failure_count: 1 },
+            ],
+          },
+        ],
+      });
+
+    const resource = createCronResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://cron", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      failedJobs: unknown[];
+      recommendations: string[];
+    };
+
+    expect(result.failedJobs).toHaveLength(5);
+    expect(result.recommendations).toContainEqual(
+      "4+ job(s) (12 run(s)) have failed recently. Review job_run_details for errors.",
+    );
+    const runDetailsSql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
+    expect(runDetailsSql).toContain("JOIN cron.job j ON j.jobid = r.jobid");
+    expect(runDetailsSql).toContain("LIMIT 6");
+  });
+
+  it("should not append '+' when exactly 5 failedJobs rows exist", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
       .mockResolvedValueOnce({ rows: [] })
@@ -1718,11 +1760,13 @@ describe("Cron Resource", () => {
     );
     const resultStr = await resource.handler("postgres://cron", mockContext);
     const result = JSON.parse(resultStr as string) as {
+      failedJobs: unknown[];
       recommendations: string[];
     };
 
+    expect(result.failedJobs).toHaveLength(5);
     expect(result.recommendations).toContainEqual(
-      "4+ job(s) (12 run(s)) have failed recently. Review job_run_details for errors.",
+      "4 job(s) (12 run(s)) have failed recently. Review job_run_details for errors.",
     );
   });
 });
@@ -4555,6 +4599,61 @@ describe("Locks Resource (Branch Coverage)", () => {
     expect(result.warnings).toEqual([
       { severity: "INFO", message: "No lock contention detected" },
     ]);
+  });
+
+  it("should scope pg_class join by database OID and use exact window counts when truncated", async () => {
+    const { createLocksResource } = await import("../../resources/locks.js");
+    const slice = Array.from({ length: 50 }, (_, i) => ({
+      locktype: "relation",
+      mode: "ExclusiveLock",
+      granted: false,
+      pid: 2000 + i,
+      usename: "app",
+      application_name: "app",
+      client_addr: "127.0.0.1",
+      state: "active",
+      wait_event_type: "Lock",
+      wait_event: "relation",
+      relation: "orders",
+      query_preview: "UPDATE orders SET status = 'ok'",
+      query_duration_seconds: 5,
+      total_count: 120,
+      total_blocking: 65,
+      total_active: 55,
+    }));
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: slice })
+      .mockResolvedValueOnce({ rows: [{ count: 10 }] });
+
+    const resource = createLocksResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://locks",
+      mockContext,
+    )) as {
+      totalLocks: number;
+      truncated: boolean;
+      blockingLocks: number;
+      activeLocks: number;
+      warnings: { severity: string; message: string }[];
+    };
+
+    const locksSql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
+    expect(locksSql).toContain(
+      "l.database = 0 OR l.database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    );
+    expect(result.totalLocks).toBe(120);
+    expect(result.truncated).toBe(true);
+    expect(result.blockingLocks).toBe(65);
+    expect(result.activeLocks).toBe(55);
+    expect(result.warnings).toContainEqual(
+      expect.objectContaining({
+        severity: "HIGH",
+        message: expect.stringContaining("65 blocked queries"),
+      }),
+    );
   });
 
   it("should detect blocked queries and generate HIGH severity warning", async () => {

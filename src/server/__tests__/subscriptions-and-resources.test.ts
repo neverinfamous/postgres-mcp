@@ -285,6 +285,29 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     mgr.dispose();
   });
 
+  it("isolates throwing onSubscriptionChange listeners so unsubscribeSession and dispose complete", () => {
+    const mgr = new SubscriptionManager();
+    const seen: string[] = [];
+    mgr.onSubscriptionChange(() => {
+      throw new Error("boom");
+    });
+    mgr.onSubscriptionChange((uri, hasSubscribers) => {
+      if (!hasSubscribers) seen.push(uri);
+    });
+
+    mgr.subscribe("postgres://health", "sess-throw");
+    mgr.subscribe("postgres://schema", "sess-throw");
+    expect(() => mgr.unsubscribeSession("sess-throw")).not.toThrow();
+    expect(seen).toContain("postgres://health");
+    expect(seen).toContain("postgres://schema");
+    expect(mgr.hasSubscribers("postgres://health")).toBe(false);
+    expect(mgr.hasSubscribers("postgres://schema")).toBe(false);
+
+    mgr.subscribe("postgres://health", "sess-dispose");
+    expect(() => mgr.dispose()).not.toThrow();
+    expect(mgr.hasSubscribers("postgres://health")).toBe(false);
+  });
+
   it("debounces rapid DDL bursts and cancels pending timers on dispose", async () => {
     vi.useFakeTimers();
     const server = new McpServer(

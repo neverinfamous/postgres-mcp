@@ -194,6 +194,20 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       }
     });
 
+    it("clears db reference and isReady() even if db.close() throws", async () => {
+      const dbPath = join(tempDir, "close-throws.sqlite");
+      const sysDb = new SystemDb({ dbPath, allowedIoRoots: [tempDir] });
+      await sysDb.init();
+      const db = sysDb.getDb();
+      const closeSpy = vi.spyOn(db, "close").mockImplementationOnce(() => {
+        throw new Error("close boom");
+      });
+      expect(() => sysDb.close()).toThrow("close boom");
+      expect(sysDb.isReady()).toBe(false);
+      closeSpy.mockRestore();
+      db.close();
+    });
+
     it("tails JSONL deltas incrementally and resets cleanly on truncation", () => {
       const jsonlPath = join(tempDir, "mcp-audit.jsonl");
       writeFileSync(

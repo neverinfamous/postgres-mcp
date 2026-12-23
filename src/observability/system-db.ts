@@ -183,8 +183,11 @@ export class SystemDb {
       } catch {
         // Ignore optimize failure on shutdown
       }
-      this.db.close();
-      this.db = null;
+      try {
+        this.db.close();
+      } finally {
+        this.db = null;
+      }
     }
   }
 

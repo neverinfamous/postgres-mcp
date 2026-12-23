@@ -122,7 +122,7 @@ export function validateHostHeader(
 
   if (config?.allowedHosts) {
     for (const allowed of config.allowedHosts) {
-      if (stripIpv6Brackets(allowed).trim().toLowerCase() === hostname) {
+      if (stripIpv6Brackets(allowed.trim()).toLowerCase() === hostname) {
         return true;
       }
     }

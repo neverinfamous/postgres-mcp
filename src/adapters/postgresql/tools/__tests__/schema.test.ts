@@ -806,7 +806,7 @@ describe("pg_create_view", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "active_users" AS SELECT * FROM users WHERE active = true',
+      'CREATE VIEW "public"."active_users" AS SELECT * FROM users WHERE active = true',
     );
     expect(result.success).toBe(true);
     expect(result.materialized).toBe(false);
@@ -828,7 +828,7 @@ describe("pg_create_view", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE MATERIALIZED VIEW "user_counts" AS SELECT count(*) FROM users',
+      'CREATE MATERIALIZED VIEW "public"."user_counts" AS SELECT count(*) FROM users',
     );
     expect(result.materialized).toBe(true);
   });
@@ -850,7 +850,7 @@ describe("pg_create_view", () => {
 
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
       2,
-      'CREATE OR REPLACE VIEW "my_view" AS SELECT 1',
+      'CREATE OR REPLACE VIEW "public"."my_view" AS SELECT 1',
     );
   });
 
@@ -911,6 +911,10 @@ describe("pg_create_view", () => {
       1,
       expect.stringContaining("n.nspname = $2"),
       ["v", "public", "norm_view"],
+    );
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      2,
+      'CREATE OR REPLACE VIEW "public"."norm_view" AS SELECT 1',
     );
 
     mockAdapter.executeQuery.mockReset();
@@ -1003,7 +1007,7 @@ describe("pg_create_view", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "aliased_view" AS SELECT * FROM users',
+      'CREATE VIEW "public"."aliased_view" AS SELECT * FROM users',
     );
     expect(result.success).toBe(true);
   });
@@ -1366,7 +1370,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "sql_alias_view" AS SELECT * FROM users WHERE active = true',
+      'CREATE VIEW "public"."sql_alias_view" AS SELECT * FROM users WHERE active = true',
     );
     expect(result.success).toBe(true);
   });
@@ -1460,7 +1464,7 @@ describe("Parameter Smoothing", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE VIEW "def_alias_view" AS SELECT * FROM users WHERE active = true',
+      'CREATE VIEW "public"."def_alias_view" AS SELECT * FROM users WHERE active = true',
     );
     expect(result.success).toBe(true);
   });

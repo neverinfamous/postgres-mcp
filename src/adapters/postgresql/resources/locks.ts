@@ -126,10 +126,12 @@ const LOCKS_QUERY = `
                     COALESCE(r.relname, l.relation::text) as relation,
                     LEFT(a.query, 4096) as query_preview,
                     EXTRACT(EPOCH FROM age(now(), a.query_start)) as query_duration_seconds,
-                    COUNT(*) OVER () as total_count
+                    COUNT(*) OVER () as total_count,
+                    COUNT(*) FILTER (WHERE NOT l.granted) OVER () as total_blocking,
+                    COUNT(*) FILTER (WHERE l.granted) OVER () as total_active
                 FROM pg_locks l
                 LEFT JOIN pg_stat_activity a ON l.pid = a.pid
-                LEFT JOIN pg_class r ON l.relation = r.oid
+                LEFT JOIN pg_class r ON l.relation = r.oid AND (l.database = 0 OR l.database = (SELECT oid FROM pg_database WHERE datname = current_database()))
                 WHERE l.pid != pg_backend_pid()
                 ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST, l.database NULLS LAST, l.classid NULLS LAST, l.objid NULLS LAST, l.page NULLS LAST, l.tuple NULLS LAST, l.virtualtransaction NULLS LAST
                 LIMIT 50
@@ -167,14 +169,25 @@ export function createLocksResource(
       );
       const activeSessions = Number(sessionResult.rows?.[0]?.["count"] ?? 0);
 
-      const blockingLocks = locks.filter((lock) => !lock.granted);
-      const activeLocks = locks.filter((lock) => lock.granted);
+      const blockingCount = Number(
+        locksResult.rows?.[0]?.["total_blocking"] ??
+          locks.filter((lock) => !lock.granted).length,
+      );
+      const activeCount = Number(
+        locksResult.rows?.[0]?.["total_active"] ??
+          locks.filter((lock) => lock.granted).length,
+      );
+      const hasExactCounts =
+        locksResult.rows?.[0]?.["total_blocking"] !== undefined &&
+        locksResult.rows?.[0]?.["total_active"] !== undefined;
       const truncated = totalLocks > locks.length;
-      const warnings = buildLockWarnings(totalLocks, blockingLocks.length);
+      const warnings = buildLockWarnings(totalLocks, blockingCount);
       if (truncated && !warnings.some((w) => w.message.includes("showing top"))) {
         warnings.push({
           severity: "MEDIUM",
-          message: `Showing ${String(locks.length)} of ${String(totalLocks)} locks (counts reflect the fetched slice).`,
+          message: hasExactCounts
+            ? `Showing ${String(locks.length)} of ${String(totalLocks)} locks.`
+            : `Showing ${String(locks.length)} of ${String(totalLocks)} locks (counts reflect the fetched slice).`,
         });
       }
 
@@ -188,8 +201,8 @@ export function createLocksResource(
       return {
         totalLocks,
         truncated,
-        activeLocks: activeLocks.length,
-        blockingLocks: blockingLocks.length,
+        activeLocks: activeCount,
+        blockingLocks: blockingCount,
         activeSessions,
         lockDetails: locks,
         ...(untrustedItems.length > 0

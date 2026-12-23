@@ -15,6 +15,7 @@ import {
   checkRateLimit,
   readBody,
   getClientIp,
+  validateHostHeader,
 } from "../http/security.js";
 import {
   handleProtectedResourceMetadata,
@@ -1552,6 +1553,16 @@ describe("HttpTransport", () => {
       expect(getClientIp(req, transport.config.trustProxy ?? false)).toBe(
         "127.0.0.1",
       );
+    });
+
+    it("should trim whitespace around bracketed IPv6 allowedHosts entries", () => {
+      const req = createMockRequest({
+        headers: { host: "[::1]:3000" },
+      });
+      const res = createMockResponse();
+      expect(
+        validateHostHeader(req, res, { allowedHosts: [" [::1] "] }),
+      ).toBe(true);
     });
 
     it("should fall back to socket address when X-Forwarded-For is missing", () => {
