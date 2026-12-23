@@ -159,7 +159,7 @@ export function generateVacuumSuggestions(
     suggestions.push({
       severity: "info",
       message: truncated
-        ? "Top 20 tables by dead tuples appear healthy, but additional tables were not inspected"
+        ? `Top ${String(vacuumStats.length)} tables by dead tuples appear healthy, but additional tables were not inspected`
         : "Vacuum status is healthy — no action needed",
     });
   }
