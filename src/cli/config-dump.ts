@@ -161,14 +161,17 @@ function buildRedactedOAuthDump(
     rejectBlankCliOption(options.oauthJwksUri, "--oauth-jwks-uri") ??
     nonEmptyEnv(env["OAUTH_JWKS_URI"]) ??
     null;
-  const resourceUriSource =
-    options.oauthResourceUri !== undefined
-      ? "--oauth-resource-uri"
-      : "OAUTH_RESOURCE_URI";
-  const rawResourceUri =
-    rejectBlankCliOption(options.oauthResourceUri, "--oauth-resource-uri") ??
-    nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) ??
-    null;
+  const hasExplicitResourceUri =
+    rejectBlankCliOption(options.oauthResourceUri, "--oauth-resource-uri") !==
+    undefined;
+  const resourceUriSource = hasExplicitResourceUri
+    ? "--oauth-resource-uri"
+    : "OAUTH_RESOURCE_URI";
+  const rawResourceUri = hasExplicitResourceUri
+    ? (options.oauthResourceUri ?? null)
+    : nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) !== undefined
+      ? (env["OAUTH_RESOURCE_URI"] ?? null)
+      : null;
   const resourceUri =
     rawResourceUri !== null
       ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)

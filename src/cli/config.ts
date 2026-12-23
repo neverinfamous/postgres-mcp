@@ -138,21 +138,26 @@ function populateDatabaseFromUrl(
   }
 }
 
+interface ValidatedDbFieldOptions {
+  host: string | undefined;
+  user: string | undefined;
+  database: string | undefined;
+  pgPort: number | undefined;
+}
+
 function populateDatabaseFromFields(
   config: DatabaseConfig,
   options: CliConfigOptions,
   env: NodeJS.ProcessEnv,
+  validated: ValidatedDbFieldOptions,
 ): void {
   config.host =
-    rejectBlankCliOption(options.host, "--host") ??
+    validated.host ??
     nonEmptyEnv(env["PGHOST"]) ??
     nonEmptyEnv(env["POSTGRES_HOST"]) ??
     "localhost";
-  if (options.pgPort !== undefined) {
-    config.port = parseStrictCliInt(String(options.pgPort), "--pg-port", {
-      min: 1,
-      max: 65535,
-    });
+  if (validated.pgPort !== undefined) {
+    config.port = validated.pgPort;
   } else {
     const pgPort = nonEmptyEnv(env["PGPORT"]);
     const portSource = pgPort !== undefined ? "PGPORT" : "POSTGRES_PORT";
@@ -163,14 +168,14 @@ function populateDatabaseFromFields(
     );
   }
   config.username =
-    rejectBlankCliOption(options.user, "--user") ??
+    validated.user ??
     nonEmptyEnv(env["PGUSER"]) ??
     nonEmptyEnv(env["POSTGRES_USER"]) ??
     "postgres";
   config.password =
     options.password ?? env["PGPASSWORD"] ?? env["POSTGRES_PASSWORD"] ?? "";
   config.database =
-    rejectBlankCliOption(options.database, "--database") ??
+    validated.database ??
     nonEmptyEnv(env["PGDATABASE"]) ??
     nonEmptyEnv(env["POSTGRES_DATABASE"]) ??
     "postgres";
@@ -194,22 +199,25 @@ export function buildDatabaseConfig(
   };
 
   const explicitUrl = rejectBlankCliOption(options.postgres, "--postgres");
-  rejectBlankCliOption(options.host, "--host");
-  rejectBlankCliOption(options.user, "--user");
-  rejectBlankCliOption(options.database, "--database");
-  if (options.pgPort !== undefined) {
-    parseStrictCliInt(String(options.pgPort), "--pg-port", {
-      min: 1,
-      max: 65535,
-    });
-  }
+  const validated: ValidatedDbFieldOptions = {
+    host: rejectBlankCliOption(options.host, "--host"),
+    user: rejectBlankCliOption(options.user, "--user"),
+    database: rejectBlankCliOption(options.database, "--database"),
+    pgPort:
+      options.pgPort !== undefined
+        ? parseStrictCliInt(String(options.pgPort), "--pg-port", {
+            min: 1,
+            max: 65535,
+          })
+        : undefined,
+  };
   if (
     explicitUrl !== undefined &&
-    (options.host !== undefined ||
-      options.pgPort !== undefined ||
-      options.user !== undefined ||
+    (validated.host !== undefined ||
+      validated.pgPort !== undefined ||
+      validated.user !== undefined ||
       options.password !== undefined ||
-      options.database !== undefined)
+      validated.database !== undefined)
   ) {
     throw new ValidationError(
       "Cannot combine --postgres with individual connection flags (--host, --pg-port, --user, --password, --database).",
@@ -228,7 +236,7 @@ export function buildDatabaseConfig(
       config.options = { ssl: true };
     }
   } else {
-    populateDatabaseFromFields(config, options, env);
+    populateDatabaseFromFields(config, options, env, validated);
   }
 
   if (options.poolMax !== undefined) {
@@ -257,14 +265,28 @@ export function resolveOAuthClockTolerance(
       max: 3600,
     });
   }
-  const rawTolerance = env["OAUTH_CLOCK_TOLERANCE"];
-  if (rawTolerance !== undefined && rawTolerance.trim() !== "") {
+  const rawTolerance = nonEmptyEnv(env["OAUTH_CLOCK_TOLERANCE"]);
+  if (rawTolerance !== undefined) {
     return parseStrictCliInt(rawTolerance, "OAUTH_CLOCK_TOLERANCE", {
       min: 0,
       max: 3600,
     });
   }
   return 60;
+}
+
+const MAX_OAUTH_RESOURCE_URI_LENGTH = 2048;
+
+function trimAsciiSpaces(raw: string): string {
+  let start = 0;
+  while (start < raw.length && raw.charCodeAt(start) === 0x20) {
+    start++;
+  }
+  let end = raw.length;
+  while (end > start && raw.charCodeAt(end - 1) === 0x20) {
+    end--;
+  }
+  return start === 0 && end === raw.length ? raw : raw.slice(start, end);
 }
 
 function hasForbiddenResourceUriChar(raw: string): boolean {
@@ -284,10 +306,19 @@ function hasForbiddenResourceUriChar(raw: string): boolean {
 
 /**
  * [BOUNDARY]: Validates OAuth 2.1 RFC 9728 `resourceUri` before it is echoed
- * into `WWW-Authenticate: Bearer realm="..."` headers.
+ * into `WWW-Authenticate: Bearer realm="..."` headers. Trims only ASCII spaces
+ * (`0x20`) so leading/trailing CTLs or Unicode separators fail closed, enforces
+ * a 2048-char cap, allows only printable visible ASCII (`0x21–0x7e`, excluding
+ * `"` and `\`), requires `http:`/`https:`, rejects embedded URL credentials
+ * and fragments (RFC 9728 §2), and returns the exact trimmed identifier.
  */
 export function validateOAuthResourceUri(raw: string, label: string): string {
-  const trimmed = raw.trim();
+  const trimmed = trimAsciiSpaces(raw);
+  if (trimmed.length > MAX_OAUTH_RESOURCE_URI_LENGTH) {
+    throw new ValidationError(
+      `Invalid ${label}: exceeds maximum length of ${String(MAX_OAUTH_RESOURCE_URI_LENGTH)} characters.`,
+    );
+  }
   if (hasForbiddenResourceUriChar(trimmed)) {
     throw new ValidationError(
       `Invalid ${label}: contains forbidden quote, backslash, control, whitespace, or non-ASCII characters.`,
@@ -309,6 +340,11 @@ export function validateOAuthResourceUri(raw: string, label: string): string {
   if (parsed.username !== "" || parsed.password !== "") {
     throw new ValidationError(
       `Invalid ${label}: embedded URL credentials are not allowed.`,
+    );
+  }
+  if (parsed.hash !== "" || trimmed.includes("#")) {
+    throw new ValidationError(
+      `Invalid ${label}: URL fragments are not allowed.`,
     );
   }
   return trimmed;
@@ -360,10 +396,9 @@ export async function buildOAuthConfig(
     options.oauthJwksUri,
     "--oauth-jwks-uri",
   );
-  const explicitResourceUri = rejectBlankCliOption(
-    options.oauthResourceUri,
-    "--oauth-resource-uri",
-  );
+  const hasExplicitResourceUri =
+    rejectBlankCliOption(options.oauthResourceUri, "--oauth-resource-uri") !==
+    undefined;
 
   const oauthEnabled =
     options.oauthEnabled ??
@@ -381,12 +416,14 @@ export async function buildOAuthConfig(
   const issuer = explicitIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
   const audience = explicitAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
   let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
-  const resourceUriSource =
-    explicitResourceUri !== undefined
-      ? "--oauth-resource-uri"
-      : "OAUTH_RESOURCE_URI";
-  const rawResourceUri =
-    explicitResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
+  const resourceUriSource = hasExplicitResourceUri
+    ? "--oauth-resource-uri"
+    : "OAUTH_RESOURCE_URI";
+  const rawResourceUri = hasExplicitResourceUri
+    ? options.oauthResourceUri
+    : nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) !== undefined
+      ? env["OAUTH_RESOURCE_URI"]
+      : undefined;
   const resourceUri =
     rawResourceUri !== undefined
       ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)

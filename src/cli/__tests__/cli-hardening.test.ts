@@ -1150,11 +1150,23 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       oauthAudience: "postgres-mcp",
       oauthJwksUri: "https://auth.example.com/jwks",
     };
+    const forbiddenCharRe =
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/;
     const valid = await buildOAuthConfig(
       { ...base, oauthResourceUri: "https://api.example.com/mcp" },
       {},
     );
     expect(valid?.resourceUri).toBe("https://api.example.com/mcp");
+    const validHttp = await buildOAuthConfig(
+      { ...base, oauthResourceUri: "http://localhost:3000/mcp" },
+      {},
+    );
+    expect(validHttp?.resourceUri).toBe("http://localhost:3000/mcp");
+    const validBounds = await buildOAuthConfig(
+      { ...base, oauthResourceUri: "https://api.example.com/!~ok" },
+      {},
+    );
+    expect(validBounds?.resourceUri).toBe("https://api.example.com/!~ok");
 
     await expect(
       buildOAuthConfig({ ...base, oauthResourceUri: "ftp://api.example.com" }, {}),
@@ -1170,9 +1182,7 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
         { ...base, oauthResourceUri: 'https://api.example.com/mcp"injected' },
         {},
       ),
-    ).rejects.toThrow(
-      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
-    );
+    ).rejects.toThrow(forbiddenCharRe);
     await expect(
       buildOAuthConfig({ ...base, oauthResourceUri: "not-a-uri" }, {}),
     ).rejects.toThrow(/valid absolute http:\/\/ or https:\/\/ URI/);
@@ -1189,41 +1199,83 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
         { ...base, oauthResourceUri: "https://api.example.com/mcp\\bad" },
         {},
       ),
-    ).rejects.toThrow(
-      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
-    );
+    ).rejects.toThrow(forbiddenCharRe);
     await expect(
       buildOAuthConfig(
         { ...base, oauthResourceUri: "https://api.example.com/mcp\x9b" },
         {},
       ),
-    ).rejects.toThrow(
-      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
-    );
+    ).rejects.toThrow(forbiddenCharRe);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp\x7f" },
+        {},
+      ),
+    ).rejects.toThrow(forbiddenCharRe);
     await expect(
       buildOAuthConfig(
         { ...base, oauthResourceUri: "https://api.example.com/a b" },
         {},
       ),
-    ).rejects.toThrow(
-      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
-    );
+    ).rejects.toThrow(forbiddenCharRe);
     await expect(
       buildOAuthConfig(
         { ...base, oauthResourceUri: "https://api.example.com/caf\u00e9" },
         {},
       ),
-    ).rejects.toThrow(
-      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
-    );
+    ).rejects.toThrow(forbiddenCharRe);
     await expect(
       buildOAuthConfig(
         { ...base, oauthResourceUri: "https://api.example.com/mcp\u2028bad" },
         {},
       ),
-    ).rejects.toThrow(
-      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    ).rejects.toThrow(forbiddenCharRe);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp\u2028" },
+        {},
+      ),
+    ).rejects.toThrow(forbiddenCharRe);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp\r\n" },
+        {},
+      ),
+    ).rejects.toThrow(forbiddenCharRe);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp#frag" },
+        {},
+      ),
+    ).rejects.toThrow(/URL fragments are not allowed/);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp#" },
+        {},
+      ),
+    ).rejects.toThrow(/URL fragments are not allowed/);
+    await expect(
+      buildOAuthConfig(base, {
+        OAUTH_RESOURCE_URI: "https://api.example.com/mcp\u2028",
+      }),
+    ).rejects.toThrow(forbiddenCharRe);
+    await expect(
+      buildOAuthConfig(base, {
+        OAUTH_RESOURCE_URI: "https://api.example.com/mcp\r\n",
+      }),
+    ).rejects.toThrow(forbiddenCharRe);
+    const exactMaxUri = `https://api.example.com/${"a".repeat(2048 - "https://api.example.com/".length)}`;
+    const exactMax = await buildOAuthConfig(
+      { ...base, oauthResourceUri: exactMaxUri },
+      {},
     );
+    expect(exactMax?.resourceUri).toBe(exactMaxUri);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: `${exactMaxUri}a` },
+        {},
+      ),
+    ).rejects.toThrow(/exceeds maximum length/);
   });
 
   it("wires --trust-proxy-hops and TRUST_PROXY_HOPS with bounds 1..100 across CLI, config file, dump, and HTTP (L3)", () => {
