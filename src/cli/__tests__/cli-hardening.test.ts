@@ -230,6 +230,68 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     }
   });
 
+  it("executes stdio shutdown idempotently and exits 0 on clean teardown", async () => {
+    const stop = vi.fn().mockResolvedValue(undefined);
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const onExit = vi.fn();
+
+    const unregister = registerStdioSignalShutdown(
+      { stop } as never,
+      { disconnect } as never,
+      onExit,
+    );
+    try {
+      process.emit("SIGINT");
+      process.emit("SIGTERM");
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      expect(stop).toHaveBeenCalledTimes(1);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith(0);
+    } finally {
+      unregister();
+    }
+  });
+
+  it("executes HTTP shutdown idempotently and exits 0 on clean teardown", async () => {
+    const httpStop = vi.fn().mockResolvedValue(undefined);
+    const sessionStop = vi.fn().mockResolvedValue(undefined);
+    const setSchemaChangeListener = vi.fn();
+    const dispose = vi.fn();
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const onExit = vi.fn();
+
+    const unregister = registerHttpSignalShutdown(
+      {
+        httpTransport: { stop: httpStop } as never,
+        activeSessionServers: new Set([{ stop: sessionStop } as never]),
+        adapter: {
+          setSchemaChangeListener,
+          disconnect,
+        } as never,
+        auditLogger: null,
+        backupManager: null,
+        systemDb: null,
+        systemDbInitPromise: null,
+        stopHealthPoller: null,
+        sharedSubscriptionManager: { dispose } as never,
+      },
+      onExit,
+    );
+    try {
+      process.emit("SIGINT");
+      process.emit("SIGTERM");
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      expect(httpStop).toHaveBeenCalledTimes(1);
+      expect(sessionStop).toHaveBeenCalledTimes(1);
+      expect(setSchemaChangeListener).toHaveBeenCalledWith(null);
+      expect(dispose).toHaveBeenCalledTimes(1);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(onExit).toHaveBeenCalledWith(0);
+    } finally {
+      unregister();
+    }
+  });
+
   it("outputs structured JSON to stdout for info --json and list-tools --json, and rejects invalid --group", async () => {
     const stdoutChunks: string[] = [];
     const stderrChunks: string[] = [];
@@ -264,6 +326,32 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     expect(listJson["group"]).toBe("core");
     expect(Array.isArray(listJson["tools"])).toBe(true);
     expect((listJson["tools"] as unknown[]).length).toBeGreaterThan(0);
+
+    stdoutChunks.length = 0;
+    await program.parseAsync([
+      "node",
+      "postgres-mcp",
+      "list-tools",
+      "--filter",
+      "core",
+      "--json",
+    ]);
+    const filteredListJson = JSON.parse(stdoutChunks.join("")) as Record<
+      string,
+      unknown
+    >;
+    expect(filteredListJson["filter"]).toBe("core");
+
+    await expect(
+      program.parseAsync([
+        "node",
+        "postgres-mcp",
+        "list-tools",
+        "--filter",
+        "core\x9b31m\u202e",
+        "--json",
+      ]),
+    ).rejects.toThrow(/Unknown tool, group, or preset/);
 
     stdoutChunks.length = 0;
     await program.parseAsync([
