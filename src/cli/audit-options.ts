@@ -94,11 +94,43 @@ function resolveAuditInt(
   return fallback;
 }
 
+function validateExplicitAuditInts(options: CliAuditOptions): void {
+  if (options.auditLogMaxSize !== undefined) {
+    parseStrictCliInt(
+      String(options.auditLogMaxSize),
+      "--audit-log-max-size",
+      { min: 1, max: MAX_AUDIT_LOG_MAX_SIZE_BYTES },
+    );
+  }
+  if (options.auditBackupMaxAge !== undefined) {
+    parseStrictCliInt(
+      String(options.auditBackupMaxAge),
+      "--audit-backup-max-age",
+      { min: 1, max: MAX_AUDIT_BACKUP_MAX_AGE_DAYS },
+    );
+  }
+  if (options.auditBackupMaxCount !== undefined) {
+    parseStrictCliInt(
+      String(options.auditBackupMaxCount),
+      "--audit-backup-max-count",
+      { min: 1, max: MAX_AUDIT_BACKUP_MAX_COUNT },
+    );
+  }
+  if (options.auditBackupMaxDataSize !== undefined) {
+    parseStrictCliInt(
+      String(options.auditBackupMaxDataSize),
+      "--audit-backup-max-data-size",
+      { min: 1, max: MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES },
+    );
+  }
+}
+
 export function buildAuditConfigFromOptions(
   options: CliAuditOptions,
   env: NodeJS.ProcessEnv = process.env,
 ): AuditConfig | undefined {
   const paths = resolveAuditPaths(options, env);
+  validateExplicitAuditInts(options);
   if (!paths) return undefined;
   const { logPath: auditLogPath, readPath: splitReadPath } = paths;
 

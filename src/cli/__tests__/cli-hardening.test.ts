@@ -141,6 +141,24 @@ describe("CLI Hardening: Audit Options, Config File & Dump Parity", () => {
         { AUDIT_LOG_PATH: "/tmp/audit.jsonl", AUDIT_LOG_MAX_SIZE: "0" },
       ),
     ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({ auditLogMaxSize: -1 }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({ auditBackupMaxAge: 0 }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions(
+        { auditLog: "/tmp/audit.jsonl", auditBackupMaxCount: -5 },
+        {},
+      ),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions(
+        { auditLog: "/tmp/audit.jsonl", auditBackupMaxDataSize: 0 },
+        {},
+      ),
+    ).toThrow(ValidationError);
 
     const cfg = buildAuditConfigFromOptions(
       {},
