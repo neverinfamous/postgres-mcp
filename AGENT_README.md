@@ -40,7 +40,7 @@ postgres-mcp/
 │   ├── dashboards/ (6 files)                     # Portable Datadog JSON dashboard templates for postgres-mcp
 │   ├── enterprise-ha-postgres/ (5 files)         # Primary/hot-standby PostgreSQL HA replication and Datadog stack
 │   ├── full-observability-ecosystem/ (16 files)  # Full Prometheus, Grafana, Loki, Alloy, and Datadog observability stack
-│   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.3 OAuth 2.1 Compose stack and realm export
+│   └── oauth-keycloak/ (3 files)                 # Local Keycloak 26.8.4 OAuth 2.1 Compose stack and realm export
 ├── releases/ (17 files)                          # Release notes archive
 ├── scripts/                                      # Build and documentation generation scripts
 │   ├── code-map-ts-hook.ts                       # Confined Node TS-resolution hook and bounded file I/O for code-map codegen

@@ -415,7 +415,7 @@ This implementation follows:
 
 The server exposes metadata at `/.well-known/oauth-protected-resource`.
 
-> **Note for Keycloak users:** Add an **Audience mapper** to your client (Client → Client scopes → dedicated scope → Add mapper → Audience) to include the correct `aud` claim in tokens. Reviewed against Keycloak 26.8.3; in dev mode on Keycloak 26.6+ use `--http-host=0.0.0.0` if running in a container. For a turnkey local Keycloak 26.8.3 Compose stack, see [`examples/oauth-keycloak/`](examples/oauth-keycloak/README.md).
+> **Note for Keycloak users:** Add an **Audience mapper** to your client (Client → Client scopes → dedicated scope → Add mapper → Audience) to include the correct `aud` claim in tokens. Reviewed against Keycloak 26.8.4; in dev mode on Keycloak 26.6+ use `--http-host=0.0.0.0` if running in a container. For a turnkey local Keycloak 26.8.4 Compose stack, see [`examples/oauth-keycloak/`](examples/oauth-keycloak/README.md).
 
 > [!NOTE]
 > **Per-tool scope enforcement:** Scopes are enforced at the tool level — each tool group maps to a required scope (`read`, `write`, or `admin`). When OAuth is enabled, every tool invocation checks the calling token's scopes before execution. When OAuth is not configured, scope checks are skipped entirely.

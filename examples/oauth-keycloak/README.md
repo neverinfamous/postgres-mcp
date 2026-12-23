@@ -1,6 +1,6 @@
 # Keycloak OAuth 2.1 Local Development Guide
 
-Run `postgres-mcp` over Streamable HTTP with full OAuth 2.1 JWT/JWKS validation backed by **Keycloak 26.8.3**.
+Run `postgres-mcp` over Streamable HTTP with full OAuth 2.1 JWT/JWKS validation backed by **Keycloak 26.8.4**.
 
 > [!WARNING]
 > This setup is for **local development only** (`start-dev`, plaintext loopback issuer, and a sample dev client secret). See the production hardening checklist at the bottom before exposing over a network.
@@ -9,7 +9,7 @@ Run `postgres-mcp` over Streamable HTTP with full OAuth 2.1 JWT/JWKS validation 
 
 ## Included Files
 
-- [`docker-compose.yml`](./docker-compose.yml) — Launches PostgreSQL 18, Keycloak 26.8.3 (`:8080`) with realm auto-import, and `postgres-mcp` (`:3000`) sharing Keycloak's loopback network namespace.
+- [`docker-compose.yml`](./docker-compose.yml) — Launches PostgreSQL 18, Keycloak 26.8.4 (`:8080`) with realm auto-import, and `postgres-mcp` (`:3000`) sharing Keycloak's loopback network namespace.
 - [`realm-export.json`](./realm-export.json) — Pre-configured `postgres-mcp` realm defining the 4 access scopes (`read`, `write`, `admin`, `full`), the confidential `postgres-mcp-client` service-account client, and an OIDC Audience Mapper setting `aud: "postgres-mcp-client"`.
 
 ---
@@ -28,7 +28,7 @@ Wait until `pg-oauth-dev-db`, `pg-keycloak-dev` (`9000/health/ready`), and `pg-m
 
 ## Option B: Local Keycloak Binary + Host `postgres-mcp`
 
-If you already run Keycloak 26.8.3 locally on the host:
+If you already run Keycloak 26.8.4 locally on the host:
 
 ```bash
 # Terminal 1: Start Keycloak in dev mode importing realm-export.json

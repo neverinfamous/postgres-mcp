@@ -316,7 +316,7 @@ docker run --rm -p 3000:3000 \
   --transport http --port 3000
 ```
 
-> **Note:** `postgres-mcp` enforces HTTPS and DNS-pinned SSRF protection on non-loopback OAuth discovery/JWKS URLs (so container-bridge `http://keycloak:8080/...` URLs are rejected). For turnkey local Docker dev with Keycloak 26.8.3, use [`examples/oauth-keycloak/`](https://github.com/neverinfamous/postgres-mcp/tree/main/examples/oauth-keycloak) (`network_mode: service:keycloak` + `--http-host=0.0.0.0`). When both `MCP_AUTH_TOKEN` and `OAUTH_ENABLED` are set, OAuth 2.1 takes precedence.
+> **Note:** `postgres-mcp` enforces HTTPS and DNS-pinned SSRF protection on non-loopback OAuth discovery/JWKS URLs (so container-bridge `http://keycloak:8080/...` URLs are rejected). For turnkey local Docker dev with Keycloak 26.8.4, use [`examples/oauth-keycloak/`](https://github.com/neverinfamous/postgres-mcp/tree/main/examples/oauth-keycloak) (`network_mode: service:keycloak` + `--http-host=0.0.0.0`). When both `MCP_AUTH_TOKEN` and `OAUTH_ENABLED` are set, OAuth 2.1 takes precedence.
 
 ### Streamable HTTP (`MCP 2025-11-25`) & Endpoints
 
