@@ -431,6 +431,25 @@ describe("Extension setup prompts", () => {
     expect(maxValidResult).toContain("vector(16000)");
   });
 
+  it("pg_setup_pgvector should fall back on invalid contentType and prototype distanceMetric keys", async () => {
+    const prompt = prompts.find((p) => p.name === "pg_setup_pgvector")!;
+    const badContent = (await prompt.handler(
+      { contentType: "docs; DROP TABLE users; --" },
+      mockContext,
+    )) as string;
+    expect(badContent).toContain("CREATE TABLE documents (");
+    expect(badContent).not.toContain("DROP TABLE users");
+
+    for (const protoKey of ["toString", "constructor", "valueOf"]) {
+      const protoResult = (await prompt.handler(
+        { distanceMetric: protoKey },
+        mockContext,
+      )) as string;
+      expect(protoResult).toContain("Distance Metric: cosine");
+      expect(protoResult).toContain("vector_cosine_ops");
+    }
+  });
+
   it("pg_setup_postgis should provide PostGIS setup guidance", async () => {
     const prompt = prompts.find((p) => p.name === "pg_setup_postgis")!;
     const result = (await prompt.handler({}, mockContext)) as string;
@@ -524,6 +543,37 @@ describe("Health and optimization prompts", () => {
     const result = (await prompt.handler({}, mockContext)) as string;
 
     expect(result.toLowerCase()).toContain("extension");
+  });
+
+  it("pg_extension_setup should sanitize invalid names, map pgvector to vector, and quote non-lowercase identifiers", async () => {
+    const prompt = prompts.find((p) => p.name === "pg_extension_setup")!;
+
+    for (const bad of [
+      "ext; DROP TABLE users; --",
+      "ext\n# injected",
+      "-leading-dash",
+      "a".repeat(64),
+    ]) {
+      const fallback = (await prompt.handler(
+        { extensionName: bad },
+        mockContext,
+      )) as string;
+      expect(fallback).toContain("# Extension Setup Guide - pg_stat_statements");
+      expect(fallback).not.toContain(bad);
+    }
+
+    const pgvector = (await prompt.handler(
+      { extensionName: "pgvector" },
+      mockContext,
+    )) as string;
+    expect(pgvector).toContain("CREATE EXTENSION IF NOT EXISTS vector;");
+    expect(pgvector).toContain("WHERE name = 'vector'");
+
+    const mixedCase = (await prompt.handler(
+      { extensionName: "MyExt" },
+      mockContext,
+    )) as string;
+    expect(mixedCase).toContain('CREATE EXTENSION IF NOT EXISTS "MyExt";');
   });
 });
 

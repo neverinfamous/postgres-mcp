@@ -1288,4 +1288,27 @@ describe("enforceHttpRpcScopeGuard", () => {
       await server.close();
     }
   });
+
+  it("skips schema debounce timer when only postgres://health is subscribed", async () => {
+    vi.useFakeTimers();
+    const mgr = new SubscriptionManager(null, { debounceMs: 100 });
+    const sendUpdated = vi.fn().mockResolvedValue(undefined);
+    const fakeServer = {
+      server: { sendResourceUpdated: sendUpdated },
+    } as unknown as McpServer;
+    mgr.registerSessionServer("s1", fakeServer);
+    mgr.subscribe("postgres://health", "s1");
+
+    try {
+      await mgr.notifySchemaSubscribers({
+        targets: [{ schema: "public", table: "users" }],
+      });
+      await vi.advanceTimersByTimeAsync(250);
+      expect(sendUpdated).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      mgr.dispose();
+      vi.useRealTimers();
+    }
+  });
 });

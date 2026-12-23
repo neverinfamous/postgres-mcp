@@ -119,6 +119,67 @@ export function startBackgroundSystemDb(
   return { systemDb, initPromise };
 }
 
+function readMetricsResource(adapter: DatabaseAdapter): {
+  contents: { uri: string; mimeType: string; text: string }[];
+  ttlMs: number;
+  cacheScope: "private";
+} {
+  const authCtx = getAuthContext();
+  if (authCtx?.authenticated) {
+    try {
+      authorizeResourceRead(
+        authCtx,
+        "postgres://metrics",
+        adapter.getConnectedDatabaseName(),
+      );
+    } catch (err: unknown) {
+      if (isOAuthError(err)) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InvalidRequest,
+          `Forbidden: ${sanitizeLogText(err.message)}`,
+        );
+      }
+      throw err;
+    }
+  }
+
+  try {
+    const summary = metrics.getSummary();
+    const text = stringifyWithTokenEstimate(summary);
+    metrics.recordResourceRead(
+      "postgres://metrics",
+      Buffer.byteLength(text, "utf8"),
+    );
+
+    return {
+      contents: [
+        {
+          uri: "postgres://metrics",
+          mimeType: "application/json",
+          text,
+        },
+      ],
+      ttlMs: 0,
+      cacheScope: "private" as const,
+    };
+  } catch (err: unknown) {
+    if (err instanceof ProtocolError) {
+      throw err;
+    }
+    const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
+    throw new ProtocolError(
+      ProtocolErrorCode.InternalError,
+      fenceUntrustedContent(
+        sanitizeLogText(redactPgSqlLiterals(rawMessage)),
+        4096,
+      ),
+    );
+  }
+}
+
 export function registerMetricsResource(
   server: McpServer,
   adapter: DatabaseAdapter,
@@ -142,61 +203,7 @@ export function registerMetricsResource(
       annotations: { audience: ["user", "assistant"], priority: 0.7 },
       cacheHint: { ttlMs: 0, cacheScope: "private" },
     },
-    () => {
-      const authCtx = getAuthContext();
-      if (authCtx?.authenticated) {
-        try {
-          authorizeResourceRead(
-            authCtx,
-            "postgres://metrics",
-            adapter.getConnectedDatabaseName(),
-          );
-        } catch (err: unknown) {
-          if (isOAuthError(err)) {
-            throw new ProtocolError(
-              ProtocolErrorCode.InvalidRequest,
-              `Forbidden: ${sanitizeLogText(err.message)}`,
-            );
-          }
-          throw err;
-        }
-      }
-
-      try {
-        const summary = metrics.getSummary();
-        const text = stringifyWithTokenEstimate(summary);
-        metrics.recordResourceRead(
-          "postgres://metrics",
-          Buffer.byteLength(text, "utf8"),
-        );
-
-        return {
-          contents: [
-            {
-              uri: "postgres://metrics",
-              mimeType: "application/json",
-              text,
-            },
-          ],
-          ttlMs: 0,
-          cacheScope: "private" as const,
-        };
-      } catch (err: unknown) {
-        if (err instanceof ProtocolError) {
-          throw err;
-        }
-        const rawMessage = (
-          err instanceof Error ? err.message : String(err)
-        ).slice(0, 8192);
-        throw new ProtocolError(
-          ProtocolErrorCode.InternalError,
-          fenceUntrustedContent(
-            sanitizeLogText(redactPgSqlLiterals(rawMessage)),
-            4096,
-          ),
-        );
-      }
-    },
+    () => readMetricsResource(adapter),
   );
 
   if (!quiet) {

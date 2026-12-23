@@ -202,21 +202,7 @@ function fenceVacuumOutput(
   };
 }
 
-export function createVacuumResource(
-  adapter: PostgresAdapter,
-): ResourceDefinition {
-  return {
-    uri: "postgres://vacuum",
-    name: "Vacuum Status",
-    description:
-      "Vacuum statistics, dead tuples, and transaction ID wraparound warnings",
-    mimeType: "application/json",
-    annotations: MEDIUM_PRIORITY,
-    ttlMs: 0,
-    cacheScope: "private",
-    handler: async (_uri: string, _context: RequestContext) => {
-      const [vacuumResult, wraparoundResult] = await Promise.all([
-        adapter.executeQuery(`
+const VACUUM_STATS_QUERY = `
                 SELECT
                     schemaname, relname, last_vacuum, last_autovacuum,
                     last_analyze, last_autoanalyze, vacuum_count,
@@ -232,8 +218,9 @@ export function createVacuumResource(
                 WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
                 ORDER BY n_dead_tup DESC, schemaname, relname
                 LIMIT 21
-            `),
-        adapter.executeQuery(`
+            `;
+
+const WRAPAROUND_QUERY = `
                 SELECT
                     datname,
                     age(datfrozenxid) as xid_age,
@@ -241,7 +228,24 @@ export function createVacuumResource(
                     round(100.0 * age(datfrozenxid) / 2147483648, 2) as percent_toward_wraparound
                 FROM pg_database
                 WHERE datname = current_database()
-            `),
+            `;
+
+export function createVacuumResource(
+  adapter: PostgresAdapter,
+): ResourceDefinition {
+  return {
+    uri: "postgres://vacuum",
+    name: "Vacuum Status",
+    description:
+      "Vacuum statistics, dead tuples, and transaction ID wraparound warnings",
+    mimeType: "application/json",
+    annotations: MEDIUM_PRIORITY,
+    ttlMs: 0,
+    cacheScope: "private",
+    handler: async (_uri: string, _context: RequestContext) => {
+      const [vacuumResult, wraparoundResult] = await Promise.all([
+        adapter.executeQuery(VACUUM_STATS_QUERY),
+        adapter.executeQuery(WRAPAROUND_QUERY),
       ]);
       const rawVacuumRows = vacuumResult.rows ?? [];
       const truncated = rawVacuumRows.length > 20;

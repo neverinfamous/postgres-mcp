@@ -319,7 +319,13 @@ export class SubscriptionManager {
   public async notifySchemaSubscribers(
     event: SchemaChangeEvent = { targets: "all" },
   ): Promise<void> {
-    if (this.subscriptions.size === 0) return;
+    if (
+      !this.subscriptions.has("postgres://schema") &&
+      !this.subscriptions.has("postgres://tables") &&
+      !this.tableIndex.hasSubscriptions
+    ) {
+      return;
+    }
     if (this.debounceMs <= 0) {
       await this.dispatchSchemaNotifications(event);
       return;

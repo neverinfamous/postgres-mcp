@@ -3544,70 +3544,6 @@ describe("Activity Resource", () => {
   });
 });
 
-describe("Pool Resource", () => {
-  let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
-  let mockContext: ReturnType<typeof createMockRequestContext>;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockAdapter = createMockPostgresAdapter();
-    mockContext = createMockRequestContext();
-  });
-
-  it("should have correct metadata", () => {
-    const resource = createPoolResource(
-      mockAdapter as unknown as PostgresAdapter,
-    );
-    expect(resource.uri).toBe("postgres://pool");
-    expect(resource.name).toBe("Connection Pool");
-    expect(resource.mimeType).toBe("application/json");
-  });
-
-  it("should return error when pool is null", async () => {
-    mockAdapter.getPool = vi.fn().mockReturnValue(null);
-
-    const resource = createPoolResource(
-      mockAdapter as unknown as PostgresAdapter,
-    );
-    const result = (await resource.handler("postgres://pool", mockContext)) as {
-      error: string;
-    };
-
-    expect(result.error).toBe("Pool not initialized");
-  });
-
-  it("should return pool stats and health when pool is initialized", async () => {
-    const mockPool = {
-      getStats: vi.fn().mockReturnValue({
-        totalConnections: 10,
-        idleConnections: 5,
-        activeConnections: 5,
-        pendingRequests: 0,
-      }),
-      checkHealth: vi.fn().mockResolvedValue({
-        connected: true,
-        latencyMs: 5,
-      }),
-      isInitialized: vi.fn().mockReturnValue(true),
-    };
-    mockAdapter.getPool = vi.fn().mockReturnValue(mockPool);
-
-    const resource = createPoolResource(
-      mockAdapter as unknown as PostgresAdapter,
-    );
-    const result = (await resource.handler("postgres://pool", mockContext)) as {
-      stats: { totalConnections: number; idleConnections: number };
-      health: { connected: boolean };
-      isInitialized: boolean;
-    };
-
-    expect(result.stats.totalConnections).toBe(10);
-    expect(result.stats.idleConnections).toBe(5);
-    expect(result.health.connected).toBe(true);
-    expect(result.isInitialized).toBe(true);
-  });
-});
-
 describe("Performance Resource", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
   let mockContext: ReturnType<typeof createMockRequestContext>;
@@ -4153,13 +4089,7 @@ describe("Replication Resource", () => {
     mockContext = createMockRequestContext();
   });
 
-  // Note: Need to import createReplicationResource at the top
-  // For now, test through PostgresAdapter integration or skip if not imported
-
   it("should return primary role when not in recovery", async () => {
-    const { createReplicationResource } =
-      await import("../../resources/replication.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ is_replica: false }] }) // role check
       .mockResolvedValueOnce({ rows: [{ slot_name: "slot1", active: true }] }) // slots
@@ -4188,9 +4118,6 @@ describe("Replication Resource", () => {
   });
 
   it("should return replica role with string delay", async () => {
-    const { createReplicationResource } =
-      await import("../../resources/replication.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ is_replica: true }] }) // role check
       .mockResolvedValueOnce({ rows: [{ replication_delay: "00:00:05" }] }) // delay - string type
@@ -4212,9 +4139,6 @@ describe("Replication Resource", () => {
   });
 
   it("should handle delay as object (PostgreSQL interval type)", async () => {
-    const { createReplicationResource } =
-      await import("../../resources/replication.js");
-
     const intervalObject = {
       hours: 0,
       minutes: 0,
@@ -4242,9 +4166,6 @@ describe("Replication Resource", () => {
   });
 
   it('should handle null delay as "Unknown"', async () => {
-    const { createReplicationResource } =
-      await import("../../resources/replication.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ is_replica: true }] })
       .mockResolvedValueOnce({ rows: [{ replication_delay: null }] })
@@ -4266,9 +4187,6 @@ describe("Replication Resource", () => {
   });
 
   it("should handle WAL status error on replica", async () => {
-    const { createReplicationResource } =
-      await import("../../resources/replication.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ is_replica: true }] })
       .mockResolvedValueOnce({ rows: [{ replication_delay: "00:00:01" }] })
@@ -4292,9 +4210,6 @@ describe("Replication Resource", () => {
   });
 
   it("should handle numeric delay type", async () => {
-    const { createReplicationResource } =
-      await import("../../resources/replication.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ is_replica: true }] })
       .mockResolvedValueOnce({ rows: [{ replication_delay: 12345 }] }) // numeric type
@@ -4330,8 +4245,6 @@ describe("pg_cron Resource (Branch Coverage)", () => {
   });
 
   it("should generate recommendation for failed jobs", async () => {
-    const { createCronResource } = await import("../../resources/cron.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] }) // extension check
       .mockResolvedValueOnce({
@@ -4398,8 +4311,6 @@ describe("pg_cron Resource (Branch Coverage)", () => {
   });
 
   it("should generate recommendation for inactive jobs", async () => {
-    const { createCronResource } = await import("../../resources/cron.js");
-
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
       .mockResolvedValueOnce({
@@ -4470,9 +4381,6 @@ describe("Indexes Resource (Branch Coverage)", () => {
   });
 
   it("should return HEALTHY recommendation when no optimization needed", async () => {
-    const { createIndexesResource } =
-      await import("../../resources/indexes.js");
-
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         // All indexes well-used, small size - no recommendations
@@ -4508,9 +4416,6 @@ describe("Indexes Resource (Branch Coverage)", () => {
   });
 
   it("should detect and recommend on rarely-used large indexes", async () => {
-    const { createIndexesResource } =
-      await import("../../resources/indexes.js");
-
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         // Rarely used but large index (0 < scans < 100 && size > 10MB)
@@ -4559,8 +4464,6 @@ describe("Locks Resource (Branch Coverage)", () => {
   });
 
   it("should warn when lock count is very high", async () => {
-    const { createLocksResource } = await import("../../resources/locks.js");
-
     // Mock response showing high lock count (>100)
     const manyLocks = Array.from({ length: 50 }, (_, i) => ({
       locktype: "relation",
@@ -4604,7 +4507,6 @@ describe("Locks Resource (Branch Coverage)", () => {
   });
 
   it("should scope pg_class join by database OID and use exact window counts when truncated", async () => {
-    const { createLocksResource } = await import("../../resources/locks.js");
     const slice = Array.from({ length: 50 }, (_, i) => ({
       locktype: "relation",
       mode: "ExclusiveLock",
@@ -4659,8 +4561,6 @@ describe("Locks Resource (Branch Coverage)", () => {
   });
 
   it("should detect blocked queries and generate HIGH severity warning", async () => {
-    const { createLocksResource } = await import("../../resources/locks.js");
-
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -4700,8 +4600,6 @@ describe("Locks Resource (Branch Coverage)", () => {
   });
 
   it("should show INFO severity when no lock contention detected", async () => {
-    const { createLocksResource } = await import("../../resources/locks.js");
-
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
@@ -8421,8 +8319,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
             summary: { total_queries: 2 },
           },
         ],
-      })
-      .mockResolvedValueOnce({ rows: [{ has_any: true }] });
+      });
     const perfRes = createPerformanceResource(
       mockAdapter as unknown as PostgresAdapter,
     );

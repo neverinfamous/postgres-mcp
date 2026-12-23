@@ -46,7 +46,7 @@ function mapLockRow(
   rawUntrusted: string[],
   nonce: string,
 ): LockRow {
-  const appName = sanitizeLogText(asString(row["application_name"]));
+  const appName = sanitizeLogText(asString(row["application_name"]).slice(0, 8192));
   const queryPreview = sanitizeLogText(
     redactPgSqlLiterals(asString(row["query_preview"]).slice(0, 8192)),
   ).substring(0, 100);

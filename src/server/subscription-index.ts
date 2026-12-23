@@ -114,6 +114,10 @@ export class TableSubscriptionIndex {
     }
   }
 
+  public get hasSubscriptions(): boolean {
+    return this.qualified.size > 0 || this.unqualified.size > 0;
+  }
+
   public clear(): void {
     this.qualified.clear();
     this.unqualified.clear();

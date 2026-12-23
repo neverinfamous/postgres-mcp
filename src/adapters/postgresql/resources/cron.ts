@@ -146,6 +146,7 @@ async function fetchCronJobs(
   return { jobs, truncated, totalJobs, activeJobs };
 }
 
+// [INVARIANT]: Keep single-pass DISTINCT ON + JOIN top_jobs (not CROSS JOIN LATERAL) because pg_cron's cron.job_run_details only has PRIMARY KEY (runid) and no (jobid, start_time DESC, runid DESC) index.
 const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        SELECT
          COUNT(*) FILTER (WHERE start_time > NOW() - INTERVAL '7 days')::int as total_recent,
@@ -271,7 +272,7 @@ async function populateCronData(
     if (lastRun) {
       job.lastRunTime = lastRun.time;
       // [BOUNDARY]: Sanitize and nonce-fence status alongside other cron.* text columns.
-      const cleanStatus = sanitizeLogText(lastRun.status);
+      const cleanStatus = sanitizeLogText(lastRun.status.slice(0, 8192));
       job.lastRunStatus =
         cleanStatus === ""
           ? ""
