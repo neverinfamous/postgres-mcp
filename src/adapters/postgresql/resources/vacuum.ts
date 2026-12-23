@@ -11,6 +11,7 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import {
+  DEFAULT_VACUUM_THRESHOLDS,
   generateVacuumSuggestions,
   tryQuoteCatalogTarget,
 } from "../../../utils/resource-suggestions.js";
@@ -99,14 +100,14 @@ function buildVacuumWarnings(
 ): VacuumWarning[] {
   const warnings: VacuumWarning[] = [];
 
-  if (pctWraparound > 75) {
+  if (pctWraparound > DEFAULT_VACUUM_THRESHOLDS.wraparoundCriticalPct) {
     warnings.push({
       severity: "CRITICAL",
       message: `Transaction ID wraparound at ${pctWraparound.toString()}%`,
       recommendation:
         "Run VACUUM FREEZE immediately to prevent database shutdown",
     });
-  } else if (pctWraparound > 50) {
+  } else if (pctWraparound > DEFAULT_VACUUM_THRESHOLDS.wraparoundWarningPct) {
     warnings.push({
       severity: "HIGH",
       message: `Transaction ID wraparound at ${pctWraparound.toString()}%`,
@@ -123,7 +124,7 @@ function buildVacuumWarnings(
           ? 1
           : 0;
     const deadPct = table.dead_tuple_percent;
-    if (deadRatio >= 0.2) {
+    if (deadRatio >= DEFAULT_VACUUM_THRESHOLDS.deadTupleRatioWarning) {
       const quoted = tryQuoteCatalogTarget(table.schemaname, table.relname);
       warnings.push({
         severity: "MEDIUM",

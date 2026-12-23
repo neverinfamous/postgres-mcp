@@ -83,9 +83,15 @@ export function resolveHttpBindAndIoConfig(
 
   rejectBlankCliOption(options.authToken, "--auth-token");
 
-  const validIoRoots = (options.allowedIoRoots ?? [])
-    .map((root) => root.trim())
-    .filter((root) => root !== "" && isAbsolute(root));
+  const validIoRoots = (options.allowedIoRoots ?? []).map((root) => {
+    const trimmed = root.trim();
+    if (trimmed === "" || !isAbsolute(trimmed)) {
+      throw new ConfigurationError(
+        "CRITICAL SECURITY ERROR: Every ALLOWED_IO_ROOTS (--allowed-io-roots) entry must be a non-empty absolute directory path.",
+      );
+    }
+    return trimmed;
+  });
   if (validIoRoots.length === 0) {
     throw new ConfigurationError(
       "CRITICAL SECURITY ERROR: HTTP transport requires ALLOWED_IO_ROOTS (--allowed-io-roots) to be configured with at least one absolute directory path.",

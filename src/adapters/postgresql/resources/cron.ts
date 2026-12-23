@@ -77,6 +77,8 @@ function createEmptyCronData(): CronResourceData {
   };
 }
 
+const MAX_CRON_JOBS = 100;
+
 async function fetchCronJobs(
   adapter: PostgresAdapter,
   rawUntrusted: string[],
@@ -87,7 +89,6 @@ async function fetchCronJobs(
   totalJobs: number | null;
   activeJobs: number | null;
 }> {
-  const MAX_CRON_JOBS = 100;
   const jobsResult = await adapter.executeQuery(
     `SELECT jobid, LEFT(jobname, 256) as jobname, LEFT(schedule, 128) as schedule, LEFT(command, 4096) as command, LEFT(nodename, 256) as nodename, nodeport, database, username, active,
             COUNT(*) OVER ()::int as total_jobs,
@@ -153,7 +154,7 @@ const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        FROM cron.job_run_details
      ),
      top_jobs AS (
-       SELECT jobid FROM cron.job ORDER BY jobid LIMIT 100
+       SELECT jobid FROM cron.job ORDER BY jobid LIMIT ${String(MAX_CRON_JOBS)}
      ),
      last_runs AS (
        SELECT DISTINCT ON (r.jobid)

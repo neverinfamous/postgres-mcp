@@ -76,6 +76,60 @@ export const DEFAULT_VACUUM_THRESHOLDS: VacuumThresholds = {
   wraparoundWarningPct: 50,
 };
 
+function appendTableVacuumSuggestions(
+  table: VacuumStatsRow,
+  thresholds: VacuumThresholds,
+  suggestions: Suggestion[],
+): void {
+  if (table.n_live_tup === 0 && table.n_dead_tup === 0) return;
+
+  const deadRatio =
+    table.n_live_tup > 0
+      ? table.n_dead_tup / table.n_live_tup
+      : table.n_dead_tup > 0
+        ? 1
+        : 0;
+
+  const qualified = `${table.schemaname}.${table.relname}`;
+  let quotedTarget: string | null | undefined;
+  const getQuotedTarget = (): string | null => {
+    if (quotedTarget === undefined) {
+      quotedTarget = tryQuoteCatalogTarget(table.schemaname, table.relname);
+    }
+    return quotedTarget;
+  };
+
+  if (deadRatio >= thresholds.deadTupleRatioCritical) {
+    const target = getQuotedTarget();
+    suggestions.push({
+      severity: "critical",
+      message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples (${String(table.n_dead_tup)} dead / ${String(table.n_live_tup)} live)`,
+      ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
+    });
+  } else if (deadRatio >= thresholds.deadTupleRatioWarning) {
+    const target = getQuotedTarget();
+    suggestions.push({
+      severity: "warning",
+      message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples`,
+      ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
+    });
+  }
+
+  if (
+    thresholds.neverVacuumedWarning &&
+    table.last_vacuum === null &&
+    table.last_autovacuum === null &&
+    table.n_live_tup > 100
+  ) {
+    const target = getQuotedTarget();
+    suggestions.push({
+      severity: "warning",
+      message: `${qualified}: Never vacuumed (${String(table.n_live_tup)} live rows)`,
+      ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
+    });
+  }
+}
+
 /**
  * Generate actionable suggestions from vacuum resource data.
  * Deterministic, threshold-based, and terse for token efficiency.
@@ -106,53 +160,7 @@ export function generateVacuumSuggestions(
   }
 
   for (const table of vacuumStats) {
-    if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
-
-    const deadRatio =
-      table.n_live_tup > 0
-        ? table.n_dead_tup / table.n_live_tup
-        : table.n_dead_tup > 0
-          ? 1
-          : 0;
-
-    const qualified = `${table.schemaname}.${table.relname}`;
-    let quotedTarget: string | null | undefined;
-    const getQuotedTarget = (): string | null => {
-      if (quotedTarget === undefined) {
-        quotedTarget = tryQuoteCatalogTarget(table.schemaname, table.relname);
-      }
-      return quotedTarget;
-    };
-
-    if (deadRatio >= thresholds.deadTupleRatioCritical) {
-      const target = getQuotedTarget();
-      suggestions.push({
-        severity: "critical",
-        message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples (${String(table.n_dead_tup)} dead / ${String(table.n_live_tup)} live)`,
-        ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
-      });
-    } else if (deadRatio >= thresholds.deadTupleRatioWarning) {
-      const target = getQuotedTarget();
-      suggestions.push({
-        severity: "warning",
-        message: `${qualified}: ${String(Math.round(deadRatio * 100))}% dead tuples`,
-        ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
-      });
-    }
-
-    if (
-      thresholds.neverVacuumedWarning &&
-      table.last_vacuum === null &&
-      table.last_autovacuum === null &&
-      table.n_live_tup > 100
-    ) {
-      const target = getQuotedTarget();
-      suggestions.push({
-        severity: "warning",
-        message: `${qualified}: Never vacuumed (${String(table.n_live_tup)} live rows)`,
-        ...(target !== null ? { action: `VACUUM ANALYZE ${target};` } : {}),
-      });
-    }
+    appendTableVacuumSuggestions(table, thresholds, suggestions);
   }
 
   if (suggestions.length === 0) {

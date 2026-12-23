@@ -102,7 +102,9 @@ function buildLockWarnings(
   if (totalLocks > 100) {
     warnings.push({
       severity: "MEDIUM",
-      message: `High number of locks (${totalLocks.toString()}) - showing top 50`,
+      message: hasExactCounts
+        ? `High number of locks (${totalLocks.toString()}) - showing top ${String(shownCount)}`
+        : `High number of locks (${totalLocks.toString()}) - showing top ${String(shownCount)} (counts reflect the fetched slice)`,
       recommendation:
         "May indicate lock contention or long-running transactions",
     });
