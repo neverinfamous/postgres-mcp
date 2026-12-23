@@ -92,8 +92,8 @@ function mapReadError(err: unknown, label: string, displayPath: string): never {
 
 /**
  * [BOUNDARY]: Reads a regular non-symlink file with unconditional `lstatSync`,
- * ancestor symlink checks, `O_NOFOLLOW`, `fstatSync` identity verification,
- * and a bounded `readSync` loop capped at `maxBytes`.
+ * ancestor symlink checks, `O_NOFOLLOW` | `O_NONBLOCK`, `fstatSync` identity
+ * verification, and a bounded `readSync` loop capped at `maxBytes`.
  */
 export function readBoundedRegularFile(
   filePath: string,

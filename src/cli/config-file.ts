@@ -17,6 +17,7 @@ import {
   readBoundedRegularFile,
 } from "./bounded-file-reader.js";
 import type { CliEcosystemOptions } from "./ecosystem-options.js";
+import { TRUST_PROXY_HOPS_BOUNDS } from "./option-parsers.js";
 
 export { buildRedactedConfigDump } from "./config-dump.js";
 
@@ -66,7 +67,12 @@ export const ConfigFileSchema = z
     stateless: z.boolean().optional(),
     enableHsts: z.boolean().optional(),
     trustProxy: z.boolean().optional(),
-    trustProxyHops: z.number().int().min(1).max(100).optional(),
+    trustProxyHops: z
+      .number()
+      .int()
+      .min(TRUST_PROXY_HOPS_BOUNDS.min)
+      .max(TRUST_PROXY_HOPS_BOUNDS.max)
+      .optional(),
     oauthEnabled: z.boolean().optional(),
     oauthIssuer: z.string().trim().min(1).optional(),
     oauthAudience: z.string().trim().min(1).optional(),

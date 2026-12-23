@@ -11,6 +11,7 @@ import { ValidationError } from "../types/errors.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 import {
+  TRUST_PROXY_HOPS_BOUNDS,
   nonEmptyEnv,
   parseStrictCliInt,
   parseStrictEnvBoolean,
@@ -104,7 +105,7 @@ export const INT_RESULT_FLAGS: ReadonlyMap<
   ["--audit-backup-max-count", { key: "auditBackupMaxCount", bounds: { min: 1, max: 100_000 } }],
   ["--audit-backup-max-data-size", { key: "auditBackupMaxDataSize", bounds: { min: 1, max: 1_073_741_824 } }],
   ["--metrics-port", { key: "metricsPort", bounds: { min: 1, max: 65535 } }],
-  ["--trust-proxy-hops", { key: "trustProxyHops", bounds: { min: 1, max: 100 } }],
+  ["--trust-proxy-hops", { key: "trustProxyHops", bounds: TRUST_PROXY_HOPS_BOUNDS }],
 ]);
 
 export const STRING_ACC_FLAGS: ReadonlyMap<

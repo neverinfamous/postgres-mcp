@@ -47,6 +47,11 @@ export interface IntBounds {
   max?: number;
 }
 
+export const TRUST_PROXY_HOPS_BOUNDS = {
+  min: 1,
+  max: 100,
+} as const satisfies IntBounds;
+
 /**
  * [INTENT]: Parse a non-negative integer string with strict bounds checking.
  * [INVARIANT]: Rejects decimals, scientific notation, signs, whitespace-only

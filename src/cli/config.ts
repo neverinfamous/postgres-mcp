@@ -10,6 +10,7 @@ import { ValidationError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
+  TRUST_PROXY_HOPS_BOUNDS,
   nonEmptyEnv,
   parsePortOrDefault,
   parseStrictCliInt,
@@ -19,6 +20,7 @@ import {
 
 export type { CliLogLevel, IntBounds } from "./option-parsers.js";
 export {
+  TRUST_PROXY_HOPS_BOUNDS,
   VALID_LOG_LEVELS,
   VALID_TRANSPORTS,
   nonEmptyEnv,
@@ -259,6 +261,7 @@ function hasForbiddenResourceUriChar(raw: string): boolean {
     if (
       code <= 0x1f ||
       code === 0x7f ||
+      (code >= 0x80 && code <= 0x9f) ||
       code === 0x22 || // "
       code === 0x5c // \
     ) {
@@ -273,14 +276,15 @@ function hasForbiddenResourceUriChar(raw: string): boolean {
  * into `WWW-Authenticate: Bearer realm="..."` headers.
  */
 function validateOAuthResourceUri(raw: string, label: string): string {
-  if (hasForbiddenResourceUriChar(raw)) {
+  const trimmed = raw.trim();
+  if (hasForbiddenResourceUriChar(trimmed)) {
     throw new ValidationError(
       `Invalid ${label}: contains forbidden quote, backslash, or control characters.`,
     );
   }
   let parsed: URL;
   try {
-    parsed = new URL(raw);
+    parsed = new URL(trimmed);
   } catch {
     throw new ValidationError(
       `Invalid ${label}: must be a valid absolute http:// or https:// URI.`,
@@ -296,7 +300,7 @@ function validateOAuthResourceUri(raw: string, label: string): string {
       `Invalid ${label}: embedded URL credentials are not allowed.`,
     );
   }
-  return raw;
+  return trimmed;
 }
 
 /**
@@ -308,17 +312,15 @@ export function resolveTrustProxyHopsOption(
   env: NodeJS.ProcessEnv = process.env,
 ): number | undefined {
   if (explicit !== undefined) {
-    return parseStrictCliInt(String(explicit), "--trust-proxy-hops", {
-      min: 1,
-      max: 100,
-    });
+    return parseStrictCliInt(
+      String(explicit),
+      "--trust-proxy-hops",
+      TRUST_PROXY_HOPS_BOUNDS,
+    );
   }
   const envVal = nonEmptyEnv(env["TRUST_PROXY_HOPS"]);
   if (envVal !== undefined) {
-    return parseStrictCliInt(envVal, "TRUST_PROXY_HOPS", {
-      min: 1,
-      max: 100,
-    });
+    return parseStrictCliInt(envVal, "TRUST_PROXY_HOPS", TRUST_PROXY_HOPS_BOUNDS);
   }
   return undefined;
 }

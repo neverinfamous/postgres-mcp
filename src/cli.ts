@@ -11,7 +11,11 @@ import { logger } from "./utils/logger.js";
 import { VERSION } from "./utils/version.js";
 import { sanitizeLogText } from "./utils/log-sanitizer.js";
 import { buildOAuthConfig, type IntBounds } from "./cli/config.js";
-import { nonEmptyEnv, parseStrictCliInt } from "./cli/option-parsers.js";
+import {
+  TRUST_PROXY_HOPS_BOUNDS,
+  nonEmptyEnv,
+  parseStrictCliInt,
+} from "./cli/option-parsers.js";
 import { registerAuditCliOptions } from "./cli/audit-options.js";
 import { registerEcosystemCliOptions } from "./cli/ecosystem-options-cli.js";
 import { registerCliSubcommands } from "./cli/commands.js";
@@ -258,7 +262,7 @@ program
   .option(
     "--trust-proxy-hops <hops>",
     "Number of trusted reverse-proxy hops for X-Forwarded-For clamping (1-100, env: TRUST_PROXY_HOPS)",
-    makeCommanderIntParser("--trust-proxy-hops", { min: 1, max: 100 }),
+    makeCommanderIntParser("--trust-proxy-hops", TRUST_PROXY_HOPS_BOUNDS),
   )
   .option(
     "--auth-token <token>",

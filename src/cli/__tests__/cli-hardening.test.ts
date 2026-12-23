@@ -1156,6 +1156,23 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     await expect(
       buildOAuthConfig(base, { OAUTH_RESOURCE_URI: "https://evil.example.com/\r\nX: 1" }),
     ).rejects.toThrow(/OAUTH_RESOURCE_URI/);
+    const trimmed = await buildOAuthConfig(
+      { ...base, oauthResourceUri: "  https://api.example.com/mcp  " },
+      {},
+    );
+    expect(trimmed?.resourceUri).toBe("https://api.example.com/mcp");
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp\\bad" },
+        {},
+      ),
+    ).rejects.toThrow(/forbidden quote, backslash, or control characters/);
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp\x9b" },
+        {},
+      ),
+    ).rejects.toThrow(/forbidden quote, backslash, or control characters/);
   });
 
   it("wires --trust-proxy-hops and TRUST_PROXY_HOPS with bounds 1..100 across CLI, config file, dump, and HTTP (L3)", () => {
@@ -1186,6 +1203,7 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     const parsed = parseArgs(["node", "cli", "--trust-proxy-hops", "3"], {});
     expect(parsed.trustProxyHops).toBe(3);
     expect(() => parseArgs(["node", "cli", "--trust-proxy-hops", "0"], {})).toThrow();
+    expect(() => parseArgs(["node", "cli", "--trust-proxy-hops", "101"], {})).toThrow();
 
     const dir = mkdtempSync(join(tmpdir(), `pg-mcp-trust-hops-${randomUUID()}-`));
     try {
