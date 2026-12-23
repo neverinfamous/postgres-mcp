@@ -270,7 +270,8 @@ export function loadConfigFile(configPath: string): ValidatedConfigFile {
     }
   }
 
-  const validated = ConfigFileSchema.safeParse(parsedRaw ?? {});
+  const normalizedRaw = ext === ".json" ? parsedRaw : (parsedRaw ?? {});
+  const validated = ConfigFileSchema.safeParse(normalizedRaw);
   if (!validated.success) {
     const issues = validated.error.issues
       .map((i) => `${i.path.join(".") || "<root>"}: ${i.message}`)
