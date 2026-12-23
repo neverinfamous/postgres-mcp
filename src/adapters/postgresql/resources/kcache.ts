@@ -187,17 +187,17 @@ async function fetchKcacheSnapshot(
        FROM pg_stat_kcache()
      ),
      kjoined AS MATERIALIZED (
-       SELECT k.queryid, k.dbid, k.userid, s.query, s.calls as calls,
+       SELECT k.queryid, k.dbid, k.userid, LEFT(s.query, 4096) as query, s.calls as calls,
               (k.user_time + k.system_time) as raw_cpu, k.reads_bytes, k.writes_bytes
        FROM kbase k JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
        WHERE s.calls > 0
      ),
      top_cpu AS (
-       SELECT LEFT(query, 4096) as query, calls, round(raw_cpu::numeric, 3) as cpu_time, round((raw_cpu / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
+       SELECT query, calls, round(raw_cpu::numeric, 3) as cpu_time, round((raw_cpu / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
        FROM kjoined ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid LIMIT 5
      ),
      top_io AS (
-       SELECT LEFT(query, 4096) as query, calls, reads_bytes::bigint as reads, writes_bytes::bigint as writes
+       SELECT query, calls, reads_bytes::bigint as reads, writes_bytes::bigint as writes
        FROM kjoined ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid LIMIT 5
      ),
      cls AS (
