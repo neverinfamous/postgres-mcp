@@ -147,16 +147,6 @@ export const DEFAULTS = {
   HSTS_MAX_AGE: 31536000, // 1 year
 } as const;
 
-/**
- * Extract the client IP address from the request.
- * [BOUNDARY] When `trustProxy` is enabled and `trustProxyHops` is a positive safe
- * integer `N`, selects the entry `N` hops from the right of `X-Forwarded-For`
- * (clamping to index `0` via `Math.max(0, candidates.length - trustProxyHops)` when
- * fewer than `N` entries are present) so private-network clients behind internal
- * proxies cannot spoof public IPs to rotate rate-limit keys. Otherwise walks
- * right-to-left for the rightmost non-private IP, falling back to the rightmost
- * entry when all candidates are private/reserved.
- */
 function extractForwardedClientIp(
   forwarded: string,
   trustProxyHops: number | undefined,
@@ -183,6 +173,16 @@ function extractForwardedClientIp(
   return hasHopCount ? leftmostNonEmpty : lastNonEmpty;
 }
 
+/**
+ * Extract the client IP address from the request.
+ * [BOUNDARY] When `trustProxy` is enabled and `trustProxyHops` is a positive safe
+ * integer `N`, selects the entry `N` hops from the right of `X-Forwarded-For`
+ * (clamping to the leftmost non-empty entry when fewer than `N` entries are
+ * present) so private-network clients behind internal proxies cannot spoof public
+ * IPs to rotate rate-limit keys. Otherwise walks right-to-left for the rightmost
+ * non-private IP, falling back to the rightmost entry when all candidates are
+ * private/reserved.
+ */
 export function getClientIp(
   req: IncomingMessage,
   trustProxyOrConfig:

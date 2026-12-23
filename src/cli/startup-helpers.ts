@@ -76,6 +76,7 @@ export interface ValidatedStartupConfig {
   metricsPort: number | undefined;
 }
 
+/** [SIDE-EFFECT]: Sets global logger level and writes `ALLOW_COPY_PROGRAM` (default `"false"`) into `env`. */
 function applyStartupLogAndEnv(
   options: CliOptions,
   env: NodeJS.ProcessEnv = process.env,
@@ -182,6 +183,7 @@ function resolveValidatedMetricsPort(
   return metricsPort;
 }
 
+/** [BOUNDARY]: Validates CLI/env options and enforces fail-closed HTTP bind safety (`assertHttpBindIsSafe` when OAuth is off) before DB connect. */
 export async function validateStartupOptions(
   options: CliOptions,
   env: NodeJS.ProcessEnv = process.env,

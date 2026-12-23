@@ -1,9 +1,9 @@
 /**
- * postgres-mcp — YAML/JSON Configuration File Loader & Redacted Config Dump
+ * postgres-mcp — YAML/JSON Configuration File Loader
  *
- * Implements `--config <path>` (`MCP_CONFIG_FILE`) with strict precedence:
+ * Implements `--config <path>` (`MCP_CONFIG_FILE`) loading/merging with strict precedence:
  *   explicit CLI flags > environment variables > config file > defaults
- * and `--dump-config` to print the effective secret-redacted configuration and exit.
+ * and re-exports `buildRedactedConfigDump` from `./config-dump.js`.
  */
 
 import { extname } from "node:path";

@@ -250,6 +250,7 @@ program
     "Clock tolerance in seconds (default: 60)",
     makeCommanderIntParser("--oauth-clock-tolerance", { min: 0, max: 3600 }),
   )
+  // HTTP auth & transport options
   .option(
     "--trust-proxy",
     "Trust X-Forwarded-For header for client IP (enable behind reverse proxy)",
