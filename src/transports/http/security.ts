@@ -229,13 +229,13 @@ export function checkRateLimit(
 
   const entry = rateLimitMap.get(clientIp);
 
-  if (!entry || now > entry.resetTime) {
+  if (!entry || now >= entry.resetTime) {
     if (entry) {
       // Delete before re-insert so Map insertion order stays monotonic with resetTime.
       rateLimitMap.delete(clientIp);
     } else if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
       for (const [ip, existing] of rateLimitMap) {
-        if (now > existing.resetTime) {
+        if (now >= existing.resetTime) {
           rateLimitMap.delete(ip);
         } else {
           break;
@@ -251,7 +251,7 @@ export function checkRateLimit(
   }
 
   if (entry.count >= maxRequests) {
-    const retryAfterSeconds = Math.ceil((entry.resetTime - now) / 1000);
+    const retryAfterSeconds = Math.max(1, Math.ceil((entry.resetTime - now) / 1000));
     return { allowed: false, retryAfterSeconds };
   }
 

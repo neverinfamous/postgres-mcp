@@ -179,6 +179,21 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       }
     });
 
+    it("handles init() -> close() -> init() cleanly without returning a stale aborted promise", async () => {
+      const dbPath = join(tempDir, "reinit.sqlite");
+      const sysDb = new SystemDb({ dbPath, allowedIoRoots: [tempDir] });
+      try {
+        const firstInit = sysDb.init();
+        sysDb.close();
+        const secondInit = sysDb.init();
+        await Promise.all([firstInit, secondInit]);
+        expect(sysDb.isReady()).toBe(true);
+        expect(sysDb.getDb()).toBeDefined();
+      } finally {
+        sysDb.close();
+      }
+    });
+
     it("tails JSONL deltas incrementally and resets cleanly on truncation", () => {
       const jsonlPath = join(tempDir, "mcp-audit.jsonl");
       writeFileSync(

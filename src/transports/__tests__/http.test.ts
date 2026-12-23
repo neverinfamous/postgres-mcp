@@ -222,6 +222,35 @@ describe("HttpTransport", () => {
 
       vi.useRealTimers();
     });
+
+    it("should reset rate limit cleanly at exact window expiry boundary (now === resetTime)", () => {
+      vi.useFakeTimers();
+
+      const transport = new HttpTransport({
+        port: 3000,
+        enableRateLimit: true,
+        rateLimitMaxRequests: 1,
+        rateLimitWindowMs: 60000,
+      });
+      const rateLimitMap = new Map();
+      const req = createMockRequest();
+
+      expect(
+        checkRateLimit(req, transport.config, rateLimitMap),
+      ).toHaveProperty("allowed", true);
+      expect(
+        checkRateLimit(req, transport.config, rateLimitMap),
+      ).toHaveProperty("allowed", false);
+
+      // Advance to the exact millisecond resetTime === now
+      vi.advanceTimersByTime(60000);
+
+      expect(
+        checkRateLimit(req, transport.config, rateLimitMap),
+      ).toHaveProperty("allowed", true);
+
+      vi.useRealTimers();
+    });
   });
 
   describe("Security Headers", () => {

@@ -894,6 +894,99 @@ describe("pg_create_view", () => {
     expect(result.alreadyExists).toBe(true);
   });
 
+  it("should normalize empty schema string to public for pg_create_view and pg_drop_view", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const createTool = tools.find((t) => t.name === "pg_create_view")!;
+    const createResult = (await createTool.handler(
+      { name: "norm_view", schema: "", query: "SELECT 1", orReplace: true },
+      mockContext,
+    )) as { success: boolean; view: string; alreadyExists: boolean };
+
+    expect(createResult.success).toBe(true);
+    expect(createResult.view).toBe("public.norm_view");
+    expect(createResult.alreadyExists).toBe(true);
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("n.nspname = $2"),
+      ["v", "public", "norm_view"],
+    );
+
+    mockAdapter.executeQuery.mockReset();
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ "?column?": 1 }] });
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const dropTool = tools.find((t) => t.name === "pg_drop_view")!;
+    const dropResult = (await dropTool.handler(
+      { name: "norm_view", schema: "", ifExists: true },
+      mockContext,
+    )) as { success: boolean; view: string; existed: boolean };
+
+    expect(dropResult.success).toBe(true);
+    expect(dropResult.view).toBe("public.norm_view");
+    expect(dropResult.existed).toBe(true);
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining("n.nspname = $2"),
+      ["v", "public", "norm_view"],
+    );
+  });
+
+  it("should validate checkOption and reject unsupported options on materialized views", async () => {
+    const createTool = tools.find((t) => t.name === "pg_create_view")!;
+
+    const cascadedRes = (await createTool.handler(
+      {
+        name: "mv_bad_check",
+        query: "SELECT 1",
+        materialized: true,
+        checkOption: "cascaded",
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(cascadedRes.success).toBe(false);
+    expect(cascadedRes.error).toContain("materialized views");
+
+    const bogusRes = (await createTool.handler(
+      {
+        name: "mv_bogus_check",
+        query: "SELECT 1",
+        materialized: true,
+        checkOption: "bogus",
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(bogusRes.success).toBe(false);
+    expect(bogusRes.error).toContain("Invalid checkOption");
+
+    const orReplaceRes = (await createTool.handler(
+      {
+        name: "mv_replace",
+        query: "SELECT 1",
+        materialized: true,
+        orReplace: true,
+      },
+      mockContext,
+    )) as { success: boolean; error?: string };
+    expect(orReplaceRes.success).toBe(false);
+    expect(orReplaceRes.error).toContain("orReplace is not supported");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const noneRes = (await createTool.handler(
+      {
+        name: "mv_ok",
+        query: "SELECT 1",
+        materialized: true,
+        checkOption: "none",
+      },
+      mockContext,
+    )) as { success: boolean; materialized: boolean };
+    expect(noneRes.success).toBe(true);
+    expect(noneRes.materialized).toBe(true);
+  });
+
   it("should accept viewName as alias for name parameter", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
 

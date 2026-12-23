@@ -3583,6 +3583,53 @@ describe("Performance Resource", () => {
     expect(result.noQueryData).toBeUndefined();
   });
 
+  it("should append '+' to slow and high-cost recommendation counts when capped at 10", async () => {
+    const tenSlow = Array.from({ length: 10 }, (_, i) => ({
+      query_preview: `SELECT ${String(i)}`,
+      calls: 1,
+      mean_time_ms: 1500,
+      total_time_ms: 1500,
+    }));
+    const tenHighCost = Array.from({ length: 10 }, (_, i) => ({
+      query_preview: `SELECT ${String(i)}`,
+      calls: 10,
+      total_time_ms: 15000,
+      mean_time_ms: 1500,
+    }));
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            top_queries: tenHighCost,
+            slow_queries: tenSlow,
+            high_cost_queries: tenHighCost,
+            summary: {
+              total_queries: 10,
+              total_calls: 100,
+              total_time_ms: 150000,
+              avg_time_ms: 1500,
+            },
+          },
+        ],
+      });
+
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { recommendations: string[] };
+
+    expect(result.recommendations).toContainEqual(
+      expect.stringContaining("10+ queries with mean time > 1000ms"),
+    );
+    expect(result.recommendations).toContainEqual(
+      expect.stringContaining("10+ high-cost queries detected"),
+    );
+  });
+
   it("should handle buildNoQueryData branches when topQueries is empty", async () => {
     const emptyStatsRow = {
       rows: [

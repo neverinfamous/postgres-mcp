@@ -7,13 +7,55 @@
 
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { EXTENSION_ALIASES } from "./catalog-helpers.js";
+import { ValidationError } from "../../../../types/errors.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactInlineSecrets,
   redactPgSqlLiterals,
+  sanitizeLogText,
   stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
+
+/**
+ * Normalize an optional schema string so blank/whitespace-only values become
+ * `undefined` and consistently fall back to `"public"` across catalog checks,
+ * DDL qualification, and response metadata.
+ */
+export function normalizeOptionalSchema(
+  schema: string | undefined,
+): string | undefined {
+  return schema !== undefined && schema.trim() !== "" ? schema : undefined;
+}
+
+/**
+ * Validate `checkOption` unconditionally and build the PostgreSQL `WITH ... CHECK OPTION`
+ * clause. Rejects invalid values and unsupported usage on materialized views.
+ */
+export function buildViewCheckOptionClause(
+  checkOption: string | undefined,
+  materialized: boolean | undefined,
+): string {
+  if (checkOption === undefined) {
+    return "";
+  }
+  const normalizedCheck = checkOption.trim().toUpperCase();
+  if (normalizedCheck === "NONE") {
+    return "";
+  }
+  if (normalizedCheck !== "CASCADED" && normalizedCheck !== "LOCAL") {
+    throw new ValidationError(
+      `Invalid checkOption "${sanitizeLogText(checkOption)}". Allowed: none, local, cascaded`,
+    );
+  }
+  if (materialized === true) {
+    throw new ValidationError(
+      "WITH CHECK OPTION is not supported for materialized views in PostgreSQL",
+    );
+  }
+  // [INVARIANT]: Leading newline prevents a trailing `--` comment in `query` from commenting out CHECK OPTION.
+  return `\nWITH ${normalizedCheck} CHECK OPTION`;
+}
 
 export const MAX_VIEW_DEF_CHARS = 4096;
 

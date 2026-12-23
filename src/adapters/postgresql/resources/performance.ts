@@ -95,13 +95,15 @@ function buildPerformanceRecommendations(
     "Consider pg_query_plan_compare for optimization testing",
   ];
   if (slowCount > 0) {
+    const suffix = slowCount >= 10 ? "+" : "";
     recommendations.unshift(
-      `${String(slowCount)} queries with mean time > ${String(SLOW_QUERY_THRESHOLD_MS)}ms detected. Consider adding indexes or query optimization.`,
+      `${String(slowCount)}${suffix} queries with mean time > ${String(SLOW_QUERY_THRESHOLD_MS)}ms detected. Consider adding indexes or query optimization.`,
     );
   }
   if (highCostCount > 0) {
+    const suffix = highCostCount >= 10 ? "+" : "";
     recommendations.unshift(
-      `${String(highCostCount)} high-cost queries detected (total time > ${String(HIGH_COST_THRESHOLD_MS)}ms).`,
+      `${String(highCostCount)}${suffix} high-cost queries detected (total time > ${String(HIGH_COST_THRESHOLD_MS)}ms).`,
     );
   }
   return recommendations;

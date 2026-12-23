@@ -89,10 +89,13 @@ export class SystemDb {
   async init(): Promise<void> {
     if (this.initPromise !== null) return this.initPromise;
     if (this.db !== null) return;
-    this.initPromise = this.runInit().finally(() => {
-      this.initPromise = null;
+    const promise = this.runInit().finally(() => {
+      if (this.initPromise === promise) {
+        this.initPromise = null;
+      }
     });
-    return this.initPromise;
+    this.initPromise = promise;
+    return promise;
   }
 
   private async runInit(): Promise<void> {
@@ -168,6 +171,7 @@ export class SystemDb {
 
   close(): void {
     this.initEpoch++;
+    this.initPromise = null;
     if (this.pruneInterval !== null) {
       clearInterval(this.pruneInterval);
       this.pruneInterval = null;

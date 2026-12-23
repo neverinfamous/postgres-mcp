@@ -25,6 +25,8 @@ import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { assertSchemaExists, resolveCatalogLimit } from "./catalog-helpers.js";
 import {
   appendViewExcludeConditions,
+  buildViewCheckOptionClause,
+  normalizeOptionalSchema,
   resolveViewScanCap,
   stripTrailingViewSemicolons,
   truncateViewDefinitions,
@@ -60,11 +62,7 @@ async function handleListViews(
     if (Array.isArray(parsed.exclude) && parsed.exclude.length > 0) {
       appendViewExcludeConditions(parsed.exclude, queryParams, conditions);
     }
-    const rawTruncate = parsed.truncateDefinition ?? 100;
-    if (typeof rawTruncate !== "number" || !Number.isSafeInteger(rawTruncate) || rawTruncate < 0 || rawTruncate > 1_000_000) {
-      throw new ValidationError("truncateDefinition must be a non-negative safe integer up to 1000000");
-    }
-    const truncateLimit = rawTruncate;
+    const truncateLimit = parsed.truncateDefinition ?? 100;
     const limitVal = resolveCatalogLimit(parsed.limit);
     const { scanCap } = resolveViewScanCap(truncateLimit);
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
@@ -169,7 +167,14 @@ async function handleCreateView(
     const { name, schema, query, materialized, orReplace, checkOption } =
       CreateViewSchema.parse(params);
 
-    const schemaName = schema ?? "public";
+    const normalizedSchema = normalizeOptionalSchema(schema);
+    const schemaName = normalizedSchema ?? "public";
+
+    if (orReplace === true && materialized === true) {
+      throw new ValidationError(
+        "orReplace is not supported for materialized views in PostgreSQL. Drop and recreate the materialized view, or use pg_refresh_materialized_view.",
+      );
+    }
 
     let alreadyExists: boolean | undefined;
     if (orReplace === true) {
@@ -181,25 +186,16 @@ async function handleCreateView(
       alreadyExists = (existsResult.rows?.length ?? 0) > 0;
     }
 
-    const schemaPrefix = schema ? `${sanitizeIdentifier(schema)}.` : "";
+    const schemaPrefix = normalizedSchema
+      ? `${sanitizeIdentifier(normalizedSchema)}.`
+      : "";
     const replaceClause = orReplace && !materialized ? "OR REPLACE " : "";
     const matClause = materialized ? "MATERIALIZED " : "";
     const viewName = sanitizeIdentifier(name);
 
     classifySqlForRead(query);
     const cleanedQuery = stripTrailingViewSemicolons(query);
-
-    let checkClause = "";
-    if (checkOption && checkOption !== "none" && !materialized) {
-      const normalizedCheck = checkOption.trim().toUpperCase();
-      if (normalizedCheck !== "CASCADED" && normalizedCheck !== "LOCAL") {
-        throw new ValidationError(
-          `Invalid checkOption "${sanitizeLogText(checkOption)}". Allowed: none, local, cascaded`,
-        );
-      }
-      // [INVARIANT]: Leading newline prevents a trailing `--` comment in `query` from commenting out CHECK OPTION.
-      checkClause = `\nWITH ${normalizedCheck} CHECK OPTION`;
-    }
+    const checkClause = buildViewCheckOptionClause(checkOption, materialized);
 
     const sql = `CREATE ${replaceClause}${matClause}VIEW ${schemaPrefix}${viewName} AS ${cleanedQuery}${checkClause}`;
     try {
@@ -219,14 +215,14 @@ async function handleCreateView(
           return formatHandlerErrorResponse(retryError, {
             tool: "pg_create_view",
             objectType: "view",
-            ...(schema !== undefined && { schema }),
+            ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
           });
         }
       } else {
         return formatHandlerErrorResponse(error, {
           tool: "pg_create_view",
           objectType: "view",
-          ...(schema !== undefined && { schema }),
+          ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
         });
       }
     }
@@ -280,7 +276,8 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
         } = DropViewSchema.parse(params);
         const name = rawName ?? "";
 
-        const schemaName = schema ?? "public";
+        const normalizedSchema = normalizeOptionalSchema(schema);
+        const schemaName = normalizedSchema ?? "public";
 
         // Check if view exists before dropping (for accurate response)
         const relkind = materialized === true ? "m" : "v";
@@ -302,7 +299,7 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
           return formatHandlerErrorResponse(error, {
             tool: "pg_drop_view",
             objectType: "view",
-            ...(schema !== undefined && { schema }),
+            ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
           });
         }
         return {
