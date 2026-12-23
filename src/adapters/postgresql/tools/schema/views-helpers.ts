@@ -2,7 +2,7 @@
  * PostgreSQL Schema Tools - View Helpers
  *
  * Shared list/filter/truncation helpers and comment/quote-aware trailing
- * semicolon stripping for `pg_list_views` and `pg_create_view`.
+ * semicolon stripping for `pg_list_views`, `pg_create_view`, and `pg_drop_view`.
  */
 
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";

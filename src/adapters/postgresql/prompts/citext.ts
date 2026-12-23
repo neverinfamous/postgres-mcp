@@ -197,7 +197,7 @@ SELECT * FROM users WHERE email LIKE '%@example%';  -- Case-insensitive!
 
 - ❌ Using citext for all text columns (only use for identifiers)
 - ❌ Forgetting to check for duplicates before migration
-- ❌ Expecting \`COLLATE "C"\` on \`citext\` to sort case-insensitively (use default \`citext\` order, or \`::text COLLATE "C"\` for case-sensitive byte order)
+- ❌ Expecting \`COLLATE "C"\` on \`citext\` to sort case-sensitively (cast to \`::text COLLATE "C"\` for case-sensitive byte order; \`citext\` still compares via \`lower()\`)
 - ❌ Using with binary data or non-text identifiers
 
 ## Performance Notes

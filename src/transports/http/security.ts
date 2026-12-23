@@ -259,9 +259,6 @@ export function checkRateLimit(
   return { allowed: true };
 }
 
-/**
- * Set security headers for all responses
- */
 export function setSecurityHeaders(
   res: ServerResponse,
   config: HttpTransportConfig,
@@ -375,7 +372,7 @@ export function setCorsHeaders(
 
 /**
  * Check if a URL pathname matches a configured public path pattern.
- * Wildcard patterns ending with `/*` require a `/` separator boundary.
+ * Wildcard patterns ending with `/*` match the exact prefix or paths after a `/` boundary (preventing `/prefix2` collisions).
  */
 export function isPublicPath(
   pathname: string,

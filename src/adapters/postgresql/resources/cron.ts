@@ -158,15 +158,11 @@ const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        SELECT jobid FROM cron.job ORDER BY jobid LIMIT 100
      ),
      last_runs AS (
-       SELECT tj.jobid, lr.last_status, lr.last_run_time
-       FROM top_jobs tj
-       CROSS JOIN LATERAL (
-         SELECT LEFT(r.status, 128) as last_status, r.start_time as last_run_time
-         FROM cron.job_run_details r
-         WHERE r.jobid = tj.jobid
-         ORDER BY r.start_time DESC, r.runid DESC
-         LIMIT 1
-       ) lr
+       SELECT DISTINCT ON (r.jobid)
+         r.jobid, LEFT(r.status, 128) as last_status, r.start_time as last_run_time
+       FROM cron.job_run_details r
+       JOIN top_jobs tj ON tj.jobid = r.jobid
+       ORDER BY r.jobid, r.start_time DESC, r.runid DESC
      ),
      failed_recent AS (
        SELECT jobid, LEFT(return_message, 4096) as return_message
@@ -269,7 +265,7 @@ async function populateCronData(
     const lastRun = runDetails.lastRunMap.get(job.jobid);
     if (lastRun) {
       job.lastRunTime = lastRun.time;
-      // [BOUNDARY] Sanitize and nonce-fence status alongside other cron.* text columns.
+      // [BOUNDARY]: Sanitize and nonce-fence status alongside other cron.* text columns.
       const cleanStatus = sanitizeLogText(lastRun.status);
       job.lastRunStatus =
         cleanStatus === ""

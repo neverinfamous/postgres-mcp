@@ -1,8 +1,7 @@
 /**
  * postgres-mcp — SystemDb Audit Query & Pruning Helpers
  *
- * Pure SQL filter construction and bounded retention-pruning helpers extracted
- * from `system-db.ts` to keep the sidecar module below the 470-line watch cap.
+ * SQL filter construction and bounded retention-pruning helpers for SystemDb.
  */
 
 import type { Database, Statement } from "better-sqlite3";
@@ -65,6 +64,7 @@ export function buildAuditWhereClause(filters: AuditSearchFilters): {
   return { whereSql: `WHERE ${clauses.join(" AND ")}`, params };
 }
 
+// [BOUNDARY]: `table` is interpolated directly into SQL here and in deletePruneBatch; callers must only pass static allowlisted names from SYSTEM_DB_PRUNE_TARGETS.
 export function resolvePruneCutoffId(
   prepareCached: (sql: string) => Statement,
   table: string,
