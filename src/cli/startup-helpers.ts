@@ -91,7 +91,10 @@ function applyStartupLogAndEnv(
   env["ALLOW_COPY_PROGRAM"] = allowCopyProgram ? "true" : "false";
 }
 
-export function splitAllowedHosts(raw: string | undefined): string[] {
+export function splitAllowedHosts(
+  raw: string | undefined,
+  sourceLabel = "--allowed-hosts",
+): string[] {
   if (!raw || raw.trim() === "") return [];
   const parsed = raw
     .split(",")
@@ -99,22 +102,29 @@ export function splitAllowedHosts(raw: string | undefined): string[] {
     .filter((h) => h.length > 0);
   if (parsed.length === 0) {
     throw new ValidationError(
-      "Invalid --allowed-hosts: expected at least one non-empty hostname",
+      `Invalid ${sourceLabel}: expected at least one non-empty hostname`,
     );
   }
   return parsed;
 }
 
-function parseAllowedHostsList(
+export function resolveAllowedHostsOption(
   cliValue: string | undefined,
   env: NodeJS.ProcessEnv = process.env,
 ): string[] | undefined {
-  const raw =
-    rejectBlankCliOption(cliValue, "--allowed-hosts") ??
-    nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
-    nonEmptyEnv(env["ALLOWED_HOSTS"]);
-  if (!raw) return undefined;
-  return splitAllowedHosts(raw);
+  const explicit = rejectBlankCliOption(cliValue, "--allowed-hosts");
+  if (explicit !== undefined) {
+    return splitAllowedHosts(explicit, "--allowed-hosts");
+  }
+  const mcpEnv = nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]);
+  if (mcpEnv !== undefined) {
+    return splitAllowedHosts(mcpEnv, "MCP_ALLOWED_HOSTS");
+  }
+  const legacyEnv = nonEmptyEnv(env["ALLOWED_HOSTS"]);
+  if (legacyEnv !== undefined) {
+    return splitAllowedHosts(legacyEnv, "ALLOWED_HOSTS");
+  }
+  return undefined;
 }
 
 function buildStdioMetricsOptions(
@@ -133,7 +143,10 @@ function buildStdioMetricsOptions(
     rejectBlankCliOption(options.authToken, "--auth-token") ??
     nonEmptyEnv(env["MCP_AUTH_TOKEN"]);
   const resolvedHost = rejectBlankCliOption(options.serverHost, "--server-host");
-  const parsedAllowedHosts = parseAllowedHostsList(options.allowedHosts, env);
+  const parsedAllowedHosts = resolveAllowedHostsOption(
+    options.allowedHosts,
+    env,
+  );
   return {
     ...(metricsExport !== undefined ? { metricsExport } : {}),
     ...(metricsPort !== undefined ? { metricsPort } : {}),
@@ -176,7 +189,7 @@ export async function validateStartupOptions(
   applyStartupLogAndEnv(options, env);
   rejectBlankCliOption(options.serverHost, "--server-host");
   rejectBlankCliOption(options.authToken, "--auth-token");
-  parseAllowedHostsList(options.allowedHosts, env);
+  resolveAllowedHostsOption(options.allowedHosts, env);
   const dbConfig = buildDatabaseConfig(options, env);
   const ecosystemConfig = buildEcosystemConfig(options, env);
   const toolFilter =

@@ -49,7 +49,11 @@ function readFdBounded(
   let totalBytes = 0;
   const buf = Buffer.allocUnsafe(READ_CHUNK_BYTES);
   while (true) {
-    const bytesRead = readSync(fd, buf, 0, READ_CHUNK_BYTES, null);
+    const remainingWithSentinel = Math.min(
+      READ_CHUNK_BYTES,
+      maxBytes - totalBytes + 1,
+    );
+    const bytesRead = readSync(fd, buf, 0, remainingWithSentinel, null);
     if (bytesRead === 0) break;
     totalBytes += bytesRead;
     if (totalBytes > maxBytes) {

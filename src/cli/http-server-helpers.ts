@@ -50,7 +50,7 @@ import {
   registerHttpSignalShutdown,
   runSyncHttpTeardown,
 } from "./shutdown.js";
-import { splitAllowedHosts } from "./startup-helpers.js";
+import { resolveAllowedHostsOption } from "./startup-helpers.js";
 
 export interface HttpBindAndIoConfig {
   port: number;
@@ -197,12 +197,6 @@ export async function initSharedHttpAudit(
   }
 }
 
-function parseAllowedHosts(raw: string | undefined): string[] | undefined {
-  if (!raw || raw.trim() === "") return undefined;
-  const list = splitAllowedHosts(raw);
-  return list.length === 0 ? undefined : list;
-}
-
 /** [BOUNDARY]: Validates blank HTTP flags and defaults `trustProxy` and `allowUnauthenticatedNetwork` to `false`. */
 export function buildHttpTransportConfig(
   port: number,
@@ -216,11 +210,7 @@ export function buildHttpTransportConfig(
   const resolvedToken =
     rejectBlankCliOption(options.authToken, "--auth-token") ??
     nonEmptyEnv(env["MCP_AUTH_TOKEN"]);
-  const allowedHosts = parseAllowedHosts(
-    rejectBlankCliOption(options.allowedHosts, "--allowed-hosts") ??
-      nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
-      nonEmptyEnv(env["ALLOWED_HOSTS"]),
-  );
+  const allowedHosts = resolveAllowedHostsOption(options.allowedHosts, env);
   const enableHsts =
     options.enableHsts ??
     parseStrictEnvBoolean(env["MCP_ENABLE_HSTS"], "MCP_ENABLE_HSTS");

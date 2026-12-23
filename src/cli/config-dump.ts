@@ -7,7 +7,7 @@ import { parseAllowedIoRoots } from "../utils/security-utils.js";
 import { buildAuditConfigFromOptions } from "./audit-options.js";
 import { buildRedactedEcosystemDump } from "./ecosystem-options-cli.js";
 import type { MergeableCliOptions } from "./config-file.js";
-import { splitAllowedHosts } from "./startup-helpers.js";
+import { resolveAllowedHostsOption } from "./startup-helpers.js";
 import {
   buildDatabaseConfig,
   nonEmptyEnv,
@@ -18,10 +18,6 @@ import {
   resolveMetricsExportOption,
   resolveTransportOption,
 } from "./config.js";
-
-function parseAllowedHostsList(raw: string | undefined): string[] {
-  return splitAllowedHosts(raw);
-}
 
 function resolveDumpPort(
   explicit: number | undefined,
@@ -84,11 +80,9 @@ function buildRedactedServerDump(
       "MCP_METRICS_PORT",
       9464,
     ),
-    allowedHosts: parseAllowedHostsList(
-      rejectBlankCliOption(options.allowedHosts, "--allowed-hosts") ??
-        nonEmptyEnv(env["MCP_ALLOWED_HOSTS"]) ??
-        nonEmptyEnv(env["ALLOWED_HOSTS"]),
-    ).map((h) => sanitizeLogText(h)),
+    allowedHosts: (resolveAllowedHostsOption(options.allowedHosts, env) ?? []).map(
+      (h) => sanitizeLogText(h),
+    ),
     allowedIoRoots: (() => {
       rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
       return (

@@ -38,7 +38,11 @@ import {
   initSharedHttpAudit,
   resolveHttpBindAndIoConfig,
 } from "../http-server-helpers.js";
-import { validateStartupOptions } from "../startup-helpers.js";
+import {
+  resolveAllowedHostsOption,
+  splitAllowedHosts,
+  validateStartupOptions,
+} from "../startup-helpers.js";
 import { assertHttpBindIsSafe } from "../../transports/http/body-and-bind.js";
 import { parseArgs } from "../args.js";
 import {
@@ -444,6 +448,10 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       const filePath = join(dir, "sample.txt");
       writeFileSync(filePath, "hello-world", "utf-8");
       expect(readBoundedRegularFile(filePath, 64, "Sample")).toBe("hello-world");
+      expect(readBoundedRegularFile(filePath, 11, "Sample")).toBe("hello-world");
+      expect(() => readBoundedRegularFile(filePath, 10, "Sample")).toThrow(
+        /exceeds 10 byte limit/,
+      );
       expect(() => readBoundedRegularFile(filePath, 5, "Sample")).toThrow(
         /exceeds 5 byte limit/,
       );
@@ -453,6 +461,26 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("cites the winning source label for invalid comma-only allowed hosts", () => {
+    expect(() => splitAllowedHosts(",,,", "MCP_ALLOWED_HOSTS")).toThrow(
+      /Invalid MCP_ALLOWED_HOSTS/,
+    );
+    expect(() => resolveAllowedHostsOption(",,,", {})).toThrow(
+      /Invalid --allowed-hosts/,
+    );
+    expect(() =>
+      resolveAllowedHostsOption(undefined, { MCP_ALLOWED_HOSTS: " , , " }),
+    ).toThrow(/Invalid MCP_ALLOWED_HOSTS/);
+    expect(() =>
+      resolveAllowedHostsOption(undefined, { ALLOWED_HOSTS: ",," }),
+    ).toThrow(/Invalid ALLOWED_HOSTS/);
+    expect(
+      resolveAllowedHostsOption(undefined, {
+        MCP_ALLOWED_HOSTS: "a.example, b.example",
+      }),
+    ).toEqual(["a.example", "b.example"]);
   });
 
   it("treats blank optional env booleans as unset so URL sslmode=require is preserved", () => {
