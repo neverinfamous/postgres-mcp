@@ -125,7 +125,7 @@ const LOCKS_QUERY = `
                     a.wait_event,
                     COALESCE(r.relname, l.relation::text) as relation,
                     LEFT(a.query, 4096) as query_preview,
-                    EXTRACT(EPOCH FROM age(now(), a.query_start)) as query_duration_seconds,
+                    EXTRACT(EPOCH FROM (now() - a.query_start)) as query_duration_seconds,
                     COUNT(*) OVER () as total_count,
                     COUNT(*) FILTER (WHERE NOT l.granted) OVER () as total_blocking,
                     COUNT(*) FILTER (WHERE l.granted) OVER () as total_active

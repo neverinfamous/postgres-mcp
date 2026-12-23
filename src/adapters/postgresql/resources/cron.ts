@@ -163,7 +163,7 @@ const CRON_RUN_DETAILS_SQL = `WITH counts AS (
          r.jobid, LEFT(r.status, 128) as last_status, r.start_time as last_run_time
        FROM cron.job_run_details r
        JOIN top_jobs tj ON tj.jobid = r.jobid
-       ORDER BY r.jobid, r.start_time DESC, r.runid DESC
+       ORDER BY r.jobid, r.start_time DESC NULLS LAST, r.runid DESC
      ),
      failed_recent AS (
        SELECT jobid, LEFT(return_message, 4096) as return_message

@@ -59,7 +59,7 @@ export const ConfigFileSchema = z
       .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
       .optional(),
     allowedIoRoots: z
-      .union([z.string().trim().min(1), z.array(z.string().trim().min(1))])
+      .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
       .optional(),
     allowUnauthenticatedNetwork: z.boolean().optional(),
     allowCopyProgram: z.boolean().optional(),
@@ -336,6 +336,7 @@ const PASSWORD_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> = new Set([
 function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
+  preserveEmptyPasswords = true,
 ): boolean {
   // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file,
   // except TLS flags (`ssl` / `pgbouncerSsl`), which layer additively over connection URLs.
@@ -355,7 +356,7 @@ function hasActiveEnvOverride(
   }
   const envVars = OPTION_ENV_OVERRIDES[key];
   if (!envVars) return false;
-  const preserveEmpty = PASSWORD_FILE_KEYS.has(key);
+  const preserveEmpty = preserveEmptyPasswords && PASSWORD_FILE_KEYS.has(key);
   return envVars.some((name) => {
     const v = env[name];
     return preserveEmpty
@@ -390,14 +391,15 @@ function hasUrlShadowedByFieldOverride(
 ): boolean {
   if (key === "postgres") {
     return [...DB_CONNECTION_FILE_KEYS].some(
-      (k) => k !== "ssl" && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env)),
+      (k) =>
+        k !== "ssl" && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env, false)),
     );
   }
   if (key === "pgbouncer") {
     return [...PGBOUNCER_CONNECTION_FILE_KEYS].some(
       (k) =>
         k !== "pgbouncerSsl" &&
-        (isExplicitCliOption(k) || hasActiveEnvOverride(k, env)),
+        (isExplicitCliOption(k) || hasActiveEnvOverride(k, env, false)),
     );
   }
   if (

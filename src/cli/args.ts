@@ -101,6 +101,17 @@ function buildDatabaseFromAcc(
   env: NodeJS.ProcessEnv,
 ): DatabaseConfig | undefined {
   if (acc.pgConnectionString) {
+    if (
+      acc.pgHost !== undefined ||
+      acc.pgPort !== undefined ||
+      acc.pgUser !== undefined ||
+      acc.pgPassword !== undefined ||
+      acc.pgDatabase !== undefined
+    ) {
+      throw new ValidationError(
+        "Cannot combine --postgres with individual connection flags (--host, --pg-port, --user, --password, --database).",
+      );
+    }
     const dbConfig = parseConnectionString(acc.pgConnectionString, acc.poolMax);
     if (acc.pgSsl) dbConfig.options = { ssl: true };
     return dbConfig;
@@ -148,6 +159,7 @@ function buildDatabaseFromAcc(
     acc.pgPort === undefined &&
     rawPort === undefined &&
     password === undefined &&
+    acc.poolMax === undefined &&
     !acc.pgSsl
   ) {
     return undefined;

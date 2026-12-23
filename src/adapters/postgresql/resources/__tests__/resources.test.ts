@@ -8438,6 +8438,18 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
         ),
       ),
     ).toBe(true);
+    expect(
+      adapter.executeQuery.mock.calls.some((c) =>
+        String(c[0]).includes(
+          "EXTRACT(EPOCH FROM (now() - a.query_start)) as query_duration_seconds",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      adapter.executeQuery.mock.calls.some((c) =>
+        String(c[0]).includes("age(now(), a.query_start)"),
+      ),
+    ).toBe(false);
 
     adapter.executeQuery.mockClear();
     const cronRes = createCronResource(adapter as unknown as PostgresAdapter);
@@ -8447,6 +8459,13 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     ) as {
       jobs: Array<{ jobname: string | null; schedule: string; nodename: string }>;
     };
+    expect(
+      adapter.executeQuery.mock.calls.some((c) =>
+        String(c[0]).includes(
+          "ORDER BY r.jobid, r.start_time DESC NULLS LAST, r.runid DESC",
+        ),
+      ),
+    ).toBe(true);
     expect(
       adapter.executeQuery.mock.calls.some((c) =>
         String(c[0]).includes(

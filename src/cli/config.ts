@@ -203,6 +203,18 @@ export function buildDatabaseConfig(
       max: 65535,
     });
   }
+  if (
+    explicitUrl !== undefined &&
+    (options.host !== undefined ||
+      options.pgPort !== undefined ||
+      options.user !== undefined ||
+      options.password !== undefined ||
+      options.database !== undefined)
+  ) {
+    throw new ValidationError(
+      "Cannot combine --postgres with individual connection flags (--host, --pg-port, --user, --password, --database).",
+    );
+  }
   const envUrl = resolveEnvPostgresUrl(options, env);
   const connectionUrl = explicitUrl ?? envUrl;
 
@@ -275,7 +287,7 @@ function hasForbiddenResourceUriChar(raw: string): boolean {
  * [BOUNDARY]: Validates OAuth 2.1 RFC 9728 `resourceUri` before it is echoed
  * into `WWW-Authenticate: Bearer realm="..."` headers.
  */
-function validateOAuthResourceUri(raw: string, label: string): string {
+export function validateOAuthResourceUri(raw: string, label: string): string {
   const trimmed = raw.trim();
   if (hasForbiddenResourceUriChar(trimmed)) {
     throw new ValidationError(

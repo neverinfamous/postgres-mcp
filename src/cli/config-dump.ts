@@ -19,6 +19,7 @@ import {
   resolveOAuthClockTolerance,
   resolveTransportOption,
   resolveTrustProxyHopsOption,
+  validateOAuthResourceUri,
 } from "./config.js";
 
 function resolveDumpPort(
@@ -146,10 +147,18 @@ function buildRedactedOAuthDump(
     rejectBlankCliOption(options.oauthJwksUri, "--oauth-jwks-uri") ??
     nonEmptyEnv(env["OAUTH_JWKS_URI"]) ??
     null;
-  const resourceUri =
+  const resourceUriSource =
+    options.oauthResourceUri !== undefined
+      ? "--oauth-resource-uri"
+      : "OAUTH_RESOURCE_URI";
+  const rawResourceUri =
     rejectBlankCliOption(options.oauthResourceUri, "--oauth-resource-uri") ??
     nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) ??
     null;
+  const resourceUri =
+    oauthEnabled && rawResourceUri !== null
+      ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
+      : rawResourceUri;
   return {
     enabled: oauthEnabled,
     issuer: issuer !== null ? sanitizeLogText(issuer) : null,

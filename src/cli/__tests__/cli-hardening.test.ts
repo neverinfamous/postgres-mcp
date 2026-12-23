@@ -1227,4 +1227,108 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("validates oauthResourceUri in buildRedactedConfigDump when OAuth is enabled (M1)", () => {
+    expect(() =>
+      buildRedactedConfigDump(
+        {
+          oauthEnabled: true,
+          oauthIssuer: "https://auth.example.com",
+          oauthAudience: "postgres-mcp",
+          oauthJwksUri: "https://auth.example.com/jwks",
+          oauthResourceUri: "https://user:secret@api.example.com/mcp",
+        },
+        {},
+      ),
+    ).toThrow(/embedded URL credentials/);
+
+    expect(() =>
+      buildRedactedConfigDump(
+        {
+          oauthEnabled: true,
+          oauthIssuer: "https://auth.example.com",
+          oauthAudience: "postgres-mcp",
+          oauthJwksUri: "https://auth.example.com/jwks",
+          oauthResourceUri: "javascript:alert(1)",
+        },
+        {},
+      ),
+    ).toThrow(/scheme must be http: or https:/);
+
+    const dump = buildRedactedConfigDump(
+      {
+        oauthEnabled: true,
+        oauthIssuer: "https://auth.example.com",
+        oauthAudience: "postgres-mcp",
+        oauthJwksUri: "https://auth.example.com/jwks",
+        oauthResourceUri: "https://api.example.com/mcp",
+      },
+      {},
+    );
+    expect((dump["oauth"] as Record<string, unknown>)["resourceUri"]).toBe(
+      "https://api.example.com/mcp",
+    );
+  });
+
+  it("does not drop config-file postgres/pgbouncer URL on empty password env vars (M2)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-empty-pw-url-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          postgres: "postgres://app:pw@prod-db:5432/appdb",
+          pgbouncer: "postgres://pool:pw@pooler:6432/pgbouncer",
+        }),
+        "utf8",
+      );
+      const resolved = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        {
+          PGPASSWORD: "",
+          PGBOUNCER_PASSWORD: "",
+        },
+      );
+      expect(resolved["postgres"]).toBe("postgres://app:pw@prod-db:5432/appdb");
+      expect(resolved["pgbouncer"]).toBe("postgres://pool:pw@pooler:6432/pgbouncer");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects combining --postgres with individual connection flags while allowing --ssl and --pool-max (M3)", () => {
+    const url = "postgres://u:p@host1:5432/db1";
+    for (const conflict of [
+      { host: "host2" },
+      { pgPort: 5433 },
+      { user: "other" },
+      { password: "secret" },
+      { database: "db2" },
+    ]) {
+      expect(() => buildDatabaseConfig({ postgres: url, ...conflict }, {})).toThrow(
+        /Cannot combine --postgres/,
+      );
+    }
+    const allowed = buildDatabaseConfig(
+      { postgres: url, ssl: true, poolMax: 10 },
+      {},
+    );
+    expect(allowed.host).toBe("host1");
+    expect(allowed.options?.ssl).toBe(true);
+    expect(allowed.pool?.max).toBe(10);
+  });
+
+  it("rejects empty allowedIoRoots array in config files (L2)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-empty-io-roots-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(cfgPath, JSON.stringify({ allowedIoRoots: [] }), "utf8");
+      expect(() =>
+        resolveCliOptionsWithConfigFile({ config: cfgPath }, () => false, {}),
+      ).toThrow(/allowedIoRoots/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

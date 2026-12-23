@@ -410,17 +410,17 @@ export async function runHttpStartupRollback(
       logRollbackError("auditLogger.close", err);
     });
   }
+  try {
+    metrics.close();
+  } catch (err: unknown) {
+    logRollbackError("metrics.close", err);
+  }
   if (deps.systemDb) {
     try {
       deps.systemDb.close();
     } catch (err: unknown) {
       logRollbackError("systemDb.close", err);
     }
-  }
-  try {
-    metrics.close();
-  } catch (err: unknown) {
-    logRollbackError("metrics.close", err);
   }
 }
 

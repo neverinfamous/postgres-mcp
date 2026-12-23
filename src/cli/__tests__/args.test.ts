@@ -411,6 +411,22 @@ describe("parseArgs", () => {
       expect(result.database).toBeUndefined();
     });
 
+    it("should preserve standalone --pool-max in database config (L1)", () => {
+      const result = parseArgs(["--pool-max", "20"]);
+      expect(result.database?.pool?.max).toBe(20);
+    });
+
+    it("should reject combining --postgres with individual connection flags (M3)", () => {
+      expect(() =>
+        parseArgs([
+          "--postgres",
+          "postgres://u:p@host1:5432/db1",
+          "--host",
+          "host2",
+        ]),
+      ).toThrow(/Cannot combine --postgres/);
+    });
+
     it("should accept empty string passwords and leading-dash passwords", () => {
       const dbResult = parseArgs(["--host", "localhost", "--password", ""]);
       expect(dbResult.database?.password).toBe("");
