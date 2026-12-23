@@ -43,16 +43,24 @@ export function appendViewExcludeConditions(
                   )`);
 }
 
-export function truncateViewDefinitions(
-  views: Record<string, unknown>[],
-  truncateLimit: number,
-): { views: Record<string, unknown>[]; truncatedCount: number } {
-  let truncatedCount = 0;
+export function resolveViewScanCap(truncateLimit: number): {
+  effectiveLimit: number;
+  scanCap: number;
+} {
   const effectiveLimit =
     truncateLimit > 0
       ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
       : MAX_VIEW_DEF_CHARS;
   const scanCap = Math.min(Math.max(effectiveLimit * 2, 512), 16_384);
+  return { effectiveLimit, scanCap };
+}
+
+export function truncateViewDefinitions(
+  views: Record<string, unknown>[],
+  truncateLimit: number,
+): { views: Record<string, unknown>[]; truncatedCount: number } {
+  let truncatedCount = 0;
+  const { effectiveLimit, scanCap } = resolveViewScanCap(truncateLimit);
   const nonce = createResponseFenceNonce();
   const updated = views.map((v) => {
     const { total_count: _tc, ...next } = v;

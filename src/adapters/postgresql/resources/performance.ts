@@ -12,6 +12,7 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { logger } from "../../../utils/logger.js";
+import { asRecordArray, isRecord } from "../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -157,21 +158,12 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
       (SELECT row_to_json(s) FROM sum_q s) as summary
   `);
   const row = combined.rows?.[0];
-  const asRows = (v: unknown): Record<string, unknown>[] =>
-    Array.isArray(v)
-      ? v.filter(
-          (item): item is Record<string, unknown> =>
-            typeof item === "object" && item !== null && !Array.isArray(item),
-        )
-      : [];
   const rawSummary = row?.["summary"];
-  const isPlainObj = (item: unknown): item is Record<string, unknown> =>
-    typeof item === "object" && item !== null && !Array.isArray(item);
-  const summaryRow = isPlainObj(rawSummary) ? [rawSummary] : [];
+  const summaryRow = isRecord(rawSummary) ? [rawSummary] : [];
   return {
-    topQueries: { rows: asRows(row?.["top_queries"]) },
-    slowQueries: { rows: asRows(row?.["slow_queries"]) },
-    highCostQueries: { rows: asRows(row?.["high_cost_queries"]) },
+    topQueries: { rows: asRecordArray(row?.["top_queries"]) },
+    slowQueries: { rows: asRecordArray(row?.["slow_queries"]) },
+    highCostQueries: { rows: asRecordArray(row?.["high_cost_queries"]) },
     summary: { rows: summaryRow },
   };
 }

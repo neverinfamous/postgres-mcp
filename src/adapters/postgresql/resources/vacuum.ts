@@ -126,9 +126,7 @@ function buildVacuumWarnings(
 
   for (const table of vacuumStats) {
     if (table.n_live_tup === 0 && table.n_dead_tup === 0) continue;
-    const deadPct = isFinite(table.dead_tuple_percent)
-      ? table.dead_tuple_percent
-      : 0;
+    const deadPct = table.dead_tuple_percent;
     if (deadPct >= 20) {
       const quoted = tryQuoteTableTarget(table.schemaname, table.relname);
       warnings.push({

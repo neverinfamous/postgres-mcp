@@ -22,10 +22,10 @@ import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers
 import { ValidationError } from "../../../../types/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
-import { assertSchemaExists } from "./catalog-helpers.js";
+import { assertSchemaExists, resolveCatalogLimit } from "./catalog-helpers.js";
 import {
-  MAX_VIEW_DEF_CHARS,
   appendViewExcludeConditions,
+  resolveViewScanCap,
   stripTrailingViewSemicolons,
   truncateViewDefinitions,
 } from "./views-helpers.js";
@@ -70,16 +70,8 @@ async function handleListViews(
       throw new ValidationError("truncateDefinition must be a non-negative safe integer up to 1000000");
     }
     const truncateLimit = rawTruncate;
-    const rawLimit = parsed.limit ?? 50;
-    if (!Number.isSafeInteger(rawLimit) || rawLimit < 0 || rawLimit > 10_000) {
-      throw new ValidationError("limit must be a non-negative safe integer up to 10000");
-    }
-    const limitVal = rawLimit === 0 ? 10_000 : rawLimit;
-    const effectiveLimit =
-      truncateLimit > 0
-        ? Math.min(truncateLimit, MAX_VIEW_DEF_CHARS)
-        : MAX_VIEW_DEF_CHARS;
-    const scanCap = Math.min(Math.max(effectiveLimit * 2, 512), 16_384);
+    const limitVal = resolveCatalogLimit(parsed.limit);
+    const { scanCap } = resolveViewScanCap(truncateLimit);
     const limitClause = `LIMIT ${String(limitVal + 1)}`;
     const sql = `WITH page AS (
       SELECT c.oid, n.nspname as schema, c.relname as name, c.relkind, COUNT(*) OVER()::int as total_count
