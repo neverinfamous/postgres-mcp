@@ -246,6 +246,7 @@ export class SubscriptionManager {
 
     const targetServers = new Set<McpServer>();
     for (const sessionId of [...sessions]) {
+      if (!sessions.has(sessionId)) continue;
       const resolved = this.sessionServers.get(sessionId) ?? this.primaryServer;
       if (resolved === null) continue;
       if (typeof resolved.isConnected === "function" && !resolved.isConnected()) {
