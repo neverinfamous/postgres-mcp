@@ -9,8 +9,8 @@
 import { expect, test } from "@playwright/test";
 import {
   callToolAndParse,
-  callToolRaw,
   createClient,
+  expectHandlerError,
   expectSuccess,
   startServer,
   stopServer,
@@ -102,15 +102,17 @@ test.describe("Payload Contracts: PgBouncer", () => {
       );
       expectSuccess(reconnected);
 
-      const badDb = await callToolRaw(client, "pg_bouncer_pause", {
+      const badDb = await callToolAndParse(client, "pg_bouncer_pause", {
         database: "bad; SHUTDOWN",
       });
-      expect(badDb.isError).toBe(true);
+      expectHandlerError(badDb, /database name/i);
+      expect(badDb.code).toBe("VALIDATION_ERROR");
 
-      const badLimit = await callToolRaw(client, "pg_bouncer_clients", {
+      const badLimit = await callToolAndParse(client, "pg_bouncer_clients", {
         limit: "abc",
       });
-      expect(badLimit.isError).toBe(true);
+      expectHandlerError(badLimit);
+      expect(badLimit.code).toBe("VALIDATION_ERROR");
     } finally {
       await client.close();
     }
