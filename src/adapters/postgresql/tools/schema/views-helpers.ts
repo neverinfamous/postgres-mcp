@@ -5,24 +5,15 @@
  * semicolon stripping for `pg_list_views` and `pg_create_view`.
  */
 
-import type { PostgresAdapter } from "../../postgres-adapter.js";
-import { ValidationError } from "../../../../types/errors.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import { EXTENSION_ALIASES } from "./catalog-helpers.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
   redactInlineSecrets,
   redactPgSqlLiterals,
-  sanitizeLogText,
   stripUnsafeControlChars,
 } from "../../../../utils/log-sanitizer.js";
-
-const VIEW_EXTENSION_ALIASES: Record<string, string> = {
-  pgvector: "vector",
-  partman: "pg_partman",
-  fuzzymatch: "fuzzystrmatch",
-  fuzzy: "fuzzystrmatch",
-};
 
 export const MAX_VIEW_DEF_CHARS = 4096;
 
@@ -34,9 +25,7 @@ export function appendViewExcludeConditions(
 ): void {
   const normalizedExclude = exclude.flatMap((s: unknown) => {
     const str = String(s);
-    const alias = Object.hasOwn(VIEW_EXTENSION_ALIASES, str)
-      ? VIEW_EXTENSION_ALIASES[str]
-      : undefined;
+    const alias = EXTENSION_ALIASES.get(str);
     return alias !== undefined && alias !== str ? [str, alias] : [str];
   });
   const uniqueExclude = [...new Set(normalizedExclude)];
@@ -91,21 +80,6 @@ export function truncateViewDefinitions(
     return next;
   });
   return { views: updated, truncatedCount };
-}
-
-export async function assertViewSchemaExists(
-  adapter: PostgresAdapter,
-  schema: string,
-): Promise<void> {
-  const schemaCheck = await adapter.executeQuery(
-    `SELECT 1 FROM pg_namespace WHERE nspname = $1`,
-    [schema],
-  );
-  if ((schemaCheck.rows?.length ?? 0) === 0) {
-    throw new ValidationError(
-      `Schema '${sanitizeLogText(schema)}' does not exist. Use pg_list_schemas to see available schemas.`,
-    );
-  }
 }
 
 function isIdentStartCode(code: number): boolean {

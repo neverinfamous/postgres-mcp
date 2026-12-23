@@ -22,10 +22,10 @@ import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers
 import { ValidationError } from "../../../../types/errors.js";
 import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { assertSchemaExists } from "./catalog-helpers.js";
 import {
   MAX_VIEW_DEF_CHARS,
   appendViewExcludeConditions,
-  assertViewSchemaExists,
   stripTrailingViewSemicolons,
   truncateViewDefinitions,
 } from "./views-helpers.js";
@@ -97,7 +97,7 @@ async function handleListViews(
       typeof parsed.schema === "string" &&
       parsed.schema !== ""
     ) {
-      await assertViewSchemaExists(adapter, parsed.schema);
+      await assertSchemaExists(adapter, parsed.schema);
     }
     const rawTotal = rawViews[0]?.["total_count"];
     const hasMore = limitVal > 0 && rawViews.length > limitVal;

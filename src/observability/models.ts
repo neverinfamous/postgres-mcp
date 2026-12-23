@@ -6,6 +6,7 @@
  */
 
 import { isRecord } from "../utils/type-guards.js";
+import { logger } from "../utils/logger.js";
 import {
   normalizeMetricErrorCategory,
   type CacheMetricSummary,
@@ -55,7 +56,11 @@ function parsePersistedCategories(
       }
     }
     return map.size > 0 ? map : null;
-  } catch {
+  } catch (error: unknown) {
+    logger.warn("Failed to parse persisted metric error categories JSON", {
+      module: "SERVER",
+      error: error instanceof Error ? error.message : String(error),
+    });
     return null;
   }
 }

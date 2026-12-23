@@ -271,17 +271,6 @@ async function handleVectorDimensionReduce(
         "targetDimensions (or dimensions alias) is required",
       );
     }
-    if (!Number.isSafeInteger(targetDim) || targetDim < 1 || targetDim > 16_000) {
-      return {
-        success: false,
-        error: `Validation error: targetDimensions must be an integer between 1 and 16000, received "${String(parsed.targetDimensions)}"`,
-        code: "VALIDATION_ERROR",
-        category: "validation",
-        recoverable: true,
-        suggestion:
-          "Provide an integer value between 1 and 16000 for targetDimensions (e.g., 128, 256)",
-      };
-    }
     const seed = parsed.seed ?? 42;
 
     if (parsed.vector !== undefined) {
@@ -382,13 +371,7 @@ export function createVectorEmbedTool(): ToolDefinition {
           });
         }
 
-        if (parsed.text.length > 100_000) {
-          return Promise.resolve({ success: false, error: "Validation error: text exceeds maximum length of 100000 characters", code: "VALIDATION_ERROR", category: "validation", recoverable: true, suggestion: "Shorten text to at most 100000 characters" });
-        }
         const dims = parsed.dimensions ?? 384;
-        if (!Number.isSafeInteger(dims) || dims < 1 || dims > 16_000) {
-          return Promise.resolve({ success: false, error: `Validation error: dimensions must be an integer between 1 and 16000, received "${String(parsed.dimensions)}"`, code: "VALIDATION_ERROR", category: "validation", recoverable: true, suggestion: "Provide an integer value between 1 and 16000 for dimensions (e.g., 384, 768, 1536)" });
-        }
         if (dims * parsed.text.length > 10_000_000) {
           return Promise.resolve({ success: false, error: "Validation error: embedding work (dimensions * text length) exceeds maximum allowed (10000000)", code: "VALIDATION_ERROR", category: "validation", recoverable: true, suggestion: "Reduce dimensions or shorten text so dimensions * text.length <= 10000000" });
         }

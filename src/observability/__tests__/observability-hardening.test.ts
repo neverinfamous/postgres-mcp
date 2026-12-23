@@ -11,8 +11,10 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { logger } from "../../utils/logger.js";
 import { MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
+import { ToolMetric } from "../models.js";
 import { JsonlDeltaLoader } from "../jsonl-loader.js";
 import { redactPgSqlLiterals, redactSensitiveValue } from "../../utils/log-sanitizer.js";
 import {
@@ -384,6 +386,31 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       )) as { success?: boolean; insightCount?: number };
       expect(okRes.success).toBe(true);
       expect(okRes.insightCount).toBe(1);
+    });
+
+    it("logs a warning when hydrating corrupted persisted error categories JSON", () => {
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      try {
+        const metric = new ToolMetric();
+        metric.restoreFromSnapshot({
+          toolName: "pg_read_query",
+          calls: 2,
+          errors: 1,
+          totalDurationMs: 15,
+          inputTokens: 4,
+          outputTokens: 8,
+          p50: 7,
+          p95: 8,
+          p99: 8,
+          categoriesJson: "{invalid-json",
+        });
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Failed to parse persisted metric error categories JSON",
+          expect.objectContaining({ module: "SERVER" }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 });

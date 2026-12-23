@@ -9,6 +9,7 @@ import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { asRecordArray } from "../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -122,15 +123,6 @@ function createEmptyKcacheData(): KcacheResourceData {
   };
 }
 
-function asRowArray(val: unknown): Record<string, unknown>[] {
-  return Array.isArray(val)
-    ? val.filter(
-        (item): item is Record<string, unknown> =>
-          typeof item === "object" && item !== null && !Array.isArray(item),
-      )
-    : [];
-}
-
 function mapKcacheCpuRows(
   rows: Record<string, unknown>[],
   rawUntrusted: string[],
@@ -229,7 +221,7 @@ async function fetchKcacheSnapshot(
   );
   const row = combined.rows?.[0];
   const resourceClassification = { cpuBound: 0, ioBound: 0, balanced: 0 };
-  for (const r of asRowArray(row?.["classification"])) {
+  for (const r of asRecordArray(row?.["classification"])) {
     const cls = toStr(r["classification"]);
     const count = Number(r["count"] ?? 0);
     if (cls === "cpu_bound") resourceClassification.cpuBound = count;
@@ -244,12 +236,12 @@ async function fetchKcacheSnapshot(
       totalWrites: Number(row?.["total_writes"] ?? 0),
     },
     topCpuQueries: mapKcacheCpuRows(
-      asRowArray(row?.["top_cpu"]),
+      asRecordArray(row?.["top_cpu"]),
       cpuUntrusted,
       nonce,
     ),
     topIoQueries: mapKcacheIoRows(
-      asRowArray(row?.["top_io"]),
+      asRecordArray(row?.["top_io"]),
       ioUntrusted,
       nonce,
     ),

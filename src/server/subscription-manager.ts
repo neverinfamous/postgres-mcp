@@ -247,7 +247,11 @@ export class SubscriptionManager {
       const resolved = this.sessionServers.get(sessionId) ?? this.primaryServer;
       if (resolved === null) continue;
       if (typeof resolved.isConnected === "function" && !resolved.isConnected()) {
-        this.unregisterServer(resolved);
+        if (this.serverToSessions.has(resolved)) {
+          this.unregisterServer(resolved);
+        } else {
+          this.unsubscribeSession(sessionId);
+        }
         continue;
       }
       targetServers.add(resolved);

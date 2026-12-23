@@ -9,6 +9,7 @@ import type { ResourceDefinition } from "../../../types/index.js";
 import { LOW_PRIORITY } from "../../../utils/resource-annotations.js";
 import { stringifyWithTokenEstimate } from "../../../utils/tokens.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { asRecordArray } from "../../../utils/type-guards.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
@@ -144,15 +145,6 @@ async function fetchCronJobs(
   return { jobs, truncated, totalJobs, activeJobs };
 }
 
-function asObjArray(val: unknown): Record<string, unknown>[] {
-  return Array.isArray(val)
-    ? val.filter(
-        (item): item is Record<string, unknown> =>
-          typeof item === "object" && item !== null && !Array.isArray(item),
-      )
-    : [];
-}
-
 const CRON_RUN_DETAILS_SQL = `WITH runs AS MATERIALIZED (
        SELECT jobid, status, start_time,
               CASE WHEN status = 'failed' AND start_time > NOW() - INTERVAL '7 days' THEN LEFT(return_message, 4096) END as return_message
@@ -203,13 +195,13 @@ async function fetchCronRunDetailsSnapshot(
   const res = await adapter.executeQuery(CRON_RUN_DETAILS_SQL);
   const row = res.rows?.[0];
   const lastRunMap = new Map<number, { status: string; time: string }>();
-  for (const r of asObjArray(row?.["last_runs"])) {
+  for (const r of asRecordArray(row?.["last_runs"])) {
     lastRunMap.set(Number(r["jobid"]), {
       status: toStr(r["last_status"]),
       time: toStr(r["last_run_time"]),
     });
   }
-  const failedJobs = asObjArray(row?.["failed_jobs"]).map((r) => {
+  const failedJobs = asRecordArray(row?.["failed_jobs"]).map((r) => {
     const cleanCommand = sanitizeLogText(
       redactPgSqlLiterals(toStr(r["command"])),
     ).substring(0, 100);
@@ -284,8 +276,9 @@ async function populateCronData(
     );
   }
   if (result.failedJobs.length > 0) {
+    const distinctFailedJobs = new Set(result.failedJobs.map((j) => j.jobid)).size;
     result.recommendations.push(
-      `${String(result.failedJobs.length)} jobs have failed recently. Review job_run_details for errors.`,
+      `${String(distinctFailedJobs)}${result.failedJobs.length >= 5 ? "+" : ""} job(s) (${String(result.recentRuns.failed)} run(s)) have failed recently. Review job_run_details for errors.`,
     );
   }
   const inactiveJobCount = Math.max(0, result.jobCount - result.activeJobCount);

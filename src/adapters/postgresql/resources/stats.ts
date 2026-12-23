@@ -11,6 +11,7 @@ import type {
 } from "../../../types/index.js";
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
+import { asNumber } from "../../../utils/type-guards.js";
 import {
   InvalidIdentifierError,
   quoteCatalogIdentifier,
@@ -55,25 +56,19 @@ interface TableStatsRow {
   statsStale: boolean;
 }
 
-function toNum(value: unknown): number {
-  if (typeof value === "number") return value;
-  if (typeof value === "string") return Number(value) || 0;
-  return 0;
-}
-
 function mapTableStatsRow(row: Record<string, unknown>): TableStatsRow {
   return {
     schemaname: toStr(row["schemaname"]),
     table_name: toStr(row["table_name"]),
-    seq_scan: toNum(row["seq_scan"]),
-    idx_scan: toNum(row["idx_scan"]),
-    inserts: toNum(row["inserts"]),
-    updates: toNum(row["updates"]),
-    deletes: toNum(row["deletes"]),
-    live_tuples: toNum(row["live_tuples"]),
-    dead_tuples: toNum(row["dead_tuples"]),
-    n_mod_since_analyze: toNum(row["n_mod_since_analyze"]),
-    percent_modified_since_analyze: toNum(
+    seq_scan: asNumber(row["seq_scan"]),
+    idx_scan: asNumber(row["idx_scan"]),
+    inserts: asNumber(row["inserts"]),
+    updates: asNumber(row["updates"]),
+    deletes: asNumber(row["deletes"]),
+    live_tuples: asNumber(row["live_tuples"]),
+    dead_tuples: asNumber(row["dead_tuples"]),
+    n_mod_since_analyze: asNumber(row["n_mod_since_analyze"]),
+    percent_modified_since_analyze: asNumber(
       row["percent_modified_since_analyze"],
     ),
     statsStale: row["stats_stale"] === true,

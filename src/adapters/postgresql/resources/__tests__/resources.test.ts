@@ -1612,7 +1612,43 @@ describe("Cron Resource", () => {
     expect(result.failedJobs).toHaveLength(1);
     expect(result.failedJobs[0]?.failureCount).toBe(5);
     expect(result.recommendations).toContainEqual(
-      expect.stringContaining("jobs have failed recently"),
+      "1 job(s) (7 run(s)) have failed recently. Review job_run_details for errors.",
+    );
+  });
+
+  it("should count distinct failed jobids and mark capped 5-row failedJobs results", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.6" }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            total_recent: 20,
+            successful_recent: 8,
+            failed_recent: 12,
+            old_count: 0,
+            last_runs: [],
+            failed_jobs: [
+              { jobid: 1, command: "SELECT 1", return_message: "err A", failure_count: 4 },
+              { jobid: 1, command: "SELECT 1", return_message: "err B", failure_count: 3 },
+              { jobid: 2, command: "SELECT 2", return_message: "err C", failure_count: 2 },
+              { jobid: 3, command: "SELECT 3", return_message: "err D", failure_count: 2 },
+              { jobid: 4, command: "SELECT 4", return_message: "err E", failure_count: 1 },
+            ],
+          },
+        ],
+      });
+
+    const resource = createCronResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://cron", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      recommendations: string[];
+    };
+
+    expect(result.recommendations).toContainEqual(
+      "4+ job(s) (12 run(s)) have failed recently. Review job_run_details for errors.",
     );
   });
 });

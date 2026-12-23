@@ -1146,4 +1146,21 @@ describe("enforceHttpRpcScopeGuard", () => {
       await server.close();
     }
   });
+
+  it("unsubscribes disconnected primaryServer fallback session in notifyResourceUpdated", async () => {
+    const sendResourceUpdated = vi.fn().mockResolvedValue(undefined);
+    const primaryServer = {
+      isConnected: vi.fn().mockReturnValue(false),
+      server: { sendResourceUpdated },
+    } as unknown as McpServer;
+    const subMgr = new SubscriptionManager(primaryServer);
+
+    subMgr.subscribe("postgres://schema", "stdio-session");
+    expect(subMgr.hasSubscribers("postgres://schema")).toBe(true);
+
+    await subMgr.notifyResourceUpdated("postgres://schema");
+
+    expect(sendResourceUpdated).not.toHaveBeenCalled();
+    expect(subMgr.hasSubscribers("postgres://schema")).toBe(false);
+  });
 });
