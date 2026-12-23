@@ -54,8 +54,7 @@ CREATE TABLE users (
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Index is automatically case-insensitive
-CREATE INDEX idx_users_email ON users (email);
+-- UNIQUE on CITEXT automatically creates a case-insensitive B-tree index
 
 -- All these will match the same user:
 INSERT INTO users (email, name) VALUES ('user@example.com', 'Test');

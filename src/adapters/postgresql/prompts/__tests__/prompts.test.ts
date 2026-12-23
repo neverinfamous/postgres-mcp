@@ -961,7 +961,7 @@ describe("pg_setup_pgcrypto useCase branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Uuid");
+    expect(result).toContain("UUID");
     expect(result).toContain("gen_random_uuid");
     expect(result).toContain("UUID PRIMARY KEY");
     expect(result).toContain("gen_random_bytes");
@@ -974,7 +974,7 @@ describe("pg_setup_pgcrypto useCase branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Hmac");
+    expect(result).toContain("HMAC");
     expect(result).toContain("hmac");
     expect(result).toContain("sha256");
     expect(result).toContain("signature");

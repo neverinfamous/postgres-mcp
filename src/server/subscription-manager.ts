@@ -13,6 +13,7 @@ import {
 } from "@modelcontextprotocol/server";
 import type { DdlTableTarget, SchemaChangeEvent } from "../types/index.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 
 export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
 export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
@@ -139,7 +140,7 @@ export class SubscriptionManager {
   public subscribe(uri: string, sessionId?: string): void {
     if (!sessionId) {
       logger.debug(
-        `Subscription requested for ${uri} without sessionId; skipping stateless subscription`,
+        `Subscription requested for ${sanitizeLogText(uri)} without sessionId; skipping stateless subscription`,
         { module: "RESOURCES" },
       );
       return;
@@ -182,9 +183,12 @@ export class SubscriptionManager {
     if (sessions.size === 1) {
       this.emitSubscriptionChange(uri, true);
     }
-    logger.debug(`Session ${sessionId} subscribed to ${uri}`, {
-      module: "RESOURCES",
-    });
+    logger.debug(
+      `Session ${sanitizeLogText(sessionId)} subscribed to ${sanitizeLogText(uri)}`,
+      {
+        module: "RESOURCES",
+      },
+    );
   }
 
   public unsubscribe(uri: string, sessionId?: string): void {
@@ -208,9 +212,12 @@ export class SubscriptionManager {
         this.sessionToUris.delete(sessionId);
       }
     }
-    logger.debug(`Session ${sessionId} unsubscribed from ${uri}`, {
-      module: "RESOURCES",
-    });
+    logger.debug(
+      `Session ${sanitizeLogText(sessionId)} unsubscribed from ${sanitizeLogText(uri)}`,
+      {
+        module: "RESOURCES",
+      },
+    );
   }
 
   public unsubscribeSession(sessionId: string): void {
@@ -234,7 +241,7 @@ export class SubscriptionManager {
     this.clearDebounceIfIdle();
     if (removed > 0) {
       logger.debug(
-        `Session ${sessionId} disconnected, removed ${String(removed)} subscription(s)`,
+        `Session ${sanitizeLogText(sessionId)} disconnected, removed ${String(removed)} subscription(s)`,
         { module: "RESOURCES" },
       );
     }
@@ -270,10 +277,15 @@ export class SubscriptionManager {
           try {
             await targetServer.server.sendResourceUpdated({ uri });
           } catch (error: unknown) {
-            logger.error(`Failed to notify subscribers for ${uri}`, {
-              module: "RESOURCES",
-              error: error instanceof Error ? error.message : String(error),
-            });
+            logger.error(
+              `Failed to notify subscribers for ${sanitizeLogText(uri)}`,
+              {
+                module: "RESOURCES",
+                error: sanitizeLogText(
+                  error instanceof Error ? error.message : String(error),
+                ),
+              },
+            );
           }
         }),
       );
@@ -377,7 +389,9 @@ export class SubscriptionManager {
         void this.flushPendingNotifications().catch((error: unknown) => {
           logger.error("Failed to flush schema notifications", {
             module: "RESOURCES",
-            error: error instanceof Error ? error.message : String(error),
+            error: sanitizeLogText(
+              error instanceof Error ? error.message : String(error),
+            ),
           });
         });
       }, this.debounceMs);

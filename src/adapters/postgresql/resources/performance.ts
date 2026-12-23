@@ -76,12 +76,14 @@ function sanitizeQueryPreviewRows(
   return (rows ?? []).map((row) => {
     const raw = row["query_preview"];
     if (typeof raw !== "string") return { ...row };
-    const cleaned = sanitizeLogText(redactPgSqlLiterals(raw)).substring(0, 200);
+    const cleaned = sanitizeLogText(
+      redactPgSqlLiterals(raw.slice(0, 8192)),
+    ).slice(0, 200);
     if (cleaned !== "") digestCollector.push(cleaned);
     return {
       ...row,
       query_preview:
-        cleaned === "" ? "" : fenceUntrustedContent(cleaned, undefined, nonce),
+        cleaned === "" ? "" : fenceUntrustedContent(cleaned, 4096, nonce),
     };
   });
 }
@@ -89,19 +91,21 @@ function sanitizeQueryPreviewRows(
 function buildPerformanceRecommendations(
   slowCount: number,
   highCostCount: number,
+  slowTruncated: boolean,
+  highCostTruncated: boolean,
 ): string[] {
   const recommendations = [
     "Use pg_explain_analyze for detailed query analysis",
     "Consider pg_query_plan_compare for optimization testing",
   ];
   if (slowCount > 0) {
-    const suffix = slowCount >= 10 ? "+" : "";
+    const suffix = slowTruncated ? "+" : "";
     recommendations.unshift(
       `${String(slowCount)}${suffix} queries with mean time > ${String(SLOW_QUERY_THRESHOLD_MS)}ms detected. Consider adding indexes or query optimization.`,
     );
   }
   if (highCostCount > 0) {
-    const suffix = highCostCount >= 10 ? "+" : "";
+    const suffix = highCostTruncated ? "+" : "";
     recommendations.unshift(
       `${String(highCostCount)}${suffix} high-cost queries detected (total time > ${String(HIGH_COST_THRESHOLD_MS)}ms).`,
     );
@@ -118,7 +122,7 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
 }> {
   const combined = await adapter.executeQuery(`
     WITH base AS MATERIALIZED (
-      SELECT queryid, LEFT(query, 4096) as query, calls,
+      SELECT queryid, dbid, LEFT(query, 4096) as query, calls,
              total_exec_time, mean_exec_time, stddev_exec_time, rows,
              shared_blks_hit, shared_blks_read
       FROM pg_stat_statements
@@ -126,27 +130,39 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
         AND calls > 0
     ),
     top_q AS (
-      SELECT query as query_preview, calls,
-             round(total_exec_time::numeric, 2) as total_time_ms,
-             round(mean_exec_time::numeric, 2) as mean_time_ms,
-             round(stddev_exec_time::numeric, 2) as stddev_time_ms,
-             rows,
-             round(100.0 * shared_blks_hit / NULLIF(shared_blks_hit + shared_blks_read, 0), 2) as cache_hit_pct
-      FROM base ORDER BY total_exec_time DESC, calls DESC, queryid LIMIT 20
+      SELECT query_preview, calls, total_time_ms, mean_time_ms, stddev_time_ms, rows, cache_hit_pct,
+             ROW_NUMBER() OVER (ORDER BY _sort_total DESC, calls DESC, queryid, dbid) as rn
+      FROM (
+        SELECT query as query_preview, calls, total_exec_time as _sort_total, queryid, dbid,
+               round(total_exec_time::numeric, 2) as total_time_ms,
+               round(mean_exec_time::numeric, 2) as mean_time_ms,
+               round(stddev_exec_time::numeric, 2) as stddev_time_ms,
+               rows,
+               round(100.0 * shared_blks_hit / NULLIF(shared_blks_hit + shared_blks_read, 0), 2) as cache_hit_pct
+        FROM base ORDER BY total_exec_time DESC, calls DESC, queryid, dbid LIMIT 20
+      ) sub
     ),
     slow_q AS (
-      SELECT query as query_preview, calls,
-             round(mean_exec_time::numeric, 2) as mean_time_ms,
-             round(total_exec_time::numeric, 2) as total_time_ms
-      FROM base WHERE mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
-      ORDER BY mean_exec_time DESC, calls DESC, queryid LIMIT 10
+      SELECT query_preview, calls, mean_time_ms, total_time_ms,
+             ROW_NUMBER() OVER (ORDER BY _sort_mean DESC, calls DESC, queryid, dbid) as rn
+      FROM (
+        SELECT query as query_preview, calls, mean_exec_time as _sort_mean, queryid, dbid,
+               round(mean_exec_time::numeric, 2) as mean_time_ms,
+               round(total_exec_time::numeric, 2) as total_time_ms
+        FROM base WHERE mean_exec_time > ${String(SLOW_QUERY_THRESHOLD_MS)}
+        ORDER BY mean_exec_time DESC, calls DESC, queryid, dbid LIMIT 11
+      ) sub
     ),
     high_q AS (
-      SELECT query as query_preview, calls,
-             round(total_exec_time::numeric, 2) as total_time_ms,
-             round(mean_exec_time::numeric, 2) as mean_time_ms
-      FROM base WHERE total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}
-      ORDER BY total_exec_time DESC, calls DESC, queryid LIMIT 10
+      SELECT query_preview, calls, total_time_ms, mean_time_ms,
+             ROW_NUMBER() OVER (ORDER BY _sort_total DESC, calls DESC, queryid, dbid) as rn
+      FROM (
+        SELECT query as query_preview, calls, total_exec_time as _sort_total, queryid, dbid,
+               round(total_exec_time::numeric, 2) as total_time_ms,
+               round(mean_exec_time::numeric, 2) as mean_time_ms
+        FROM base WHERE total_exec_time > ${String(HIGH_COST_THRESHOLD_MS)}
+        ORDER BY total_exec_time DESC, calls DESC, queryid, dbid LIMIT 11
+      ) sub
     ),
     sum_q AS (
       SELECT COUNT(*) as total_queries, SUM(calls) as total_calls,
@@ -155,9 +171,9 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
       FROM base
     )
     SELECT
-      COALESCE((SELECT json_agg(t ORDER BY t.total_time_ms DESC, t.calls DESC, t.query_preview) FROM top_q t), '[]'::json) as top_queries,
-      COALESCE((SELECT json_agg(t ORDER BY t.mean_time_ms DESC, t.calls DESC, t.query_preview) FROM slow_q t), '[]'::json) as slow_queries,
-      COALESCE((SELECT json_agg(t ORDER BY t.total_time_ms DESC, t.calls DESC, t.query_preview) FROM high_q t), '[]'::json) as high_cost_queries,
+      COALESCE((SELECT json_agg(json_build_object('query_preview', t.query_preview, 'calls', t.calls, 'total_time_ms', t.total_time_ms, 'mean_time_ms', t.mean_time_ms, 'stddev_time_ms', t.stddev_time_ms, 'rows', t.rows, 'cache_hit_pct', t.cache_hit_pct) ORDER BY t.rn) FROM top_q t), '[]'::json) as top_queries,
+      COALESCE((SELECT json_agg(json_build_object('query_preview', t.query_preview, 'calls', t.calls, 'mean_time_ms', t.mean_time_ms, 'total_time_ms', t.total_time_ms) ORDER BY t.rn) FROM slow_q t), '[]'::json) as slow_queries,
+      COALESCE((SELECT json_agg(json_build_object('query_preview', t.query_preview, 'calls', t.calls, 'total_time_ms', t.total_time_ms, 'mean_time_ms', t.mean_time_ms) ORDER BY t.rn) FROM high_q t), '[]'::json) as high_cost_queries,
       (SELECT row_to_json(s) FROM sum_q s) as summary
   `);
   const row = combined.rows?.[0];
@@ -177,15 +193,26 @@ async function fetchPerformanceMetrics(
   const { topQueries, slowQueries, highCostQueries, summary } =
     await queryPerformanceStats(adapter);
 
+  const slowTruncated = (slowQueries.rows?.length ?? 0) > 10;
+  const highCostTruncated = (highCostQueries.rows?.length ?? 0) > 10;
+  const boundedSlowRows = slowTruncated
+    ? slowQueries.rows?.slice(0, 10)
+    : slowQueries.rows;
+  const boundedHighCostRows = highCostTruncated
+    ? highCostQueries.rows?.slice(0, 10)
+    : highCostQueries.rows;
+
   const nonce = createResponseFenceNonce();
   const untrustedQueries: string[] = [];
   const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows, untrustedQueries, nonce);
-  const sanitizedSlow = sanitizeQueryPreviewRows(slowQueries.rows, untrustedQueries, nonce);
-  const sanitizedHighCost = sanitizeQueryPreviewRows(highCostQueries.rows, untrustedQueries, nonce);
+  const sanitizedSlow = sanitizeQueryPreviewRows(boundedSlowRows, untrustedQueries, nonce);
+  const sanitizedHighCost = sanitizeQueryPreviewRows(boundedHighCostRows, untrustedQueries, nonce);
 
   const recommendations = buildPerformanceRecommendations(
     sanitizedSlow.length,
     sanitizedHighCost.length,
+    slowTruncated,
+    highCostTruncated,
   );
   const noQueryData = await buildNoQueryData(adapter, sanitizedTop.length > 0);
 
@@ -194,7 +221,9 @@ async function fetchPerformanceMetrics(
     summary: summary.rows?.[0] ?? {},
     topQueries: sanitizedTop,
     slowQueries: sanitizedSlow,
+    slowTruncated,
     highCostQueries: sanitizedHighCost,
+    highCostTruncated,
     ...(untrustedQueries.length > 0
       ? {
           untrustedQueryDigest: fenceUntrustedContent(
@@ -264,7 +293,9 @@ export function createPerformanceResource(
           summary: {},
           topQueries: [],
           slowQueries: [],
+          slowTruncated: false,
           highCostQueries: [],
+          highCostTruncated: false,
           recommendations: [
             "Grant SELECT on pg_stat_statements to current user",
             "Verify pg_stat_statements is in shared_preload_libraries",

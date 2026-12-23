@@ -123,26 +123,31 @@ function createEmptyKcacheData(): KcacheResourceData {
   };
 }
 
+function sanitizeAndFenceKcacheQuery(
+  raw: unknown,
+  rawUntrusted: string[],
+  nonce: string,
+): string {
+  const cleanQuery = sanitizeLogText(
+    redactPgSqlLiterals(toStr(raw).slice(0, 8192)),
+  ).substring(0, 100);
+  if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
+  return cleanQuery === ""
+    ? ""
+    : fenceUntrustedContent(cleanQuery, 4096, nonce);
+}
+
 function mapKcacheCpuRows(
   rows: Record<string, unknown>[],
   rawUntrusted: string[],
   nonce: string,
 ): KcacheResourceData["topCpuQueries"] {
-  return rows.map((r) => {
-    const cleanQuery = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["query"])),
-    ).substring(0, 100);
-    if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
-    return {
-      queryPreview:
-        cleanQuery === ""
-          ? ""
-          : fenceUntrustedContent(cleanQuery, undefined, nonce),
-      calls: Number(r["calls"] ?? 0),
-      cpuTimeSeconds: Number(r["cpu_time"] ?? 0),
-      cpuPerCall: Number(r["cpu_per_call"] ?? 0),
-    };
-  });
+  return rows.map((r) => ({
+    queryPreview: sanitizeAndFenceKcacheQuery(r["query"], rawUntrusted, nonce),
+    calls: Number(r["calls"] ?? 0),
+    cpuTimeSeconds: Number(r["cpu_time"] ?? 0),
+    cpuPerCall: Number(r["cpu_per_call"] ?? 0),
+  }));
 }
 
 function mapKcacheIoRows(
@@ -150,38 +155,17 @@ function mapKcacheIoRows(
   rawUntrusted: string[],
   nonce: string,
 ): KcacheResourceData["topIoQueries"] {
-  return rows.map((r) => {
-    const cleanQuery = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["query"])),
-    ).substring(0, 100);
-    if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
-    return {
-      queryPreview:
-        cleanQuery === ""
-          ? ""
-          : fenceUntrustedContent(cleanQuery, undefined, nonce),
-      calls: Number(r["calls"] ?? 0),
-      readsBytes: Number(r["reads"] ?? 0),
-      writesBytes: Number(r["writes"] ?? 0),
-    };
-  });
+  return rows.map((r) => ({
+    queryPreview: sanitizeAndFenceKcacheQuery(r["query"], rawUntrusted, nonce),
+    calls: Number(r["calls"] ?? 0),
+    readsBytes: Number(r["reads"] ?? 0),
+    writesBytes: Number(r["writes"] ?? 0),
+  }));
 }
 
-async function fetchKcacheSnapshot(
-  adapter: PostgresAdapter,
-  cols: KcacheColumns,
-  cpuUntrusted: string[],
-  ioUntrusted: string[],
-  nonce: string,
-): Promise<{
-  summary: KcacheResourceData["summary"];
-  topCpuQueries: KcacheResourceData["topCpuQueries"];
-  topIoQueries: KcacheResourceData["topIoQueries"];
-  resourceClassification: KcacheResourceData["resourceClassification"];
-}> {
+function buildKcacheSnapshotSql(cols: KcacheColumns): string {
   // [BOUNDARY]: `${cols.*}` identifiers originate strictly from the static allowlist in getKcacheColumnNames.
-  const combined = await adapter.executeQuery(
-    `WITH kbase AS MATERIALIZED (
+  return `WITH kbase AS MATERIALIZED (
        SELECT queryid, dbid, userid, ${cols.userTime} as user_time, ${cols.systemTime} as system_time,
               ${cols.reads} as reads_bytes, ${cols.writes} as writes_bytes
        FROM pg_stat_kcache()
@@ -193,12 +177,22 @@ async function fetchKcacheSnapshot(
        WHERE s.calls > 0
      ),
      top_cpu AS (
-       SELECT query, calls, round(raw_cpu::numeric, 3) as cpu_time, round((raw_cpu / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
-       FROM kjoined ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid LIMIT 5
+       SELECT query, calls, cpu_time, cpu_per_call,
+              ROW_NUMBER() OVER (ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid) as rn
+       FROM (
+         SELECT query, calls, raw_cpu, queryid, dbid, userid,
+                round(raw_cpu::numeric, 3) as cpu_time, round((raw_cpu / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
+         FROM kjoined ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid LIMIT 5
+       ) sub
      ),
      top_io AS (
-       SELECT query, calls, reads_bytes::bigint as reads, writes_bytes::bigint as writes
-       FROM kjoined ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid LIMIT 5
+       SELECT query, calls, reads, writes,
+              ROW_NUMBER() OVER (ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid) as rn
+       FROM (
+         SELECT query, calls, reads_bytes, queryid, dbid, userid,
+                reads_bytes::bigint as reads, writes_bytes::bigint as writes
+         FROM kjoined ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid LIMIT 5
+       ) sub
      ),
      cls AS (
        SELECT CASE WHEN (user_time + system_time) > (reads_bytes + writes_bytes) / 1000000.0 * 2 THEN 'cpu_bound'
@@ -214,11 +208,25 @@ async function fetchKcacheSnapshot(
        FROM kbase
      )
      SELECT t.total_queries, t.total_cpu, t.total_reads, t.total_writes,
-            COALESCE((SELECT json_agg(tc ORDER BY tc.cpu_time DESC, tc.calls DESC, tc.query) FROM top_cpu tc), '[]'::json) as top_cpu,
-            COALESCE((SELECT json_agg(ti ORDER BY ti.reads DESC, ti.calls DESC, ti.query) FROM top_io ti), '[]'::json) as top_io,
+            COALESCE((SELECT json_agg(json_build_object('query', tc.query, 'calls', tc.calls, 'cpu_time', tc.cpu_time, 'cpu_per_call', tc.cpu_per_call) ORDER BY tc.rn) FROM top_cpu tc), '[]'::json) as top_cpu,
+            COALESCE((SELECT json_agg(json_build_object('query', ti.query, 'calls', ti.calls, 'reads', ti.reads, 'writes', ti.writes) ORDER BY ti.rn) FROM top_io ti), '[]'::json) as top_io,
             COALESCE((SELECT json_agg(c) FROM cls c), '[]'::json) as classification
-     FROM totals t`,
-  );
+     FROM totals t`;
+}
+
+async function fetchKcacheSnapshot(
+  adapter: PostgresAdapter,
+  cols: KcacheColumns,
+  cpuUntrusted: string[],
+  ioUntrusted: string[],
+  nonce: string,
+): Promise<{
+  summary: KcacheResourceData["summary"];
+  topCpuQueries: KcacheResourceData["topCpuQueries"];
+  topIoQueries: KcacheResourceData["topIoQueries"];
+  resourceClassification: KcacheResourceData["resourceClassification"];
+}> {
+  const combined = await adapter.executeQuery(buildKcacheSnapshotSql(cols));
   const row = combined.rows?.[0];
   const resourceClassification = { cpuBound: 0, ioBound: 0, balanced: 0 };
   for (const r of asRecordArray(row?.["classification"])) {

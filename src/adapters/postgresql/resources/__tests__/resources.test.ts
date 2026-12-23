@@ -634,6 +634,63 @@ describe("Stats Resource", () => {
     expect(resource.name).toBe("Database Statistics");
   });
 
+  it("should report truncated=false at 50 rows and truncated=true at 51 rows (LIMIT 51 sentinel)", async () => {
+    const makeRows = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        schemaname: "public",
+        table_name: `tbl_${String(i)}`,
+        live_tuples: 100,
+        n_mod_since_analyze: 0,
+        percent_modified_since_analyze: 0,
+      }));
+    const resource = createStatsResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: makeRows(50) })
+      .mockResolvedValueOnce({ rows: [{ cache_hit_ratio: 99 }] });
+    const exact = (await resource.handler(
+      "postgres://stats",
+      mockContext,
+    )) as {
+      truncated: boolean;
+      tableStats: unknown[];
+      recommendations: Array<{ message?: string }>;
+    };
+    expect(exact.tableStats).toHaveLength(50);
+    expect(exact.truncated).toBe(false);
+    expect(
+      exact.recommendations.some((r) =>
+        (r.message ?? "").includes("Table statistics analysis stopped at 50 tables"),
+      ),
+    ).toBe(false);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: makeRows(51) })
+      .mockResolvedValueOnce({ rows: [{ cache_hit_ratio: 99 }] });
+    const overflow = (await resource.handler(
+      "postgres://stats",
+      mockContext,
+    )) as {
+      truncated: boolean;
+      tableStats: unknown[];
+      recommendations: Array<{ message?: string }>;
+    };
+    expect(overflow.tableStats).toHaveLength(50);
+    expect(overflow.truncated).toBe(true);
+    expect(
+      overflow.recommendations.some((r) =>
+        (r.message ?? "").includes("Table statistics analysis stopped at 50 tables"),
+      ),
+    ).toBe(true);
+    expect(
+      overflow.recommendations.some((r) =>
+        (r.message ?? "").toLowerCase().includes("up to date"),
+      ),
+    ).toBe(false);
+  });
+
   it("should recommend ANALYZE for stale statistics (>20% modified)", async () => {
     mockAdapter.executeQuery
       .mockResolvedValueOnce({
@@ -3583,27 +3640,33 @@ describe("Performance Resource", () => {
     expect(result.noQueryData).toBeUndefined();
   });
 
-  it("should append '+' to slow and high-cost recommendation counts when capped at 10", async () => {
-    const tenSlow = Array.from({ length: 10 }, (_, i) => ({
-      query_preview: `SELECT ${String(i)}`,
-      calls: 1,
-      mean_time_ms: 1500,
-      total_time_ms: 1500,
-    }));
-    const tenHighCost = Array.from({ length: 10 }, (_, i) => ({
-      query_preview: `SELECT ${String(i)}`,
-      calls: 10,
-      total_time_ms: 15000,
-      mean_time_ms: 1500,
-    }));
+  it("should append '+' to slow and high-cost recommendation counts only when truncated past 10", async () => {
+    const makeSlow = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        query_preview: `SELECT ${String(i)}`,
+        calls: 1,
+        mean_time_ms: 1500,
+        total_time_ms: 1500,
+      }));
+    const makeHighCost = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        query_preview: `SELECT ${String(i)}`,
+        calls: 10,
+        total_time_ms: 15000,
+        mean_time_ms: 1500,
+      }));
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+
     mockAdapter.executeQuery
       .mockResolvedValueOnce({ rows: [{ count: 1 }] })
       .mockResolvedValueOnce({
         rows: [
           {
-            top_queries: tenHighCost,
-            slow_queries: tenSlow,
-            high_cost_queries: tenHighCost,
+            top_queries: makeHighCost(10),
+            slow_queries: makeSlow(10),
+            high_cost_queries: makeHighCost(10),
             summary: {
               total_queries: 10,
               total_calls: 100,
@@ -3613,19 +3676,64 @@ describe("Performance Resource", () => {
           },
         ],
       });
-
-    const resource = createPerformanceResource(
-      mockAdapter as unknown as PostgresAdapter,
-    );
-    const result = (await resource.handler(
+    const exact = (await resource.handler(
       "postgres://performance",
       mockContext,
-    )) as { recommendations: string[] };
+    )) as {
+      recommendations: string[];
+      slowQueries: unknown[];
+      highCostQueries: unknown[];
+      slowTruncated: boolean;
+      highCostTruncated: boolean;
+    };
 
-    expect(result.recommendations).toContainEqual(
+    expect(exact.slowQueries).toHaveLength(10);
+    expect(exact.highCostQueries).toHaveLength(10);
+    expect(exact.slowTruncated).toBe(false);
+    expect(exact.highCostTruncated).toBe(false);
+    expect(exact.recommendations).toContainEqual(
+      expect.stringContaining("10 queries with mean time > 1000ms"),
+    );
+    expect(exact.recommendations).toContainEqual(
+      expect.stringContaining("10 high-cost queries detected"),
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            top_queries: makeHighCost(11),
+            slow_queries: makeSlow(11),
+            high_cost_queries: makeHighCost(11),
+            summary: {
+              total_queries: 11,
+              total_calls: 110,
+              total_time_ms: 165000,
+              avg_time_ms: 1500,
+            },
+          },
+        ],
+      });
+    const truncated = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as {
+      recommendations: string[];
+      slowQueries: unknown[];
+      highCostQueries: unknown[];
+      slowTruncated: boolean;
+      highCostTruncated: boolean;
+    };
+
+    expect(truncated.slowQueries).toHaveLength(10);
+    expect(truncated.highCostQueries).toHaveLength(10);
+    expect(truncated.slowTruncated).toBe(true);
+    expect(truncated.highCostTruncated).toBe(true);
+    expect(truncated.recommendations).toContainEqual(
       expect.stringContaining("10+ queries with mean time > 1000ms"),
     );
-    expect(result.recommendations).toContainEqual(
+    expect(truncated.recommendations).toContainEqual(
       expect.stringContaining("10+ high-cost queries detected"),
     );
   });

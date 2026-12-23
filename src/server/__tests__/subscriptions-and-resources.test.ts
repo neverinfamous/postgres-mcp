@@ -1163,4 +1163,80 @@ describe("enforceHttpRpcScopeGuard", () => {
     expect(sendResourceUpdated).not.toHaveBeenCalled();
     expect(subMgr.hasSubscribers("postgres://schema")).toBe(false);
   });
+
+  it("enforces authz-before-not-found on postgres://table/{name} under granular OAuth scope", async () => {
+    const describeTable = vi
+      .fn()
+      .mockRejectedValue(new ResourceNotFoundError("should not be reached"));
+    const adapter = {
+      describeTable,
+      getConnectedDatabaseName: () => "postgres",
+      getEnabledToolNames: () => new Set<string>(["pg_describe_table"]),
+    } as unknown as DatabaseAdapter;
+
+    const server = new McpServer({
+      name: "test-table-authz",
+      version: "1.0.0",
+    });
+    registerDynamicTableResource(server, adapter);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      await runWithAuthContext(
+        {
+          authenticated: true,
+          scopes: ["table:public:allowed_only"],
+          claims: { sub: "user-1", scopes: ["table:public:allowed_only"] },
+        },
+        async () => {
+          await expect(
+            client.readResource({ uri: "postgres://table/secret_tbl" }),
+          ).rejects.toThrow(/Forbidden|scope|table/i);
+        },
+      );
+      expect(describeTable).not.toHaveBeenCalled();
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("returns postgres://metrics happy-path JSON with _meta.tokenEstimate", async () => {
+    const adapter = {
+      getConnectedDatabaseName: () => "postgres",
+    } as unknown as DatabaseAdapter;
+
+    const server = new McpServer({ name: "test-metrics-ok", version: "1.0.0" });
+    registerMetricsResource(server, adapter, true);
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    try {
+      const result = await client.readResource({ uri: "postgres://metrics" });
+      const content = result.contents[0];
+      expect(content?.uri).toBe("postgres://metrics");
+      expect(content?.mimeType).toBe("application/json");
+      const text =
+        content && "text" in content ? content.text : "";
+      const parsed = JSON.parse(text) as { _meta?: { tokenEstimate?: number } };
+      expect(typeof parsed._meta?.tokenEstimate).toBe("number");
+      expect((parsed._meta?.tokenEstimate ?? 0) > 0).toBe(true);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
 });

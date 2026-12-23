@@ -114,7 +114,7 @@ async function fetchCronJobs(
         ? sanitizeLogText(rawJobname.slice(0, 8192))
         : null;
     const cleanCommand = sanitizeLogText(
-      redactPgSqlLiterals(toStr(row["command"])),
+      redactPgSqlLiterals(toStr(row["command"]).slice(0, 8192)),
     );
     if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     return {
@@ -131,7 +131,7 @@ async function fetchCronJobs(
       command:
         cleanCommand === ""
           ? ""
-          : fenceUntrustedContent(cleanCommand, undefined, nonce),
+          : fenceUntrustedContent(cleanCommand, 4096, nonce),
       nodename: fenceUntrustedContent(
         sanitizeLogText(toStr(row["nodename"]).slice(0, 8192)),
         256,
@@ -174,21 +174,25 @@ const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        WHERE status = 'failed' AND start_time > NOW() - INTERVAL '7 days'
      ),
      failed_top AS (
-       SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
-       FROM failed_recent r
-       GROUP BY r.jobid, r.return_message
-       ORDER BY failure_count DESC, r.jobid, r.return_message
-       LIMIT 5
+       SELECT jobid, return_message, failure_count,
+              ROW_NUMBER() OVER (ORDER BY failure_count DESC, jobid, return_message) as rn
+       FROM (
+         SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
+         FROM failed_recent r
+         GROUP BY r.jobid, r.return_message
+         ORDER BY failure_count DESC, r.jobid, r.return_message
+         LIMIT 5
+       ) sub
      ),
      failed AS (
-       SELECT f.jobid, LEFT(j.command, 4096) as command, f.return_message, f.failure_count
+       SELECT f.jobid, LEFT(j.command, 4096) as command, f.return_message, f.failure_count, f.rn
        FROM failed_top f
        JOIN cron.job j ON j.jobid = f.jobid
      )
      SELECT
        c.total_recent, c.successful_recent, c.failed_recent, c.old_count,
        COALESCE((SELECT json_agg(lr) FROM last_runs lr), '[]'::json) as last_runs,
-       COALESCE((SELECT json_agg(f ORDER BY f.failure_count DESC, f.jobid, f.return_message) FROM failed f), '[]'::json) as failed_jobs
+       COALESCE((SELECT json_agg(json_build_object('jobid', f.jobid, 'command', f.command, 'return_message', f.return_message, 'failure_count', f.failure_count) ORDER BY f.rn) FROM failed f), '[]'::json) as failed_jobs
      FROM counts c`;
 
 async function fetchCronRunDetailsSnapshot(
@@ -212,10 +216,10 @@ async function fetchCronRunDetailsSnapshot(
   }
   const failedJobs = asRecordArray(row?.["failed_jobs"]).map((r) => {
     const cleanCommand = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["command"])),
+      redactPgSqlLiterals(toStr(r["command"]).slice(0, 8192)),
     ).substring(0, 100);
     const cleanFailure = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["return_message"])),
+      redactPgSqlLiterals(toStr(r["return_message"]).slice(0, 8192)),
     );
     if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
@@ -224,11 +228,11 @@ async function fetchCronRunDetailsSnapshot(
       command:
         cleanCommand === ""
           ? ""
-          : fenceUntrustedContent(cleanCommand, undefined, nonce),
+          : fenceUntrustedContent(cleanCommand, 4096, nonce),
       lastFailure:
         cleanFailure === ""
           ? ""
-          : fenceUntrustedContent(cleanFailure, undefined, nonce),
+          : fenceUntrustedContent(cleanFailure, 4096, nonce),
       failureCount: Number(r["failure_count"]),
     };
   });

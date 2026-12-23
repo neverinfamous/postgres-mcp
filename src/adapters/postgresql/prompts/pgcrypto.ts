@@ -285,6 +285,13 @@ SELECT encode(digest('data', 'md5'), 'hex');
 
 Inspect extension status and encryption helpers with \`postgres://crypto\`.`;
 
+const PGCRYPTO_TITLES: Record<string, string> = {
+  password_hashing: "Password Hashing",
+  encryption: "Encryption",
+  uuid: "UUID",
+  hmac: "HMAC",
+};
+
 export function createSetupPgcryptoPrompt(): PromptDefinition {
   return {
     name: "pg_setup_pgcrypto",
@@ -305,10 +312,7 @@ export function createSetupPgcryptoPrompt(): PromptDefinition {
       const useCase = Object.hasOwn(PGCRYPTO_USE_CASES, rawUseCase)
         ? rawUseCase
         : "password_hashing";
-      const title = useCase
-        .split("_")
-        .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(" ");
+      const title = PGCRYPTO_TITLES[useCase] ?? "Password Hashing";
       const section = PGCRYPTO_USE_CASES[useCase] ?? "";
 
       const sections = [PGCRYPTO_INTRO, section, PGCRYPTO_FOOTER]

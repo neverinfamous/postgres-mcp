@@ -48,7 +48,7 @@ function mapLockRow(
 ): LockRow {
   const appName = sanitizeLogText(asString(row["application_name"]));
   const queryPreview = sanitizeLogText(
-    redactPgSqlLiterals(asString(row["query_preview"])),
+    redactPgSqlLiterals(asString(row["query_preview"]).slice(0, 8192)),
   ).substring(0, 100);
   if (queryPreview !== "") rawUntrusted.push(queryPreview);
   if (appName !== "") rawUntrusted.push(appName);
@@ -71,7 +71,7 @@ function mapLockRow(
     query_preview:
       queryPreview === ""
         ? ""
-        : fenceUntrustedContent(queryPreview, undefined, nonce),
+        : fenceUntrustedContent(queryPreview, 4096, nonce),
     query_duration_seconds: asNumber(row["query_duration_seconds"]),
   };
 }
@@ -131,7 +131,7 @@ const LOCKS_QUERY = `
                 LEFT JOIN pg_stat_activity a ON l.pid = a.pid
                 LEFT JOIN pg_class r ON l.relation = r.oid
                 WHERE l.pid != pg_backend_pid()
-                ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST
+                ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST, l.database NULLS LAST, l.classid NULLS LAST, l.objid NULLS LAST, l.page NULLS LAST, l.tuple NULLS LAST, l.virtualtransaction NULLS LAST
                 LIMIT 50
             `;
 

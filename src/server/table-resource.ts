@@ -45,9 +45,9 @@ function parseQualifiedTableVariable(variables: Variables): {
   tableName: string;
 } {
   const rawName = variables["name"];
-  const qualified = (
-    Array.isArray(rawName) ? (rawName[0] ?? "") : (rawName ?? "")
-  ).trim();
+  const qualified = Array.isArray(rawName)
+    ? (rawName[0] ?? "")
+    : (rawName ?? "");
   const parts = qualified.split(".");
   let schemaName: string | undefined;
   let tableName: string;
