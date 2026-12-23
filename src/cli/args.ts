@@ -221,7 +221,13 @@ function applyMappedFlag(
       return 1;
     }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
-    acc[saKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
+    if (saKey === "oauthResourceUri") {
+      // [INVARIANT]: Preserve raw leading/trailing CTLs so validateOAuthResourceUri in args-tables.ts matches config.ts.
+      rejectBlankCliOption(nextArg, arg);
+      acc[saKey] = nextArg;
+    } else {
+      acc[saKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
+    }
     return 1;
   }
   const iaSpec = INT_ACC_FLAGS.get(arg);

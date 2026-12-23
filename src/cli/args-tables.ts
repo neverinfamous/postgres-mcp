@@ -16,6 +16,7 @@ import {
   nonEmptyEnv,
   parseStrictCliInt,
   parseStrictEnvBoolean,
+  validateOAuthResourceUri,
   type IntBounds,
 } from "./config.js";
 import { buildEcosystemConfig } from "./ecosystem-options.js";
@@ -308,8 +309,19 @@ export function buildOAuthFromEnv(
   const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
   const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
   const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
+  const hasExplicitResourceUri = acc.oauthResourceUri !== undefined;
+  const resourceUriSource = hasExplicitResourceUri
+    ? "--oauth-resource-uri"
+    : "OAUTH_RESOURCE_URI";
+  const rawResourceUri = hasExplicitResourceUri
+    ? acc.oauthResourceUri
+    : nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) !== undefined
+      ? env["OAUTH_RESOURCE_URI"]
+      : undefined;
   const resourceUri =
-    acc.oauthResourceUri ?? nonEmptyEnv(env["OAUTH_RESOURCE_URI"]);
+    rawResourceUri !== undefined
+      ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
+      : undefined;
 
   const oauth: OAuthConfig = { enabled: true };
   if (issuer) {

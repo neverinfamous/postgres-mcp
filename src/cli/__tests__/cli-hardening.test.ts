@@ -1546,4 +1546,48 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       metricsSpy.mockRestore();
     }
   });
+
+  it("validates oauthResourceUri parity in test-only parseArgs helper", () => {
+    expect(() =>
+      parseArgs(
+        ["--oauth-enabled", "--oauth-resource-uri", "javascript:alert(1)"],
+        {},
+      ),
+    ).toThrow(/--oauth-resource-uri/);
+    expect(() =>
+      parseArgs(
+        [
+          "--oauth-enabled",
+          "--oauth-resource-uri",
+          "https://user:pass@api.example.com/mcp",
+        ],
+        {},
+      ),
+    ).toThrow(/--oauth-resource-uri/);
+    expect(() =>
+      parseArgs(
+        [
+          "--oauth-enabled",
+          "--oauth-resource-uri",
+          "https://api.example.com/mcp\r\n",
+        ],
+        {},
+      ),
+    ).toThrow(/--oauth-resource-uri/);
+    expect(() =>
+      parseArgs(["--oauth-enabled"], {
+        OAUTH_RESOURCE_URI: "https://api.example.com/mcp\r\n",
+      }),
+    ).toThrow(/OAUTH_RESOURCE_URI/);
+
+    const valid = parseArgs(
+      [
+        "--oauth-enabled",
+        "--oauth-resource-uri",
+        "  https://api.example.com/mcp  ",
+      ],
+      {},
+    );
+    expect(valid.oauth?.resourceUri).toBe("https://api.example.com/mcp");
+  });
 });
