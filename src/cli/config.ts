@@ -66,8 +66,8 @@ export interface EnvUrlResolutionOptions {
 }
 
 /**
- * Resolve the `POSTGRES_URL` environment connection string, honoring
- * explicit CLI flags > environment variables > config file > defaults.
+ * Resolve the `POSTGRES_URL` environment connection string unless an explicit
+ * `--postgres` URL or individual connection flag is set.
  *
  * [INVARIANT]: Returns `undefined` when an explicit `--postgres` URL or any explicit
  * individual connection flag (`--host`, `--pg-port`, `--user`, `--password`,
@@ -405,6 +405,7 @@ export async function buildOAuthConfig(
   }
 
   if (!jwksUri) {
+    // [AGENT-HINT]: Keep dynamic import so OAuth discovery/auth graph stays unloaded on non-OAuth or explicit-JWKS starts.
     const { AuthorizationServerDiscovery } = await import(
       "../auth/authorization-server-discovery.js"
     );

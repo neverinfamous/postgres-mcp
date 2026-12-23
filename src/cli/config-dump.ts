@@ -184,7 +184,7 @@ function buildRedactedOAuthDump(
 }
 
 /**
- * Build a secret-redacted snapshot of the effective configuration (`--dump-config`).
+ * [BOUNDARY]: Build a secret-redacted snapshot of the effective configuration (`--dump-config`); mask any new credential field in MergeableCliOptions and sanitize via sanitizeLogText before stdout egress.
  */
 export function buildRedactedConfigDump(
   options: MergeableCliOptions,

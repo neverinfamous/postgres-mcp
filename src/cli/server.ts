@@ -144,6 +144,7 @@ async function prepareHttpServerContext(
   precomputedInstructions: string;
   sharedSkillCatalog: Awaited<ReturnType<typeof loadBundledSkillCatalog>> | null;
 }> {
+  // [AGENT-HINT]: Keep dynamic import so HTTP transport and ../auth/index.js (jose) stay unloaded on stdio starts.
   const httpHelpers = await import("./http-server-helpers.js");
   const { port, host, validIoRoots } = httpHelpers.resolveHttpBindAndIoConfig(options, env);
   const { resourceServer, tokenValidator } = httpHelpers.initHttpOAuth(

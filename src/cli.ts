@@ -47,6 +47,7 @@ async function resolveStartupOptionsOrExit(
       rawOptions.config !== undefined ||
       nonEmptyEnv(process.env["MCP_CONFIG_FILE"]) !== undefined
     ) {
+      // [INVARIANT]: Keep config-file.js dynamically imported so --help/--version/info skip loading yaml/Zod unless a config file is configured.
       const { resolveCliOptionsWithConfigFile } = await import(
         "./cli/config-file.js"
       );

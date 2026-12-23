@@ -211,7 +211,7 @@ function applyMappedFlag(
       saKey === "pgbouncerPassword" ||
       saKey === "patroniPassword" ||
       saKey === "patroniAuthToken";
-    // [INTENT]: Password/token flags (and --tool-filter below) check nextArg === undefined instead of hasValue() because values may legitimately start with "-".
+    // [INTENT]: Password/token flags (plus --auth-token above and --tool-filter below) check nextArg === undefined instead of hasValue() because values may legitimately start with "-".
     if (allowsLeadingDash) {
       if (nextArg === undefined) throw new ValidationError(`Missing value for ${arg}`);
       acc[saKey] =

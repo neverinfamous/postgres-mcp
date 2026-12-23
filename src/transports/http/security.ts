@@ -131,15 +131,11 @@ export function validateHostHeader(
   return writeForbiddenHost(res, `Invalid Host: ${hostname}`);
 }
 
-/**
- * Rate limit entry for tracking request counts per IP
- */
 export interface RateLimitEntry {
   count: number;
   resetTime: number;
 }
 
-/** Default configuration values */
 export const DEFAULTS = {
   RATE_LIMIT_WINDOW_MS: 60000, // 1 minute
   RATE_LIMIT_MAX_REQUESTS: 100,

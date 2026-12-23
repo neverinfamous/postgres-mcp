@@ -217,6 +217,7 @@ export async function validateStartupOptions(
   const metricsPort = resolveValidatedMetricsPort(options.metricsPort, env);
 
   if (transport === "http") {
+    // [AGENT-HINT]: Keep dynamic import so HTTP transport and ../auth/index.js (jose) stay unloaded during stdio startup validation.
     const { buildHttpTransportConfig, resolveHttpBindAndIoConfig } =
       await import("./http-server-helpers.js");
     const {

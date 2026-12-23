@@ -127,7 +127,7 @@ function buildLockWarnings(
   return warnings;
 }
 
-// [INVARIANT]: ORDER BY l.granted (false < true) prioritizes ungranted/blocking locks ahead of granted locks before LIMIT 50 truncation.
+// [INVARIANT]: ORDER BY l.granted (false < true) prioritizes blocking locks before LIMIT 50; pg_class filter (database = 0 or current DB) matches shared catalogs without cross-DB OID misresolution.
 const LOCKS_QUERY = `
                 SELECT
                     l.locktype,
