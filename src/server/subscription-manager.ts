@@ -339,8 +339,10 @@ export class SubscriptionManager {
     }
 
     if (urisToNotify.size === 0) return;
-    await Promise.allSettled(
-      Array.from(urisToNotify).map((uri) => this.notifyResourceUpdated(uri)),
+    // Dispatch URIs sequentially so total in-flight calls stay <= maxConcurrentNotifications.
+    await Array.from(urisToNotify).reduce<Promise<void>>(
+      (chain, uri) => chain.then(() => this.notifyResourceUpdated(uri)),
+      Promise.resolve(),
     );
   }
 

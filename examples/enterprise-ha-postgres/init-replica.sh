@@ -22,4 +22,5 @@ if [ ! -s "${DATA_DIR}/PG_VERSION" ]; then
   gosu postgres pg_basebackup -h "$POSTGRES_PRIMARY_HOST" -D "$DATA_DIR" -U "$POSTGRES_USER" -Fp -Xs -P -R
 fi
 
+unset PGPASSWORD
 exec docker-entrypoint.sh postgres -c hot_standby=on

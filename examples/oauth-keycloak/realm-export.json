@@ -57,8 +57,11 @@
       "directAccessGrantsEnabled": false,
       "implicitFlowEnabled": false,
       "redirectUris": [
-        "http://localhost/*"
+        "http://localhost:3000/callback"
       ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
       "webOrigins": [
         "http://localhost:3000"
       ],

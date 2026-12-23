@@ -11,10 +11,10 @@
 
 import type { Database, Statement } from "better-sqlite3";
 import { constants as fsConstants } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { lstat, mkdir, open } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
-import { isEnoentError } from "../audit/backup-io.js";
+import { isEnoentError, safeChmod } from "../audit/backup-io.js";
 import { ErrorCategory } from "../types/error-types.js";
 import { PostgresMcpError } from "../types/errors.js";
 import { logger } from "../utils/logger.js";
@@ -45,6 +45,18 @@ export { mapSqliteRowToAuditEntry } from "./system-db-schema.js";
 
 const PRUNE_BATCH_SIZE = 1500;
 const MAX_PRUNE_BATCHES_PER_TABLE = 67;
+
+/** Reject symlinked SystemDb directory, database, or WAL/SHM sidecar paths before open. */
+async function assertNotSymlink(filePath: string): Promise<void> {
+  try {
+    if ((await lstat(filePath)).isSymbolicLink()) {
+      throw new Error(`Refusing to use symlinked SystemDb path: ${filePath}`);
+    }
+  } catch (err: unknown) {
+    if (isEnoentError(err)) return;
+    throw err;
+  }
+}
 
 /** Tighten POSIX file mode via open fd + O_NOFOLLOW to avoid symlink-following chmod TOCTOU. */
 async function chmodFileNoFollow(filePath: string, mode: number): Promise<void> {
@@ -110,13 +122,15 @@ export class SystemDb {
     try {
       const BetterSqlite3 = (await import("better-sqlite3")).default;
       if (this.config.dbPath !== ":memory:") {
+        const walPath = `${this.config.dbPath}-wal`;
+        const shmPath = `${this.config.dbPath}-shm`;
+        const dirPath = dirname(this.config.dbPath);
         if (this.config.allowedIoRoots !== undefined) {
-          assertSafeIoPath(this.config.dbPath, this.config.allowedIoRoots);
+          for (const p of [this.config.dbPath, walPath, shmPath]) assertSafeIoPath(p, this.config.allowedIoRoots);
         }
-        await mkdir(dirname(this.config.dbPath), {
-          recursive: true,
-          mode: 0o700,
-        });
+        await Promise.all([dirPath, this.config.dbPath, walPath, shmPath].map((p) => assertNotSymlink(p)));
+        await mkdir(dirPath, { recursive: true, mode: 0o700 });
+        await safeChmod(dirPath, 0o700);
       }
 
       const db = new BetterSqlite3(this.config.dbPath);

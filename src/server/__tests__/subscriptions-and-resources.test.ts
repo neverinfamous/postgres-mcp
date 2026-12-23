@@ -319,6 +319,36 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     mgr.dispose();
   });
 
+  it("bounds cross-URI fan-out concurrency to maxConcurrentNotifications on targets=all", async () => {
+    const server = new McpServer(
+      { name: "test-fanout", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
+    let inFlight = 0;
+    let maxInFlight = 0;
+    const sendSpy = vi
+      .spyOn(server.server, "sendResourceUpdated")
+      .mockImplementation(async () => {
+        inFlight += 1;
+        if (inFlight > maxInFlight) maxInFlight = inFlight;
+        await Promise.resolve();
+        inFlight -= 1;
+      });
+    const mgr = new SubscriptionManager(server, {
+      debounceMs: 0,
+      maxConcurrentNotifications: 4,
+    });
+    mgr.registerSessionServer("s1", server);
+    for (let i = 0; i < 12; i += 1) {
+      mgr.subscribe(`postgres://table/public.t_${i}`, "s1");
+    }
+    await mgr.notifySchemaSubscribers({ targets: "all" });
+    expect(sendSpy).toHaveBeenCalledTimes(12);
+    expect(maxInFlight).toBeLessThanOrEqual(4);
+    mgr.dispose();
+  });
+
   it("analyzes multi-statement and schema-wide DDL in a single pass", () => {
     const targeted = analyzeDdlStatement(
       "SELECT 1; /* comment */ ALTER TABLE analytics.events ADD COLUMN id int;",

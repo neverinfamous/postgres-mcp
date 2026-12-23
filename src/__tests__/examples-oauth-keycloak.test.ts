@@ -52,6 +52,8 @@ const RealmSchema = z.object({
       fullScopeAllowed: z.boolean(),
       serviceAccountsEnabled: z.boolean(),
       secret: z.string().optional(),
+      redirectUris: z.array(z.string()),
+      attributes: z.record(z.string(), z.string()),
       defaultClientScopes: z.array(z.string()),
       optionalClientScopes: z.array(z.string()),
       protocolMappers: z.array(
@@ -158,6 +160,11 @@ describe("examples/oauth-keycloak consistency", () => {
     expect(client?.publicClient).toBe(false);
     expect(client?.fullScopeAllowed).toBe(false);
     expect(client?.serviceAccountsEnabled).toBe(true);
+    expect(client?.attributes["pkce.code.challenge.method"]).toBe("S256");
+    expect(client?.redirectUris.length).toBeGreaterThan(0);
+    for (const uri of client?.redirectUris ?? []) {
+      expect(uri, `wildcard redirect URI not allowed: ${uri}`).not.toContain("*");
+    }
     const audiences = (client?.protocolMappers ?? [])
       .filter((m) => m.protocolMapper === "oidc-audience-mapper")
       .map((m) => m.config["included.custom.audience"]);

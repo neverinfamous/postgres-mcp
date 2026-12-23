@@ -2,7 +2,13 @@
  * postgres-mcp — Observability, Split-Path Exporter, SQL Redaction & S10 Invariant Tests
  */
 
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+  appendFileSync,
+  symlinkSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
@@ -225,6 +231,46 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       const entries = loader.readNewEntries();
       expect(entries).toHaveLength(1);
       expect(entries[0]?.tool).toBe("pg_list_tables");
+    });
+
+    it("rejects symlinked SystemDb directory, dbPath, WAL, and SHM sidecar files before opening", async () => {
+      const targetDir = mkdtempSync(join(tmpdir(), "pg-mcp-obs-target-"));
+      try {
+        const dirLink = join(tempDir, "sym-dir");
+        symlinkSync(targetDir, dirLink, "junction");
+        const dirSysDb = new SystemDb({
+          dbPath: join(dirLink, "audit.sqlite"),
+        });
+        await expect(dirSysDb.init()).rejects.toThrow(/symlinked SystemDb path/);
+
+        const target = join(tempDir, "outside.txt");
+        writeFileSync(target, "secret", "utf8");
+        const cases = [
+          { name: "db-sym.sqlite", link: "db-sym.sqlite" },
+          { name: "wal-sym.sqlite", link: "wal-sym.sqlite-wal" },
+          { name: "shm-sym.sqlite", link: "shm-sym.sqlite-shm" },
+        ];
+        for (const c of cases) {
+          const linkPath = join(tempDir, c.link);
+          let created = false;
+          try {
+            symlinkSync(target, linkPath, "file");
+            created = true;
+          } catch {
+            // Non-elevated Windows without Developer Mode disallows file symlinks.
+          }
+          if (created) {
+            const sysDb = new SystemDb({
+              dbPath: join(tempDir, c.name),
+              allowedIoRoots: [tempDir],
+            });
+            await expect(sysDb.init()).rejects.toThrow(/symlinked SystemDb path/);
+            rmSync(linkPath, { force: true });
+          }
+        }
+      } finally {
+        rmSync(targetDir, { recursive: true, force: true });
+      }
     });
   });
 

@@ -2,24 +2,47 @@
 set -eu
 
 : "${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD}"
+: "${PGBOUNCER_AUTH_PASSWORD:?Set PGBOUNCER_AUTH_PASSWORD}"
 
 psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'EOSQL'
 \getenv exporter_pass METRICS_EXPORTER_PASSWORD
+\getenv pgbouncer_pass PGBOUNCER_AUTH_PASSWORD
 SELECT set_config('app.exporter_pass', :'exporter_pass', false);
+SELECT set_config('app.pgbouncer_pass', :'pgbouncer_pass', false);
 DO $$
 DECLARE
   v_pass text := current_setting('app.exporter_pass', false);
+  v_pgb_pass text := current_setting('app.pgbouncer_pass', false);
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'metrics_exporter') THEN
     EXECUTE format('CREATE ROLE metrics_exporter WITH LOGIN PASSWORD %L', v_pass);
   END IF;
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'pgbouncer_auth') THEN
+    EXECUTE format('CREATE ROLE pgbouncer_auth WITH LOGIN PASSWORD %L', v_pgb_pass);
+  END IF;
 END
 $$;
 RESET app.exporter_pass;
+RESET app.pgbouncer_pass;
 
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 GRANT USAGE ON SCHEMA public TO metrics_exporter;
 GRANT pg_monitor TO metrics_exporter;
+
+CREATE SCHEMA IF NOT EXISTS pgbouncer;
+CREATE OR REPLACE FUNCTION pgbouncer.get_auth(p_usename text)
+RETURNS TABLE(usename name, passwd text)
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+  SELECT s.usename, s.passwd
+  FROM pg_catalog.pg_shadow AS s
+  WHERE s.usename = p_usename;
+$$;
+REVOKE ALL ON FUNCTION pgbouncer.get_auth(text) FROM PUBLIC;
+GRANT USAGE ON SCHEMA pgbouncer TO pgbouncer_auth;
+GRANT EXECUTE ON FUNCTION pgbouncer.get_auth(text) TO pgbouncer_auth;
 
 DO $$
 BEGIN

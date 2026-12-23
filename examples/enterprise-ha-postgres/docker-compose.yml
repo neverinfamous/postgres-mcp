@@ -11,6 +11,7 @@ services:
       POSTGRES_DB: postgres
       POSTGRES_INITDB_ARGS: "--data-checksums"
       METRICS_EXPORTER_PASSWORD: ${METRICS_EXPORTER_PASSWORD:?Set METRICS_EXPORTER_PASSWORD in .env}
+      PGBOUNCER_AUTH_PASSWORD: ${PGBOUNCER_AUTH_PASSWORD:?Set PGBOUNCER_AUTH_PASSWORD in .env}
     command: >
       postgres
       -c wal_level=replica
@@ -163,16 +164,16 @@ services:
     ports:
       - "127.0.0.1:6432:6432"
     environment:
-      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres-primary:5432/postgres
+      DATABASE_URL: postgresql://pgbouncer_auth:${PGBOUNCER_AUTH_PASSWORD:?Set PGBOUNCER_AUTH_PASSWORD in .env}@postgres-primary:5432/postgres
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 200
       DEFAULT_POOL_SIZE: 25
       ADMIN_USERS: postgres
       STATS_USERS: metrics_exporter,postgres
       AUTH_TYPE: scram-sha-256
-      # Enable dynamic auth lookup so STATS_USERS (metrics_exporter) can authenticate on cold start.
-      AUTH_USER: postgres
-      AUTH_QUERY: SELECT usename, passwd FROM pg_shadow WHERE usename=$$1
+      # Use an unprivileged pgbouncer_auth role + SECURITY DEFINER lookup instead of superuser.
+      AUTH_USER: pgbouncer_auth
+      AUTH_QUERY: SELECT usename, passwd FROM pgbouncer.get_auth($$1)
     stop_grace_period: 30s
     mem_limit: 128m
     security_opt:
