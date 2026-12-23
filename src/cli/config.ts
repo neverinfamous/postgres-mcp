@@ -271,9 +271,8 @@ function hasForbiddenResourceUriChar(raw: string): boolean {
   for (let i = 0; i < raw.length; i++) {
     const code = raw.charCodeAt(i);
     if (
-      code <= 0x1f ||
-      code === 0x7f ||
-      (code >= 0x80 && code <= 0x9f) ||
+      code < 0x21 ||
+      code > 0x7e ||
       code === 0x22 || // "
       code === 0x5c // \
     ) {
@@ -291,7 +290,7 @@ export function validateOAuthResourceUri(raw: string, label: string): string {
   const trimmed = raw.trim();
   if (hasForbiddenResourceUriChar(trimmed)) {
     throw new ValidationError(
-      `Invalid ${label}: contains forbidden quote, backslash, or control characters.`,
+      `Invalid ${label}: contains forbidden quote, backslash, control, whitespace, or non-ASCII characters.`,
     );
   }
   let parsed: URL;

@@ -1170,7 +1170,9 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
         { ...base, oauthResourceUri: 'https://api.example.com/mcp"injected' },
         {},
       ),
-    ).rejects.toThrow(/forbidden quote, backslash, or control characters/);
+    ).rejects.toThrow(
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    );
     await expect(
       buildOAuthConfig({ ...base, oauthResourceUri: "not-a-uri" }, {}),
     ).rejects.toThrow(/valid absolute http:\/\/ or https:\/\/ URI/);
@@ -1187,13 +1189,41 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
         { ...base, oauthResourceUri: "https://api.example.com/mcp\\bad" },
         {},
       ),
-    ).rejects.toThrow(/forbidden quote, backslash, or control characters/);
+    ).rejects.toThrow(
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    );
     await expect(
       buildOAuthConfig(
         { ...base, oauthResourceUri: "https://api.example.com/mcp\x9b" },
         {},
       ),
-    ).rejects.toThrow(/forbidden quote, backslash, or control characters/);
+    ).rejects.toThrow(
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    );
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/a b" },
+        {},
+      ),
+    ).rejects.toThrow(
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    );
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/caf\u00e9" },
+        {},
+      ),
+    ).rejects.toThrow(
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    );
+    await expect(
+      buildOAuthConfig(
+        { ...base, oauthResourceUri: "https://api.example.com/mcp\u2028bad" },
+        {},
+      ),
+    ).rejects.toThrow(
+      /forbidden quote, backslash, control, whitespace, or non-ASCII characters/,
+    );
   });
 
   it("wires --trust-proxy-hops and TRUST_PROXY_HOPS with bounds 1..100 across CLI, config file, dump, and HTTP (L3)", () => {
