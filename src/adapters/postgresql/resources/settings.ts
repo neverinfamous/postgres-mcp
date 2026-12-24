@@ -222,7 +222,8 @@ export function createSettingsResource(
         for (const field of ["setting", "boot_val", "reset_val"] as const) {
           const val = asNullableString(row[field]);
           if (val !== null) {
-            next[field] = redactPgSettingValue(name, val);
+            const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
+            next[field] = redactPgSettingValue(name, bounded);
           }
         }
         return next;

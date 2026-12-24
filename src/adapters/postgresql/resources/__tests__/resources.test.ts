@@ -34,6 +34,8 @@ import { createTablesResource } from "../tables.js";
 import { createInsightsResource } from "../insights.js";
 import { createDocstoreResource } from "../docstore.js";
 import { logger } from "../../../../utils/logger.js";
+import * as logSanitizer from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 
 describe("Health Resource", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
@@ -3990,6 +3992,52 @@ describe("Performance Resource", () => {
     expect(result.topQueries[0]?.query_preview).not.toContain("supersecret");
     expect(result.untrustedQueryDigest).not.toContain("supersecret");
   });
+
+  it("should handle oversized errors safely in buildNoQueryData catch path (L3)", async () => {
+    const hugeError = `${"x".repeat(12_000)} tail-marker`;
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              top_queries: [],
+              slow_queries: [],
+              high_cost_queries: [],
+              summary: {
+                total_queries: 0,
+                total_calls: 0,
+                total_time_ms: 0,
+                avg_time_ms: 0,
+              },
+            },
+          ],
+        })
+        .mockRejectedValueOnce(new Error(hugeError));
+
+      const resource = createPerformanceResource(
+        mockAdapter as unknown as PostgresAdapter,
+      );
+      const result = (await resource.handler(
+        "postgres://performance",
+        mockContext,
+      )) as {
+        extensionStatus: string;
+        noQueryData?: { reason: string };
+      };
+
+      expect(result.extensionStatus).toBe("installed");
+      expect(result.noQueryData?.reason).toContain("Unable to verify");
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const meta = warnSpy.mock.calls[0]?.[1] as { error?: string } | undefined;
+      expect(meta?.error).toBeDefined();
+      expect(meta?.error).not.toContain("tail-marker");
+      expect(meta?.error?.length).toBeLessThanOrEqual(1024);
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });
 
 describe("Schema Resource", () => {
@@ -6364,6 +6412,48 @@ describe("Settings Resource", () => {
     };
 
     expect(result.analysisNote).toContain("general guidance");
+  });
+
+  it("should pre-cap oversized GUC values before redaction and fencing (L4)", async () => {
+    const oversizedValue = `${"a".repeat(12_000)}tail-marker`;
+    const redactSpy = vi.spyOn(logSanitizer, "redactPgSettingValue");
+    try {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({
+          rows: [
+            {
+              name: "custom.large_param",
+              setting: oversizedValue,
+              unit: null,
+              category: "Customized Options",
+              short_desc: "Large custom parameter",
+              boot_val: null,
+              reset_val: null,
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ rows: [] });
+
+      const resource = createSettingsResource(
+        mockAdapter as unknown as PostgresAdapter,
+      );
+      const result = (await resource.handler(
+        "postgres://settings",
+        mockContext,
+      )) as {
+        settings: Array<{ name: string; setting: string }>;
+      };
+
+      expect(redactSpy).toHaveBeenCalledTimes(1);
+      const passedVal = redactSpy.mock.calls[0]?.[1];
+      expect(passedVal?.length).toBeLessThanOrEqual(8192);
+      expect(passedVal).not.toContain("tail-marker");
+      expect(result.settings).toHaveLength(1);
+      expect(result.settings[0]?.setting).not.toContain("tail-marker");
+      expect(result.settings[0]?.setting.length).toBeLessThan(5000);
+    } finally {
+      redactSpy.mockRestore();
+    }
   });
 });
 

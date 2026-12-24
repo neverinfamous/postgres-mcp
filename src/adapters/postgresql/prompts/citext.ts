@@ -117,13 +117,14 @@ SELECT * FROM websites WHERE domain = 'EXAMPLE.COM';  -- ✓ Matches
 interface CitextTarget {
   table: string;
   column: string;
+  likePattern: string;
 }
 
 const CITEXT_TARGETS: Record<string, CitextTarget> = {
-  email: { table: "users", column: "email" },
-  username: { table: "accounts", column: "username" },
-  tags: { table: "tags", column: "name" },
-  domains: { table: "websites", column: "domain" },
+  email: { table: "users", column: "email", likePattern: "%@example%" },
+  username: { table: "accounts", column: "username", likePattern: "%john%" },
+  tags: { table: "tags", column: "name", likePattern: "%script%" },
+  domains: { table: "websites", column: "domain", likePattern: "%.com" },
 };
 
 const CITEXT_STATIC_FOOTER = `## Best Practices
@@ -153,7 +154,7 @@ const CITEXT_STATIC_FOOTER = `## Best Practices
 Inspect installed extensions with \`postgres://extensions\`.`;
 
 function buildCitextFooter(target: CitextTarget): string {
-  const { table, column } = target;
+  const { table, column, likePattern } = target;
   return `### 3. Migrating Existing Columns
 
 Use \`pg_citext_convert_column\` or manually:
@@ -221,7 +222,7 @@ CREATE EXTENSION IF NOT EXISTS pg_trgm;
 CREATE INDEX ON ${table} USING gin (${column} gin_trgm_ops);
 
 -- LIKE patterns work case-insensitively
-SELECT * FROM ${table} WHERE ${column} LIKE '%@example%';  -- Case-insensitive!
+SELECT * FROM ${table} WHERE ${column} LIKE '${likePattern}';  -- Case-insensitive!
 \`\`\`
 
 ${CITEXT_STATIC_FOOTER}`;
@@ -261,6 +262,7 @@ export function createSetupCitextPrompt(): PromptDefinition {
       const target = CITEXT_TARGETS[useCase] ?? {
         table: "users",
         column: "email",
+        likePattern: "%@example%",
       };
 
       const sections = [CITEXT_INTRO, example, buildCitextFooter(target)]

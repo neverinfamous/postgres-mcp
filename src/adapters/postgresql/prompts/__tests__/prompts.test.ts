@@ -615,6 +615,9 @@ describe("pg_setup_ltree useCase branches", () => {
     expect(result).toContain("CREATE TABLE employees");
     expect(result).toContain("CEO");
     expect(result).toContain("org_path");
+    expect(result).toContain("'ceo.cto'");
+    expect(result).toContain("'ceo.cto.eng.dev1'");
+    expect(result).not.toContain("'electronics.computers'");
   });
 
   it("should handle file_paths useCase", async () => {
@@ -627,6 +630,7 @@ describe("pg_setup_ltree useCase branches", () => {
     expect(result).toContain("File Paths");
     expect(result).toContain("CREATE TABLE files");
     expect(result).toContain("home.user1.documents");
+    expect(result).toContain("-- 'home.user1'");
   });
 
   it("should handle taxonomy useCase (default branch)", async () => {
@@ -939,6 +943,8 @@ describe("pg_setup_citext useCase branches", () => {
     expect(result).toContain("CREATE TABLE accounts");
     expect(result).toContain("username CITEXT UNIQUE");
     expect(result).toContain("duplicate usernames");
+    expect(result).toContain("LIKE '%john%'");
+    expect(result).not.toContain("'%@example%'");
   });
 
   it("should handle tags useCase", async () => {

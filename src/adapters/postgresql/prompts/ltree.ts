@@ -11,6 +11,14 @@ interface LtreeExample {
   data: string;
   tableName: string;
   columnName: string;
+  rootLabel: string;
+  parentPath: string;
+  leafPath: string;
+  leafLabel: string;
+  siblingLeafPath: string;
+  exampleLcaResult: string;
+  exampleSubpathResult: string;
+  exampleNlevel: number;
 }
 
 const LTREE_EXAMPLES: Record<string, LtreeExample> = {
@@ -33,6 +41,14 @@ const LTREE_EXAMPLES: Record<string, LtreeExample> = {
 ('Women', 'clothing.women');`,
     tableName: "categories",
     columnName: "path",
+    rootLabel: "electronics",
+    parentPath: "electronics.computers",
+    leafPath: "electronics.computers.laptops",
+    leafLabel: "laptops",
+    siblingLeafPath: "electronics.phones.smartphones",
+    exampleLcaResult: "electronics",
+    exampleSubpathResult: "computers.laptops",
+    exampleNlevel: 3,
   },
   org_chart: {
     table: `CREATE TABLE employees (
@@ -52,6 +68,14 @@ const LTREE_EXAMPLES: Record<string, LtreeExample> = {
 ('Grace', 'Finance Manager', 'ceo.cfo.finance');`,
     tableName: "employees",
     columnName: "org_path",
+    rootLabel: "ceo",
+    parentPath: "ceo.cto",
+    leafPath: "ceo.cto.eng.dev1",
+    leafLabel: "dev1",
+    siblingLeafPath: "ceo.cfo.finance",
+    exampleLcaResult: "ceo",
+    exampleSubpathResult: "cto.eng",
+    exampleNlevel: 4,
   },
   file_paths: {
     table: `CREATE TABLE files (
@@ -71,6 +95,14 @@ const LTREE_EXAMPLES: Record<string, LtreeExample> = {
 ('vacation.jpg', 'file', 'home.user1.photos.vacation_jpg', 2048);`,
     tableName: "files",
     columnName: "path",
+    rootLabel: "home",
+    parentPath: "home.user1",
+    leafPath: "home.user1.documents.report_pdf",
+    leafLabel: "report_pdf",
+    siblingLeafPath: "home.user1.photos.vacation_jpg",
+    exampleLcaResult: "home.user1",
+    exampleSubpathResult: "user1.documents",
+    exampleNlevel: 4,
   },
   taxonomy: {
     table: `CREATE TABLE species (
@@ -90,6 +122,14 @@ const LTREE_EXAMPLES: Record<string, LtreeExample> = {
 ('Cat', 'Felis catus', 'animalia.mammalia.carnivora.felis_catus');`,
     tableName: "species",
     columnName: "taxonomy",
+    rootLabel: "animalia",
+    parentPath: "animalia.mammalia",
+    leafPath: "animalia.mammalia.primates.homo_sapiens",
+    leafLabel: "homo_sapiens",
+    siblingLeafPath: "animalia.mammalia.carnivora.canis_familiaris",
+    exampleLcaResult: "animalia.mammalia",
+    exampleSubpathResult: "mammalia.primates",
+    exampleNlevel: 4,
   },
 };
 
@@ -136,7 +176,18 @@ const LTREE_STATIC_FOOTER = `## Available Tools
 Inspect installed extensions with \`postgres://extensions\`.`;
 
 function buildLtreeBody(example: LtreeExample): string {
-  const { tableName, columnName } = example;
+  const {
+    tableName,
+    columnName,
+    rootLabel,
+    parentPath,
+    leafPath,
+    leafLabel,
+    siblingLeafPath,
+    exampleLcaResult,
+    exampleSubpathResult,
+    exampleNlevel,
+  } = example;
   return `### 4. Path Syntax
 
 ltree labels:
@@ -152,19 +203,19 @@ electronics.computers.laptops.gaming
 
 **Descendants & ancestors:**
 \`\`\`sql
--- All items under 'electronics.computers'
+-- All items under '${parentPath}'
 SELECT * FROM ${tableName}
-WHERE ${columnName} <@ 'electronics.computers';
--- Tool: pg_ltree_query(table: "${tableName}", column: "${columnName}", path: "electronics.computers", mode: "descendants")
+WHERE ${columnName} <@ '${parentPath}';
+-- Tool: pg_ltree_query(table: "${tableName}", column: "${columnName}", path: "${parentPath}", mode: "descendants")
 
--- All parents of 'electronics.computers.laptops'
+-- All parents of '${leafPath}'
 SELECT * FROM ${tableName}
-WHERE ${columnName} @> 'electronics.computers.laptops';
+WHERE ${columnName} @> '${leafPath}';
 -- Tool: pg_ltree_query(..., mode: "ancestors")
 
 -- Direct children only
 SELECT * FROM ${tableName}
-WHERE ${columnName} ~ 'electronics.*{1}';
+WHERE ${columnName} ~ '${rootLabel}.*{1}';
 \`\`\`
 
 ### 6. Pattern Matching (lquery)
@@ -182,9 +233,9 @@ WHERE NOT EXISTS (
     WHERE c2.${columnName} <@ c1.${columnName} AND c2.${columnName} != c1.${columnName}
 );
 
--- Match pattern: electronics.*.laptops or 2-3 levels deep
-SELECT * FROM ${tableName} WHERE ${columnName} ~ 'electronics.*.laptops';
-SELECT * FROM ${tableName} WHERE ${columnName} ~ 'electronics.*{2,3}';
+-- Match pattern: ${rootLabel}.*.${leafLabel} or 2-3 levels deep
+SELECT * FROM ${tableName} WHERE ${columnName} ~ '${rootLabel}.*.${leafLabel}';
+SELECT * FROM ${tableName} WHERE ${columnName} ~ '${rootLabel}.*{2,3}';
 \`\`\`
 
 Use \`pg_ltree_match\` for pattern matching.
@@ -192,9 +243,9 @@ Use \`pg_ltree_match\` for pattern matching.
 ### 7. Common Ancestor & Subpath Extraction
 
 \`\`\`sql
-SELECT lca('electronics.computers.laptops', 'electronics.phones.smartphones'); -- 'electronics'
-SELECT subpath('electronics.computers.laptops', 1, 2); -- 'computers.laptops'
-SELECT nlevel('electronics.computers.laptops'); -- 3
+SELECT lca('${leafPath}', '${siblingLeafPath}'); -- '${exampleLcaResult}'
+SELECT subpath('${leafPath}', 1, 2); -- '${exampleSubpathResult}'
+SELECT nlevel('${leafPath}'); -- ${String(exampleNlevel)}
 \`\`\`
 
 Use \`pg_ltree_lca\` and \`pg_ltree_subpath\` for these operations.
@@ -231,10 +282,21 @@ export function createSetupLtreePrompt(): PromptDefinition {
       const useCase = Object.hasOwn(LTREE_EXAMPLES, rawUseCase)
         ? rawUseCase
         : "categories";
-      const example =
-        LTREE_EXAMPLES[useCase] ??
-        LTREE_EXAMPLES["taxonomy"] ??
-        ({ table: "", data: "", tableName: "species", columnName: "taxonomy" });
+      const example = LTREE_EXAMPLES[useCase] ??
+        LTREE_EXAMPLES["taxonomy"] ?? {
+          table: "",
+          data: "",
+          tableName: "species",
+          columnName: "taxonomy",
+          rootLabel: "animalia",
+          parentPath: "animalia.mammalia",
+          leafPath: "animalia.mammalia.primates.homo_sapiens",
+          leafLabel: "homo_sapiens",
+          siblingLeafPath: "animalia.mammalia.carnivora.canis_familiaris",
+          exampleLcaResult: "animalia.mammalia",
+          exampleSubpathResult: "mammalia.primates",
+          exampleNlevel: 4,
+        };
       const title = useCase
         .split("_")
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))

@@ -37,10 +37,12 @@ async function buildNoQueryData(
         `);
     anyStatsExist = Boolean(anyStatsResult.rows?.[0]?.["has_any"]);
   } catch (err: unknown) {
+    const rawMsg = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
     logger.warn("Unable to check pg_stat_statements visibility across users", {
-      error: sanitizeLogText(
-        redactPgSqlLiterals(err instanceof Error ? err.message : String(err)),
-      ).slice(0, 1024),
+      error: sanitizeLogText(redactPgSqlLiterals(rawMsg)).slice(0, 1024),
     });
     checkFailed = true;
   }
