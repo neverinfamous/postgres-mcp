@@ -122,7 +122,7 @@ services:
       - ALL
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=64m
-      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
     restart: unless-stopped
     stop_grace_period: 15s
     mem_limit: 512m

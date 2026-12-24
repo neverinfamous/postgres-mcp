@@ -164,7 +164,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `POSTGRES_DATABASE` | `postgres` | Database name |
 | `POSTGRES_URL` | — | Connection string (overrides the individual `PG*` / `POSTGRES_*` vars; `--postgres` and explicit connection flags win) |
 | `MCP_TRANSPORT` | `stdio` | Transport type: `stdio`, `http` |
-| `MCP_HOST` | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in) |
+| `MCP_HOST` | `127.0.0.1` | Server bind host for `http` transport (`0.0.0.0` for containers; requires auth or unauthenticated opt-in; `stdio` `/metrics` stays on `127.0.0.1` unless `--server-host` is explicit) |
 | `PORT` | `3000` | HTTP port for `http` transport |
 | `ALLOWED_IO_ROOTS` | — | Allowed absolute directory roots for host file I/O (required for `http` transport) |
 | `MCP_ALLOWED_HOSTS` | — | Comma-separated allowed `Host` header hostnames for HTTP transport (also `ALLOWED_HOSTS`) |

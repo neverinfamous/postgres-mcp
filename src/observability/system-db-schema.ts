@@ -152,17 +152,7 @@ function ensureAuditLogsV2Columns(db: Database): void {
   }
 }
 
-export function initializeSystemDbSchema(db: Database): void {
-  const versionRaw: unknown = db.pragma("user_version", { simple: true });
-  if (
-    typeof versionRaw === "number" &&
-    versionRaw >= CURRENT_SYSTEM_DB_SCHEMA_VERSION
-  ) {
-    return;
-  }
-
-  db.transaction(() => {
-    db.exec(`
+const SYSTEM_DB_SCHEMA_DDL = `
       CREATE TABLE IF NOT EXISTS audit_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         timestamp TEXT NOT NULL,
@@ -227,7 +217,19 @@ export function initializeSystemDbSchema(db: Database): void {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         max_audit_id INTEGER NOT NULL DEFAULT 0
       ) STRICT;
-    `);
+    `;
+
+export function initializeSystemDbSchema(db: Database): void {
+  const versionRaw: unknown = db.pragma("user_version", { simple: true });
+  if (
+    typeof versionRaw === "number" &&
+    versionRaw >= CURRENT_SYSTEM_DB_SCHEMA_VERSION
+  ) {
+    return;
+  }
+
+  db.transaction(() => {
+    db.exec(SYSTEM_DB_SCHEMA_DDL);
     ensureAuditLogsV2Columns(db);
     db.pragma(`user_version = ${String(CURRENT_SYSTEM_DB_SCHEMA_VERSION)}`);
   }).immediate();

@@ -179,7 +179,7 @@ async function handleCreateView(
 
     if (orReplace === true && materialized === true) {
       throw new ValidationError(
-        "orReplace is not supported for materialized views in PostgreSQL. Drop and recreate the materialized view, or use pg_refresh_materialized_view.",
+        "orReplace is not supported for materialized views in PostgreSQL. Drop and recreate it with pg_drop_view and pg_create_view, or run REFRESH MATERIALIZED VIEW via pg_write_query.",
       );
     }
 

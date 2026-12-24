@@ -120,9 +120,12 @@ export class SubscriptionManager {
     const sessions = this.serverToSessions.get(sessionServer);
     if (!sessions) return;
     for (const sessionId of [...sessions]) {
+      if (!sessions.has(sessionId)) continue;
       this.unsubscribeSession(sessionId);
     }
-    this.serverToSessions.delete(sessionServer);
+    if (this.serverToSessions.get(sessionServer) === sessions) {
+      this.serverToSessions.delete(sessionServer);
+    }
   }
 
   public subscribe(uri: string, sessionId?: string): void {

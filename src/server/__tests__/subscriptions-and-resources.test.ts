@@ -286,6 +286,83 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     mgr.dispose();
   });
 
+  it("skips sibling sessions already removed and re-registered on another server during unregisterServer", async () => {
+    const server1 = new McpServer(
+      { name: "test-unreg-1", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    const server2 = new McpServer(
+      { name: "test-unreg-2", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server1, "isConnected").mockReturnValue(true);
+    vi.spyOn(server2, "isConnected").mockReturnValue(true);
+    const send1 = vi
+      .spyOn(server1.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+    const send2 = vi
+      .spyOn(server2.server, "sendResourceUpdated")
+      .mockResolvedValue(undefined);
+
+    const mgr = new SubscriptionManager(undefined, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server1);
+    mgr.registerSessionServer("s2", server1);
+    mgr.subscribe("postgres://health", "s1");
+    mgr.subscribe("postgres://schema", "s2");
+
+    let migrated = false;
+    mgr.onSubscriptionChange((uri, hasSubscribers) => {
+      if (!hasSubscribers && uri === "postgres://health" && !migrated) {
+        migrated = true;
+        mgr.unsubscribeSession("s2");
+        mgr.registerSessionServer("s2", server2);
+        mgr.subscribe("postgres://schema", "s2");
+      }
+    });
+
+    mgr.unregisterServer(server1);
+
+    expect(migrated).toBe(true);
+    expect(mgr.hasSubscribers("postgres://health")).toBe(false);
+    expect(mgr.hasSubscribers("postgres://schema")).toBe(true);
+
+    await mgr.notifyResourceUpdated("postgres://schema");
+    expect(send1).not.toHaveBeenCalled();
+    expect(send2).toHaveBeenCalledWith({ uri: "postgres://schema" });
+    mgr.dispose();
+  });
+
+  it("preserves a new session re-registered on the same server during unregisterServer", () => {
+    const server = new McpServer(
+      { name: "test-unreg-same", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    vi.spyOn(server, "isConnected").mockReturnValue(true);
+    const mgr = new SubscriptionManager(undefined, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server);
+    mgr.subscribe("postgres://health", "s1");
+
+    let reRegistered = false;
+    mgr.onSubscriptionChange((uri, hasSubscribers) => {
+      if (!hasSubscribers && uri === "postgres://health" && !reRegistered) {
+        reRegistered = true;
+        mgr.registerSessionServer("s-new", server);
+        mgr.subscribe("postgres://schema", "s-new");
+      }
+    });
+
+    mgr.unregisterServer(server);
+
+    expect(reRegistered).toBe(true);
+    expect(mgr.hasSubscribers("postgres://health")).toBe(false);
+    expect(mgr.hasSubscribers("postgres://schema")).toBe(true);
+
+    // Subsequent unregisterServer must still track and clean up s-new.
+    mgr.unregisterServer(server);
+    expect(mgr.hasSubscribers("postgres://schema")).toBe(false);
+    mgr.dispose();
+  });
+
   it("isolates throwing onSubscriptionChange listeners so unsubscribeSession and dispose complete", () => {
     const mgr = new SubscriptionManager();
     const seen: string[] = [];

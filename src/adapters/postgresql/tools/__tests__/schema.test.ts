@@ -1016,6 +1016,10 @@ describe("pg_create_view", () => {
     )) as { success: boolean; error?: string };
     expect(orReplaceRes.success).toBe(false);
     expect(orReplaceRes.error).toContain("orReplace is not supported");
+    expect(orReplaceRes.error).toContain("pg_drop_view");
+    expect(orReplaceRes.error).toContain("pg_create_view");
+    expect(orReplaceRes.error).toContain("pg_write_query");
+    expect(orReplaceRes.error).not.toContain("pg_refresh_materialized_view");
     expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
 
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
