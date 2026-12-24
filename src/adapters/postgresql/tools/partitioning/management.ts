@@ -13,7 +13,10 @@ import type {
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { ValidationError } from "../../../../types/index.js";
+import {
+  ValidationError,
+  ResourceNotFoundError,
+} from "../../../../types/index.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
 import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
@@ -80,6 +83,32 @@ export async function checkTablePartitionStatus(
   return rows[0]?.["relkind"] === "p" ? "partitioned" : "not_partitioned";
 }
 
+export function tableNotFoundResponse(
+  message: string,
+  tool: string,
+  table: string,
+  suggestion = "Verify the table name and schema using pg_list_tables.",
+): Record<string, unknown> {
+  return formatHandlerErrorResponse(
+    new ResourceNotFoundError(message, undefined, {
+      code: "TABLE_NOT_FOUND",
+      suggestion,
+    }),
+    { tool, table },
+  );
+}
+
+export function notPartitionedResponse(
+  message: string,
+  tool: string,
+  table: string,
+): Record<string, unknown> {
+  return formatHandlerErrorResponse(new ValidationError(message), {
+    tool,
+    table,
+  });
+}
+
 async function handleListPartitions(
   adapter: PostgresAdapter,
   params: unknown,
@@ -104,13 +133,17 @@ async function handleListPartitions(
       schemaName,
     );
     if (tableStatus !== "partitioned") {
-      return {
-        success: false,
-        error:
-          tableStatus === "not_found"
-            ? `Table "${schemaName}.${resolvedTable}" does not exist`
-            : `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
-      };
+      return tableStatus === "not_found"
+        ? tableNotFoundResponse(
+            `Table "${schemaName}.${resolvedTable}" does not exist`,
+            "pg_list_partitions",
+            resolvedTable,
+          )
+        : notPartitionedResponse(
+            `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
+            "pg_list_partitions",
+            resolvedTable,
+          );
     }
 
     const limit = parsed.limit ?? 50;
@@ -234,19 +267,29 @@ async function handleCreatePartition(
   const resolvedParent = parent ?? "";
   const resolvedName = name ?? "";
   if (subpartitionBy !== undefined && subpartitionKey === undefined) {
-    return { success: false, error: "subpartitionKey is required when subpartitionBy is specified" };
+    return formatHandlerErrorResponse(
+      new ValidationError(
+        "subpartitionKey is required when subpartitionBy is specified",
+      ),
+      { tool: "pg_create_partition" },
+    );
   }
   try {
     const parsedParent = parseSchemaTable(resolvedParent, schema);
     const parentStatus = await checkTablePartitionStatus(adapter, parsedParent.table, parsedParent.schema);
     if (parentStatus === "not_found") {
-      return { success: false, error: `Table "${parsedParent.schema}.${parsedParent.table}" does not exist` };
+      return tableNotFoundResponse(
+        `Table "${parsedParent.schema}.${parsedParent.table}" does not exist`,
+        "pg_create_partition",
+        resolvedName,
+      );
     }
     if (parentStatus === "not_partitioned") {
-      return {
-        success: false,
-        error: `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table first.`,
-      };
+      return notPartitionedResponse(
+        `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table first.`,
+        "pg_create_partition",
+        resolvedName,
+      );
     }
     const resolvedSchema = parsedParent.schema;
     const partitionName = sanitizeTableName(resolvedName, resolvedSchema);

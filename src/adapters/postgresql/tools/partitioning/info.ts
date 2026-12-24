@@ -30,12 +30,15 @@ import {
   parseSchemaTable,
   formatBytes,
   checkTablePartitionStatus,
+  tableNotFoundResponse,
+  notPartitionedResponse,
 } from "./management.js";
 
 async function checkParentPartitioned(
   adapter: PostgresAdapter,
   parent: string,
   schema: string | undefined,
+  tool: string,
 ): Promise<Record<string, unknown> | null> {
   const parsedParent = parseSchemaTable(parent, schema);
   const parentStatus = await checkTablePartitionStatus(
@@ -44,16 +47,18 @@ async function checkParentPartitioned(
     parsedParent.schema,
   );
   if (parentStatus === "not_found") {
-    return {
-      success: false,
-      error: `Table "${parsedParent.schema}.${parsedParent.table}" does not exist`,
-    };
+    return tableNotFoundResponse(
+      `Table "${parsedParent.schema}.${parsedParent.table}" does not exist`,
+      tool,
+      parsedParent.table,
+    );
   }
   if (parentStatus === "not_partitioned") {
-    return {
-      success: false,
-      error: `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned`,
-    };
+    return notPartitionedResponse(
+      `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned`,
+      tool,
+      parsedParent.table,
+    );
   }
   return null;
 }
@@ -74,6 +79,7 @@ async function handleAttachPartition(
       adapter,
       resolvedParent,
       schema,
+      "pg_attach_partition",
     );
     if (parentErr !== null) return parentErr;
 
@@ -89,10 +95,12 @@ async function handleAttachPartition(
       [parsedPartition.table, resolvedPartitionSchema],
     );
     if ((partCheckResult.rows ?? []).length === 0) {
-      return {
-        success: false,
-        error: `Partition table "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
-      };
+      return tableNotFoundResponse(
+        `Partition table "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
+        "pg_attach_partition",
+        parsedPartition.table,
+        "Verify the partition table name and schema using pg_list_tables.",
+      );
     }
 
     const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
@@ -185,6 +193,7 @@ async function handleDetachPartition(
       adapter,
       resolvedParent,
       schema,
+      "pg_detach_partition",
     );
     if (parentErr !== null) return parentErr;
 
@@ -200,10 +209,12 @@ async function handleDetachPartition(
       [parsedPartition.table, resolvedPartitionSchema],
     );
     if ((partCheckResult.rows ?? []).length === 0) {
-      return {
-        success: false,
-        error: `Partition "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
-      };
+      return tableNotFoundResponse(
+        `Partition "${resolvedPartitionSchema}.${parsedPartition.table}" does not exist`,
+        "pg_detach_partition",
+        parsedPartition.table,
+        "Verify the partition name using pg_list_partitions.",
+      );
     }
 
     const isMember = await verifyPartitionMembership(
@@ -214,11 +225,11 @@ async function handleDetachPartition(
       parsedParent.schema,
     );
     if (!isMember) {
-      return {
-        success: false,
-        error: `Table "${resolvedPartitionSchema}.${parsedPartition.table}" is not a partition of "${parsedParent.schema}.${parsedParent.table}". Use pg_list_partitions to see current partitions.`,
-        code: "VALIDATION_ERROR",
-      };
+      return notPartitionedResponse(
+        `Table "${resolvedPartitionSchema}.${parsedPartition.table}" is not a partition of "${parsedParent.schema}.${parsedParent.table}". Use pg_list_partitions to see current partitions.`,
+        "pg_detach_partition",
+        parsedPartition.table,
+      );
     }
 
     const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
@@ -368,16 +379,18 @@ async function handlePartitionInfo(
       schemaName,
     );
     if (tableStatus === "not_found") {
-      return {
-        success: false,
-        error: `Table "${schemaName}.${resolvedTable}" does not exist`,
-      };
+      return tableNotFoundResponse(
+        `Table "${schemaName}.${resolvedTable}" does not exist`,
+        "pg_partition_info",
+        resolvedTable,
+      );
     }
     if (tableStatus === "not_partitioned") {
-      return {
-        success: false,
-        error: `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
-      };
+      return notPartitionedResponse(
+        `Table "${schemaName}.${resolvedTable}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table.`,
+        "pg_partition_info",
+        resolvedTable,
+      );
     }
 
     const effectiveLimit = parsed.limit ?? 50;
