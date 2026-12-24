@@ -13,7 +13,6 @@ import type { DatabaseAdapter } from "../adapters/database-adapter.js";
 import type { ToolFilterConfig } from "../types/index.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { logger } from "../utils/logger.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { buildServerInstructions } from "../constants/server-instructions.js";
 import {
   AuditLogger,
@@ -26,6 +25,7 @@ import {
   closeOwnedAuditResources,
   hasSetBackupManager,
   rollbackPartialServerInit,
+  runStopStep,
 } from "./mcp-server-lifecycle.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
 import { SubscriptionManager } from "./subscription-manager.js";
@@ -350,26 +350,33 @@ export class PostgresMcpServer {
    * Start the server with stdio transport
    */
   async start(): Promise<void> {
-    this.skillCatalog ??= (await loadBundledSkillCatalog()) ?? null;
-    this.registerComponents();
+    try {
+      this.skillCatalog ??= (await loadBundledSkillCatalog()) ?? null;
+      if (this.stopped) return;
+      this.registerComponents();
 
-    this.transport = new StdioServerTransport();
-    await this.mcpServer.connect(this.transport);
+      this.transport = new StdioServerTransport();
+      await this.mcpServer.connect(this.transport);
+      if (this.stopped) return;
 
-    if (this.metricsExportEnabled) {
-      this.metricsHttpServer = startStdioMetricsServer({
-        ...(this.metricsPort !== undefined ? { port: this.metricsPort } : {}),
-        ...(this.metricsHost !== undefined ? { host: this.metricsHost } : {}),
-        ...(this.metricsAllowedHosts !== undefined
-          ? { allowedHosts: this.metricsAllowedHosts }
-          : {}),
-        ...(this.metricsAuthToken !== undefined
-          ? { authToken: this.metricsAuthToken }
-          : {}),
-      });
+      if (this.metricsExportEnabled) {
+        this.metricsHttpServer = startStdioMetricsServer({
+          ...(this.metricsPort !== undefined ? { port: this.metricsPort } : {}),
+          ...(this.metricsHost !== undefined ? { host: this.metricsHost } : {}),
+          ...(this.metricsAllowedHosts !== undefined
+            ? { allowedHosts: this.metricsAllowedHosts }
+            : {}),
+          ...(this.metricsAuthToken !== undefined
+            ? { authToken: this.metricsAuthToken }
+            : {}),
+        });
+      }
+
+      logger.info("MCP Server started with stdio transport");
+    } catch (error: unknown) {
+      await this.stop();
+      throw error;
     }
-
-    logger.info("MCP Server started with stdio transport");
   }
 
   /**
@@ -386,49 +393,51 @@ export class PostgresMcpServer {
       if (this.stopHealthPoller !== null) {
         const stopPoller = this.stopHealthPoller;
         this.stopHealthPoller = null;
-        try {
+        await runStopStep("stopping health poller", () => {
           stopPoller();
-        } catch (error: unknown) {
-          logger.error("Error stopping health poller during stop", {
-            error: sanitizeLogText(
-              error instanceof Error ? error.message : "Unknown error",
-            ),
-          });
-        }
+        });
       }
-      this.subscriptionManager.unregisterServer(this.mcpServer);
+      await runStopStep("unregistering server from subscription manager", () => {
+        this.subscriptionManager.unregisterServer(this.mcpServer);
+      });
       if (this.ownsSubscriptionLifecycle) {
-        this.adapter.setSchemaChangeListener(null);
-        this.subscriptionManager.dispose();
+        await runStopStep("clearing schema change listener", () => {
+          this.adapter.setSchemaChangeListener(null);
+        });
+        await runStopStep("disposing subscription lifecycle", () => {
+          this.subscriptionManager.dispose();
+        });
       }
       if (this.metricsHttpServer !== null) {
         const srv = this.metricsHttpServer;
         this.metricsHttpServer = null;
-        await new Promise<void>((resolve) => {
-          srv.close(() => {
-            resolve();
+        await runStopStep("closing stdio metrics server", async () => {
+          await new Promise<void>((resolve) => {
+            srv.close(() => {
+              resolve();
+            });
+            srv.closeIdleConnections?.();
           });
-          srv.closeIdleConnections?.();
         });
       }
       if (this.ownsAuditLifecycle) {
-        this.adapter.setAuditLogger(null);
-        this.adapter.setAuditInterceptor(null);
-        if (hasSetBackupManager(this.adapter)) {
-          this.adapter.setBackupManager(null);
-        }
-        await this.closeOwnedAuditLifecycle();
+        await runStopStep("detaching audit hooks from adapter", () => {
+          this.adapter.setAuditLogger(null);
+          this.adapter.setAuditInterceptor(null);
+          if (hasSetBackupManager(this.adapter)) {
+            this.adapter.setBackupManager(null);
+          }
+        });
+        await runStopStep("closing owned audit resources", async () => {
+          await this.closeOwnedAuditLifecycle();
+        });
       }
-      await this.mcpServer.close();
+      await runStopStep("closing MCP server", async () => {
+        await this.mcpServer.close();
+      });
       if (!this.quietRegistration) {
         logger.info("MCP Server stopped");
       }
-    } catch (error: unknown) {
-      logger.error("Error stopping server", {
-        error: sanitizeLogText(
-          error instanceof Error ? error.message : "Unknown error",
-        ),
-      });
     } finally {
       if (this.ownsAuditLifecycle) {
         try {

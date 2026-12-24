@@ -46,6 +46,7 @@ import {
   registerHelpResources,
 } from "../resources.js";
 import { registerMetricsResource } from "../observability.js";
+import { PostgresMcpServer } from "../mcp-server.js";
 import { metrics } from "../../observability/index.js";
 import type { DatabaseAdapter } from "../../adapters/database-adapter.js";
 import type { AuditLogger } from "../../audit/index.js";
@@ -1486,6 +1487,121 @@ describe("enforceHttpRpcScopeGuard", () => {
     } finally {
       mgr.dispose();
       vi.useRealTimers();
+    }
+  });
+
+  it("caps oversized postgres://help/{group} error echo to 128 characters", async () => {
+    const adapter = {
+      getConnectedDatabaseName: () => "postgres",
+      getEnabledToolNames: () => new Set<string>(["pg_execute_code"]),
+    } as unknown as DatabaseAdapter;
+    const server = new McpServer({ name: "test-help-cap", version: "1.0.0" });
+    registerHelpResources(server, adapter, new Set<string>(["pg_execute_code"]));
+
+    const client = new Client({ name: "test-client", version: "1.0.0" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await Promise.all([
+      server.connect(serverTransport),
+      client.connect(clientTransport),
+    ]);
+
+    const longGroup = "x".repeat(220);
+    try {
+      await expect(
+        client.readResource({ uri: `postgres://help/${longGroup}` }),
+      ).rejects.toSatisfy((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        return (
+          msg.includes(`Help group '${"x".repeat(128)}' not found`) &&
+          !msg.includes("x".repeat(129))
+        );
+      });
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+
+  it("rolls back owned resources via stop() when PostgresMcpServer.start() fails mid-startup", async () => {
+    const adapter = {
+      setToolFilterPolicy: vi.fn(),
+      setSchemaChangeListener: vi.fn(),
+      setAuditLogger: vi.fn(),
+      setAuditInterceptor: vi.fn(),
+      getToolDefinitions: () => [],
+      getResourceDefinitions: () => [],
+      getPromptDefinitions: () => [],
+      getEnabledToolNames: () => new Set<string>(),
+      registerTools: vi.fn(),
+      registerResources: vi.fn(),
+      registerPrompts: vi.fn(),
+    } as unknown as DatabaseAdapter;
+
+    const server = new PostgresMcpServer({
+      name: "test-start-rollback",
+      version: "1.0.0",
+      adapter,
+      stateless: true,
+      bindGlobalLogger: false,
+    });
+    const stopSpy = vi.spyOn(server, "stop");
+    const connectError = new Error("transport connect failed");
+    vi.spyOn(server.getMcpServer(), "connect").mockRejectedValueOnce(
+      connectError,
+    );
+
+    await expect(server.start()).rejects.toThrow("transport connect failed");
+    expect(stopSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues remaining stop() teardown steps when an earlier step throws", async () => {
+    const adapter = {
+      setToolFilterPolicy: vi.fn(),
+      setSchemaChangeListener: vi.fn(),
+      setAuditLogger: vi.fn(),
+      setAuditInterceptor: vi.fn(),
+      getToolDefinitions: () => [],
+      getResourceDefinitions: () => [],
+      getPromptDefinitions: () => [],
+      getEnabledToolNames: () => new Set<string>(),
+      registerTools: vi.fn(),
+      registerResources: vi.fn(),
+      registerPrompts: vi.fn(),
+    } as unknown as DatabaseAdapter;
+
+    const subscriptionManager = new SubscriptionManager(null, {
+      debounceMs: 0,
+    });
+    vi.spyOn(subscriptionManager, "unregisterServer").mockImplementationOnce(
+      () => {
+        throw new Error("unregister boom");
+      },
+    );
+
+    const server = new PostgresMcpServer({
+      name: "test-stop-isolation",
+      version: "1.0.0",
+      adapter,
+      stateless: true,
+      bindGlobalLogger: false,
+      sharedSubscriptionManager: subscriptionManager,
+    });
+    const closeSpy = vi
+      .spyOn(server.getMcpServer(), "close")
+      .mockResolvedValueOnce(undefined);
+    const errorLogSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+
+    try {
+      await expect(server.stop()).resolves.toBeUndefined();
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(errorLogSpy).toHaveBeenCalledWith(
+        "Error unregistering server from subscription manager during stop",
+        expect.objectContaining({ error: "unregister boom" }),
+      );
+    } finally {
+      errorLogSpy.mockRestore();
+      subscriptionManager.dispose();
     }
   });
 });

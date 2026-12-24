@@ -134,7 +134,7 @@ function buildHelpGroupPayload(
   if (!content) {
     throw new ResourceNotFoundError(
       uri.href,
-      `Help group '${sanitizeLogText(group)}' not found`,
+      `Help group '${sanitizeLogText(group.slice(0, 128))}' not found`,
     );
   }
 

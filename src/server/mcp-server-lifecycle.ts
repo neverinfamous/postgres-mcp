@@ -21,6 +21,21 @@ export interface OwnedLifecycleRefs {
   systemDbInitPromise: Promise<void> | null;
 }
 
+export async function runStopStep(
+  label: string,
+  step: () => void | Promise<void>,
+): Promise<void> {
+  try {
+    await step();
+  } catch (error: unknown) {
+    logger.error(`Error ${label} during stop`, {
+      error: sanitizeLogText(
+        error instanceof Error ? error.message : "Unknown error",
+      ),
+    });
+  }
+}
+
 export async function closeOwnedAuditResources(
   refs: Pick<
     OwnedLifecycleRefs,
