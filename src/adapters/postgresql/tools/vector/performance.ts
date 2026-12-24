@@ -84,6 +84,7 @@ async function runPerformanceBenchmark(
   tableName: string,
   columnName: string,
   testVector: number[],
+  fenceNonce: string,
 ): Promise<
   | { ok: true; rows: Record<string, unknown>[] }
   | { ok: false; error: Record<string, unknown> }
@@ -107,12 +108,13 @@ async function runPerformanceBenchmark(
   const vectorPattern = /\[[\d.,\s-e]+\]'::vector/g;
   const rows = (benchResult.rows ?? []).map((row: Record<string, unknown>) => {
     const planLine = asOptionalString(row["QUERY PLAN"]);
-    if (planLine !== undefined && planLine.length > 200) {
+    if (planLine !== undefined) {
+      const redactedLine = planLine.replace(
+        vectorPattern,
+        `[...${String(testVector.length)} dims]'::vector`,
+      );
       return {
-        "QUERY PLAN": planLine.replace(
-          vectorPattern,
-          `[...${String(testVector.length)} dims]'::vector`,
-        ),
+        "QUERY PLAN": sanitizeAndFenceSqlField(redactedLine, fenceNonce),
       };
     }
     return row;
@@ -127,9 +129,9 @@ function formatPerformanceResponse(
   indexRows: Record<string, unknown>[],
   benchmark: Record<string, unknown>[] | null,
   testVectorSource: string | undefined,
+  fenceNonce: string,
 ): Record<string, unknown> {
   const estimatedRows = asNumber(statsRow["estimated_rows"], 0);
-  const fenceNonce = createResponseFenceNonce();
   const indexes = indexRows.map((row) => {
     const next: Record<string, unknown> = {
       ...row,
@@ -215,6 +217,7 @@ async function handleVectorPerformance(
       parsed.testVector,
     );
 
+    const fenceNonce = createResponseFenceNonce();
     let benchmark: Record<string, unknown>[] | null = null;
     if (testVector !== undefined && testVector.length > 0) {
       const bench = await runPerformanceBenchmark(
@@ -222,6 +225,7 @@ async function handleVectorPerformance(
         tableName,
         columnName,
         testVector,
+        fenceNonce,
       );
       if (!bench.ok) return bench.error;
       benchmark = bench.rows;
@@ -234,6 +238,7 @@ async function handleVectorPerformance(
       indexResult.rows ?? [],
       benchmark,
       source,
+      fenceNonce,
     );
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {

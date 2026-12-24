@@ -26,6 +26,7 @@ import {
 } from "../../schemas/index.js";
 import { coerceNumber } from "../../../../utils/query-helpers.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
 const AggregateSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -85,9 +86,12 @@ async function runGroupedVectorAggregate(
   } catch {
     return {
       success: false,
-      error: `Invalid groupBy value: '${groupBy}' is not a valid column name`,
+      error: `Invalid groupBy value: '${sanitizeLogText(groupBy)}' is not a valid column name`,
+      code: "VALIDATION_ERROR",
+      category: "validation",
       suggestion:
         "groupBy only supports simple column names (not expressions like LOWER(column)). Use a direct column reference.",
+      recoverable: false,
     };
   }
   const limitClause =
@@ -309,7 +313,7 @@ async function lookupColumnDimensions(
         ok: false,
         error: {
           success: false,
-          error: `Table "${table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+          error: `Table "${sanitizeLogText(table)}" does not exist in schema "${sanitizeLogText(schemaName)}". Use pg_list_tables to see available tables.`,
           code: "TABLE_NOT_FOUND",
           category: "resource",
           suggestion: "Use pg_list_tables to find available tables",
@@ -321,7 +325,7 @@ async function lookupColumnDimensions(
       ok: false,
       error: {
         success: false,
-        error: `Column '${column}' does not exist in table '${table}'`,
+        error: `Column '${sanitizeLogText(column)}' does not exist in table '${sanitizeLogText(table)}'`,
         code: "COLUMN_NOT_FOUND",
         category: "validation",
         suggestion: "Use pg_describe_table to find available columns",
@@ -336,9 +340,12 @@ async function lookupColumnDimensions(
       ok: false,
       error: {
         success: false,
-        error: `Column '${column}' is not a vector column (type: ${udtName ?? "unknown"})`,
+        error: `Column '${sanitizeLogText(column)}' is not a vector column (type: ${sanitizeLogText(udtName ?? "unknown")})`,
+        code: "INVALID_COLUMN_TYPE",
+        category: "validation",
         suggestion:
           "Use a column with vector type, or use pg_vector_add_column to create one",
+        recoverable: false,
       },
     };
   }
@@ -356,7 +363,7 @@ async function lookupColumnDimensions(
         typeof dims === "string" ? parseInt(dims, 10) : Number(dims);
     }
   } catch {
-    // Table might be empty — columnDimensions remains undefined
+    // Query failed (e.g., insufficient privileges or missing vector_dims) — leave columnDimensions undefined
   }
   return { ok: true, dimensions: columnDimensions };
 }

@@ -22,6 +22,7 @@ import {
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   GeoIndexOptimizeSchemaBase,
   GeoIndexOptimizeSchema,
@@ -79,7 +80,7 @@ async function diagnoseMissingSpatialTable(
   if ((tableCheck.rows?.length ?? 0) === 0) {
     return {
       success: false,
-      error: `Table "${schemaName}.${table}" does not exist.`,
+      error: `Table "${sanitizeLogText(schemaName)}.${sanitizeLogText(table)}" does not exist.`,
       code: "TABLE_NOT_FOUND",
       category: "query",
       recoverable: false,
@@ -88,7 +89,7 @@ async function diagnoseMissingSpatialTable(
   }
   return {
     success: false,
-    error: `Table "${schemaName}.${table}" has no spatial columns.`,
+    error: `Table "${sanitizeLogText(schemaName)}.${sanitizeLogText(table)}" has no spatial columns.`,
     code: "COLUMN_NOT_FOUND",
     category: "query",
     recoverable: false,

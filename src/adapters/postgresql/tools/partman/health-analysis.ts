@@ -15,6 +15,7 @@ import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { ValidationError } from "../../../../types/index.js";
 import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   PartmanAnalyzeHealthOutputSchema,
   PartmanAnalyzeHealthSchemaBase,
@@ -231,7 +232,7 @@ async function handleAnalyzeHealth(
     if (!(await checkTableExists(adapter, parsed.parentTable))) {
       return {
         success: false,
-        error: `Table '${parsed.parentTable}' does not exist.`,
+        error: `Table '${sanitizeLogText(parsed.parentTable)}' does not exist.`,
         code: "TABLE_NOT_FOUND",
         category: "resource",
         suggestion:
@@ -242,7 +243,7 @@ async function handleAnalyzeHealth(
     if (configs.length === 0) {
       return {
         success: false,
-        error: `No pg_partman configuration found for table '${parsed.parentTable}'.`,
+        error: `No pg_partman configuration found for table '${sanitizeLogText(parsed.parentTable)}'.`,
         code: "VALIDATION_ERROR",
         category: "validation",
         suggestion:
@@ -254,15 +255,23 @@ async function handleAnalyzeHealth(
 
   const parentTables = configs.map((c) => asString(c["parent_table"]));
   const metaMap = await fetchBatchedPartitionMeta(adapter, parentTables);
-  const healthChecks = await Promise.all(
-    configs.map((config) =>
-      buildPartitionHealthFromMeta(
-        adapter,
-        config,
-        metaMap.get(asString(config["parent_table"])),
-      ),
-    ),
+  const healthChecks: PartitionHealthCheck[] = new Array<PartitionHealthCheck>(
+    configs.length,
   );
+  const concurrency = Math.min(4, configs.length);
+  let nextIndex = 0;
+  const runWorker = async (): Promise<void> => {
+    const idx = nextIndex++;
+    const config = configs[idx];
+    if (config === undefined) return;
+    healthChecks[idx] = await buildPartitionHealthFromMeta(
+      adapter,
+      config,
+      metaMap.get(asString(config["parent_table"])),
+    );
+    await runWorker();
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
   const totalIssues = healthChecks.reduce((sum, h) => sum + h.issues.length, 0);
   const totalWarnings = healthChecks.reduce(
     (sum, h) => sum + h.warnings.length,

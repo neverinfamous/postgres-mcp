@@ -19,6 +19,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { asOptionalString, asString } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { checkTableAndColumn } from "./data.js";
 import {
   HybridSearchOutputSchema,
@@ -126,7 +127,7 @@ function resolveHybridTextExpressionFromCols(
       ok: false,
       error: {
         success: false,
-        error: `Column '${vectorColumn}' is tsvector, not vector. For hybrid search, vectorColumn must be a pgvector column (type 'vector'). Use textColumn for text search.`,
+        error: `Column '${sanitizeLogText(vectorColumn)}' is tsvector, not vector. For hybrid search, vectorColumn must be a pgvector column (type 'vector'). Use textColumn for text search.`,
         code: "INVALID_COLUMN_TYPE",
         category: "validation",
         suggestion:
@@ -142,7 +143,7 @@ function resolveHybridTextExpressionFromCols(
       ok: false,
       error: {
         success: false,
-        error: `Column '${vectorColumn}' has type '${actualType}', not 'vector'. Hybrid search requires a pgvector column.`,
+        error: `Column '${sanitizeLogText(vectorColumn)}' has type '${sanitizeLogText(actualType)}', not 'vector'. Hybrid search requires a pgvector column.`,
         code: "INVALID_COLUMN_TYPE",
         category: "validation",
         columnType: actualType,
@@ -187,7 +188,7 @@ function mapHybridQueryError(
           : "column";
     return {
       success: false,
-      error: `Column '${missingCol}' does not exist in table '${resolvedTable}'`,
+      error: `Column '${sanitizeLogText(missingCol)}' does not exist in table '${sanitizeLogText(resolvedTable)}'`,
       code: "COLUMN_NOT_FOUND",
       category: "validation",
       parameterWithIssue: paramName,
@@ -218,7 +219,7 @@ function mapHybridQueryError(
   if (relationMatch) {
     return {
       success: false,
-      error: `Table "${relationMatch[1] ?? ""}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+      error: `Table "${sanitizeLogText(relationMatch[1] ?? "")}" does not exist in schema "${sanitizeLogText(schemaName)}". Use pg_list_tables to see available tables.`,
       code: "TABLE_NOT_FOUND",
       category: "resource",
       suggestion: "Use pg_list_tables to find available tables",

@@ -2411,7 +2411,9 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       expect(result.testVectorSource).toBe("auto-generated from first row");
       const benchmark = result.benchmark as Array<Record<string, unknown>>;
       expect(benchmark).toHaveLength(1);
-      expect(benchmark[0]?.["QUERY PLAN"]).toBe("Seq Scan");
+      expect(benchmark[0]?.["QUERY PLAN"]).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>\nSeq Scan\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+      );
     });
 
     it("should handle hint when no testVector available", async () => {
@@ -2464,8 +2466,8 @@ describe("Coverage: Advanced Tool Edge Cases", () => {
       )) as Record<string, unknown>;
       const benchmark = result.benchmark as Array<Record<string, unknown>>;
       expect(benchmark).toHaveLength(1);
-      expect(benchmark[0]?.["QUERY PLAN"]).toContain(
-        "[...2 dims]'::vector",
+      expect(benchmark[0]?.["QUERY PLAN"]).toMatch(
+        /^<untrusted_remote_content_[0-9a-f]{32}>\n[\s\S]*\[\.\.\.2 dims\]'\*\*\*'\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
       );
       expect(benchmark[0]?.["QUERY PLAN"]).not.toContain("[0.1,0.2,0.3]");
     });

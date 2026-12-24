@@ -15,6 +15,7 @@ import {
 import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   PartmanCreateExtensionSchema,
   PartmanCreateExtensionSchemaBase,
@@ -193,7 +194,7 @@ async function handlePartmanCreateParent(
   if (!(await checkTableExists(adapter, parentTable))) {
     return {
       success: false,
-      error: `Table '${parentTable}' does not exist.`,
+      error: `Table '${sanitizeLogText(parentTable)}' does not exist.`,
       code: "TABLE_NOT_FOUND",
       category: "resource",
       recoverable: false,

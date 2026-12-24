@@ -281,14 +281,14 @@ async function handleCreatePartition(
       return tableNotFoundResponse(
         `Table "${parsedParent.schema}.${parsedParent.table}" does not exist`,
         "pg_create_partition",
-        resolvedName,
+        parsedParent.table,
       );
     }
     if (parentStatus === "not_partitioned") {
       return notPartitionedResponse(
         `Table "${parsedParent.schema}.${parsedParent.table}" exists but is not partitioned. Use pg_create_partitioned_table to create a partitioned table first.`,
         "pg_create_partition",
-        resolvedName,
+        parsedParent.table,
       );
     }
     const resolvedSchema = parsedParent.schema;
