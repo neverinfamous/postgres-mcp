@@ -37,6 +37,7 @@ const makeCommanderIntParser =
     }
   };
 
+// [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
 function writeFatalStartupError(label: string, error: unknown): void {
   const rawMsg = error instanceof Error ? error.message : String(error);
   process.stderr.write(`${label}: ${sanitizeLogText(rawMsg)}\n`);
@@ -69,7 +70,6 @@ async function resolveStartupOptionsOrExit(
     }
     return options;
   } catch (error: unknown) {
-    // [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
     writeFatalStartupError("Configuration error", error);
     process.exitCode = 1;
     return null;
@@ -88,7 +88,6 @@ async function runStartAction(
   try {
     validated = await validateStartupOptions(options);
   } catch (error: unknown) {
-    // [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
     writeFatalStartupError("Configuration error", error);
     process.exitCode = 1;
     return;
@@ -121,7 +120,6 @@ async function runStartAction(
       metricsPort: validated.metricsPort,
     });
   } catch (error: unknown) {
-    // [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
     writeFatalStartupError("Failed to start server", error);
     try {
       await adapter.disconnect();

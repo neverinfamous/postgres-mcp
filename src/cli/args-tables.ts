@@ -1,6 +1,6 @@
 /**
  * postgres-mcp — CLI Argument Tables & Help Text
- * [AGENT-HINT]: Backs the test-only args.ts parser; mirror flag/bounds changes with cli.ts, audit-options.ts, ecosystem-options.ts, and config-file.ts.
+ * [AGENT-HINT]: Backs the test-only args.ts parser; mirror flag/bounds changes with cli.ts, audit-options.ts, ecosystem-options.ts, ecosystem-options-cli.ts, and config-file.ts.
  */
 
 import type {

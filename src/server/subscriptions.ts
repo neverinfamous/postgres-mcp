@@ -80,6 +80,7 @@ export function isSubscribableUri(uri: string): boolean {
   return parseTableResourceTarget(uri) !== null;
 }
 
+// [BOUNDARY]: Delegate postgres://table/* to pg_describe_table so granular schema/table tokens succeed; run before isSubscribableUri to block unauthorized URI probing.
 function enforceSubscriptionScope(
   uri: string,
   getConnectedDatabase?: () => string | undefined,

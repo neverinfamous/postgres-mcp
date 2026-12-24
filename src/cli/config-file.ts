@@ -77,6 +77,7 @@ export const ConfigFileSchema = z
     oauthIssuer: z.string().trim().min(1).optional(),
     oauthAudience: z.string().trim().min(1).optional(),
     oauthJwksUri: z.string().trim().min(1).optional(),
+    // [INVARIANT]: Preserve raw string (no .trim()) so validateOAuthResourceUri rejects leading/trailing CTLs and Unicode whitespace.
     oauthResourceUri: z
       .string()
       .refine((v) => v.trim().length > 0, "Expected non-empty string")
@@ -163,9 +164,6 @@ export interface MergeableCliOptions
   allowCopyProgram?: boolean;
 }
 
-/**
- * Environment variables that take precedence over config-file keys when present.
- */
 const OPTION_ENV_OVERRIDES: Readonly<
   Partial<Record<keyof ValidatedConfigFile, readonly string[]>>
 > = {

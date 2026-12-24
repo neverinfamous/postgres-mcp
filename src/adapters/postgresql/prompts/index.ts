@@ -85,7 +85,6 @@ export function getPostgresPrompts(
     createExtensionSetupPrompt(),
     createSetupPgvectorPrompt(),
     createSetupPostgisPrompt(),
-    // Extension setup prompts
     createSetupPgcronPrompt(),
     createSetupPartmanPrompt(),
     createSetupKcachePrompt(),
