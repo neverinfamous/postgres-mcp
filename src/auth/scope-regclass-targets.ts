@@ -3,8 +3,9 @@
  *
  * [INTENT]: Extracts relation/sequence targets from PostgreSQL sequence functions,
  * relation-metadata functions (`pg_get_viewdef`, `pg_table_size`, `to_regclass`,
- * `obj_description`, etc.), and standalone `'...'::regclass` casts so granular
- * `schema:{name}` / `table:{schema}:{table}` OAuth tokens cannot leak cross-schema metadata.
+ * `obj_description`, etc.), and all `regclass` coercion forms (`::regclass`,
+ * `CAST(... AS regclass)`, `[pg_catalog.]regclass '...'`, and `[pg_catalog.]regclass(...)`)
+ * so granular `schema:{name}` / `table:{schema}:{table}` OAuth tokens cannot leak cross-schema metadata.
  * [INVARIANT]: Fails closed (`ok: false`) on non-literal arguments, expression
  * concatenation, or unparseable/numeric OID `regclass` values.
  */
@@ -96,6 +97,34 @@ export function parseRegclassTarget(raw: string): ScopedTarget | null {
 }
 
 /**
+ * Match a `regclass` or `pg_catalog.regclass` type name starting at `startIdx`.
+ * Returns the index immediately after the type name, or `-1` if not matched.
+ */
+function matchRegclassTypeAt(
+  tokens: readonly PgToken[],
+  startIdx: number,
+): number {
+  const castTok = tokens[startIdx];
+  if (
+    (castTok?.kind === "word" || castTok?.kind === "ident") &&
+    castTok.lower === "regclass"
+  ) {
+    return startIdx + 1;
+  }
+  if (
+    (castTok?.kind === "word" || castTok?.kind === "ident") &&
+    castTok.lower === "pg_catalog" &&
+    tokens[startIdx + 1]?.kind === "dot" &&
+    (tokens[startIdx + 2]?.kind === "word" ||
+      tokens[startIdx + 2]?.kind === "ident") &&
+    tokens[startIdx + 2]?.lower === "regclass"
+  ) {
+    return startIdx + 3;
+  }
+  return -1;
+}
+
+/**
  * Consume an optional `::regclass` or `::pg_catalog.regclass` cast starting at `startIdx`.
  * Returns the index immediately after the cast, `startIdx` if no cast is present,
  * or `-1` if a cast operator is present for an unexpected/disallowed type.
@@ -114,50 +143,126 @@ function consumeRegclassCast(
   ) {
     return startIdx;
   }
-  const castTok = tokens[startIdx + 2];
-  if (
-    (castTok?.kind === "word" || castTok?.kind === "ident") &&
-    castTok.lower === "regclass"
-  ) {
-    return startIdx + 3;
-  }
-  if (
-    (castTok?.kind === "word" || castTok?.kind === "ident") &&
-    castTok.lower === "pg_catalog" &&
-    tokens[startIdx + 3]?.kind === "dot" &&
-    (tokens[startIdx + 4]?.kind === "word" ||
-      tokens[startIdx + 4]?.kind === "ident") &&
-    tokens[startIdx + 4]?.lower === "regclass"
-  ) {
-    return startIdx + 5;
-  }
-  return -1;
+  return matchRegclassTypeAt(tokens, startIdx + 2);
 }
 
 function isRegclassCastAt(tokens: readonly PgToken[], castStart: number): boolean {
   return consumeRegclassCast(tokens, castStart) > castStart;
 }
 
+const COMPOUND_EXPR_OPS = new Set(["|", "+", "-", "*", "/", "%", "^", "<", ">"]);
+
+function isStandaloneLiteralBeforeCast(
+  tokens: readonly PgToken[],
+  castStart: number,
+): boolean {
+  const prev = tokens[castStart - 1];
+  if (prev?.kind !== "string" || prev.raw.trim() === "") return false;
+  const before = tokens[castStart - 2];
+  if (before?.kind === "op" && COMPOUND_EXPR_OPS.has(before.raw)) return false;
+  return true;
+}
+
+function buildMatchingRparenMap(tokens: readonly PgToken[]): Int32Array {
+  const match = new Int32Array(tokens.length).fill(-1);
+  const stack: number[] = [];
+  for (let j = 0; j < tokens.length; j++) {
+    const t = tokens[j];
+    if (t?.kind === "lparen") {
+      stack.push(j);
+    } else if (t?.kind === "rparen" && stack.length > 0) {
+      const openIdx = stack.pop();
+      if (openIdx !== undefined) match[openIdx] = j;
+    }
+  }
+  return match;
+}
+
+function pushLiteralRegclassTarget(
+  raw: string,
+  targets: ScopedTarget[],
+): boolean {
+  if (raw.trim() === "") return false;
+  const target = parseRegclassTarget(raw);
+  if (target === null) return false;
+  targets.push(target);
+  return true;
+}
+
+function tryConsumeCastRegclass(
+  tokens: readonly PgToken[],
+  castIdx: number,
+  targets: ScopedTarget[],
+  rparenMap: Int32Array,
+): { matched: boolean; ok: boolean; endIdx: number } {
+  if (tokens[castIdx + 1]?.kind !== "lparen") {
+    return { matched: false, ok: true, endIdx: castIdx };
+  }
+  const rparenIdx = rparenMap[castIdx + 1] ?? -1;
+  if (rparenIdx === -1) return { matched: false, ok: true, endIdx: castIdx };
+  const singleAs =
+    tokens[rparenIdx - 2]?.kind === "word" &&
+    tokens[rparenIdx - 2]?.lower === "as" &&
+    matchRegclassTypeAt(tokens, rparenIdx - 1) === rparenIdx;
+  const qualAs =
+    tokens[rparenIdx - 4]?.kind === "word" &&
+    tokens[rparenIdx - 4]?.lower === "as" &&
+    matchRegclassTypeAt(tokens, rparenIdx - 3) === rparenIdx;
+  if (!singleAs && !qualAs) return { matched: false, ok: true, endIdx: castIdx };
+  const asIdx = singleAs ? rparenIdx - 2 : rparenIdx - 4;
+  const innerArg = tokens[castIdx + 2];
+  const ok =
+    castIdx + 3 === asIdx &&
+    innerArg?.kind === "string" &&
+    pushLiteralRegclassTarget(innerArg.raw, targets);
+  return { matched: true, ok, endIdx: rparenIdx };
+}
+
+function tryConsumeTypedRegclass(
+  tokens: readonly PgToken[],
+  typeStart: number,
+  targets: ScopedTarget[],
+): { matched: boolean; ok: boolean; endIdx: number } {
+  const typeEnd = matchRegclassTypeAt(tokens, typeStart);
+  if (typeEnd <= typeStart) return { matched: false, ok: true, endIdx: typeStart };
+  const next = tokens[typeEnd];
+  if (next?.kind === "string") {
+    return {
+      matched: true,
+      ok: pushLiteralRegclassTarget(next.raw, targets),
+      endIdx: typeEnd,
+    };
+  }
+  if (next?.kind === "lparen") {
+    const arg = tokens[typeEnd + 1];
+    const ok =
+      arg?.kind === "string" &&
+      tokens[typeEnd + 2]?.kind === "rparen" &&
+      pushLiteralRegclassTarget(arg.raw, targets);
+    return { matched: true, ok, endIdx: typeEnd + 2 };
+  }
+  return { matched: false, ok: true, endIdx: typeStart };
+}
+
 /**
  * Extract targets from sequence functions, `regclass` relation-metadata functions,
- * and standalone `'...'::regclass` / `'...'::pg_catalog.regclass` casts.
+ * and all `regclass` coercion forms (`::regclass`, `CAST(... AS regclass)`,
+ * `[pg_catalog.]regclass '...'`, and `[pg_catalog.]regclass(...)`).
  */
 export function extractSequenceFunctionTargets(
   tokens: readonly PgToken[],
   targets: ScopedTarget[],
 ): { ok: boolean; count: number } {
   let count = 0;
-  // [INVARIANT]: Scan sequence/regclass functions and `::regclass` casts lexically
-  // so E-strings, dollar-quoted literals, and quoted identifiers cannot bypass scope
-  // extraction; fail closed on any non-literal or unparseable argument.
+  let rparenMap: Int32Array | null = null;
+  // [INVARIANT]: Scan sequence/regclass functions and all regclass coercions lexically
+  // so E-strings, dollar-quoted literals, numeric OIDs, and parenthesized/CAST expressions
+  // cannot bypass scope extraction; fail closed on any non-literal or unparseable argument.
   for (let i = 0; i < tokens.length; i++) {
     const tok = tokens[i];
-    const isSeqFn =
-      (tok?.kind === "word" || tok?.kind === "ident") &&
-      SEQUENCE_TARGET_FUNCTIONS.has(tok.lower);
-    const isRegclassFn =
-      (tok?.kind === "word" || tok?.kind === "ident") &&
-      REGCLASS_TARGET_FUNCTIONS.has(tok.lower);
+    const isWordOrIdent = tok?.kind === "word" || tok?.kind === "ident";
+    const isSeqFn = isWordOrIdent && SEQUENCE_TARGET_FUNCTIONS.has(tok.lower);
+    const isRegclassFn = isWordOrIdent && REGCLASS_TARGET_FUNCTIONS.has(tok.lower);
 
     if ((isSeqFn || isRegclassFn) && tokens[i + 1]?.kind === "lparen") {
       const arg = tokens[i + 2];
@@ -165,9 +270,7 @@ export function extractSequenceFunctionTargets(
         return { ok: false, count };
       }
       const nextIdx = consumeRegclassCast(tokens, i + 3);
-      if (nextIdx === -1) {
-        return { ok: false, count };
-      }
+      if (nextIdx === -1) return { ok: false, count };
       const terminator = tokens[nextIdx];
       const validTerminator =
         tok.lower === "setval"
@@ -175,31 +278,45 @@ export function extractSequenceFunctionTargets(
           : MULTI_ARG_REGCLASS_FUNCTIONS.has(tok.lower)
             ? terminator?.kind === "rparen" || terminator?.kind === "comma"
             : terminator?.kind === "rparen";
-      if (!validTerminator) {
+      if (!validTerminator || !pushLiteralRegclassTarget(arg.raw, targets)) {
         return { ok: false, count };
       }
-      const target = parseRegclassTarget(arg.raw);
-      if (target === null) {
-        return { ok: false, count };
-      }
-      targets.push(target);
       count++;
-      // Advance past the cast tokens so the standalone cast check below does not double-count.
       i = nextIdx - 1;
       continue;
     }
 
-    if (tok?.kind === "string" && isRegclassCastAt(tokens, i + 1)) {
-      if (tok.raw.trim() === "") {
+    if (isWordOrIdent && tok.lower === "cast") {
+      rparenMap ??= buildMatchingRparenMap(tokens);
+      const res = tryConsumeCastRegclass(tokens, i, targets, rparenMap);
+      if (res.matched) {
+        if (!res.ok) return { ok: false, count };
+        count++;
+        i = res.endIdx;
+        continue;
+      }
+    }
+
+    if (isRegclassCastAt(tokens, i)) {
+      const castEnd = consumeRegclassCast(tokens, i);
+      const prev = tokens[i - 1];
+      if (
+        !isStandaloneLiteralBeforeCast(tokens, i) ||
+        prev?.kind !== "string" ||
+        !pushLiteralRegclassTarget(prev.raw, targets)
+      ) {
         return { ok: false, count };
       }
-      const target = parseRegclassTarget(tok.raw);
-      if (target === null) {
-        return { ok: false, count };
-      }
-      targets.push(target);
       count++;
-      i = consumeRegclassCast(tokens, i + 1) - 1;
+      i = castEnd - 1;
+      continue;
+    }
+
+    const typed = tryConsumeTypedRegclass(tokens, i, targets);
+    if (typed.matched) {
+      if (!typed.ok) return { ok: false, count };
+      count++;
+      i = typed.endIdx;
     }
   }
   return { ok: true, count };

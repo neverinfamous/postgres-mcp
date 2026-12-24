@@ -370,6 +370,14 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       }
       return safeStr === undefined ? "[]" : safeStr;
     };
+    // [INVARIANT]: Frozen null-prototype apply options prevent Object.prototype getter/setter tampering inside isolated-vm.
+    const RPC_APPLY_OPTS = nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), {
+      arguments: nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), { copy: true })),
+      result: nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), { promise: true, copy: true })),
+    }));
+    const HELP_APPLY_OPTS = nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), {
+      result: nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), { copy: true })),
+    }));
     const makeMethod = (groupName, methodName) => (...args) => {
       if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
         throw new NativeError("Sandbox execution has ended");
@@ -384,10 +392,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
         throw new NativeError("Sandbox execution has ended");
       }
-      const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], {
-        arguments: { copy: true },
-        result: { promise: true, copy: true },
-      }).then((resJson) => {
+      const promise = dispatchRef.apply(undefined, [groupName, methodName, argsJson], RPC_APPLY_OPTS).then((resJson) => {
         if (resJson === "") return undefined;
         const parsed = nativeJsonParse(resJson);
         if (parsed && typeof parsed === "object" && parsed.__isHostError) {
@@ -404,9 +409,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
         if (typeof sandboxEnded !== "undefined" && sandboxEnded) {
           throw new NativeError("Sandbox execution has ended");
         }
-        const helpPayloadJson = helpRef.applySync(undefined, [groupName], {
-          result: { copy: true },
-        });
+        const helpPayloadJson = helpRef.applySync(undefined, [groupName], HELP_APPLY_OPTS);
         return helpPayloadJson !== undefined
           ? nativeJsonParse(helpPayloadJson)
           : asyncFallback();

@@ -380,6 +380,9 @@ export {
   PgcryptoGenSaltSchema,
   PgcryptoCryptSchemaBase,
   PgcryptoCryptSchema,
+  MAX_BF_ITERATIONS,
+  MAX_XDES_ITERATIONS,
+  assertBoundedCryptSaltCost,
   // Pgcrypto output schemas
   PgcryptoCreateExtensionOutputSchema,
   PgcryptoHashOutputSchema,

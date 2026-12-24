@@ -176,9 +176,16 @@ async function handleTableStats(
        ORDER BY seq_scan DESC LIMIT ${String(limit)}`,
       queryParams,
     );
+    const nonce = createResponseFenceNonce();
     const tables = (result.rows ?? []).map((row: Record<string, unknown>) => {
       const mapped: Record<string, unknown> = {
         ...row,
+        ...(typeof row["schemaname"] === "string"
+          ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) }
+          : {}),
+        ...(typeof row["table_name"] === "string"
+          ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+          : {}),
         seq_scan: toNum(row["seq_scan"]),
         seq_tup_read: toNum(row["seq_tup_read"]),
         idx_scan: toNum(row["idx_scan"]),
@@ -264,8 +271,15 @@ async function handleVacuumStats(
        ORDER BY s.n_dead_tup DESC LIMIT ${String(limit)}`,
       queryParams,
     );
+    const nonce = createResponseFenceNonce();
     const tables = (result.rows ?? []).map((row: Record<string, unknown>) => ({
       ...row,
+      ...(typeof row["schemaname"] === "string"
+        ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) }
+        : {}),
+      ...(typeof row["table_name"] === "string"
+        ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+        : {}),
       live_tuples: toNum(row["live_tuples"]),
       dead_tuples: toNum(row["dead_tuples"]),
       dead_pct: toNum(row["dead_pct"]),

@@ -610,12 +610,42 @@ describe("Pgcrypto Tools", () => {
       const result = (await tool!.handler(
         {
           password: "pass",
-          salt: "_saltvalu",
+          salt: "_J9..salt",
         },
         mockContext,
       )) as { algorithm: string };
 
       expect(result.algorithm).toBe("xdes");
+    });
+
+    it("should reject bcrypt cost > 16 and xdes iterations > 100000", async () => {
+      const genSaltTool = findTool("pg_pgcrypto_gen_salt");
+      const bfHigh = (await genSaltTool!.handler(
+        { type: "bf", iterations: 31 },
+        mockContext,
+      )) as { success: boolean };
+      expect(bfHigh.success).toBe(false);
+
+      const xdesHigh = (await genSaltTool!.handler(
+        { type: "xdes", iterations: 100_001 },
+        mockContext,
+      )) as { success: boolean };
+      expect(xdesHigh.success).toBe(false);
+
+      const cryptTool = findTool("pg_pgcrypto_crypt");
+      const cryptBfHigh = (await cryptTool!.handler(
+        { password: "pass", salt: "$2a$31$abcdefghijklmnopqrstuu" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(cryptBfHigh.success).toBe(false);
+      expect(cryptBfHigh.error).toMatch(/Blowfish/i);
+
+      const cryptXdesHigh = (await cryptTool!.handler(
+        { password: "pass", salt: "_saltvalu" },
+        mockContext,
+      )) as { success: boolean; error?: string };
+      expect(cryptXdesHigh.success).toBe(false);
+      expect(cryptXdesHigh.error).toMatch(/Extended DES/i);
     });
 
     it("should detect des algorithm for other salts", async () => {

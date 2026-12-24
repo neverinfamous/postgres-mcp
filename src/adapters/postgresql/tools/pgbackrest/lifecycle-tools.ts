@@ -22,7 +22,11 @@ import {
   destructive,
 } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../../../../utils/security-utils.js";
 import { assertWriteAllowedInContext } from "../../../../codemode/readonly-context.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -54,6 +58,15 @@ const PITR_PATTERNS: Record<string, RegExp> = {
   lsn: PITR_LSN_RE,
   name: PITR_NAME_RE,
 };
+
+function fenceCliOutput(
+  raw: string,
+  maxLen: number,
+  nonce: string,
+): string {
+  const clean = sanitizeLogText(raw.trim());
+  return clean === "" ? "" : fenceUntrustedContent(clean, maxLen, nonce);
+}
 
 function assertZeroExit(
   res: { stdout: string; stderr: string; exitCode: number },
@@ -119,12 +132,13 @@ export function createPgBackRestBackupTool(
           "backup",
         ]);
         assertZeroExit(res, "backup");
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           stanza,
           command: `backup --type=${backupType}`,
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
-          stderr: sanitizeLogText(res.stderr.trim()).slice(0, 1024),
+          stdout: fenceCliOutput(res.stdout, 4096, nonce),
+          stderr: fenceCliOutput(res.stderr, 1024, nonce),
           message: `pgBackRest ${backupType} backup completed for stanza '${stanza}'.`,
         };
       } catch (err) {
@@ -158,13 +172,14 @@ export function createPgBackRestExpireTool(
         if (parsed.dryRun === true) args.push("--dry-run");
         const res = await runPgBackRest(adapter, args);
         assertZeroExit(res, "expire");
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           stanza,
           command: "expire",
           dryRun: parsed.dryRun === true,
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
-          stderr: sanitizeLogText(res.stderr.trim()).slice(0, 1024),
+          stdout: fenceCliOutput(res.stdout, 4096, nonce),
+          stderr: fenceCliOutput(res.stderr, 1024, nonce),
           message:
             parsed.dryRun === true
               ? `pgBackRest expire dry-run completed for stanza '${stanza}'.`
@@ -205,7 +220,7 @@ export function createPgBackRestStanzaCreateTool(
           success: true,
           stanza,
           command: "stanza-create",
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
+          stdout: fenceCliOutput(res.stdout, 4096, createResponseFenceNonce()),
           message: `pgBackRest stanza '${stanza}' created.`,
         };
       } catch (err) {
@@ -246,7 +261,7 @@ export function createPgBackRestStanzaUpgradeTool(
           success: true,
           stanza,
           command: "stanza-upgrade",
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
+          stdout: fenceCliOutput(res.stdout, 4096, createResponseFenceNonce()),
           message: `pgBackRest stanza '${stanza}' upgraded.`,
         };
       } catch (err) {
@@ -345,14 +360,15 @@ export function createPgBackRestRestoreTool(
         args.push(`--pg1-path=${safeTargetPath}`, "restore");
         const res = await runPgBackRest(adapter, args);
         assertZeroExit(res, "restore");
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           stanza,
           command: "restore",
           dryRun: false,
           plannedArgs: args,
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
-          stderr: sanitizeLogText(res.stderr.trim()).slice(0, 1024),
+          stdout: fenceCliOutput(res.stdout, 4096, nonce),
+          stderr: fenceCliOutput(res.stderr, 1024, nonce),
           message: `pgBackRest restore completed into '${safeTargetPath}' for stanza '${stanza}'.`,
         };
       } catch (err) {

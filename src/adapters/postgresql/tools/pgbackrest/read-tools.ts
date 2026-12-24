@@ -72,6 +72,15 @@ function parsePgBackRestJson(raw: string, action: string): unknown {
   }
 }
 
+function fenceCliOutput(
+  raw: string,
+  maxLen: number,
+  nonce: string,
+): string {
+  const clean = sanitizeLogText(raw.trim());
+  return clean === "" ? "" : fenceUntrustedContent(clean, maxLen, nonce);
+}
+
 function assertZeroExit(
   res: { stdout: string; stderr: string; exitCode: number },
   action: string,
@@ -100,12 +109,14 @@ export function createPgBackRestVersionTool(
       try {
         const res = await runPgBackRest(adapter, ["version"]);
         assertZeroExit(res, "version");
-        const raw = sanitizeLogText(res.stdout.trim());
-        const match = /pgBackRest\s+([0-9][0-9A-Za-z._-]*)/i.exec(raw);
+        const nonce = createResponseFenceNonce();
+        const rawClean = sanitizeLogText(res.stdout.trim());
+        const match = /pgBackRest\s+([0-9][0-9A-Za-z._-]*)/i.exec(rawClean);
+        const fencedRaw = fenceCliOutput(res.stdout, 4096, nonce);
         return {
           success: true,
-          version: match?.[1] ?? raw,
-          raw,
+          version: match?.[1] ?? fencedRaw,
+          raw: fencedRaw,
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_backrest_version" });
@@ -183,12 +194,13 @@ export function createPgBackRestCheckTool(
           "check",
         ]);
         assertZeroExit(res, "check");
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           stanza,
           command: "check",
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
-          stderr: sanitizeLogText(res.stderr.trim()).slice(0, 1024),
+          stdout: fenceCliOutput(res.stdout, 4096, nonce),
+          stderr: fenceCliOutput(res.stderr, 1024, nonce),
           message: `pgBackRest check passed for stanza '${stanza}'.`,
         };
       } catch (err) {
@@ -220,12 +232,13 @@ export function createPgBackRestVerifyTool(
         if (parsed.set !== undefined) args.push(`--set=${parsed.set}`);
         const res = await runPgBackRest(adapter, args);
         assertZeroExit(res, "verify");
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           stanza,
           command: "verify",
-          stdout: sanitizeLogText(res.stdout.trim()).slice(0, 4096),
-          stderr: sanitizeLogText(res.stderr.trim()).slice(0, 1024),
+          stdout: fenceCliOutput(res.stdout, 4096, nonce),
+          stderr: fenceCliOutput(res.stderr, 1024, nonce),
           message: `pgBackRest repository verification passed for stanza '${stanza}'.`,
         };
       } catch (err) {

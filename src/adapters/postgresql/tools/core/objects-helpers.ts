@@ -160,7 +160,7 @@ export async function fetchObjectTypeDetails(
     const viewRow = viewDefResult.rows?.[0];
     return {
       ...details,
-      ...fenceTableInfo(tableInfo),
+      ...fenceTableInfo(tableInfo, nonce),
       ...(viewRow
         ? { ...fenceFields(viewRow, [], ["definition"], nonce), hasDefinition: true }
         : {}),
@@ -169,7 +169,7 @@ export async function fetchObjectTypeDetails(
   if (objectType === "table" || objectType === "partitioned_table") {
     return {
       ...details,
-      ...fenceTableInfo(await adapter.describeTable(name, schemaName)),
+      ...fenceTableInfo(await adapter.describeTable(name, schemaName), nonce),
     };
   }
   if (objectType === "function") {

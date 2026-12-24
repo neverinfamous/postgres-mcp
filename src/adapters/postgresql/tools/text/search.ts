@@ -14,6 +14,11 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../../metadata-fencing.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
   // Output schemas
@@ -192,10 +197,23 @@ export function createTextSearchConfigTool(
                 JOIN pg_namespace n ON n.oid = c.cfgnamespace
                 ORDER BY c.cfgname
             `);
+        const nonce = createResponseFenceNonce();
+        const configs = (result.rows ?? []).map((row) => ({
+          ...row,
+          ...(typeof row["name"] === "string"
+            ? { name: fenceMetadataIdentifier(row["name"], nonce) }
+            : {}),
+          ...(typeof row["schema"] === "string"
+            ? { schema: fenceMetadataIdentifier(row["schema"], nonce) }
+            : {}),
+          ...(typeof row["description"] === "string"
+            ? { description: fenceMetadataComment(row["description"], nonce) }
+            : {}),
+        }));
         return {
           success: true,
-          configs: result.rows ?? [],
-          count: result.rows?.length ?? 0,
+          configs,
+          count: configs.length,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

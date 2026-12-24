@@ -34,6 +34,7 @@ import {
   PgcryptoGenSaltSchemaBase,
   PgcryptoCryptSchemaBase,
   PgcryptoCryptSchema,
+  assertBoundedCryptSaltCost,
   // Output schemas
   PgcryptoCreateExtensionOutputSchema,
   PgcryptoHashOutputSchema,
@@ -362,6 +363,10 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
         const { password, salt } = PgcryptoCryptSchema.parse(params);
         if (typeof salt !== "string") {
           throw new ValidationError("Salt is required");
+        }
+        const costError = assertBoundedCryptSaltCost(salt);
+        if (costError !== null) {
+          throw new ValidationError(costError);
         }
 
         const result = await adapter.executeQuery(

@@ -226,6 +226,41 @@ export const PgcryptoRandomBytesSchema = z
     path: ["length"],
   });
 
+// [BOUNDARY]: Cap bcrypt/xdes work factors so read-scoped callers cannot pin a backend CPU core.
+export const MAX_BF_ITERATIONS = 16;
+export const MAX_XDES_ITERATIONS = 100_000;
+const BCRYPT_SALT_RE = /^\$2[aby]\$(\d{2})\$/;
+const CRYPT_BASE64_CHARS =
+  "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+
+/**
+ * Reject bcrypt/xdes salts whose encoded work factor exceeds safe CPU bounds.
+ */
+export function assertBoundedCryptSaltCost(salt: string): string | null {
+  const bfMatch = BCRYPT_SALT_RE.exec(salt);
+  if (bfMatch?.[1] !== undefined) {
+    const cost = Number.parseInt(bfMatch[1], 10);
+    if (cost < 4 || cost > MAX_BF_ITERATIONS) {
+      return `Blowfish (bf) salt cost must be between 4 and ${String(MAX_BF_ITERATIONS)}`;
+    }
+    return null;
+  }
+  if (salt.startsWith("_") && salt.length >= 5) {
+    let count = 0;
+    for (let i = 0; i < 4; i++) {
+      const idx = CRYPT_BASE64_CHARS.indexOf(salt[i + 1] ?? "");
+      if (idx === -1) {
+        return "Invalid Extended DES (xdes) salt iteration encoding";
+      }
+      count |= idx << (i * 6);
+    }
+    if (count > MAX_XDES_ITERATIONS) {
+      return `Extended DES (xdes) salt iterations must not exceed ${String(MAX_XDES_ITERATIONS)}`;
+    }
+  }
+  return null;
+}
+
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.
  */
@@ -237,7 +272,9 @@ export const PgcryptoGenSaltSchemaBase = z.object({
   iterations: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Iteration count (for bf: 4-31, for xdes: odd 1-16777215)"),
+    .describe(
+      `Iteration count (for bf: 4-${String(MAX_BF_ITERATIONS)}, for xdes: odd 1-${String(MAX_XDES_ITERATIONS)})`,
+    ),
 });
 
 /**
@@ -254,31 +291,37 @@ export const PgcryptoGenSaltSchema = z
         z
           .number()
           .int({ error: "iterations must be an integer" })
-          .min(1, { error: "iterations must be between 1 and 16777215" })
-          .max(16_777_215, {
-            error: "iterations must be between 1 and 16777215",
+          .min(1, {
+            error: `iterations must be between 1 and ${String(MAX_XDES_ITERATIONS)}`,
+          })
+          .max(MAX_XDES_ITERATIONS, {
+            error: `iterations must be between 1 and ${String(MAX_XDES_ITERATIONS)}`,
           })
           .refine(Number.isSafeInteger, {
-            error: "iterations must be a safe integer between 1 and 16777215",
+            error: `iterations must be a safe integer between 1 and ${String(MAX_XDES_ITERATIONS)}`,
           })
           .optional(),
       )
-      .describe("Iteration count (for bf: 4-31, for xdes: odd 1-16777215)"),
+      .describe(
+        `Iteration count (for bf: 4-${String(MAX_BF_ITERATIONS)}, for xdes: odd 1-${String(MAX_XDES_ITERATIONS)})`,
+      ),
   })
   .superRefine((data, ctx) => {
     if (data.iterations === undefined) return;
-    if (data.type === "bf" && (data.iterations < 4 || data.iterations > 31)) {
+    if (
+      data.type === "bf" &&
+      (data.iterations < 4 || data.iterations > MAX_BF_ITERATIONS)
+    ) {
       ctx.addIssue({
         code: "custom",
         path: ["iterations"],
-        message: "Blowfish (bf) iterations must be between 4 and 31",
+        message: `Blowfish (bf) iterations must be between 4 and ${String(MAX_BF_ITERATIONS)}`,
       });
     } else if (data.type === "xdes" && data.iterations % 2 === 0) {
       ctx.addIssue({
         code: "custom",
         path: ["iterations"],
-        message:
-          "Extended DES (xdes) iterations must be an odd integer between 1 and 16777215",
+        message: `Extended DES (xdes) iterations must be an odd integer between 1 and ${String(MAX_XDES_ITERATIONS)}`,
       });
     }
   });

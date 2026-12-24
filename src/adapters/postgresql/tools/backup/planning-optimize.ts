@@ -207,7 +207,7 @@ async function handleBackupScheduleOptimize(
           extract(hour from backend_start) as hour,
           count(*) as connection_count
       FROM pg_stat_activity
-      WHERE backend_type = 'client backend'
+      WHERE backend_type = 'client backend' AND datname = current_database()
       GROUP BY extract(hour from backend_start)
       ORDER BY hour
     `),

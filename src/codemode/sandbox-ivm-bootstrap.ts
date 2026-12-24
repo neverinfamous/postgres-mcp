@@ -34,6 +34,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeObjectHasOwn = Object.hasOwn;
   const nativeObjectFromEntries = Object.fromEntries;
   const nativeObjectFreeze = Object.freeze;
+  const nativeObjectAssign = Object.assign;
   const nativeObjectCreate = Object.create;
   const nativeGetPrototypeOf = Object.getPrototypeOf;
   const NativeObjectPrototype = Object.prototype;
@@ -388,6 +389,10 @@ ${SANDBOX_FORMAT_LOG_JS}
     }
   };
 
+  // [INVARIANT]: Frozen null-prototype apply options prevent Object.prototype getter/setter tampering inside isolated-vm.
+  const LOG_APPLY_OPTS = nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), {
+    arguments: nativeObjectFreeze(nativeObjectAssign(nativeObjectCreate(null), { copy: true })),
+  }));
   const emitLog = (level, args) => {
     if (sandboxEnded || activeLogRef === null) return;
     if (isolateLogCount >= MAX_LOG_ENTRIES) {
@@ -396,7 +401,7 @@ ${SANDBOX_FORMAT_LOG_JS}
         activeLogRef.applyIgnored(
           undefined,
           ["WARN", "Log output limit exceeded; remaining logs truncated"],
-          { arguments: { copy: true } },
+          LOG_APPLY_OPTS,
         );
       }
       return;
@@ -412,7 +417,7 @@ ${SANDBOX_FORMAT_LOG_JS}
       }
     }
     if (sandboxEnded || activeLogRef === null) return;
-    activeLogRef.applyIgnored(undefined, [level, msg], { arguments: { copy: true } });
+    activeLogRef.applyIgnored(undefined, [level, msg], LOG_APPLY_OPTS);
   };
 
   nativeDefineProperty(globalThis, "console", {

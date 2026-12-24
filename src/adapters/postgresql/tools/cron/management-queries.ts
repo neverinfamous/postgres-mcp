@@ -110,11 +110,15 @@ async function handleCronListJobs(
       const jobname = asOptionalString(row["jobname"]);
       const schedule = asOptionalString(row["schedule"]);
       const nodename = asOptionalString(row["nodename"]);
+      const database = asOptionalString(row["database"]);
+      const username = asOptionalString(row["username"]);
       return {
         ...row,
         ...(jobname !== undefined && { jobname: fenceMetadataIdentifier(jobname, nonce) }),
         ...(schedule !== undefined && { schedule: fenceMetadataComment(schedule, nonce) }),
         ...(nodename !== undefined && { nodename: fenceMetadataIdentifier(nodename, nonce) }),
+        ...(database !== undefined && { database: fenceMetadataIdentifier(database, nonce) }),
+        ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
         command: cmdTrunc !== undefined ? fenceMetadataSqlExpr(cmdTrunc, nonce) : cmdTrunc,
         jobid: row["jobid"] !== null && row["jobid"] !== undefined ? Number(row["jobid"]) : null,
       };
@@ -183,8 +187,15 @@ function normalizeRunRows(
     const retMsg =
       compact && retMsgRaw !== null ? truncateText(retMsgRaw) : retMsgRaw;
 
+    const database = asOptionalString(r["database"]);
+    const username = asOptionalString(r["username"]);
+    const status = asOptionalString(r["status"]);
+
     return {
       ...r,
+      ...(database !== undefined && { database: fenceMetadataIdentifier(database, nonce) }),
+      ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
+      ...(status !== undefined && { status: fenceMetadataComment(status, nonce) }),
       command: fenceMetadataSqlExpr(cmd, nonce),
       return_message:
         retMsg !== null ? fenceMetadataSqlExpr(retMsg, nonce) : null,

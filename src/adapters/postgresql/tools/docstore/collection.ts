@@ -114,10 +114,17 @@ export function createListCollectionsTool(
           LIMIT 500`;
 
         const result = await adapter.executeQuery(query, [schema ?? null]);
+        const nonce = createResponseFenceNonce();
+        const collections = (result.rows ?? []).map((row) => ({
+          ...row,
+          ...(typeof row["name"] === "string"
+            ? { name: fenceMetadataIdentifier(row["name"], nonce) }
+            : {}),
+        }));
         return {
           success: true,
-          collections: result.rows ?? [],
-          count: result.rows?.length ?? 0,
+          collections,
+          count: collections.length,
         };
       } catch (err) {
         if (err instanceof ZodError) {

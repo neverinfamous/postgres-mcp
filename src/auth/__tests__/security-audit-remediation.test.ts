@@ -152,6 +152,56 @@ describe("Security Audit Remediation — H2 regclass & L2 schema conflict", () =
       }),
     ).toEqual([]);
   });
+
+  it("H1: intercepts all regclass coercion forms and fails closed on non-literals", () => {
+    // Non-literal / numeric OID / parenthesized / concat casts fail closed
+    for (const sql of [
+      "SELECT 16385::regclass::text FROM public.allowed LIMIT 1",
+      "SELECT ('secret.tbl')::regclass FROM public.allowed",
+      "SELECT ('secret' || '.tbl')::regclass FROM public.allowed",
+      "SELECT 'secret' || '.tbl'::regclass FROM public.allowed",
+      "SELECT CAST(16385 AS regclass) FROM public.allowed",
+      "SELECT CAST('secret' || '.tbl' AS pg_catalog.regclass) FROM public.allowed",
+      "SELECT regclass(16385) FROM public.allowed",
+      "SELECT pg_catalog.regclass(tbl) FROM public.allowed",
+    ]) {
+      expect(extractTargetsFromArgs("pg_read_query", { sql })).toEqual([]);
+    }
+
+    // Standalone literal coercions extract their target relation
+    expect(
+      extractTargetsFromArgs("pg_read_query", {
+        sql: "SELECT 'secret.users'::regclass FROM public.allowed",
+      }),
+    ).toEqual([
+      { schema: "secret", table: "users" },
+      { schema: "public", table: "allowed" },
+    ]);
+    expect(
+      extractTargetsFromArgs("pg_read_query", {
+        sql: "SELECT CAST('secret.users' AS pg_catalog.regclass) FROM public.allowed",
+      }),
+    ).toEqual([
+      { schema: "secret", table: "users" },
+      { schema: "public", table: "allowed" },
+    ]);
+    expect(
+      extractTargetsFromArgs("pg_read_query", {
+        sql: "SELECT regclass 'secret.users' FROM public.allowed",
+      }),
+    ).toEqual([
+      { schema: "secret", table: "users" },
+      { schema: "public", table: "allowed" },
+    ]);
+    expect(
+      extractTargetsFromArgs("pg_read_query", {
+        sql: "SELECT pg_catalog.regclass('secret.users') FROM public.allowed",
+      }),
+    ).toEqual([
+      { schema: "secret", table: "users" },
+      { schema: "public", table: "allowed" },
+    ]);
+  });
 });
 
 describe("Security Audit Remediation — M1/M4/M7/M12/L4", () => {

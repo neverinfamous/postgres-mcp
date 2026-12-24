@@ -103,7 +103,7 @@ describe("pgBackRest tools", () => {
       count: number;
     };
     expect(res.count).toBe(1);
-    expect(res.stanzas[0]?.name).toBe("main");
+    expect(res.stanzas[0]?.name).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>\nmain\n<\/untrusted_remote_content_[0-9a-f]{32}>/);
   });
 
   it("executes pg_backrest_backup with explicit type and blocks under readonly context", async () => {
@@ -173,14 +173,30 @@ describe("pgBackRest tools", () => {
     expect(mockExec).not.toHaveBeenCalled();
   });
 
-  it("runs pg_backrest_version without requiring a stanza", async () => {
+  it("runs pg_backrest_version without requiring a stanza and fences raw output", async () => {
     setPgBackRestExecutorForTesting(async (_cfg, args) => {
       expect(args).toEqual(["version"]);
       return { stdout: "pgBackRest 2.54.2\n", stderr: "", exitCode: 0 };
     });
     const res = (await findTool("pg_backrest_version").handler({}, ctx)) as {
       version: string;
+      raw: string;
     };
     expect(res.version).toBe("2.54.2");
+    expect(res.raw).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>\npgBackRest 2\.54\.2\n<\/untrusted_remote_content_[0-9a-f]{32}>/);
+  });
+
+  it("nonce-fences CLI stdout and stderr on pg_backrest_backup", async () => {
+    setPgBackRestExecutorForTesting(async () => ({
+      stdout: "backup ok",
+      stderr: "minor warning",
+      exitCode: 0,
+    }));
+    const res = (await findTool("pg_backrest_backup").handler(
+      { type: "incr" },
+      ctx,
+    )) as { stdout: string; stderr: string };
+    expect(res.stdout).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>\nbackup ok\n<\/untrusted_remote_content_[0-9a-f]{32}>/);
+    expect(res.stderr).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>\nminor warning\n<\/untrusted_remote_content_[0-9a-f]{32}>/);
   });
 });
