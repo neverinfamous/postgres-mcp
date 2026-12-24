@@ -51,13 +51,9 @@ async function executeReadSqlWithOptionalTx(
   if (transactionId !== undefined) {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) {
-      return {
-        ok: false,
-        errorResponse: {
-          success: false,
-          error: `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
-        },
-      };
+      throw new ValidationError(
+        `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
+      );
     }
     return {
       ok: true,
@@ -180,11 +176,9 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
         // Block SELECT statements lexically (including comment-prefixed SELECT)
         const tokens = tokenizePgSql(parsedSql);
         if (tokens[0]?.kind === "word" && tokens[0].upper === "SELECT") {
-          return {
-            success: false,
-            error:
-              "pg_write_query is for INSERT/UPDATE/DELETE only. Use pg_read_query for SELECT statements.",
-          };
+          throw new ValidationError(
+            "pg_write_query is for INSERT/UPDATE/DELETE only. Use pg_read_query for SELECT statements.",
+          );
         }
 
         const authCtx = getAuthContext();
@@ -208,10 +202,9 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
           const client =
             txRecord?.client ?? adapter.getTransactionConnection(transactionId);
           if (!client) {
-            return {
-              success: false,
-              error: `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
-            };
+            throw new ValidationError(
+              `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
+            );
           }
           result = await adapter.executeOnConnection(
             client,

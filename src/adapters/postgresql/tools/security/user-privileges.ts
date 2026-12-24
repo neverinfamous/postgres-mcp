@@ -12,7 +12,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { asString } from "../../../../utils/type-guards.js";
+import { asNullableIsoString, asString } from "../../../../utils/type-guards.js";
 import { logger } from "../../../../utils/logger.js";
 import {
   UserPrivilegesSchemaBase,
@@ -167,7 +167,7 @@ function buildRolePrivilegeEntryFromBatch(
       bypassRls: roleRow["bypass_rls"],
       inherits: roleRow["inherits"],
       connectionLimit: roleRow["connection_limit"],
-      validUntil: roleRow["valid_until"],
+      validUntil: asNullableIsoString(roleRow["valid_until"]),
     },
     memberOf,
     ...(options.includeGrants

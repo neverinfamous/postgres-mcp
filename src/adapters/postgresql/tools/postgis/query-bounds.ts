@@ -12,6 +12,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  quoteCatalogIdentifier,
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -44,7 +45,7 @@ export async function getNonGeomColumns(
     [schemaName, table],
   );
   return (colResult.rows ?? [])
-    .map((row) => sanitizeIdentifier(String(row["column_name"])))
+    .map((row) => quoteCatalogIdentifier(String(row["column_name"])))
     .join(", ");
 }
 
@@ -225,9 +226,15 @@ async function handleBoundingBox(
     } else {
       selectCols = await getNonGeomColumns(adapter, schemaName, parsed.table);
       if (selectCols.length === 0) {
-        throw new QueryError(
-          `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+        const existsCheck = await adapter.executeQuery(
+          `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+          [schemaName, parsed.table],
         );
+        if ((existsCheck.rows?.length ?? 0) === 0) {
+          throw new QueryError(
+            `Table "${parsed.table}" does not exist in schema "${schemaName}". Use pg_list_tables to see available tables.`,
+          );
+        }
       }
     }
 
@@ -245,8 +252,9 @@ async function handleBoundingBox(
 
     const fetchLimitClause =
       effectiveLimit > 0 ? `LIMIT ${String(effectiveLimit + 1)}` : limitClause;
+    const selectPrefix = selectCols.length > 0 ? `${selectCols}, ` : "";
     const result = await adapter.executeQuery(
-      `SELECT ${selectCols}, ST_AsText(${columnName}) as geometry_text
+      `SELECT ${selectPrefix}ST_AsText(${columnName}) as geometry_text
        FROM ${qualifiedTable}
        WHERE ${columnName} && ST_MakeEnvelope($1, $2, $3, $4, 4326)
        ${fetchLimitClause}`,

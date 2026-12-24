@@ -13,7 +13,10 @@ import {
 } from "../../../../types/index.js";
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "../core/error-helpers.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -240,8 +243,11 @@ async function assertPartmanConfigExists(
       `SELECT control, epoch FROM ${partmanSchema}.part_config WHERE parent_table = $1`,
       [parentTable],
     );
-  } catch {
-    throw new ExtensionNotAvailableError("pg_partman");
+  } catch (err: unknown) {
+    if (getPgSqlState(err) === "42P01") {
+      throw new ExtensionNotAvailableError("pg_partman");
+    }
+    throw err;
   }
   if (!configResult.rows?.[0]) {
     throw new ValidationError(

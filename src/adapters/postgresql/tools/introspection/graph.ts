@@ -126,13 +126,12 @@ async function handleDependencyGraph(
       parsed.includeRowCounts !== false && !parsed.compact;
     const [fks, tables] = await Promise.all([
       fetchForeignKeys(adapter, parsed.schema, parsed.excludeExtensionSchemas),
-      includeRowCounts
-        ? fetchTableNodes(
-            adapter,
-            parsed.schema,
-            parsed.excludeExtensionSchemas,
-          )
-        : Promise.resolve([]),
+      fetchTableNodes(
+        adapter,
+        parsed.schema,
+        parsed.excludeExtensionSchemas,
+        includeRowCounts,
+      ),
     ]);
 
     const tableMap = new Map(

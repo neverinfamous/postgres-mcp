@@ -70,10 +70,7 @@ export function createMigrationInitTool(
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
 
         // Compute qualified table name once, reuse for DDL and queries
-        const qualifiedTable =
-          targetSchema === "public"
-            ? TRACKING_TABLE
-            : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+        const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
         const check = await adapter.executeQuery(
           `SELECT EXISTS (
@@ -137,10 +134,7 @@ export function createMigrationRecordTool(
         const parsed = MigrationRecordSchema.parse(params);
         const targetSchema = parsed.schema ?? "public";
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
-        const qualifiedTable =
-          targetSchema === "public"
-            ? TRACKING_TABLE
-            : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+        const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
         await ensureTrackingTable(adapter, targetSchema);
 
@@ -301,10 +295,7 @@ export function createMigrationApplyTool(
         const parsed = MigrationApplySchema.parse(params);
         const targetSchema = parsed.schema ?? "public";
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
-        const qualifiedTable =
-          targetSchema === "public"
-            ? TRACKING_TABLE
-            : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+        const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
         await ensureTrackingTable(adapter, targetSchema);
 

@@ -15,149 +15,161 @@ export const BACKUP_SET_RE =
 // Input Schemas
 // =============================================================================
 
-export const PgBackRestEmptySchemaBase = z.object({}).strict();
+export const PgBackRestEmptySchemaBase = z.object({});
 
-export const PgBackRestStanzaSchemaBase = z
-  .object({
-    stanza: z
-      .string()
-      .regex(STANZA_NAME_RE, "Invalid stanza name")
-      .optional()
-      .describe("pgBackRest stanza name (falls back to PGBACKREST_STANZA)"),
-  })
-  .strict();
+export const PgBackRestStanzaSchemaBase = z.object({
+  stanza: z
+    .string()
+    .optional()
+    .describe("pgBackRest stanza name (falls back to PGBACKREST_STANZA)"),
+});
 
 export const PgBackRestStanzaSchema = z.preprocess(
   (val) => val ?? {},
-  PgBackRestStanzaSchemaBase,
+  z
+    .object({
+      stanza: z.string().regex(STANZA_NAME_RE, "Invalid stanza name").optional(),
+    })
+    .strict(),
 );
 
-export const PgBackRestInfoSchemaBase = z
-  .object({
-    stanza: z
-      .string()
-      .regex(STANZA_NAME_RE, "Invalid stanza name")
-      .optional()
-      .describe("Optional stanza name (omit to inspect all configured stanzas)"),
-    set: z
-      .string()
-      .regex(BACKUP_SET_RE, "Invalid backup set label")
-      .optional()
-      .describe("Optional backup set label (e.g., 'latest' or '20261216-120000F')"),
-  })
-  .strict();
+export const PgBackRestInfoSchemaBase = z.object({
+  stanza: z
+    .string()
+    .optional()
+    .describe("Optional stanza name (omit to inspect all configured stanzas)"),
+  set: z
+    .string()
+    .optional()
+    .describe("Optional backup set label (e.g., 'latest' or '20261216-120000F')"),
+});
 
 export const PgBackRestInfoSchema = z.preprocess(
   (val) => val ?? {},
-  PgBackRestInfoSchemaBase,
+  z
+    .object({
+      stanza: z.string().regex(STANZA_NAME_RE, "Invalid stanza name").optional(),
+      set: z.string().regex(BACKUP_SET_RE, "Invalid backup set label").optional(),
+    })
+    .strict(),
 );
 
-export const PgBackRestVerifySchemaBase = z
-  .object({
-    stanza: z
-      .string()
-      .regex(STANZA_NAME_RE, "Invalid stanza name")
-      .optional()
-      .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
-    set: z
-      .string()
-      .regex(BACKUP_SET_RE, "Invalid backup set label")
-      .optional()
-      .describe("Optional backup set label to verify"),
-  })
-  .strict();
+export const PgBackRestVerifySchemaBase = z.object({
+  stanza: z
+    .string()
+    .optional()
+    .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
+  set: z
+    .string()
+    .optional()
+    .describe("Optional backup set label to verify"),
+});
 
 export const PgBackRestVerifySchema = z.preprocess(
   (val) => val ?? {},
-  PgBackRestVerifySchemaBase,
+  z
+    .object({
+      stanza: z.string().regex(STANZA_NAME_RE, "Invalid stanza name").optional(),
+      set: z.string().regex(BACKUP_SET_RE, "Invalid backup set label").optional(),
+    })
+    .strict(),
 );
 
-export const PgBackRestBackupSchemaBase = z
-  .object({
-    stanza: z
-      .string()
-      .regex(STANZA_NAME_RE, "Invalid stanza name")
-      .optional()
-      .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
-    type: z
-      .enum(["full", "diff", "incr"])
-      .optional()
-      .describe("Backup type: full, diff, or incr (default: incr)"),
-  })
-  .strict();
+export const PgBackRestBackupSchemaBase = z.object({
+  stanza: z
+    .string()
+    .optional()
+    .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
+  type: z
+    .string()
+    .optional()
+    .describe("Backup type: full, diff, or incr (default: incr)"),
+});
 
 export const PgBackRestBackupSchema = z.preprocess(
   (val) => val ?? {},
-  PgBackRestBackupSchemaBase,
+  z
+    .object({
+      stanza: z.string().regex(STANZA_NAME_RE, "Invalid stanza name").optional(),
+      type: z.enum(["full", "diff", "incr"]).optional(),
+    })
+    .strict(),
 );
 
-export const PgBackRestExpireSchemaBase = z
-  .object({
-    stanza: z
-      .string()
-      .regex(STANZA_NAME_RE, "Invalid stanza name")
-      .optional()
-      .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
-    dryRun: z
-      .boolean()
-      .optional()
-      .describe("Preview expiration without deleting backups (default: false)"),
-  })
-  .strict();
+export const PgBackRestExpireSchemaBase = z.object({
+  stanza: z
+    .string()
+    .optional()
+    .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
+  dryRun: z
+    .boolean()
+    .optional()
+    .describe("Preview expiration without deleting backups (default: false)"),
+});
 
 export const PgBackRestExpireSchema = z.preprocess(
   (val) => val ?? {},
-  PgBackRestExpireSchemaBase,
+  z
+    .object({
+      stanza: z.string().regex(STANZA_NAME_RE, "Invalid stanza name").optional(),
+      dryRun: z.boolean().optional(),
+    })
+    .strict(),
 );
 
-export const PgBackRestRestoreSchemaBase = z
-  .object({
-    stanza: z
-      .string()
-      .regex(STANZA_NAME_RE, "Invalid stanza name")
-      .optional()
-      .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
-    set: z
-      .string()
-      .regex(BACKUP_SET_RE, "Invalid backup set label")
-      .optional()
-      .describe("Optional backup set label"),
-    targetType: z
-      .enum(["default", "immediate", "time", "xid", "lsn", "name"])
-      .optional()
-      .describe("PITR recovery target type"),
-    target: z
-      .string()
-      .max(64)
-      .optional()
-      .describe("PITR recovery target value (required for time, xid, lsn, name)"),
-    targetAction: z
-      .enum(["pause", "promote", "shutdown"])
-      .optional()
-      .describe("Recovery target action (default: pause)"),
-    targetPath: z
-      .string()
-      .max(512)
-      .optional()
-      .describe("Destination PGDATA directory (--pg1-path; must be inside ALLOWED_IO_ROOTS for live restore)"),
-    delta: z
-      .boolean()
-      .optional()
-      .describe("Use checksum delta restore (--delta)"),
-    dryRun: z
-      .boolean()
-      .optional()
-      .describe("Defaults to true (plan/preview only). Live restore requires --allow-pgbackrest-restore and confirm: true."),
-    confirm: z
-      .boolean()
-      .optional()
-      .describe("Must be true when dryRun is false"),
-  })
-  .strict();
+export const PgBackRestRestoreSchemaBase = z.object({
+  stanza: z
+    .string()
+    .optional()
+    .describe("Stanza name (falls back to PGBACKREST_STANZA)"),
+  set: z.string().optional().describe("Optional backup set label"),
+  targetType: z
+    .string()
+    .optional()
+    .describe("PITR recovery target type: default, immediate, time, xid, lsn, or name"),
+  target: z
+    .string()
+    .optional()
+    .describe("PITR recovery target value (required for time, xid, lsn, name)"),
+  targetAction: z
+    .string()
+    .optional()
+    .describe("Recovery target action: pause, promote, or shutdown (default: pause)"),
+  targetPath: z
+    .string()
+    .optional()
+    .describe("Destination PGDATA directory (--pg1-path; must be inside ALLOWED_IO_ROOTS for live restore)"),
+  delta: z
+    .boolean()
+    .optional()
+    .describe("Use checksum delta restore (--delta)"),
+  dryRun: z
+    .boolean()
+    .optional()
+    .describe("Defaults to true (plan/preview only). Live restore requires --allow-pgbackrest-restore and confirm: true."),
+  confirm: z
+    .boolean()
+    .optional()
+    .describe("Must be true when dryRun is false"),
+});
 
 export const PgBackRestRestoreSchema = z.preprocess(
   (val) => val ?? {},
-  PgBackRestRestoreSchemaBase,
+  z
+    .object({
+      stanza: z.string().regex(STANZA_NAME_RE, "Invalid stanza name").optional(),
+      set: z.string().regex(BACKUP_SET_RE, "Invalid backup set label").optional(),
+      targetType: z
+        .enum(["default", "immediate", "time", "xid", "lsn", "name"])
+        .optional(),
+      target: z.string().max(64).optional(),
+      targetAction: z.enum(["pause", "promote", "shutdown"]).optional(),
+      targetPath: z.string().max(512).optional(),
+      delta: z.boolean().optional(),
+      dryRun: z.boolean().optional(),
+      confirm: z.boolean().optional(),
+    })
+    .strict(),
 );
 
 // =============================================================================

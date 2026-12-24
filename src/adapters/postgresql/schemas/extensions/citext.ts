@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { normalizeOptionalParams } from "./shared.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
 // =============================================================================
@@ -144,7 +144,7 @@ export const CitextListColumnsSchemaBase = z.object({
   table: z.string().optional().describe("Table name to filter"),
   tableName: z.string().optional().describe("Alias for table name"),
   limit: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
     .describe("Maximum number of columns to return (default: 50, max 100)"),
 });
@@ -154,13 +154,21 @@ export const CitextListColumnsSchemaBase = z.object({
  * Preprocesses to handle empty/null params and table name aliases.
  */
 export const CitextListColumnsSchema = z
-  .preprocess((input) => {
-    const obj = preprocessCitextTableParams(normalizeOptionalParams(input));
-    if (isRecord(obj) && "limit" in obj) {
-      obj["limit"] = coerceNumber(obj["limit"]);
-    }
-    return obj;
-  }, CitextListColumnsSchemaBase)
+  .preprocess(
+    (input) => preprocessCitextTableParams(normalizeOptionalParams(input)),
+    CitextListColumnsSchemaBase.extend({
+      limit: z.preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int("limit must be an integer between 1 and 100")
+          .min(1, "limit must be an integer between 1 and 100")
+          .max(100, "limit must be an integer between 1 and 100")
+          .refine(Number.isSafeInteger, "limit must be a safe integer")
+          .optional(),
+      ),
+    }),
+  )
   .transform((data) => ({
     schema: data.schema,
     table: data.table ?? data.tableName,
@@ -184,9 +192,9 @@ export const CitextAnalyzeCandidatesSchemaBase = z.object({
     .describe("Table name to filter (analyzes single table)"),
   tableName: z.string().optional().describe("Alias for table"),
   limit: z
-    .number()
+    .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum number of candidates to return"),
+    .describe("Maximum number of candidates to return (default: 50, max 100)"),
   excludeSystemSchemas: z
     .boolean()
     .optional()
@@ -199,13 +207,21 @@ export const CitextAnalyzeCandidatesSchemaBase = z.object({
  * Schema for analyzing candidate columns for citext conversion.
  * Preprocesses to handle empty/null params.
  */
-export const CitextAnalyzeCandidatesSchema = z.preprocess((input) => {
-  const obj = preprocessCitextTableParams(normalizeOptionalParams(input));
-  if (isRecord(obj) && "limit" in obj) {
-    obj["limit"] = coerceNumber(obj["limit"]);
-  }
-  return obj;
-}, CitextAnalyzeCandidatesSchemaBase);
+export const CitextAnalyzeCandidatesSchema = z.preprocess(
+  (input) => preprocessCitextTableParams(normalizeOptionalParams(input)),
+  CitextAnalyzeCandidatesSchemaBase.extend({
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z
+        .number()
+        .int("limit must be an integer between 1 and 100")
+        .min(1, "limit must be an integer between 1 and 100")
+        .max(100, "limit must be an integer between 1 and 100")
+        .refine(Number.isSafeInteger, "limit must be a safe integer")
+        .optional(),
+    ),
+  }),
+);
 
 /**
  * Base schema for MCP visibility (shows all parameters including aliases).

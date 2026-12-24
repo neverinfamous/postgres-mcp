@@ -8,6 +8,7 @@ import type {
   ResourceServerConfig,
   ProtectedResourceMetadata,
 } from "./types.js";
+import { SCOPE_PATTERNS } from "./scopes.js";
 
 /**
  * OAuth 2.1 Resource Server (RFC 9728)
@@ -57,9 +58,9 @@ export class OAuthResourceServer {
 
     // Check for PostgreSQL-specific scope patterns
     if (
-      scope.startsWith("db:") ||
-      scope.startsWith("schema:") ||
-      scope.startsWith("table:")
+      SCOPE_PATTERNS.DATABASE.test(scope) ||
+      SCOPE_PATTERNS.SCHEMA.test(scope) ||
+      SCOPE_PATTERNS.TABLE.test(scope)
     ) {
       return true;
     }

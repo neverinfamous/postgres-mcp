@@ -250,6 +250,7 @@ export function parseAllowedIoRoots(
       const parsed: unknown = JSON.parse(raw);
       if (
         !Array.isArray(parsed) ||
+        parsed.length === 0 ||
         !parsed.every(
           (p): p is string =>
             typeof p === "string" && p.trim() !== "" && isAbsolute(p.trim()),

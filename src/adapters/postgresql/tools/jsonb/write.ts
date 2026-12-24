@@ -184,7 +184,7 @@ async function handleJsonbInsert(
     const path = normalizePathForInsert(parsed.path);
     const whereClause = sanitizeWhereClause(parsed.where);
     const checkResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as null_count FROM ${qualifiedTable} WHERE ${whereClause} AND ${quotedCol} IS NULL`,
+      `SELECT COUNT(*) as null_count FROM ${qualifiedTable} WHERE (${whereClause}) AND ${quotedCol} IS NULL`,
     );
     if (Number(checkResult.rows?.[0]?.["null_count"] ?? 0) > 0) {
       throw new ValidationError(
@@ -305,6 +305,11 @@ async function handleJsonbDelete(
     const { pathForPostgres, useArrayOperator } = resolveDeletePath(
       parsed.path,
     );
+    if (Array.isArray(pathForPostgres) && pathForPostgres.length === 0) {
+      throw new ValidationError(
+        "pg_jsonb_delete requires a non-empty path. Provide a key name or path to delete.",
+      );
+    }
     const pathExpr = useArrayOperator ? `#- $1` : `- $1`;
     const result = await adapter.executeQuery(
       `UPDATE ${qualifiedTable} SET ${quotedCol} = ${quotedCol} ${pathExpr} WHERE ${sanitizeWhereClause(parsed.where)}`,

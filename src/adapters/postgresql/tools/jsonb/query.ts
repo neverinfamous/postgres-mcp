@@ -74,7 +74,7 @@ async function handleJsonbAgg(
       parsed.table,
       parsed.schema,
     );
-    if (tableError) return tableError;
+    if (tableError) throw new ValidationError(tableError.error);
 
     const selectExpr = buildAggSelectExpr(parsed.select);
     const whereClause = parsed.where
@@ -182,7 +182,7 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
             table,
             parsed.schema,
           );
-          if (tableError) return tableError;
+          if (tableError) throw new ValidationError(tableError.error);
 
           const whereClause = parsed.where
             ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
@@ -271,7 +271,7 @@ export function createJsonbTypeofTool(
             table,
             parsed.schema,
           );
-          if (tableError) return tableError;
+          if (tableError) throw new ValidationError(tableError.error);
 
           const whereClause = parsed.where
             ? ` WHERE ${sanitizeWhereClause(parsed.where)}`

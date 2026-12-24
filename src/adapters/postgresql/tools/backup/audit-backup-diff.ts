@@ -212,7 +212,7 @@ async function resolveCurrentRowCount(
   if (rawStr === "-1" || rawRowCount === -1) {
     try {
       const countRes = await adapter.executeQuery(
-        `SELECT count(*)::int as exact_count FROM ${sanitizeTableName(target, schema)}`,
+        `SELECT count(*)::bigint as exact_count FROM ${sanitizeTableName(target, schema)}`,
       );
       const exact = asNullableNumber(countRes.rows?.[0]?.["exact_count"]);
       return exact ?? undefined;

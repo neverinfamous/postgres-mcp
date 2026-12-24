@@ -49,6 +49,7 @@ async function checkMissingPks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
 ): Promise<ConstraintFinding[]> {
+  const nonce = createResponseFenceNonce();
   const result = await adapter.executeQuery(
     `SELECT n.nspname AS schema, c.relname AS table_name
      FROM pg_class c
@@ -67,7 +68,10 @@ async function checkMissingPks(
   return (result.rows ?? []).map((row) => ({
     type: "missing_pk",
     severity: "error",
-    table: qualifiedName(asString(row["schema"]), asString(row["table_name"])),
+    table: fenceMetadataIdentifier(
+      qualifiedName(asString(row["schema"]), asString(row["table_name"])),
+      nonce,
+    ),
     description: "Table has no primary key",
     suggestion:
       "Add a primary key column (e.g., id SERIAL PRIMARY KEY) for data integrity and efficient lookups",

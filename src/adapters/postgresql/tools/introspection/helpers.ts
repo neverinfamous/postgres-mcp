@@ -115,6 +115,7 @@ export async function fetchTableNodes(
   adapter: PostgresAdapter,
   schemaFilter?: string,
   excludeExtensionSchemas?: boolean,
+  includeRowCounts = true,
 ): Promise<TableNode[]> {
   const params: unknown[] = [];
   let schemaClause = "";
@@ -128,16 +129,24 @@ export async function fetchTableNodes(
       ? "AND n.nspname NOT IN ('cron', 'topology', 'tiger', 'tiger_data')"
       : "";
 
+  const statsSelect = includeRowCounts
+    ? `CASE WHEN c.reltuples = -1 THEN COALESCE(s.n_live_tup, 0)
+           ELSE c.reltuples END::bigint AS row_count,
+      pg_table_size(c.oid) AS size_bytes`
+    : `0::bigint AS row_count,
+      0::bigint AS size_bytes`;
+  const statsJoin = includeRowCounts
+    ? "LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid"
+    : "";
+
   const result = await adapter.executeQuery(
     `SELECT
       n.nspname AS schema,
       c.relname AS table_name,
-      CASE WHEN c.reltuples = -1 THEN COALESCE(s.n_live_tup, 0)
-           ELSE c.reltuples END::bigint AS row_count,
-      pg_table_size(c.oid) AS size_bytes
+      ${statsSelect}
     FROM pg_class c
     JOIN pg_namespace n ON n.oid = c.relnamespace
-    LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+    ${statsJoin}
     WHERE c.relkind IN ('r', 'p')
       AND NOT c.relispartition
       AND n.nspname NOT IN ('pg_catalog', 'information_schema')

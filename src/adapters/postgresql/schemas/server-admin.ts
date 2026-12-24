@@ -22,16 +22,15 @@ export const VALID_LOG_LEVEL_VALUES = [
 
 export const ServerConfigSchemaBase = z.object({
   action: z
-    .enum(["get", "set"])
+    .string()
     .optional()
     .describe('Operation to perform: "get" (default) or "set"'),
   setting: z
-    .enum(["logLevel"])
+    .string()
     .optional()
     .describe('Runtime setting to update when action is "set" ("logLevel")'),
   value: z
     .string()
-    .max(64)
     .optional()
     .describe(
       "New value for the setting (e.g., debug, info, notice, warning, error, critical, alert, emergency)",
@@ -66,52 +65,54 @@ export const ServerConfigOutputSchema = z
 // ============== pg_audit_search ==============
 
 export const AuditSearchSchemaBase = z.object({
-  tool: z.string().max(128).optional().describe("Exact MCP tool name filter"),
+  tool: z.string().optional().describe("Exact MCP tool name filter"),
   category: z
-    .enum(["read", "write", "admin", "auth", "error"])
+    .string()
     .optional()
-    .describe("Audit event category filter"),
+    .describe("Audit event category filter: read, write, admin, auth, or error"),
   success: z
     .boolean()
     .optional()
     .describe("Filter by execution outcome (true = succeeded, false = failed)"),
   requestId: z
     .string()
-    .max(128)
     .optional()
     .describe("Filter by exact MCP requestId"),
   fromTimestamp: z
     .string()
-    .max(64)
     .optional()
     .describe("Inclusive ISO-8601 lower timestamp bound"),
   toTimestamp: z
     .string()
-    .max(64)
     .optional()
     .describe("Inclusive ISO-8601 upper timestamp bound"),
   search: z
     .string()
-    .max(256)
     .optional()
     .describe("Case-insensitive substring search over tool name, error, and args"),
   limit: z
-    .number()
-    .int()
-    .min(1)
-    .max(1000)
+    .union([z.number(), z.string()])
     .optional()
     .describe("Maximum audit entries to return (1-1000, default 50)"),
   offset: z
-    .number()
-    .int()
-    .min(0)
-    .max(100_000)
+    .union([z.number(), z.string()])
     .optional()
     .describe("Zero-based pagination offset (default 0)"),
 });
 
-export const AuditSearchSchema = AuditSearchSchemaBase.strict();
+export const AuditSearchSchema = z
+  .object({
+    tool: z.string().max(128).optional(),
+    category: z.enum(["read", "write", "admin", "auth", "error"]).optional(),
+    success: z.boolean().optional(),
+    requestId: z.string().max(128).optional(),
+    fromTimestamp: z.string().max(64).optional(),
+    toTimestamp: z.string().max(64).optional(),
+    search: z.string().max(256).optional(),
+    limit: z.number().int().min(1).max(1000).optional(),
+    offset: z.number().int().min(0).max(100_000).optional(),
+  })
+  .strict();
 
 export const AuditSearchOutputSchema = z
   .object({

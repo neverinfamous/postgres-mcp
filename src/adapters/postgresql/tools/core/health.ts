@@ -305,6 +305,17 @@ function createSummaryPlan(
   return summary;
 }
 
+function buildNoQueryPlanError(sql: string): Record<string, unknown> {
+  return {
+    success: false,
+    sql,
+    error: "No query plan returned",
+    code: "QUERY_ERROR",
+    category: "query",
+    recoverable: false,
+  };
+}
+
 async function handleAnalyzeQueryIndexes(
   adapter: PostgresAdapter,
   params: unknown,
@@ -367,7 +378,7 @@ async function handleAnalyzeQueryIndexes(
   const plan = Array.isArray(queryPlan) && isRecord(queryPlan[0]) ? queryPlan[0] : undefined;
   const rootPlan = plan !== undefined && isRecord(plan["Plan"]) ? plan["Plan"] : undefined;
   if (plan === undefined || rootPlan === undefined) {
-    return { sql, error: "No query plan returned" };
+    return buildNoQueryPlanError(sql);
   }
 
   const recommendations: string[] = [];

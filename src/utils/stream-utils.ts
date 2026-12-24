@@ -33,8 +33,11 @@ export async function streamResultRows(
     throw new Error("Query streaming cancelled by client");
   }
 
+  const effectiveChunkSize = Number.isFinite(chunkSize)
+    ? chunkSize
+    : STREAM_CHUNK_SIZE;
   const safeChunkSize = Math.min(
-    Math.max(1, Math.trunc(chunkSize)),
+    Math.max(1, Math.trunc(effectiveChunkSize)),
     MAX_STREAM_CHUNK_SIZE,
   );
   const total = rows.length;

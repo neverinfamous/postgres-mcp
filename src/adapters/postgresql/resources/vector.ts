@@ -415,7 +415,7 @@ export function createVectorResource(
           fetchVectorColumns(adapter),
           fetchVectorIndexes(adapter),
           adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname LIMIT 501`,
+            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname, schemaname LIMIT 501`,
           ),
         ]);
         const vectorColumns = colRes.vectorColumns;

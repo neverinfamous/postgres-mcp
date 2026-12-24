@@ -97,7 +97,10 @@ export const TextSearchSchemaBase = z.object({
     .string()
     .optional()
     .describe("Text column to search (singular, alias for columns)"),
+  col: z.string().optional().describe("Column name (alias for column)"),
   query: z.string().optional().describe("Search query"),
+  value: z.string().optional().describe("Search query (alias for query)"),
+  text: z.string().optional().describe("Search query (alias for query)"),
   config: z
     .string()
     .optional()
@@ -119,7 +122,10 @@ export const TrigramSimilaritySchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("Column to compare"),
+  col: z.string().optional().describe("Column name (alias for column)"),
   value: z.string().optional().describe("Value to compare against"),
+  text: z.string().optional().describe("Value to compare against (alias for value)"),
+  query: z.string().optional().describe("Value to compare against (alias for value)"),
   threshold: z
     .union([z.number(), z.string()])
     .optional()
@@ -132,6 +138,7 @@ export const TrigramSimilaritySchemaBase = z.object({
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
+  filter: z.string().optional().describe("WHERE clause filter (alias for where)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -139,6 +146,7 @@ export const RegexpMatchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("Column to match"),
+  col: z.string().optional().describe("Column name (alias for column)"),
   pattern: z.string().optional().describe("POSIX regex pattern"),
   flags: z
     .string()
@@ -150,6 +158,7 @@ export const RegexpMatchSchemaBase = z.object({
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
+  filter: z.string().optional().describe("WHERE clause filter (alias for where)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -157,11 +166,14 @@ export const TextRankSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("Single column to search"),
+  col: z.string().optional().describe("Column name (alias for column)"),
   columns: z
     .array(z.string())
     .optional()
     .describe("Multiple columns to search (alternative to column)"),
   query: z.string().optional(),
+  value: z.string().optional().describe("Search query (alias for query)"),
+  text: z.string().optional().describe("Search query (alias for query)"),
   config: z.string().optional(),
   normalization: z.union([z.number(), z.string()]).optional(),
   select: z.array(z.string()).optional().describe("Columns to return"),
@@ -181,7 +193,10 @@ export const HeadlineSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional(),
+  col: z.string().optional().describe("Column name (alias for column)"),
   query: z.string().optional(),
+  value: z.string().optional().describe("Search query (alias for query)"),
+  text: z.string().optional().describe("Search query (alias for query)"),
   config: z.string().optional(),
   options: z
     .string()
@@ -225,7 +240,9 @@ export const FtsIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional(),
+  col: z.string().optional().describe("Column name (alias for column)"),
   name: z.string().optional(),
+  indexName: z.string().optional().describe("Index name (alias for name)"),
   config: z.string().optional(),
   ifNotExists: z
     .boolean()
@@ -238,7 +255,10 @@ export const FuzzyMatchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional(),
+  col: z.string().optional().describe("Column name (alias for column)"),
   value: z.string().optional(),
+  text: z.string().optional().describe("Value to match (alias for value)"),
+  query: z.string().optional().describe("Value to match (alias for value)"),
   method: z
     .string()
     .optional()
@@ -257,6 +277,7 @@ export const FuzzyMatchSchemaBase = z.object({
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
+  filter: z.string().optional().describe("WHERE clause filter (alias for where)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -264,7 +285,11 @@ export const LikeSearchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional(),
+  col: z.string().optional().describe("Column name (alias for column)"),
   pattern: z.string().optional(),
+  value: z.string().optional().describe("Pattern (alias for pattern)"),
+  text: z.string().optional().describe("Pattern (alias for pattern)"),
+  query: z.string().optional().describe("Pattern (alias for pattern)"),
   caseSensitive: z
     .boolean()
     .optional()
@@ -275,6 +300,7 @@ export const LikeSearchSchemaBase = z.object({
     .optional()
     .describe("Max results (default: 100 to prevent large payloads)"),
   where: z.string().optional().describe("Additional WHERE clause filter"),
+  filter: z.string().optional().describe("WHERE clause filter (alias for where)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
@@ -312,7 +338,7 @@ export const ToQuerySchemaBase = z.object({
     ),
 });
 
-export const TextSearchConfigSchemaBase = z.object({}).strict();
+export const TextSearchConfigSchemaBase = z.object({});
 
 // =============================================================================
 // Full Schemas (with preprocess - for handler parsing)

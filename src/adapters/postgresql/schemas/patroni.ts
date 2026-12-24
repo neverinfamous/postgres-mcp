@@ -15,104 +15,120 @@ const ISO_TIMESTAMP_RE =
 // Input Schemas
 // =============================================================================
 
-export const PatroniNodeSelectSchemaBase = z
-  .object({
-    memberIndex: z
-      .number()
-      .int()
-      .min(0)
-      .max(63)
-      .optional()
-      .describe("Optional zero-based index into operator-configured PATRONI_URLS (default: 0)"),
-  })
-  .strict();
+export const PatroniNodeSelectSchemaBase = z.object({
+  memberIndex: z
+    .number()
+    .optional()
+    .describe("Optional zero-based index into operator-configured PATRONI_URLS (default: 0)"),
+});
 
 export const PatroniNodeSelectSchema = z.preprocess(
   (val) => val ?? {},
-  PatroniNodeSelectSchemaBase,
+  z
+    .object({
+      memberIndex: z.number().int().min(0).max(63).optional(),
+    })
+    .strict(),
 );
 
-export const PatroniHealthSchemaBase = z
-  .object({
-    check: z
-      .enum(["health", "primary", "replica", "readiness", "liveness"])
-      .optional()
-      .describe("Patroni health endpoint to query (default: health)"),
-    memberIndex: z
-      .number()
-      .int()
-      .min(0)
-      .max(63)
-      .optional()
-      .describe("Optional zero-based index into operator-configured PATRONI_URLS (default: 0)"),
-  })
-  .strict();
+export const PatroniHealthSchemaBase = z.object({
+  check: z
+    .string()
+    .optional()
+    .describe("Patroni health endpoint to query: health, primary, replica, readiness, or liveness (default: health)"),
+  memberIndex: z
+    .number()
+    .optional()
+    .describe("Optional zero-based index into operator-configured PATRONI_URLS (default: 0)"),
+});
 
 export const PatroniHealthSchema = z.preprocess(
   (val) => val ?? {},
-  PatroniHealthSchemaBase,
+  z
+    .object({
+      check: z
+        .enum(["health", "primary", "replica", "readiness", "liveness"])
+        .optional(),
+      memberIndex: z.number().int().min(0).max(63).optional(),
+    })
+    .strict(),
 );
 
-export const PatroniSwitchoverSchemaBase = z
+export const PatroniSwitchoverSchemaBase = z.object({
+  leader: z.string().optional().describe("Current cluster leader member name"),
+  candidate: z
+    .string()
+    .optional()
+    .describe("Optional target replica member name to promote"),
+  scheduledAt: z
+    .string()
+    .optional()
+    .describe("Optional ISO-8601 timestamp to schedule switchover"),
+  memberIndex: z.number().optional(),
+});
+
+export const PatroniSwitchoverSchema = z
   .object({
-    leader: z
-      .string()
-      .regex(MEMBER_NAME_RE, "Invalid leader member name")
-      .describe("Current cluster leader member name"),
+    leader: z.string().regex(MEMBER_NAME_RE, "Invalid leader member name"),
     candidate: z
       .string()
       .regex(MEMBER_NAME_RE, "Invalid candidate member name")
-      .optional()
-      .describe("Optional target replica member name to promote"),
+      .optional(),
     scheduledAt: z
       .string()
       .regex(ISO_TIMESTAMP_RE, "scheduledAt must be an ISO-8601 timestamp with timezone")
-      .optional()
-      .describe("Optional ISO-8601 timestamp to schedule switchover"),
+      .optional(),
     memberIndex: z.number().int().min(0).max(63).optional(),
   })
   .strict();
 
-export const PatroniSwitchoverSchema = PatroniSwitchoverSchemaBase;
+export const PatroniFailoverSchemaBase = z.object({
+  candidate: z
+    .string()
+    .optional()
+    .describe("Target replica member name for emergency failover"),
+  confirm: z
+    .boolean()
+    .optional()
+    .describe("Must be set to true to confirm emergency failover"),
+  memberIndex: z.number().optional(),
+});
 
-export const PatroniFailoverSchemaBase = z
+export const PatroniFailoverSchema = z
   .object({
-    candidate: z
-      .string()
-      .regex(MEMBER_NAME_RE, "Invalid candidate member name")
-      .describe("Target replica member name for emergency failover"),
-    confirm: z
-      .boolean()
-      .describe("Must be set to true to confirm emergency failover"),
+    candidate: z.string().regex(MEMBER_NAME_RE, "Invalid candidate member name"),
+    confirm: z.boolean(),
     memberIndex: z.number().int().min(0).max(63).optional(),
   })
-  .strict();
+  .strict()
+  .refine((data) => data.confirm, {
+    error: "Emergency failover requires confirm: true",
+    path: ["confirm"],
+  });
 
-export const PatroniFailoverSchema = PatroniFailoverSchemaBase.refine(
-  (data) => data.confirm,
-  { error: "Emergency failover requires confirm: true", path: ["confirm"] },
-);
+export const PatroniReinitializeSchemaBase = z.object({
+  force: z
+    .boolean()
+    .optional()
+    .describe("Force reinitialization even if node is running (default: false)"),
+  confirm: z
+    .boolean()
+    .optional()
+    .describe("Must be set to true to confirm destructive replica reinitialization"),
+  memberIndex: z.number().optional(),
+});
 
-export const PatroniReinitializeSchemaBase = z
+export const PatroniReinitializeSchema = z
   .object({
-    force: z
-      .boolean()
-      .optional()
-      .describe("Force reinitialization even if node is running (default: false)"),
-    confirm: z
-      .boolean()
-      .describe("Must be set to true to confirm destructive replica reinitialization"),
+    force: z.boolean().optional(),
+    confirm: z.boolean(),
     memberIndex: z.number().int().min(0).max(63).optional(),
   })
-  .strict();
-
-export const PatroniReinitializeSchema = PatroniReinitializeSchemaBase.refine(
-  (data) => data.confirm,
-  {
+  .strict()
+  .refine((data) => data.confirm, {
     error: "Replica reinitialization requires confirm: true",
     path: ["confirm"],
-  },
-);
+  });
 
 // =============================================================================
 // Output Schemas

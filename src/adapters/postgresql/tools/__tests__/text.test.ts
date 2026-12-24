@@ -173,7 +173,7 @@ describe("pg_text_search", () => {
     );
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("LIMIT 10"),
+      expect.stringContaining("LIMIT 11"),
       expect.any(Array),
     );
   });
@@ -1492,7 +1492,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_text_headline limit:0 and truncation", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ headline: "t" }),
+      rows: Array(101).fill({ headline: "t" }),
     });
     const tool = tools.find((t) => t.name === "pg_text_headline")!;
     const result = (await tool.handler(
@@ -1617,7 +1617,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_text_search truncation indicator", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ c: "x", rank: 0.5 }),
+      rows: Array(101).fill({ c: "x", rank: 0.5 }),
     });
     const tool = tools.find((t) => t.name === "pg_text_search")!;
     const result = (await tool.handler(
@@ -1647,7 +1647,7 @@ describe("text.ts branch coverage", () => {
 
   it("pg_text_rank limit:0 and truncation", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array(100).fill({ rank: 0.5 }),
+      rows: Array(101).fill({ rank: 0.5 }),
     });
     const tool = tools.find((t) => t.name === "pg_text_rank")!;
     const result = (await tool.handler(

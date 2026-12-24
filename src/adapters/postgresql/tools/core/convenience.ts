@@ -146,7 +146,7 @@ async function handleUpsert(
 
   const returningCols = parsed.returning ?? [];
   const hasReturning = returningCols.length > 0;
-  const xmaxClause = "xmax::text::int as _xmax";
+  const xmaxClause = "xmax::text::bigint as _xmax";
   const returningClause = hasReturning
     ? ` RETURNING ${returningCols.map((c) => (c === "*" ? "*" : sanitizeIdentifier(c))).join(", ")}, ${xmaxClause}`
     : ` RETURNING ${xmaxClause}`;

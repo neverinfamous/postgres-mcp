@@ -19,6 +19,7 @@ import {
   asOptionalBoolean,
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import { toJsonString, resolveJsonbTable } from "./read.js";
@@ -216,7 +217,7 @@ export function createJsonbStripNullsTool(
           table,
           asOptionalString(parsed["schema"]),
         );
-        if (tableError) return tableError;
+        if (tableError) throw new ValidationError(tableError.error);
 
         // Validate required 'where' parameter before SQL execution
         if (whereClause === undefined || whereClause.trim() === "") {
@@ -229,7 +230,7 @@ export function createJsonbStripNullsTool(
         if (asOptionalBoolean(parsed["preview"]) === true) {
           // Preview mode - show before/after without modifying
           const previewSql = `SELECT ${quotedCol} as before, jsonb_strip_nulls(${quotedCol}) as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
-          const result = await adapter.executeQuery(previewSql);
+          const result = await executeReadOnlyQuery(adapter, previewSql);
           return {
             success: true,
             preview: true,

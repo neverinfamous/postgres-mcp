@@ -1058,7 +1058,7 @@ describe("pg_constraint_analysis", () => {
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0]!.type).toBe("missing_pk");
     expect(result.findings[0]!.severity).toBe("error");
-    expect(result.findings[0]!.table).toBe("public.audit_logs");
+    expect(result.findings[0]!.table).toContain("public.audit_logs");
     expect(result.summary.totalFindings).toBe(1);
     expect(result.summary.byType["missing_pk"]).toBe(1);
   });

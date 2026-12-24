@@ -1202,12 +1202,8 @@ describe("JSONB Validation and Error Paths", () => {
       expect(result.error).toBeDefined();
     });
 
-    it("pg_jsonb_contains should coerce non-numeric limit", async () => {
+    it("pg_jsonb_contains should reject non-numeric limit", async () => {
       const tool = tools.find((t) => t.name === "pg_jsonb_contains")!;
-      // Mock the adapter call that pg_jsonb_contains makes
-      mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ id: 1 }],
-      });
 
       const result = (await tool.handler(
         {
@@ -1219,10 +1215,10 @@ describe("JSONB Validation and Error Paths", () => {
         mockContext,
       )) as Record<string, unknown>;
 
-      // coerceNumber silently defaults
+      // coerceStrictNumber rejects non-numeric string limits
       expect(result).toBeDefined();
-      expect(result.success).toBe(true);
-      expect(result.error).toBeUndefined();
+      expect(result.success).toBe(false);
+      expect(result.error).toBeDefined();
     });
 
     it("pg_jsonb_normalize qualifies table_schema and preserves WHERE containing ORDER BY literal on truncation", async () => {

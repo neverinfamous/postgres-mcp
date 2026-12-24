@@ -6,8 +6,21 @@
 
 import { z } from "zod";
 
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { preprocessJsonbParams } from "./utils.js";
+
+const JsonbLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 0 and 10000")
+      .min(0, "limit must be an integer between 0 and 10000")
+      .max(10_000, "limit must be an integer between 0 and 10000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 // ============== TYPEOF SCHEMA ==============
 // Base schema (for MCP inputSchema visibility - no preprocess)
@@ -15,6 +28,7 @@ export const JsonbTypeofSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string"),
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   path: z
@@ -59,6 +73,7 @@ export const JsonbKeysSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string"),
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   where: z.string().optional().describe("WHERE clause"),
@@ -101,6 +116,7 @@ export const JsonbStripNullsSchemaBase = z.object({
     .describe("Raw JSON string or object to strip nulls from"),
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   where: z.string().optional().describe("WHERE clause"),
@@ -144,6 +160,7 @@ export const JsonbStripNullsSchema = z.preprocess(
 export const JsonbAggSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   select: z
     .array(z.string())
     .optional()
@@ -171,7 +188,7 @@ export const JsonbAggSchemaBase = z.object({
 
 // Internal schema with refine (for handler validation)
 const JsonbAggSchemaRefined = JsonbAggSchemaBase.extend({
-  limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+  limit: JsonbLimitSchema,
 }).refine((data) => data.table !== undefined || data.tableName !== undefined, {
   error: "Either 'table' or 'tableName' is required",
 });

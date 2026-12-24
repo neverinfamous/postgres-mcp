@@ -174,9 +174,13 @@ async function runAllMaintenance(
   const progress = buildProgressContext(context);
   const totalConfigs = configs.length;
   let processed = 0;
+  let aborted = false;
 
   await runSequential(configs, async (config) => {
-    if (progress?.signal?.aborted === true) return;
+    if (progress?.signal?.aborted === true) {
+      aborted = true;
+      return;
+    }
     const tableExists = config["table_exists"] === undefined ? true : Boolean(config["table_exists"]);
     const msg = await maintainPartitionConfig(adapter, partmanSchema, asString(config["parent_table"]), tableExists, analyze, state);
     processed += 1;
@@ -184,14 +188,15 @@ async function runAllMaintenance(
   });
 
   const { maintained, orphanedTables, errors } = state;
-
+  const unprocessed = Math.max(0, totalConfigs - processed);
   const skippedCount = orphanedTables.length + errors.length;
-  const allFailed = maintained.length === 0 && skippedCount > 0;
-  const partial = maintained.length > 0 && skippedCount > 0;
+  const allFailed = !aborted && maintained.length === 0 && skippedCount > 0;
+  const partial = (maintained.length > 0 && skippedCount > 0) || (aborted && unprocessed > 0);
 
-  return {
-    success: !allFailed,
-    ...(partial && { partial: true }),
+  const result: Record<string, unknown> = {
+    success: !allFailed && !aborted,
+    ...(partial ? { partial: true } : {}),
+    ...(aborted ? { aborted: true, unprocessed } : {}),
     parentTable: "all",
     analyze: analyze ?? true,
     maintained,
@@ -203,12 +208,15 @@ async function runAllMaintenance(
       },
     }),
     ...(errors.length > 0 && { errors }),
-    message: allFailed
-      ? `Maintenance failed for all ${String(skippedCount)} partition sets due to errors.`
-      : skippedCount > 0
-        ? `Maintenance completed for ${String(maintained.length)} partition sets. ${String(skippedCount)} skipped (${String(orphanedTables.length)} orphaned, ${String(errors.length)} errors).`
-        : `Maintenance completed for all ${String(maintained.length)} partition sets`,
+    message: aborted
+      ? `Maintenance aborted after ${String(processed)} of ${String(totalConfigs)} partition sets (${String(unprocessed)} unprocessed).`
+      : allFailed
+        ? `Maintenance failed for all ${String(skippedCount)} partition sets due to errors.`
+        : skippedCount > 0
+          ? `Maintenance completed for ${String(maintained.length)} partition sets. ${String(skippedCount)} skipped (${String(orphanedTables.length)} orphaned, ${String(errors.length)} errors).`
+          : `Maintenance completed for all ${String(maintained.length)} partition sets`,
   };
+  return result;
 }
 
 /**

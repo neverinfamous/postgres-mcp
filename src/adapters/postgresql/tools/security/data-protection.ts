@@ -109,6 +109,34 @@ function handleMaskData(params: unknown): Promise<unknown> {
     const { value, type, keepFirst, keepLast, maskChar } =
       MaskDataSchema.parse(params);
 
+    if (!Number.isSafeInteger(keepFirst) || keepFirst < 0) {
+      return Promise.resolve({
+        success: false,
+        error: "Validation error: keepFirst must be a non-negative safe integer",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+    if (!Number.isSafeInteger(keepLast) || keepLast < 0) {
+      return Promise.resolve({
+        success: false,
+        error: "Validation error: keepLast must be a non-negative safe integer",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+    if (maskChar.length < 1 || maskChar.length > 4) {
+      return Promise.resolve({
+        success: false,
+        error: "Validation error: maskChar must be between 1 and 4 characters",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      });
+    }
+
     if (!VALID_MASK_TYPES.includes(type)) {
       return Promise.resolve({
         success: false,

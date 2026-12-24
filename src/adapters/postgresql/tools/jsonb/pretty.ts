@@ -90,7 +90,7 @@ async function handleJsonbPretty(
       table,
       asOptionalString(parsed["schema"]),
     );
-    if (tableError) return tableError;
+    if (tableError) throw new ValidationError(tableError.error);
 
     const where =
       asOptionalString(parsed["where"]) ?? asOptionalString(parsed["filter"]);

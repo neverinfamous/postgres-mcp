@@ -198,7 +198,9 @@ const DDL_RISK_RULES: DdlRiskRule[] = [
     lockImpact: "ACCESS EXCLUSIVE for the entire rewrite",
   },
   {
-    match: (w) => hasWordSeq(w, ["CREATE", "INDEX"], ["CONCURRENTLY"]),
+    match: (w) =>
+      hasWordSeq(w, ["CREATE", "INDEX"], ["CONCURRENTLY"]) ||
+      hasWordSeq(w, ["CREATE", "UNIQUE", "INDEX"], ["CONCURRENTLY"]),
     category: "locking",
     riskLevel: "high",
     description:
@@ -208,7 +210,9 @@ const DDL_RISK_RULES: DdlRiskRule[] = [
     lockImpact: "SHARE lock on the table (blocks INSERT/UPDATE/DELETE)",
   },
   {
-    match: (w) => hasWordSeq(w, ["CREATE", "INDEX", "CONCURRENTLY"]),
+    match: (w) =>
+      hasWordSeq(w, ["CREATE", "INDEX", "CONCURRENTLY"]) ||
+      hasWordSeq(w, ["CREATE", "UNIQUE", "INDEX", "CONCURRENTLY"]),
     category: "locking",
     riskLevel: "low",
     description:

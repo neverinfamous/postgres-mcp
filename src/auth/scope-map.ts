@@ -40,6 +40,11 @@ export function computeAnnotationScopeFloor(
     for (const s of tool.requiredScopes) {
       if (s === "admin" || s === "write" || s === "read") {
         floor = maxStandardScope(floor, s);
+      } else {
+        const raw: string = s;
+        if (raw === "full") {
+          floor = maxStandardScope(floor, SCOPES.FULL);
+        }
       }
     }
   }

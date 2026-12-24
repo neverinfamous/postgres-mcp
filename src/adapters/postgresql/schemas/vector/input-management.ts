@@ -71,8 +71,8 @@ export const VectorDimensionReduceSchema =
   });
 
 export const EmbedSchemaBase = z.object({
-  text: z.string().max(100_000).optional().describe("Text to embed"),
-  input: z.string().max(100_000).optional().describe("Alias for text"),
+  text: z.string().optional().describe("Text to embed"),
+  input: z.string().optional().describe("Alias for text"),
   model: z
     .string()
     .optional()
@@ -88,6 +88,8 @@ export const EmbedSchemaBase = z.object({
 });
 
 export const EmbedSchema = EmbedSchemaBase.extend({
+  text: z.string().max(100_000).optional(),
+  input: z.string().max(100_000).optional(),
   dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
 }).transform((data) => ({
   text: data.text ?? data.input,

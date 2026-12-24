@@ -90,11 +90,13 @@ async function fetchPrimaryReplicationState(
         SELECT slot_name, slot_type, database, active,
                restart_lsn, confirmed_flush_lsn, wal_status, safe_wal_size
         FROM pg_replication_slots
+        ORDER BY slot_name
     `),
     adapter.executeQuery(`
         SELECT client_addr, application_name, state, sync_state,
                replay_lsn, write_lag, flush_lag, replay_lag
         FROM pg_stat_replication
+        ORDER BY application_name, client_addr
     `),
     adapter
       .executeQuery(`
@@ -106,7 +108,7 @@ async function fetchPrimaryReplicationState(
         if (state !== "25006" && state !== "42501") {
           const msg = err instanceof Error ? err.message : String(err);
           logger.warn("Primary WAL position lookup failed", {
-            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 1024))),
+            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
           });
         }
         return null;

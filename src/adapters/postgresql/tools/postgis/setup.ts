@@ -15,6 +15,7 @@ import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  makeBoundedCatalogIndexName,
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -34,6 +35,9 @@ import {
   SpatialIndexOutputSchema,
 } from "../../schemas/index.js";
 
+const EMPTY_SCHEMA_BASE = z.object({});
+const EMPTY_STRICT_SCHEMA = z.object({}).strict();
+
 export function createPostgisExtensionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -41,12 +45,13 @@ export function createPostgisExtensionTool(
     name: "pg_postgis_create_extension",
     description: "Enable the PostGIS extension for geospatial operations.",
     group: "postgis",
-    inputSchema: z.object({}).strict(),
+    inputSchema: EMPTY_SCHEMA_BASE,
     outputSchema: PostgisCreateExtensionOutputSchema,
     annotations: adminIdempotent("Create PostGIS Extension"),
     icons: getToolIcons("postgis", adminIdempotent("Create PostGIS Extension")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         // Check if PostGIS is already installed before attempting CREATE EXTENSION
         const checkResult = await adapter.executeQuery(
           "SELECT 1 FROM pg_extension WHERE extname = 'postgis'",
@@ -124,6 +129,9 @@ async function handleGeometryColumn(
         error: `Column "${parsed.column}" already exists in table "${parsed.table}".`,
         table: parsed.table,
         column: parsed.column,
+        code: "ALREADY_EXISTS",
+        category: "validation",
+        recoverable: false,
         suggestion:
           "Use ifNotExists: true to skip this error if the column already exists.",
       };
@@ -192,7 +200,9 @@ async function handleSpatialIndex(
     const { table, column, name, ifNotExists, schema } =
       SpatialIndexSchema.parse(params);
     const schemaName = schema ?? "public";
-    const indexNameRaw = name ?? `idx_${table}_${column}_gist`;
+    const indexNameRaw =
+      name ??
+      makeBoundedCatalogIndexName(`idx_${table}_${column}_gist`, new Set());
 
     const tableCheckResult = await adapter.executeQuery(
       `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,

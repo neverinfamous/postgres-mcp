@@ -256,15 +256,16 @@ export function parseDocFilter(filter: string, paramOffset = 0): FilterClause {
 }
 
 /**
- * Check if a collection table exists in information_schema.tables.
- * Returns a discriminated result distinguishing schema-not-found from collection-not-found.
+ * Check if a collection relation exists via `pg_catalog.pg_class` joined with `pg_catalog.pg_namespace`.
+ * Returns a discriminated result distinguishing schema-not-found from collection-not-found,
+ * plus `relkind` when the relation exists.
  */
 export async function checkCollectionExists(
   adapter: PostgresAdapter,
   collection: string,
   schema?: string,
 ): Promise<
-  | { exists: true }
+  | { exists: true; relkind?: string }
   | { exists: false; reason: "schema" | "collection"; name: string }
 > {
   const [schemaCheck, result] = await Promise.all([
@@ -275,16 +276,23 @@ export async function checkCollectionExists(
         )
       : Promise.resolve(null),
     adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables
-       WHERE table_schema = COALESCE($1, current_schema()) AND table_name = $2`,
+      `SELECT c.relkind FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = COALESCE($1, current_schema()) AND c.relname = $2`,
       [schema ?? null, collection],
     ),
   ]);
   if (schema && (!schemaCheck?.rows || schemaCheck.rows.length === 0)) {
     return { exists: false, reason: "schema", name: schema };
   }
-  if ((result.rows?.length ?? 0) > 0) {
-    return { exists: true };
+  const firstRow = result.rows?.[0];
+  if (firstRow !== undefined) {
+    return {
+      exists: true,
+      ...(typeof firstRow["relkind"] === "string"
+        ? { relkind: firstRow["relkind"] }
+        : {}),
+    };
   }
   return { exists: false, reason: "collection", name: collection };
 }

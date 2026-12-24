@@ -88,10 +88,10 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       process.env.MCP_TEST_DB = pgUrl;
       process.env.MCP_TEST_PORT = String(port);
 
-      // Tell Playwright wait for server
-      await startServer(port, ["--postgres", pgUrl], `worker-${workerIndex}`);
-
       try {
+        // Tell Playwright wait for server
+        await startServer(port, ["--postgres", pgUrl], `worker-${workerIndex}`);
+
         // Yield the server configuration
         await use({ port, dbName });
       } finally {

@@ -55,7 +55,7 @@ export function createSchemaResource(
       for (const row of statsResult.rows ?? []) {
         const schemaname = toStr(row["schemaname"]);
         const relname = toStr(row["relname"]);
-        const key = `${schemaname}.${relname}`;
+        const key = JSON.stringify([schemaname, relname]);
         statsMap.set(key, {
           schemaname,
           relname,
@@ -71,7 +71,9 @@ export function createSchemaResource(
         const table = schema.tables[i];
         if (!table) continue;
         const raw = rawTables[i] ?? table;
-        const stats = statsMap.get(`${raw.schema ?? "public"}.${raw.name}`);
+        const stats = statsMap.get(
+          JSON.stringify([raw.schema ?? "public", raw.name]),
+        );
         let statsStale = table.statsStale === true;
         if (stats && stats.n_live_tup > 0) {
           if ((stats.n_mod_since_analyze / stats.n_live_tup) * 100 > 10) {

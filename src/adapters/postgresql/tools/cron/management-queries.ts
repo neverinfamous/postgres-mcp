@@ -22,6 +22,7 @@ import {
   asOptionalBoolean,
   asOptionalString,
   asNumber,
+  asNullableIsoString,
   asNullableNumber,
   asNullableString,
   asString,
@@ -195,6 +196,8 @@ function normalizeRunRows(
         r["jobid"] !== null && r["jobid"] !== undefined
           ? Number(r["jobid"])
           : null,
+      start_time: asNullableIsoString(r["start_time"]),
+      end_time: asNullableIsoString(r["end_time"]),
     };
   });
 }

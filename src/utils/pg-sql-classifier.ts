@@ -13,6 +13,7 @@ import { ValidationError } from "../types/index.js";
 import { MAX_WHERE_BYTES, tokenizePgSql, type PgToken } from "./pg-sql-lexer.js";
 import {
   ALLOWED_READ_VERBS,
+  ALLOWED_NON_ADMIN_DML_VERBS,
   FORBIDDEN_NON_ADMIN_WRITE_KEYWORDS,
   FORBIDDEN_READ_KEYWORDS,
   MUTATING_OR_DOS_FUNCTIONS,
@@ -275,7 +276,8 @@ export function classifySqlForRead(
 /**
  * Validate a SQL query for write/admin execution.
  * Always blocks multi-statement SQL and `COPY ... PROGRAM` (unless `ALLOW_COPY_PROGRAM=true`).
- * When `restrictToDml === true` (non-admin `write` scope), restricts to DML without server-file/admin functions.
+ * When `restrictToDml === true` (non-admin `write` scope), requires a leading verb in
+ * `ALLOWED_NON_ADMIN_DML_VERBS` and blocks non-admin keywords/server-file/admin functions.
  */
 export function classifySqlForWrite(
   sql: string,
@@ -294,6 +296,17 @@ export function classifySqlForWrite(
   }
 
   if (options?.restrictToDml === true) {
+    // [INVARIANT]: Non-admin write scope enforces a leading DML-verb allowlist before keyword/function checks.
+    const first = tokens[0];
+    if (
+      first?.kind !== "word" ||
+      !ALLOWED_NON_ADMIN_DML_VERBS.has(first.upper)
+    ) {
+      const verb = first?.kind === "word" ? first.upper : "statement";
+      throw new ValidationError(
+        `Insufficient privileges: ${verb} requires admin scope`,
+      );
+    }
     for (const tok of tokens) {
       if (
         tok.kind === "word" &&

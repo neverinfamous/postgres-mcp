@@ -27,6 +27,7 @@ export const FORBIDDEN_READ_KEYWORDS = new Set([
   "CALL",
   "VACUUM",
   "ANALYZE",
+  "ANALYSE",
   "REINDEX",
   "CLUSTER",
   "REFRESH",
@@ -50,6 +51,14 @@ export const FORBIDDEN_READ_KEYWORDS = new Set([
   "RELEASE",
 ]);
 
+export const ALLOWED_NON_ADMIN_DML_VERBS = new Set([
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "MERGE",
+  "WITH",
+]);
+
 export const FORBIDDEN_NON_ADMIN_WRITE_KEYWORDS = new Set([
   "COPY",
   "DO",
@@ -62,6 +71,7 @@ export const FORBIDDEN_NON_ADMIN_WRITE_KEYWORDS = new Set([
   "TRUNCATE",
   "VACUUM",
   "ANALYZE",
+  "ANALYSE",
   "REINDEX",
   "CLUSTER",
   "LOAD",

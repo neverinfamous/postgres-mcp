@@ -363,7 +363,7 @@ async function handleCreateSequence(
       }
     }
 
-    const schemaPrefix = schema ? `${sanitizeIdentifier(schema)}.` : "";
+    const schemaPrefix = `${sanitizeIdentifier(schemaName)}.`;
     const ifNotExistsClause = ifNotExists === true ? "IF NOT EXISTS " : "";
     const parts = [
       `CREATE SEQUENCE ${ifNotExistsClause}${schemaPrefix}${sanitizeIdentifier(name)}`,

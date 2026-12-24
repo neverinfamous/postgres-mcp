@@ -28,6 +28,8 @@ import {
 // pg_server_version
 // =============================================================================
 
+const EMPTY_STRICT_SCHEMA = z.object({}).strict();
+
 export function createServerVersionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -35,12 +37,13 @@ export function createServerVersionTool(
     name: "pg_server_version",
     description: "Get PostgreSQL server version information.",
     group: "monitoring",
-    inputSchema: z.object({}).strict(),
+    inputSchema: z.object({}),
     outputSchema: ServerVersionOutputSchema,
     annotations: readOnly("Server Version"),
     icons: getToolIcons("monitoring", readOnly("Server Version")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         const sql = `SELECT version() as full_version,
                           current_setting('server_version') as version,
                           current_setting('server_version_num') as version_num`;
@@ -156,12 +159,13 @@ export function createUptimeTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_uptime",
     description: "Get server uptime and startup time.",
     group: "monitoring",
-    inputSchema: z.object({}).strict(),
+    inputSchema: z.object({}),
     outputSchema: UptimeOutputSchema,
     annotations: readOnly("Server Uptime"),
     icons: getToolIcons("monitoring", readOnly("Server Uptime")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        EMPTY_STRICT_SCHEMA.parse(params ?? {});
         const sql = `SELECT
                           pg_postmaster_start_time() as start_time,
                           EXTRACT(EPOCH FROM (now() - pg_postmaster_start_time())) as total_seconds`;

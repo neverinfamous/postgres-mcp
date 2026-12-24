@@ -181,6 +181,7 @@ export const TruncateOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether identity was restarted"),
+    rowCount: z.number().optional().describe("Number of rows truncated"),
     error: z.string().optional().describe("Error message if operation failed"),
   })
   .extend(ErrorResponseFields.shape);
@@ -398,10 +399,15 @@ export const IndexRecommendationsOutputSchema = z
       .array(z.record(z.string(), z.unknown()))
       .optional()
       .describe("Index recommendations"),
-    queriesAnalyzed: z
+    analyzedQueries: z
       .number()
       .optional()
       .describe("Number of queries analyzed"),
+    summary: z.string().optional().describe("Summary of recommendations"),
+    queriesAnalyzed: z
+      .number()
+      .optional()
+      .describe("Legacy alias for analyzedQueries"),
     hint: z.string().optional().describe("Additional information"),
   })
   .extend(ErrorResponseFields.shape);

@@ -252,7 +252,7 @@ describe("Citext Tools", () => {
       };
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain("must be greater than 0");
+      expect(result.error).toContain("integer between 1 and 100");
     });
   });
 

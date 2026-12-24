@@ -6,7 +6,20 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+
+const IntrospectionLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 1 and 500")
+      .min(1, "limit must be an integer between 1 and 500")
+      .max(500, "limit must be an integer between 1 and 500")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .transform((v) => v ?? 100);
 
 // =============================================================================
 // Input Schemas
@@ -46,7 +59,7 @@ export const DependencyGraphSchema = z
     includeRowCounts: z.boolean().optional(),
     excludeExtensionSchemas: z.boolean().optional(),
     compact: z.boolean().optional(),
-    limit: z.preprocess(coerceNumber, z.number().optional().default(100)),
+    limit: IntrospectionLimitSchema,
   })
   .default({ limit: 100 });
 
@@ -174,7 +187,7 @@ export const SchemaSnapshotSchema = z
       )
       .optional(),
     compact: z.boolean().optional().default(true),
-    limit: z.preprocess(coerceNumber, z.number().optional().default(100)),
+    limit: IntrospectionLimitSchema,
   })
   .default({ compact: true, limit: 100 });
 
@@ -241,16 +254,14 @@ export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
  */
 export const MigrationRisksSchemaBase = z.object({
   statements: z
-    .array(z.string().max(50_000))
-    .max(500)
+    .array(z.string())
     .optional()
     .describe("Array of DDL statements to analyze for risks"),
   statement: z
     .string()
-    .max(50_000)
     .optional()
     .describe("Single DDL statement (alias for statements)"),
-  sql: z.string().max(50_000).optional().describe("Alias for statements/statement"),
+  sql: z.string().optional().describe("Alias for statements/statement"),
   schema: z
     .string()
     .optional()

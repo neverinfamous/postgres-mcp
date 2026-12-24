@@ -6,7 +6,6 @@
  * 4 tools total.
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { QueryError, ValidationError } from "../../../../types/errors.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -232,9 +231,6 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
           count: roles.length,
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_user_roles" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_user_roles" });
       }
     },
@@ -313,9 +309,6 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
           reset: false,
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_role_set" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_role_set" });
       }
     },

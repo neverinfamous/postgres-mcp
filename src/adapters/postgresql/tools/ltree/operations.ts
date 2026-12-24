@@ -194,7 +194,7 @@ async function assertNoDependentViews(
     JOIN pg_class t ON d.refobjid = t.oid
     JOIN pg_namespace tn ON t.relnamespace = tn.oid
     JOIN pg_attribute a ON d.refobjid = a.attrelid AND d.refobjsubid = a.attnum
-    WHERE c.relkind = 'v'
+    WHERE c.relkind IN ('v', 'm')
       AND tn.nspname = $1
       AND t.relname = $2
       AND a.attname = $3

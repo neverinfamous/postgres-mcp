@@ -18,6 +18,7 @@ export type ParsedCliArgs =
 export interface HealthStatus {
   lintOk: boolean;
   typecheckOk: boolean;
+  codeMapOk: boolean;
 }
 
 export interface FileLengthResult {
@@ -228,8 +229,16 @@ export function checkFileLengths(rootDir = process.cwd()): FileLengthResult {
 }
 
 export function loadHealthStatus(filePath: string): HealthStatus {
-  const defaults: HealthStatus = { lintOk: true, typecheckOk: true };
-  const failClosedDefaults: HealthStatus = { lintOk: false, typecheckOk: false };
+  const defaults: HealthStatus = {
+    lintOk: true,
+    typecheckOk: true,
+    codeMapOk: true,
+  };
+  const failClosedDefaults: HealthStatus = {
+    lintOk: false,
+    typecheckOk: false,
+    codeMapOk: false,
+  };
   let rawText: string;
   try {
     rawText = readFileSync(filePath, "utf-8");
@@ -254,16 +263,20 @@ export function loadHealthStatus(filePath: string): HealthStatus {
       lintOk:
         "lintOk" in parsed && typeof parsed.lintOk === "boolean"
           ? parsed.lintOk
-          : true,
+          : false,
       typecheckOk:
         "typecheckOk" in parsed && typeof parsed.typecheckOk === "boolean"
           ? parsed.typecheckOk
-          : true,
+          : false,
+      codeMapOk:
+        "codeMapOk" in parsed && typeof parsed.codeMapOk === "boolean"
+          ? parsed.codeMapOk
+          : false,
     };
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`⚠️  Failed to parse ${filePath}: ${msg}`);
-    return defaults;
+    return failClosedDefaults;
   }
 }
 
@@ -319,7 +332,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
   const existing = loadHealthStatus(healthStatusFile);
   let lintOk = existing.lintOk;
   let typecheckOk = existing.typecheckOk;
-  let codeMapOk = true;
+  let codeMapOk = existing.codeMapOk;
   let success = true;
 
   mkdirSync(testOutputDir, { recursive: true });

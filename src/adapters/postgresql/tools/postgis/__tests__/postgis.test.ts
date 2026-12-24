@@ -594,8 +594,10 @@ describe("Structured Error Handling (parsePostgresError)", () => {
   );
 
   it("pg_bounding_box should return structured error when table has no columns (nonexistent table)", async () => {
-    // Column lookup returns empty rows (table doesn't exist)
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    // Column lookup returns empty rows and table existence check returns empty
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
     const tool = tools.find((t) => t.name === "pg_bounding_box")!;
     const result = (await tool.handler(
       {

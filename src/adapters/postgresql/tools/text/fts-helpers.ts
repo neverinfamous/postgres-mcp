@@ -4,7 +4,6 @@
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/errors.js";
-import { buildLimitClause } from "../../../../utils/query-helpers.js";
 import { asNumber, isRecord } from "../../../../utils/type-guards.js";
 import {
   decodeOffsetCursor,
@@ -185,7 +184,7 @@ export function buildFtsPaginationPlan(
       limitVal,
       offset: 0,
       hasCursor: false,
-      limitClause: buildLimitClause(limitVal),
+      limitClause: ` LIMIT ${String(limitVal + 1)}`,
     };
   }
   const offset = decodeOffsetCursor(cursor);
@@ -242,7 +241,7 @@ export function finalizeFtsRows(
   const truncated =
     windowTotal !== undefined
       ? windowTotal > plan.limitVal
-      : cleanedRows.length === plan.limitVal;
+      : cleanedRows.length > plan.limitVal;
   return {
     rows: cleanedRows,
     count: cleanedRows.length,

@@ -66,15 +66,18 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
           sql = `SELECT blocked.pid as blocked_pid, LEFT(blocked.query, 500) as blocked_query,
                         blocking.pid as blocking_pid, LEFT(blocking.query, 500) as blocking_query
                         FROM pg_stat_activity blocked
-                        JOIN pg_locks bl ON blocked.pid = bl.pid
-                        JOIN pg_locks lk ON bl.locktype = lk.locktype
-                            AND bl.relation = lk.relation
-                            AND bl.pid != lk.pid
-                        JOIN pg_stat_activity blocking ON lk.pid = blocking.pid
-                        WHERE NOT bl.granted
+                        CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS blocker(pid)
+                        JOIN pg_stat_activity blocking ON blocking.pid = blocker.pid
+                        WHERE blocked.pid != pg_backend_pid()
                         LIMIT ${String(limit + 1)}`;
         } else {
-          sql = `SELECT l.locktype, l.relation::regclass, l.mode, l.granted,
+          sql = `SELECT l.locktype,
+                        CASE
+                          WHEN l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                          THEN l.relation::regclass
+                          ELSE NULL
+                        END as relation,
+                        l.mode, l.granted,
                         a.pid, a.usename, LEFT(a.query, 500) as query, a.state
                         FROM pg_locks l
                         JOIN pg_stat_activity a ON l.pid = a.pid

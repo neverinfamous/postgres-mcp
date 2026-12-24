@@ -45,8 +45,18 @@ export function createReloadConfTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const sql = `SELECT pg_reload_conf()`;
         const result = await adapter.executeQuery(sql);
+        const reloaded = result.rows?.[0]?.["pg_reload_conf"] === true;
+        if (!reloaded) {
+          return {
+            success: false,
+            error: "Configuration reload returned false or no result",
+            code: "QUERY_ERROR",
+            category: "query",
+            recoverable: false,
+          };
+        }
         return {
-          success: result.rows?.[0]?.["pg_reload_conf"],
+          success: true,
           message: "Configuration reloaded",
         };
       } catch (error: unknown) {

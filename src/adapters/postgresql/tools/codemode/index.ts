@@ -80,37 +80,32 @@ function preprocessPgExecuteCodeParams(input: unknown): unknown {
   return out;
 }
 
-export const ExecuteCodeSchemaBase = z
-  .object({
-    code: z
-      .string()
-      .optional()
-      .describe(
-        "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
-      ),
-    timeout: z
-      .number()
-      .int()
-      .min(1)
-      .max(30000)
-      .optional()
-      .describe("Execution timeout in milliseconds (1-30000, default 30000)"),
-    readonly: z
-      .boolean()
-      .optional()
-      .describe(
-        "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
-      ),
-    readOnly: z
-      .boolean()
-      .optional()
-      .describe("Compatibility alias for readonly"),
-    read_only: z
-      .boolean()
-      .optional()
-      .describe("Compatibility alias for readonly"),
-  })
-  .strict();
+export const ExecuteCodeSchemaBase = z.object({
+  code: z
+    .string()
+    .optional()
+    .describe(
+      "TypeScript/JavaScript code to execute. Use pg.{group}.{method}() for database operations.",
+    ),
+  timeout: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Execution timeout in milliseconds (1-30000, default 30000)"),
+  readonly: z
+    .boolean()
+    .optional()
+    .describe(
+      "If true, restricts to read-only operations (also accepts readOnly / read_only aliases)",
+    ),
+  readOnly: z
+    .boolean()
+    .optional()
+    .describe("Compatibility alias for readonly"),
+  read_only: z
+    .boolean()
+    .optional()
+    .describe("Compatibility alias for readonly"),
+});
 
 const ExecuteCodeParseSchema = z
   .object({

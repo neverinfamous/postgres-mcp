@@ -39,7 +39,6 @@ import {
 } from "../../../../utils/type-guards.js";
 import {
   TRACKING_TABLE,
-  ensureTrackingTable,
   formatRecord,
 } from "./helpers.js";
 
@@ -183,12 +182,25 @@ async function handleMigrationRollback(
   const parsed = MigrationRollbackSchema.parse(params);
   const targetSchema = parsed.schema ?? "public";
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
-  const qualifiedTable =
-    targetSchema === "public"
-      ? TRACKING_TABLE
-      : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+  const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
-  await ensureTrackingTable(adapter, targetSchema);
+  const tableCheck = await adapter.executeQuery(
+    `SELECT EXISTS (
+      SELECT 1 FROM pg_tables
+      WHERE schemaname = $1 AND tablename = $2
+    ) AS "table_exists"`,
+    [targetSchema, TRACKING_TABLE],
+  );
+  if (tableCheck.rows?.[0]?.["table_exists"] !== true) {
+    return {
+      success: false,
+      error: `Migration tracking table "${targetSchema}.${TRACKING_TABLE}" does not exist.`,
+      code: "NOT_FOUND",
+      category: "query",
+      recoverable: false,
+      suggestion: "No migrations have been applied yet.",
+    };
+  }
 
   const lookup = await findMigrationForRollback(adapter, qualifiedTable, parsed);
   if (!lookup.found) return lookup.response;
@@ -252,10 +264,7 @@ async function handleMigrationHistory(
   const parsed = MigrationHistorySchema.parse(params);
   const targetSchema = parsed.schema ?? "public";
   const sanitizedSchema = sanitizeIdentifier(targetSchema);
-  const qualifiedTable =
-    targetSchema === "public"
-      ? TRACKING_TABLE
-      : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+  const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
   const limit = parsed.limit ?? 50;
   const offset = parsed.offset ?? 0;
@@ -303,7 +312,7 @@ async function handleMigrationHistory(
             migration_hash, source_system, rollback_sql IS NOT NULL AS has_rollback, status, error_information
      FROM ${qualifiedTable}
      ${whereClause}
-     ORDER BY applied_at DESC
+     ORDER BY applied_at DESC, id DESC
      LIMIT $${limitIdx} OFFSET $${offsetIdx}`,
       [...values, limit, offset],
     ),
@@ -362,7 +371,7 @@ async function fetchMigrationStatusSummary(
     adapter.executeQuery(
       `SELECT version, applied_at FROM ${qualifiedTable}
        WHERE status = 'applied'
-       ORDER BY applied_at DESC LIMIT 1`,
+       ORDER BY applied_at DESC, id DESC LIMIT 1`,
     ),
     adapter.executeQuery(
       `SELECT DISTINCT source_system FROM ${qualifiedTable}
@@ -450,10 +459,7 @@ async function handleMigrationStatus(
     };
   }
 
-  const qualifiedTable =
-    targetSchema === "public"
-      ? TRACKING_TABLE
-      : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+  const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
   return fetchMigrationStatusSummary(adapter, qualifiedTable);
 }

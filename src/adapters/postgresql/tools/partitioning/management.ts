@@ -278,6 +278,45 @@ function buildCreatePartitionSql(
   return { sql, boundsDescription };
 }
 
+/**
+ * [INVARIANT]: `ifNotExists` must verify both `pg_class.relkind` and `pg_inherits`
+ * parent membership before executing partition DDL to prevent false success on
+ * views, sequences, or unrelated tables.
+ */
+async function checkPartitionIfNotExists(
+  adapter: PostgresAdapter,
+  resolvedName: string,
+  resolvedSchema: string,
+  parentTable: string,
+  parentSchema: string,
+  subpartitionBy: string | undefined,
+): Promise<boolean> {
+  const existCheck = await adapter.executeQuery(
+    `SELECT c.relkind,
+            EXISTS (
+              SELECT 1 FROM pg_catalog.pg_inherits i
+              JOIN pg_catalog.pg_class p ON p.oid = i.inhparent
+              JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+              WHERE i.inhrelid = c.oid
+                AND p.relname = $3
+                AND pn.nspname = $4
+            ) AS is_child
+     FROM pg_catalog.pg_class c
+     JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE c.relname = $1 AND n.nspname = $2`,
+    [resolvedName, resolvedSchema, parentTable, parentSchema],
+  );
+  const existingRow = existCheck.rows?.[0];
+  if (existingRow === undefined) return false;
+  const expectedRelkind = subpartitionBy !== undefined ? "p" : "r";
+  if (existingRow["relkind"] !== expectedRelkind || existingRow["is_child"] !== true) {
+    throw new ValidationError(
+      `Relation "${resolvedSchema}.${resolvedName}" already exists with incompatible type or parent`,
+    );
+  }
+  return true;
+}
+
 async function handleCreatePartition(
   adapter: PostgresAdapter,
   params: unknown,
@@ -325,10 +364,17 @@ async function handleCreatePartition(
     const { sql, boundsDescription } = buildCreatePartitionSql(
       parentName, partitionName, forValues ?? "", subpartitionBy, subpartitionKey, ifNotExists,
     );
-    let partAlreadyExisted = false;
-    if (ifNotExists === true) {
-      partAlreadyExisted = (await checkTablePartitionStatus(adapter, resolvedName, resolvedSchema)) !== "not_found";
-    }
+    const partAlreadyExisted =
+      ifNotExists === true
+        ? await checkPartitionIfNotExists(
+            adapter,
+            resolvedName,
+            resolvedSchema,
+            parsedParent.table,
+            parsedParent.schema,
+            subpartitionBy,
+          )
+        : false;
     await adapter.executeQuery(sql);
     const result: Record<string, unknown> = {
       success: true,

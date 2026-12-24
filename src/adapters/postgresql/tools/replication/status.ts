@@ -13,7 +13,12 @@ import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
-import { asNumber, asString } from "../../../../utils/type-guards.js";
+import {
+  asNullableIsoString,
+  asNullableNumber,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   ReplicationStatusOutputSchema,
@@ -23,6 +28,7 @@ import {
   ReplicationLagOutputSchema,
 } from "../../schemas/index.js";
 
+const EMPTY_SCHEMA_BASE = z.object({});
 const EMPTY_STRICT_SCHEMA = z.object({}).strict();
 
 function sanitizeReplicationRow(
@@ -49,7 +55,7 @@ export function createReplicationStatusTool(
     name: "pg_replication_status",
     description: "Check replication status and lag.",
     group: "replication",
-    inputSchema: EMPTY_STRICT_SCHEMA,
+    inputSchema: EMPTY_SCHEMA_BASE,
     outputSchema: ReplicationStatusOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
@@ -99,7 +105,7 @@ export function createRecoveryStatusTool(
     name: "pg_recovery_status",
     description: "Check if server is in recovery mode (replica).",
     group: "replication",
-    inputSchema: EMPTY_STRICT_SCHEMA,
+    inputSchema: EMPTY_SCHEMA_BASE,
     outputSchema: RecoveryStatusOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
@@ -112,7 +118,18 @@ export function createRecoveryStatusTool(
                               ELSE NULL
                           END as last_replay_timestamp`;
         const result = await adapter.executeQuery(sql);
-        return { success: true, ...result.rows?.[0] };
+        const row = result.rows?.[0];
+        return {
+          success: true,
+          ...row,
+          ...(row !== undefined
+            ? {
+                last_replay_timestamp: asNullableIsoString(
+                  row["last_replay_timestamp"],
+                ),
+              }
+            : {}),
+        };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_recovery_status" });
       }
@@ -171,6 +188,9 @@ async function queryPrimaryReplicationLag(
   const res = await adapter.executeQuery(sql, queryParams);
   const replicas = (res.rows ?? []).map((row) => ({
     ...sanitizeReplicationRow(row),
+    pending_bytes: asNullableNumber(row["pending_bytes"]),
+    write_lag_bytes: asNullableNumber(row["write_lag_bytes"]),
+    flush_lag_bytes: asNullableNumber(row["flush_lag_bytes"]),
     replay_lag_bytes:
       row["replay_lag_bytes"] != null ? asNumber(row["replay_lag_bytes"]) : null,
   }));

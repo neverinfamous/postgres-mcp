@@ -254,7 +254,11 @@ export async function queryListTables(
 
     // Use live_row_estimate as fallback when stats are stale
     const effectiveRowCount =
-      rowCount !== null ? Number(rowCount) : liveRowEstimate;
+      rowCount !== null && rowCount !== undefined
+        ? Number.isFinite(Number(rowCount))
+          ? Number(rowCount)
+          : liveRowEstimate
+        : liveRowEstimate;
 
     return {
       name: asString(row["name"]),

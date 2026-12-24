@@ -33,9 +33,8 @@ export const PerformanceBaselineSchema = z.preprocess(
   }),
 );
 
-export const ConnectionPoolOptimizeInputSchemaBase = z.object({}).strict();
-export const ConnectionPoolOptimizeInputSchema =
-  ConnectionPoolOptimizeInputSchemaBase;
+export const ConnectionPoolOptimizeInputSchemaBase = z.object({});
+export const ConnectionPoolOptimizeInputSchema = z.object({}).strict();
 
 export const PartitionStrategySchemaBase = z.object({
   table: z.unknown().optional().describe("Table to analyze"),

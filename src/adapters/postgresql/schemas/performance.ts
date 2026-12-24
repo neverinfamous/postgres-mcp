@@ -79,9 +79,9 @@ export const ExplainSchemaBase = z.object({
   analyze: z.boolean().optional().describe("Run EXPLAIN ANALYZE"),
   buffers: z.boolean().optional().describe("Include buffer usage"),
   format: z
-    .enum(["text", "json", "xml", "yaml"])
+    .string()
     .optional()
-    .describe("Output format"),
+    .describe("Output format: text, json, xml, or yaml"),
 });
 
 export const ExplainToolInputSchemaBase = ExplainSchemaBase.omit({
@@ -99,7 +99,9 @@ export const ExplainToolInputSchemaBase = ExplainSchemaBase.omit({
  */
 export const ExplainSchema = z.preprocess(
   preprocessExplainParams,
-  ExplainSchemaBase,
+  ExplainSchemaBase.extend({
+    format: z.enum(["text", "json", "xml", "yaml"]).optional(),
+  }),
 );
 
 export const IndexStatsSchemaBase = z.object({

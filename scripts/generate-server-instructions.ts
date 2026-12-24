@@ -11,7 +11,13 @@
  * Usage: pnpm run generate:instructions [--check]
  */
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, resolve, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -218,12 +224,13 @@ generatedFiles.push({
   content: tsContent,
 });
 
+const staleChunks = readdirSync(constantsDir).filter(
+  (f) =>
+    /^server-instructions-data-\d+\.ts$/.test(f) &&
+    !generatedFiles.some((g) => g.name === f),
+);
+
 if (checkOnly) {
-  const staleChunks = readdirSync(constantsDir).filter(
-    (f) =>
-      /^server-instructions-data-\d+\.ts$/.test(f) &&
-      !generatedFiles.some((g) => g.name === f),
-  );
   const drifted: string[] = [...staleChunks.map((f) => `${f} (stale extra chunk)`)];
   for (const file of generatedFiles) {
     if (!existsSync(file.path)) {
@@ -247,6 +254,9 @@ if (checkOnly) {
 } else {
   for (const file of generatedFiles) {
     writeFileSync(file.path, file.content, "utf-8");
+  }
+  for (const stale of staleChunks) {
+    unlinkSync(resolve(constantsDir, stale));
   }
 }
 

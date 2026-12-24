@@ -39,6 +39,7 @@ export const JsonbPrettySchemaBase = z.object({
     .optional()
     .describe("Table name (for formatting column data)"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column name"),
   col: z.string().optional().describe("JSONB column name (alias for column)"),
   where: z.string().optional().describe("WHERE clause to filter rows"),

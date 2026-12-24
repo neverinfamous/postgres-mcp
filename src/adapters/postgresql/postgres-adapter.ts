@@ -70,6 +70,7 @@ import {
   buildPostgresPromptDefinitions,
 } from "./tool-registry.js";
 import { closePgBouncerPool } from "./tools/pgbouncer/index.js";
+import { closePatroniTlsAgents } from "./tools/patroni/pinned-http.js";
 import type { BackupManager } from "../../audit/backup-manager.js";
 
 export class PostgresAdapter extends DatabaseAdapter {
@@ -156,6 +157,7 @@ export class PostgresAdapter extends DatabaseAdapter {
       this.txReaperTimer = null;
     }
     await closePgBouncerPool(this);
+    closePatroniTlsAgents();
     if (!this.connected || !this.pool) {
       return;
     }
@@ -309,13 +311,8 @@ export class PostgresAdapter extends DatabaseAdapter {
   };
 
   isTableCached(tableName: string, schemaName = "public"): boolean {
-    return (
-      getCached(
-        this.metadataCache,
-        describeCacheKey(schemaName, tableName),
-        this.cacheTtlMs,
-      ) !== undefined
-    );
+    const entry = this.metadataCache.get(describeCacheKey(schemaName, tableName));
+    return entry !== undefined && Date.now() - entry.timestamp < this.cacheTtlMs;
   }
 
   async getSchema(): Promise<SchemaInfo> {

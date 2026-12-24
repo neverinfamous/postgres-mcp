@@ -57,11 +57,14 @@ export async function createClient(baseURL?: string): Promise<Client> {
       );
       await client.connect(transport);
       return client;
-    } catch {
-      if (attempt === maxRetries - 1)
+    } catch (err: unknown) {
+      if (attempt === maxRetries - 1) {
+        const msg = err instanceof Error ? err.message : String(err);
         throw new Error(
-          `Failed to connect to ${url} after ${maxRetries} attempts`,
+          `Failed to connect to ${url} after ${maxRetries} attempts: ${msg}`,
+          { cause: err },
         );
+      }
       await delay(500);
     }
   }

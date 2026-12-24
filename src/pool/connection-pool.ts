@@ -86,6 +86,7 @@ export class ConnectionPool {
       logger.warn("Connection pool already initialized");
       return;
     }
+    this.shuttingDown = false;
 
     logger.info("Initializing PostgreSQL connection pool", {
       host: this.config.host,

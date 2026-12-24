@@ -86,9 +86,6 @@ export const RoleCreateSchemaBase = z.object({
     .describe("Bypass row-level security (default: false)"),
   connectionLimit: z
     .number()
-    .int()
-    .min(-1)
-    .max(100_000)
     .optional()
     .describe("Maximum concurrent connections (-1 = unlimited)"),
   validUntil: z
@@ -101,7 +98,9 @@ export const RoleCreateSchemaBase = z.object({
     .describe("Roles to grant membership in upon creation"),
 });
 
-export const RoleCreateSchema = RoleCreateSchemaBase;
+export const RoleCreateSchema = RoleCreateSchemaBase.extend({
+  connectionLimit: z.number().int().min(-1).max(100_000).optional(),
+});
 
 /**
  * pg_role_drop — drop a role

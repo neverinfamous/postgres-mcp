@@ -14,6 +14,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
+  makeBoundedCatalogIndexName,
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -230,7 +231,7 @@ async function handleVectorSearch(
       select !== undefined && select.length > 0
         ? select.map((c) => sanitizeIdentifier(c)).join(", ") + ", "
         : "";
-    const whereClause = where ? ` AND ${sanitizeWhereClause(where)}` : "";
+    const whereClause = where ? ` AND (${sanitizeWhereClause(where)})` : "";
     const nullFilter =
       excludeNull === true ? ` AND ${target.columnName} IS NOT NULL` : "";
     const sql = `SELECT ${selectCols}${distanceExpr} as distance FROM ${target.tableName} WHERE TRUE${nullFilter}${whereClause} ORDER BY ${distanceExpr} LIMIT ${String(limitVal + 1)} `;
@@ -381,7 +382,11 @@ function buildVectorIndexConfig(
 } {
   const metricSuffix = metric !== "l2" ? `_${metric}` : "";
   const indexNameRaw =
-    customIndexName ?? `idx_${table}_${column}_${indexType}${metricSuffix}`;
+    customIndexName ??
+    makeBoundedCatalogIndexName(
+      `idx_${table}_${column}_${indexType}${metricSuffix}`,
+      new Set(),
+    );
   const isIvfflat = indexType === "ivfflat";
   const resolvedLists = lists ?? 100;
   const resolvedM = m ?? 16;

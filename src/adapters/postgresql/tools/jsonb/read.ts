@@ -254,7 +254,7 @@ async function handleJsonbContains(
     const selectCols = buildContainsSelectCols(parsed.select);
     const containsClause = `${sanitizeIdentifier(column)} @> $1::jsonb`;
     const whereClause = parsed.where
-      ? ` AND ${sanitizeWhereClause(parsed.where)}`
+      ? ` AND (${sanitizeWhereClause(parsed.where)})`
       : "";
     const baseSql = `SELECT ${selectCols} FROM ${qualifiedTable} WHERE ${containsClause}${whereClause}`;
     const fetchLimit = effectiveLimit > 0 ? effectiveLimit + 1 : 0;

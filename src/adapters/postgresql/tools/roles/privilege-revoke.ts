@@ -2,7 +2,6 @@
  * PostgreSQL Role Management - Revoke & Shared Privilege Helpers
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { QueryError, ValidationError } from "../../../../types/errors.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -19,9 +18,12 @@ import {
   RoleRevokeOutputSchema,
 } from "../../schemas/index.js";
 
-/** Validate a SQL identifier to prevent injection */
+/** Validate a SQL identifier to prevent injection (including 63-byte NAMEDATALEN limit) */
 export function validateIdentifier(name: string): boolean {
-  return /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name);
+  return (
+    /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(name) &&
+    Buffer.byteLength(name, "utf8") <= 63
+  );
 }
 
 /** Check if a role exists via pg_roles */
@@ -114,7 +116,7 @@ async function checkObjectTargetExists(
     return { ok: true, target: `FUNCTION "${schema}"."${table}"` };
   }
   const tableCheck = await adapter.executeQuery(
-    `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+    `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p', 'v', 'm', 'f')`,
     [schema, table],
   );
   if ((tableCheck.rows?.length ?? 0) === 0) {
@@ -340,9 +342,6 @@ async function handleRoleRevoke(
       { tool: "pg_role_revoke" },
     );
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_role_revoke" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_role_revoke" });
   }
 }

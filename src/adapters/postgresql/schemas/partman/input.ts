@@ -7,7 +7,59 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+
+const PartmanLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("limit must be an integer between 1 and 10000")
+      .min(1, "limit must be an integer between 1 and 10000")
+      .max(10_000, "limit must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const PartmanPremakeSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("premake must be an integer between 0 and 1000")
+      .min(0, "premake must be an integer between 0 and 1000")
+      .max(1000, "premake must be an integer between 0 and 1000")
+      .refine(Number.isSafeInteger, "premake must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const PartmanBatchSizeSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("batchSize must be an integer between 1 and 10000")
+      .min(1, "batchSize must be an integer between 1 and 10000")
+      .max(10_000, "batchSize must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "batchSize must be a safe integer")
+      .optional(),
+  )
+  .optional();
+
+const PartmanLockWaitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int("lockWaitSeconds must be an integer between 0 and 3600")
+      .min(0, "lockWaitSeconds must be an integer between 0 and 3600")
+      .max(3600, "lockWaitSeconds must be an integer between 0 and 3600")
+      .refine(Number.isSafeInteger, "lockWaitSeconds must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 /**
  * Deprecated interval keywords that pg_partman no longer accepts.
@@ -112,6 +164,7 @@ export const PartmanCreateParentSchemaBase = z.object({
     .describe(
       'Partition interval using PostgreSQL syntax (e.g., "1 month", "1 day", "1 week", "10000" for integer). Required.',
     ),
+  partitionInterval: z.string().optional().describe("Alias for interval"),
   premake: z
     .unknown()
     .optional()
@@ -141,7 +194,7 @@ export const PartmanCreateParentSchema = z
       parentTable: z.string().optional(),
       controlColumn: z.string().optional(),
       interval: z.string().optional(),
-      premake: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      premake: PartmanPremakeSchema,
       startPartition: z.string().optional(),
       templateTable: z.string().optional(),
       epochType: z.enum(["seconds", "milliseconds", "nanoseconds"]).optional(),
@@ -161,6 +214,7 @@ export const PartmanRunMaintenanceSchemaBase = z.object({
     .describe("Specific parent table to maintain (all if omitted)"),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   analyze: z
     .unknown()
     .optional()
@@ -190,6 +244,7 @@ export const PartmanShowPartitionsSchemaBase = z.object({
     ),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   includeDefault: z
     .unknown()
     .optional()
@@ -210,7 +265,7 @@ export const PartmanShowPartitionsSchema = z
       parentTable: z.string().optional(),
       includeDefault: z.boolean().optional(),
       order: z.enum(["asc", "desc"]).optional(),
-      limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      limit: PartmanLimitSchema,
     }),
   )
   .default({});
@@ -226,6 +281,7 @@ export const PartmanShowConfigSchemaBase = z.object({
     .describe("Parent table name (all configs if omitted)"),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   limit: z
     .unknown()
     .optional()
@@ -239,7 +295,7 @@ export const PartmanShowConfigSchema = z
     preprocessPartmanParams,
     z.object({
       parentTable: z.string().optional(),
-      limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      limit: PartmanLimitSchema,
     }),
   )
   .default({});
@@ -257,6 +313,7 @@ export const PartmanCheckDefaultSchemaBase = z.object({
     ),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
 });
 
 export const PartmanCheckDefaultSchema = z
@@ -281,6 +338,7 @@ export const PartmanPartitionDataSchemaBase = z.object({
     ),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   batchSize: z
     .unknown()
     .optional()
@@ -296,10 +354,8 @@ export const PartmanPartitionDataSchema = z
     preprocessPartmanParams,
     z.object({
       parentTable: z.string().optional(),
-      batchSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
-      lockWaitSeconds: z
-        .preprocess(coerceNumber, z.number().optional())
-        .optional(),
+      batchSize: PartmanBatchSizeSchema,
+      lockWaitSeconds: PartmanLockWaitSchema,
     }),
   )
   .default({});
@@ -315,6 +371,7 @@ export const PartmanRetentionSchemaBase = z.object({
     .describe("Parent table name (schema.table format). Required."),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   retention: z
     .string()
     .nullable()
@@ -353,6 +410,7 @@ export const PartmanUndoPartitionSchemaBase = z.object({
     .describe("Parent table to convert back to regular table. Required."),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   targetTable: z
     .string()
     .optional()
@@ -373,7 +431,7 @@ export const PartmanUndoPartitionSchema = z
     z.object({
       parentTable: z.string().optional(),
       targetTable: z.string().optional(),
-      batchSize: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      batchSize: PartmanBatchSizeSchema,
       keepTable: z.boolean().optional(),
     }),
   )
@@ -389,6 +447,7 @@ export const PartmanAnalyzeHealthSchemaBase = z.object({
     .describe("Specific parent table to analyze (all if omitted)"),
   table: z.string().optional().describe("Alias for parentTable"),
   name: z.string().optional().describe("Alias for parentTable"),
+  parent: z.string().optional().describe("Alias for parentTable"),
   limit: z
     .unknown()
     .optional()
@@ -402,7 +461,7 @@ export const PartmanAnalyzeHealthSchema = z
     preprocessPartmanParams,
     z.object({
       parentTable: z.string().optional(),
-      limit: z.preprocess(coerceNumber, z.number().optional()).optional(),
+      limit: PartmanLimitSchema,
     }),
   )
   .default({});

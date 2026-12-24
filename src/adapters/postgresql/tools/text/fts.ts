@@ -16,6 +16,7 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
 import {
+  makeBoundedCatalogIndexName,
   sanitizeIdentifier,
   sanitizeIdentifiers,
   sanitizeTableName,
@@ -197,8 +198,7 @@ async function handleTextRank(
   try {
     const parsed = TextRankSchema.parse(params);
     const cfg = sanitizeFtsConfig(parsed.config ?? "english");
-    const rawNorm =
-      parsed.normalization === undefined ? 0 : Number(parsed.normalization);
+    const rawNorm = parsed.normalization ?? 0;
     if (!Number.isInteger(rawNorm) || rawNorm < 0 || rawNorm > 63) {
       throw new ValidationError(
         "normalization must be an integer bitmask between 0 and 63",
@@ -394,7 +394,10 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
         if (!parsed.column) {
           throw new ValidationError("column is required");
         }
-        const defaultIndexName = `idx_${resolvedTable}_${parsed.column}_fts`;
+        const defaultIndexName = makeBoundedCatalogIndexName(
+          `idx_${resolvedTable}_${parsed.column}_fts`,
+          new Set(),
+        );
         const resolvedIndexName = parsed.name ?? defaultIndexName;
         const indexName = sanitizeIdentifier(resolvedIndexName);
         const useIfNotExists = parsed.ifNotExists !== false;
@@ -417,8 +420,8 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
         let existedBefore = false;
         if (useIfNotExists) {
           const checkResult = await adapter.executeQuery(
-            `SELECT 1 FROM pg_indexes WHERE indexname = $1 LIMIT 1`,
-            [resolvedIndexName],
+            `SELECT 1 FROM pg_indexes WHERE schemaname = $2 AND indexname = $1 LIMIT 1`,
+            [resolvedIndexName, schemaName],
           );
           existedBefore = (checkResult.rows?.length ?? 0) > 0;
         }

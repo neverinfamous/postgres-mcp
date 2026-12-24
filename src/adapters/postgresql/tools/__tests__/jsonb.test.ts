@@ -1309,12 +1309,8 @@ describe("jsonb/read.ts — uncovered branches", () => {
 
   const findTool = (name: string) => tools.find((t) => t.name === name);
 
-  // coerceNumber converts "abc" to undefined, so it defaults and succeeds
-  it("pg_jsonb_extract should coerce non-numeric limit to default", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ extracted_value: "test" }],
-    });
-
+  // coerceStrictNumber rejects non-numeric "abc" limit
+  it("pg_jsonb_extract should reject non-numeric limit", async () => {
     const tool = findTool("pg_jsonb_extract")!;
     const result = (await tool.handler(
       { table: "users", column: "data", path: "$.name", limit: "abc" },
@@ -1326,9 +1322,8 @@ describe("jsonb/read.ts — uncovered branches", () => {
       count?: number;
     };
 
-    // limit defaults silently
-    expect(result.success).toBe(true);
-    expect(result.error).toBeUndefined();
+    expect(result.success).toBe(false);
+    expect(result.error).toBeDefined();
   });
 
   it("pg_jsonb_extract should return error when table is missing", async () => {

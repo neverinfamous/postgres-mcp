@@ -85,17 +85,6 @@ async function handleAnalyzeWorkloadIndexes(
   const minCallThreshold = minCalls ?? 10;
   const previewLen = queryPreviewLength ?? 200;
 
-  if (limit < 0) {
-    return {
-      success: false,
-      error: "Validation error: topQueries must be a non-negative number",
-      code: "VALIDATION_ERROR",
-      category: "validation",
-      suggestion: "Use topQueries: 0 to skip analysis, or a positive number.",
-      recoverable: false,
-    };
-  }
-
   const extCheck = await adapter.executeQuery(
     `SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements'`,
   );

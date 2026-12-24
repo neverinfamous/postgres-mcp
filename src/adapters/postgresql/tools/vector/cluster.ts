@@ -111,10 +111,10 @@ function validateClusterBounds(
   sample: number,
 ): Record<string, unknown> | null {
   if (!Number.isSafeInteger(maxIter) || maxIter < 1 || maxIter > 100) {
-    return { success: false, error: `Validation error: iterations must be an integer between 1 and 100, received "${String(maxIter)}"`, code: "VALIDATION_ERROR", category: "validation" };
+    return { success: false, error: `Validation error: iterations must be an integer between 1 and 100, received "${String(maxIter)}"`, code: "VALIDATION_ERROR", category: "validation", recoverable: false };
   }
   if (!Number.isSafeInteger(sample) || sample < 1 || sample > 100_000) {
-    return { success: false, error: `Validation error: sampleSize must be an integer between 1 and 100000, received "${String(sample)}"`, code: "VALIDATION_ERROR", category: "validation" };
+    return { success: false, error: `Validation error: sampleSize must be an integer between 1 and 100000, received "${String(sample)}"`, code: "VALIDATION_ERROR", category: "validation", recoverable: false };
   }
   return null;
 }
@@ -214,6 +214,10 @@ async function handleVectorCluster(
       return {
         success: false,
         error: `Cannot create ${String(k)} clusters with only ${String(vectors.length)} data points. Reduce k to at most ${String(vectors.length)} or increase sampleSize.`,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+        suggestion: `Reduce k to at most ${String(vectors.length)} or increase sampleSize.`,
         k,
         availableDataPoints: vectors.length,
         sampleSize: sample,

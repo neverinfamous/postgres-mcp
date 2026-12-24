@@ -55,8 +55,12 @@ export function coerceStrictNumber(val: unknown, _ctx?: unknown): unknown {
  * Handles BIGINT strings returned by the pg driver as strings.
  * Returns null for null/undefined inputs.
  */
-export const toNum = (val: unknown): number | null =>
-  val === null || val === undefined ? null : Number(val);
+export const toNum = (val: unknown): number | null => {
+  if (val === null || val === undefined) return null;
+  if (typeof val === "string" && val.trim() === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+};
 
 /**
  * Row-count threshold below which index recommendations are suppressed.

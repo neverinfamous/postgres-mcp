@@ -7,20 +7,10 @@
 
 import { z } from "zod";
 
-const STRICT_DECIMAL_RE = /^-?\d+(?:\.\d+)?$/;
-export const POSITIVE_INT_RE = /^[1-9]\d*$/;
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
-export function coerceNumber(val: unknown): unknown {
-  if (val === undefined || val === null) return undefined;
-  if (typeof val === "number") return val;
-  if (typeof val === "string") {
-    const trimmed = val.trim();
-    if (!STRICT_DECIMAL_RE.test(trimmed)) return val;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? n : val;
-  }
-  return val;
-}
+export const POSITIVE_INT_RE = /^[1-9]\d*$/;
+export const coerceNumber = coerceStrictNumber;
 
 /** Validates that a vector array (max 16,000 elements) contains only finite numbers (rejects Infinity, -Infinity, NaN). */
 export const FiniteNumberArray = z

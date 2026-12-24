@@ -5,8 +5,10 @@
  * 3 tools total.
  */
 
-import { ZodError } from "zod";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -94,7 +96,8 @@ async function checkSecurityGucFindings(
             : "Enable connection auditing: ALTER SYSTEM SET log_connections = on; ALTER SYSTEM SET log_disconnections = on",
       },
     ];
-  } catch {
+  } catch (err: unknown) {
+    if (getPgSqlState(err) !== "42501") throw err;
     return [
       {
         check: "SSL/TLS",
@@ -136,7 +139,8 @@ async function checkSuperuserFinding(
           ? "Minimize superuser roles. Use GRANT for specific privileges instead."
           : undefined,
     };
-  } catch {
+  } catch (err: unknown) {
+    if (getPgSqlState(err) !== "42501") throw err;
     return {
       check: "Superuser Exposure",
       severity: "info",
@@ -173,7 +177,8 @@ async function checkPasswordlessRolesFinding(
       status: "pass",
       message: "All login roles have passwords set",
     };
-  } catch {
+  } catch (err: unknown) {
+    if (getPgSqlState(err) !== "42501") throw err;
     // pg_authid requires superuser — skip gracefully
     return {
       check: "Passwordless Login Roles",
@@ -218,7 +223,8 @@ async function checkHbaTrustFinding(
       status: "pass",
       message: "No 'trust' authentication rules found",
     };
-  } catch {
+  } catch (err: unknown) {
+    if (getPgSqlState(err) !== "42501") throw err;
     return {
       check: "HBA Rules",
       severity: "info",
@@ -350,7 +356,8 @@ export function createSecurityFirewallStatusTool(
             authMethods,
             hostsslEnforced,
           };
-        } catch {
+        } catch (err: unknown) {
+          if (getPgSqlState(err) !== "42501") throw err;
           return formatHandlerErrorResponse(
             new Error(
               "pg_hba_file_rules not accessible. Requires superuser or pg_read_all_settings role.",
@@ -359,11 +366,6 @@ export function createSecurityFirewallStatusTool(
           );
         }
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_security_firewall_status",
-          });
-        }
         return formatHandlerErrorResponse(err, {
           tool: "pg_security_firewall_status",
         });
@@ -441,7 +443,8 @@ async function handleFirewallRules(
         rules: result.rows ?? [],
         count: result.rows?.length ?? 0,
       };
-    } catch {
+    } catch (err: unknown) {
+      if (getPgSqlState(err) !== "42501") throw err;
       return formatHandlerErrorResponse(
         new Error(
           "pg_hba_file_rules not accessible. Requires superuser or pg_read_all_settings role.",

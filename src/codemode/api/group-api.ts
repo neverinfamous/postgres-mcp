@@ -405,16 +405,19 @@ export function createGroupApi(
         groupName === "stats" && (aliasName === "lag" || aliasName === "lead")
           ? { direction: aliasName }
           : undefined;
-      if (
-        directionOverride !== undefined ||
-        hasAliasSpecificMapping(aliasName, canonicalName, groupName)
-      ) {
+      const hasAliasMap = hasAliasSpecificMapping(
+        aliasName,
+        canonicalName,
+        groupName,
+      );
+      if (directionOverride !== undefined || hasAliasMap) {
+        const normMethodName = hasAliasMap ? aliasName : canonicalName;
         api[aliasName] = async (...args: unknown[]) =>
           invokeGroupTool(
             adapter,
             groupName,
             targetTool,
-            aliasName,
+            normMethodName,
             args,
             auditInterceptor,
             directionOverride,

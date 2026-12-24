@@ -10,7 +10,6 @@ import type { PostgresAdapter } from "../postgres-adapter.js";
 import type { ToolDefinition, RequestContext } from "../../../types/index.js";
 import { readOnly, write } from "../../../utils/annotations.js";
 import { getToolIcons } from "../../../utils/icons.js";
-import { getErrnoCode } from "../../../utils/type-guards.js";
 import { runSequential } from "../../../utils/async-helpers.js";
 import {
   buildProgressContext,
@@ -23,7 +22,10 @@ import {
   classifySqlForRead,
   classifySqlForWrite,
 } from "../../../utils/pg-sql-classifier.js";
-import { formatHandlerErrorResponse } from "./core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "./core/error-helpers.js";
 import { ValidationError } from "../../../types/errors.js";
 import {
   BeginTransactionSchemaBase,
@@ -134,7 +136,7 @@ function createTransactionStatusTool(adapter: PostgresAdapter): ToolDefinition {
             message: "Transaction is active and ready for operations.",
           };
         } catch (probeError) {
-          const pgCode = getErrnoCode(probeError);
+          const pgCode = getPgSqlState(probeError);
           if (
             pgCode === "25P02" ||
             (probeError instanceof Error &&

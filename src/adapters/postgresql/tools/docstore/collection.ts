@@ -130,6 +130,41 @@ export function createListCollectionsTool(
 // pg_doc_create_collection
 // =============================================================================
 
+async function assertCollectionPrecheck(
+  adapter: PostgresAdapter,
+  name: string,
+  schema: string | undefined,
+): Promise<Record<string, unknown> | null> {
+  const check = await checkCollectionExists(adapter, name, schema);
+  if (check.exists) {
+    if (
+      check.relkind !== undefined &&
+      check.relkind !== "r" &&
+      check.relkind !== "p"
+    ) {
+      return formatHandlerErrorResponse(
+        new Error(
+          `Cannot create collection '${name}': relation already exists with incompatible type (relkind='${check.relkind}').`,
+        ),
+        { tool: "pg_doc_create_collection" },
+      );
+    }
+    return {
+      success: true,
+      collection: name,
+      skipped: true,
+      reason: "Collection already exists",
+    };
+  }
+  if (check.reason === "schema") {
+    return formatHandlerErrorResponse(
+      new Error(`Schema '${check.name}' does not exist`),
+      { tool: "pg_doc_create_collection" },
+    );
+  }
+  return null;
+}
+
 export function createCreateCollectionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -160,21 +195,12 @@ export function createCreateCollectionTool(
 
         // Pre-check existence
         if (ifNotExists) {
-          const check = await checkCollectionExists(adapter, name, schema);
-          if (check.exists) {
-            return {
-              success: true,
-              collection: name,
-              skipped: true,
-              reason: "Collection already exists",
-            };
-          }
-          if (!check.exists && check.reason === "schema") {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${check.name}' does not exist`),
-              { tool: "pg_doc_create_collection" },
-            );
-          }
+          const precheckResult = await assertCollectionPrecheck(
+            adapter,
+            name,
+            schema,
+          );
+          if (precheckResult !== null) return precheckResult;
         }
 
         const tableRef = escapeTableRef(name, schema);

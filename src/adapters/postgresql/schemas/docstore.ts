@@ -12,6 +12,11 @@ import { ErrorResponseFields } from "./error-response-fields.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
+const coerceStrictBool = (val: unknown): unknown => {
+  if (val === "true" || val === true) return true;
+  if (val === "false" || val === false) return false;
+  return val;
+};
 
 // =============================================================================
 // Input Schemas (Split Schema pattern: Base for MCP, Preprocessed for handler)
@@ -64,7 +69,7 @@ export const CreateCollectionSchema = z.preprocess(
     name: z.string().describe("Collection name"),
     schema: z.string().optional(),
     ifNotExists: z.preprocess(
-      (val) => val === "true" || val === true,
+      coerceStrictBool,
       z.boolean().default(false),
     ),
   }),
@@ -99,7 +104,7 @@ export const DropCollectionSchema = z.preprocess(
     name: z.string(),
     schema: z.string().optional(),
     ifExists: z.preprocess(
-      (val) => val === "true" || val === true,
+      coerceStrictBool,
       z.boolean().default(false),
     ),
   }),
@@ -137,7 +142,7 @@ export const FindSchemaBase = z.object({
   limit: z
     .unknown()
     .optional()
-    .describe("Maximum documents to return (default: 100)"),
+    .describe("Maximum documents to return (default: 50, max: 1000)"),
   offset: z
     .unknown()
     .optional()
@@ -320,7 +325,7 @@ export const CreateDocIndexSchema = z.preprocess(
       }),
     ),
     unique: z.preprocess(
-      (val) => val === "true" || val === true,
+      coerceStrictBool,
       z.boolean().default(false),
     ),
   }),

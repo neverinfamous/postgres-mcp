@@ -3773,16 +3773,16 @@ describe("pg_stats_summary", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
         {
-          price_count: 100,
-          price_avg: 49.99,
-          price_min: 5.0,
-          price_max: 199.99,
-          price_stddev: 25.5,
-          quantity_count: 100,
-          quantity_avg: 3.2,
-          quantity_min: 1,
-          quantity_max: 10,
-          quantity_stddev: 2.1,
+          c0_count: 100,
+          c0_avg: 49.99,
+          c0_min: 5.0,
+          c0_max: 199.99,
+          c0_stddev: 25.5,
+          c1_count: 100,
+          c1_avg: 3.2,
+          c1_min: 1,
+          c1_max: 10,
+          c1_stddev: 2.1,
         },
       ],
     });

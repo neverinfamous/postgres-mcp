@@ -109,7 +109,7 @@ async function handleStatsTopN(
   try {
     const parsed = StatsTopNSchema.parse(params);
     const { table, column, schema, where, selectColumns } = parsed;
-    const n = parsed.n !== undefined ? Number(parsed.n) : 10;
+    const n = parsed.n ?? 10;
     if (!Number.isSafeInteger(n) || n <= 0) {
       throw new ValidationError("Parameter 'n' must be a positive integer.");
     }
@@ -195,7 +195,7 @@ export function createStatsDistinctTool(
         validateIdentifier(schema ?? "public");
         validateIdentifier(table);
         validateIdentifier(column);
-        const limit = parsed.limit !== undefined ? Number(parsed.limit) : 100;
+        const limit = parsed.limit ?? 100;
         if (!Number.isSafeInteger(limit) || limit <= 0) {
           throw new ValidationError(
             "Parameter 'limit' must be a positive integer.",
@@ -256,7 +256,7 @@ export function createStatsFrequencyTool(
         validateIdentifier(schema ?? "public");
         validateIdentifier(table);
         validateIdentifier(column);
-        const limit = parsed.limit !== undefined ? Number(parsed.limit) : 20;
+        const limit = parsed.limit ?? 20;
         if (!Number.isSafeInteger(limit) || limit <= 0) {
           throw new ValidationError(
             "Parameter 'limit' must be a positive integer.",
@@ -398,14 +398,15 @@ async function handleStatsSummary(
       };
     }
 
-    const selectParts = targetColumns.flatMap((col) => {
+    const selectParts = targetColumns.flatMap((col, idx) => {
       const qCol = quoteCatalogIdentifier(col);
+      const p = `c${String(idx)}`;
       return [
-        `COUNT(${qCol}) AS ${quoteCatalogIdentifier(`${col}_count`)}`,
-        `AVG(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_avg`)}`,
-        `MIN(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_min`)}`,
-        `MAX(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_max`)}`,
-        `STDDEV_SAMP(${qCol})::float8 AS ${quoteCatalogIdentifier(`${col}_stddev`)}`,
+        `COUNT(${qCol}) AS ${p}_count`,
+        `AVG(${qCol})::float8 AS ${p}_avg`,
+        `MIN(${qCol})::float8 AS ${p}_min`,
+        `MAX(${qCol})::float8 AS ${p}_max`,
+        `STDDEV_SAMP(${qCol})::float8 AS ${p}_stddev`,
       ];
     });
 
@@ -417,18 +418,19 @@ async function handleStatsSummary(
     const result = await executeReadOnlyQuery(adapter, sql);
     const row = result.rows?.[0];
 
-    const summaries = targetColumns.map((col) => {
+    const summaries = targetColumns.map((col, idx) => {
       if (!row) {
         return { column: col, error: "No data returned" };
       }
+      const p = `c${String(idx)}`;
       return {
         column: col,
-        count: Number(row[`${col}_count`] ?? 0),
-        avg: row[`${col}_avg`] !== null ? Number(row[`${col}_avg`]) : null,
-        min: row[`${col}_min`] !== null ? Number(row[`${col}_min`]) : null,
-        max: row[`${col}_max`] !== null ? Number(row[`${col}_max`]) : null,
+        count: Number(row[`${p}_count`] ?? 0),
+        avg: row[`${p}_avg`] != null ? Number(row[`${p}_avg`]) : null,
+        min: row[`${p}_min`] != null ? Number(row[`${p}_min`]) : null,
+        max: row[`${p}_max`] != null ? Number(row[`${p}_max`]) : null,
         stddev:
-          row[`${col}_stddev`] !== null ? Number(row[`${col}_stddev`]) : null,
+          row[`${p}_stddev`] != null ? Number(row[`${p}_stddev`]) : null,
       };
     });
 

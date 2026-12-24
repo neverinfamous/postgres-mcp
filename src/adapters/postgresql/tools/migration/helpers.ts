@@ -6,6 +6,7 @@
 
 import { createHash } from "node:crypto";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
+import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import {
   asNullableString,
   asNumber,
@@ -61,14 +62,8 @@ export async function ensureTrackingTable(
   const existed = firstRow?.["table_exists"] === true;
 
   if (!existed) {
-    const sanitizedSchema =
-      targetSchema === "public"
-        ? "public"
-        : `"${targetSchema.replace(/"/g, '""')}"`;
-    const qualifiedTable =
-      targetSchema === "public"
-        ? TRACKING_TABLE
-        : `${sanitizedSchema}."${TRACKING_TABLE}"`;
+    const sanitizedSchema = sanitizeIdentifier(targetSchema);
+    const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
     await adapter.executeQuery(buildCreateTrackingTableSql(qualifiedTable));
   }
   return !existed;

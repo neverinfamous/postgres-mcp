@@ -131,12 +131,8 @@ function getReadonlyPresetTools(): readonly string[] {
 
 function resolveFilterTargets(
   target: string,
-  allTools: readonly string[],
   allToolSet: ReadonlySet<string>,
 ): { targets: readonly string[]; isGroup: boolean; isReadonlyPreset: boolean } {
-  if (target === "all") {
-    return { targets: allTools, isGroup: true, isReadonlyPreset: false };
-  }
   if (isMetaGroup(target)) {
     const metaTools = META_GROUPS[target].flatMap((g) => TOOL_GROUPS[g]);
     return { targets: metaTools, isGroup: true, isReadonlyPreset: false };
@@ -185,6 +181,11 @@ function applyFilterPart(
   }
 
   if (target === "all") {
+    rules.push({
+      type: isInclude ? "include" : "exclude",
+      target: "all",
+      isGroup: true,
+    });
     if (isExclude) {
       enabledTools.clear();
     } else {
@@ -193,7 +194,7 @@ function applyFilterPart(
     return false;
   }
 
-  const resolved = resolveFilterTargets(target, allTools, allToolSet);
+  const resolved = resolveFilterTargets(target, allToolSet);
   rules.push({
     type: isInclude ? "include" : "exclude",
     target,

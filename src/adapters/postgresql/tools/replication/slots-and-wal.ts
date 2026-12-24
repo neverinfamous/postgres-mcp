@@ -13,7 +13,11 @@ import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
-import { asNumber, asString } from "../../../../utils/type-guards.js";
+import {
+  asNullableNumber,
+  asNumber,
+  asString,
+} from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   ReplicationSlotsSchemaBase,
@@ -23,6 +27,7 @@ import {
   WalReceiverOutputSchema,
 } from "../../schemas/index.js";
 
+const EMPTY_SCHEMA_BASE = z.object({});
 const EMPTY_STRICT_SCHEMA = z.object({}).strict();
 
 // =============================================================================
@@ -40,6 +45,9 @@ function sanitizeSlotRow(row: Record<string, unknown>): Record<string, unknown> 
       : {}),
     ...(typeof row["database"] === "string"
       ? { database: sanitizeLogText(row["database"]) }
+      : {}),
+    ...(row["safe_wal_size"] != null
+      ? { safe_wal_size: asNullableNumber(row["safe_wal_size"]) }
       : {}),
     ...(row["retained_wal_bytes"] != null
       ? { retained_wal_bytes: asNumber(row["retained_wal_bytes"]) }
@@ -125,7 +133,7 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Get current WAL LSN, active WAL segment file, pg_stat_wal counters, and pg_stat_archiver health.",
     group: "replication",
-    inputSchema: EMPTY_STRICT_SCHEMA,
+    inputSchema: EMPTY_SCHEMA_BASE,
     outputSchema: WalStatusOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),
@@ -188,7 +196,7 @@ export function createWalReceiverTool(adapter: PostgresAdapter): ToolDefinition 
     description:
       "Inspect upstream streaming replication WAL receiver state on a hot standby (credentials redacted).",
     group: "replication",
-    inputSchema: EMPTY_STRICT_SCHEMA,
+    inputSchema: EMPTY_SCHEMA_BASE,
     outputSchema: WalReceiverOutputSchema,
     annotations,
     icons: getToolIcons("replication", annotations),

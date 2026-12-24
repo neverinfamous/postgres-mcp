@@ -720,7 +720,7 @@ describe("pg_locks", () => {
     await tool.handler({ showBlocked: true }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      expect.stringContaining("NOT bl.granted"),
+      expect.stringContaining("pg_blocking_pids"),
     );
   });
 });

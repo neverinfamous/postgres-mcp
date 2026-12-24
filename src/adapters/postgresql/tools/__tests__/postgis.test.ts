@@ -993,7 +993,9 @@ describe("PostGIS Tools", () => {
 
     describe("pg_bounding_box edge cases", () => {
       it("should error if table has no cols (does not exist)", async () => {
-        mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] }); // colQuery empty
+        mockAdapter.executeQuery
+          .mockResolvedValueOnce({ rows: [] }) // colQuery empty
+          .mockResolvedValueOnce({ rows: [] }); // table existence check empty
         const tool = findTool("pg_bounding_box");
         const result = (await tool!.handler(
           {

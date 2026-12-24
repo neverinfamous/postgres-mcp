@@ -352,7 +352,7 @@ describe("pg_create_sequence", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE SEQUENCE "order_num_seq"',
+      'CREATE SEQUENCE "public"."order_num_seq"',
     );
     expect(result.success).toBe(true);
     expect(result.sequence).toBe("public.order_num_seq");
@@ -399,7 +399,7 @@ describe("pg_create_sequence", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CREATE SEQUENCE "aliased_seq"',
+      'CREATE SEQUENCE "public"."aliased_seq"',
     );
     expect(result.success).toBe(true);
     expect(result.sequence).toBe("public.aliased_seq");

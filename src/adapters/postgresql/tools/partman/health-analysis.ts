@@ -219,6 +219,33 @@ async function fetchHealthConfigs(
   };
 }
 
+async function evaluatePartitionHealthBatched(
+  adapter: PostgresAdapter,
+  configs: readonly Record<string, unknown>[],
+  metaMap: Map<string, BatchedPartitionMeta>,
+): Promise<PartitionHealthCheck[]> {
+  const healthChecks: PartitionHealthCheck[] = new Array<PartitionHealthCheck>(
+    configs.length,
+  );
+  const concurrency = Math.min(4, configs.length);
+  let nextIndex = 0;
+  const runWorker = (): Promise<void> => {
+    const idx = nextIndex++;
+    const config = configs[idx];
+    if (config === undefined) return Promise.resolve();
+    return buildPartitionHealthFromMeta(
+      adapter,
+      config,
+      metaMap.get(asString(config["parent_table"])),
+    ).then((check) => {
+      healthChecks[idx] = check;
+      return runWorker();
+    });
+  };
+  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
+  return healthChecks;
+}
+
 async function handleAnalyzeHealth(
   adapter: PostgresAdapter,
   params: unknown,
@@ -259,23 +286,11 @@ async function handleAnalyzeHealth(
 
   const parentTables = configs.map((c) => asString(c["parent_table"]));
   const metaMap = await fetchBatchedPartitionMeta(adapter, parentTables);
-  const healthChecks: PartitionHealthCheck[] = new Array<PartitionHealthCheck>(
-    configs.length,
+  const healthChecks = await evaluatePartitionHealthBatched(
+    adapter,
+    configs,
+    metaMap,
   );
-  const concurrency = Math.min(4, configs.length);
-  let nextIndex = 0;
-  const runWorker = async (): Promise<void> => {
-    const idx = nextIndex++;
-    const config = configs[idx];
-    if (config === undefined) return;
-    healthChecks[idx] = await buildPartitionHealthFromMeta(
-      adapter,
-      config,
-      metaMap.get(asString(config["parent_table"])),
-    );
-    await runWorker();
-  };
-  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
   const totalIssues = healthChecks.reduce((sum, h) => sum + h.issues.length, 0);
   const totalWarnings = healthChecks.reduce(
     (sum, h) => sum + h.warnings.length,

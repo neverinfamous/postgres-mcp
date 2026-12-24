@@ -55,6 +55,7 @@ export const JsonbNormalizeSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string to normalize"),
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column"),
   col: z.string().optional().describe("JSONB column (alias for column)"),
   mode: z
@@ -116,6 +117,7 @@ export const JsonbNormalizeSchema = z.preprocess(
 export const JsonbStatsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column"),
   col: z.string().optional().describe("JSONB column (alias for column)"),
   sampleSize: z
@@ -157,6 +159,7 @@ export const JsonbStatsSchema = z.preprocess(
 export const JsonbIndexSuggestSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column"),
   col: z.string().optional().describe("JSONB column (alias for column)"),
   sampleSize: z
@@ -193,6 +196,7 @@ export const JsonbIndexSuggestSchema = z.preprocess(
 export const JsonbSecurityScanSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
+  name: z.string().optional().describe("Table name (alias for table)"),
   column: z.string().optional().describe("JSONB column"),
   col: z.string().optional().describe("JSONB column (alias for column)"),
   sampleSize: z

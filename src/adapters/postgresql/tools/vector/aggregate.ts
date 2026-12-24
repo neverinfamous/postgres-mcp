@@ -25,7 +25,7 @@ import {
   VectorAggregateOutputSchema,
   VectorValidateOutputSchema,
 } from "../../schemas/index.js";
-import { coerceNumber } from "../../../../utils/query-helpers.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 
@@ -46,11 +46,17 @@ const AggregateSchemaBase = z.object({
     .optional()
     .describe("Truncate large vectors to preview (default: true)"),
   limit: z
-    .preprocess(coerceNumber, z.number().int().min(1).max(1000).optional())
+    .union([z.number(), z.string()])
+    .optional()
     .describe("Max groups to return (default: 100, max: 1000)"),
 });
 
-const AggregateSchema = AggregateSchemaBase.transform((data) => ({
+const AggregateSchema = AggregateSchemaBase.extend({
+  limit: z.preprocess(
+    coerceStrictNumber,
+    z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
+  ),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   where: data.where,
@@ -283,15 +289,18 @@ const ValidateSchemaBase = z.object({
   col: z.string().optional().describe("Alias for column"),
   vector: z.array(z.number()).optional().describe("Vector to validate"),
   dimensions: z
-    .preprocess(
-      coerceNumber,
-      z.number().int().min(1).max(16_000).refine(Number.isSafeInteger).optional(),
-    )
+    .union([z.number(), z.string()])
+    .optional()
     .describe("Expected dimensions"),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
-const ValidateSchema = ValidateSchemaBase.transform((data) => ({
+const ValidateSchema = ValidateSchemaBase.extend({
+  dimensions: z.preprocess(
+    coerceStrictNumber,
+    z.number().int().min(1).max(16_000).refine(Number.isSafeInteger).optional(),
+  ),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   vector: data.vector,

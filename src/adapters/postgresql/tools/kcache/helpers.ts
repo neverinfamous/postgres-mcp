@@ -34,8 +34,13 @@ export async function getKcacheColumnNames(
   adapter: PostgresAdapter,
 ): Promise<KcacheColumns> {
   const result = await adapter.executeQuery(`
-        SELECT column_name FROM information_schema.columns
-        WHERE table_name = 'pg_stat_kcache' AND column_name = 'exec_user_time'
+        SELECT c.column_name
+        FROM information_schema.columns c
+        JOIN pg_catalog.pg_extension e ON e.extname = 'pg_stat_kcache'
+        JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+        WHERE c.table_schema = n.nspname
+          AND c.table_name = 'pg_stat_kcache'
+          AND c.column_name = 'exec_user_time'
     `);
   const isNewVersion = (result.rows?.length ?? 0) > 0;
 

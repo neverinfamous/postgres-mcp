@@ -175,6 +175,14 @@ function attachBoundedResponseHandler(
 
 const patroniTlsAgentCache = new Map<string, https.Agent>();
 
+/** Destroy and clear all cached keep-alive Patroni TLS agents during shutdown. */
+export function closePatroniTlsAgents(): void {
+  for (const agent of patroniTlsAgentCache.values()) {
+    agent.destroy();
+  }
+  patroniTlsAgentCache.clear();
+}
+
 function getOrCreatePatroniTlsAgent(
   ca: string | Buffer | undefined,
   cert: string | Buffer | undefined,

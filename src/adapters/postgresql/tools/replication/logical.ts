@@ -12,12 +12,24 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { asNullableIsoString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LogicalReplicationSchemaBase,
   LogicalReplicationSchema,
   LogicalReplicationOutputSchema,
 } from "../../schemas/index.js";
+
+function mapSubscriptionStatRow(
+  row: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...row,
+    last_msg_send_time: asNullableIsoString(row["last_msg_send_time"]),
+    last_msg_receipt_time: asNullableIsoString(row["last_msg_receipt_time"]),
+    latest_end_time: asNullableIsoString(row["latest_end_time"]),
+  };
+}
 
 export function createLogicalReplicationTool(
   adapter: PostgresAdapter,
@@ -81,10 +93,9 @@ export function createLogicalReplicationTool(
             ? { subconninfo: sanitizeLogText(row["subconninfo"]) }
             : {}),
         }));
-        const subscriptionStats =
-          subStatsRes.status === "fulfilled"
-            ? subStatsRes.value.rows ?? []
-            : [];
+        const subscriptionStats = (
+          subStatsRes.status === "fulfilled" ? subStatsRes.value.rows ?? [] : []
+        ).map(mapSubscriptionStatRow);
 
         return {
           success: true,

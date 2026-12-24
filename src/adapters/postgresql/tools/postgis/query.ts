@@ -16,6 +16,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
+  quoteCatalogIdentifier,
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -181,7 +182,7 @@ async function detectGeometryAndNonGeomColumns(
     if (udt === "geometry" || udt === "geography") {
       geoCols.push(name);
     } else {
-      nonGeomNames.push(sanitizeIdentifier(name));
+      nonGeomNames.push(quoteCatalogIdentifier(name));
     }
   }
   if (geoCols.length === 0) {

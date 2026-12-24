@@ -168,7 +168,7 @@ async function detectZScoreOutliers(
   const outlierSql = `
     SELECT "${column}" AS value, ctid::text, COUNT(*) OVER () AS total_outliers
     FROM ${schemaPrefix}"${table}"
-    ${whereClause ? whereClause + " AND" : "WHERE"}
+    ${whereClause ? `WHERE (${whereClause.replace(/^WHERE\s+/i, "")}) AND` : "WHERE"}
       ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
     ORDER BY ABS("${column}" - ${String(mean)}) DESC
     LIMIT ${String(effectiveMax)}
@@ -254,7 +254,7 @@ async function detectIqrOutliers(
   const outlierSql = `
     SELECT "${column}" AS value, ctid::text, COUNT(*) OVER () AS total_outliers
     FROM ${schemaPrefix}"${table}"
-    ${whereClause ? whereClause + " AND" : "WHERE"}
+    ${whereClause ? `WHERE (${whereClause.replace(/^WHERE\s+/i, "")}) AND` : "WHERE"}
       ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
     ORDER BY ABS("${column}" - ${String((q1 + q3) / 2)}) DESC
     LIMIT ${String(effectiveMax)}

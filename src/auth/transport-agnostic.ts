@@ -10,6 +10,8 @@ import type { TokenValidator } from "./token-validator.js";
 import {
   TokenMissingError,
   InvalidTokenError,
+  TokenExpiredError,
+  InvalidSignatureError,
   InsufficientScopeError,
 } from "./errors.js";
 import { hasScope as checkScope } from "./scopes.js";
@@ -122,7 +124,11 @@ export function formatOAuthError(error: unknown): {
     };
   }
 
-  if (error instanceof InvalidTokenError) {
+  if (
+    error instanceof InvalidTokenError ||
+    error instanceof TokenExpiredError ||
+    error instanceof InvalidSignatureError
+  ) {
     return {
       status: 401,
       body: {

@@ -461,10 +461,6 @@ export const CronCleanupHistorySchema = z.preprocess(
       jobId: z.unknown().optional(),
     })
     .transform((data, ctx) => {
-      const rawDays = data.olderThanDays as unknown;
-      const coercedDays =
-        rawDays !== undefined && rawDays !== null ? Number(rawDays) : undefined;
-
       // Coerce jobId through CoercibleJobId for type safety
       const rawJobId = data.jobId;
       let parsedJobId: number | undefined;
@@ -485,10 +481,7 @@ export const CronCleanupHistorySchema = z.preprocess(
       }
 
       return {
-        olderThanDays:
-          coercedDays !== undefined && !isNaN(coercedDays)
-            ? coercedDays
-            : undefined,
+        olderThanDays: data.olderThanDays,
         jobId: parsedJobId,
       };
     }),

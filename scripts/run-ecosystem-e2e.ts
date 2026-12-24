@@ -49,8 +49,15 @@ function runPlaywrightEcosystem(): number {
     execFileSync(cmd, args, { stdio: "inherit", windowsHide: true });
     return 0;
   } catch (err: unknown) {
-    const status = (err as { status?: number }).status;
-    return typeof status === "number" ? status : 1;
+    if (
+      typeof err === "object" &&
+      err !== null &&
+      "status" in err &&
+      typeof err.status === "number"
+    ) {
+      return err.status;
+    }
+    return 1;
   }
 }
 

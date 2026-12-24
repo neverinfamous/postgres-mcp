@@ -41,14 +41,34 @@ function preprocessListInfoParams(input: unknown): unknown {
     result["table"] = parts[1] ?? result["table"];
   }
 
-  // Safe numeric coercion for limit (Optional Numeric Param Relaxation Pattern)
+  // Forward limit unchanged to PartitionLimitSchema for strict validation/rejection
   if (input["limit"] !== undefined) {
-    const n = Number(input["limit"]);
-    result["limit"] = Number.isFinite(n) ? n : undefined;
+    result["limit"] = input["limit"];
   }
 
   return result;
 }
+
+const PartitionLimitSchema = z
+  .preprocess(
+    (val) => {
+      if (val === undefined || val === null) return undefined;
+      if (typeof val === "number") return val;
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (/^[1-9]\d*$/.test(trimmed)) return Number(trimmed);
+      }
+      return val;
+    },
+    z
+      .number()
+      .int("limit must be an integer between 1 and 10000")
+      .min(1, "limit must be an integer between 1 and 10000")
+      .max(10_000, "limit must be an integer between 1 and 10000")
+      .refine(Number.isSafeInteger, "limit must be a safe integer")
+      .optional(),
+  )
+  .optional();
 
 // Base schema for MCP visibility (with alias parameters for Split Schema compliance)
 export const ListPartitionsSchemaBase = z.object({
@@ -57,13 +77,16 @@ export const ListPartitionsSchemaBase = z.object({
   parentTable: z.string().optional().describe("Alias for table"),
   name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name"),
-  limit: z.number().optional().describe("Maximum partitions to return"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum partitions to return"),
 });
 
 // Preprocessed schema for handler parsing (with alias support)
 export const ListPartitionsSchema = z.preprocess(
   preprocessListInfoParams,
-  ListPartitionsSchemaBase.refine(
+  ListPartitionsSchemaBase.extend({ limit: PartitionLimitSchema }).refine(
     (data) =>
       data.table !== undefined ||
       data.parent !== undefined ||
@@ -83,13 +106,16 @@ export const PartitionInfoSchemaBase = z.object({
   parentTable: z.string().optional().describe("Alias for table"),
   name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name"),
-  limit: z.number().optional().describe("Maximum partitions to return"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum partitions to return"),
 });
 
 // Preprocessed schema for handler parsing (with alias support)
 export const PartitionInfoSchema = z.preprocess(
   preprocessListInfoParams,
-  PartitionInfoSchemaBase.refine(
+  PartitionInfoSchemaBase.extend({ limit: PartitionLimitSchema }).refine(
     (data) =>
       data.table !== undefined ||
       data.parent !== undefined ||

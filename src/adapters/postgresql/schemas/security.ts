@@ -185,21 +185,21 @@ export const SensitiveTablesSchema = z.preprocess(
 /**
  * pg_security_ssl_status — SSL/TLS connection status
  */
-export const SSLStatusSchemaBase = z.object({}).strict();
+export const SSLStatusSchemaBase = z.object({});
 
 export const SSLStatusSchema = z.preprocess(
   defaultToEmpty,
-  SSLStatusSchemaBase,
+  z.object({}).strict(),
 );
 
 /**
  * pg_security_encryption_status — encryption configuration
  */
-export const EncryptionStatusSchemaBase = z.object({}).strict();
+export const EncryptionStatusSchemaBase = z.object({});
 
 export const EncryptionStatusSchema = z.preprocess(
   defaultToEmpty,
-  EncryptionStatusSchemaBase,
+  z.object({}).strict(),
 );
 
 /**

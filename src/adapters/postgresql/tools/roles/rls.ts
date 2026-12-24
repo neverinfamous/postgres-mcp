@@ -2,7 +2,6 @@
  * PostgreSQL Role Management - Row-Level Security (RLS) Tools
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { QueryError, ValidationError } from "../../../../types/errors.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
@@ -113,9 +112,6 @@ async function handleRoleRlsEnable(
       forced: asBoolean(stateRow?.["rls_forced"], force),
     };
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });
   }
 }
@@ -231,9 +227,6 @@ async function handleRoleRlsPolicies(
       count: policies.length,
     };
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_role_rls_policies" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_role_rls_policies" });
   }
 }
