@@ -109,10 +109,12 @@ async function fetchBlockingSummary(
       : blockingResult.rows;
 
     const fencePeerSql = (raw: unknown): string => {
-      const sanitized = sanitizeLogText(redactPgSqlLiterals(toStr(raw))).substring(0, 100);
+      const sanitized = sanitizeLogText(
+        redactPgSqlLiterals(toStr(raw).slice(0, 8192)),
+      ).substring(0, 100);
       if (sanitized === "") return "";
       rawUntrusted.push(sanitized);
-      return fenceUntrustedContent(sanitized, undefined, nonce);
+      return fenceUntrustedContent(sanitized, 4096, nonce);
     };
 
     const blockingRelationships = slicedRows.map((row) => ({
@@ -192,10 +194,12 @@ function sanitizeActivityRow(
   }
   const rawPreview = out["query_preview"];
   if (typeof rawPreview !== "string") return out;
-  const cleaned = sanitizeLogText(redactPgSqlLiterals(rawPreview)).substring(0, 200);
+  const cleaned = sanitizeLogText(
+    redactPgSqlLiterals(rawPreview.slice(0, 8192)),
+  ).substring(0, 200);
   if (cleaned !== "") rowUntrusted.push(cleaned);
   out["query_preview"] =
-    cleaned === "" ? "" : fenceUntrustedContent(cleaned, undefined, nonce);
+    cleaned === "" ? "" : fenceUntrustedContent(cleaned, 4096, nonce);
   return out;
 }
 

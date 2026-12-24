@@ -54,7 +54,7 @@ interface PartmanResourceData {
   maintenanceScheduled: boolean;
   maintenanceJobCount: number;
   maintenanceMethod?: "pg_cron" | "external_or_none" | "unknown";
-  truncated?: boolean;
+  truncated: boolean;
   recommendations: string[];
   error?: string;
 }
@@ -69,6 +69,7 @@ function createEmptyPartmanData(): PartmanResourceData {
     healthIssues: [],
     maintenanceScheduled: false,
     maintenanceJobCount: 0,
+    truncated: false,
     recommendations: [],
   };
 }
@@ -271,6 +272,48 @@ function fencePartmanResult(
   };
 }
 
+// [INVARIANT]: Mutates `result` in place, enforces the 200-partition-set truncation boundary, and captures errors into sanitized `result.error` + `recommendations` without throwing.
+async function populatePartmanData(
+  adapter: PostgresAdapter,
+  partmanSchema: string,
+  result: PartmanResourceData,
+): Promise<void> {
+  try {
+    const fetchedConfigs = await fetchPartitionConfigs(adapter, partmanSchema);
+    result.partitionSets = fetchedConfigs.partitionSets;
+    result.partitionSetCount = result.partitionSets.length;
+    result.truncated = fetchedConfigs.truncated;
+    if (fetchedConfigs.truncated) {
+      result.recommendations.push(
+        "Partition set analysis stopped at 200 partition sets (additional partition sets were not inspected).",
+      );
+    }
+    await Promise.allSettled([
+      collectAllPartitionSetInfo(adapter, result.partitionSets, result),
+      checkMaintenanceScheduling(adapter, result),
+    ]);
+
+    if (result.partitionSetCount === 0) {
+      result.recommendations.push(
+        "No partition sets configured. Use pg_partman_create_parent to create managed partitions.",
+      );
+    }
+  } catch (err: unknown) {
+    const message = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
+    const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
+    logger.warn("pg_partman resource query failed", {
+      error: sanitized.slice(0, 1024),
+    });
+    result.error = sanitized;
+    result.recommendations.push(
+      "Error querying pg_partman data. Check permissions on partman schema tables.",
+    );
+  }
+}
+
 export function createPartmanResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -297,8 +340,8 @@ export function createPartmanResource(
           "pg_partman extension is not installed. Use pg_partman_create_extension to enable automated partition management.",
         );
         return stringifyWithTokenEstimate(
-        fencePartmanResult(result, createResponseFenceNonce()),
-      );
+          fencePartmanResult(result, createResponseFenceNonce()),
+        );
       }
 
       result.extensionInstalled = true;
@@ -310,43 +353,7 @@ export function createPartmanResource(
       const partmanSchema =
         typeof partmanSchemaRaw === "string" ? partmanSchemaRaw : "partman";
 
-      try {
-        const fetchedConfigs = await fetchPartitionConfigs(
-          adapter,
-          partmanSchema,
-        );
-        result.partitionSets = fetchedConfigs.partitionSets;
-        result.partitionSetCount = result.partitionSets.length;
-        if (fetchedConfigs.truncated) {
-          result.truncated = true;
-          result.recommendations.push(
-            "Partition set analysis stopped at 200 partition sets (additional partition sets were not inspected).",
-          );
-        }
-        await Promise.allSettled([
-          collectAllPartitionSetInfo(adapter, result.partitionSets, result),
-          checkMaintenanceScheduling(adapter, result),
-        ]);
-
-        if (result.partitionSetCount === 0) {
-          result.recommendations.push(
-            "No partition sets configured. Use pg_partman_create_parent to create managed partitions.",
-          );
-        }
-      } catch (err: unknown) {
-        const message = (err instanceof Error ? err.message : String(err)).slice(
-          0,
-          8192,
-        );
-        const sanitized = sanitizeLogText(redactPgSqlLiterals(message));
-        logger.warn("pg_partman resource query failed", {
-          error: sanitized.slice(0, 1024),
-        });
-        result.error = sanitized;
-        result.recommendations.push(
-          "Error querying pg_partman data. Check permissions on partman schema tables.",
-        );
-      }
+      await populatePartmanData(adapter, partmanSchema, result);
 
       return stringifyWithTokenEstimate(
         fencePartmanResult(result, createResponseFenceNonce()),

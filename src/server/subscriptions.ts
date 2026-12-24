@@ -164,6 +164,20 @@ export function setupSubscriptions(
   });
 }
 
+// [INVARIANT]: Hashes only `connected | error | version | database` (excluding volatile metrics) so `resources/updated` fires only on health/connection transitions.
+async function computeHealthFingerprint(
+  adapter: DatabaseAdapter,
+): Promise<string> {
+  const health = adapter.isConnected()
+    ? await adapter.getHealth()
+    : { connected: false, error: "Not connected" };
+  const dbName =
+    typeof health.details?.["database"] === "string"
+      ? health.details["database"]
+      : "";
+  return `${String(health.connected)}|${health.error ?? ""}|${health.version ?? ""}|${dbName}`;
+}
+
 /**
  * Poll `postgres://health` only when at least one subscriber is active,
  * emitting notifications only when connection/health status actually changes.
@@ -195,14 +209,7 @@ export function startHealthSubscriptionPoller(
 
     void (async () => {
       try {
-        const health = adapter.isConnected()
-          ? await adapter.getHealth()
-          : { connected: false, error: "Not connected" };
-        const dbName =
-          typeof health.details?.["database"] === "string"
-            ? health.details["database"]
-            : "";
-        const fp = `${String(health.connected)}|${health.error ?? ""}|${health.version ?? ""}|${dbName}`;
+        const fp = await computeHealthFingerprint(adapter);
         if (lastFingerprint === null) {
           lastFingerprint = fp;
           return;

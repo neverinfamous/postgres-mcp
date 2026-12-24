@@ -10,7 +10,7 @@ const PGCRON_INTRO = `## pg_cron Overview
 
 pg_cron enables scheduling SQL commands using familiar cron syntax directly in PostgreSQL:
 - No external scheduler needed
-- Jobs run as database superuser
+- Jobs run as the scheduling database role (or the configured \`username\` in \`cron.job\`)
 - Supports cross-database scheduling
 - Persistent job history
 

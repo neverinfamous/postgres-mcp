@@ -1495,6 +1495,8 @@ describe("ecosystem, restore, docstore, filtered tool index, and prototype safet
       { name: "pg_setup_pgcron", argKey: "useCase" },
       { name: "pg_setup_pgcrypto", argKey: "useCase" },
       { name: "pg_setup_postgis", argKey: "useCase" },
+      { name: "pg_setup_partman", argKey: "partitionType" },
+      { name: "pg_setup_partman", argKey: "interval" },
     ];
     for (const { name, argKey } of targetPrompts) {
       const prompt = prompts.find((p) => p.name === name)!;
