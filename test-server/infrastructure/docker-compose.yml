@@ -48,7 +48,7 @@ services:
             "username": "datadog",
             "password": "${DD_PG_PASSWORD:?Set DD_PG_PASSWORD in .env}",
             "dbname": "postgres",
-            "reported_hostname": "${DD_HOSTNAME:-mysql-mcp-wsl2}",
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
             "dbm": true,
             "collect_settings": {"enabled": true},
             "collect_activity_metrics": true,
@@ -190,7 +190,7 @@ services:
       com.datadoghq.ad.instances: |-
         [
           {
-            "reported_hostname": "${DD_HOSTNAME:-mysql-mcp-wsl2}",
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
             "openmetrics_endpoint": "http://postgres-mcp-exporter:3000/metrics",
             "headers": {
               "Authorization": "Bearer ${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}"
@@ -252,7 +252,7 @@ services:
             "port": 6432,
             "username": "postgres",
             "password": "${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}",
-            "reported_hostname": "${DD_HOSTNAME:-mysql-mcp-wsl2}",
+            "reported_hostname": "${DD_HOSTNAME:-db-ecosystem-wsl2}",
             "tags": ["service:pgbouncer", "env:development"]
           }
         ]
