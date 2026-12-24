@@ -12,6 +12,6 @@
 2. With `--patroni-url`: `pg_patroni_status({})`, `pg_patroni_cluster({})`, `pg_patroni_health({check: "primary"})` (200 or 503 parsed cleanly), `pg_patroni_history({})`
 3. `pg_patroni_config({})` → verify `authentication`/`superuser`/`replication`/`password` keys are `[REDACTED]`
 4. `pg_patroni_pause({})` & `pg_patroni_resume({})` → verify `{success: true}` (or structured `PATRONI_*` error)
-5. 🔴 `pg_patroni_failover({candidate: "node2"})` (missing `confirm: true`) → structured handler error `{success: false, error, code, category, recoverable}`
-6. 🔴 `pg_patroni_reinitialize({member: "node2"})` (missing `confirm: true`) → structured handler error `{success: false, error, code, category, recoverable}`
-7. 🔴 `pg_patroni_switchover({})` → structured validation error `{success: false, error: "Validation error: ...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+5. 🔴 `pg_patroni_failover({candidate: "node2"})` (missing `confirm`) → MCP SDK input validation error (`confirm: Invalid input: expected boolean, received undefined`); `pg_patroni_failover({candidate: "node2", confirm: false})` → structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+6. 🔴 `pg_patroni_reinitialize({})` (missing `confirm`; schema accepts `force`, `confirm`, `memberIndex` — no `member` param) → MCP SDK input validation error (`confirm: Invalid input: expected boolean, received undefined`); `pg_patroni_reinitialize({confirm: false})` → structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+7. 🔴 `pg_patroni_switchover({})` (missing `leader`) → MCP SDK input validation error (`leader: Invalid input: expected string, received undefined`)
