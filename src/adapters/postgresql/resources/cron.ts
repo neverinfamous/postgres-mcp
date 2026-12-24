@@ -58,6 +58,7 @@ interface CronResourceData {
     lastFailure: string;
     failureCount: number;
   }[];
+  failedJobsTruncated: boolean;
   untrustedCommandDigest?: string;
   error?: string;
   recommendations: string[];
@@ -73,6 +74,7 @@ function createEmptyCronData(): CronResourceData {
     activeJobCount: 0,
     recentRuns: { total: 0, successful: 0, failed: 0 },
     failedJobs: [],
+    failedJobsTruncated: false,
     recommendations: [],
   };
 }
@@ -278,6 +280,7 @@ async function populateCronData(
     }
   }
   result.failedJobs = runDetails.failedJobs;
+  result.failedJobsTruncated = runDetails.failedJobsTruncated;
 
   const untrustedCommands = [...jobUntrusted, ...failedUntrusted];
   if (untrustedCommands.length > 0) {

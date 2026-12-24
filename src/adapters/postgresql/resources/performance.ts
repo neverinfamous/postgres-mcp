@@ -113,7 +113,7 @@ function buildPerformanceRecommendations(
   return recommendations;
 }
 
-// [INVARIANT]: Scope pg_stat_statements to current_user and bound SQL text to 4096 chars before client-side literal redaction and per-response nonce fencing.
+// [INVARIANT]: Scope pg_stat_statements to current_user and bound SQL text to 8193 chars before client-side 8192-char literal redaction and per-response nonce fencing.
 async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
   topQueries: QueryResult;
   slowQueries: QueryResult;
@@ -122,7 +122,7 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
 }> {
   const combined = await adapter.executeQuery(`
     WITH base AS MATERIALIZED (
-      SELECT queryid, dbid, LEFT(query, 4096) as query, calls,
+      SELECT queryid, dbid, LEFT(query, 8193) as query, calls,
              total_exec_time, mean_exec_time, stddev_exec_time, rows,
              shared_blks_hit, shared_blks_read
       FROM pg_stat_statements
@@ -139,7 +139,7 @@ async function queryPerformanceStats(adapter: PostgresAdapter): Promise<{
                round(stddev_exec_time::numeric, 2) as stddev_time_ms,
                rows,
                round(100.0 * shared_blks_hit / NULLIF(shared_blks_hit + shared_blks_read, 0), 2) as cache_hit_pct
-        FROM base ORDER BY total_exec_time DESC, calls DESC, queryid, dbid LIMIT 20
+        FROM base ORDER BY total_exec_time DESC, calls DESC, queryid, dbid LIMIT 21
       ) sub
     ),
     slow_q AS (
@@ -193,8 +193,12 @@ async function fetchPerformanceMetrics(
   const { topQueries, slowQueries, highCostQueries, summary } =
     await queryPerformanceStats(adapter);
 
+  const topTruncated = (topQueries.rows?.length ?? 0) > 20;
   const slowTruncated = (slowQueries.rows?.length ?? 0) > 10;
   const highCostTruncated = (highCostQueries.rows?.length ?? 0) > 10;
+  const boundedTopRows = topTruncated
+    ? topQueries.rows?.slice(0, 20)
+    : topQueries.rows;
   const boundedSlowRows = slowTruncated
     ? slowQueries.rows?.slice(0, 10)
     : slowQueries.rows;
@@ -204,7 +208,7 @@ async function fetchPerformanceMetrics(
 
   const nonce = createResponseFenceNonce();
   const untrustedQueries: string[] = [];
-  const sanitizedTop = sanitizeQueryPreviewRows(topQueries.rows, untrustedQueries, nonce);
+  const sanitizedTop = sanitizeQueryPreviewRows(boundedTopRows, untrustedQueries, nonce);
   const sanitizedSlow = sanitizeQueryPreviewRows(boundedSlowRows, untrustedQueries, nonce);
   const sanitizedHighCost = sanitizeQueryPreviewRows(boundedHighCostRows, untrustedQueries, nonce);
 
@@ -220,6 +224,7 @@ async function fetchPerformanceMetrics(
     extensionStatus: "installed",
     summary: summary.rows?.[0] ?? {},
     topQueries: sanitizedTop,
+    topTruncated,
     slowQueries: sanitizedSlow,
     slowTruncated,
     highCostQueries: sanitizedHighCost,
@@ -292,6 +297,7 @@ export function createPerformanceResource(
             "Error querying pg_stat_statements data. Check permissions or ensure pg_stat_statements is in shared_preload_libraries.",
           summary: {},
           topQueries: [],
+          topTruncated: false,
           slowQueries: [],
           slowTruncated: false,
           highCostQueries: [],

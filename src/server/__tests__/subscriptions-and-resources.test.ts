@@ -31,6 +31,7 @@ import { getPostgresResources } from "../../adapters/postgresql/resources/index.
 import { parseToolFilter } from "../../filtering/tool-filter.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
 import { insightsManager } from "../../utils/insights-manager.js";
+import { logger } from "../../utils/logger.js";
 import {
   SubscriptionManager,
   MAX_SUBSCRIPTIONS_PER_SESSION,
@@ -585,6 +586,48 @@ describe("SubscriptionManager Optimization & Hardening", () => {
       mgr.unsubscribe("postgres://health", "s1");
       expect(vi.getTimerCount()).toBe(0);
     } finally {
+      stopPoller();
+      mgr.dispose();
+    }
+  });
+
+  it("redacts SQL literals and strips control characters in health subscription poll failure logs", async () => {
+    vi.useFakeTimers();
+    const server = new McpServer(
+      { name: "test-health-poll-redact", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+    const healthSpy = vi
+      .fn<() => Promise<{ connected: boolean; error?: string }>>()
+      .mockRejectedValueOnce(
+        new Error(
+          "SELECT * FROM users WHERE password = 'supersecret'\r\ninjected line",
+        ),
+      );
+    const adapter = {
+      isConnected: () => true,
+      getHealth: healthSpy,
+    } as unknown as DatabaseAdapter;
+    const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server);
+
+    const stopPoller = startHealthSubscriptionPoller(adapter, mgr, 1000);
+    try {
+      mgr.subscribe("postgres://health", "s1");
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      const loggedContext = warnSpy.mock.calls[0]?.[1] as
+        | Record<string, unknown>
+        | undefined;
+      expect(typeof loggedContext?.["error"]).toBe("string");
+      const errText = loggedContext?.["error"] as string;
+      expect(errText).not.toContain("supersecret");
+      expect(errText).not.toMatch(/[\r\n\t]/);
+      expect(errText).toContain("injected line");
+    } finally {
+      warnSpy.mockRestore();
       stopPoller();
       mgr.dispose();
     }

@@ -299,7 +299,7 @@ function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
         const group = tool.group;
         const groupTools = grouped.get(group) ?? [];
         const firstSentence =
-          tool.description.split(".")[0] ?? tool.description;
+          tool.description.split(/\.\s+/)[0] ?? tool.description;
         groupTools.push({
           name: tool.name,
           desc: firstSentence,

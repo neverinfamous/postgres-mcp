@@ -312,7 +312,9 @@ export function createSetupPgcryptoPrompt(): PromptDefinition {
       const useCase = Object.hasOwn(PGCRYPTO_USE_CASES, rawUseCase)
         ? rawUseCase
         : "password_hashing";
-      const title = PGCRYPTO_TITLES[useCase] ?? "Password Hashing";
+      const title = Object.hasOwn(PGCRYPTO_TITLES, useCase)
+        ? (PGCRYPTO_TITLES[useCase] ?? "Password Hashing")
+        : "Password Hashing";
       const section = PGCRYPTO_USE_CASES[useCase] ?? "";
 
       const sections = [PGCRYPTO_INTRO, section, PGCRYPTO_FOOTER]

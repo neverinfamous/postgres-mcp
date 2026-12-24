@@ -12,24 +12,12 @@ import type {
 import { MEDIUM_PRIORITY } from "../../../utils/resource-annotations.js";
 import { toStr } from "../../../utils/query-helpers.js";
 import { asNumber } from "../../../utils/type-guards.js";
-import {
-  InvalidIdentifierError,
-  quoteCatalogIdentifier,
-} from "../../../utils/identifiers.js";
+import { tryQuoteCatalogTarget } from "../../../utils/resource-suggestions.js";
 import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
-
-function tryQuoteTableTarget(schema: string, tableName: string): string | null {
-  try {
-    return `${quoteCatalogIdentifier(schema)}.${quoteCatalogIdentifier(tableName)}`;
-  } catch (err: unknown) {
-    if (err instanceof InvalidIdentifierError) return null;
-    throw err;
-  }
-}
 
 interface StatsRecommendation {
   priority: "HIGH" | "MEDIUM" | "INFO";
@@ -86,7 +74,7 @@ function buildStatsRecommendations(
     if (table.live_tuples <= 100) continue;
 
     if (pctStale > 20) {
-      const quoted = tryQuoteTableTarget(table.schemaname, table.table_name);
+      const quoted = tryQuoteCatalogTarget(table.schemaname, table.table_name);
       recommendations.push({
         priority: "HIGH",
         table: `${table.schemaname}.${table.table_name}`,
@@ -96,7 +84,7 @@ function buildStatsRecommendations(
         reason: "Stale statistics may lead to poor query plans",
       });
     } else if (pctStale > 10) {
-      const quoted = tryQuoteTableTarget(table.schemaname, table.table_name);
+      const quoted = tryQuoteCatalogTarget(table.schemaname, table.table_name);
       recommendations.push({
         priority: "MEDIUM",
         table: `${table.schemaname}.${table.table_name}`,

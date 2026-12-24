@@ -182,11 +182,15 @@ export function createSetupPostgisPrompt(): PromptDefinition {
         useCase === "distance_calc"
           ? "Geography for global/spherical distance calculations"
           : "Geography (used in the example below) or Geometry for projected local analysis";
-      const target =
-        POSTGIS_INDEX_TARGETS[useCase] ?? {
-          table: "locations",
-          column: "location",
-        };
+      const target = Object.hasOwn(POSTGIS_INDEX_TARGETS, useCase)
+        ? (POSTGIS_INDEX_TARGETS[useCase] ?? {
+            table: "locations",
+            column: "location",
+          })
+        : {
+            table: "locations",
+            column: "location",
+          };
       const example = POSTGIS_USE_CASES[useCase] ?? "";
       const indexSection = `
 ### 4. Create Spatial Index

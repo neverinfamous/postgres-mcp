@@ -13,7 +13,10 @@ import {
   type SubscriptionManager,
 } from "./subscription-manager.js";
 import { isRecord } from "../utils/type-guards.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  redactPgSqlLiterals,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { getAuthContext } from "../auth/auth-context.js";
 import {
@@ -208,9 +211,12 @@ export function startHealthSubscriptionPoller(
           await subscriptionManager.notifyResourceUpdated("postgres://health");
         }
       } catch (error: unknown) {
+        const rawError = (
+          error instanceof Error ? error.message : String(error)
+        ).slice(0, 8192);
         logger.warn("Health subscription poll failed", {
           module: "RESOURCES",
-          error: error instanceof Error ? error.message : String(error),
+          error: sanitizeLogText(redactPgSqlLiterals(rawError)),
         });
       } finally {
         inFlight = false;

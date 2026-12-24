@@ -632,6 +632,9 @@ describe("Stats Resource", () => {
     );
     expect(resource.uri).toBe("postgres://stats");
     expect(resource.name).toBe("Database Statistics");
+    expect(resource.mimeType).toBe("application/json");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
   });
 
   it("should report truncated=false at 50 rows and truncated=true at 51 rows (LIMIT 51 sentinel)", async () => {
@@ -3720,6 +3723,75 @@ describe("Performance Resource", () => {
     );
   });
 
+  it("should enforce topTruncated sentinel (20 vs 21) and LEFT(query, 8193) in performance SQL", async () => {
+    const makeTop = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        query_preview: `SELECT ${String(i)}`,
+        calls: 10,
+        total_time_ms: 15000,
+        mean_time_ms: 1500,
+        stddev_time_ms: 0,
+        rows: 1,
+        cache_hit_pct: 100,
+      }));
+    const resource = createPerformanceResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            top_queries: makeTop(20),
+            slow_queries: [],
+            high_cost_queries: [],
+            summary: {
+              total_queries: 20,
+              total_calls: 200,
+              total_time_ms: 300000,
+              avg_time_ms: 1500,
+            },
+          },
+        ],
+      });
+    const exact = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { topQueries: unknown[]; topTruncated: boolean };
+
+    const sqlExecuted = String(mockAdapter.executeQuery.mock.calls[1]?.[0] ?? "");
+    expect(sqlExecuted).toContain("LEFT(query, 8193)");
+    expect(sqlExecuted).toContain("LIMIT 21");
+    expect(exact.topQueries).toHaveLength(20);
+    expect(exact.topTruncated).toBe(false);
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            top_queries: makeTop(21),
+            slow_queries: [],
+            high_cost_queries: [],
+            summary: {
+              total_queries: 21,
+              total_calls: 210,
+              total_time_ms: 315000,
+              avg_time_ms: 1500,
+            },
+          },
+        ],
+      });
+    const truncated = (await resource.handler(
+      "postgres://performance",
+      mockContext,
+    )) as { topQueries: unknown[]; topTruncated: boolean };
+
+    expect(truncated.topQueries).toHaveLength(20);
+    expect(truncated.topTruncated).toBe(true);
+  });
+
   it("should handle buildNoQueryData branches when topQueries is empty", async () => {
     const emptyStatsRow = {
       rows: [
@@ -6260,6 +6332,8 @@ describe("Pool Resource", () => {
     expect(resource.uri).toBe("postgres://pool");
     expect(resource.name).toBe("Connection Pool");
     expect(resource.mimeType).toBe("application/json");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
   });
 
   it("should return error when pool is not initialized", async () => {
@@ -6692,7 +6766,8 @@ describe("Stats Resource toStr/toNum helper branches", () => {
 
     // Should have properly converted string to number
     expect(result.tableStats).toHaveLength(1);
-    expect(typeof result.tableStats[0].live_tuples).toBe("number");
+    expect(result.tableStats[0].live_tuples).toBe(5000);
+    expect(result.tableStats[0].n_mod_since_analyze).toBe(250);
   });
 
   it("should handle null/undefined in toNum (fallback to 0)", async () => {
