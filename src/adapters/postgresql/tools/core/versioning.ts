@@ -239,6 +239,16 @@ async function executeConditionalUpdate(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   const parsed = ConditionalUpdateSchema.parse(params);
+  if (
+    typeof parsed.expectedVersion !== "number" ||
+    !Number.isSafeInteger(parsed.expectedVersion) ||
+    parsed.expectedVersion < 1
+  ) {
+    throw new ValidationError(
+      "expectedVersion must be a positive safe integer (>= 1)",
+    );
+  }
+  const expectedVersion = parsed.expectedVersion;
   const qualifiedTable = sanitizeTableName(parsed.table, parsed.schema);
   const qualifiedLabel = `${parsed.schema}.${parsed.table}`;
   const quotedVersion = sanitizeIdentifier(parsed.column);
@@ -262,7 +272,7 @@ async function executeConditionalUpdate(
   const updateRes = await adapter.executeWriteQuery(updateSql, [
     ...setSpec.params,
     ...filterSpec.params,
-    parsed.expectedVersion,
+    expectedVersion,
   ]);
 
   const updatedRow = updateRes.rows?.[0];
@@ -284,7 +294,7 @@ async function executeConditionalUpdate(
     checkRes.rows ?? [],
     qualifiedLabel,
     parsed.column,
-    parsed.expectedVersion,
+    expectedVersion,
   );
 }
 

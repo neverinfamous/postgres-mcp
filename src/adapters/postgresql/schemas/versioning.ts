@@ -134,6 +134,7 @@ export const CheckVersionSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
   filter: z
     .record(z.string(), z.unknown())
+    .optional()
     .describe("Key-value equality filter uniquely identifying the row (e.g., { id: 42 })"),
   column: z
     .string()
@@ -150,7 +151,7 @@ export const CheckVersionSchema = z
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
     schema: d.schema ?? "public",
-    filter: d.filter,
+    filter: d.filter ?? {},
     column: d.column ?? "_version",
     select: d.select,
   }))
@@ -186,6 +187,7 @@ export const ConditionalUpdateSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
   filter: z
     .record(z.string(), z.unknown())
+    .optional()
     .describe("Key-value equality filter uniquely identifying the target row"),
   data: z
     .record(z.string(), z.unknown())
@@ -197,8 +199,7 @@ export const ConditionalUpdateSchemaBase = z.object({
     .describe("Alias for data"),
   expectedVersion: z
     .number()
-    .int()
-    .min(1)
+    .optional()
     .describe("Expected current row version; update fails with ConflictError on mismatch"),
   column: z
     .string()
@@ -215,7 +216,7 @@ export const ConditionalUpdateSchema = z
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
     schema: d.schema ?? "public",
-    filter: d.filter,
+    filter: d.filter ?? {},
     data: d.data ?? d.values ?? {},
     expectedVersion: d.expectedVersion,
     column: d.column ?? "_version",
@@ -229,7 +230,16 @@ export const ConditionalUpdateSchema = z
   })
   .refine((d) => Object.keys(d.data).length > 0, {
     error: "data (or values alias) must contain at least one column to update",
-  });
+  })
+  .refine(
+    (d) =>
+      typeof d.expectedVersion === "number" &&
+      Number.isSafeInteger(d.expectedVersion) &&
+      d.expectedVersion >= 1,
+    {
+      error: "expectedVersion must be a positive safe integer (>= 1)",
+    },
+  );
 
 export const ConditionalUpdateOutputSchema = z
   .object({

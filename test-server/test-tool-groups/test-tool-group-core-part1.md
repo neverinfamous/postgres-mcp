@@ -269,7 +269,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 25. 🔴 `pg_list_tables({schema: "nonexistent_schema_xyz"})` → either empty results or `{success: false}` — not raw MCP error
 26. 🔴 `pg_describe_table({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` mentioning table name
 27. 🔴 `pg_describe_table({table: "test_schema.order_seq"})` → `{success: false, error: "..."}` mentioning "sequence" (not a table)
-28. 🔴 `pg_list_objects({type: "invalid_type"})` → `{success: false, error: "Validation error: ..."}` — NOT raw MCP `-32602` output validation error
+28. 🔴 `pg_list_objects({type: "invalid_type"})` → `{success: false, code: "VALIDATION_ERROR", error: "Invalid type(s): ..."}` — NOT raw MCP `-32602` output validation error
 29. 🔴 `pg_drop_index({name: "nonexistent_index_xyz"})` → `{success: false, error: "..."}` handler error with hint
 
 **Zod validation error paths (🔴 — verify `"Validation error: ..."` format, NOT raw JSON array):**
@@ -305,7 +305,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 **Optimistic Concurrency Control (OCC) tools:**
 
 58. `pg_enable_versioning({table: "temp_occ"})` (after creating `temp_occ(id INT PRIMARY KEY, name TEXT)`) → `{success: true}` (adds `_version` column/trigger)
-59. `pg_check_version({table: "temp_occ", id: 1})` → returns current version metadata
-60. `pg_conditional_update({table: "temp_occ", id: 1, expectedVersion: 1, data: {name: "updated"}})` → `{success: true, version: 2}`
-61. 🔴 `pg_conditional_update({table: "temp_occ", id: 1, expectedVersion: 1, data: {name: "stale"}})` → `{success: false, error: "...", code: "...", category: "...", recoverable: true}` (version conflict)
+59. `pg_check_version({table: "temp_occ", filter: {id: 1}})` → returns current version metadata
+60. `pg_conditional_update({table: "temp_occ", filter: {id: 1}, expectedVersion: 1, data: {name: "updated"}})` → `{success: true, updated: true, newVersion: 2}`
+61. 🔴 `pg_conditional_update({table: "temp_occ", filter: {id: 1}, expectedVersion: 1, data: {name: "stale"}})` → `{success: false, error: "...", code: "VERSION_CONFLICT", category: "conflict", recoverable: true}` (version conflict)
 62. `pg_disable_versioning({table: "temp_occ"})` → `{success: true}` (then `DROP TABLE temp_occ`)
