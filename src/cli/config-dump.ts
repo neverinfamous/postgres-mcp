@@ -53,10 +53,13 @@ function buildRedactedServerDump(
   const authToken =
     rejectBlankCliOption(options.authToken, "--auth-token") ??
     nonEmptyEnv(env["MCP_AUTH_TOKEN"]);
+  const transport = resolveTransportOption(options.transport, env);
+  // [INVARIANT]: Keep stdio serverHost on loopback unless --server-host is explicit (matches buildStdioMetricsOptions).
   const serverHost =
     rejectBlankCliOption(options.serverHost, "--server-host") ??
-    nonEmptyEnv(env["MCP_HOST"]) ??
-    nonEmptyEnv(env["HOST"]) ??
+    (transport === "http"
+      ? (nonEmptyEnv(env["MCP_HOST"]) ?? nonEmptyEnv(env["HOST"]))
+      : undefined) ??
     "127.0.0.1";
   const toolFilter =
     rejectBlankCliOption(options.toolFilter, "--tool-filter") ??
@@ -64,7 +67,7 @@ function buildRedactedServerDump(
     nonEmptyEnv(env["MCP_TOOL_FILTER"]) ??
     null;
   return {
-    transport: resolveTransportOption(options.transport, env),
+    transport,
     port: resolveDumpPort(options.port, env["PORT"], "--port", "PORT", 3000),
     serverHost: sanitizeLogText(serverHost),
     toolFilter: toolFilter !== null ? sanitizeLogText(toolFilter) : null,

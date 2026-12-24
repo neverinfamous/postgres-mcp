@@ -226,6 +226,48 @@ describe("CLI Hardening: Audit Options, Config File & Dump Parity", () => {
     expect(audit["enabled"]).toBe(true);
     expect(audit["logPath"]).toBe("/var/log/pg-mcp/audit.jsonl");
   });
+
+  it("ignores ambient MCP_HOST/HOST in stdio --dump-config but honors them in http mode", () => {
+    const stdioDefault = buildRedactedConfigDump(
+      {},
+      { MCP_HOST: "0.0.0.0", HOST: "::" },
+    );
+    expect((stdioDefault["server"] as Record<string, unknown>)["serverHost"]).toBe(
+      "127.0.0.1",
+    );
+
+    const stdioExplicit = buildRedactedConfigDump(
+      { transport: "stdio", serverHost: "127.0.0.2" },
+      { MCP_HOST: "0.0.0.0", HOST: "::" },
+    );
+    expect((stdioExplicit["server"] as Record<string, unknown>)["serverHost"]).toBe(
+      "127.0.0.2",
+    );
+
+    const httpMcpHost = buildRedactedConfigDump(
+      { transport: "http" },
+      { MCP_HOST: "0.0.0.0", HOST: "::" },
+    );
+    expect((httpMcpHost["server"] as Record<string, unknown>)["serverHost"]).toBe(
+      "0.0.0.0",
+    );
+
+    const httpHostFallback = buildRedactedConfigDump(
+      { transport: "http" },
+      { HOST: "10.0.0.5" },
+    );
+    expect(
+      (httpHostFallback["server"] as Record<string, unknown>)["serverHost"],
+    ).toBe("10.0.0.5");
+
+    const httpExplicit = buildRedactedConfigDump(
+      { transport: "http", serverHost: "192.168.1.10" },
+      { MCP_HOST: "0.0.0.0", HOST: "::" },
+    );
+    expect((httpExplicit["server"] as Record<string, unknown>)["serverHost"]).toBe(
+      "192.168.1.10",
+    );
+  });
 });
 
 describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
