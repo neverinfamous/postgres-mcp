@@ -312,22 +312,29 @@ export function createAuditInterceptor(
         tokenEstimate = computeErrorTokenEstimate(error);
         throw err;
       } finally {
-        recordOutcomeAndAudit({
-          auditLogger,
-          shouldAudit,
-          scope,
-          requestId,
-          toolName,
-          logAs: options?.logAs,
-          durationMs: Math.round(performance.now() - start),
-          success,
-          error,
-          errorCategory,
-          args,
-          backupRef,
-          inputTokens,
-          tokenEstimate,
-        });
+        try {
+          recordOutcomeAndAudit({
+            auditLogger,
+            shouldAudit,
+            scope,
+            requestId,
+            toolName,
+            logAs: options?.logAs,
+            durationMs: Math.round(performance.now() - start),
+            success,
+            error,
+            errorCategory,
+            args,
+            backupRef,
+            inputTokens,
+            tokenEstimate,
+          });
+        } catch (auditErr) {
+          const msg = sanitizeLogText(auditErr instanceof Error ? auditErr.message : String(auditErr));
+          process.stderr.write(
+            `[audit-interceptor] failed to record audit outcome for ${sanitizeLogText(toolName)}: ${msg}\n`,
+          );
+        }
       }
     },
   };

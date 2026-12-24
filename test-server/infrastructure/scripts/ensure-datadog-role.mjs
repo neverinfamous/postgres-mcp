@@ -39,7 +39,7 @@ const args =
     : ["exec", "-i", "postgres-server", "psql", "-X", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "postgres"];
 
 try {
-  execFileSync(dockerCmd, args, { input: sql, stdio: ["pipe", "inherit", "inherit"] });
+  execFileSync(dockerCmd, args, { input: sql, stdio: ["pipe", "inherit", "inherit"], timeout: 15_000 });
   console.log("✅ Ensured least-privilege `datadog` monitoring role on postgres-server.");
 } catch (err) {
   console.error(`❌ Failed to ensure datadog role: ${err.message}`);
