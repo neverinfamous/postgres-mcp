@@ -15,7 +15,7 @@ import { createVectorClusterTool } from "../adapters/postgresql/tools/vector/clu
 import { getTransactionTools } from "../adapters/postgresql/tools/transactions.js";
 import { createBatchInsertTool } from "../adapters/postgresql/tools/core/convenience.js";
 import { createMigrationRollbackTool } from "../adapters/postgresql/tools/migration/migration-query.js";
-import { createPartmanRunMaintenanceTool } from "../adapters/postgresql/tools/partman/management.js";
+import { createPartmanRunMaintenanceTool } from "../adapters/postgresql/tools/partman/maintenance.js";
 
 function createRecordingContext(onNotify?: (progress: number, total?: number) => void) {
   const events: { progress: number; total?: number; message?: string }[] = [];

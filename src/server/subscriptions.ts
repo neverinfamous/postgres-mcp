@@ -27,7 +27,7 @@ import { isOAuthError } from "../auth/errors.js";
 
 export { parseTableResourceTarget };
 
-export const MAX_SUBSCRIPTION_URI_LENGTH = 512;
+export const MAX_SUBSCRIBE_REQUEST_URI_LENGTH = 512;
 
 export interface SetupSubscriptionsOptions {
   requireSessionId?: boolean | undefined;
@@ -125,7 +125,7 @@ export function setupSubscriptions(
 
   server.server.setRequestHandler("resources/subscribe", (request, ctx) => {
     const uri = request.params.uri;
-    if (uri.length === 0 || uri.length > MAX_SUBSCRIPTION_URI_LENGTH) {
+    if (uri.length === 0 || uri.length > MAX_SUBSCRIBE_REQUEST_URI_LENGTH) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         "Invalid resource URI",
@@ -149,7 +149,7 @@ export function setupSubscriptions(
 
   server.server.setRequestHandler("resources/unsubscribe", (request, ctx) => {
     const uri = request.params.uri;
-    if (uri.length === 0 || uri.length > MAX_SUBSCRIPTION_URI_LENGTH) {
+    if (uri.length === 0 || uri.length > MAX_SUBSCRIBE_REQUEST_URI_LENGTH) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
         "Invalid resource URI",

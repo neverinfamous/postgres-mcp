@@ -20,5 +20,5 @@
 5. `pg_wal_status({})` → verify `{role, currentLsn, currentWalFile, walStats, archiverStats}`
 6. `pg_wal_receiver({})` → verify `{inRecovery: boolean, configured: boolean, receiver}` and zero plaintext passwords in `conninfo`
 7. `pg_logical_replication({})` → verify `{publications, publicationTables, subscriptions, subscriptionStats}` and redacted `subconninfo`
-8. 🔴 `pg_replication_slots({slotType: "invalid"})` → verify MCP SDK input validation error (enum constraint `"physical" | "logical"` on `ReplicationSlotsSchemaBase`)
+8. 🔴 `pg_replication_slots({slotType: "invalid"})` → verify structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (`ReplicationSlotsSchemaBase` types `slotType` as `z.string().optional()`; enum constraint `"physical" | "logical"` runs in `ReplicationSlotsSchema`)
 9. 🔴 `pg_replication_slots({limit: -1})` → verify structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Zod bounds check; `{}` defaults cleanly on optional tools)

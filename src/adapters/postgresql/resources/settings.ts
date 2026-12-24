@@ -243,6 +243,7 @@ export function createSettingsResource(
           "boot_val",
           "reset_val",
           "short_desc",
+          "category",
         ] as const) {
           const val = asNullableString(next[field]);
           if (val !== null) {

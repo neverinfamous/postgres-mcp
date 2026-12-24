@@ -18,7 +18,7 @@ import { createVectorCreateIndexTool } from "../adapters/postgresql/tools/vector
 import { getTransactionTools } from "../adapters/postgresql/tools/transactions.js";
 import { createMigrationApplyTool } from "../adapters/postgresql/tools/migration/migration.js";
 import { createMigrationRollbackTool } from "../adapters/postgresql/tools/migration/migration-query.js";
-import { createPartmanRunMaintenanceTool } from "../adapters/postgresql/tools/partman/management.js";
+import { createPartmanRunMaintenanceTool } from "../adapters/postgresql/tools/partman/maintenance.js";
 import { createPartmanPartitionDataTool } from "../adapters/postgresql/tools/partman/operations.js";
 import { createPartmanUndoPartitionTool } from "../adapters/postgresql/tools/partman/retention.js";
 import { runInCodeModeProgressContext } from "../codemode/progress-context.js";

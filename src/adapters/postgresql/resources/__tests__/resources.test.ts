@@ -4136,7 +4136,11 @@ describe("Settings Resource", () => {
         expect(m![2]).toBe(exp[field]);
       }
     }
-    expect(result.settings[1].category).toBe("Connection Settings");
+    expect(result.settings[1].category).toMatch(
+      new RegExp(
+        `^<untrusted_remote_content_${sharedNonce}>\\nConnection Settings\\n</untrusted_remote_content_${sharedNonce}>$`,
+      ),
+    );
   });
 });
 

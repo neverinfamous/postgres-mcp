@@ -255,12 +255,12 @@ Opt-in pgBackRest backup & recovery CLI tools (stanza info, integrity verificati
 | `pg_backrest_check`         | Validate PostgreSQL and archive configuration for a stanza (`pgbackrest check`).                        |
 | `pg_backrest_verify`        | Verify repository backup and WAL archive checksums (`pgbackrest verify`).                               |
 | `pg_backrest_version`       | Report installed pgBackRest CLI version (`pgbackrest version`).                                         |
-| `pg_backrest_archive_status`| Inspect pgBackRest WAL archive status and retention summary (`pgbackrest --output=json info`).          |
+| `pg_backrest_archive_status` | Inspect pgBackRest WAL archive status and retention summary (`pgbackrest --output=json info`).          |
 | `pg_backrest_backup`        | Execute a `full`, `diff`, or `incr` pgBackRest backup (admin scope).                                    |
 | `pg_backrest_expire`        | Run backup retention expiration (`pgbackrest expire`, admin scope).                                     |
 | `pg_backrest_restore`       | Plan (`dryRun: true` default) or execute triple-gated PITR restore (`--allow-pgbackrest-restore`, `confirm: true`, `ALLOWED_IO_ROOTS` `targetPath`; admin scope). |
 | `pg_backrest_stanza_create` | Initialize a new pgBackRest stanza (`stanza-create`, admin scope).                                      |
-| `pg_backrest_stanza_upgrade`| Upgrade an existing stanza after major PG upgrade (`stanza-upgrade`, admin scope).                      |
+| `pg_backrest_stanza_upgrade` | Upgrade an existing stanza after major PG upgrade (`stanza-upgrade`, admin scope).                      |
 
 ---
 

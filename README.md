@@ -189,7 +189,7 @@ Run `pnpm run bench` to execute the performance benchmark suite (12 files, 160 s
 | **Auth — Scope Checking**   | `hasScope("read")`                               | ~9.6M ops/sec  |
 | **Rate Limiting**           | `checkRateLimit(trusted proxy hit)` (HTTP)       | ~421K ops/sec  |
 | **Logger**                  | `logger.debug` (filtered — no-op path)           | ~9.7M ops/sec  |
-| **Prompt Discovery**        | `pg_tool_index` (memoized, 260 tools)            | ~3.13M ops/sec |
+| **Prompt Discovery**        | `pg_tool_index` (memoized, 260 tools; baseline `e4c3486`) | ~3.13M ops/sec |
 | **Schema Parsing**          | `MigrationInitSchema.parse()`                    | ~8.1M ops/sec  |
 | **Metadata Cache**          | `getCached()` hit + miss                         | ~6.9M ops/sec  |
 | **Sandbox Pool Init**       | `SandboxPool` init (`minInstances=2`, V8 isolate)| ~515 ops/sec   |

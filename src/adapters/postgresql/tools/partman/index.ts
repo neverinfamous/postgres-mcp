@@ -17,9 +17,9 @@ import {
   createPartmanCreateParentTool,
 } from "./create.js";
 
-// Management & inspection tools
+// Maintenance & inspection tools
+import { createPartmanRunMaintenanceTool } from "./maintenance.js";
 import {
-  createPartmanRunMaintenanceTool,
   createPartmanShowPartitionsTool,
   createPartmanShowConfigTool,
 } from "./management.js";
