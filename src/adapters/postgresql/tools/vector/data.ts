@@ -101,6 +101,7 @@ export async function checkTableAndColumn(
   code: string;
   category: string;
   suggestion: string;
+  recoverable: boolean;
 } | null> {
   const client = transactionId
     ? adapter.getTransactionConnection(transactionId)
@@ -135,6 +136,7 @@ export async function checkTableAndColumn(
       code: "TABLE_NOT_FOUND",
       category: "resource",
       suggestion: "Use pg_list_tables to find available tables",
+      recoverable: false,
     };
   }
   return {
@@ -142,6 +144,7 @@ export async function checkTableAndColumn(
     code: "COLUMN_NOT_FOUND",
     category: "validation",
     suggestion: "Use pg_describe_table to find available columns",
+    recoverable: false,
   };
 }
 

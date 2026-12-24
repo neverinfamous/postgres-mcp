@@ -168,7 +168,7 @@ async function handleVectorInsert(
     // [INVARIANT]: Pre-check inside active txId to avoid aborting the transaction (25P02); defer to catch on auto-commit fast path.
     if (txId !== undefined) {
       const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
-      if (missing) return { success: false, recoverable: false, ...missing };
+      if (missing) return { success: false, ...missing };
     }
     const { conflictColumn, conflictValue } = parsed;
     const isUpdate =
@@ -191,7 +191,7 @@ async function handleVectorInsert(
     } catch (error: unknown) {
       if (txId === undefined && isMissingObjectError(error)) {
         const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
-        if (missing) return { success: false, recoverable: false, ...missing };
+        if (missing) return { success: false, ...missing };
       }
       const mapped = mapVectorInsertError(error, parsed.column, true, "pg_vector_insert", isUpdate);
       if (mapped !== null) return mapped;
@@ -257,7 +257,7 @@ async function handleVectorBatchInsert(
     if (txId !== undefined) {
       const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
       if (existenceError !== null) {
-        return { success: false, recoverable: false, ...existenceError };
+        return { success: false, ...existenceError };
       }
     }
 
@@ -269,7 +269,7 @@ async function handleVectorBatchInsert(
       if (txId === undefined && isMissingObjectError(error)) {
         const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
         if (existenceError !== null) {
-          return { success: false, recoverable: false, ...existenceError };
+          return { success: false, ...existenceError };
         }
       }
       const mapped = mapVectorInsertError(error, parsed.column, false, "pg_vector_batch_insert");

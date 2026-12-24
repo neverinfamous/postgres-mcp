@@ -55,6 +55,8 @@ function validateHybridSearchInput(
       error: "table (or tableName) parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Check the input parameters match the expected schema.",
+      recoverable: false,
       requiredParams,
     };
   }
@@ -64,6 +66,8 @@ function validateHybridSearchInput(
       error: "vectorColumn (or vectorCol) parameter is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Check the input parameters match the expected schema.",
+      recoverable: false,
       requiredParams,
     };
   }
@@ -73,6 +77,8 @@ function validateHybridSearchInput(
       error: "Validation error: textColumn is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Check the input parameters match the expected schema.",
+      recoverable: false,
     };
   }
   if (!parsed.vector || !Array.isArray(parsed.vector)) {
@@ -81,6 +87,8 @@ function validateHybridSearchInput(
       error: "Validation error: vector is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Check the input parameters match the expected schema.",
+      recoverable: false,
     };
   }
   if (!parsed.textQuery) {
@@ -89,6 +97,8 @@ function validateHybridSearchInput(
       error: "Validation error: textQuery is required",
       code: "VALIDATION_ERROR",
       category: "validation",
+      suggestion: "Check the input parameters match the expected schema.",
+      recoverable: false,
     };
   }
   return null;
@@ -121,6 +131,7 @@ function resolveHybridTextExpressionFromCols(
         category: "validation",
         suggestion:
           "Specify a different vector column, or check your table structure with pg_describe_table",
+        recoverable: false,
       },
     };
   }
@@ -135,6 +146,7 @@ function resolveHybridTextExpressionFromCols(
         code: "INVALID_COLUMN_TYPE",
         category: "validation",
         columnType: actualType,
+        recoverable: false,
       },
     };
   }
@@ -180,6 +192,7 @@ function mapHybridQueryError(
       category: "validation",
       parameterWithIssue: paramName,
       suggestion: "Use pg_describe_table to find available columns",
+      recoverable: false,
     };
   }
   const dimMatch = /different vector dimensions (\d+) and (\d+)/.exec(
@@ -198,6 +211,7 @@ function mapHybridQueryError(
       providedDimensions: providedDim,
       suggestion:
         "Ensure your query vector has the same dimensions as the column.",
+      recoverable: false,
     };
   }
   const relationMatch = /relation "([^"]+)" does not exist/.exec(error.message);
@@ -208,6 +222,7 @@ function mapHybridQueryError(
       code: "TABLE_NOT_FOUND",
       category: "resource",
       suggestion: "Use pg_list_tables to find available tables",
+      recoverable: false,
     };
   }
   return formatHandlerErrorResponse(error, { tool: "pg_hybrid_search" });

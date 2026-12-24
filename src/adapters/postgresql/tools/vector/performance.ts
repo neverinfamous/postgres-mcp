@@ -17,6 +17,9 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { asNumber, asOptionalString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { sanitizeAndFenceSqlField } from "../schema/catalog-helpers.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { checkTableAndColumn } from "./data.js";
 import {
   VectorPerformanceOutputSchema,
@@ -45,6 +48,7 @@ function mapDimensionMismatch(
     providedDimensions: providedDim,
     suggestion:
       "Ensure your test vector has the same dimensions as the column.",
+    recoverable: false,
   };
 }
 
@@ -125,12 +129,22 @@ function formatPerformanceResponse(
   testVectorSource: string | undefined,
 ): Record<string, unknown> {
   const estimatedRows = asNumber(statsRow["estimated_rows"], 0);
-  const indexes = indexRows.map((row) => ({
-    ...row,
-    idx_scan: row["idx_scan"] != null ? Number(row["idx_scan"]) : null,
-    idx_tup_read:
-      row["idx_tup_read"] != null ? Number(row["idx_tup_read"]) : null,
-  }));
+  const fenceNonce = createResponseFenceNonce();
+  const indexes = indexRows.map((row) => {
+    const next: Record<string, unknown> = {
+      ...row,
+      idx_scan: row["idx_scan"] != null ? Number(row["idx_scan"]) : null,
+      idx_tup_read:
+        row["idx_tup_read"] != null ? Number(row["idx_tup_read"]) : null,
+    };
+    if (typeof next["indexname"] === "string") {
+      next["indexname"] = fenceMetadataIdentifier(next["indexname"], fenceNonce);
+    }
+    if (typeof next["indexdef"] === "string") {
+      next["indexdef"] = sanitizeAndFenceSqlField(next["indexdef"], fenceNonce);
+    }
+    return next;
+  });
   return {
     success: true,
     table,
@@ -169,6 +183,8 @@ async function handleVectorPerformance(
             : "column (or col) parameter is required for the vector column name",
         code: "VALIDATION_ERROR",
         category: "validation",
+        suggestion: "Check the input parameters match the expected schema.",
+        recoverable: false,
         requiredParams: ["table", "column"],
       };
     }

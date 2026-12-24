@@ -153,6 +153,8 @@ async function verifyAggregateTarget(
             : "column (or col) parameter is required for the vector column name",
         code: "VALIDATION_ERROR",
         category: "validation",
+        suggestion: "Check the input parameters match the expected schema.",
+        recoverable: false,
         requiredParams: ["table", "column"],
       },
     };
@@ -311,6 +313,7 @@ async function lookupColumnDimensions(
           code: "TABLE_NOT_FOUND",
           category: "resource",
           suggestion: "Use pg_list_tables to find available tables",
+          recoverable: false,
         },
       };
     }
@@ -322,6 +325,7 @@ async function lookupColumnDimensions(
         code: "COLUMN_NOT_FOUND",
         category: "validation",
         suggestion: "Use pg_describe_table to find available columns",
+        recoverable: false,
       },
     };
   }
@@ -376,6 +380,7 @@ async function handleVectorValidate(
         category: "validation",
         suggestion:
           "Provide a vector to validate, or table+column to check column dimensions, or dimensions to compare against",
+        recoverable: false,
       };
     }
 

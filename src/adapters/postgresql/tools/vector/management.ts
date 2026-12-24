@@ -95,7 +95,8 @@ async function handleVectorIndexOptimize(
             : "column (or col) parameter is required",
         code: "VALIDATION_ERROR",
         category: "validation",
-        recoverable: true,
+        suggestion: "Check the input parameters match the expected schema.",
+        recoverable: false,
         requiredParams: ["table", "column"],
       };
     }
@@ -366,7 +367,7 @@ export function createVectorEmbedTool(): ToolDefinition {
               "Validation error: text parameter is required and must be non-empty",
             code: "VALIDATION_ERROR",
             category: "validation",
-            recoverable: true,
+            recoverable: false,
             suggestion: "Provide text content to generate an embedding",
           });
         }
