@@ -11,6 +11,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_stat_kcache SCHEMA public CASCADE;
 CREATE EXTENSION IF NOT EXISTS pg_partman SCHEMA public CASCADE;
+CREATE EXTENSION IF NOT EXISTS unaccent SCHEMA public CASCADE;
 
 -- Move extensions to public if they were accidentally installed in topology
 DO $$
@@ -23,6 +24,7 @@ BEGIN
   EXECUTE 'ALTER EXTENSION pg_stat_statements SET SCHEMA public';
   EXECUTE 'ALTER EXTENSION pg_stat_kcache SET SCHEMA public';
   EXECUTE 'ALTER EXTENSION pg_partman SET SCHEMA public';
+  EXECUTE 'ALTER EXTENSION unaccent SET SCHEMA public';
 EXCEPTION WHEN OTHERS THEN
   -- Ignore errors if extension doesn't exist yet or already in public
 END $$;
