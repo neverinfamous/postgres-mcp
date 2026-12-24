@@ -139,6 +139,15 @@ function buildSpawnSpec(
   const fullPgBackRestArgs = [...prefixArgs, ...args];
 
   if (cfg.dockerContainer !== undefined) {
+    if (
+      cfg.dockerContainer === "" ||
+      cfg.dockerContainer.startsWith("-") ||
+      /\s/.test(cfg.dockerContainer)
+    ) {
+      throw new ValidationError(
+        "Invalid pgBackRest dockerContainer name: must be non-empty, not start with '-', and contain no whitespace.",
+      );
+    }
     const cmd = process.platform === "win32" ? "wsl" : "docker";
     const dockerArgs =
       process.platform === "win32"

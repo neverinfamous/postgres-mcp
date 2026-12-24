@@ -176,8 +176,20 @@ export function parseRequestUrl(
   }
 }
 
-// [BOUNDARY]: Enforces MAX_JSON_NESTING_DEPTH (32), MAX_JSONRPC_BATCH_SIZE (16), and rejects prototype-pollution keys.
-export function assertJsonShapeBounds(value: unknown, depth = 0): void {
+const MAX_JSON_TOTAL_ELEMENTS = 25_000;
+
+// [BOUNDARY]: Enforces MAX_JSON_NESTING_DEPTH (32), MAX_JSON_TOTAL_ELEMENTS (25,000), MAX_JSONRPC_BATCH_SIZE (16), and rejects prototype-pollution keys.
+export function assertJsonShapeBounds(
+  value: unknown,
+  depth = 0,
+  counter: { count: number } = { count: 0 },
+): void {
+  if (++counter.count > MAX_JSON_TOTAL_ELEMENTS) {
+    throw new BodyReadError(
+      "invalid_request",
+      `JSON payload element count exceeds maximum allowed (${String(MAX_JSON_TOTAL_ELEMENTS)})`,
+    );
+  }
   if (depth > MAX_JSON_NESTING_DEPTH) {
     throw new BodyReadError(
       "invalid_request",
@@ -199,7 +211,7 @@ export function assertJsonShapeBounds(value: unknown, depth = 0): void {
   }
   if (Array.isArray(value)) {
     for (const item of value) {
-      assertJsonShapeBounds(item, depth + 1);
+      assertJsonShapeBounds(item, depth + 1, counter);
     }
     return;
   }
@@ -218,7 +230,7 @@ export function assertJsonShapeBounds(value: unknown, depth = 0): void {
         `Disallowed property key "${key}" in JSON-RPC body`,
       );
     }
-    assertJsonShapeBounds(value[key], depth + 1);
+    assertJsonShapeBounds(value[key], depth + 1, counter);
   }
 }
 

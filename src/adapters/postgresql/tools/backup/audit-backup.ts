@@ -22,6 +22,7 @@ import {
 import { ValidationError, QueryError } from "../../../../types/index.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { splitSqlStatements } from "../../../../utils/pg-sql-fragments.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import type { SnapshotMetadata } from "../../../../audit/types.js";
 import {
@@ -309,7 +310,9 @@ async function handleAuditRestoreBackup(
 
   const snapshot = await backupManager.getSnapshot(parsed.filename);
   if (!snapshot) {
-    const err = new QueryError(`Snapshot not found: ${parsed.filename}`);
+    const err = new QueryError(
+      `Snapshot not found: ${sanitizeLogText(parsed.filename)}`,
+    );
     Object.assign(err, { code: "RESOURCE_NOT_FOUND" });
     throw err;
   }

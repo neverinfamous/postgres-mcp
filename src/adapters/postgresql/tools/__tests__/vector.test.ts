@@ -266,6 +266,7 @@ describe("Vector Tools", () => {
       expect(result.metric).toBe("l2");
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<->"),
+        ["[1,0,0]", "[0,1,0]"],
       );
     });
 
@@ -286,6 +287,7 @@ describe("Vector Tools", () => {
 
       expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
         expect.stringContaining("<=>"),
+        ["[1,0]", "[0,1]"],
       );
     });
   });

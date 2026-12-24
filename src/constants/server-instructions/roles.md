@@ -34,7 +34,7 @@ PostgreSQL role CRUD, privilege management, membership, session control, and row
 const roles = await pg.roles.list();
 
 // Create a login role
-await pg.roles.create({ name: "webapp", login: true, password: "secure123" });
+await pg.roles.create({ name: "webapp", login: true, password: "<STRONG_PASSWORD>" });
 
 // Create a group role
 await pg.roles.create({ name: "readonly" });

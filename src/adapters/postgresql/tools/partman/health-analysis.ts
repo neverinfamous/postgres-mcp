@@ -178,11 +178,15 @@ async function fetchHealthConfigs(
   applyLimit: boolean;
 }> {
   const effectiveRawLimit = rawLimit ?? DEFAULT_PARTMAN_LIMIT;
-  if (!Number.isInteger(effectiveRawLimit) || effectiveRawLimit < 0) {
-    throw new ValidationError("limit must be a non-negative integer");
+  if (
+    !Number.isSafeInteger(effectiveRawLimit) ||
+    effectiveRawLimit < 1 ||
+    effectiveRawLimit > 10_000
+  ) {
+    throw new ValidationError("limit must be an integer between 1 and 10000");
   }
   const limit = effectiveRawLimit;
-  const applyLimit = limit > 0;
+  const applyLimit = true;
 
   const queryParams: unknown[] = [];
   let configSql = `

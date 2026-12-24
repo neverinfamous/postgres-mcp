@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  FiniteNumberArray,
   VectorDistanceOutputSchema,
   VectorNormalizeOutputSchema,
 } from "../../schemas/index.js";
@@ -25,8 +26,8 @@ export function createVectorDistanceTool(
 ): ToolDefinition {
   // Base schema for MCP visibility — arrays optional to prevent MCP -32602 rejection
   const DistanceSchemaBase = z.object({
-    vector1: z.array(z.number()).optional(),
-    vector2: z.array(z.number()).optional(),
+    vector1: FiniteNumberArray.optional(),
+    vector2: FiniteNumberArray.optional(),
     metric: z.string().optional(),
   });
 
@@ -94,8 +95,8 @@ export function createVectorDistanceTool(
             op = "<->"; // l2
         }
 
-        const sql = `SELECT '${v1}'::vector ${op} '${v2}':: vector as distance`;
-        const result = await adapter.executeQuery(sql);
+        const sql = `SELECT $1::vector ${op} $2::vector as distance`;
+        const result = await adapter.executeQuery(sql, [v1, v2]);
         return {
           success: true,
           distance: result.rows?.[0]?.["distance"],

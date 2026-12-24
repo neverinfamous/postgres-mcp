@@ -14,7 +14,12 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/index.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   DetachPartitionSchema,
   DetachPartitionSchemaBase,
@@ -280,6 +285,39 @@ export function createDetachPartitionTool(
   };
 }
 
+function fencePartitionInfoRows(
+  rowsToReturn: Record<string, unknown>[],
+  tableInfoRaw: Record<string, unknown> | undefined,
+): { partitions: Record<string, unknown>[]; tableInfo: Record<string, unknown> | null } {
+  const nonce = createResponseFenceNonce();
+  const partitions = rowsToReturn.map((row) => {
+    const sizeBytes = Number(row["size_bytes"] ?? 0);
+    const nextRow: Record<string, unknown> = {
+      ...row,
+      size_bytes: sizeBytes,
+      size: formatBytes(sizeBytes),
+      approx_rows: Number(row["approx_rows"] ?? 0),
+    };
+    if (typeof nextRow["partition_name"] === "string") {
+      nextRow["partition_name"] = fenceMetadataIdentifier(nextRow["partition_name"], nonce);
+    }
+    if (typeof nextRow["bounds"] === "string") {
+      nextRow["bounds"] = fenceMetadataSqlExpr(nextRow["bounds"], nonce);
+    }
+    return nextRow;
+  });
+  const tableInfo = tableInfoRaw
+    ? {
+        ...tableInfoRaw,
+        ...(typeof tableInfoRaw["partition_key"] === "string" && {
+          partition_key: fenceMetadataSqlExpr(tableInfoRaw["partition_key"], nonce),
+        }),
+        partition_count: Number(tableInfoRaw["partition_count"] ?? 0),
+      }
+    : null;
+  return { partitions, tableInfo };
+}
+
 async function fetchPartitionInfoDetails(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -331,23 +369,10 @@ async function fetchPartitionInfoDetails(
     totalSizeBytes = rowsToReturn.reduce((sum, row) => sum + Number(row["size_bytes"] ?? 0), 0);
   }
 
-  const partitions = rowsToReturn.map((row) => {
-    const sizeBytes = Number(row["size_bytes"] ?? 0);
-    return {
-      ...row,
-      size_bytes: sizeBytes,
-      size: formatBytes(sizeBytes),
-      approx_rows: Number(row["approx_rows"] ?? 0),
-    };
-  });
-
-  const tableInfoRaw = partInfo.rows?.[0];
-  const tableInfo = tableInfoRaw
-    ? {
-        ...tableInfoRaw,
-        partition_count: Number(tableInfoRaw["partition_count"] ?? 0),
-      }
-    : null;
+  const { partitions, tableInfo } = fencePartitionInfoRows(
+    rowsToReturn,
+    partInfo.rows?.[0],
+  );
 
   const response: Record<string, unknown> = {
     success: true,
@@ -357,7 +382,7 @@ async function fetchPartitionInfoDetails(
     truncated,
   };
   if (truncated) {
-    response["totalCount"] = tableInfo?.partition_count ?? 0;
+    response["totalCount"] = tableInfo?.["partition_count"] ?? 0;
   }
   return response;
 }
@@ -394,8 +419,12 @@ async function handlePartitionInfo(
     }
 
     const effectiveLimit = parsed.limit ?? 50;
-    if (!Number.isInteger(effectiveLimit) || effectiveLimit < 0) {
-      throw new ValidationError("limit must be a non-negative integer");
+    if (
+      !Number.isSafeInteger(effectiveLimit) ||
+      effectiveLimit < 1 ||
+      effectiveLimit > 10_000
+    ) {
+      throw new ValidationError("limit must be an integer between 1 and 10000");
     }
     return await fetchPartitionInfoDetails(
       adapter,

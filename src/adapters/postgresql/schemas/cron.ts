@@ -350,7 +350,7 @@ export const CronListJobsSchemaBase = z.object({
   limit: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum jobs to return (default: 50, use 0 for all)"),
+    .describe("Maximum jobs to return (default: 50, max: 10000)"),
   compact: z
     .boolean()
     .optional()
@@ -363,9 +363,12 @@ export const CronListJobsSchema = z
   .object({
     active: z.boolean().optional().describe("Filter by active status"),
     limit: z
-      .preprocess(coerceStrictNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+      )
       .optional()
-      .describe("Maximum jobs to return (default: 50, use 0 for all)"),
+      .describe("Maximum jobs to return (default: 50, max: 10000)"),
     compact: z
       .boolean()
       .optional()
@@ -408,9 +411,12 @@ export const CronJobRunDetailsSchema = z
       .optional()
       .describe("Filter by status (running, succeeded, failed)"),
     limit: z
-      .preprocess(coerceStrictNumber, z.number().optional())
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+      )
       .optional()
-      .describe("Maximum records to return (default: 10)"),
+      .describe("Maximum records to return (default: 10, max: 10000)"),
     compact: z
       .boolean()
       .optional()
@@ -446,7 +452,10 @@ export const CronCleanupHistorySchema = z.preprocess(
   z
     .object({
       olderThanDays: z
-        .preprocess(coerceStrictNumber, z.number().optional())
+        .preprocess(
+          coerceStrictNumber,
+          z.number().int().min(1).max(36_500).refine(Number.isSafeInteger).optional(),
+        )
         .optional(),
       days: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
       jobId: z.unknown().optional(),

@@ -826,10 +826,10 @@ describe("pg_partman_show_partitions", () => {
     const result = (await tool.handler(
       { parentTable: "public.events", limit: 0 },
       mockContext,
-    )) as { truncated: boolean; count: number };
+    )) as { success: boolean; error?: string };
 
-    expect(result.truncated).toBe(false);
-    expect(result.count).toBe(60);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("between 1 and 10000");
   });
 
   it("should propagate error in pg_partman_show_partitions", async () => {
@@ -1587,12 +1587,12 @@ describe("pg_partman_analyze_partition_health", () => {
       (t) => t.name === "pg_partman_analyze_partition_health",
     )!;
     const result = (await tool.handler({ limit: 0 }, mockContext)) as {
-      partitionSets: any[];
-      totalCount: number;
+      success: boolean;
+      error?: string;
     };
 
-    expect(result.partitionSets).toBeDefined();
-    expect(result.totalCount).toBe(1);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("between 1 and 10000");
   });
 
   it("should identify a missing parent table", async () => {

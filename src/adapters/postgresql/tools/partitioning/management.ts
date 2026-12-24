@@ -18,7 +18,12 @@ import {
   ResourceNotFoundError,
 } from "../../../../types/index.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   CreatePartitionSchema,
   CreatePartitionSchemaBase,
@@ -109,6 +114,30 @@ export function notPartitionedResponse(
   });
 }
 
+function fencePartitionListRows(
+  rowsToReturn: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rowsToReturn.map((row) => {
+    const sizeBytes = Number(row["size_bytes"] ?? 0);
+    const nextRow: Record<string, unknown> = {
+      ...row,
+      size_bytes: sizeBytes,
+      size: formatBytes(sizeBytes),
+    };
+    if (typeof nextRow["partition_name"] === "string") {
+      nextRow["partition_name"] = fenceMetadataIdentifier(nextRow["partition_name"], nonce);
+    }
+    if (typeof nextRow["parent_table"] === "string") {
+      nextRow["parent_table"] = fenceMetadataIdentifier(nextRow["parent_table"], nonce);
+    }
+    if (typeof nextRow["bounds"] === "string") {
+      nextRow["bounds"] = fenceMetadataSqlExpr(nextRow["bounds"], nonce);
+    }
+    return nextRow;
+  });
+}
+
 async function handleListPartitions(
   adapter: PostgresAdapter,
   params: unknown,
@@ -147,13 +176,13 @@ async function handleListPartitions(
     }
 
     const limit = parsed.limit ?? 50;
-    if (!Number.isInteger(limit) || limit < 0) {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10_000) {
       return formatHandlerErrorResponse(
-        new ValidationError("limit must be a non-negative integer"),
+        new ValidationError("limit must be an integer between 1 and 10000"),
         { tool: "pg_list_partitions" },
       );
     }
-    const limitClause = limit > 0 ? ` LIMIT ${String(limit + 1)}` : "";
+    const limitClause = ` LIMIT ${String(limit + 1)}`;
     const sql = `SELECT c.relname as partition_name, pg_get_expr(c.relpartbound, c.oid) as bounds,
     pg_table_size(c.oid) as size_bytes, (SELECT relname FROM pg_class WHERE oid = i.inhparent) as parent_table
     FROM pg_class c JOIN pg_inherits i ON c.oid = i.inhrelid JOIN pg_namespace n ON c.relnamespace = n.oid
@@ -161,13 +190,10 @@ async function handleListPartitions(
 
     const result = await adapter.executeQuery(sql, [schemaName, resolvedTable]);
     const allRows = result.rows ?? [];
-    const truncated = limit > 0 && allRows.length > limit;
+    const truncated = allRows.length > limit;
     const rowsToReturn = truncated ? allRows.slice(0, limit) : allRows;
 
-    const partitions = rowsToReturn.map((row) => {
-      const sizeBytes = Number(row["size_bytes"] ?? 0);
-      return { ...row, size_bytes: sizeBytes, size: formatBytes(sizeBytes) };
-    });
+    const partitions = fencePartitionListRows(rowsToReturn);
 
     const response: Record<string, unknown> = {
       success: true,
@@ -243,7 +269,9 @@ function buildCreatePartitionSql(
         `Invalid subpartitionBy "${subpartitionBy}". Allowed: RANGE, LIST, HASH`,
       );
     }
-    const safeSubKey = assertSafeSqlFragment(subpartitionKey, "subpartitionKey");
+    const safeSubKey = assertSafeSqlFragment(subpartitionKey, "subpartitionKey", {
+      allowNextval: false,
+    });
     sql += ` PARTITION BY ${normalizedStrategy} (${safeSubKey})`;
   }
 

@@ -179,15 +179,19 @@ let securityManager: CodeModeSecurityManager | null = null;
 
 function resolveRateLimitClientId(): string {
   const authCtx = getAuthContext();
+  const iss =
+    typeof authCtx?.claims?.iss === "string" && authCtx.claims.iss.length > 0
+      ? authCtx.claims.iss
+      : "";
   const sub = authCtx?.claims?.sub;
   if (typeof sub === "string" && sub.length > 0) {
-    return `sub:${sub}`;
+    return iss ? `iss:${iss}|sub:${sub}` : `sub:${sub}`;
   }
   const clientId = authCtx?.claims?.client_id;
   if (typeof clientId === "string" && clientId.length > 0) {
-    return `client:${clientId}`;
+    return iss ? `iss:${iss}|client:${clientId}` : `client:${clientId}`;
   }
-  return "local";
+  return iss ? `iss:${iss}|local` : "local";
 }
 
 function ensureInitialized(): {

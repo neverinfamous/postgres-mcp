@@ -40,6 +40,14 @@ const UNFILTERED_CLUSTER_DB_TOOLS = new Set([
   "pg_kcache_top_cpu",
   "pg_kcache_top_io",
   "pg_kcache_resource_analysis",
+  "pg_stat_activity",
+  "pg_locks",
+  "pg_stat_statements",
+  "pg_query_plan_stats",
+  "pg_detect_query_anomalies",
+  "pg_detect_connection_spike",
+  "pg_replication_slots",
+  "pg_security_ssl_status",
 ]);
 
 const DB_FILTERABLE_CLUSTER_TOOLS = new Set([

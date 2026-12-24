@@ -247,10 +247,19 @@ export class ConnectionPool {
       });
       throw error;
     } finally {
-      try {
-        await client.query("ROLLBACK");
-      } catch {
-        destroyClient = true;
+      const dirty = detectsSessionDirtyingSql(sql);
+      if (dirty) {
+        destroyClient = await scrubDirtyClient(
+          client,
+          true,
+          this.initializedConnections,
+        );
+      } else {
+        try {
+          await client.query("ROLLBACK");
+        } catch {
+          destroyClient = true;
+        }
       }
       this.releaseConnection(client, destroyClient);
     }

@@ -34,17 +34,19 @@ export const SecurityAuditSchemaBase = z.object({
 
 export const SecurityAuditSchema = z.preprocess(
   defaultToEmpty,
-  SecurityAuditSchemaBase,
+  SecurityAuditSchemaBase.extend({
+    limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
+  }),
 );
 
 /**
  * pg_security_firewall_status — pg_hba.conf summary
  */
-export const FirewallStatusSchemaBase = z.object({}).strict();
+export const FirewallStatusSchemaBase = z.object({});
 
 export const FirewallStatusSchema = z.preprocess(
   defaultToEmpty,
-  FirewallStatusSchemaBase,
+  FirewallStatusSchemaBase.strict(),
 );
 
 /**
@@ -130,7 +132,9 @@ export const UserPrivilegesSchemaBase = z.object({
 
 export const UserPrivilegesSchema = z.preprocess(
   defaultToEmpty,
-  UserPrivilegesSchemaBase,
+  UserPrivilegesSchemaBase.extend({
+    limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
+  }),
 );
 
 /**
@@ -155,7 +159,9 @@ export const SensitiveTablesSchemaBase = z.object({
 
 export const SensitiveTablesSchema = z.preprocess(
   defaultToEmpty,
-  SensitiveTablesSchemaBase.transform((data) => ({
+  SensitiveTablesSchemaBase.extend({
+    limit: z.number().int().min(1).max(1_000).refine(Number.isSafeInteger).optional(),
+  }).transform((data) => ({
     schema: data.schema,
     patterns: data.patterns ?? [
       "password",

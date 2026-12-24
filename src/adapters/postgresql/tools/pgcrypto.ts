@@ -370,13 +370,21 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
         );
         const hash = asString(result.rows?.[0]?.["hash"]);
         const algorithm =
-          salt.startsWith("$2a$") || salt.startsWith("$2b$")
+          salt.startsWith("$2a$") ||
+          salt.startsWith("$2b$") ||
+          salt.startsWith("$2y$")
             ? "bcrypt"
-            : salt.startsWith("$1$")
-              ? "md5"
-              : salt.startsWith("_")
-                ? "xdes"
-                : "des";
+            : salt.startsWith("$5$")
+              ? "sha256"
+              : salt.startsWith("$6$")
+                ? "sha512"
+                : salt.startsWith("$1$")
+                  ? "md5"
+                  : salt.startsWith("_")
+                    ? "xdes"
+                    : salt.length === 2 || /^[./0-9A-Za-z]{2}/.test(salt)
+                      ? "des"
+                      : "unknown";
         return { success: true, hash, algorithm };
       } catch (error: unknown) {
         return handlePgcryptoError(error, "pg_pgcrypto_crypt");

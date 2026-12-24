@@ -194,6 +194,10 @@ function main() {
     assertCleanIndexForCommit();
   }
 
+  if (positionals.some((arg) => arg.startsWith('-'))) {
+    throw new Error('Positional benchmark filters must not start with "-".');
+  }
+
   const tmpJsonPath = path.join(os.tmpdir(), `vitest-bench-${randomUUID()}.json`);
   try {
     const res = spawnSync(

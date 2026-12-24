@@ -107,7 +107,7 @@ Core: \`createExtension()\`, \`hash()\`, \`hmac()\`, \`encrypt()\`, \`decrypt()\
 - \`pg_pgcrypto_decrypt\`: Decrypt PGP-encrypted data. \`data\`/\`encryptedData\` + \`password\`/\`key\` (aliases). Returns \`{decrypted, verified}\`. ⛔ Returns \`{success: false, error: ...}\` on wrong key/corrupt data
 - \`pg_pgcrypto_gen_random_uuid\`: Generate UUID v4. Optional \`count\` (1-100, default 1). Returns \`{uuid, uuids, count}\` (\`uuid\` convenience property for single requests)
 - \`pg_pgcrypto_gen_random_bytes\`: Generate random bytes. \`length\` (1-1024). \`encoding\`: 'hex' (default), 'base64', 'raw'. Returns \`{randomBytes, length, encoding}\`
-- \`pg_pgcrypto_gen_salt\`: Generate salt for crypt(). \`type\`: 'bf' (bcrypt, recommended), 'md5', 'xdes', 'des'. Optional \`iterations\` for bf (4-31) or xdes. Returns \`{salt, type}\`
+- \`pg_pgcrypto_gen_salt\`: Generate salt for crypt(). \`type\`: 'bf' (bcrypt, recommended), 'md5', 'xdes', 'des' (\`md5\`/\`xdes\`/\`des\` are legacy/weak — prefer \`'bf'\` and \`sha256\`+ for digests). Optional \`iterations\` for bf (4-31) or xdes. Returns \`{salt, type}\`
 - \`pg_pgcrypto_crypt\`: Hash password with salt. Use stored hash as salt for verification. Returns \`{hash, algorithm}\`. Verification: \`crypt(password, storedHash).hash === storedHash\`
 
 **Password Workflow**: 1) \`genSalt({type:'bf', iterations:10})\` → 2) \`crypt({password, salt})\` → store hash → 3) Verify: \`crypt({password, salt: storedHash})\` and compare hashes
@@ -198,7 +198,7 @@ PostgreSQL role CRUD, privilege management, membership, session control, and row
 const roles = await pg.roles.list();
 
 // Create a login role
-await pg.roles.create({ name: "webapp", login: true, password: "secure123" });
+await pg.roles.create({ name: "webapp", login: true, password: "<STRONG_PASSWORD>" });
 
 // Create a group role
 await pg.roles.create({ name: "readonly" });

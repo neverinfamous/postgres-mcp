@@ -977,15 +977,11 @@ describe("cron.ts uncovered branches", () => {
     const tool = tools.find((t) => t.name === "pg_cron_list_jobs")!;
     const result = (await tool.handler({ limit: 0 }, mockContext)) as {
       success: boolean;
-      jobs: unknown[];
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(result.jobs.length).toBe(1);
-
-    // There shouldn't be a LIMIT clause when 0 is used
-    const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
-    expect(sql).not.toContain("LIMIT");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/>=1|between 1 and 10000/);
   });
 
   // cron.ts L681: cleanup_history negative days validation
@@ -997,7 +993,7 @@ describe("cron.ts uncovered branches", () => {
     };
 
     expect(result.success).toBe(false);
-    expect(result.error).toContain("non-negative");
+    expect(result.error).toContain(">=1");
   });
 
   // cron.ts L715-724: cleanup_history ZodError catch path
@@ -1046,15 +1042,11 @@ describe("cron.ts uncovered branches", () => {
     const tool = tools.find((t) => t.name === "pg_cron_job_run_details")!;
     const result = (await tool.handler({ limit: 0 }, mockContext)) as {
       success: boolean;
-      runs: unknown[];
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(result.runs.length).toBe(1);
-
-    // There shouldn't be a LIMIT clause when 0 is used
-    const sql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
-    expect(sql).not.toContain("LIMIT");
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/>=1|between 1 and 10000/);
   });
 
   // cron.ts job_run_details DB error path

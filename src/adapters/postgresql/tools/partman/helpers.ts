@@ -80,8 +80,10 @@ export async function getPartmanSchema(
   adapter: PostgresAdapter,
 ): Promise<string> {
   const result = await adapter.executeQuery(`
-        SELECT table_schema FROM information_schema.tables
-        WHERE table_name = 'part_config'
+        SELECT n.nspname AS table_schema
+        FROM pg_extension e
+        JOIN pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = 'pg_partman'
         LIMIT 1
     `);
 

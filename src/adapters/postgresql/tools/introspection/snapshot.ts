@@ -13,7 +13,13 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { checkSchemaExists } from "./helpers.js";
 import {
@@ -232,6 +238,84 @@ function fetchSnapshotSecondaryObjects(
   ]);
 }
 
+function fenceSnapshotField(
+  obj: Record<string, unknown>,
+  key: string,
+  fn: (val: string, nonce: string) => string,
+  nonce: string,
+): void {
+  const val = obj[key];
+  if (typeof val === "string") {
+    obj[key] = fn(val, nonce);
+  }
+}
+
+function fenceSnapshotRow(
+  snapshotKey: string,
+  rawRow: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  const row = { ...rawRow };
+  if (snapshotKey === "tables") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "comment", fenceMetadataComment, nonce);
+    if (Array.isArray(row["columns"])) {
+      row["columns"] = row["columns"].map((col: unknown): unknown => {
+        if (!isRecord(col)) return col;
+        const c = { ...col };
+        fenceSnapshotField(c, "name", fenceMetadataIdentifier, nonce);
+        fenceSnapshotField(c, "type", fenceMetadataSqlExpr, nonce);
+        fenceSnapshotField(c, "default", fenceMetadataSqlExpr, nonce);
+        return c;
+      });
+    }
+  } else if (snapshotKey === "views") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "definition", fenceMetadataSqlExpr, nonce);
+  } else if (snapshotKey === "indexes") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "table_name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "type", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "definition", fenceMetadataSqlExpr, nonce);
+  } else if (snapshotKey === "constraints") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "table_name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "definition", fenceMetadataSqlExpr, nonce);
+  } else if (snapshotKey === "functions") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "arguments", fenceMetadataSqlExpr, nonce);
+    fenceSnapshotField(row, "return_type", fenceMetadataSqlExpr, nonce);
+    fenceSnapshotField(row, "language", fenceMetadataIdentifier, nonce);
+  } else if (snapshotKey === "triggers") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "table_name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "function_name", fenceMetadataIdentifier, nonce);
+  } else if (snapshotKey === "sequences") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "owned_by", fenceMetadataIdentifier, nonce);
+  } else if (snapshotKey === "types") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    if (Array.isArray(row["values"])) {
+      row["values"] = row["values"].map((v: unknown): unknown =>
+        typeof v === "string" ? fenceMetadataComment(v, nonce) : v,
+      );
+    }
+  } else if (snapshotKey === "extensions") {
+    fenceSnapshotField(row, "schema", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "name", fenceMetadataIdentifier, nonce);
+    fenceSnapshotField(row, "version", fenceMetadataComment, nonce);
+  }
+  return row;
+}
+
 function recordSection(
   snapshot: Record<string, unknown>,
   stats: Record<string, number>,
@@ -239,13 +323,16 @@ function recordSection(
   statKey: string,
   result: QueryResult | null,
   limit: number,
+  nonce: string,
 ): boolean {
   if (result === null) return false;
   const allRows = result.rows ?? [];
   const truncated = allRows.length > limit;
   const rows = truncated ? allRows.slice(0, limit) : allRows;
   if (rows.length > 0) {
-    snapshot[snapshotKey] = stripNulls(rows);
+    snapshot[snapshotKey] = stripNulls(
+      rows.map((r) => fenceSnapshotRow(snapshotKey, r, nonce)),
+    );
     stats[statKey] = rows.length;
   }
   return truncated;
@@ -265,18 +352,19 @@ async function handleSchemaSnapshot(
       fetchSnapshotSecondaryObjects(adapter, ctx),
     ]);
 
+    const nonce = createResponseFenceNonce();
     const snapshot: Record<string, unknown> = {};
     const finalStats: Record<string, number> = {};
     const sectionTruncated = [
-      recordSection(snapshot, finalStats, "tables", "tables", core[0], ctx.limit),
-      recordSection(snapshot, finalStats, "views", "views", core[1], ctx.limit),
-      recordSection(snapshot, finalStats, "indexes", "indexes", core[2], ctx.limit),
-      recordSection(snapshot, finalStats, "constraints", "constraints", core[3], ctx.limit),
-      recordSection(snapshot, finalStats, "functions", "functions", secondary[0], ctx.limit),
-      recordSection(snapshot, finalStats, "triggers", "triggers", secondary[1], ctx.limit),
-      recordSection(snapshot, finalStats, "sequences", "sequences", secondary[2], ctx.limit),
-      recordSection(snapshot, finalStats, "types", "customTypes", secondary[3], ctx.limit),
-      recordSection(snapshot, finalStats, "extensions", "extensions", secondary[4], ctx.limit),
+      recordSection(snapshot, finalStats, "tables", "tables", core[0], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "views", "views", core[1], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "indexes", "indexes", core[2], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "constraints", "constraints", core[3], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "functions", "functions", secondary[0], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "triggers", "triggers", secondary[1], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "sequences", "sequences", secondary[2], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "types", "customTypes", secondary[3], ctx.limit, nonce),
+      recordSection(snapshot, finalStats, "extensions", "extensions", secondary[4], ctx.limit, nonce),
     ];
 
     const truncated = sectionTruncated.some(Boolean);

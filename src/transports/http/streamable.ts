@@ -18,6 +18,7 @@ import { DEFAULTS, readBody } from "./security.js";
 import { BodyReadError, validatePostContentType } from "./body-and-bind.js";
 import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import {
+  MAX_SESSIONS_PER_PRINCIPAL,
   MAX_STREAMABLE_SESSIONS,
   type StreamableSessionManager,
 } from "./session-manager.js";
@@ -27,21 +28,27 @@ const sessionOwners = new WeakMap<
   NodeStreamableHTTPServerTransport,
   string | null
 >();
+let inFlightSessionCount = 0;
+const inFlightByPrincipal = new Map<string, number>();
 
 function currentSessionPrincipal(): string | null {
   const authCtx = getAuthContext();
   if (!authCtx?.authenticated) {
     return null;
   }
+  const iss =
+    typeof authCtx.claims?.iss === "string" && authCtx.claims.iss.length > 0
+      ? authCtx.claims.iss
+      : "";
   const sub = authCtx.claims?.sub;
   if (typeof sub === "string" && sub.length > 0) {
-    return `sub:${sub}`;
+    return iss ? `iss:${iss}|sub:${sub}` : `sub:${sub}`;
   }
   const clientId = authCtx.claims?.client_id;
   if (typeof clientId === "string" && clientId.length > 0) {
-    return `client:${clientId}`;
+    return iss ? `iss:${iss}|client:${clientId}` : `client:${clientId}`;
   }
-  return "authenticated:unknown";
+  return iss ? `iss:${iss}|authenticated:unknown` : "authenticated:unknown";
 }
 
 function isSessionOwnerAuthorized(
@@ -181,6 +188,53 @@ async function closeUninitializedTransport(
   });
 }
 
+function tryReserveInFlightSession(
+  res: ServerResponse,
+  creatorPrincipal: string | null,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
+  sessionManager: StreamableSessionManager | undefined,
+): boolean {
+  if (
+    transports.size + inFlightSessionCount >= MAX_STREAMABLE_SESSIONS ||
+    sessionManager?.isFull() === true
+  ) {
+    writeJsonRpcError(
+      res,
+      503,
+      -32000,
+      "Service Unavailable: Maximum active MCP sessions reached",
+    );
+    return false;
+  }
+  const activeForPrincipal =
+    sessionManager?.getPrincipalCount(creatorPrincipal) ?? 0;
+  const inFlightForPrincipal =
+    creatorPrincipal !== null ? (inFlightByPrincipal.get(creatorPrincipal) ?? 0) : 0;
+  if (activeForPrincipal + inFlightForPrincipal >= MAX_SESSIONS_PER_PRINCIPAL) {
+    writeJsonRpcError(
+      res,
+      429,
+      -32000,
+      "Too Many Requests: Maximum active MCP sessions for principal reached",
+    );
+    return false;
+  }
+  inFlightSessionCount += 1;
+  if (creatorPrincipal !== null) {
+    inFlightByPrincipal.set(creatorPrincipal, inFlightForPrincipal + 1);
+  }
+  return true;
+}
+
+function releaseInFlightSession(creatorPrincipal: string | null): void {
+  inFlightSessionCount = Math.max(0, inFlightSessionCount - 1);
+  if (creatorPrincipal !== null) {
+    const remaining = (inFlightByPrincipal.get(creatorPrincipal) ?? 1) - 1;
+    if (remaining <= 0) inFlightByPrincipal.delete(creatorPrincipal);
+    else inFlightByPrincipal.set(creatorPrincipal, remaining);
+  }
+}
+
 async function initializeStreamableSession(
   req: IncomingMessage,
   res: ServerResponse,
@@ -190,71 +244,59 @@ async function initializeStreamableSession(
   sessionManager: StreamableSessionManager | undefined,
 ): Promise<void> {
   const creatorPrincipal = currentSessionPrincipal();
-  if (
-    transports.size >= MAX_STREAMABLE_SESSIONS ||
-    sessionManager?.isFull() === true
-  ) {
-    writeJsonRpcError(
-      res,
-      503,
-      -32000,
-      "Service Unavailable: Maximum active MCP sessions reached",
-    );
-    return;
-  }
-  if (sessionManager?.isPrincipalFull(creatorPrincipal) === true) {
-    writeJsonRpcError(
-      res,
-      429,
-      -32000,
-      "Too Many Requests: Maximum active MCP sessions for principal reached",
-    );
+  if (!tryReserveInFlightSession(res, creatorPrincipal, transports, sessionManager)) {
     return;
   }
 
   let initializedSessionId: string | undefined;
-  const newTransport = new NodeStreamableHTTPServerTransport({
-    sessionIdGenerator: () => randomUUID(),
-    onsessioninitialized: (newSessionId: string) => {
-      initializedSessionId = newSessionId;
-      logger.debug("Streamable HTTP session initialized", {
-        sessionId: newSessionId,
-      });
-      sessionOwners.set(newTransport, creatorPrincipal);
-      if (sessionManager) {
-        sessionManager.register(newSessionId, newTransport, creatorPrincipal);
-      } else {
-        transports.set(newSessionId, newTransport);
-      }
-    },
-  });
-  sessionOwners.set(newTransport, creatorPrincipal);
-  newTransport.onclose = () => {
-    const sid = newTransport.sessionId ?? initializedSessionId;
-    if (!sid) return;
-    if (sessionManager) {
-      if (transports.has(sid)) {
-        logger.debug("Streamable HTTP transport closed", { sessionId: sid });
-        sessionManager.remove(sid);
-      }
-    } else if (transports.has(sid)) {
-      logger.debug("Streamable HTTP transport closed", { sessionId: sid });
-      transports.delete(sid);
-    }
-  };
+  let newTransport: NodeStreamableHTTPServerTransport | undefined;
   try {
-    if (onConnect) await onConnect(newTransport);
-    await newTransport.handleRequest(req, res, body);
+    const transport = new NodeStreamableHTTPServerTransport({
+      sessionIdGenerator: () => randomUUID(),
+      onsessioninitialized: (newSessionId: string) => {
+        initializedSessionId = newSessionId;
+        logger.debug("Streamable HTTP session initialized", {
+          sessionId: newSessionId,
+        });
+        sessionOwners.set(transport, creatorPrincipal);
+        if (sessionManager) {
+          sessionManager.register(newSessionId, transport, creatorPrincipal);
+        } else {
+          transports.set(newSessionId, transport);
+        }
+      },
+    });
+    newTransport = transport;
+    sessionOwners.set(transport, creatorPrincipal);
+    transport.onclose = () => {
+      const sid = transport.sessionId ?? initializedSessionId;
+      if (!sid) return;
+      if (sessionManager) {
+        if (transports.has(sid)) {
+          logger.debug("Streamable HTTP transport closed", { sessionId: sid });
+          sessionManager.remove(sid);
+        }
+      } else if (transports.has(sid)) {
+        logger.debug("Streamable HTTP transport closed", { sessionId: sid });
+        transports.delete(sid);
+      }
+    };
+    if (onConnect) await onConnect(transport);
+    await transport.handleRequest(req, res, body);
     if (initializedSessionId && sessionManager) {
       sessionManager.touch(initializedSessionId);
     }
   } catch (err: unknown) {
-    await closeUninitializedTransport(
-      newTransport,
-      initializedSessionId,
-      "Failed to close aborted initialize transport",
-    );
+    if (newTransport) {
+      await closeUninitializedTransport(
+        newTransport,
+        initializedSessionId,
+        "Failed to close aborted initialize transport",
+      );
+    }
     throw err;
+  } finally {
+    releaseInFlightSession(creatorPrincipal);
   }
   await closeUninitializedTransport(
     newTransport,
@@ -274,7 +316,12 @@ export async function handleStreamableRequest(
   onConnect?: (transport: Transport) => void | Promise<void>,
   sessionManager?: StreamableSessionManager,
 ): Promise<void> {
-  const sessionId = asOptionalString(req.headers["mcp-session-id"]);
+  const rawSessionId = req.headers["mcp-session-id"];
+  if (Array.isArray(rawSessionId)) {
+    writeJsonRpcError(res, 400, -32000, "Bad Request: Duplicate Mcp-Session-Id header");
+    return;
+  }
+  const sessionId = asOptionalString(rawSessionId);
 
   if (req.method !== "POST") {
     await handleNonPostRequest(req, res, sessionId, transports, sessionManager);

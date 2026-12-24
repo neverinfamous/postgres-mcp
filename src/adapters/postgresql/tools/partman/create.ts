@@ -84,8 +84,12 @@ function buildCreateParentArgs(
     `p_interval := '${safeInterval}'`,
   ];
   if (parsed.premake !== undefined && !isNaN(parsed.premake)) {
-    if (!Number.isInteger(parsed.premake) || parsed.premake < 0) {
-      throw new ValidationError("premake must be a non-negative integer");
+    if (
+      !Number.isSafeInteger(parsed.premake) ||
+      parsed.premake < 0 ||
+      parsed.premake > 1_000
+    ) {
+      throw new ValidationError("premake must be an integer between 0 and 1000");
     }
     args.push(`p_premake := ${String(parsed.premake)}`);
   }

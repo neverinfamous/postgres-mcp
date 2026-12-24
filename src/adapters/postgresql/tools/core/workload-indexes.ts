@@ -14,6 +14,8 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataSqlExpr } from "../../metadata-fencing.js";
 import {
   AnalyzeWorkloadIndexesSchemaBase,
   AnalyzeWorkloadIndexesSchema,
@@ -41,6 +43,36 @@ function recommendIndexForQuery(queryLower: string): string {
       : "Consider index for ORDER BY columns";
   }
   return rec;
+}
+
+function buildWorkloadRecommendations(
+  rows: Record<string, unknown>[],
+  previewLen: number,
+): { query: string; avgTimeMs: number; calls: number; recommendation: string }[] {
+  const nonce = createResponseFenceNonce();
+  const recommendations: {
+    query: string;
+    avgTimeMs: number;
+    calls: number;
+    recommendation: string;
+  }[] = [];
+  for (const row of rows) {
+    const query = asString(row["query"]);
+    const rec = recommendIndexForQuery(query.toLowerCase());
+    if (rec !== "") {
+      const preview =
+        query.length > previewLen
+          ? query.substring(0, previewLen) + "\u2026"
+          : query;
+      recommendations.push({
+        query: fenceMetadataSqlExpr(preview, nonce),
+        avgTimeMs: asNumber(row["avg_time_ms"]),
+        calls: asNumber(row["calls"]),
+        recommendation: rec,
+      });
+    }
+  }
+  return recommendations;
 }
 
 async function handleAnalyzeWorkloadIndexes(
@@ -96,28 +128,10 @@ async function handleAnalyzeWorkloadIndexes(
     [minCallThreshold, limit],
   );
 
-  const recommendations: {
-    query: string;
-    avgTimeMs: number;
-    calls: number;
-    recommendation: string;
-  }[] = [];
-
-  for (const row of result.rows ?? []) {
-    const query = asString(row["query"]);
-    const rec = recommendIndexForQuery(query.toLowerCase());
-    if (rec !== "") {
-      recommendations.push({
-        query:
-          query.length > previewLen
-            ? query.substring(0, previewLen) + "\u2026"
-            : query,
-        avgTimeMs: asNumber(row["avg_time_ms"]),
-        calls: asNumber(row["calls"]),
-        recommendation: rec,
-      });
-    }
-  }
+  const recommendations = buildWorkloadRecommendations(
+    result.rows ?? [],
+    previewLen,
+  );
 
   return {
     analyzedQueries: result.rows?.length ?? 0,

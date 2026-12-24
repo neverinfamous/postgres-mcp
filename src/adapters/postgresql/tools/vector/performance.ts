@@ -20,6 +20,7 @@ import { asNumber, asOptionalString } from "../../../../utils/type-guards.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { sanitizeAndFenceSqlField } from "../schema/catalog-helpers.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { checkTableAndColumn } from "./data.js";
 import {
   VectorPerformanceOutputSchema,
@@ -93,12 +94,12 @@ async function runPerformanceBenchmark(
   const benchSql = `
     EXPLAIN ANALYZE
     SELECT * FROM ${tableName}
-    ORDER BY ${columnName} <-> '${vectorStr}'::vector
+    ORDER BY ${columnName} <-> $1::vector
     LIMIT 10
   `;
   let benchResult;
   try {
-    benchResult = await adapter.executeQuery(benchSql);
+    benchResult = await executeReadOnlyQuery(adapter, benchSql, [vectorStr]);
   } catch (error: unknown) {
     const mapped = mapDimensionMismatch(error, testVector.length);
     if (mapped !== null) return { ok: false, error: mapped };

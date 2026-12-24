@@ -13,6 +13,8 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   parseArrayColumn,
@@ -100,18 +102,25 @@ async function checkUnindexedFks(
     ORDER BY n.nspname, t.relname`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
+  const nonce = createResponseFenceNonce();
   return (result.rows ?? []).map((row) => {
     const cols = parseArrayColumn(row["columns"]);
     const qName = qualifiedName(
       asString(row["schema"]),
       asString(row["table_name"]),
     );
+    const safeTable = fenceMetadataIdentifier(qName, nonce);
+    const safeConstraint = fenceMetadataIdentifier(
+      asString(row["constraint_name"]),
+      nonce,
+    );
+    const safeCols = cols.map((c) => fenceMetadataIdentifier(c, nonce));
     return {
       type: "unindexed_fk",
       severity: "warning",
-      table: qName,
-      description: `Foreign key '${asString(row["constraint_name"])}' on column(s) [${cols.join(", ")}] has no supporting index`,
-      suggestion: `CREATE INDEX ON ${qName} (${cols.join(", ")})`,
+      table: safeTable,
+      description: `Foreign key '${safeConstraint}' on column(s) [${safeCols.join(", ")}] has no supporting index`,
+      suggestion: `CREATE INDEX ON ${safeTable} (${safeCols.join(", ")})`,
     };
   });
 }
@@ -138,18 +147,21 @@ async function checkMissingNotNull(
     ORDER BY n.nspname, c.relname, a.attname`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
+  const nonce = createResponseFenceNonce();
   return (result.rows ?? []).map((row) => {
     const qName = qualifiedName(
       asString(row["schema"]),
       asString(row["table_name"]),
     );
-    const colName = asString(row["column_name"]);
+    const safeTable = fenceMetadataIdentifier(qName, nonce);
+    const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
+    const typeName = fenceMetadataIdentifier(asString(row["type"]), nonce);
     return {
       type: "missing_not_null",
       severity: "info",
-      table: qName,
-      description: `Column '${colName}' (${asString(row["type"])}) is nullable but commonly expected to be NOT NULL`,
-      suggestion: `ALTER TABLE ${qName} ALTER COLUMN "${colName}" SET NOT NULL`,
+      table: safeTable,
+      description: `Column '${colName}' (${typeName}) is nullable but commonly expected to be NOT NULL`,
+      suggestion: `ALTER TABLE ${safeTable} ALTER COLUMN "${colName}" SET NOT NULL`,
     };
   });
 }
@@ -185,17 +197,20 @@ async function checkRedundantIndexes(
     ORDER BY n.nspname, t.relname, idx1.relname`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
+  const nonce = createResponseFenceNonce();
   return (result.rows ?? []).map((row) => {
     const schemaName = asString(row["schema"]);
     const qName = qualifiedName(schemaName, asString(row["table_name"]));
-    const redundant = asString(row["redundant_index"]);
-    const covering = asString(row["covering_index"]);
+    const safeTable = fenceMetadataIdentifier(qName, nonce);
+    const safeSchema = fenceMetadataIdentifier(schemaName, nonce);
+    const redundant = fenceMetadataIdentifier(asString(row["redundant_index"]), nonce);
+    const covering = fenceMetadataIdentifier(asString(row["covering_index"]), nonce);
     return {
       type: "redundant",
       severity: "warning",
-      table: qName,
+      table: safeTable,
       description: `Index '${redundant}' is redundant because its leading columns are covered by '${covering}'`,
-      suggestion: `DROP INDEX IF EXISTS "${schemaName}"."${redundant}"`,
+      suggestion: `DROP INDEX IF EXISTS "${safeSchema}"."${redundant}"`,
     };
   });
 }
@@ -225,18 +240,20 @@ async function checkMissingFks(
     ORDER BY n.nspname, c.relname, a.attname`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
+  const nonce = createResponseFenceNonce();
   return (result.rows ?? []).map((row) => {
     const qName = qualifiedName(
       asString(row["schema"]),
       asString(row["table_name"]),
     );
-    const colName = asString(row["column_name"]);
+    const safeTable = fenceMetadataIdentifier(qName, nonce);
+    const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
     return {
       type: "missing_fk",
       severity: "info",
-      table: qName,
+      table: safeTable,
       description: `Column '${colName}' follows foreign-key naming (*_id) without a foreign key constraint`,
-      suggestion: `Add a FOREIGN KEY constraint on ${qName} ("${colName}") if it references another table`,
+      suggestion: `Add a FOREIGN KEY constraint on ${safeTable} ("${colName}") if it references another table`,
     };
   });
 }

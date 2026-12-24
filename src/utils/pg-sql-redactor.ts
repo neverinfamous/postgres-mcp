@@ -21,6 +21,10 @@ function isIdentStart(code: number): boolean {
   );
 }
 
+function isIdentPart(code: number): boolean {
+  return isIdentStart(code) || (code >= 48 && code <= 57) || code === 36;
+}
+
 function isDollarTagPart(code: number): boolean {
   return isIdentStart(code) || (code >= 48 && code <= 57);
 }
@@ -150,7 +154,7 @@ export function redactPgSqlLiterals(sql: string): string {
     if (
       PREFIXED_STRING_CHARS.has(ch) &&
       next === "'" &&
-      (i === 0 || !isIdentStart(sql.charCodeAt(i - 1)))
+      (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))
     ) {
       out += sql.slice(lastClean, i);
       const end = scanSingleQuotedEnd(sql, i + 1, ch === "E" || ch === "e");

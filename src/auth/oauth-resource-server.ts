@@ -96,14 +96,15 @@ export class OAuthResourceServer {
    * @returns WWW-Authenticate header value
    */
   getWWWAuthenticateHeader(error?: string, errorDescription?: string): string {
-    const parts = [`Bearer realm="${this.config.resource}"`];
+    const clean = (v: string): string => v.replace(/[\r\n"]/g, "");
+    const parts = [`Bearer realm="${clean(this.config.resource)}"`];
 
     if (error) {
-      parts.push(`error="${error}"`);
+      parts.push(`error="${clean(error)}"`);
     }
 
     if (errorDescription) {
-      parts.push(`error_description="${errorDescription}"`);
+      parts.push(`error_description="${clean(errorDescription)}"`);
     }
 
     return parts.join(", ");

@@ -296,7 +296,7 @@ export function reviveBuffers(obj: unknown, depth = 0): unknown {
   if (!isRecord(obj)) return obj;
   const bufData = obj["data"];
   if (obj["type"] === "Buffer" && Array.isArray(bufData)) {
-    const buf = Buffer.allocUnsafe(bufData.length);
+    const buf = Buffer.alloc(bufData.length);
     for (let i = 0; i < bufData.length; i++) {
       const b: unknown = bufData[i];
       if (typeof b !== "number") return obj;

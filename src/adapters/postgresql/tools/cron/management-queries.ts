@@ -11,6 +11,12 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   isRecord,
   asOptionalBoolean,
@@ -36,23 +42,23 @@ function parseCronLimit(
   rawLimit: unknown,
   defaultLimit: number,
 ):
-  | { ok: true; limitVal: number | null }
+  | { ok: true; limitVal: number }
   | { ok: false; error: Record<string, unknown> } {
   const coercedLimit =
     rawLimit !== undefined && rawLimit !== null ? Number(rawLimit) : undefined;
 
   if (
     coercedLimit !== undefined &&
-    (Number.isNaN(coercedLimit) ||
-      !Number.isFinite(coercedLimit) ||
-      coercedLimit < 0)
+    (!Number.isSafeInteger(coercedLimit) ||
+      coercedLimit < 1 ||
+      coercedLimit > 10_000)
   ) {
     return {
       ok: false,
       error: {
         count: 0,
         success: false,
-        error: `Invalid limit value: ${String(rawLimit)}. Must be a positive integer.`,
+        error: `Invalid limit value: ${String(rawLimit)}. Must be an integer between 1 and 10000.`,
         code: "VALIDATION_ERROR",
         category: "validation",
         recoverable: false,
@@ -60,9 +66,7 @@ function parseCronLimit(
     };
   }
 
-  const limitRaw =
-    coercedLimit !== undefined ? Math.floor(coercedLimit) : undefined;
-  return { ok: true, limitVal: limitRaw === 0 ? null : (limitRaw ?? defaultLimit) };
+  return { ok: true, limitVal: coercedLimit ?? defaultLimit };
 }
 
 function truncateText(value: string, maxLen = 200): string {
@@ -82,34 +86,40 @@ async function handleCronListJobs(
     if (!limitParsed.ok) return limitParsed.error;
     const { limitVal } = limitParsed;
 
-    const countSelect = limitVal !== null ? ", COUNT(*) OVER () as _total_count" : "";
+    const countSelect = ", COUNT(*) OVER () as _total_count";
     let sql = `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
     const queryParams: unknown[] = [];
     if (active !== undefined) {
       sql += " WHERE active = $1";
       queryParams.push(active);
     }
-    sql += " ORDER BY jobid";
-    if (limitVal !== null) {
-      sql += ` LIMIT ${String(limitVal)}`;
-    }
+    sql += ` ORDER BY jobid LIMIT ${String(limitVal)}`;
 
     const result = await adapter.executeQuery(sql, queryParams);
     const rawRows = result.rows ?? [];
     const totalCount =
-      limitVal !== null && rawRows.length > 0 && rawRows[0]?.["_total_count"] !== undefined
+      rawRows.length > 0 && rawRows[0]?.["_total_count"] !== undefined
         ? Number(rawRows[0]["_total_count"])
         : undefined;
+    const nonce = createResponseFenceNonce();
     const jobs: Record<string, unknown>[] = rawRows.map(({ _total_count, ...row }) => {
       const cmdRaw = asOptionalString(row["command"]);
+      const cmdTrunc =
+        compact && cmdRaw !== undefined ? truncateText(cmdRaw) : cmdRaw;
+      const jobname = asOptionalString(row["jobname"]);
+      const schedule = asOptionalString(row["schedule"]);
+      const nodename = asOptionalString(row["nodename"]);
       return {
         ...row,
-        command: compact && cmdRaw !== undefined ? truncateText(cmdRaw) : cmdRaw,
+        ...(jobname !== undefined && { jobname: fenceMetadataIdentifier(jobname, nonce) }),
+        ...(schedule !== undefined && { schedule: fenceMetadataComment(schedule, nonce) }),
+        ...(nodename !== undefined && { nodename: fenceMetadataIdentifier(nodename, nonce) }),
+        command: cmdTrunc !== undefined ? fenceMetadataSqlExpr(cmdTrunc, nonce) : cmdTrunc,
         jobid: row["jobid"] !== null && row["jobid"] !== undefined ? Number(row["jobid"]) : null,
       };
     });
     const unnamedCount = jobs.filter((j) => j["jobname"] === null).length;
-    const truncated = limitVal !== null && totalCount !== undefined && jobs.length < totalCount;
+    const truncated = totalCount !== undefined && jobs.length < totalCount;
     const resultPayload: Record<string, unknown> = { success: true, count: jobs.length, jobs };
     if (truncated) {
       resultPayload["truncated"] = true;
@@ -164,6 +174,7 @@ function normalizeRunRows(
   rows: Record<string, unknown>[],
   compact: boolean,
 ): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
   return rows.map((r) => {
     const cmdRaw = asString(r["command"]);
     const retMsgRaw = asNullableString(r["return_message"]);
@@ -173,8 +184,9 @@ function normalizeRunRows(
 
     return {
       ...r,
-      command: cmd,
-      return_message: retMsg,
+      command: fenceMetadataSqlExpr(cmd, nonce),
+      return_message:
+        retMsg !== null ? fenceMetadataSqlExpr(retMsg, nonce) : null,
       runid:
         r["runid"] !== null && r["runid"] !== undefined
           ? Number(r["runid"])

@@ -162,7 +162,7 @@ export function checkDuplicateAndSyntaxErrors(
   }
   if (
     pgCode === "42703" ||
-    /column ".*" (?:of relation .+)?does not exist/i.test(msg)
+    /column "[^"]*" (?:of relation .+)?does not exist/i.test(msg)
   ) {
     throw new Error(
       `Column not found: ${msg}. Use pg_describe_table to see available columns.`,

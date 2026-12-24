@@ -172,7 +172,11 @@ async function handleLtreeQuery(
   const queryMode = mode ?? "descendants";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);
-  const limitClause = limit !== undefined ? `LIMIT ${String(limit)}` : "";
+  const effectiveLimit = limit ?? 1000;
+  if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 1 || effectiveLimit > 10_000) {
+    throw new ValidationError("limit must be an integer between 1 and 10000", { limit });
+  }
+  const limitClause = `LIMIT ${String(effectiveLimit)}`;
 
   await assertLtreeColumn(adapter, schemaName, table, column, qualifiedTable);
 
@@ -180,7 +184,7 @@ async function handleLtreeQuery(
   const operator = isLqueryPattern ? "~" : getLtreeOperator(queryMode);
   const castType = isLqueryPattern ? "lquery" : "ltree";
 
-  const countSelect = limit !== undefined ? ", COUNT(*) OVER () as _total_count" : "";
+  const countSelect = ", COUNT(*) OVER () as _total_count";
   const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
   const result = await adapter.executeQuery(sql, [path]);
   const rawRows = result.rows ?? [];

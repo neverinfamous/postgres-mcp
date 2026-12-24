@@ -343,7 +343,7 @@ export async function rollbackAllTransactions(
       } catch (err: unknown) {
         logger.error("Failed to rollback orphaned transaction", {
           module: "CODEMODE" as const,
-          error: err instanceof Error ? err.message : String(err),
+          error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
           transactionId: id,
         });
         try {
@@ -383,7 +383,7 @@ export async function cleanupTransaction(
   } catch (error: unknown) {
     logger.error("Failed to cleanup orphaned transaction", {
       module: "CODEMODE" as const,
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
       transactionId,
     });
     try {

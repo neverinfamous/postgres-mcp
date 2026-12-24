@@ -127,12 +127,13 @@ function writeAuditEntry(p: LogInvocationParams): void {
   const safeError = p.error !== undefined ? sanitizeLogText(p.error) : undefined;
   const subClaim = authCtx?.claims?.sub;
   const clientIdClaim = authCtx?.claims?.client_id;
-  const resolvedUser =
+  const rawUser =
     typeof subClaim === "string" && subClaim.trim() !== ""
       ? subClaim
       : typeof clientIdClaim === "string" && clientIdClaim.trim() !== ""
         ? clientIdClaim
         : null;
+  const resolvedUser = rawUser !== null ? sanitizeLogText(rawUser) : null;
   if (p.isReadScope) {
     p.auditLogger.log({
       timestamp: new Date().toISOString(),

@@ -90,9 +90,11 @@ export class JsonlDeltaLoader {
       assertSafeIoPath(this.filePath, this.allowedIoRoots);
     }
     const noFollow = fsConstants.O_NOFOLLOW ?? 0;
+    let preStat: ReturnType<typeof lstatSync> | undefined;
     if (noFollow === 0) {
       try {
-        if (lstatSync(this.filePath).isSymbolicLink()) return [];
+        preStat = lstatSync(this.filePath);
+        if (preStat.isSymbolicLink() || !preStat.isFile()) return [];
       } catch (err: unknown) {
         const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
         if (code === "ENOENT") return [];
@@ -112,6 +114,13 @@ export class JsonlDeltaLoader {
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile()) return [];
+      if (
+        preStat !== undefined &&
+        preStat.ino !== 0 &&
+        (stat.dev !== preStat.dev || stat.ino !== preStat.ino)
+      ) {
+        return [];
+      }
 
       // Reset offset and UTF-8 decoder on file rotation (inode change) or truncation
       if (

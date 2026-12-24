@@ -11,7 +11,8 @@ import { sanitizeTableName } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
 
 /** Dotted JSON document field path identifier (e.g., `address.city`). */
-export const IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_.]*$/;
+export const IDENTIFIER_RE =
+  /^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*$/;
 
 /** Strict PostgreSQL object identifier (no dots; <= 63 UTF-8 bytes). */
 export const SQL_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;

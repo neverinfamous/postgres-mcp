@@ -258,8 +258,8 @@ async function handleShowPartitions(
   const parsed = PartmanShowPartitionsSchema.parse(params);
   const { parentTable, includeDefault, order } = parsed;
   const rawLimit = parsed.limit ?? DEFAULT_PARTMAN_LIMIT;
-  if (!Number.isInteger(rawLimit) || rawLimit < 0) {
-    throw new ValidationError("limit must be a non-negative integer");
+  if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 10_000) {
+    throw new ValidationError("limit must be an integer between 1 and 10000");
   }
   const limit = rawLimit;
 
@@ -405,8 +405,8 @@ async function handleShowConfig(
   const columns = await detectPartConfigColumns(adapter, rawSchemaName);
 
   const rawLimit = parsed.limit ?? DEFAULT_PARTMAN_LIMIT;
-  if (!Number.isInteger(rawLimit) || rawLimit < 0) {
-    throw new ValidationError("limit must be a non-negative integer");
+  if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 10_000) {
+    throw new ValidationError("limit must be an integer between 1 and 10000");
   }
   const limit = rawLimit;
   const applyLimit = limit > 0;

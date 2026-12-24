@@ -122,8 +122,8 @@ export function createSecuritySSLStatusTool(
     group: "security",
     inputSchema: SSLStatusSchemaBase,
     outputSchema: SSLStatusOutputSchema,
-    annotations: readOnly("SSL Status"),
-    icons: getToolIcons("security", readOnly("SSL Status")),
+    annotations: readOnlySensitive("SSL Status"),
+    icons: getToolIcons("security", readOnlySensitive("SSL Status")),
     handler: async (params: unknown, _context: RequestContext) =>
       handleSslStatus(adapter, params),
   };

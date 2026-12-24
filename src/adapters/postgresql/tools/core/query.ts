@@ -20,6 +20,7 @@ import {
 } from "../../../../utils/pg-sql-classifier.js";
 import { tokenizePgSql } from "../../../../utils/pg-sql-lexer.js";
 import { buildProgressContext } from "../../../../utils/progress-utils.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { streamResultRows } from "../../../../utils/stream-utils.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
@@ -54,7 +55,7 @@ async function executeReadSqlWithOptionalTx(
         ok: false,
         errorResponse: {
           success: false,
-          error: `Invalid or expired transactionId: ${transactionId}. Use pg_transaction_begin to start a new transaction.`,
+          error: `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
         },
       };
     }
@@ -209,7 +210,7 @@ export function createWriteQueryTool(adapter: PostgresAdapter): ToolDefinition {
           if (!client) {
             return {
               success: false,
-              error: `Invalid or expired transactionId: ${transactionId}. Use pg_transaction_begin to start a new transaction.`,
+              error: `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
             };
           }
           result = await adapter.executeOnConnection(

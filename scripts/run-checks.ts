@@ -229,6 +229,7 @@ export function checkFileLengths(rootDir = process.cwd()): FileLengthResult {
 
 export function loadHealthStatus(filePath: string): HealthStatus {
   const defaults: HealthStatus = { lintOk: true, typecheckOk: true };
+  const failClosedDefaults: HealthStatus = { lintOk: false, typecheckOk: false };
   let rawText: string;
   try {
     rawText = readFileSync(filePath, "utf-8");
@@ -236,7 +237,7 @@ export function loadHealthStatus(filePath: string): HealthStatus {
     if (isEnoent(error)) return defaults;
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`⚠️  Failed to read ${filePath}: ${msg}`);
-    return defaults;
+    return failClosedDefaults;
   }
 
   try {
@@ -247,7 +248,7 @@ export function loadHealthStatus(filePath: string): HealthStatus {
       Array.isArray(parsed)
     ) {
       console.warn(`⚠️  Ignoring non-object health status in ${filePath}`);
-      return defaults;
+      return failClosedDefaults;
     }
     return {
       lintOk:

@@ -12,6 +12,7 @@ import type {
 } from "../../../../types/index.js";
 import { write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import {
   isRecord,
   asOptionalString,
@@ -88,7 +89,7 @@ async function handleCronAlterJob(
       jobId: parsedJobId,
       changes: {
         schedule: schedule ?? undefined,
-        command: command ?? undefined,
+        command: command !== undefined ? redactPgSqlLiterals(command) : undefined,
         database: database ?? undefined,
         username: username ?? undefined,
         active: active ?? undefined,

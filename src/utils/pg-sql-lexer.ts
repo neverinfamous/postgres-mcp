@@ -57,30 +57,30 @@ function isDollarTagPart(code: number): boolean {
   return isIdentStart(code) || (code >= 48 && code <= 57);
 }
 
+function assertValidCodePoint(cp: number): void {
+  if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+    throw new ValidationError("Invalid Unicode escape code point in SQL identifier.");
+  }
+}
+
 function decodeUnicodeEscapes(raw: string, escChar: string): string {
   let out = "";
   let i = 0;
   while (i < raw.length) {
     const ch = raw[i] ?? "";
-    if (ch !== escChar) {
-      out += ch;
-      i++;
-      continue;
-    }
+    if (ch !== escChar) { out += ch; i++; continue; }
     const next = raw[i + 1] ?? "";
-    if (next === escChar) {
-      out += escChar;
-      i += 2;
-      continue;
-    }
+    if (next === escChar) { out += escChar; i += 2; continue; }
     if (next === "+" && /^[0-9a-fA-F]{6}/.test(raw.slice(i + 2, i + 8))) {
       const cp = Number.parseInt(raw.slice(i + 2, i + 8), 16);
-      out += cp <= 0x10ffff ? String.fromCodePoint(cp) : "";
+      assertValidCodePoint(cp);
+      out += String.fromCodePoint(cp);
       i += 8;
       continue;
     }
     if (/^[0-9a-fA-F]{4}/.test(raw.slice(i + 1, i + 5))) {
       const cp = Number.parseInt(raw.slice(i + 1, i + 5), 16);
+      assertValidCodePoint(cp);
       out += String.fromCodePoint(cp);
       i += 5;
       continue;

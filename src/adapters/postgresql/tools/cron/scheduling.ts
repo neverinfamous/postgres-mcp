@@ -17,6 +17,7 @@ import {
 } from "../../../../utils/type-guards.js";
 import { adminIdempotent, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   CronCreateExtensionSchema,
@@ -114,7 +115,7 @@ or interval syntax (e.g., "30 seconds"). Note: pg_cron allows duplicate job name
           jobId,
           jobName: jobName ?? null,
           schedule,
-          command,
+          command: redactPgSqlLiterals(command),
           message: `Job scheduled with ID ${String(jobId)}`,
           hint: jobName
             ? "Use pg_cron_list_jobs to verify job was created with expected name"
@@ -179,7 +180,7 @@ maintenance tasks. Returns the job ID.`,
           jobId,
           jobName,
           schedule,
-          command,
+          command: redactPgSqlLiterals(command),
           database,
           username: username ?? null,
           active: activeVal,

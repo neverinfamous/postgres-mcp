@@ -199,7 +199,7 @@ export const PartmanShowPartitionsSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of partitions to return (default: 50, use 0 for all)",
+      "Maximum number of partitions to return (default: 50, max: 10000)",
     ),
 });
 
@@ -230,7 +230,7 @@ export const PartmanShowConfigSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of configs to return (default: 50, use 0 for all)",
+      "Maximum number of configs to return (default: 50, max: 10000)",
     ),
 });
 
@@ -393,7 +393,7 @@ export const PartmanAnalyzeHealthSchemaBase = z.object({
     .unknown()
     .optional()
     .describe(
-      "Maximum number of partition sets to analyze (default: 50, use 0 for all)",
+      "Maximum number of partition sets to analyze (default: 50, max: 10000)",
     ),
 });
 

@@ -205,8 +205,8 @@ function buildPartitionDataProcArgs(
 ): string[] {
   const args: string[] = [`p_parent_table := '${safeParent}'`];
   if (batchSize !== undefined && !isNaN(batchSize)) {
-    if (!Number.isInteger(batchSize) || batchSize < 1) {
-      throw new ValidationError("batchSize must be a positive integer");
+    if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) {
+      throw new ValidationError("batchSize must be an integer between 1 and 10000");
     }
     args.push(`p_loop_count := ${String(batchSize)}`);
   }

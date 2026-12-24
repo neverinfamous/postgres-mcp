@@ -15,6 +15,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { parseJsonbValue } from "../../schemas/jsonb/utils.js";
 import {
   JsonbValidatePathOutputSchema,
   JsonbMergeOutputSchema,
@@ -159,8 +160,11 @@ function deepMergeObjects(
 function parseJsonIfString(val: unknown): unknown {
   if (typeof val !== "string") return val;
   try {
-    return JSON.parse(val) as unknown;
-  } catch {
+    return parseJsonbValue(val);
+  } catch (err: unknown) {
+    if (err instanceof Error && /depth|exceed|size|byte|limit/i.test(err.message)) {
+      throw new ValidationError(err.message);
+    }
     return val;
   }
 }

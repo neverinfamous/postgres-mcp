@@ -14,6 +14,8 @@ import type {
 import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataSqlExpr } from "../../metadata-fencing.js";
 import {
   asBoolean,
   asNullableString,
@@ -138,6 +140,30 @@ export function createRoleRlsEnableTool(
   };
 }
 
+function mapRlsPolicyRows(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rows.map((row) => {
+    const usingExpr = asNullableString(row["usingExpr"]);
+    const withCheckExpr = asNullableString(row["withCheckExpr"]);
+    return {
+      policyName: asString(row["policyName"]),
+      tableName: asString(row["tableName"]),
+      schemaName: asString(row["schemaName"]),
+      command: asString(row["command"]),
+      permissive: asString(row["permissive"]),
+      roles: asStringArray(row["roles"]),
+      usingExpr:
+        usingExpr !== null ? fenceMetadataSqlExpr(usingExpr, nonce) : null,
+      withCheckExpr:
+        withCheckExpr !== null
+          ? fenceMetadataSqlExpr(withCheckExpr, nonce)
+          : null,
+    };
+  });
+}
+
 async function handleRoleRlsPolicies(
   adapter: PostgresAdapter,
   params: unknown,
@@ -197,16 +223,7 @@ async function handleRoleRlsPolicies(
     query += ` ORDER BY nsp.nspname, cls.relname, pol.polname`;
 
     const result = await adapter.executeQuery(query, queryParams);
-    const policies = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-      policyName: asString(row["policyName"]),
-      tableName: asString(row["tableName"]),
-      schemaName: asString(row["schemaName"]),
-      command: asString(row["command"]),
-      permissive: asString(row["permissive"]),
-      roles: asStringArray(row["roles"]),
-      usingExpr: asNullableString(row["usingExpr"]),
-      withCheckExpr: asNullableString(row["withCheckExpr"]),
-    }));
+    const policies = mapRlsPolicyRows(result.rows ?? []);
 
     return {
       success: true,

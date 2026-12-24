@@ -174,7 +174,7 @@ export const FindSchema = z.object({
       }
       return val;
     },
-    z.number().int().min(0).default(0),
+    z.number().int().min(0).max(100_000).refine(Number.isSafeInteger).default(0),
   ),
 });
 

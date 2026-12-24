@@ -64,11 +64,14 @@ export class StreamableSessionManager {
     return this.transports.size >= MAX_STREAMABLE_SESSIONS;
   }
 
+  getPrincipalCount(ownerPrincipal: string | null): number {
+    if (ownerPrincipal === null) return 0;
+    return this.ownerCounts.get(ownerPrincipal) ?? 0;
+  }
+
   isPrincipalFull(ownerPrincipal: string | null): boolean {
     if (ownerPrincipal === null) return false;
-    return (
-      (this.ownerCounts.get(ownerPrincipal) ?? 0) >= MAX_SESSIONS_PER_PRINCIPAL
-    );
+    return this.getPrincipalCount(ownerPrincipal) >= MAX_SESSIONS_PER_PRINCIPAL;
   }
 
   register(

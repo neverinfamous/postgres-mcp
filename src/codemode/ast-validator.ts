@@ -259,15 +259,8 @@ function recordAssignmentBinding(
     return;
   }
   const op = node["operator"];
-  if (op === "=") {
-    const val = resolveStaticStringExpr(node["right"], env);
-    if (val !== null) env.set(left["name"], val);
-    else env.delete(left["name"]);
-  } else if (op === "+=") {
-    const prev = env.get(left["name"]);
-    const rhs = resolveStaticStringExpr(node["right"], env);
-    if (prev !== undefined && rhs !== null) env.set(left["name"], prev + rhs);
-    else env.delete(left["name"]);
+  if (op === "=" || op === "+=") {
+    env.delete(left["name"]);
   }
 }
 

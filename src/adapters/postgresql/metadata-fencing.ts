@@ -69,6 +69,7 @@ interface FenceableIndexFields {
   name?: string | undefined;
   tableName?: string | undefined;
   schemaName?: string | undefined;
+  type?: string | undefined;
   predicate?: string | undefined;
   definition?: string | undefined;
   columns: string[];
@@ -85,6 +86,7 @@ export function fenceIndexColumns<T extends { columns: string[] }>(
     if (typeof typed.name === "string") nextIdx.name = fenceMetadataIdentifier(typed.name, nonce);
     if (typeof typed.tableName === "string") nextIdx.tableName = fenceMetadataIdentifier(typed.tableName, nonce);
     if (typeof typed.schemaName === "string") nextIdx.schemaName = fenceMetadataIdentifier(typed.schemaName, nonce);
+    if (typeof typed.type === "string") nextIdx.type = fenceMetadataIdentifier(typed.type, nonce);
     if (typeof typed.predicate === "string") nextIdx.predicate = fenceMetadataSqlExpr(typed.predicate, nonce);
     if (fenceDefinition && typeof typed.definition === "string") {
       nextIdx.definition = fenceMetadataSqlExpr(typed.definition, nonce);

@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
+import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -167,8 +168,13 @@ async function verifyAggregateTarget(
   let resolvedSchema = schema;
   if (table.includes(".")) {
     const parts = table.split(".");
-    resolvedSchema = parts[0] ?? schema ?? "public";
-    resolvedTable = parts[1] ?? table;
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new ValidationError(
+        `Invalid qualified table name "${table}". Expected "schema.table".`,
+      );
+    }
+    resolvedSchema = parts[0];
+    resolvedTable = parts[1];
   }
   const schemaName = resolvedSchema ?? "public";
   const colCheck = await checkVectorColumnType(
@@ -277,7 +283,10 @@ const ValidateSchemaBase = z.object({
   col: z.string().optional().describe("Alias for column"),
   vector: z.array(z.number()).optional().describe("Vector to validate"),
   dimensions: z
-    .preprocess(coerceNumber, z.number().optional())
+    .preprocess(
+      coerceNumber,
+      z.number().int().min(1).max(16_000).refine(Number.isSafeInteger).optional(),
+    )
     .describe("Expected dimensions"),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
