@@ -20,7 +20,16 @@ export function parseSchemaFromIdentifier(
   if (value === undefined || value === null || value === "") return undefined;
   if (typeof value === "string" && value.includes(".")) {
     const parts = value.split(".");
-    return { name: parts[1] ?? value, schema: parts[0] };
+    const [schemaPart, namePart] = parts;
+    if (
+      parts.length === 2 &&
+      schemaPart !== undefined &&
+      namePart !== undefined &&
+      schemaPart !== "" &&
+      namePart !== ""
+    ) {
+      return { name: namePart, schema: schemaPart };
+    }
   }
   return { name: value, schema: undefined };
 }

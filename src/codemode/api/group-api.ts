@@ -111,11 +111,15 @@ function parseTableAndSchema(arg0: unknown): {
       }
     }
     const schemaVal = asOptionalString(arg0["schema"]);
-    if (
-      schemaVal !== undefined &&
-      !(typeof tableVal === "string" && tableVal.includes("."))
-    ) {
-      schemaName = schemaVal;
+    if (schemaVal !== undefined) {
+      if (typeof tableVal === "string" && tableVal.includes(".")) {
+        const parts = tableVal.split(".", 3);
+        if (parts.length !== 2 || parts[0] !== schemaVal) {
+          return { tableName: "", schemaName: "" };
+        }
+      } else {
+        schemaName = schemaVal;
+      }
     }
   }
   return { tableName, schemaName };

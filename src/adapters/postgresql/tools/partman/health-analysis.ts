@@ -70,7 +70,7 @@ async function fetchBatchedPartitionMeta(
        JOIN pg_class c ON c.oid = i.inhrelid
        JOIN pg_namespace pn ON pn.oid = c.relnamespace
        WHERE i.inhparent = to_regclass(p.parent_table)
-         AND c.relname LIKE '%_default'
+         AND c.relname LIKE '%\\_default' ESCAPE '\\'
        LIMIT 1
      ) def ON TRUE`,
     [parentTables],

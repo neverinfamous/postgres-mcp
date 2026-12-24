@@ -43,19 +43,28 @@ import {
 function buildIndexRecommendations(
   indexRows: readonly Record<string, unknown>[],
   tableRows: readonly Record<string, unknown>[],
+  nonce: string,
 ): string[] {
   const recommendations: string[] = [];
   for (const idx of indexRows) {
     const scans = Number(idx["index_scans"] ?? 0);
     const sizeBytes = Number(idx["index_size_bytes"] ?? 0);
+    const fencedIdx = fenceMetadataIdentifier(
+      String(idx["index_name"]),
+      nonce,
+    );
+    const fencedTbl = fenceMetadataIdentifier(
+      String(idx["table_name"]),
+      nonce,
+    );
     if (scans === 0 && sizeBytes > 1024 * 1024) {
       recommendations.push(
-        `Index "${String(idx["index_name"])}" on ${String(idx["table_name"])} is unused but takes ${String(idx["index_size"])}. Consider dropping it.`,
+        `Index "${fencedIdx}" on ${fencedTbl} is unused but takes ${String(idx["index_size"])}. Consider dropping it.`,
       );
     }
     if (scans > 0 && sizeBytes > 100 * 1024 * 1024) {
       recommendations.push(
-        `Large spatial index "${String(idx["index_name"])}" (${String(idx["index_size"])}). Consider partitioning the table for better performance.`,
+        `Large spatial index "${fencedIdx}" (${String(idx["index_size"])}). Consider partitioning the table for better performance.`,
       );
     }
   }
@@ -64,8 +73,12 @@ function buildIndexRecommendations(
     const rowCount = Number(table["row_count"] ?? 0);
     const hasIndex = indexedTables.has(table["table_name"]);
     if (rowCount > 10000 && !hasIndex) {
+      const fencedTbl = fenceMetadataIdentifier(
+        String(table["table_name"]),
+        nonce,
+      );
       recommendations.push(
-        `Table "${String(table["table_name"])}" has ${String(rowCount)} rows but no spatial index. Consider adding a GiST index.`,
+        `Table "${fencedTbl}" has ${String(rowCount)} rows but no spatial index. Consider adding a GiST index.`,
       );
     }
   }
@@ -168,7 +181,7 @@ async function handleGeoIndexOptimize(
     }
 
     const nonce = createResponseFenceNonce();
-    const recommendations = buildIndexRecommendations(indexRows, tableRows);
+    const recommendations = buildIndexRecommendations(indexRows, tableRows, nonce);
     return {
       success: true,
       spatialIndexes: indexRows.map((row) => fenceSpatialRow(row, nonce)),

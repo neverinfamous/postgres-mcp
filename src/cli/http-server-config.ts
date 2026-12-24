@@ -226,7 +226,7 @@ export function buildHttpTransportConfig(
     ...(resolvedToken !== undefined ? { authToken: resolvedToken } : {}),
     stateless: options.stateless ?? false,
     ...(enableHsts !== undefined ? { enableHSTS: enableHsts } : {}),
-    publicPaths: oauthConfig?.publicPaths ?? ["/health", "/.well-known/*"],
+    publicPaths: oauthConfig?.publicPaths ?? ["/", "/health", "/.well-known/*"],
     trustProxy:
       options.trustProxy ??
       (parseStrictEnvBoolean(env["TRUST_PROXY"], "TRUST_PROXY") ?? false),

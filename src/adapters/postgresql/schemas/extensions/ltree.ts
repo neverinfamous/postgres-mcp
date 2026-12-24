@@ -42,7 +42,7 @@ function preprocessLtreeTableParams(input: unknown): unknown {
     result["schema"] === undefined
   ) {
     const parts = result["table"].split(".");
-    if (parts.length === 2) {
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       result["schema"] = parts[0];
       result["table"] = parts[1];
     }

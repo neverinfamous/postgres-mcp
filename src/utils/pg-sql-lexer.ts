@@ -57,6 +57,10 @@ function isDollarTagPart(code: number): boolean {
   return isIdentStart(code) || (code >= 48 && code <= 57);
 }
 
+const UNICODE_HEX6_RE = /^[0-9a-fA-F]{6}/;
+const UNICODE_HEX4_RE = /^[0-9a-fA-F]{4}/;
+const DISALLOWED_UESCAPE_RE = /^[0-9a-fA-F+'"\s]$/;
+
 function assertValidCodePoint(cp: number): void {
   if (cp === 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
     throw new ValidationError("Invalid Unicode escape code point in SQL identifier.");
@@ -71,22 +75,21 @@ function decodeUnicodeEscapes(raw: string, escChar: string): string {
     if (ch !== escChar) { out += ch; i++; continue; }
     const next = raw[i + 1] ?? "";
     if (next === escChar) { out += escChar; i += 2; continue; }
-    if (next === "+" && /^[0-9a-fA-F]{6}/.test(raw.slice(i + 2, i + 8))) {
+    if (next === "+" && UNICODE_HEX6_RE.test(raw.slice(i + 2, i + 8))) {
       const cp = Number.parseInt(raw.slice(i + 2, i + 8), 16);
       assertValidCodePoint(cp);
       out += String.fromCodePoint(cp);
       i += 8;
       continue;
     }
-    if (/^[0-9a-fA-F]{4}/.test(raw.slice(i + 1, i + 5))) {
+    if (UNICODE_HEX4_RE.test(raw.slice(i + 1, i + 5))) {
       const cp = Number.parseInt(raw.slice(i + 1, i + 5), 16);
       assertValidCodePoint(cp);
       out += String.fromCodePoint(cp);
       i += 5;
       continue;
     }
-    out += ch;
-    i++;
+    throw new ValidationError("Invalid Unicode escape sequence in SQL identifier.");
   }
   return out;
 }
@@ -232,8 +235,8 @@ function readOptionalUescape(
     throw new ValidationError("Invalid UESCAPE clause in SQL");
   }
   const escLit = scanQuotedSequence(sql, i, "'", false);
-  if (escLit.content.length !== 1) {
-    throw new ValidationError("UESCAPE must be a single character");
+  if (escLit.content.length !== 1 || DISALLOWED_UESCAPE_RE.test(escLit.content)) {
+    throw new ValidationError("UESCAPE must be a valid single character");
   }
   return { escChar: escLit.content, nextIndex: escLit.nextIndex };
 }

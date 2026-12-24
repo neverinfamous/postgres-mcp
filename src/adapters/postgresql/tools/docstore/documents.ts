@@ -65,7 +65,14 @@ function buildFindSelectClause(
     ok: true,
     selectClause:
       "jsonb_build_object(" +
-      fields.map((f) => `'${f}', doc->'${f}'`).join(", ") +
+      fields
+        .map((f) => {
+          const expr = f.includes(".")
+            ? `doc #> '{${f.split(".").join(",")}}'`
+            : `doc->'${f}'`;
+          return `'${f}', ${expr}`;
+        })
+        .join(", ") +
       ") AS doc",
   };
 }

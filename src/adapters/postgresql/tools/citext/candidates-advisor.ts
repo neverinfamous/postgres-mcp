@@ -155,8 +155,13 @@ function buildCandidateWhereClause(options: {
 
   const patternConditions = options.searchPatterns.map((p) => {
     const idx = paramIndex++;
-    queryParams.push(`%${p}%`);
-    return `LOWER(column_name) LIKE $${String(idx)}`;
+    const escaped = p
+      .toLowerCase()
+      .replaceAll("\\", "\\\\")
+      .replaceAll("%", "\\%")
+      .replaceAll("_", "\\_");
+    queryParams.push(`%${escaped}%`);
+    return `LOWER(column_name) LIKE $${String(idx)} ESCAPE '\\'`;
   });
   conditions.push(`(${patternConditions.join(" OR ")})`);
 
@@ -171,7 +176,12 @@ function countConfidence(candidates: readonly Record<string, unknown>[]): {
   let mediumConfidence = 0;
   for (const row of candidates) {
     const colName = asString(row["columnName"]).toLowerCase();
-    if (colName.includes("email") || colName.includes("username") || colName === "login") {
+    if (
+      colName.includes("email") ||
+      colName.includes("username") ||
+      colName.includes("user_name") ||
+      colName === "login"
+    ) {
       highConfidence++;
     } else {
       mediumConfidence++;

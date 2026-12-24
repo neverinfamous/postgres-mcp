@@ -12,6 +12,7 @@ import type {
 import { readOnly, readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   PgBouncerEmptySchemaBase,
   PgBouncerStatsSchemaBase,
@@ -28,6 +29,7 @@ import {
 import {
   executePgBouncerCommand,
   redactPgBouncerConfigRows,
+  sanitizePgBouncerRow,
   type PgBouncerReadVerb,
 } from "./client.js";
 
@@ -132,10 +134,22 @@ export function createPgBouncerClientsTool(adapter: PostgresAdapter): ToolDefini
       try {
         const { database, user, state, limit = 50 } =
           PgBouncerClientsSchema.parse(params);
-        const rows = await executePgBouncerCommand(adapter, "SHOW CLIENTS");
+        const rawRows = await executePgBouncerCommand(
+          adapter,
+          "SHOW CLIENTS",
+          undefined,
+          { fence: false },
+        );
+        const result = filterAndLimitRows(
+          rawRows,
+          { database, user, state },
+          limit,
+        );
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
-          ...filterAndLimitRows(rows, { database, user, state }, limit),
+          ...result,
+          rows: result.rows.map((r) => sanitizePgBouncerRow(r, nonce)),
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_bouncer_clients" });
@@ -159,10 +173,22 @@ export function createPgBouncerServersTool(adapter: PostgresAdapter): ToolDefini
       try {
         const { database, state, limit = 50 } =
           PgBouncerServersSchema.parse(params);
-        const rows = await executePgBouncerCommand(adapter, "SHOW SERVERS");
+        const rawRows = await executePgBouncerCommand(
+          adapter,
+          "SHOW SERVERS",
+          undefined,
+          { fence: false },
+        );
+        const result = filterAndLimitRows(
+          rawRows,
+          { database, state },
+          limit,
+        );
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
-          ...filterAndLimitRows(rows, { database, state }, limit),
+          ...result,
+          rows: result.rows.map((r) => sanitizePgBouncerRow(r, nonce)),
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_bouncer_servers" });
@@ -247,7 +273,12 @@ export function createPgBouncerConfigTool(adapter: PostgresAdapter): ToolDefinit
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { pattern } = PgBouncerConfigSchema.parse(params);
-        const rawRows = await executePgBouncerCommand(adapter, "SHOW CONFIG");
+        const rawRows = await executePgBouncerCommand(
+          adapter,
+          "SHOW CONFIG",
+          undefined,
+          { fence: false },
+        );
         const redacted = redactPgBouncerConfigRows(rawRows);
         const needle = pattern?.trim().toLowerCase() ?? "";
         const filtered =
@@ -256,7 +287,12 @@ export function createPgBouncerConfigTool(adapter: PostgresAdapter): ToolDefinit
                 cellToString(r["key"]).toLowerCase().includes(needle),
               )
             : redacted;
-        return { success: true, rows: filtered, count: filtered.length };
+        const nonce = createResponseFenceNonce();
+        return {
+          success: true,
+          rows: filtered.map((r) => sanitizePgBouncerRow(r, nonce)),
+          count: filtered.length,
+        };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_bouncer_config" });
       }

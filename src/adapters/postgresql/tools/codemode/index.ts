@@ -22,6 +22,7 @@ import { runWithTrackedTransactions } from "../../transaction-operations.js";
 import { runInCodeModeProgressContext } from "../../../../codemode/progress-context.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { estimatePayloadTokens } from "../../../../utils/tokens.js";
 import { isRecord } from "../../../../utils/type-guards.js";
@@ -75,6 +76,10 @@ function preprocessPgExecuteCodeParams(input: unknown): unknown {
     out["readonly"] = false;
   } else if (out["readonly"] === null) {
     delete out["readonly"];
+  }
+
+  if ("timeout" in input && input["timeout"] !== undefined) {
+    out["timeout"] = coerceStrictNumber(input["timeout"]);
   }
 
   return out;

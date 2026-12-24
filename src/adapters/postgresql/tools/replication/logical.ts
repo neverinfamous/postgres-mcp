@@ -18,7 +18,11 @@ import {
 } from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { asNullableIsoString } from "../../../../utils/type-guards.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
+import {
+  formatHandlerErrorResponse,
+  formatPostgresError,
+} from "../core/error-helpers.js";
 import {
   LogicalReplicationSchemaBase,
   LogicalReplicationSchema,
@@ -73,6 +77,20 @@ async function handleLogicalReplication(
     ),
   ]);
   if (pubRes.status === "rejected") throw pubRes.reason;
+  const warnings: string[] = [];
+  const logSectionError = (section: string, reason: unknown): void => {
+    const msg = sanitizeLogText(
+      formatPostgresError(reason, { tool: "pg_logical_replication" }),
+    );
+    logger.warning(`pg_logical_replication section "${section}" failed`, {
+      code: "LOGICAL_REPLICATION_SECTION_FAILED",
+      error: msg,
+    });
+    warnings.push(`${section}: ${msg}`);
+  };
+  if (pubTablesRes.status === "rejected") logSectionError("publicationTables", pubTablesRes.reason);
+  if (subRes.status === "rejected") logSectionError("subscriptions", subRes.reason);
+  if (subStatsRes.status === "rejected") logSectionError("subscriptionStats", subStatsRes.reason);
   const nonce = createResponseFenceNonce();
   const publications = (pubRes.value.rows ?? []).map((r) => fenceLogicalRow(r, ["pubname"], nonce));
   const publicationTables = (pubTablesRes.status === "fulfilled" ? pubTablesRes.value.rows ?? [] : []).map((r) =>
@@ -94,6 +112,7 @@ async function handleLogicalReplication(
     publicationTables,
     subscriptions,
     subscriptionStats,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 

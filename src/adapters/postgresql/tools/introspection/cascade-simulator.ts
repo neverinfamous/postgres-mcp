@@ -141,6 +141,7 @@ function buildCascadeResponse(
   const nonce = createResponseFenceNonce();
   const fencedAffected = affected.map((a) => ({
     ...a,
+    schema: fenceMetadataIdentifier(a.schema, nonce),
     table: fenceQName(a.table, nonce),
     path: a.path.map((p) => fenceQName(p, nonce)),
   }));

@@ -166,6 +166,28 @@ describe("Patroni tools & SSRF invariants", () => {
     expect(res.config.authentication).toBe("[REDACTED]");
   });
 
+  it("identifies leader on pg_patroni_cluster before leaf fencing and fences leader output", async () => {
+    setPatroniHttpExecutorForTesting(async () => ({
+      statusCode: 200,
+      bodyText: JSON.stringify({
+        scope: "pg-ha",
+        members: [
+          { name: "pg-node-1", role: "leader", state: "running" },
+          { name: "pg-node-2", role: "replica", state: "streaming" },
+        ],
+      }),
+    }));
+    const res = (await findTool("pg_patroni_cluster").handler({}, ctx)) as {
+      success: boolean;
+      leader: string | null;
+      count: number;
+    };
+    expect(res.success).toBe(true);
+    expect(res.count).toBe(2);
+    expect(res.leader).toContain("pg-node-1");
+    expect(res.leader).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+  });
+
   it("requires confirm: true on pg_patroni_failover and blocks mutations in readonly context", async () => {
     const mockExec = vi.fn().mockResolvedValue({
       statusCode: 200,

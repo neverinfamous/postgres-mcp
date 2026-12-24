@@ -78,7 +78,7 @@ export function registerToolScopeMetadata(
   >[],
 ): void {
   for (const tool of tools) {
-    const base = toolScopeMap.get(tool.name) ?? SCOPES.READ;
+    const base = toolScopeMap.get(tool.name) ?? SCOPES.ADMIN;
     const floor = computeAnnotationScopeFloor(tool);
     toolScopeMap.set(tool.name, maxStandardScope(base, floor));
   }

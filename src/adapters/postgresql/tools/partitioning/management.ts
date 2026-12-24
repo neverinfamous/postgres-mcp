@@ -45,10 +45,12 @@ export function parseSchemaTable(
 ): { table: string; schema: string } {
   if (identifier.includes(".")) {
     const parts = identifier.split(".");
-    return {
-      schema: parts[0] ?? defaultSchema ?? "public",
-      table: parts[1] ?? identifier,
-    };
+    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
+      return {
+        schema: parts[0] ?? defaultSchema ?? "public",
+        table: parts[1] ?? identifier,
+      };
+    }
   }
   return { table: identifier, schema: defaultSchema ?? "public" };
 }

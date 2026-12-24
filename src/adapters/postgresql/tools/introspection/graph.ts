@@ -14,6 +14,7 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   DependencyGraphSchemaBase,
@@ -138,9 +139,23 @@ function buildFencedGraphEdges(
       : {}),
     ...(Array.isArray(e["columns"])
       ? {
-          columns: e["columns"].map((c: unknown) =>
-            typeof c === "string" ? fenceMetadataIdentifier(c, nonce) : c,
-          ),
+          columns: e["columns"].map((c: unknown) => {
+            if (typeof c === "string") {
+              return fenceMetadataIdentifier(c, nonce);
+            }
+            if (isRecord(c)) {
+              return {
+                ...c,
+                ...(typeof c["from"] === "string"
+                  ? { from: fenceMetadataIdentifier(c["from"], nonce) }
+                  : {}),
+                ...(typeof c["to"] === "string"
+                  ? { to: fenceMetadataIdentifier(c["to"], nonce) }
+                  : {}),
+              };
+            }
+            return c;
+          }),
         }
       : {}),
   }));

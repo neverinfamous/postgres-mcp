@@ -98,7 +98,7 @@ export class InsufficientScopeError extends OAuthError {
       })
       .filter((s) => s.length > 0);
     super(
-      message ?? `Insufficient scope. Required: ${requiredScopes.join(", ")}`,
+      message ?? `Insufficient scope. Required: ${sanitizedScopes.join(", ")}`,
       "INSUFFICIENT_SCOPE",
       403,
       {

@@ -22,6 +22,7 @@ import {
   sendProgress,
 } from "../../../../utils/progress-utils.js";
 import {
+  makeBoundedCatalogIndexName,
   quoteCatalogIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
@@ -134,7 +135,7 @@ async function handleCheckDefault(
      JOIN pg_class p ON p.oid = i.inhparent
      JOIN pg_namespace pn ON pn.oid = p.relnamespace
      WHERE (pn.nspname || '.' || p.relname) = $1
-       AND c.relname LIKE '%_default'`,
+       AND c.relname LIKE '%\\_default' ESCAPE '\\'`,
     [parentTable],
   );
   const defaultInfo = result.rows?.[0];
@@ -229,7 +230,11 @@ function resolveDefaultPartitionName(safeParent: string): string {
         safeParent.split(".")[1] ?? safeParent,
       ]
     : ["public", safeParent];
-  return sanitizeTableName(`${partTableName}_default`, partSchema);
+  const boundedDefault = makeBoundedCatalogIndexName(
+    `${partTableName}_default`,
+    new Set(),
+  );
+  return sanitizeTableName(boundedDefault, partSchema);
 }
 
 async function assertPartmanConfigExists(

@@ -22,6 +22,7 @@ import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
+  fenceMetadataComment,
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
 } from "../../metadata-fencing.js";
@@ -143,17 +144,21 @@ async function handleJsonbIndexSuggest(
         `CREATE INDEX ON ${tableName} USING GIN (${columnName})`,
       );
     }
+    const nonce = createResponseFenceNonce();
     for (const keyInfo of keys.slice(0, 5)) {
       if (keyInfo.frequency > sample * 0.5) {
-        recommendations.push(
-          `CREATE INDEX ON ${tableName} ((${columnName} ->> '${keyInfo.key.replace(/'/g, "''")}'))`,
-        );
+        const expr = `CREATE INDEX ON ${tableName} ((${columnName} ->> '${keyInfo.key.replace(/'/g, "''")}'))`;
+        recommendations.push(fenceMetadataComment(expr, nonce));
       }
     }
 
-    const nonce = createResponseFenceNonce();
     const response: Record<string, unknown> = { success: true };
-    if (keys.length > 0) response["keyDistribution"] = keys;
+    if (keys.length > 0) {
+      response["keyDistribution"] = keys.map((k) => ({
+        ...k,
+        key: fenceMetadataComment(k.key, nonce),
+      }));
+    }
     if (hasExisting) response["existingIndexes"] = fenceExistingIndexes(indexResult.rows ?? [], nonce);
     if (recommendations.length > 0) {
       response["recommendations"] = recommendations;

@@ -530,7 +530,7 @@ describe("PostGIS Tools", () => {
         rows: [{ "?column?": 1 }],
       }); // Table exists
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ exists: true }],
+        rows: [{ relkind: "i" }],
       });
 
       const tool = findTool("pg_spatial_index");
@@ -1019,7 +1019,7 @@ describe("PostGIS Tools", () => {
           rows: [{ "?column?": 1 }],
         }); // Table exists
         mockAdapter.executeQuery.mockResolvedValueOnce({
-          rows: [{ exists: true }],
+          rows: [{ relkind: "i" }],
         }); // check Result
         const tool = findTool("pg_spatial_index");
         const result = (await tool!.handler(

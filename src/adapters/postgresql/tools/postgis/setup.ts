@@ -20,7 +20,6 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import {
-  asBoolean,
   asOptionalString,
   isRecord,
 } from "../../../../utils/type-guards.js";
@@ -192,6 +191,46 @@ export function createSpatialIndexTool(
   };
 }
 
+async function checkSpatialIndexRelation(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  indexNameRaw: string,
+): Promise<
+  | { conflict: Record<string, unknown> }
+  | { conflict: null; exists: boolean }
+> {
+  const checkResult = await adapter.executeQuery(
+    `SELECT c.relkind
+     FROM pg_class c
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = $1 AND c.relname = $2`,
+    [schemaName, indexNameRaw],
+  );
+  const existingRelkind = checkResult.rows?.[0]?.["relkind"];
+  if (
+    existingRelkind !== undefined &&
+    existingRelkind !== "i" &&
+    existingRelkind !== "I"
+  ) {
+    const kindStr =
+      typeof existingRelkind === "string" ? existingRelkind : "unknown";
+    return {
+      conflict: {
+        success: false,
+        error: `Relation "${indexNameRaw}" already exists in schema "${schemaName}" and is not an index (relkind=${kindStr}).`,
+        code: "RELATION_CONFLICT",
+        category: "query",
+        suggestion: "Choose a different index name.",
+        recoverable: false,
+      },
+    };
+  }
+  return {
+    conflict: null,
+    exists: existingRelkind === "i" || existingRelkind === "I",
+  };
+}
+
 async function handleSpatialIndex(
   adapter: PostgresAdapter,
   params: unknown,
@@ -221,11 +260,15 @@ async function handleSpatialIndex(
       };
     }
 
-    const checkResult = await adapter.executeQuery(
-      `SELECT EXISTS(SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND tablename = $2 AND indexname = $3) as exists`,
-      [schemaName, table, indexNameRaw],
+    const indexCheck = await checkSpatialIndexRelation(
+      adapter,
+      schemaName,
+      indexNameRaw,
     );
-    const indexExists = asBoolean(checkResult.rows?.[0]?.["exists"]);
+    if (indexCheck.conflict !== null) {
+      return indexCheck.conflict;
+    }
+    const indexExists = indexCheck.exists;
 
     if (indexExists) {
       if (ifNotExists === true) {

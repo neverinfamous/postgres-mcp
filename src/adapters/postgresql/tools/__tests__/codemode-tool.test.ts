@@ -344,5 +344,14 @@ describe("Code Mode Tool", () => {
       expect(typeof result.metrics?.wallTimeMs).toBe("number");
       expect(typeof result.metrics?.cpuTimeMs).toBe("number");
     });
+
+    it("should coerce strict positive integer string timeout", async () => {
+      const tool = createExecuteCodeTool(mockAdapter as PostgresAdapter);
+      const result = (await tool.handler(
+        { code: "return 1", timeout: "5000" },
+        { timestamp: new Date(), requestId: "test" },
+      )) as { success: boolean };
+      expect(result.success).toBe(true);
+    });
   });
 });

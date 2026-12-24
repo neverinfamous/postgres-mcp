@@ -5,6 +5,7 @@
  */
 
 import { z } from "zod";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 
 export const VALID_LOG_LEVEL_VALUES = [
@@ -109,8 +110,18 @@ export const AuditSearchSchema = z
     fromTimestamp: z.string().max(64).optional(),
     toTimestamp: z.string().max(64).optional(),
     search: z.string().max(256).optional(),
-    limit: z.number().int().min(1).max(1000).optional(),
-    offset: z.number().int().min(0).max(100_000).optional(),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(1).max(1000).refine(Number.isSafeInteger),
+      )
+      .optional(),
+    offset: z
+      .preprocess(
+        coerceStrictNumber,
+        z.number().int().min(0).max(100_000).refine(Number.isSafeInteger),
+      )
+      .optional(),
   })
   .strict();
 

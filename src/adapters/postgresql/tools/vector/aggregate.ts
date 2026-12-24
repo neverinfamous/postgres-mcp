@@ -28,6 +28,7 @@ import {
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { asOptionalString } from "../../../../utils/type-guards.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 
 const AggregateSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -380,8 +381,11 @@ async function lookupColumnDimensions(
       columnDimensions =
         typeof dims === "string" ? parseInt(dims, 10) : Number(dims);
     }
-  } catch {
-    // Query failed (e.g., insufficient privileges or missing vector_dims) — leave columnDimensions undefined
+  } catch (err: unknown) {
+    logger.warning("Failed to inspect vector column dimensions via vector_dims", {
+      code: "VECTOR_DIMS_CHECK_FAILED",
+      error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
+    });
   }
   return { ok: true, dimensions: columnDimensions };
 }

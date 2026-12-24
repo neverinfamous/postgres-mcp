@@ -104,6 +104,12 @@ export async function readDecompressedSnapshotFile(
   return parseSnapshotContent(JSON.parse(decompressed.toString("utf-8")));
 }
 
+/**
+ * [SIDE-EFFECT]: Queues a fire-and-forget gzip write to disk and returns once
+ * the write promise is registered in `pendingWrites`. Async write failures are
+ * logged to stderr; callers that return `filename` before awaiting `pendingWrites`
+ * must tolerate `getSnapshot(filename)` returning `null`.
+ */
 export async function queueCompressedSnapshotWrite(
   snapshotDir: string,
   filename: string,

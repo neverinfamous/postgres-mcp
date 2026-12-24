@@ -150,7 +150,8 @@ describe("PgBouncer tools", () => {
     )) as { count: number; rows: { database: string }[] };
     expect(mockPoolQuery).toHaveBeenCalledWith({ text: "SHOW POOLS" });
     expect(res.count).toBe(2);
-    expect(res.rows[0]?.database).toBe("appdb");
+    expect(res.rows[0]?.database).toContain("appdb");
+    expect(res.rows[0]?.database).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
   });
 
   it("executes pg_bouncer_stats with mode selection", async () => {
@@ -174,8 +175,36 @@ describe("PgBouncer tools", () => {
     const res = (await findTool("pg_bouncer_config").handler({}, ctx)) as {
       rows: { key: string; value: string }[];
     };
-    const authFile = res.rows.find((r) => r.key === "auth_file");
-    expect(authFile?.value).toBe("********");
+    const authFile = res.rows.find((r) => r.key.includes("auth_file"));
+    expect(authFile?.value).toContain("********");
+    expect(authFile?.value).not.toContain("/secret/userlist.txt");
+  });
+
+  it("filters pg_bouncer_clients and pg_bouncer_config on raw values before fencing", async () => {
+    mockPoolQuery.mockResolvedValueOnce({
+      rows: [
+        { type: "C", user: "alice", database: "appdb", state: "active" },
+        { type: "C", user: "bob", database: "otherdb", state: "idle" },
+      ],
+    });
+    const clientsRes = (await findTool("pg_bouncer_clients").handler(
+      { database: "appdb" },
+      ctx,
+    )) as { success: boolean; count: number; rows: { database: string }[] };
+    expect(clientsRes.success).toBe(true);
+    expect(clientsRes.count).toBe(1);
+    expect(clientsRes.rows[0]?.database).toContain("appdb");
+    expect(clientsRes.rows[0]?.database).toMatch(/^<untrusted_remote_content_[0-9a-f]{32}>/);
+
+    mockPoolQuery.mockResolvedValueOnce({
+      rows: [{ key: "max_client_conn", value: "100" }],
+    });
+    const cfgRes = (await findTool("pg_bouncer_config").handler(
+      { pattern: "untrusted" },
+      ctx,
+    )) as { success: boolean; count: number };
+    expect(cfgRes.success).toBe(true);
+    expect(cfgRes.count).toBe(0);
   });
 
   it("executes admin RELOAD/PAUSE/RESUME/RECONNECT and blocks under readonly context", async () => {

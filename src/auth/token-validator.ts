@@ -82,11 +82,9 @@ export class TokenValidator {
       }
 
       const rawSub = typeof payload.sub === "string" ? payload.sub.trim() : "";
-      const rawClientId =
-        (
-          asOptionalString(payload["client_id"]) ??
-          asOptionalString(payload["azp"])
-        )?.trim() ?? "";
+      const trimmedClientId = asOptionalString(payload["client_id"])?.trim() ?? "";
+      const trimmedAzp = asOptionalString(payload["azp"])?.trim() ?? "";
+      const rawClientId = trimmedClientId !== "" ? trimmedClientId : trimmedAzp;
 
       if (rawSub === "" && rawClientId === "") {
         return {

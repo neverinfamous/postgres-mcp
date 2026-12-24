@@ -155,5 +155,6 @@ export const LogicalReplicationOutputSchema = z
     publicationTables: z.array(z.record(z.string(), z.unknown())).optional(),
     subscriptions: z.array(z.record(z.string(), z.unknown())).optional(),
     subscriptionStats: z.array(z.record(z.string(), z.unknown())).optional(),
+    warnings: z.array(z.string()).optional(),
   })
   .extend(ErrorResponseFields.shape);

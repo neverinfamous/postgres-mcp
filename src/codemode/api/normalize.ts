@@ -168,7 +168,9 @@ export function normalizeParams(
     groupName,
   );
   if (paramMapping === undefined) {
-    return isRecord(args[0]) ? sanitizeInputRecord(args[0]) : args[0];
+    return isRecord(args[0])
+      ? mergeTrailingOptions(sanitizeInputRecord(args[0]), args)
+      : args[0];
   }
 
   if (typeof paramMapping === "string") {

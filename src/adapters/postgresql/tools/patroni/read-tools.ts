@@ -12,6 +12,11 @@ import type {
 import { readOnlyOpenWorld } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   PatroniNodeSelectSchemaBase,
@@ -92,12 +97,23 @@ export function createPatroniClusterTool(
           method: "GET",
           memberIndex,
         });
-        const clean = redactPatroniPayload(res.data);
+        const nonce = createResponseFenceNonce();
+        const rawDataMembers =
+          isRecord(res.data) && Array.isArray(res.data["members"])
+            ? res.data["members"].filter(isRecord)
+            : [];
+        const rawLeaderMember = rawDataMembers.find(
+          (m) => m["role"] === "leader",
+        );
+        const rawLeaderName =
+          rawLeaderMember && typeof rawLeaderMember["name"] === "string"
+            ? rawLeaderMember["name"]
+            : null;
+        const clean = redactPatroniPayload(res.data, 0, nonce);
         const rawMembers =
           isRecord(clean) && Array.isArray(clean["members"])
             ? clean["members"].filter(isRecord)
             : [];
-        const leaderMember = rawMembers.find((m) => m["role"] === "leader");
         const scope =
           isRecord(clean) && typeof clean["scope"] === "string"
             ? clean["scope"]
@@ -107,8 +123,8 @@ export function createPatroniClusterTool(
           members: rawMembers,
           count: rawMembers.length,
           leader:
-            leaderMember && typeof leaderMember["name"] === "string"
-              ? leaderMember["name"]
+            rawLeaderName !== null
+              ? fenceUntrustedContent(sanitizeLogText(rawLeaderName), 4096, nonce)
               : null,
           scope,
         };

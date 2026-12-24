@@ -129,6 +129,7 @@ export async function executePgBouncerCommand(
   adapter: PostgresAdapter,
   verb: PgBouncerReadVerb | PgBouncerAdminVerb,
   database?: string,
+  options?: { fence?: boolean },
 ): Promise<Record<string, unknown>[]> {
   const cfg = getPgBouncerConfigOrThrow(adapter);
   const command = buildPgBouncerCommand(verb, database);
@@ -138,8 +139,12 @@ export async function executePgBouncerCommand(
     // [INVARIANT]: Omit `values` so node-postgres uses the Simple Query protocol
     // required by PgBouncer's virtual admin console.
     const result = await pool.query({ text: command });
+    const rawRows = asRecordArray(result.rows);
+    if (options?.fence === false) {
+      return rawRows;
+    }
     const nonce = createResponseFenceNonce();
-    return asRecordArray(result.rows).map((r) => sanitizePgBouncerRow(r, nonce));
+    return rawRows.map((r) => sanitizePgBouncerRow(r, nonce));
   } catch (err: unknown) {
     if (isNetworkError(err)) {
       await closePgBouncerPool(adapter);

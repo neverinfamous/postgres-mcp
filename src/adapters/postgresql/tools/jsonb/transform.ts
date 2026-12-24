@@ -24,11 +24,9 @@ import {
   JsonbDiffSchemaBase,
 } from "../../schemas/index.js";
 
-export { createJsonbNormalizeTool } from "./normalize.js";
+import { toJsonString } from "./read.js";
 
-function toJsonString(value: unknown): string {
-  return JSON.stringify(value);
-}
+export { createJsonbNormalizeTool } from "./normalize.js";
 
 const JsonbValidatePathSchemaBase = z.object({
   path: z.string().optional().describe("JSONPath expression to validate"),
