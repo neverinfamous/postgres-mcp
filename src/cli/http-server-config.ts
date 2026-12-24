@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - HTTP Server Config, OAuth & Shared Audit Builders
  *
- * Dynamically reached only via `http-server-helpers.ts` -> `server.ts` so
+ * Dynamically reached only via `server.ts` -> `http-server-helpers.ts` so
  * `jose` / `../auth/index.js` remain unloaded on non-HTTP or `--help` paths.
  */
 

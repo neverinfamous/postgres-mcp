@@ -9,7 +9,7 @@ import {
   DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS,
   DEFAULT_AUDIT_BACKUP_MAX_COUNT,
   type AuditConfig,
-} from "../audit/index.js";
+} from "../audit/types.js";
 
 import { ValidationError } from "../types/index.js";
 import {
@@ -147,6 +147,7 @@ export function buildAuditConfigFromOptions(
     DEFAULT_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES,
   );
 
+  // [INVARIANT]: Validate all AUDIT_* flags above before early-returning on missing paths (matches buildOAuthConfig).
   if (!paths) return undefined;
   const { logPath: auditLogPath, readPath: splitReadPath } = paths;
 
