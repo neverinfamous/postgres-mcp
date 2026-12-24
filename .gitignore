@@ -84,4 +84,6 @@ task.md
 # Playwright
 playwright-results.json
 
+# Local agent rules & runtime scratch/telemetry (never tracked)
 .agents/
+AGENTS.md

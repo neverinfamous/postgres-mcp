@@ -79,6 +79,7 @@ __tests__/
 test-server/
 examples/
 .agents/
+AGENTS.md
 *.test.ts
 *.spec.ts
 vitest.config.ts
