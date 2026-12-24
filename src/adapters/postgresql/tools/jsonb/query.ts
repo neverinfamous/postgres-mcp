@@ -17,7 +17,10 @@ import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
-import { coerceLimit } from "../../../../utils/query-helpers.js";
+import {
+  DEFAULT_QUERY_LIMIT,
+  coerceLimit,
+} from "../../../../utils/query-helpers.js";
 import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   JsonbAggSchemaBase,
@@ -83,9 +86,10 @@ async function handleJsonbAgg(
     const orderByClause = parsed.orderBy
       ? ` ORDER BY ${assertSafeSqlFragment(parsed.orderBy, "orderBy")}`
       : "";
-    const limit = coerceLimit(parsed.limit, undefined);
-    const limitClause =
-      limit !== null && limit !== undefined ? ` LIMIT ${String(limit)}` : "";
+    const rawLimit = coerceLimit(parsed.limit, DEFAULT_QUERY_LIMIT);
+    const limit =
+      rawLimit === null ? 1000 : Math.min(rawLimit, 1000);
+    const limitClause = ` LIMIT ${String(limit)}`;
 
     if (parsed.groupBy) {
       const trimmedGroup = parsed.groupBy.trim();
@@ -138,7 +142,7 @@ export function createJsonbAggTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_jsonb_agg",
     description:
-      "Aggregate rows into a JSONB array. With groupBy, returns all groups with their aggregated items.",
+      "Aggregate rows into a JSONB array. Results and groupBy groups are bounded by limit (default: 100, max: 1000).",
     group: "jsonb",
     inputSchema: JsonbAggSchemaBase,
     outputSchema: JsonbAggOutputSchema,

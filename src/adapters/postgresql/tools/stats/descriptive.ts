@@ -113,6 +113,13 @@ function mapDescriptiveStats(row: Record<string, unknown>): {
   };
 }
 
+const DEFAULT_GROUPED_STATS_LIMIT = 100;
+const MAX_GROUPED_STATS_LIMIT = 1000;
+
+function resolveGroupedStatsLimit(limit: number | undefined): number {
+  return Math.min(limit ?? DEFAULT_GROUPED_STATS_LIMIT, MAX_GROUPED_STATS_LIMIT);
+}
+
 async function fetchGroupedDescriptive(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -122,7 +129,9 @@ async function fetchGroupedDescriptive(
   groupBy: string,
   whereClause: string,
   queryParams: unknown[] | undefined,
+  limit: number | undefined,
 ): Promise<Record<string, unknown>> {
+  const effectiveLimit = resolveGroupedStatsLimit(limit);
   const sql = `
     SELECT
       "${groupBy}" as group_key,
@@ -138,6 +147,7 @@ async function fetchGroupedDescriptive(
     ${whereClause}
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
+    LIMIT ${String(effectiveLimit + 1)}
   `;
   const result = await executeReadOnlyQuery(
     adapter,
@@ -146,10 +156,14 @@ async function fetchGroupedDescriptive(
       ? [queryParams]
       : []),
   );
-  const groups = (result.rows ?? []).map((row) => ({
-    groupKey: row["group_key"],
-    statistics: mapDescriptiveStats(row),
-  }));
+  const rawRows = result.rows ?? [];
+  const truncated = rawRows.length > effectiveLimit;
+  const groups = (truncated ? rawRows.slice(0, effectiveLimit) : rawRows).map(
+    (row) => ({
+      groupKey: row["group_key"],
+      statistics: mapDescriptiveStats(row),
+    }),
+  );
   return {
     success: true,
     table: `${schemaName}.${table}`,
@@ -157,6 +171,7 @@ async function fetchGroupedDescriptive(
     groupBy,
     groups,
     count: groups.length,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 
@@ -172,6 +187,7 @@ async function handleStatsDescriptive(
       where,
       params: queryParams,
       groupBy,
+      limit,
     } = StatsDescriptiveSchema.parse(params);
     const schemaName = schema ?? "public";
     const schemaPrefix = schema ? `"${schema}".` : "";
@@ -190,6 +206,7 @@ async function handleStatsDescriptive(
         groupBy,
         whereClause,
         queryParams,
+        limit,
       );
     }
 
@@ -238,7 +255,7 @@ export function createStatsDescriptiveTool(
   return {
     name: "pg_stats_descriptive",
     description:
-      "Calculate descriptive statistics (count, min, max, avg, stddev, variance, sum) for a numeric column. Use groupBy to get statistics per category. Warning: using groupBy on high-cardinality columns will result in large JSON payloads.",
+      "Calculate descriptive statistics (count, min, max, avg, stddev, variance, sum) for a numeric column. With groupBy, returns statistics per category bounded by limit (default: 100, max: 1000; sets truncated: true when capped).",
     group: "stats",
     inputSchema: StatsDescriptiveSchemaBase.partial(), // Base schema for MCP visibility
     outputSchema: DescriptiveOutputSchema,
@@ -281,13 +298,16 @@ async function fetchGroupedPercentiles(
   pctiles: readonly number[],
   queryParams: unknown[] | undefined,
   warning: string | undefined,
+  limit: number | undefined,
 ): Promise<Record<string, unknown>> {
+  const effectiveLimit = resolveGroupedStatsLimit(limit);
   const sql = `
     SELECT "${groupBy}" as group_key, ${percentileSelects}
     FROM ${schemaPrefix}"${table}"
     ${whereClause}
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
+    LIMIT ${String(effectiveLimit + 1)}
   `;
   const result = await executeReadOnlyQuery(
     adapter,
@@ -296,10 +316,14 @@ async function fetchGroupedPercentiles(
       ? [queryParams]
       : []),
   );
-  const groups = (result.rows ?? []).map((row) => ({
-    groupKey: row["group_key"],
-    percentiles: mapPercentilesRow(row, pctiles),
-  }));
+  const rawRows = result.rows ?? [];
+  const truncated = rawRows.length > effectiveLimit;
+  const groups = (truncated ? rawRows.slice(0, effectiveLimit) : rawRows).map(
+    (row) => ({
+      groupKey: row["group_key"],
+      percentiles: mapPercentilesRow(row, pctiles),
+    }),
+  );
   return {
     success: true,
     table: `${schemaName}.${table}`,
@@ -307,6 +331,7 @@ async function fetchGroupedPercentiles(
     groupBy,
     groups,
     count: groups.length,
+    ...(truncated ? { truncated: true } : {}),
     ...(warning ? { warning } : {}),
   };
 }
@@ -324,6 +349,7 @@ async function handleStatsPercentiles(
       where,
       params: queryParams,
       groupBy,
+      limit,
       _percentileScaleWarning,
     } = StatsPercentilesSchema.parse(params);
     const schemaName = schema ?? "public";
@@ -348,6 +374,7 @@ async function handleStatsPercentiles(
         pctiles,
         queryParams,
         _percentileScaleWarning,
+        limit,
       );
     }
 

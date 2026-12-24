@@ -87,7 +87,7 @@ describe("Token Extraction", () => {
       () => {
         extractBearerToken(undefined);
       },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+    ).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test("extractBearerToken(Basic — malformed)", async ({ bench }) => {
@@ -96,7 +96,7 @@ describe("Token Extraction", () => {
       () => {
         extractBearerToken("Basic dXNlcjpwYXNz");
       },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+    ).run({ iterations: 50000, warmupIterations: 500 });
   });
 });
 
@@ -110,7 +110,7 @@ describe("Scope Checking", () => {
       () => {
         hasScope(validContext.scopes, "read");
       },
-    ).run({ iterations: 10000, warmupIterations: 100 });
+    ).run({ iterations: 50000, warmupIterations: 500 });
   });
 
   test('hasAnyScope(["admin","full"])', async ({ bench }) => {

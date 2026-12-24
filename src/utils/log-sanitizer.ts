@@ -101,7 +101,9 @@ export function redactInlineSecrets(text: string): string {
         },
       )
     : text;
-  const step2 = step1.replace(AUTH_HEADER_RE, "$1 [REDACTED]");
+  const step2 = /\b(?:bearer|basic)\s/i.test(step1)
+    ? step1.replace(AUTH_HEADER_RE, "$1 [REDACTED]")
+    : step1;
   if (!step2.includes("=") && !step2.includes(":")) {
     return step2;
   }
@@ -156,6 +158,7 @@ export function redactSensitiveValue(
     if (!isRecord(value)) {
       return value;
     }
+    // Safe plain object: __proto__, constructor, and prototype are explicitly skipped below.
     const out: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(value)) {
       if (key === "__proto__" || key === "constructor" || key === "prototype") {
@@ -181,12 +184,7 @@ export function redactSensitiveValue(
       } else {
         nextVal = redactSensitiveValue(val, depth + 1, seen, budget);
       }
-      Object.defineProperty(out, key, {
-        value: nextVal,
-        enumerable: true,
-        writable: true,
-        configurable: true,
-      });
+      out[key] = nextVal;
     }
     return out;
   } finally {

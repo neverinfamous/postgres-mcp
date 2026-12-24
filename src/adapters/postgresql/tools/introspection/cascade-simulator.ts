@@ -164,8 +164,9 @@ async function handleCascadeSimulator(
       setNullActions: 0,
     };
 
-    while (queue.length > 0) {
-      const current = queue.shift();
+    let head = 0;
+    while (head < queue.length) {
+      const current = queue[head++];
       if (current === undefined) break;
       const refs = referencedBy.get(current.tableName) ?? [];
       for (const ref of refs) {

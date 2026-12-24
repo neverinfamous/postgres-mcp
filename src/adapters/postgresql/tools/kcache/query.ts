@@ -226,18 +226,25 @@ orderBy options: 'total_time' (default), 'cpu_time', 'reads', 'writes'. Use minC
   };
 }
 
+const KcacheTopCpuInputSchema = z.object({
+  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
+  compact: z.boolean().optional(),
+});
+
+const KcacheTopIoInputSchema = z.object({
+  type: z.string().optional(),
+  limit: z.preprocess(coerceStrictNumber, z.number().optional()),
+  queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
+  compact: z.boolean().optional(),
+});
+
 async function handleKcacheTopCpu(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = z
-      .object({
-        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
-        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
-        compact: z.boolean().optional(),
-      })
-      .parse(params ?? {});
+    const parsed = KcacheTopCpuInputSchema.parse(params ?? {});
     validateKcacheQueryBounds(parsed);
 
     const effectiveLimit = Math.min(parsed.limit ?? 5, 100);
@@ -310,14 +317,7 @@ async function handleKcacheTopIo(
       obj["ioType"] !== undefined && obj["type"] === undefined
         ? { ...obj, type: obj["ioType"] }
         : obj;
-    const parsed = z
-      .object({
-        type: z.string().optional(),
-        limit: z.preprocess(coerceStrictNumber, z.number().optional()),
-        queryPreviewLength: z.preprocess(coerceStrictNumber, z.number().optional()),
-        compact: z.boolean().optional(),
-      })
-      .parse(preprocessed);
+    const parsed = KcacheTopIoInputSchema.parse(preprocessed);
 
     let ioType = parsed.type ?? "both";
     if (ioType === "read") ioType = "reads";

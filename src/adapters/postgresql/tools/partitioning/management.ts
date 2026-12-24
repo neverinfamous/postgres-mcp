@@ -183,10 +183,15 @@ async function handleListPartitions(
       );
     }
     const limitClause = ` LIMIT ${String(limit + 1)}`;
-    const sql = `SELECT c.relname as partition_name, pg_get_expr(c.relpartbound, c.oid) as bounds,
-    pg_table_size(c.oid) as size_bytes, (SELECT relname FROM pg_class WHERE oid = i.inhparent) as parent_table
-    FROM pg_class c JOIN pg_inherits i ON c.oid = i.inhrelid JOIN pg_namespace n ON c.relnamespace = n.oid
-    WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass ORDER BY c.relname${limitClause}`;
+    const sql = `WITH page AS (
+      SELECT c.oid, c.relname, c.relpartbound
+      FROM pg_class c JOIN pg_inherits i ON c.oid = i.inhrelid
+      WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass
+      ORDER BY c.relname${limitClause}
+    )
+    SELECT relname as partition_name, pg_get_expr(relpartbound, oid) as bounds,
+           pg_table_size(oid) as size_bytes, $2 as parent_table
+    FROM page ORDER BY relname`;
 
     const result = await adapter.executeQuery(sql, [schemaName, resolvedTable]);
     const allRows = result.rows ?? [];

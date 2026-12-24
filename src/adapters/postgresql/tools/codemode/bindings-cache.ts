@@ -14,6 +14,8 @@ import { isRecord } from "../../../../utils/type-guards.js";
 export interface CachedSandboxBindings {
   bindings: Record<string, unknown>;
   totalMethods: number;
+  toolsRef: readonly unknown[];
+  enabledSetRef: ReadonlySet<string> | null;
   toolNames: readonly string[];
   enabledToolNames: readonly string[] | null;
   auditInterceptor: unknown;
@@ -52,9 +54,10 @@ export function getOrBuildSandboxBindings(
   const existing = isReadonlyExec ? slot?.readonly : slot?.readwrite;
   if (
     existing?.auditInterceptor === auditInterceptor &&
-    existing.toolNames.length === tools.length &&
-    tools.every((t, idx) => t.name === existing.toolNames[idx]) &&
-    sameEnabledTools(existing.enabledToolNames, enabledSet)
+    ((existing.toolsRef === tools && existing.enabledSetRef === enabledSet) ||
+      (existing.toolNames.length === tools.length &&
+        tools.every((t, idx) => t.name === existing.toolNames[idx]) &&
+        sameEnabledTools(existing.enabledToolNames, enabledSet)))
   ) {
     return existing;
   }
@@ -72,6 +75,8 @@ export function getOrBuildSandboxBindings(
   const entry: CachedSandboxBindings = {
     bindings,
     totalMethods,
+    toolsRef: tools,
+    enabledSetRef: enabledSet,
     toolNames: tools.map((t) => t.name),
     enabledToolNames: enabledSet !== null ? [...enabledSet] : null,
     auditInterceptor,

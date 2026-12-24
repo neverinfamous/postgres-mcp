@@ -184,7 +184,7 @@ async function handleLtreeQuery(
   const operator = isLqueryPattern ? "~" : getLtreeOperator(queryMode);
   const castType = isLqueryPattern ? "lquery" : "ltree";
 
-  const countSelect = ", COUNT(*) OVER () as _total_count";
+  const countSelect = limit !== undefined ? ", COUNT(*) OVER () as _total_count" : "";
   const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
   const result = await adapter.executeQuery(sql, [path]);
   const rawRows = result.rows ?? [];

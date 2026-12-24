@@ -13,7 +13,10 @@ import {
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
   fenceMetadataComment,
@@ -42,13 +45,16 @@ interface ListedObject {
 
 const MAX_LIST_OBJECTS_LIMIT = 10_000;
 
-function mapObjectRows(rows: Record<string, unknown>[] | undefined): ListedObject[] {
+function mapObjectRows(
+  rows: Record<string, unknown>[] | undefined,
+  nonce: string,
+): ListedObject[] {
   if (!rows) return [];
   return rows.map((row) => ({
     type: asString(row["type"]),
-    schema: fenceMetadataIdentifier(asString(row["schema"])),
-    name: fenceMetadataIdentifier(asString(row["name"])),
-    owner: fenceMetadataIdentifier(asString(row["owner"])),
+    schema: fenceMetadataIdentifier(asString(row["schema"]), nonce),
+    name: fenceMetadataIdentifier(asString(row["name"]), nonce),
+    owner: fenceMetadataIdentifier(asString(row["owner"]), nonce),
   }));
 }
 
@@ -143,25 +149,31 @@ async function fetchObjectsByType(
   const sqls = buildObjectCatalogSqls(selectedTypes, clause, limitSql);
   if (sqls.length === 0) return { objects, totalCount: 0 };
 
+  const rawRows: Record<string, unknown>[] = [];
   const batches = await Promise.all(
     sqls.map(async (sql) => {
       const res =
         filterParams.length > 0
           ? await adapter.executeQuery(sql, filterParams)
           : await adapter.executeQuery(sql);
-      const mapped = mapObjectRows(res.rows);
-      const firstTotal = res.rows?.[0]?.["total_count"];
+      const rows = res.rows ?? [];
+      const firstTotal = rows[0]?.["total_count"];
       const branchTotal =
         firstTotal !== undefined && firstTotal !== null
           ? Number(firstTotal)
-          : mapped.length;
-      return { rows: mapped, branchTotal };
+          : rows.length;
+      return { rows, branchTotal };
     }),
   );
   for (const batch of batches) {
-    objects.push(...batch.rows);
+    rawRows.push(...batch.rows);
     totalCount += batch.branchTotal;
   }
+  const sliced =
+    effectiveLimit !== undefined && rawRows.length > effectiveLimit
+      ? rawRows.slice(0, effectiveLimit)
+      : rawRows;
+  objects.push(...mapObjectRows(sliced, createResponseFenceNonce()));
   return { objects, totalCount };
 }
 

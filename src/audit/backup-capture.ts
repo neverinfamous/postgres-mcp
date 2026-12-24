@@ -118,9 +118,8 @@ export async function buildTableDdl(
   const qualifiedTable = sanitizeTableName(tableName, schemaName);
   const quotedSchema = quoteCatalogIdentifier(schemaName);
 
-  let sequenceDdls = "";
-  try {
-    const seqResult = await adapter.executeQuery(
+  const seqPromise = adapter
+    .executeQuery(
       `SELECT s.relname as seq_name
        FROM pg_class s
        JOIN pg_depend d ON d.objid = s.oid
@@ -128,19 +127,29 @@ export async function buildTableDdl(
        JOIN pg_namespace n ON t.relnamespace = n.oid
        WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
       [tableName, schemaName],
-    );
-    const ownedSeqs = seqResult.rows?.map((r) => String(r["seq_name"])) ?? [];
-    for (const seq of ownedSeqs) {
-      sequenceDdls += `CREATE SEQUENCE IF NOT EXISTS ${quotedSchema}.${quoteCatalogIdentifier(seq)};\n`;
-    }
-  } catch (seqErr) {
-    const msg = seqErr instanceof Error ? seqErr.message : String(seqErr);
-    process.stderr.write(
-      `[AUDIT-BACKUP] Sequence query failed for ${sanitizeLogText(tableName)}: ${sanitizeLogText(msg)}\n`,
-    );
-  }
+    )
+    .then((seqResult) => {
+      const ownedSeqs =
+        seqResult.rows?.map((r) => String(r["seq_name"])) ?? [];
+      let ddls = "";
+      for (const seq of ownedSeqs) {
+        ddls += `CREATE SEQUENCE IF NOT EXISTS ${quotedSchema}.${quoteCatalogIdentifier(seq)};\n`;
+      }
+      return ddls;
+    })
+    .catch((seqErr: unknown) => {
+      const msg = seqErr instanceof Error ? seqErr.message : String(seqErr);
+      process.stderr.write(
+        `[AUDIT-BACKUP] Sequence query failed for ${sanitizeLogText(tableName)}: ${sanitizeLogText(msg)}\n`,
+      );
+      return "";
+    });
 
-  const tableInfo = await adapter.describeTable(tableName, schemaName);
+  const [initialSequenceDdls, tableInfo] = await Promise.all([
+    seqPromise,
+    adapter.describeTable(tableName, schemaName),
+  ]);
+  let sequenceDdls = initialSequenceDdls;
   const columns = tableInfo.columns ?? [];
 
   if (!sequenceDdls) {

@@ -235,7 +235,10 @@ export function assertJsonShapeBounds(
 }
 
 function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
-  const raw = Buffer.concat(chunks).toString("utf-8");
+  const raw =
+    chunks.length === 1
+      ? (chunks[0]?.toString("utf-8") ?? "")
+      : Buffer.concat(chunks).toString("utf-8");
   if (!raw) return undefined;
   let parsed: unknown;
   try {

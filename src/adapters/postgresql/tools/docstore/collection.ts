@@ -87,24 +87,26 @@ export function createListCollectionsTool(
 
         const query = `
           SELECT
-            t.table_name AS name,
+            c.relname AS name,
             pg_stat_get_live_tuples(c.oid)::int AS "rowCount",
             pg_size_pretty(pg_total_relation_size(c.oid)) AS size
-          FROM information_schema.tables t
-          JOIN pg_class c ON c.relname = t.table_name
-          JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.table_schema
-          WHERE t.table_schema = COALESCE($1, current_schema())
+          FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = COALESCE($1, current_schema())
+            AND c.relkind IN ('r', 'p', 'm')
             AND EXISTS (
-              SELECT 1 FROM information_schema.columns c1
-              WHERE c1.table_schema = t.table_schema AND c1.table_name = t.table_name
-                AND c1.column_name = 'doc' AND c1.udt_name = 'jsonb'
+              SELECT 1 FROM pg_catalog.pg_attribute a1
+              JOIN pg_catalog.pg_type t1 ON t1.oid = a1.atttypid
+              WHERE a1.attrelid = c.oid AND a1.attnum > 0 AND NOT a1.attisdropped
+                AND a1.attname = 'doc' AND t1.typname = 'jsonb'
             )
             AND EXISTS (
-              SELECT 1 FROM information_schema.columns c2
-              WHERE c2.table_schema = t.table_schema AND c2.table_name = t.table_name
-                AND c2.column_name = '_id'
+              SELECT 1 FROM pg_catalog.pg_attribute a2
+              WHERE a2.attrelid = c.oid AND a2.attnum > 0 AND NOT a2.attisdropped
+                AND a2.attname = '_id'
             )
-          ORDER BY t.table_name`;
+          ORDER BY c.relname
+          LIMIT 500`;
 
         const result = await adapter.executeQuery(query, [schema ?? null]);
         return {

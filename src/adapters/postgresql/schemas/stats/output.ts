@@ -27,6 +27,10 @@ export const DescriptiveOutputSchema = z
       "Statistics (ungrouped)",
     ),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })
@@ -57,6 +61,10 @@ export const PercentilesOutputSchema = z
       .optional()
       .describe("Percentile values (ungrouped)"),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     warning: z
       .string()
       .optional()
@@ -95,6 +103,10 @@ export const CorrelationOutputSchema = z
       .optional()
       .describe("Grouped correlation results"),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     note: z.string().optional().describe("Additional notes"),
     // Flattened correlation result fields for ungrouped results
     correlation: z
@@ -158,6 +170,10 @@ export const RegressionOutputSchema = z
       "Regression results (ungrouped)",
     ),
     count: z.number().optional().describe("Number of groups (if grouped)"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether grouped results were truncated by limit"),
     note: z.string().optional().describe("Additional notes"),
     success: z.boolean().optional().describe("Whether the operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),

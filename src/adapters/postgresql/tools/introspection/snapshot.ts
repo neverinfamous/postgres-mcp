@@ -157,13 +157,18 @@ function fetchSnapshotCoreObjects(
       obj_description(c.oid, 'pg_class') AS comment${rowSizeFields}${columnsSubquery}
     FROM top_tables c
     ${ctx.compact ? "" : "LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid"}`),
-    query("views", `SELECT n.nspname AS schema, c.relname AS name,
-      CASE c.relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END AS type,
-      ${ctx.compact ? "NULL::text" : "pg_get_viewdef(c.oid, true)"} AS definition
-     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relkind IN ('v', 'm')
-       ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, c.relname ${ctx.limitClause}`),
+    query("views", `WITH top_views AS (
+      SELECT c.oid, n.nspname AS schema, c.relname AS name, c.relkind
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind IN ('v', 'm')
+        ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, c.relname ${ctx.limitClause}
+    )
+    SELECT schema, name,
+      CASE relkind WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized_view' END AS type,
+      ${ctx.compact ? "NULL::text" : "pg_get_viewdef(oid, true)"} AS definition
+    FROM top_views
+    ORDER BY schema, name`),
     query("indexes", `WITH top_indexes AS (
       SELECT i.oid AS index_oid, ix.indexrelid, i.relname AS name, t.relname AS table_name,
         n.nspname AS schema, am.amname AS type, ix.indisunique AS is_unique
@@ -179,15 +184,20 @@ function fetchSnapshotCoreObjects(
       ${ctx.compact ? "NULL::text" : "pg_get_indexdef(indexrelid)"} AS definition,
       pg_relation_size(index_oid) AS size_bytes
     FROM top_indexes`),
-    query("constraints", `SELECT c.conname AS name, t.relname AS table_name, n.nspname AS schema,
-      CASE c.contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key'
+    query("constraints", `WITH top_constraints AS (
+      SELECT c.oid, c.conname AS name, t.relname AS table_name, n.nspname AS schema, c.contype
+      FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE ${ctx.includeSystem ? "true" : "n.nspname NOT IN ('pg_catalog', 'information_schema')"}
+        ${partFilter} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, t.relname, c.conname ${ctx.limitClause}
+    )
+    SELECT name, table_name, schema,
+      CASE contype WHEN 'p' THEN 'primary_key' WHEN 'f' THEN 'foreign_key'
         WHEN 'u' THEN 'unique' WHEN 'c' THEN 'check' WHEN 'x' THEN 'exclusion' END AS type,
-      ${ctx.compact ? "NULL::text" : "pg_get_constraintdef(c.oid)"} AS definition
-     FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
-     JOIN pg_namespace n ON n.oid = t.relnamespace
-     WHERE ${ctx.includeSystem ? "true" : "n.nspname NOT IN ('pg_catalog', 'information_schema')"}
-       ${partFilter} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, t.relname, c.conname ${ctx.limitClause}`),
+      ${ctx.compact ? "NULL::text" : "pg_get_constraintdef(oid)"} AS definition
+    FROM top_constraints
+    ORDER BY schema, table_name, name`),
   ]);
 }
 
@@ -199,14 +209,19 @@ function fetchSnapshotSecondaryObjects(
     ctx.includeAll || ctx.sections.has(section) ? adapter.executeQuery(sql, ctx.qp) : null;
 
   return Promise.all([
-    query("functions", `SELECT n.nspname AS schema, p.proname AS name,
-      ${ctx.compact ? "NULL::text" : "pg_get_function_arguments(p.oid)"} AS arguments,
-      pg_get_function_result(p.oid) AS return_type, l.lanname AS language, p.provolatile AS volatility
-     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-     JOIN pg_language l ON l.oid = p.prolang
-     WHERE ${ctx.includeSystem ? "true" : "n.nspname NOT IN ('pg_catalog', 'information_schema')"}
-       ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("p.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, p.proname ${ctx.limitClause}`),
+    query("functions", `WITH top_functions AS (
+      SELECT p.oid, n.nspname AS schema, p.proname AS name, l.lanname AS language, p.provolatile AS volatility
+      FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      JOIN pg_language l ON l.oid = p.prolang
+      WHERE ${ctx.includeSystem ? "true" : "n.nspname NOT IN ('pg_catalog', 'information_schema')"}
+        ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("p.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, p.proname ${ctx.limitClause}
+    )
+    SELECT schema, name,
+      ${ctx.compact ? "NULL::text" : "pg_get_function_arguments(oid)"} AS arguments,
+      pg_get_function_result(oid) AS return_type, language, volatility
+    FROM top_functions
+    ORDER BY schema, name`),
     query("triggers", `SELECT t.tgname AS name, c.relname AS table_name, n.nspname AS schema,
       CASE WHEN t.tgtype & 2 = 2 THEN 'BEFORE' WHEN t.tgtype & 64 = 64 THEN 'INSTEAD OF' ELSE 'AFTER' END AS timing,
       array_remove(ARRAY[CASE WHEN t.tgtype & 4 = 4 THEN 'INSERT' END, CASE WHEN t.tgtype & 8 = 8 THEN 'DELETE' END,
@@ -217,20 +232,30 @@ function fetchSnapshotSecondaryObjects(
      WHERE NOT t.tgisinternal ${ctx.compact ? "AND c.relispartition = false" : ""}
        ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
      ORDER BY n.nspname, c.relname, t.tgname ${ctx.limitClause}`),
-    query("sequences", `SELECT n.nspname AS schema, c.relname AS name,
+    query("sequences", `WITH top_sequences AS (
+      SELECT c.oid, n.nspname AS schema, c.relname AS name
+      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE c.relkind = 'S' ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, c.relname ${ctx.limitClause}
+    )
+    SELECT schema, name,
       (SELECT tc.relname || '.' || a.attname FROM pg_depend d JOIN pg_class tc ON tc.oid = d.refobjid
        JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = d.refobjsubid
-       WHERE d.objid = c.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'a' LIMIT 1) AS owned_by
-     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-     WHERE c.relkind = 'S' ${ctx.schemaExclude} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("c.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, c.relname ${ctx.limitClause}`),
-    query("types", `SELECT n.nspname AS schema, t.typname AS name,
-      CASE t.typtype WHEN 'e' THEN 'enum' WHEN 'c' THEN 'composite' WHEN 'd' THEN 'domain' WHEN 'r' THEN 'range' END AS type,
-      CASE WHEN t.typtype = 'e' THEN (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = t.oid) END AS values
-     FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
-     WHERE t.typtype IN ('e', 'c', 'd', 'r') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
-       ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
-     ORDER BY n.nspname, t.typname ${ctx.limitClause}`),
+       WHERE d.objid = top_sequences.oid AND d.classid = 'pg_class'::regclass AND d.deptype = 'a' LIMIT 1) AS owned_by
+    FROM top_sequences
+    ORDER BY schema, name`),
+    query("types", `WITH top_types AS (
+      SELECT t.oid, n.nspname AS schema, t.typname AS name, t.typtype
+      FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+      WHERE t.typtype IN ('e', 'c', 'd', 'r') AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+        ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
+      ORDER BY n.nspname, t.typname ${ctx.limitClause}
+    )
+    SELECT schema, name,
+      CASE typtype WHEN 'e' THEN 'enum' WHEN 'c' THEN 'composite' WHEN 'd' THEN 'domain' WHEN 'r' THEN 'range' END AS type,
+      CASE WHEN typtype = 'e' THEN (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = top_types.oid) END AS values
+    FROM top_types
+    ORDER BY schema, name`),
     (ctx.includeAll || ctx.sections.has("extensions")) && !ctx.schema
       ? adapter.executeQuery(`SELECT extname AS name, extversion AS version, n.nspname AS schema
           FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname ${ctx.limitClause}`)

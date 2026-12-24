@@ -64,6 +64,13 @@ function mapCorrelationRow(row: Record<string, unknown>): {
   };
 }
 
+const DEFAULT_GROUPED_STATS_LIMIT = 100;
+const MAX_GROUPED_STATS_LIMIT = 1000;
+
+function resolveGroupedStatsLimit(limit: number | undefined): number {
+  return Math.min(limit ?? DEFAULT_GROUPED_STATS_LIMIT, MAX_GROUPED_STATS_LIMIT);
+}
+
 async function fetchGroupedCorrelation(
   adapter: PostgresAdapter,
   schemaName: string,
@@ -74,7 +81,9 @@ async function fetchGroupedCorrelation(
   groupBy: string,
   whereClause: string,
   queryParams: unknown[] | undefined,
+  limit: number | undefined,
 ): Promise<Record<string, unknown>> {
+  const effectiveLimit = resolveGroupedStatsLimit(limit);
   const sql = `
     SELECT
       "${groupBy}" as group_key,
@@ -86,6 +95,7 @@ async function fetchGroupedCorrelation(
     ${whereClause}
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
+    LIMIT ${String(effectiveLimit + 1)}
   `;
   const result = await executeReadOnlyQuery(
     adapter,
@@ -94,10 +104,14 @@ async function fetchGroupedCorrelation(
       ? [queryParams]
       : []),
   );
-  const groups = (result.rows ?? []).map((row) => ({
-    groupKey: row["group_key"],
-    ...mapCorrelationRow(row),
-  }));
+  const rawRows = result.rows ?? [];
+  const truncated = rawRows.length > effectiveLimit;
+  const groups = (truncated ? rawRows.slice(0, effectiveLimit) : rawRows).map(
+    (row) => ({
+      groupKey: row["group_key"],
+      ...mapCorrelationRow(row),
+    }),
+  );
   return {
     success: true,
     table: `${schemaName}.${table}`,
@@ -105,6 +119,7 @@ async function fetchGroupedCorrelation(
     groupBy,
     groups,
     count: groups.length,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 
@@ -121,6 +136,7 @@ async function handleStatsCorrelation(
       where,
       params: queryParams,
       groupBy,
+      limit,
     } = StatsCorrelationSchema.parse(params);
     const schemaName = schema ?? "public";
     const schemaPrefix = schema ? `"${schema}".` : "";
@@ -136,7 +152,7 @@ async function handleStatsCorrelation(
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);
       return await fetchGroupedCorrelation(
-        adapter, schemaName, schemaPrefix, table, col1, col2, groupBy, whereClause, queryParams,
+        adapter, schemaName, schemaPrefix, table, col1, col2, groupBy, whereClause, queryParams, limit,
       );
     }
 
@@ -236,7 +252,9 @@ async function fetchGroupedRegression(
   groupBy: string,
   whereClause: string,
   queryParams: unknown[] | undefined,
+  limit: number | undefined,
 ): Promise<Record<string, unknown>> {
+  const effectiveLimit = resolveGroupedStatsLimit(limit);
   const sql = `
     SELECT
       "${groupBy}" as group_key,
@@ -250,6 +268,7 @@ async function fetchGroupedRegression(
     ${whereClause}
     GROUP BY "${groupBy}"
     ORDER BY "${groupBy}"
+    LIMIT ${String(effectiveLimit + 1)}
   `;
   const result = await executeReadOnlyQuery(
     adapter,
@@ -258,10 +277,14 @@ async function fetchGroupedRegression(
       ? [queryParams]
       : []),
   );
-  const groups = (result.rows ?? []).map((row) => ({
-    groupKey: row["group_key"],
-    regression: mapRegressionRow(row),
-  }));
+  const rawRows = result.rows ?? [];
+  const truncated = rawRows.length > effectiveLimit;
+  const groups = (truncated ? rawRows.slice(0, effectiveLimit) : rawRows).map(
+    (row) => ({
+      groupKey: row["group_key"],
+      regression: mapRegressionRow(row),
+    }),
+  );
   return {
     success: true,
     table: `${schemaName}.${table}`,
@@ -270,6 +293,7 @@ async function fetchGroupedRegression(
     groupBy,
     groups,
     count: groups.length,
+    ...(truncated ? { truncated: true } : {}),
   };
 }
 
@@ -286,6 +310,7 @@ async function handleStatsRegression(
       where,
       params: queryParams,
       groupBy,
+      limit,
     } = StatsRegressionSchema.parse(params);
     const schemaName = schema ?? "public";
     const schemaPrefix = schema ? `"${schema}".` : "";
@@ -301,7 +326,7 @@ async function handleStatsRegression(
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);
       return await fetchGroupedRegression(
-        adapter, schemaName, schemaPrefix, table, xCol, yCol, groupBy, whereClause, queryParams,
+        adapter, schemaName, schemaPrefix, table, xCol, yCol, groupBy, whereClause, queryParams, limit,
       );
     }
 

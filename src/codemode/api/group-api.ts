@@ -347,7 +347,10 @@ async function invokeGroupTool(
     defaultOverrides !== undefined && isRecord(rawNormalized)
       ? { ...defaultOverrides, ...rawNormalized }
       : rawNormalized;
-  if (exceedsMaxToolInputElements(normalizedParams, MAX_TOOL_INPUT_ELEMENTS)) {
+  if (
+    (defaultOverrides !== undefined || args.length > 1) &&
+    exceedsMaxToolInputElements(normalizedParams, MAX_TOOL_INPUT_ELEMENTS)
+  ) {
     throw new ValidationError(
       `Tool input for ${tool.name} exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
     );

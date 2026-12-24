@@ -64,17 +64,16 @@ describe("SandboxPool Lifecycle", () => {
   test("pool initialization (minInstances=2)", async ({ bench }) => {
     await bench(
       "pool initialization (minInstances=2)",
-      () => {
+      async () => {
         const pool = new SandboxPool(
           { minInstances: 2, maxInstances: 10, idleTimeoutMs: 60000 },
           { timeoutMs: 30000, memoryLimitMb: 128, cpuLimitMs: 10000 },
         );
         pool.initialize();
         pool.dispose();
+        await new Promise<void>((resolve) => setImmediate(resolve));
       },
     ).run({ iterations: 25, warmupIterations: 2 });
-    // Drain async isolate prewarm teardown outside the timed callback before the next benchmark
-    await new Promise<void>((resolve) => setImmediate(resolve));
   });
 
   let sandboxPool: SandboxPool;

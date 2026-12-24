@@ -80,8 +80,9 @@ export async function fetchForeignKeys(
     JOIN pg_namespace src_ns ON src_ns.oid = src_t.relnamespace
     JOIN pg_class ref_t ON ref_t.oid = c.confrelid
     JOIN pg_namespace ref_ns ON ref_ns.oid = ref_t.relnamespace
-    JOIN pg_attribute src_a ON src_a.attrelid = src_t.oid AND src_a.attnum = ANY(c.conkey)
-    JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid AND ref_a.attnum = ANY(c.confkey)
+    CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(src_attnum, ref_attnum, ord)
+    JOIN pg_attribute src_a ON src_a.attrelid = src_t.oid AND src_a.attnum = k.src_attnum
+    JOIN pg_attribute ref_a ON ref_a.attrelid = ref_t.oid AND ref_a.attnum = k.ref_attnum
     WHERE c.contype = 'f'
       AND src_ns.nspname NOT IN ('pg_catalog', 'information_schema')
       AND src_ns.nspname !~ '^pg_toast'

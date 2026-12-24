@@ -3933,4 +3933,26 @@ describe("pg_stats_summary", () => {
     expect(result.sampleSize).toBe(100);
     expect(result.totalSampled).toBeUndefined();
   });
+
+  it("pg_stats_descriptive applies bounded LIMIT on groupBy and sets truncated (H1)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ data_type: "integer" }] })
+      .mockResolvedValueOnce({
+        rows: [
+          { group_key: "a", count: 1, min: 1, max: 1, avg: 1, stddev: 0, variance: 0, sum: 1, mode: 1 },
+          { group_key: "b", count: 1, min: 2, max: 2, avg: 2, stddev: 0, variance: 0, sum: 2, mode: 2 },
+          { group_key: "c", count: 1, min: 3, max: 3, avg: 3, stddev: 0, variance: 0, sum: 3, mode: 3 },
+        ],
+      });
+    const tool = tools.find((t) => t.name === "pg_stats_descriptive")!;
+    const result = (await tool.handler(
+      { table: "orders", column: "amount", groupBy: "status", limit: 2 },
+      mockContext,
+    )) as { success: boolean; count: number; truncated?: boolean };
+    expect(result.success).toBe(true);
+    expect(result.count).toBe(2);
+    expect(result.truncated).toBe(true);
+    const dataCall = mockAdapter.executeQuery.mock.calls[1] as [string];
+    expect(dataCall[0]).toContain("LIMIT 3");
+  });
 });

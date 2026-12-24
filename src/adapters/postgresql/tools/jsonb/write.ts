@@ -47,16 +47,24 @@ function buildWriteResponse(
   return response;
 }
 
+const MAX_JSONB_PATH_DEPTH = 64;
+
 function buildNestedSetExpr(
   quotedCol: string,
   path: string[],
 ): { expr: string; pathSlices: string[][] } {
+  if (path.length > MAX_JSONB_PATH_DEPTH) {
+    throw new ValidationError(
+      `JSONB path depth (${String(path.length)}) exceeds maximum allowed depth (${String(MAX_JSONB_PATH_DEPTH)})`,
+    );
+  }
   let expr = `COALESCE(${quotedCol}, '{}'::jsonb)`;
   const pathSlices: string[][] = [];
   for (let i = 0; i < path.length - 1; i++) {
     pathSlices.push(path.slice(0, i + 1));
     const paramRef = `$${String(pathSlices.length + 1)}::text[]`;
-    expr = `jsonb_set(${expr}, ${paramRef}, COALESCE((${expr}) #> ${paramRef}, '{}'::jsonb), true)`;
+    // [INVARIANT]: Reference `${quotedCol}` (not `${expr}`) in COALESCE so SQL scales O(d) instead of O(2^d).
+    expr = `jsonb_set(${expr}, ${paramRef}, COALESCE((${quotedCol}) #> ${paramRef}, '{}'::jsonb), true)`;
   }
   pathSlices.push(path);
   const fullParamRef = `$${String(pathSlices.length + 1)}::text[]`;
@@ -184,9 +192,12 @@ async function handleJsonbInsert(
     const path = normalizePathForInsert(parsed.path);
     const whereClause = sanitizeWhereClause(parsed.where);
     const checkResult = await adapter.executeQuery(
-      `SELECT COUNT(*) as null_count FROM ${qualifiedTable} WHERE (${whereClause}) AND ${quotedCol} IS NULL`,
+      `SELECT EXISTS(SELECT 1 FROM ${qualifiedTable} WHERE (${whereClause}) AND ${quotedCol} IS NULL LIMIT 1) AS has_null`,
     );
-    if (Number(checkResult.rows?.[0]?.["null_count"] ?? 0) > 0) {
+    const hasNull =
+      checkResult.rows?.[0]?.["has_null"] === true ||
+      Number(checkResult.rows?.[0]?.["null_count"] ?? 0) > 0;
+    if (hasNull) {
       throw new ValidationError(
         `pg_jsonb_insert cannot operate on NULL columns. Use pg_jsonb_set to initialize the column first: pg_jsonb_set({table: "${table}", column: "${column}", path: "myarray", value: [], where: "..."})`,
       );

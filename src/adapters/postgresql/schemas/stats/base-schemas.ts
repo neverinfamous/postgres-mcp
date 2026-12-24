@@ -24,6 +24,10 @@ export const StatsDescriptiveSchemaBase = z.object({
     .optional()
     .describe("Parameters for $1, $2 placeholders in where clause"),
   groupBy: z.string().optional().describe("Column to group statistics by"),
+  limit: z
+    .unknown()
+    .optional()
+    .describe("Max groups when using groupBy (default: 100, range: 1-1000)"),
 });
 
 export const StatsPercentilesSchemaBase = z.object({
@@ -49,6 +53,10 @@ export const StatsPercentilesSchemaBase = z.object({
     .optional()
     .describe("Parameters for $1, $2 placeholders in where clause"),
   groupBy: z.string().optional().describe("Column to group percentiles by"),
+  limit: z
+    .unknown()
+    .optional()
+    .describe("Max groups when using groupBy (default: 100, range: 1-1000)"),
 });
 
 export const StatsCorrelationSchemaBase = z.object({
@@ -68,6 +76,10 @@ export const StatsCorrelationSchemaBase = z.object({
     .optional()
     .describe("Parameters for $1, $2 placeholders in where clause"),
   groupBy: z.string().optional().describe("Column to group correlation by"),
+  limit: z
+    .unknown()
+    .optional()
+    .describe("Max groups when using groupBy (default: 100, range: 1-1000)"),
 });
 
 export const StatsRegressionSchemaBase = z.object({
@@ -95,6 +107,10 @@ export const StatsRegressionSchemaBase = z.object({
     .optional()
     .describe("Parameters for $1, $2 placeholders in where clause"),
   groupBy: z.string().optional().describe("Column to group regression by"),
+  limit: z
+    .unknown()
+    .optional()
+    .describe("Max groups when using groupBy (default: 100, range: 1-1000)"),
 });
 
 export const StatsTimeSeriesSchemaBase = z.object({

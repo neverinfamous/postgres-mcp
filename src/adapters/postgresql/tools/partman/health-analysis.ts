@@ -13,7 +13,6 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { ValidationError } from "../../../../types/index.js";
-import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
@@ -42,6 +41,7 @@ interface BatchedPartitionMeta {
   partitionCount: number;
   defaultSchema: string | null;
   defaultTable: string | null;
+  defaultLiveTuples: number;
 }
 
 async function fetchBatchedPartitionMeta(
@@ -59,10 +59,13 @@ async function fetchBatchedPartitionMeta(
          WHERE inhparent = to_regclass(p.parent_table)
        ), 0) AS partition_count,
        def.default_schema,
-       def.default_partition
+       def.default_partition,
+       COALESCE(def.default_live_tuples, 0) AS default_live_tuples
      FROM unnest($1::text[]) AS p(parent_table)
      LEFT JOIN LATERAL (
-       SELECT pn.nspname AS default_schema, c.relname AS default_partition
+       SELECT pn.nspname AS default_schema,
+              c.relname AS default_partition,
+              pg_stat_get_live_tuples(c.oid) AS default_live_tuples
        FROM pg_inherits i
        JOIN pg_class c ON c.oid = i.inhrelid
        JOIN pg_namespace pn ON pn.oid = c.relnamespace
@@ -85,16 +88,16 @@ async function fetchBatchedPartitionMeta(
         typeof row["default_partition"] === "string"
           ? row["default_partition"]
           : null,
+      defaultLiveTuples: Number(row["default_live_tuples"] ?? 0),
     });
   }
   return map;
 }
 
-async function buildPartitionHealthFromMeta(
-  adapter: PostgresAdapter,
+function buildPartitionHealthFromMeta(
   config: Record<string, unknown>,
   meta: BatchedPartitionMeta | undefined,
-): Promise<PartitionHealthCheck> {
+): PartitionHealthCheck {
   const parentTable = asString(config["parent_table"]);
   if (meta?.exists !== true) {
     return {
@@ -126,21 +129,8 @@ async function buildPartitionHealthFromMeta(
 
   const hasDefaultPartition =
     meta.defaultSchema !== null && meta.defaultTable !== null;
-  let hasDataInDefault = false;
-  if (
-    hasDefaultPartition &&
-    meta.defaultSchema !== null &&
-    meta.defaultTable !== null
-  ) {
-    try {
-      const countResult = await adapter.executeQuery(
-        `SELECT COUNT(*) as count FROM (SELECT 1 FROM ${quoteCatalogIdentifier(meta.defaultSchema)}.${quoteCatalogIdentifier(meta.defaultTable)} LIMIT 1) t`,
-      );
-      hasDataInDefault = Number(countResult.rows?.[0]?.["count"] ?? 0) > 0;
-    } catch {
-      // Default partition might not be accessible
-    }
-  }
+  // [INTENT]: Uses batched pg_stat_get_live_tuples estimate from fetchBatchedPartitionMeta to avoid N+1 per-partition queries (matching resources/partman.ts).
+  const hasDataInDefault = hasDefaultPartition && meta.defaultLiveTuples > 0;
   if (hasDataInDefault) {
     issues.push("Data found in default partition");
     recommendations.push(
@@ -219,31 +209,16 @@ async function fetchHealthConfigs(
   };
 }
 
-async function evaluatePartitionHealthBatched(
-  adapter: PostgresAdapter,
+function evaluatePartitionHealthBatched(
   configs: readonly Record<string, unknown>[],
   metaMap: Map<string, BatchedPartitionMeta>,
-): Promise<PartitionHealthCheck[]> {
-  const healthChecks: PartitionHealthCheck[] = new Array<PartitionHealthCheck>(
-    configs.length,
-  );
-  const concurrency = Math.min(4, configs.length);
-  let nextIndex = 0;
-  const runWorker = (): Promise<void> => {
-    const idx = nextIndex++;
-    const config = configs[idx];
-    if (config === undefined) return Promise.resolve();
-    return buildPartitionHealthFromMeta(
-      adapter,
+): PartitionHealthCheck[] {
+  return configs.map((config) =>
+    buildPartitionHealthFromMeta(
       config,
       metaMap.get(asString(config["parent_table"])),
-    ).then((check) => {
-      healthChecks[idx] = check;
-      return runWorker();
-    });
-  };
-  await Promise.all(Array.from({ length: concurrency }, () => runWorker()));
-  return healthChecks;
+    ),
+  );
 }
 
 async function handleAnalyzeHealth(
@@ -286,11 +261,7 @@ async function handleAnalyzeHealth(
 
   const parentTables = configs.map((c) => asString(c["parent_table"]));
   const metaMap = await fetchBatchedPartitionMeta(adapter, parentTables);
-  const healthChecks = await evaluatePartitionHealthBatched(
-    adapter,
-    configs,
-    metaMap,
-  );
+  const healthChecks = evaluatePartitionHealthBatched(configs, metaMap);
   const totalIssues = healthChecks.reduce((sum, h) => sum + h.issues.length, 0);
   const totalWarnings = healthChecks.reduce(
     (sum, h) => sum + h.warnings.length,

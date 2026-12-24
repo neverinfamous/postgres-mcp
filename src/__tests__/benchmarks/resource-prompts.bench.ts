@@ -32,7 +32,7 @@ vi.mock("../../utils/logger.js", () => {
   };
 });
 
-const stubToolDefinitions = Array.from({ length: 100 }, (_, i) => ({
+const stubToolDefinitions = Array.from({ length: 260 }, (_, i) => ({
   name: `pg_bench_tool_${String(i)}`,
   description: `Benchmark tool ${String(i)} description for index generation.`,
   group: i % 2 === 0 ? "core" : "performance",
@@ -40,9 +40,12 @@ const stubToolDefinitions = Array.from({ length: 100 }, (_, i) => ({
   handler: () => Promise.resolve({}),
 }));
 
+const enabledToolNames = new Set(stubToolDefinitions.map((t) => t.name));
+
 const stubAdapter = {
   executeQuery: () => Promise.resolve({ rows: [] }),
   getToolDefinitions: () => stubToolDefinitions,
+  getEnabledToolNames: () => enabledToolNames,
   getConnectedDatabaseName: () => "postgres",
 } as unknown as PostgresAdapter;
 

@@ -1255,5 +1255,37 @@ describe("JSONB Validation and Error Paths", () => {
       const countCall = mockAdapter.executeQuery.mock.calls[3] as [string];
       expect(countCall[0]).toContain("'ORDER BY x'");
     });
+
+    it("should generate linear O(d) SQL for deep pg_jsonb_set paths and reject depth > 64", async () => {
+      const setTool = tools.find((t) => t.name === "pg_jsonb_set")!;
+      mockAdapter.executeQuery.mockResolvedValue({ rowsAffected: 1 });
+      const deepPath = Array.from({ length: 16 }, (_, i) => `k${String(i)}`);
+      const res = (await setTool.handler(
+        { table: "users", column: "metadata", path: deepPath, value: 42, where: "id = 1" },
+        mockContext,
+      )) as Record<string, unknown>;
+      expect(res["success"]).toBe(true);
+      const sqlCall = mockAdapter.executeQuery.mock.calls.at(-1) as [string];
+      expect(sqlCall[0].length).toBeLessThan(4000);
+
+      const tooDeepPath = Array.from({ length: 65 }, (_, i) => `k${String(i)}`);
+      const errRes = (await setTool.handler(
+        { table: "users", column: "metadata", path: tooDeepPath, value: 42, where: "id = 1" },
+        mockContext,
+      )) as Record<string, unknown>;
+      expect(errRes["success"]).toBe(false);
+    });
+
+    it("should default pg_jsonb_agg to LIMIT 100 and cap at 1000", async () => {
+      const aggTool = tools.find((t) => t.name === "pg_jsonb_agg")!;
+      mockAdapter.executeQuery.mockResolvedValue({ rows: [{ result: [] }] });
+      await aggTool.handler({ table: "users" }, mockContext);
+      const defaultSql = mockAdapter.executeQuery.mock.calls.at(-1) as [string];
+      expect(defaultSql[0]).toContain("LIMIT 100");
+
+      await aggTool.handler({ table: "users", limit: 5000 }, mockContext);
+      const cappedSql = mockAdapter.executeQuery.mock.calls.at(-1) as [string];
+      expect(cappedSql[0]).toContain("LIMIT 1000");
+    });
   });
 });

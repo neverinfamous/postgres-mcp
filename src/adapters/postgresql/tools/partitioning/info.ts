@@ -337,18 +337,20 @@ async function fetchPartitionInfoDetails(
                     JOIN pg_partitioned_table pt ON c.oid = pt.partrelid
                     JOIN pg_namespace n ON c.relnamespace = n.oid
                     WHERE c.relname = $1 AND n.nspname = $2`;
-  let partitionsSql = `SELECT
-                    c.relname as partition_name,
-                    pg_get_expr(c.relpartbound, c.oid) as bounds,
-                    pg_table_size(c.oid) as size_bytes,
-                    GREATEST(0, c.reltuples::bigint) as approx_rows
-                    FROM pg_class c
-                    JOIN pg_inherits i ON c.oid = i.inhrelid
-                    WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass
-                    ORDER BY c.relname`;
-  if (limit > 0) {
-    partitionsSql += ` LIMIT ${String(limit + 1)}`;
-  }
+  const limitClause = limit > 0 ? ` LIMIT ${String(limit + 1)}` : "";
+  const partitionsSql = `WITH page AS (
+    SELECT c.oid, c.relname, c.relpartbound, c.reltuples
+    FROM pg_class c
+    JOIN pg_inherits i ON c.oid = i.inhrelid
+    WHERE i.inhparent = (quote_ident($1) || '.' || quote_ident($2))::regclass
+    ORDER BY c.relname${limitClause}
+  )
+  SELECT relname as partition_name,
+         pg_get_expr(relpartbound, oid) as bounds,
+         pg_table_size(oid) as size_bytes,
+         GREATEST(0, reltuples::bigint) as approx_rows
+  FROM page
+  ORDER BY relname`;
 
   const [partInfo, partitionsResult] = await Promise.all([
     adapter.executeQuery(partInfoSql, [resolvedTable, schemaName]),

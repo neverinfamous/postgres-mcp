@@ -1696,10 +1696,10 @@ describe("pg_partman_analyze_partition_health", () => {
           partition_count: 10,
           default_schema: "public",
           default_partition: "d",
+          default_live_tuples: 1,
         },
       ],
-    }); // batched meta
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 1 }] }); // data in default count (hasData)
+    }); // batched meta (includes pg_stat_get_live_tuples)
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -2238,10 +2238,10 @@ describe("pg_partman_analyze_partition_health", () => {
             partition_count: 10,
             default_schema: "public",
             default_partition: "events_default",
+            default_live_tuples: 1,
           },
         ],
-      }) // batched meta
-      .mockResolvedValueOnce({ rows: [{ count: 1 }] }); // COUNT(*) - has data
+      }); // batched meta (includes pg_stat_get_live_tuples)
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",
@@ -3250,11 +3250,10 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
           partition_count: 5,
           default_schema: "public",
           default_partition: "events_default",
+          default_live_tuples: 1,
         },
       ],
     });
-    // COUNT(*) on default partition → data found
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 1 }] });
 
     const tool = tools.find(
       (t) => t.name === "pg_partman_analyze_partition_health",

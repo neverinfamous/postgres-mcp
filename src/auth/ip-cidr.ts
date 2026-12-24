@@ -39,25 +39,32 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 function parseIpv4Octets(ip: string): [number, number, number, number] | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  const nums: number[] = [];
-  for (const part of parts) {
-    if (!/^\d{1,3}$/.test(part)) return null;
-    const n = Number(part);
-    if (!Number.isInteger(n) || n < 0 || n > 255) return null;
-    nums.push(n);
+  let octet = 0;
+  let digits = 0;
+  let dotCount = 0;
+  let a = 0;
+  let b = 0;
+  let c = 0;
+  for (let i = 0; i < ip.length; i++) {
+    const code = ip.charCodeAt(i);
+    if (code >= 48 && code <= 57) {
+      if (++digits > 3) return null;
+      octet = octet * 10 + (code - 48);
+      if (octet > 255) return null;
+    } else if (code === 46) {
+      if (digits === 0 || dotCount >= 3) return null;
+      if (dotCount === 0) a = octet;
+      else if (dotCount === 1) b = octet;
+      else c = octet;
+      dotCount++;
+      octet = 0;
+      digits = 0;
+    } else {
+      return null;
+    }
   }
-  const [a, b, c, d] = nums;
-  if (
-    a === undefined ||
-    b === undefined ||
-    c === undefined ||
-    d === undefined
-  ) {
-    return null;
-  }
-  return [a, b, c, d];
+  if (dotCount !== 3 || digits === 0) return null;
+  return [a, b, c, octet];
 }
 
 function isPrivateIpv4(ip: string): boolean {

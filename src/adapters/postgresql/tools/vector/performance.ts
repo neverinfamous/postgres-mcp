@@ -203,20 +203,17 @@ async function handleVectorPerformance(
     );
     if (existenceCheck) return { success: false, ...existenceCheck };
 
-    const indexResult = await adapter.executeQuery(
-      `SELECT i.indexname, i.indexdef, pg_size_pretty(pg_relation_size((quote_ident(i.schemaname) || '.' || quote_ident(i.indexname))::regclass)) as index_size, s.idx_scan, s.idx_tup_read FROM pg_indexes i LEFT JOIN pg_stat_user_indexes s ON s.indexrelname = i.indexname AND s.schemaname = i.schemaname WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
-      [parsed.table, schemaName],
-    );
-    const statsResult = await adapter.executeQuery(
-      `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
-      [parsed.table, schemaName],
-    );
-    const { testVector, source } = await resolveTestVector(
-      adapter,
-      tableName,
-      columnName,
-      parsed.testVector,
-    );
+    const [indexResult, statsResult, { testVector, source }] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT i.indexname, i.indexdef, pg_size_pretty(pg_relation_size((quote_ident(i.schemaname) || '.' || quote_ident(i.indexname))::regclass)) as index_size, s.idx_scan, s.idx_tup_read FROM pg_indexes i LEFT JOIN pg_stat_user_indexes s ON s.indexrelname = i.indexname AND s.schemaname = i.schemaname WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
+        [parsed.table, schemaName],
+      ),
+      adapter.executeQuery(
+        `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
+        [parsed.table, schemaName],
+      ),
+      resolveTestVector(adapter, tableName, columnName, parsed.testVector),
+    ]);
 
     const fenceNonce = createResponseFenceNonce();
     let benchmark: Record<string, unknown>[] | null = null;

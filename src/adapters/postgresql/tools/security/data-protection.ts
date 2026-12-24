@@ -222,6 +222,33 @@ function groupSensitiveColumnsByTable(
   };
 }
 
+const SENSITIVE_COLUMNS_SQL = `WITH matched AS (
+  SELECT
+    c.relname AS table_name,
+    a.attname AS column_name,
+    pg_catalog.format_type(a.atttypid, a.atttypmod) AS data_type,
+    t.typname AS udt_name,
+    CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END AS is_nullable,
+    pg_get_expr(ad.adbin, ad.adrelid) AS column_default,
+    DENSE_RANK() OVER (ORDER BY c.relname) AS table_rank,
+    COUNT(*) OVER () AS _total_columns
+  FROM pg_catalog.pg_attribute a
+  JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
+  JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
+  LEFT JOIN pg_catalog.pg_attrdef ad ON ad.adrelid = a.attrelid AND ad.adnum = a.attnum
+  WHERE n.nspname = $1
+    AND c.relkind IN ('r', 'p', 'v', 'm', 'f')
+    AND a.attnum > 0
+    AND NOT a.attisdropped
+    AND a.attname ILIKE ANY($2::text[])
+)
+SELECT table_name, column_name, data_type, udt_name, is_nullable, column_default,
+       _total_columns, (SELECT MAX(table_rank) FROM matched) AS _total_tables
+FROM matched
+WHERE table_rank <= $3
+ORDER BY table_name, column_name`;
+
 async function handleSensitiveTables(
   adapter: PostgresAdapter,
   params: unknown,
@@ -255,27 +282,32 @@ async function handleSensitiveTables(
       };
     }
 
-    const patternConditions = patterns
-      .map((_: string, i: number) => `column_name ILIKE $${String(i + 2)}`)
-      .join(" OR ");
-    const result = await adapter.executeQuery(
-      `SELECT table_name, column_name, data_type, udt_name, is_nullable, column_default
-       FROM information_schema.columns
-       WHERE table_schema = $1 AND (${patternConditions})
-       ORDER BY table_name, column_name`,
-      [schema ?? "public", ...patterns.map((p: string) => `%${p}%`)],
-    );
+    const likePatterns = patterns.map((p: string) => `%${p}%`);
+    const result = await adapter.executeQuery(SENSITIVE_COLUMNS_SQL, [
+      schema ?? "public",
+      likePatterns,
+      limit + 1,
+    ]);
     const rows = result.rows ?? [];
     const { sensitiveTables, limited, totalAvailable } =
       groupSensitiveColumnsByTable(rows, limit);
+    const firstRow = rows[0];
+    const totalSensitiveColumns =
+      firstRow?.["_total_columns"] !== undefined
+        ? Number(firstRow["_total_columns"])
+        : rows.length;
+    const totalTablesAvailable =
+      firstRow?.["_total_tables"] !== undefined
+        ? Number(firstRow["_total_tables"])
+        : totalAvailable;
 
     return {
       success: true,
       sensitiveTables,
       tableCount: sensitiveTables.length,
-      totalSensitiveColumns: rows.length,
+      totalSensitiveColumns,
       patternsUsed: patterns,
-      ...(limited ? { limited: true, totalAvailable } : {}),
+      ...(limited ? { limited: true, totalAvailable: totalTablesAvailable } : {}),
     };
   } catch (err) {
     return formatHandlerErrorResponse(err, {

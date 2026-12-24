@@ -19,6 +19,16 @@ import { ErrorResponseFields } from "../error-response-fields.js";
  * - Normalize isolationLevel case (serializable → SERIALIZABLE)
  * - Handle shorthand forms (ru → READ UNCOMMITTED, etc.)
  */
+const ISOLATION_LEVEL_MAP: Readonly<Record<string, string>> = Object.freeze({
+  RU: "READ UNCOMMITTED",
+  RC: "READ COMMITTED",
+  RR: "REPEATABLE READ",
+  S: "SERIALIZABLE",
+  READUNCOMMITTED: "READ UNCOMMITTED",
+  READCOMMITTED: "READ COMMITTED",
+  REPEATABLEREAD: "REPEATABLE READ",
+});
+
 function preprocessBeginParams(input: unknown): unknown {
   const raw = defaultToEmpty(input);
   if (!isRecord(raw)) return raw;
@@ -31,17 +41,8 @@ function preprocessBeginParams(input: unknown): unknown {
   }
   if (typeof normalized["isolationLevel"] === "string") {
     const level = normalized["isolationLevel"].toUpperCase().trim();
-    // Map shorthands
-    const levelMap: Record<string, string> = {
-      RU: "READ UNCOMMITTED",
-      RC: "READ COMMITTED",
-      RR: "REPEATABLE READ",
-      S: "SERIALIZABLE",
-      READUNCOMMITTED: "READ UNCOMMITTED",
-      READCOMMITTED: "READ COMMITTED",
-      REPEATABLEREAD: "REPEATABLE READ",
-    };
-    normalized["isolationLevel"] = levelMap[level.replace(/\s+/g, "")] ?? level;
+    normalized["isolationLevel"] =
+      ISOLATION_LEVEL_MAP[level.replace(/\s+/g, "")] ?? level;
   }
   return normalized;
 }
@@ -100,7 +101,7 @@ function resolveFailSafeReadOnly(
 export const BeginTransactionSchema = z.preprocess((val) => {
   const obj = preprocessBeginParams(val);
   if (isRecord(obj)) {
-    return resolveFailSafeReadOnly({ ...obj });
+    return resolveFailSafeReadOnly(obj);
   }
   return obj;
 }, BeginTransactionValidationSchema);

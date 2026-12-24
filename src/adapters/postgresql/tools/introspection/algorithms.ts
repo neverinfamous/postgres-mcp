@@ -67,33 +67,58 @@ export function topologicalSort(
     }
   }
 
-  // Enqueue nodes with 0 in-degree
-  const queue: string[] = [];
-  for (const [node, degree] of inDegree) {
-    if (degree === 0) {
-      queue.push(node);
+  const pushHeap = (val: string): void => {
+    heap.push(val);
+    let idx = heap.length - 1;
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      const pv = heap[parent];
+      if (pv === undefined || pv <= val) break;
+      heap[idx] = pv;
+      idx = parent;
     }
+    heap[idx] = val;
+  };
+  const popHeap = (): string | undefined => {
+    const top = heap[0];
+    const last = heap.pop();
+    if (heap.length > 0 && last !== undefined) {
+      let idx = 0;
+      const len = heap.length;
+      while (true) {
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        let smallest = idx;
+        const lv = left < len ? heap[left] : undefined;
+        const rv = right < len ? heap[right] : undefined;
+        let sv: string = last;
+        if (lv !== undefined && lv < sv) { smallest = left; sv = lv; }
+        if (rv !== undefined && rv < sv) { smallest = right; sv = rv; }
+        if (smallest === idx) break;
+        heap[idx] = sv;
+        idx = smallest;
+      }
+      heap[idx] = last;
+    }
+    return top;
+  };
+
+  // Enqueue nodes with 0 in-degree into deterministic min-heap
+  const heap: string[] = [];
+  for (const [node, degree] of inDegree) {
+    if (degree === 0) pushHeap(node);
   }
-  queue.sort(); // Deterministic ordering
 
   const result: string[] = [];
-  while (queue.length > 0) {
-    const node = queue.shift();
+  while (heap.length > 0) {
+    const node = popHeap();
     if (node === undefined) break;
     result.push(node);
 
     for (const neighbor of adjacency.get(node) ?? []) {
       const newDegree = (inDegree.get(neighbor) ?? 1) - 1;
       inDegree.set(neighbor, newDegree);
-      if (newDegree === 0) {
-        // Insert in sorted position for deterministic output
-        const insertIdx = queue.findIndex((q) => q > neighbor);
-        if (insertIdx === -1) {
-          queue.push(neighbor);
-        } else {
-          queue.splice(insertIdx, 0, neighbor);
-        }
-      }
+      if (newDegree === 0) pushHeap(neighbor);
     }
   }
 

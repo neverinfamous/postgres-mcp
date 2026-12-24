@@ -297,16 +297,22 @@ async function handleDetectBloatRisk(
                  ELSE 0 END AS dead_pct,
                last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,
                vacuum_count, autovacuum_count, autoanalyze_count,
-               EXTRACT(EPOCH FROM (now() - GREATEST(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum,
-               pg_total_relation_size(relid) AS total_bytes
+               EXTRACT(EPOCH FROM (now() - GREATEST(last_autovacuum, last_vacuum)))::int AS seconds_since_vacuum
         FROM pg_stat_user_tables
         WHERE n_live_tup >= ${String(minRows)} ${schemaFilter}
         ORDER BY n_dead_tup DESC LIMIT 51
+      ),
+      sized AS (
+        SELECT schema, table_name, live_tuples, dead_tuples, dead_pct,
+               pg_total_relation_size(relid) AS total_bytes,
+               last_vacuum, last_autovacuum, last_analyze, last_autoanalyze,
+               vacuum_count, autovacuum_count, autoanalyze_count, seconds_since_vacuum
+        FROM top_bloat
       )
       SELECT schema, table_name, live_tuples, dead_tuples, dead_pct,
              total_bytes, pg_size_pretty(total_bytes) AS total_size,
              last_vacuum, last_autovacuum, last_analyze, last_autoanalyze, vacuum_count, autovacuum_count, autoanalyze_count, seconds_since_vacuum
-      FROM top_bloat`,
+      FROM sized`,
       queryParams,
     );
 

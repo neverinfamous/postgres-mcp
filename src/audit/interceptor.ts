@@ -71,11 +71,14 @@ function scopeToCategory(scope: string): AuditCategory {
   return "write";
 }
 
+// Overhead tokens for the `,"_meta":{"tokenEstimate":0}` envelope (~28 bytes / 3 chars-per-token).
+const META_ENVELOPE_TOKEN_OVERHEAD = 10;
+
 function computeTokenEstimate(result: unknown): number | undefined {
   if (result === undefined) return undefined;
   try {
     if (isRecord(result)) {
-      return estimateJsonTokens({ ...result, _meta: { tokenEstimate: 0 } });
+      return estimateJsonTokens(result) + META_ENVELOPE_TOKEN_OVERHEAD;
     }
     return estimatePayloadTokens(result);
   } catch {

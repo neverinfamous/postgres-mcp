@@ -38,6 +38,9 @@ interface ConstraintFinding {
   suggestion?: string;
 }
 
+const MAX_FINDINGS_PER_CHECK = 500;
+const CHECK_LIMIT_CLAUSE = `LIMIT ${String(MAX_FINDINGS_PER_CHECK + 1)}`;
+
 interface ConstraintQueryFilter {
   extensionSchemaExclude: string;
   schemaWhere: string;
@@ -48,7 +51,7 @@ interface ConstraintQueryFilter {
 async function checkMissingPks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
-): Promise<ConstraintFinding[]> {
+): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const nonce = createResponseFenceNonce();
   const result = await adapter.executeQuery(
     `SELECT n.nspname AS schema, c.relname AS table_name
@@ -62,26 +65,31 @@ async function checkMissingPks(
          WHERE pk.conrelid = c.oid AND pk.contype = 'p'
        )
        ${filter.extensionSchemaExclude} ${filter.schemaWhere} ${filter.tableWhere}
-     ORDER BY n.nspname, c.relname`,
+     ORDER BY n.nspname, c.relname
+     ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
-  return (result.rows ?? []).map((row) => ({
-    type: "missing_pk",
-    severity: "error",
-    table: fenceMetadataIdentifier(
-      qualifiedName(asString(row["schema"]), asString(row["table_name"])),
-      nonce,
-    ),
-    description: "Table has no primary key",
-    suggestion:
-      "Add a primary key column (e.g., id SERIAL PRIMARY KEY) for data integrity and efficient lookups",
-  }));
+  const rows = result.rows ?? [];
+  return {
+    truncated: rows.length > MAX_FINDINGS_PER_CHECK,
+    findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => ({
+      type: "missing_pk",
+      severity: "error",
+      table: fenceMetadataIdentifier(
+        qualifiedName(asString(row["schema"]), asString(row["table_name"])),
+        nonce,
+      ),
+      description: "Table has no primary key",
+      suggestion:
+        "Add a primary key column (e.g., id SERIAL PRIMARY KEY) for data integrity and efficient lookups",
+    })),
+  };
 }
 
 async function checkUnindexedFks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
-): Promise<ConstraintFinding[]> {
+): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
       n.nspname AS schema, t.relname AS table_name,
@@ -103,36 +111,41 @@ async function checkUnindexedFks(
       )
       ${filter.schemaWhere} ${filter.tableWhere.replace("c.relname", "t.relname")}
     GROUP BY n.nspname, t.relname, c.conname
-    ORDER BY n.nspname, t.relname`,
+    ORDER BY n.nspname, t.relname
+    ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
   const nonce = createResponseFenceNonce();
-  return (result.rows ?? []).map((row) => {
-    const cols = parseArrayColumn(row["columns"]);
-    const qName = qualifiedName(
-      asString(row["schema"]),
-      asString(row["table_name"]),
-    );
-    const safeTable = fenceMetadataIdentifier(qName, nonce);
-    const safeConstraint = fenceMetadataIdentifier(
-      asString(row["constraint_name"]),
-      nonce,
-    );
-    const safeCols = cols.map((c) => fenceMetadataIdentifier(c, nonce));
-    return {
-      type: "unindexed_fk",
-      severity: "warning",
-      table: safeTable,
-      description: `Foreign key '${safeConstraint}' on column(s) [${safeCols.join(", ")}] has no supporting index`,
-      suggestion: `CREATE INDEX ON ${safeTable} (${safeCols.join(", ")})`,
-    };
-  });
+  const rows = result.rows ?? [];
+  return {
+    truncated: rows.length > MAX_FINDINGS_PER_CHECK,
+    findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
+      const cols = parseArrayColumn(row["columns"]);
+      const qName = qualifiedName(
+        asString(row["schema"]),
+        asString(row["table_name"]),
+      );
+      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const safeConstraint = fenceMetadataIdentifier(
+        asString(row["constraint_name"]),
+        nonce,
+      );
+      const safeCols = cols.map((c) => fenceMetadataIdentifier(c, nonce));
+      return {
+        type: "unindexed_fk",
+        severity: "warning",
+        table: safeTable,
+        description: `Foreign key '${safeConstraint}' on column(s) [${safeCols.join(", ")}] has no supporting index`,
+        suggestion: `CREATE INDEX ON ${safeTable} (${safeCols.join(", ")})`,
+      };
+    }),
+  };
 }
 
 async function checkMissingNotNull(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
-): Promise<ConstraintFinding[]> {
+): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
       n.nspname AS schema, c.relname AS table_name,
@@ -148,32 +161,37 @@ async function checkMissingNotNull(
       AND a.attname IN ('id', 'uuid', 'email', 'name', 'created_at', 'updated_at', 'status', 'type')
       AND NOT EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid = c.oid AND a.attnum = ANY(pk.conkey) AND pk.contype = 'p')
       ${filter.schemaWhere} ${filter.tableWhere}
-    ORDER BY n.nspname, c.relname, a.attname`,
+    ORDER BY n.nspname, c.relname, a.attname
+    ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
   const nonce = createResponseFenceNonce();
-  return (result.rows ?? []).map((row) => {
-    const qName = qualifiedName(
-      asString(row["schema"]),
-      asString(row["table_name"]),
-    );
-    const safeTable = fenceMetadataIdentifier(qName, nonce);
-    const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
-    const typeName = fenceMetadataIdentifier(asString(row["type"]), nonce);
-    return {
-      type: "missing_not_null",
-      severity: "info",
-      table: safeTable,
-      description: `Column '${colName}' (${typeName}) is nullable but commonly expected to be NOT NULL`,
-      suggestion: `ALTER TABLE ${safeTable} ALTER COLUMN "${colName}" SET NOT NULL`,
-    };
-  });
+  const rows = result.rows ?? [];
+  return {
+    truncated: rows.length > MAX_FINDINGS_PER_CHECK,
+    findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
+      const qName = qualifiedName(
+        asString(row["schema"]),
+        asString(row["table_name"]),
+      );
+      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
+      const typeName = fenceMetadataIdentifier(asString(row["type"]), nonce);
+      return {
+        type: "missing_not_null",
+        severity: "info",
+        table: safeTable,
+        description: `Column '${colName}' (${typeName}) is nullable but commonly expected to be NOT NULL`,
+        suggestion: `ALTER TABLE ${safeTable} ALTER COLUMN "${colName}" SET NOT NULL`,
+      };
+    }),
+  };
 }
 
 async function checkRedundantIndexes(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
-): Promise<ConstraintFinding[]> {
+): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
       n.nspname AS schema,
@@ -198,31 +216,36 @@ async function checkRedundantIndexes(
       AND n.nspname NOT IN ('pg_catalog', 'information_schema')
       AND n.nspname !~ '^pg_toast'
       ${filter.extensionSchemaExclude} ${filter.schemaWhere} ${filter.tableWhere.replace("c.relname", "t.relname")}
-    ORDER BY n.nspname, t.relname, idx1.relname`,
+    ORDER BY n.nspname, t.relname, idx1.relname
+    ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
   const nonce = createResponseFenceNonce();
-  return (result.rows ?? []).map((row) => {
-    const schemaName = asString(row["schema"]);
-    const qName = qualifiedName(schemaName, asString(row["table_name"]));
-    const safeTable = fenceMetadataIdentifier(qName, nonce);
-    const safeSchema = fenceMetadataIdentifier(schemaName, nonce);
-    const redundant = fenceMetadataIdentifier(asString(row["redundant_index"]), nonce);
-    const covering = fenceMetadataIdentifier(asString(row["covering_index"]), nonce);
-    return {
-      type: "redundant",
-      severity: "warning",
-      table: safeTable,
-      description: `Index '${redundant}' is redundant because its leading columns are covered by '${covering}'`,
-      suggestion: `DROP INDEX IF EXISTS "${safeSchema}"."${redundant}"`,
-    };
-  });
+  const rows = result.rows ?? [];
+  return {
+    truncated: rows.length > MAX_FINDINGS_PER_CHECK,
+    findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
+      const schemaName = asString(row["schema"]);
+      const qName = qualifiedName(schemaName, asString(row["table_name"]));
+      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const safeSchema = fenceMetadataIdentifier(schemaName, nonce);
+      const redundant = fenceMetadataIdentifier(asString(row["redundant_index"]), nonce);
+      const covering = fenceMetadataIdentifier(asString(row["covering_index"]), nonce);
+      return {
+        type: "redundant",
+        severity: "warning",
+        table: safeTable,
+        description: `Index '${redundant}' is redundant because its leading columns are covered by '${covering}'`,
+        suggestion: `DROP INDEX IF EXISTS "${safeSchema}"."${redundant}"`,
+      };
+    }),
+  };
 }
 
 async function checkMissingFks(
   adapter: PostgresAdapter,
   filter: ConstraintQueryFilter,
-): Promise<ConstraintFinding[]> {
+): Promise<{ findings: ConstraintFinding[]; truncated: boolean }> {
   const result = await adapter.executeQuery(
     `SELECT
       n.nspname AS schema, c.relname AS table_name,
@@ -241,25 +264,30 @@ async function checkMissingFks(
         WHERE fk.conrelid = c.oid AND fk.contype = 'f' AND a.attnum = ANY(fk.conkey)
       )
       ${filter.schemaWhere} ${filter.tableWhere}
-    ORDER BY n.nspname, c.relname, a.attname`,
+    ORDER BY n.nspname, c.relname, a.attname
+    ${CHECK_LIMIT_CLAUSE}`,
     filter.schemaParams.length > 0 ? filter.schemaParams : undefined,
   );
   const nonce = createResponseFenceNonce();
-  return (result.rows ?? []).map((row) => {
-    const qName = qualifiedName(
-      asString(row["schema"]),
-      asString(row["table_name"]),
-    );
-    const safeTable = fenceMetadataIdentifier(qName, nonce);
-    const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
-    return {
-      type: "missing_fk",
-      severity: "info",
-      table: safeTable,
-      description: `Column '${colName}' follows foreign-key naming (*_id) without a foreign key constraint`,
-      suggestion: `Add a FOREIGN KEY constraint on ${safeTable} ("${colName}") if it references another table`,
-    };
-  });
+  const rows = result.rows ?? [];
+  return {
+    truncated: rows.length > MAX_FINDINGS_PER_CHECK,
+    findings: rows.slice(0, MAX_FINDINGS_PER_CHECK).map((row) => {
+      const qName = qualifiedName(
+        asString(row["schema"]),
+        asString(row["table_name"]),
+      );
+      const safeTable = fenceMetadataIdentifier(qName, nonce);
+      const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
+      return {
+        type: "missing_fk",
+        severity: "info",
+        table: safeTable,
+        description: `Column '${colName}' follows foreign-key naming (*_id) without a foreign key constraint`,
+        suggestion: `Add a FOREIGN KEY constraint on ${safeTable} ("${colName}") if it references another table`,
+      };
+    }),
+  };
 }
 
 async function handleConstraintAnalysis(
@@ -300,7 +328,7 @@ async function handleConstraintAnalysis(
       tableWhere,
       schemaParams,
     };
-    const checkTasks: Promise<ConstraintFinding[]>[] = [];
+    const checkTasks: Promise<{ findings: ConstraintFinding[]; truncated: boolean }>[] = [];
     if (runAll || checks.has("redundant")) {
       checkTasks.push(checkRedundantIndexes(adapter, filter));
     }
@@ -316,7 +344,9 @@ async function handleConstraintAnalysis(
     if (runAll || checks.has("missing_not_null")) {
       checkTasks.push(checkMissingNotNull(adapter, filter));
     }
-    const findings = (await Promise.all(checkTasks)).flat();
+    const checkResults = await Promise.all(checkTasks);
+    const findings = checkResults.flatMap((r) => r.findings);
+    const truncated = checkResults.some((r) => r.truncated);
 
     const byType: Record<string, number> = {};
     const bySeverity: Record<string, number> = {};
@@ -328,6 +358,7 @@ async function handleConstraintAnalysis(
     return {
       success: true,
       ...(findings.length > 0 ? { findings } : {}),
+      ...(truncated ? { truncated: true } : {}),
       summary: {
         totalFindings: findings.length,
         ...(Object.keys(byType).length > 0 ? { byType } : {}),

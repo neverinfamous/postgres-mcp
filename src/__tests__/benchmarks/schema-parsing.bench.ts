@@ -24,21 +24,24 @@ import {
 } from "../../adapters/postgresql/schemas/core/index.js";
 
 // Suppress logger output
-vi.mock("../../utils/logger.js", () => ({
-  logger: {
-    debug: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-    warning: vi.fn(),
-    error: vi.fn(),
-    notice: vi.fn(),
-    critical: vi.fn(),
-    alert: vi.fn(),
-    emergency: vi.fn(),
-    setLevel: vi.fn(),
-    setMcpServer: vi.fn(),
-  },
-}));
+vi.mock("../../utils/logger.js", () => {
+  const noop = (): void => undefined;
+  return {
+    logger: {
+      debug: noop,
+      info: noop,
+      warn: noop,
+      warning: noop,
+      error: noop,
+      notice: noop,
+      critical: noop,
+      alert: noop,
+      emergency: noop,
+      setLevel: noop,
+      setMcpServer: noop,
+    },
+  };
+});
 
 // ---------------------------------------------------------------------------
 // Test payloads

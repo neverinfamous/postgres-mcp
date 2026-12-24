@@ -95,29 +95,26 @@ async function handleIntersection(
     );
     const columnName = sanitizeIdentifier(parsed.column);
 
-    let selectCols: string;
-    if (parsed.select !== undefined && parsed.select.length > 0) {
-      selectCols = parsed.select.map((c) => sanitizeIdentifier(c)).join(", ");
-    } else {
-      const nonGeomCols = await getNonGeomColumns(
+    const hasExplicitSelect =
+      parsed.select !== undefined && parsed.select.length > 0;
+    const [nonGeomCols, { geomExpr, srid }] = await Promise.all([
+      hasExplicitSelect
+        ? Promise.resolve("")
+        : getNonGeomColumns(adapter, schemaName, parsed.table),
+      resolveGeometryExpr(
         adapter,
         schemaName,
         parsed.table,
-      );
-      selectCols =
-        nonGeomCols.length > 0
-          ? `${nonGeomCols}, ST_AsText(${columnName}) as geometry_text`
-          : `ST_AsText(${columnName}) as geometry_text`;
-    }
-
-    const { geomExpr, srid } = await resolveGeometryExpr(
-      adapter,
-      schemaName,
-      parsed.table,
-      parsed.column,
-      parsed.geometry,
-      parsed.srid,
-    );
+        parsed.column,
+        parsed.geometry,
+        parsed.srid,
+      ),
+    ]);
+    const selectCols = hasExplicitSelect
+      ? (parsed.select ?? []).map((c) => sanitizeIdentifier(c)).join(", ")
+      : nonGeomCols.length > 0
+        ? `${nonGeomCols}, ST_AsText(${columnName}) as geometry_text`
+        : `ST_AsText(${columnName}) as geometry_text`;
 
     const effectiveLimit = parsed.limit ?? 10;
     const limitClause =

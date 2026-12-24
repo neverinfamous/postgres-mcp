@@ -98,7 +98,11 @@ export class CodeModeSecurityManager {
   validateCode(code: string): ValidationResult {
     const errors: string[] = [];
 
-    if (typeof code !== "string" || code.trim().length === 0) {
+    if (
+      typeof code !== "string" ||
+      code.length === 0 ||
+      !/\S/.test(code)
+    ) {
       errors.push("Code must be a non-empty string");
       return { valid: false, errors };
     }

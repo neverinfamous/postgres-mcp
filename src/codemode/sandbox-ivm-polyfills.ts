@@ -436,35 +436,42 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
       return nativeObjectFreeze(group);
     };
 
-    const rawPg = {};
-    const pgProps = nativeObjectCreate(null);
+    const groupSet = nativeObjectCreate(null);
     const groupNames = nativeObjectKeys(manifest.groups);
-    for (let i = 0; i < groupNames.length; i++) {
-      const groupName = groupNames[i];
-      let cachedGroup;
-      const getGroup = () => {
-        if (cachedGroup === undefined) {
-          cachedGroup = makeLazyGroup(groupName, manifest.groups[groupName]);
-        }
-        return cachedGroup;
-      };
-      pgProps[groupName] = { enumerable: true, configurable: false, get: getGroup };
-    }
-    for (let i = 0; i < manifest.topLevel.length; i++) {
-      const topName = manifest.topLevel[i];
-      let cachedFn;
-      const getTopFn = () => {
-        if (cachedFn === undefined) {
-          cachedFn = topName === "help"
-            ? makeHelpFn("")
-            : makeMethod("", topName);
-        }
-        return cachedFn;
-      };
-      pgProps[topName] = { enumerable: true, configurable: false, get: getTopFn };
-    }
-    nativeDefineProperties(rawPg, pgProps);
-    const frozenPg = nativeObjectFreeze(rawPg);
+    for (let i = 0; i < groupNames.length; i++) groupSet[groupNames[i]] = true;
+    const topSet = nativeObjectCreate(null);
+    for (let i = 0; i < manifest.topLevel.length; i++) topSet[manifest.topLevel[i]] = true;
+    const pgCache = nativeObjectCreate(null);
+    // [INVARIANT]: Keep target extensible (not frozen) so ECMA-262 Proxy ownKeys/getOwnPropertyDescriptor invariants hold while write traps return false.
+    const pgTarget = nativeObjectCreate(null);
+    const resolvePgProp = (prop) => {
+      if (typeof prop !== "string") return undefined;
+      if (prop in pgCache) return pgCache[prop];
+      if (groupSet[prop]) {
+        const g = makeLazyGroup(prop, manifest.groups[prop]);
+        pgCache[prop] = g;
+        return g;
+      }
+      if (topSet[prop]) {
+        const fn = prop === "help" ? makeHelpFn("") : makeMethod("", prop);
+        pgCache[prop] = fn;
+        return fn;
+      }
+      return undefined;
+    };
+    const frozenPg = new NativeProxy(pgTarget, {
+      get: (_t, prop) => resolvePgProp(prop),
+      has: (_t, prop) => typeof prop === "string" && (groupSet[prop] === true || topSet[prop] === true),
+      ownKeys: () => [...groupNames, ...manifest.topLevel],
+      getOwnPropertyDescriptor: (_t, prop) => {
+        if (typeof prop !== "string" || (!groupSet[prop] && !topSet[prop])) return undefined;
+        return { value: resolvePgProp(prop), writable: false, enumerable: true, configurable: true };
+      },
+      set: () => false,
+      defineProperty: () => false,
+      deleteProperty: () => false,
+      setPrototypeOf: () => false,
+    });
     nativeDefineProperty(globalThis, "pg", {
       value: frozenPg,
       writable: false,

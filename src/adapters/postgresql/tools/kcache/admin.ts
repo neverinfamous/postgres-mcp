@@ -98,6 +98,11 @@ Requires pg_stat_statements to be installed first. Both extensions must be in sh
   };
 }
 
+const KcacheDatabaseStatsInputSchema = z.object({
+  database: z.string().optional(),
+  compact: z.boolean().optional(),
+});
+
 /**
  * Database-level aggregated stats
  */
@@ -106,12 +111,7 @@ async function handleKcacheDatabaseStats(
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
-    const parsed = z
-      .object({
-        database: z.string().optional(),
-        compact: z.boolean().optional(),
-      })
-      .parse(params ?? {});
+    const parsed = KcacheDatabaseStatsInputSchema.parse(params ?? {});
     const cols = await getKcacheColumnNames(adapter);
     let sql: string;
     const queryParams: unknown[] = [];

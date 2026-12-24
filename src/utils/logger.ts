@@ -204,10 +204,25 @@ export class Logger {
 
     // Add context if present (excluding module and code which are already in the format)
     if (entry.context) {
-      // Destructure out fields that are already in the log line format
-      const { module: _module, code: _code, ...restContext } = entry.context;
-      if (Object.keys(restContext).length > 0) {
-        const sanitizedContext = this.sanitizeContext(restContext);
+      // Destructure out fields that are already in the log line format.
+      // Exclude `stack` on error+ levels because log() emits a separate sanitized Stack line.
+      const omitStack =
+        entry.level === "error" ||
+        entry.level === "critical" ||
+        entry.level === "alert" ||
+        entry.level === "emergency";
+      const {
+        module: _module,
+        code: _code,
+        stack: rawStack,
+        ...restContext
+      } = entry.context;
+      const contextToLog =
+        !omitStack && rawStack !== undefined
+          ? { ...restContext, stack: rawStack }
+          : restContext;
+      if (Object.keys(contextToLog).length > 0) {
+        const sanitizedContext = this.sanitizeContext(contextToLog);
         parts.push(JSON.stringify(sanitizedContext));
       }
     }

@@ -11,6 +11,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/index.js";
 import {
@@ -28,18 +29,21 @@ import {
   validatePerformanceTableExists,
 } from "./helpers.js";
 
-function mapUnusedIndexRow(row: Record<string, unknown>): Record<string, unknown> {
+function mapUnusedIndexRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
   const { total_count: _tc, ...rest } = row;
   return {
     ...rest,
     ...(typeof row["schemaname"] === "string"
-      ? { schemaname: fenceMetadataIdentifier(row["schemaname"]) }
+      ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) }
       : {}),
     ...(typeof row["table_name"] === "string"
-      ? { table_name: fenceMetadataIdentifier(row["table_name"]) }
+      ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
       : {}),
     ...(typeof row["index_name"] === "string"
-      ? { index_name: fenceMetadataIdentifier(row["index_name"]) }
+      ? { index_name: fenceMetadataIdentifier(row["index_name"], nonce) }
       : {}),
     scans: toNum(row["scans"]),
     tuples_read: toNum(row["tuples_read"]),
@@ -47,27 +51,30 @@ function mapUnusedIndexRow(row: Record<string, unknown>): Record<string, unknown
   };
 }
 
-function mapDuplicateIndexRow(row: Record<string, unknown>): Record<string, unknown> {
+function mapDuplicateIndexRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
   const { total_count: _tc, ...rest } = row;
   const fenceArr = (val: unknown): unknown =>
     Array.isArray(val)
       ? val.map((c: unknown) =>
-          typeof c === "string" ? fenceMetadataIdentifier(c) : c,
+          typeof c === "string" ? fenceMetadataIdentifier(c, nonce) : c,
         )
       : val;
   return {
     ...rest,
     ...(typeof rest["schemaname"] === "string"
-      ? { schemaname: fenceMetadataIdentifier(rest["schemaname"]) }
+      ? { schemaname: fenceMetadataIdentifier(rest["schemaname"], nonce) }
       : {}),
     ...(typeof rest["tablename"] === "string"
-      ? { tablename: fenceMetadataIdentifier(rest["tablename"]) }
+      ? { tablename: fenceMetadataIdentifier(rest["tablename"], nonce) }
       : {}),
     ...(typeof rest["index1"] === "string"
-      ? { index1: fenceMetadataIdentifier(rest["index1"]) }
+      ? { index1: fenceMetadataIdentifier(rest["index1"], nonce) }
       : {}),
     ...(typeof rest["index2"] === "string"
-      ? { index2: fenceMetadataIdentifier(rest["index2"]) }
+      ? { index2: fenceMetadataIdentifier(rest["index2"], nonce) }
       : {}),
     ...(rest["index1_columns"] !== undefined
       ? { index1_columns: fenceArr(rest["index1_columns"]) }
@@ -217,7 +224,10 @@ export async function handleUnusedIndexes(
       queryParams,
     );
     const rowTotal = result.rows?.[0]?.["total_count"];
-    const unusedIndexes = (result.rows ?? []).map(mapUnusedIndexRow);
+    const unusedNonce = createResponseFenceNonce();
+    const unusedIndexes = (result.rows ?? []).map((row) =>
+      mapUnusedIndexRow(row, unusedNonce),
+    );
     if (unusedIndexes.length === 0 && parsed.schema !== undefined) {
       await validatePerformanceTableExists(adapter, undefined, parsed.schema);
     }
@@ -328,7 +338,10 @@ export async function handleDuplicateIndexes(
       queryParams,
     );
     const rowTotal = result.rows?.[0]?.["total_count"];
-    const duplicates = (result.rows ?? []).map(mapDuplicateIndexRow);
+    const dupNonce = createResponseFenceNonce();
+    const duplicates = (result.rows ?? []).map((row) =>
+      mapDuplicateIndexRow(row, dupNonce),
+    );
     if (duplicates.length === 0 && parsed.schema !== undefined) {
       await validatePerformanceTableExists(adapter, undefined, parsed.schema);
     }

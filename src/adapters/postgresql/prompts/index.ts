@@ -283,6 +283,7 @@ Use PostgreSQL-specific features like:
 }
 
 function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
+  let cachedIndex: string | undefined;
   return {
     name: "pg_tool_index",
     description:
@@ -292,6 +293,9 @@ function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
       _args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
+      if (cachedIndex !== undefined) {
+        return Promise.resolve(cachedIndex);
+      }
       const grouped = new Map<string, { name: string; desc: string }[]>();
 
       for (const tool of tools) {
@@ -321,7 +325,8 @@ function createToolIndexPrompt(tools: ToolDefinition[]): PromptDefinition {
         lines.push("");
       }
 
-      return Promise.resolve(lines.join("\n"));
+      cachedIndex = lines.join("\n");
+      return Promise.resolve(cachedIndex);
     },
   };
 }

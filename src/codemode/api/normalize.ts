@@ -187,7 +187,7 @@ export function normalizeParams(
     isRecord(lastArg) &&
     (args.length > paramMapping.length ||
       !isObjectValueSlot ||
-      Object.keys(lastArg).some((k) => paramMapping.includes(k)));
+      paramMapping.some((k) => Object.hasOwn(lastArg, k)));
 
   const argsToMap = lastArgIsOptionsObject ? args.length - 1 : args.length;
   for (let i = 0; i < paramMapping.length && i < argsToMap; i++) {

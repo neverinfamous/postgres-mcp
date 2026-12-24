@@ -419,6 +419,20 @@ function scanWordToken(
   };
 }
 
+const TOK_LPAREN: PgToken = Object.freeze({ kind: "lparen", raw: "(", upper: "(", lower: "(" });
+const TOK_RPAREN: PgToken = Object.freeze({ kind: "rparen", raw: ")", upper: ")", lower: ")" });
+const TOK_SEMI: PgToken = Object.freeze({ kind: "semi", raw: ";", upper: ";", lower: ";" });
+const TOK_DOT: PgToken = Object.freeze({ kind: "dot", raw: ".", upper: ".", lower: "." });
+const TOK_COMMA: PgToken = Object.freeze({ kind: "comma", raw: ",", upper: ",", lower: "," });
+
+function isBlankSql(sql: string): boolean {
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql.charCodeAt(i);
+    if (c > 32 && (c <= 0x7f || !/\s/.test(sql[i] ?? ""))) return false;
+  }
+  return true;
+}
+
 /**
  * Tokenize a PostgreSQL SQL string in a single linear pass.
  */
@@ -426,7 +440,7 @@ export function tokenizePgSql(
   sql: string,
   options?: LexOptions,
 ): PgToken[] {
-  if (typeof sql !== "string" || sql.trim().length === 0) {
+  if (typeof sql !== "string" || isBlankSql(sql)) {
     throw new ValidationError("Query must be a non-empty string");
   }
   if (sql.includes("\x00")) {
@@ -434,9 +448,7 @@ export function tokenizePgSql(
   }
   const maxBytes = options?.maxBytes ?? MAX_SQL_BYTES;
   if (sql.length > maxBytes || (sql.length * 3 > maxBytes && Buffer.byteLength(sql, "utf8") > maxBytes)) {
-    throw new ValidationError(
-      `SQL exceeds maximum allowed length of ${String(maxBytes)} bytes`,
-    );
+    throw new ValidationError(`SQL exceeds maximum allowed length of ${String(maxBytes)} bytes`);
   }
   const forbidComments = options?.forbidComments === true;
   const tokens: PgToken[] = [];
@@ -455,11 +467,13 @@ export function tokenizePgSql(
       i = skipCommentOrThrow(sql, i, forbidComments, tokens.length > 0);
       continue;
     }
-    const lit = tryScanLiteralOrIdent(sql, i, forbidComments);
-    if (lit !== null) {
-      tokens.push(lit.token);
-      i = lit.nextIndex;
-      continue;
+    if (ch === "'" || ch === '"' || ch === "$" || next === "'" || next === "&") {
+      const lit = tryScanLiteralOrIdent(sql, i, forbidComments);
+      if (lit !== null) {
+        tokens.push(lit.token);
+        i = lit.nextIndex;
+        continue;
+      }
     }
     if (isIdentStart(code)) {
       const word = scanWordToken(sql, i, code);
@@ -467,29 +481,16 @@ export function tokenizePgSql(
       i = word.nextIndex;
       continue;
     }
-    if (ch === "(") {
-      parenDepth++;
-      tokens.push({ kind: "lparen", raw: "(", upper: "(", lower: "(" });
-    } else if (ch === ")") {
-      parenDepth--;
-      if (parenDepth < 0) {
-        throw new ValidationError("Unbalanced parentheses in SQL");
-      }
-      tokens.push({ kind: "rparen", raw: ")", upper: ")", lower: ")" });
-    } else if (ch === ";") {
-      tokens.push({ kind: "semi", raw: ";", upper: ";", lower: ";" });
-    } else if (ch === ".") {
-      tokens.push({ kind: "dot", raw: ".", upper: ".", lower: "." });
-    } else if (ch === ",") {
-      tokens.push({ kind: "comma", raw: ",", upper: ",", lower: "," });
-    } else {
-      tokens.push({ kind: "op", raw: ch, upper: ch, lower: ch });
-    }
+    if (ch === "(") { parenDepth++; tokens.push(TOK_LPAREN); }
+    else if (ch === ")") {
+      if (--parenDepth < 0) throw new ValidationError("Unbalanced parentheses in SQL");
+      tokens.push(TOK_RPAREN);
+    } else if (ch === ";") tokens.push(TOK_SEMI);
+    else if (ch === ".") tokens.push(TOK_DOT);
+    else if (ch === ",") tokens.push(TOK_COMMA);
+    else tokens.push({ kind: "op", raw: ch, upper: ch, lower: ch });
     i++;
   }
-
-  if (parenDepth !== 0) {
-    throw new ValidationError("Unbalanced parentheses in SQL");
-  }
+  if (parenDepth !== 0) throw new ValidationError("Unbalanced parentheses in SQL");
   return tokens;
 }

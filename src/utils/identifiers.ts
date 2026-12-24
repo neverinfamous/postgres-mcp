@@ -139,7 +139,11 @@ export function validateIdentifier(name: string): void {
     );
   }
 
-  if (Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH) {
+  if (
+    name.length > MAX_IDENTIFIER_LENGTH ||
+    (!IDENTIFIER_PATTERN.test(name) &&
+      Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH)
+  ) {
     throw new InvalidIdentifierError(
       name,
       `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,
@@ -191,14 +195,11 @@ export function sanitizeIdentifier(name: string): string {
  */
 export function needsQuoting(name: string): boolean {
   validateIdentifier(name);
-  if (RESERVED_KEYWORDS.has(name.toLowerCase())) {
+  const lower = name.toLowerCase();
+  if (RESERVED_KEYWORDS.has(lower)) {
     return true;
   }
-  if (
-    name !== name.toLowerCase() ||
-    name.startsWith("_") ||
-    name.includes("$")
-  ) {
+  if (name !== lower || name.startsWith("_") || name.includes("$")) {
     return true;
   }
   return false;
@@ -298,10 +299,12 @@ export function generateIndexName(
   const columnPart = Array.isArray(columns) ? columns.join("_") : columns;
   const name = `${prefix}_${table}_${columnPart}`;
   let truncated = name;
-  while (Buffer.byteLength(truncated, "utf8") > MAX_IDENTIFIER_LENGTH) {
+  while (
+    truncated.length * 3 > MAX_IDENTIFIER_LENGTH &&
+    Buffer.byteLength(truncated, "utf8") > MAX_IDENTIFIER_LENGTH
+  ) {
     truncated = truncated.slice(0, -1);
   }
-  validateIdentifier(truncated);
   return sanitizeIdentifier(truncated);
 }
 
@@ -323,7 +326,11 @@ export function quoteCatalogIdentifier(name: string): string {
       "Catalog identifier must be a non-empty string without null bytes",
     );
   }
-  if (Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH) {
+  if (
+    name.length > MAX_IDENTIFIER_LENGTH ||
+    (!IDENTIFIER_PATTERN.test(name) &&
+      Buffer.byteLength(name, "utf8") > MAX_IDENTIFIER_LENGTH)
+  ) {
     throw new InvalidIdentifierError(
       name,
       `Identifier exceeds maximum length of ${String(MAX_IDENTIFIER_LENGTH)} bytes`,

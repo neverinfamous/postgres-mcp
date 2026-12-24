@@ -144,7 +144,11 @@ export function createPoolResource(
       }
 
       const stats = pool.getStats();
-      const health = sanitizePoolHealth(await pool.checkHealth());
+      const [rawHealth, externalPooler] = await Promise.all([
+        pool.checkHealth(),
+        detectExternalPooler(adapter),
+      ]);
+      const health = sanitizePoolHealth(rawHealth);
 
       let status: "idle" | "active" | "busy" | "empty";
       if (stats.total === 0) {
@@ -156,8 +160,6 @@ export function createPoolResource(
       } else {
         status = "idle";
       }
-
-      const externalPooler = await detectExternalPooler(adapter);
 
       let note = "Reports the MCP server internal connection pool.";
       if (status === "empty" || status === "idle") {

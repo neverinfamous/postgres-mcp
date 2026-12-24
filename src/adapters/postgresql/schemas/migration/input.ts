@@ -124,7 +124,7 @@ export const MigrationRollbackSchemaBase = z.object({
 
 export const MigrationRollbackSchema = z.object({
   schema: z.string().optional(),
-  id: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
+  id: z.preprocess(coerceStrictNumber, z.number().optional()),
   version: z.string().optional(),
   dryRun: z.boolean().optional(),
 });
@@ -155,18 +155,14 @@ export const MigrationHistorySchema = z
     schema: z.string().optional(),
     status: z.enum(["applied", "recorded", "rolled_back", "failed"]).optional(),
     sourceSystem: z.string().optional(),
-    limit: z
-      .preprocess(
-        coerceStrictNumber,
-        z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
-      )
-      .optional(),
-    offset: z
-      .preprocess(
-        coerceStrictNumber,
-        z.number().int().min(0).max(100_000).refine(Number.isSafeInteger).optional(),
-      )
-      .optional(),
+    limit: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(1).max(10_000).optional(),
+    ),
+    offset: z.preprocess(
+      coerceStrictNumber,
+      z.number().int().min(0).max(100_000).optional(),
+    ),
   })
   .default({});
 

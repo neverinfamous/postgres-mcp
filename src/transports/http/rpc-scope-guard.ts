@@ -37,8 +37,8 @@ function writeOAuthForbidden(res: ServerResponse, error: unknown): void {
 function checkSingleRpcMessage(
   msg: Record<string, unknown>,
   res: ServerResponse,
+  authCtx: ReturnType<typeof getAuthContext>,
 ): boolean {
-  const authCtx = getAuthContext();
   if (!authCtx?.authenticated) {
     return true;
   }
@@ -107,6 +107,7 @@ export function enforceHttpRpcScopeGuard(
   body: unknown,
   res: ServerResponse,
 ): boolean {
+  const authCtx = getAuthContext();
   if (Array.isArray(body)) {
     if (body.length > MAX_RPC_BATCH_SIZE) {
       res.writeHead(400, { "Content-Type": "application/json" });
@@ -134,7 +135,7 @@ export function enforceHttpRpcScopeGuard(
       return false;
     }
     for (const item of body) {
-      if (!isRecord(item) || !checkSingleRpcMessage(item, res)) {
+      if (!isRecord(item) || !checkSingleRpcMessage(item, res, authCtx)) {
         return false;
       }
     }
@@ -142,7 +143,7 @@ export function enforceHttpRpcScopeGuard(
   }
 
   if (isRecord(body)) {
-    return checkSingleRpcMessage(body, res);
+    return checkSingleRpcMessage(body, res, authCtx);
   }
   return true;
 }

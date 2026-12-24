@@ -7,6 +7,8 @@
 
 import { z } from "zod";
 
+import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+
 // Re-export base schemas and preprocessing for consumers
 export {
   StatsDescriptiveSchemaBase,
@@ -59,14 +61,29 @@ import {
 // Preprocessed Schemas (for handler parsing with alias support)
 // =============================================================================
 
+const GroupedStatsLimitSchema = z
+  .preprocess(
+    coerceStrictNumber,
+    z
+      .number()
+      .int()
+      .min(1, { error: "limit must be between 1 and 1000" })
+      .max(1_000, { error: "limit must be between 1 and 1000" })
+      .optional(),
+  )
+  .optional();
+
 export const StatsDescriptiveSchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsDescriptiveSchemaBase,
+  StatsDescriptiveSchemaBase.extend({
+    limit: GroupedStatsLimitSchema,
+  }),
 );
 
 export const StatsPercentilesSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsPercentilesSchemaBase.extend({
+    limit: GroupedStatsLimitSchema,
     percentiles: z
       .array(z.number())
       .max(100, { error: "percentiles cannot exceed 100 items" })
@@ -91,24 +108,32 @@ export const StatsPercentilesSchema = z.preprocess(
 
 export const StatsCorrelationSchema = z.preprocess(
   preprocessCorrelationParams,
-  StatsCorrelationSchemaBase.refine((data) => data.column1 !== undefined, {
-    error: "column1 (or alias 'x') is required",
-    path: ["column1"],
-  }).refine((data) => data.column2 !== undefined, {
-    error: "column2 (or alias 'y') is required",
-    path: ["column2"],
-  }),
+  StatsCorrelationSchemaBase.extend({
+    limit: GroupedStatsLimitSchema,
+  })
+    .refine((data) => data.column1 !== undefined, {
+      error: "column1 (or alias 'x') is required",
+      path: ["column1"],
+    })
+    .refine((data) => data.column2 !== undefined, {
+      error: "column2 (or alias 'y') is required",
+      path: ["column2"],
+    }),
 );
 
 export const StatsRegressionSchema = z.preprocess(
   preprocessRegressionParams,
-  StatsRegressionSchemaBase.refine((data) => data.xColumn !== undefined, {
-    error: "xColumn (or alias 'x' or 'column1') is required",
-    path: ["xColumn"],
-  }).refine((data) => data.yColumn !== undefined, {
-    error: "yColumn (or alias 'y' or 'column2') is required",
-    path: ["yColumn"],
-  }),
+  StatsRegressionSchemaBase.extend({
+    limit: GroupedStatsLimitSchema,
+  })
+    .refine((data) => data.xColumn !== undefined, {
+      error: "xColumn (or alias 'x' or 'column1') is required",
+      path: ["xColumn"],
+    })
+    .refine((data) => data.yColumn !== undefined, {
+      error: "yColumn (or alias 'y' or 'column2') is required",
+      path: ["yColumn"],
+    }),
 );
 
 export const StatsTimeSeriesSchema = z.preprocess(
