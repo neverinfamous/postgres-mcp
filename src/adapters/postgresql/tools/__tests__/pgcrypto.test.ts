@@ -266,6 +266,26 @@ describe("Pgcrypto Tools", () => {
       expect(result.success).toBe(false);
       expect(result.error).toBeDefined();
     });
+
+    it("should not misreport invalid encryption options as empty password", async () => {
+      mockAdapter.executeQuery.mockRejectedValueOnce(
+        new Error("Illegal argument to function"),
+      );
+
+      const tool = findTool("pg_pgcrypto_encrypt");
+      const result = (await tool!.handler(
+        {
+          data: "test",
+          password: "key",
+          options: "invalid-option=1",
+        },
+        mockContext,
+      )) as { success: boolean; error: string };
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Invalid encryption argument or option");
+      expect(result.error).not.toContain("Password must not be empty");
+    });
   });
 
   describe("pg_pgcrypto_decrypt", () => {

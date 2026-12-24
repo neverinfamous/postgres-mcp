@@ -194,7 +194,13 @@ function createPgcryptoEncryptTool(adapter: PostgresAdapter): ToolDefinition {
           encoding: "base64",
         };
       } catch (error: unknown) {
-        return handlePgcryptoError(error, "pg_pgcrypto_encrypt");
+        return handlePgcryptoError(error, "pg_pgcrypto_encrypt", {
+          hasOptions:
+            params !== null &&
+            typeof params === "object" &&
+            "options" in params &&
+            params.options !== undefined,
+        });
       }
     },
   };
@@ -380,7 +386,11 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
 }
 
 // Helper to convert internal Postgres pgcrypto panics into typed errors
-function handlePgcryptoError(error: unknown, toolName: string): ErrorResponse {
+function handlePgcryptoError(
+  error: unknown,
+  toolName: string,
+  context?: { hasOptions?: boolean },
+): ErrorResponse {
   if (error !== null && typeof error === "object" && "message" in error) {
     const msg = String(error.message);
     if (
@@ -423,10 +433,12 @@ function handlePgcryptoError(error: unknown, toolName: string): ErrorResponse {
       msg.includes("Illegal argument to function") &&
       toolName.includes("encrypt")
     ) {
-      return formatHandlerErrorResponse(
-        new ValidationError("Encryption failed: Password must not be empty"),
-        { tool: toolName },
-      );
+      const detail = context?.hasOptions
+        ? "Encryption failed: Invalid encryption argument or option"
+        : "Encryption failed: Password must not be empty";
+      return formatHandlerErrorResponse(new ValidationError(detail), {
+        tool: toolName,
+      });
     }
     if (msg.includes("Wrong key or corrupt data")) {
       return formatHandlerErrorResponse(
