@@ -633,6 +633,63 @@ describe("SubscriptionManager Optimization & Hardening", () => {
     }
   });
 
+  it("ignores in-flight health poll resolution after unsubscribe stops the timer", async () => {
+    vi.useFakeTimers();
+    const server = new McpServer(
+      { name: "test-health-poll-gen", version: "4.0.0" },
+      { capabilities: { resources: { subscribe: true } } },
+    );
+
+    let resolveInFlight:
+      | ((value: { connected: boolean; error?: string }) => void)
+      | undefined;
+    const inFlightPromise = new Promise<{ connected: boolean; error?: string }>(
+      (resolve) => {
+        resolveInFlight = resolve;
+      },
+    );
+    const healthSpy = vi
+      .fn<() => Promise<{ connected: boolean; error?: string }>>()
+      .mockReturnValueOnce(inFlightPromise)
+      .mockResolvedValueOnce({ connected: false, error: "down" })
+      .mockResolvedValueOnce({ connected: true });
+    const adapter = {
+      isConnected: () => true,
+      getHealth: healthSpy,
+    } as unknown as DatabaseAdapter;
+    const mgr = new SubscriptionManager(server, { debounceMs: 0 });
+    mgr.registerSessionServer("s1", server);
+    const notifySpy = vi.spyOn(mgr, "notifyResourceUpdated");
+
+    const stopPoller = startHealthSubscriptionPoller(adapter, mgr, 1000);
+    try {
+      mgr.subscribe("postgres://health", "s1");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(healthSpy).toHaveBeenCalledTimes(1);
+
+      mgr.unsubscribe("postgres://health", "s1");
+      // Re-subscribe before the stale promise settles so `timer !== null`
+      // and the `generation !== pollGeneration` guard is directly exercised.
+      mgr.subscribe("postgres://health", "s1");
+      resolveInFlight?.({ connected: true });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(healthSpy).toHaveBeenCalledTimes(2);
+      expect(notifySpy).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(healthSpy).toHaveBeenCalledTimes(3);
+      expect(notifySpy).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      notifySpy.mockRestore();
+      stopPoller();
+      mgr.dispose();
+    }
+  });
+
   it("rejects resources/subscribe for per-principal postgres://insights (S10 pull-only)", async () => {
     const server = new McpServer(
       { name: "test-insights-sub", version: "4.0.0" },

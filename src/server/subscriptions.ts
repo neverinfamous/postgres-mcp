@@ -180,7 +180,12 @@ async function computeHealthFingerprint(
 
 /**
  * Poll `postgres://health` only when at least one subscriber is active,
- * emitting notifications only when connection/health status actually changes.
+ * emitting notifications only when connection/health status changes after
+ * the initial baseline tick of each subscription cycle.
+ *
+ * [SIDE-EFFECT]: Registers an `onSubscriptionChange` listener and an unref'd
+ * `setInterval` timer while subscribers are present.
+ * @returns Disposer that removes the subscription listener and stops polling.
  */
 export function startHealthSubscriptionPoller(
   adapter: DatabaseAdapter,
@@ -190,12 +195,17 @@ export function startHealthSubscriptionPoller(
   let lastFingerprint: string | null = null;
   let inFlight = false;
   let timer: NodeJS.Timeout | null = null;
+  // [INVARIANT]: Incremented in `stopTimer()` so an in-flight poll started in an
+  // earlier cycle is ignored even if a rapid unsubscribe/re-subscribe restarts
+  // `timer` before `computeHealthFingerprint()` resolves.
+  let pollGeneration = 0;
 
   const stopTimer = (): void => {
     if (timer !== null) {
       clearInterval(timer);
       timer = null;
     }
+    pollGeneration += 1;
     lastFingerprint = null;
   };
 
@@ -206,10 +216,14 @@ export function startHealthSubscriptionPoller(
     }
     if (inFlight) return;
     inFlight = true;
+    const generation = pollGeneration;
 
     void (async () => {
       try {
         const fp = await computeHealthFingerprint(adapter);
+        if (timer === null || generation !== pollGeneration) {
+          return;
+        }
         if (lastFingerprint === null) {
           lastFingerprint = fp;
           return;
