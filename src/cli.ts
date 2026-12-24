@@ -37,6 +37,11 @@ const makeCommanderIntParser =
     }
   };
 
+function writeFatalStartupError(label: string, error: unknown): void {
+  const rawMsg = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`${label}: ${sanitizeLogText(rawMsg)}\n`);
+}
+
 async function resolveStartupOptionsOrExit(
   rawOptions: CliOptions,
   command: Command,
@@ -64,10 +69,8 @@ async function resolveStartupOptionsOrExit(
     }
     return options;
   } catch (error: unknown) {
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    logger.error("Configuration error", {
-      error: sanitizeLogText(rawMsg),
-    });
+    // [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
+    writeFatalStartupError("Configuration error", error);
     process.exitCode = 1;
     return null;
   }
@@ -85,10 +88,8 @@ async function runStartAction(
   try {
     validated = await validateStartupOptions(options);
   } catch (error: unknown) {
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    logger.error("Configuration error", {
-      error: sanitizeLogText(rawMsg),
-    });
+    // [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
+    writeFatalStartupError("Configuration error", error);
     process.exitCode = 1;
     return;
   }
@@ -120,10 +121,8 @@ async function runStartAction(
       metricsPort: validated.metricsPort,
     });
   } catch (error: unknown) {
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    logger.error("Failed to start server", {
-      error: sanitizeLogText(rawMsg),
-    });
+    // [INVARIANT]: Bypass logger level gating so --log-level critical/alert/emergency cannot suppress exit-1 startup errors.
+    writeFatalStartupError("Failed to start server", error);
     try {
       await adapter.disconnect();
     } catch (disconnectErr: unknown) {
@@ -199,7 +198,7 @@ program
   )
   .option(
     "--server-host <host>",
-    "Server bind host for http transport (default: 127.0.0.1)",
+    "Server bind host for http transport and stdio /metrics (default: 127.0.0.1)",
   )
   .option(
     "--allowed-hosts <hosts>",
@@ -267,7 +266,7 @@ program
   )
   .option(
     "--auth-token <token>",
-    "Simple bearer token for HTTP authentication (env: MCP_AUTH_TOKEN)",
+    "Simple bearer token for HTTP and stdio /metrics authentication (env: MCP_AUTH_TOKEN)",
   )
   .option(
     "--stateless",

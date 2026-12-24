@@ -346,6 +346,7 @@ function processArg(
       if (hasValue(nextArg)) {
         const resolved = resolveMetricsExportOption(nextArg, env);
         if (resolved !== undefined) result.metricsExport = resolved;
+        else delete result.metricsExport;
         return { consumed: 1, exit: false };
       }
       result.metricsExport = "prometheus";

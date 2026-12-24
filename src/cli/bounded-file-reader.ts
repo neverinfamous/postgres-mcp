@@ -115,6 +115,7 @@ export function readBoundedRegularFile(
 
   let fd: number | undefined;
   try {
+    assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
     const preStat = lstatSync(resolved, { throwIfNoEntry: false });
     if (!preStat) {
       throw new ConfigurationError(`${label} file not found: ${safeDisplayPath}`);
@@ -124,7 +125,6 @@ export function readBoundedRegularFile(
         `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
       );
     }
-    assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
 
     fd = openSync(
       resolved,

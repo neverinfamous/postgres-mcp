@@ -731,6 +731,23 @@ describe("parseArgs", () => {
     });
   });
 
+  describe("--metrics-export last-flag-wins", () => {
+    it("should clear metricsExport when --metrics-export false follows --metrics-export", () => {
+      const result = parseArgs(["--metrics-export", "--metrics-export", "false"]);
+      expect(result.metricsExport).toBeUndefined();
+    });
+
+    it("should clear metricsExport when --metrics-export false follows --metrics-export prometheus", () => {
+      const result = parseArgs([
+        "--metrics-export",
+        "prometheus",
+        "--metrics-export",
+        "false",
+      ]);
+      expect(result.metricsExport).toBeUndefined();
+    });
+  });
+
   // ===========================================================================
   // printHelp
   // ===========================================================================

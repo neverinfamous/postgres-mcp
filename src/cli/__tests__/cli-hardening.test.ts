@@ -1590,4 +1590,36 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     );
     expect(valid.oauth?.resourceUri).toBe("https://api.example.com/mcp");
   });
+
+  it("cites MCP_CONFIG_FILE when env config path contains a null byte", () => {
+    expect(() =>
+      resolveCliOptionsWithConfigFile({}, () => false, {
+        MCP_CONFIG_FILE: "/tmp/bad\x00config.json",
+      }),
+    ).toThrow(/Invalid MCP_CONFIG_FILE file path/);
+  });
+
+  it("validates oauthResourceUri in buildOAuthConfig even when OAuth is disabled", async () => {
+    await expect(
+      buildOAuthConfig(
+        {
+          oauthEnabled: false,
+          oauthResourceUri: "javascript:alert(1)",
+        },
+        {},
+      ),
+    ).rejects.toThrow(/--oauth-resource-uri/);
+    await expect(
+      buildOAuthConfig(
+        { oauthEnabled: false },
+        { OAUTH_RESOURCE_URI: "https://api.example.com/mcp\r\n" },
+      ),
+    ).rejects.toThrow(/OAUTH_RESOURCE_URI/);
+    expect(() =>
+      parseArgs(["--oauth-resource-uri", "javascript:alert(1)"], {}),
+    ).toThrow(/--oauth-resource-uri/);
+    expect(() =>
+      parseArgs([], { OAUTH_RESOURCE_URI: "https://api.example.com/mcp\r\n" }),
+    ).toThrow(/OAUTH_RESOURCE_URI/);
+  });
 });

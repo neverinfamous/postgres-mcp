@@ -215,7 +215,7 @@ Server Options:
   --dump-config             Print effective secret-redacted configuration as JSON and exit
   --transport, -t <type>    Transport type: stdio, http (default: stdio)
   --port, -p <port>         HTTP port for http transport (default: 3000)
-  --server-host <host>      Server bind host for http transport (default: 127.0.0.1)
+  --server-host <host>      Server bind host for http transport and stdio /metrics (default: 127.0.0.1)
   --allowed-hosts <hosts>   Comma-separated allowed Host headers for HTTP (env: MCP_ALLOWED_HOSTS)
   --allowed-io-roots <str>  Comma-separated or JSON array of allowed filesystem roots (env: ALLOWED_IO_ROOTS)
   --allow-unauthenticated-network
@@ -228,7 +228,7 @@ Server Options:
   --metrics-port <port>     Standalone Prometheus HTTP port in stdio mode (default: 9464, env: MCP_METRICS_PORT)
   --trust-proxy             Trust X-Forwarded-For header for client IP (behind reverse proxy)
   --trust-proxy-hops <hops> Trusted reverse-proxy hop count for X-Forwarded-For clamping (1-100, env: TRUST_PROXY_HOPS)
-  --auth-token <token>      Simple bearer token for HTTP authentication (env: MCP_AUTH_TOKEN)
+  --auth-token <token>      Simple bearer token for HTTP and stdio /metrics authentication (env: MCP_AUTH_TOKEN)
   --stateless               Enable stateless HTTP mode (no sessions, no SSE)
   --enable-hsts             Enable HSTS header for HTTP transport (env: MCP_ENABLE_HSTS)
 
@@ -305,10 +305,6 @@ export function buildOAuthFromEnv(
           max: 3600,
         })
       : 60);
-  if (!enabled) return undefined;
-  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
-  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
-  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
   const hasExplicitResourceUri = acc.oauthResourceUri !== undefined;
   const resourceUriSource = hasExplicitResourceUri
     ? "--oauth-resource-uri"
@@ -322,6 +318,10 @@ export function buildOAuthFromEnv(
     rawResourceUri !== undefined
       ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
       : undefined;
+  if (!enabled) return undefined;
+  const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
+  const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
+  const jwksUri = acc.oauthJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
 
   const oauth: OAuthConfig = { enabled: true };
   if (issuer) {

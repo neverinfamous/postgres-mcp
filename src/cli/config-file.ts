@@ -77,7 +77,10 @@ export const ConfigFileSchema = z
     oauthIssuer: z.string().trim().min(1).optional(),
     oauthAudience: z.string().trim().min(1).optional(),
     oauthJwksUri: z.string().trim().min(1).optional(),
-    oauthResourceUri: z.string().trim().min(1).optional(),
+    oauthResourceUri: z
+      .string()
+      .refine((v) => v.trim().length > 0, "Expected non-empty string")
+      .optional(),
     oauthClockTolerance: z.number().int().min(0).max(3600).optional(),
     auditLog: z.string().trim().min(1).optional(),
     auditReadPath: z.string().trim().min(1).optional(),
@@ -237,10 +240,10 @@ const OPTION_ENV_OVERRIDES: Readonly<
  * TOCTOU-safe bounded file reader (1 MiB size cap) and YAML `maxAliasCount: 50`
  * billion-laughs guard.
  */
-export function loadConfigFile(configPath: string): ValidatedConfigFile {
+export function loadConfigFile(configPath: string, sourceLabel = "--config"): ValidatedConfigFile {
   const trimmed = configPath.trim();
   if (trimmed === "" || trimmed.includes("\x00")) {
-    throw new ConfigurationError("Invalid --config file path: empty or null byte");
+    throw new ConfigurationError(`Invalid ${sourceLabel} file path: empty or null byte`);
   }
   const ext = extname(trimmed).toLowerCase();
   const safePath = sanitizeLogText(trimmed);
@@ -455,7 +458,12 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
     return cliOptions;
   }
 
-  const fileConfig = loadConfigFile(configPath);
+  const configSource: "--config" | "MCP_CONFIG_FILE" = isExplicitCliOption(
+    "config",
+  )
+    ? "--config"
+    : "MCP_CONFIG_FILE";
+  const fileConfig = loadConfigFile(configPath, configSource);
   const merged: T = { ...cliOptions };
 
   for (const key of CONFIG_FILE_KEYS) {

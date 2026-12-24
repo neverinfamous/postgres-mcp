@@ -375,7 +375,9 @@ export function resolveTrustProxyHopsOption(
 /**
  * Build OAuth 2.1 configuration from CLI options and environment.
  *
- * [BOUNDARY]: Eagerly rejects blank OAuth CLI flags before returning `undefined` when disabled.
+ * [BOUNDARY]: Eagerly rejects blank OAuth CLI flags and validates `oauthClockTolerance`
+ * (`--oauth-clock-tolerance` / `OAUTH_CLOCK_TOLERANCE`) and `resourceUri`
+ * (`--oauth-resource-uri` / `OAUTH_RESOURCE_URI`) before returning `undefined` when disabled.
  * [SIDE-EFFECT]: Performs outbound RFC 8414 discovery via `AuthorizationServerDiscovery` when `jwksUri` is unset.
  * [INVARIANT]: Fails closed whenever `oauthEnabled` is true and `issuer`,
  * `audience`, or `jwksUri` (explicit or RFC 8414 discovered) is missing or unreachable.
@@ -408,14 +410,6 @@ export async function buildOAuthConfig(
     options.oauthClockTolerance,
     env,
   );
-
-  if (!oauthEnabled) {
-    return undefined;
-  }
-
-  const issuer = explicitIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
-  const audience = explicitAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
-  let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
   const resourceUriSource = hasExplicitResourceUri
     ? "--oauth-resource-uri"
     : "OAUTH_RESOURCE_URI";
@@ -428,6 +422,14 @@ export async function buildOAuthConfig(
     rawResourceUri !== undefined
       ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
       : undefined;
+
+  if (!oauthEnabled) {
+    return undefined;
+  }
+
+  const issuer = explicitIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
+  const audience = explicitAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);
+  let jwksUri = explicitJwksUri ?? nonEmptyEnv(env["OAUTH_JWKS_URI"]);
 
   if (!issuer) {
     throw new ValidationError(
