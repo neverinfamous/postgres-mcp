@@ -195,9 +195,10 @@ async function handlePartmanCreateParent(
       success: false,
       error: `Table '${parentTable}' does not exist.`,
       code: "TABLE_NOT_FOUND",
-      category: "query",
+      category: "resource",
       recoverable: false,
-      hint: "Create the parent table first with appropriate columns, then call pg_partman_create_parent.",
+      suggestion:
+        "Create the parent table first with appropriate columns, then call pg_partman_create_parent.",
     };
   }
 
