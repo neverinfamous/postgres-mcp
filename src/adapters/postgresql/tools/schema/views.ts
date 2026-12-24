@@ -220,14 +220,14 @@ async function handleCreateView(
         } catch (retryError: unknown) {
           return formatHandlerErrorResponse(retryError, {
             tool: "pg_create_view",
-            objectType: "view",
+            ...(getPgSqlState(retryError) !== "42P01" && { objectType: "view" }),
             ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
           });
         }
       } else {
         return formatHandlerErrorResponse(error, {
           tool: "pg_create_view",
-          objectType: "view",
+          ...(getPgSqlState(error) !== "42P01" && { objectType: "view" }),
           ...(normalizedSchema !== undefined && { schema: normalizedSchema }),
         });
       }

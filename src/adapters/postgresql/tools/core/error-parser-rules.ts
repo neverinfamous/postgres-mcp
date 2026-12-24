@@ -86,7 +86,7 @@ export function checkRelationNotFoundError(
   const schemaName = context.schema ?? "public";
   if (context.objectType === "sequence" || /sequence/i.test(msg)) {
     throw new Error(
-      `Sequence "${objectName}" does not exist in schema "${schemaName}". Use pg_list_tables to see available sequences.`,
+      `Sequence "${objectName}" does not exist in schema "${schemaName}". Use pg_list_sequences to see available sequences.`,
       { cause: error },
     );
   }
