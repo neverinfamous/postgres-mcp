@@ -113,12 +113,28 @@ function parsePgBouncerUrl(
   };
 }
 
-function validateExplicitPgBouncerNumbers(options: CliEcosystemOptions): void {
-  if (options.pgbouncerPort !== undefined) {
-    resolveIntOption(options.pgbouncerPort, undefined, "--pgbouncer-port", "PGBOUNCER_PORT", { min: 1, max: 65535 }, 6432);
-  }
-  if (options.pgbouncerTimeout !== undefined) {
-    resolveIntOption(options.pgbouncerTimeout, undefined, "--pgbouncer-timeout", "PGBOUNCER_TIMEOUT_MS", { min: 1000, max: 60000 }, 5000);
+function validateUnconfiguredPgBouncerOptions(
+  options: CliEcosystemOptions,
+  env: NodeJS.ProcessEnv,
+): void {
+  resolveIntOption(
+    options.pgbouncerPort,
+    env["PGBOUNCER_PORT"],
+    "--pgbouncer-port",
+    "PGBOUNCER_PORT",
+    { min: 1, max: 65535 },
+    6432,
+  );
+  resolveIntOption(
+    options.pgbouncerTimeout,
+    env["PGBOUNCER_TIMEOUT_MS"],
+    "--pgbouncer-timeout",
+    "PGBOUNCER_TIMEOUT_MS",
+    { min: 1000, max: 60000 },
+    5000,
+  );
+  if (options.pgbouncerSsl === undefined) {
+    parseStrictEnvBoolean(env["PGBOUNCER_SSL"], "PGBOUNCER_SSL");
   }
 }
 
@@ -155,7 +171,7 @@ export function buildPgBouncerConfig(
   }
   const host = explicitHost ?? nonEmptyEnv(env["PGBOUNCER_HOST"]);
   if (host === undefined) {
-    validateExplicitPgBouncerNumbers(options);
+    validateUnconfiguredPgBouncerOptions(options, env);
     return undefined;
   }
   const timeoutMs = resolveIntOption(
@@ -333,14 +349,21 @@ export function buildPatroniConfig(
 
   const urls = resolvePatroniUrls(options, env);
   if (urls === undefined) {
-    if (options.patroniTimeout !== undefined) {
-      resolveIntOption(
-        options.patroniTimeout,
-        undefined,
-        "--patroni-timeout",
-        "PATRONI_TIMEOUT_MS",
-        { min: 1000, max: 60000 },
-        10000,
+    resolveIntOption(
+      options.patroniTimeout,
+      env["PATRONI_TIMEOUT_MS"],
+      "--patroni-timeout",
+      "PATRONI_TIMEOUT_MS",
+      { min: 1000, max: 60000 },
+      10000,
+    );
+    if (options.patroniAllowHttp === undefined) {
+      parseStrictEnvBoolean(env["PATRONI_ALLOW_HTTP"], "PATRONI_ALLOW_HTTP");
+    }
+    if (options.patroniAllowPrivateIps === undefined) {
+      parseStrictEnvBoolean(
+        env["PATRONI_ALLOW_PRIVATE_IPS"],
+        "PATRONI_ALLOW_PRIVATE_IPS",
       );
     }
     return undefined;

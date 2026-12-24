@@ -46,6 +46,16 @@ function resolveDumpBool(
   return explicit ?? (parseStrictEnvBoolean(rawEnv, envName) ?? false);
 }
 
+function resolveDumpAllowedIoRoots(
+  options: MergeableCliOptions,
+  env: NodeJS.ProcessEnv,
+): string[] {
+  rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
+  return (
+    parseAllowedIoRoots(options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"]) ?? []
+  ).map((r) => sanitizeLogText(r));
+}
+
 function buildRedactedServerDump(
   options: MergeableCliOptions,
   env: NodeJS.ProcessEnv,
@@ -89,14 +99,7 @@ function buildRedactedServerDump(
     allowedHosts: (resolveAllowedHostsOption(options.allowedHosts, env) ?? []).map(
       (h) => sanitizeLogText(h),
     ),
-    allowedIoRoots: (() => {
-      rejectBlankCliOption(options.allowedIoRoots, "--allowed-io-roots");
-      return (
-        parseAllowedIoRoots(
-          options.allowedIoRoots ?? env["ALLOWED_IO_ROOTS"],
-        ) ?? []
-      ).map((r) => sanitizeLogText(r));
-    })(),
+    allowedIoRoots: resolveDumpAllowedIoRoots(options, env),
     allowUnauthenticatedNetwork: resolveDumpBool(
       options.allowUnauthenticatedNetwork,
       env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],

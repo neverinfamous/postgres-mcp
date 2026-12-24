@@ -1706,4 +1706,58 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("validates malformed ecosystem env vars fail-closed even when unconfigured", () => {
+    expect(buildPgBouncerConfig({}, {})).toBeUndefined();
+    expect(buildPatroniConfig({}, {})).toBeUndefined();
+    expect(buildPgBackRestConfig({}, {})).toBeUndefined();
+
+    expect(
+      buildPgBouncerConfig({}, {
+        PGBOUNCER_PORT: " ",
+        PGBOUNCER_TIMEOUT_MS: "",
+        PGBOUNCER_SSL: "",
+      }),
+    ).toBeUndefined();
+    expect(
+      buildPatroniConfig({}, {
+        PATRONI_TIMEOUT_MS: "",
+        PATRONI_ALLOW_HTTP: " ",
+        PATRONI_ALLOW_PRIVATE_IPS: "",
+      }),
+    ).toBeUndefined();
+    expect(
+      buildPgBackRestConfig({}, {
+        PGBACKREST_TIMEOUT_MS: "",
+        ALLOW_PGBACKREST_RESTORE: " ",
+      }),
+    ).toBeUndefined();
+
+    expect(() =>
+      buildPgBouncerConfig({}, { PGBOUNCER_PORT: "99999" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBouncerConfig({}, { PGBOUNCER_TIMEOUT_MS: "abc" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBouncerConfig({}, { PGBOUNCER_SSL: "not-a-bool" }),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      buildPatroniConfig({}, { PATRONI_TIMEOUT_MS: "abc" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPatroniConfig({}, { PATRONI_ALLOW_HTTP: "yes" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPatroniConfig({}, { PATRONI_ALLOW_PRIVATE_IPS: "maybe" }),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      buildPgBackRestConfig({}, { PGBACKREST_TIMEOUT_MS: "50" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBackRestConfig({}, { ALLOW_PGBACKREST_RESTORE: "yes" }),
+    ).toThrow(ValidationError);
+  });
 });
