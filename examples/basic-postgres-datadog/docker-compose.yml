@@ -133,7 +133,7 @@ services:
       - ALL
     tmpfs:
       - /tmp:noexec,nosuid,nodev,size=64m
-      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
     stop_grace_period: 30s
     mem_limit: 256m
     logging:
@@ -190,8 +190,10 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
     tmpfs:
-      - /run
+      - /run:noexec,nosuid,nodev,size=16m
     stop_grace_period: 15s
     mem_limit: 64m
     logging:

@@ -31,7 +31,7 @@ export const MANAGED_DASHBOARDS = [
 ];
 
 export const JQ_STRIP_METADATA =
-  "{title, description, widgets, template_variables, layout_type, notify_list, reflow_type} + (if .pause_auto_refresh != null then {pause_auto_refresh} else {} end)";
+  "{title, description, widgets: (.widgets | map(del(.id) | if .definition.widgets then .definition.widgets |= map(del(.id)) else . end)), template_variables, layout_type, notify_list, reflow_type} + (if .pause_auto_refresh != null then {pause_auto_refresh} else {} end)";
 
 const DASHBOARD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
@@ -75,6 +75,9 @@ export function validateDashboardJson(filePath) {
 }
 
 export function fetchDashboardPortableJson(dashboardId) {
+  if (typeof dashboardId !== "string" || !DASHBOARD_ID_RE.test(dashboardId)) {
+    throw new Error(`Invalid dashboard ID: ${String(dashboardId)}`);
+  }
   const output = execFileSync(
     "pup",
     ["dashboards", "get", dashboardId, "--read-only", "-o", "json", "--jq", JQ_STRIP_METADATA],

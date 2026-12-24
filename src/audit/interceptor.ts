@@ -196,8 +196,12 @@ async function capturePreMutationSnapshotIfNeeded(
       queryAdapter,
       logAs,
     );
-  } catch {
+  } catch (err) {
     // Snapshot failure must not block tool execution
+    const msg = sanitizeLogText(err instanceof Error ? err.message : String(err));
+    process.stderr.write(
+      `[audit-interceptor] failed to capture pre-mutation snapshot for ${sanitizeLogText(toolName)}: ${msg}\n`,
+    );
     return undefined;
   }
 }

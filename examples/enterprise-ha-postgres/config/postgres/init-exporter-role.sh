@@ -80,7 +80,8 @@ END;
 $fn$
 LANGUAGE 'plpgsql'
 RETURNS NULL ON NULL INPUT
-SECURITY DEFINER;
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp;
 REVOKE ALL ON FUNCTION datadog.explain_statement(TEXT) FROM PUBLIC;
 GRANT USAGE ON SCHEMA datadog TO metrics_exporter;
 GRANT EXECUTE ON FUNCTION datadog.explain_statement(TEXT) TO metrics_exporter;

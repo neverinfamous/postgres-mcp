@@ -167,7 +167,7 @@
               { "alias": "Calls", "formula": "calls" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "calls", "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{tool:pg_bouncer_* OR tool:pg_patroni_* OR tool:pg_backrest_* OR tool:pg_replication_* OR tool:pg_wal_* OR tool:pg_recovery_status OR tool:pg_logical_replication} by {tool}.as_count()" }
+              { "data_source": "metrics", "name": "calls", "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$scope AND (tool:pg_bouncer_* OR tool:pg_patroni_* OR tool:pg_backrest_* OR tool:pg_replication_* OR tool:pg_wal_* OR tool:pg_recovery_status OR tool:pg_logical_replication)} by {tool}.as_count()" }
             ]
           }
         ]
@@ -184,7 +184,7 @@
             "response_format": "scalar",
             "formulas": [{ "cell_display_mode": "bar", "formula": "top(p95, 15, 'mean', 'desc')" }],
             "queries": [
-              { "data_source": "metrics", "name": "p95", "aggregator": "avg", "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{tool:pg_bouncer_* OR tool:pg_patroni_* OR tool:pg_backrest_* OR tool:pg_replication_* OR tool:pg_wal_* OR tool:pg_recovery_status OR tool:pg_logical_replication} by {tool}" }
+              { "data_source": "metrics", "name": "p95", "aggregator": "avg", "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{$scope AND (tool:pg_bouncer_* OR tool:pg_patroni_* OR tool:pg_backrest_* OR tool:pg_replication_* OR tool:pg_wal_* OR tool:pg_recovery_status OR tool:pg_logical_replication)} by {tool}" }
             ]
           }
         ]

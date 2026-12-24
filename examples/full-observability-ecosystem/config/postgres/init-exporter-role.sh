@@ -18,6 +18,8 @@ END
 $$;
 RESET app.exporter_pass;
 
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+GRANT USAGE ON SCHEMA public TO metrics_exporter;
 GRANT pg_monitor TO metrics_exporter;
 
 DO $$
@@ -28,4 +30,29 @@ BEGIN
   END IF;
 END
 $$;
+
+CREATE SCHEMA IF NOT EXISTS datadog;
+CREATE OR REPLACE FUNCTION datadog.explain_statement(
+  l_query TEXT,
+  OUT explain JSON
+)
+RETURNS SETOF JSON AS
+$fn$
+DECLARE
+  curs REFCURSOR;
+  plan JSON;
+BEGIN
+  OPEN curs FOR EXECUTE pg_catalog.concat('EXPLAIN (FORMAT JSON) ', l_query);
+  FETCH curs INTO plan;
+  CLOSE curs;
+  RETURN QUERY SELECT plan;
+END;
+$fn$
+LANGUAGE 'plpgsql'
+RETURNS NULL ON NULL INPUT
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp;
+REVOKE ALL ON FUNCTION datadog.explain_statement(TEXT) FROM PUBLIC;
+GRANT USAGE ON SCHEMA datadog TO metrics_exporter;
+GRANT EXECUTE ON FUNCTION datadog.explain_statement(TEXT) TO metrics_exporter;
 EOSQL

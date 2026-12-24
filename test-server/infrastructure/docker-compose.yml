@@ -21,6 +21,7 @@ services:
       -c cron.database_name=postgres
       -c wal_level=logical
       -c track_io_timing=on
+      -c track_functions=all
       -c track_activity_query_size=4096
     volumes:
       - postgres-data-v2:/var/lib/postgresql
@@ -55,6 +56,7 @@ services:
             "collect_bloat_metrics": true,
             "collect_wal_metrics": true,
             "collect_count_metrics": true,
+            "collect_function_metrics": true,
             "relations": [{"relation_regex": ".*"}],
             "tags": ["service:postgres-server", "env:development"],
             "custom_queries": [
@@ -164,8 +166,8 @@ services:
     cap_drop:
       - ALL
     tmpfs:
-      - /tmp
-      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700
+      - /tmp:noexec,nosuid,nodev,size=64m
+      - /var/lib/postgres-mcp-audit:uid=1001,gid=1001,mode=0700,noexec,nosuid,nodev,size=64m
     stop_grace_period: 30s
     mem_limit: 256m
     logging:

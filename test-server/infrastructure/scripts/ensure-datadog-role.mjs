@@ -6,7 +6,11 @@
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 
-const rawPassword = process.env.DD_PG_PASSWORD || "datadog";
+const rawPassword = process.env.DD_PG_PASSWORD?.trim();
+if (!rawPassword) {
+  console.error("❌ DD_PG_PASSWORD is required (refusing to fall back to a default password).");
+  process.exit(1);
+}
 if (/[\r\n\0]/.test(rawPassword)) {
   console.error("❌ Invalid DD_PG_PASSWORD: control characters (CR/LF/NUL) are not allowed.");
   process.exit(1);
@@ -49,7 +53,8 @@ END;
 $fn$
 LANGUAGE 'plpgsql'
 RETURNS NULL ON NULL INPUT
-SECURITY DEFINER;
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp;
 REVOKE ALL ON FUNCTION datadog.explain_statement(TEXT) FROM PUBLIC;
 GRANT USAGE ON SCHEMA datadog TO datadog;
 GRANT EXECUTE ON FUNCTION datadog.explain_statement(TEXT) TO datadog;
