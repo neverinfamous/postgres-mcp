@@ -318,6 +318,7 @@ export function buildOAuthFromEnv(
     rawResourceUri !== undefined
       ? validateOAuthResourceUri(rawResourceUri, resourceUriSource)
       : undefined;
+  // [INVARIANT]: Validate clockTolerance and resourceUri eagerly above before the disabled early return to match buildOAuthConfig.
   if (!enabled) return undefined;
   const issuer = acc.oauthIssuer ?? nonEmptyEnv(env["OAUTH_ISSUER"]);
   const audience = acc.oauthAudience ?? nonEmptyEnv(env["OAUTH_AUDIENCE"]);

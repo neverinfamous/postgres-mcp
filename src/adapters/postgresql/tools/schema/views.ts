@@ -125,6 +125,7 @@ export function createListViewsTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
+// [INVARIANT]: Fail closed when adapter lacks transaction methods; non-atomic DROP+CREATE risks permanent view loss on CREATE failure.
 async function recreateViewAtomically(
   adapter: PostgresAdapter,
   schemaPrefix: string,
@@ -188,6 +189,7 @@ async function handleCreateView(
     const matClause = materialized ? "MATERIALIZED " : "";
     const viewName = sanitizeIdentifier(name);
 
+    // [BOUNDARY]: Enforce read-only SQL before interpolating user query into CREATE VIEW DDL.
     classifySqlForRead(query);
     const cleanedQuery = stripTrailingViewSemicolons(query);
     const checkClause = buildViewCheckOptionClause(checkOption, materialized);
@@ -284,7 +286,6 @@ export function createDropViewTool(adapter: PostgresAdapter): ToolDefinition {
         const schemaName = normalizedSchema ?? "public";
         const qualifiedView = sanitizeTableName(name, schemaName);
 
-        // Check if view exists before dropping (for accurate response)
         const relkind = materialized === true ? "m" : "v";
         const existsResult = await adapter.executeQuery(
           `SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = $1 AND n.nspname = $2 AND c.relname = $3`,

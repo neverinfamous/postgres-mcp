@@ -74,7 +74,6 @@ export function buildDatabaseFromAcc(
   env: NodeJS.ProcessEnv,
 ): DatabaseConfig | undefined {
   if (acc.pgConnectionString) {
-    // Mirrors buildDatabaseConfig mutual-exclusion guard in src/cli/config.ts.
     if (
       acc.pgHost !== undefined ||
       acc.pgPort !== undefined ||
@@ -90,7 +89,6 @@ export function buildDatabaseFromAcc(
     if (acc.pgSsl) dbConfig.options = { ssl: true };
     return dbConfig;
   }
-  // Mirrors the production resolver: POSTGRES_URL applies only when no explicit connection flag exists.
   const envUrl = resolveEnvPostgresUrl(
     {
       host: acc.pgHost,

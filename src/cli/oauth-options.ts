@@ -122,6 +122,7 @@ function resolveOAuthResourceUri(
   const resourceUriSource = hasExplicitResourceUri
     ? "--oauth-resource-uri"
     : "OAUTH_RESOURCE_URI";
+  // [INVARIANT]: Discard trimmed returns from rejectBlankCliOption/nonEmptyEnv so leading/trailing CTLs and Unicode separators reach validateOAuthResourceUri untrimmed and fail closed.
   const rawResourceUri = hasExplicitResourceUri
     ? options.oauthResourceUri
     : nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) !== undefined
