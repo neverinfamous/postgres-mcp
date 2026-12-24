@@ -233,9 +233,10 @@ async function handleAnalyzeHealth(
         success: false,
         error: `Table '${parsed.parentTable}' does not exist.`,
         code: "TABLE_NOT_FOUND",
-        category: "validation",
+        category: "resource",
         suggestion:
           "Check that you specified the correct schema and table name.",
+        recoverable: false,
       };
     }
     if (configs.length === 0) {
@@ -246,6 +247,7 @@ async function handleAnalyzeHealth(
         category: "validation",
         suggestion:
           "Use pg_partman_show_config to list configured partition sets, or pg_partman_create_parent to configure partitioning for this table.",
+        recoverable: false,
       };
     }
   }
