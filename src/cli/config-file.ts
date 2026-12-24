@@ -139,7 +139,12 @@ function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
   preserveEmptyPasswords = true,
+  isHttpTransport = true,
 ): boolean {
+  // [INVARIANT]: buildStdioMetricsOptions and buildRedactedServerDump ignore MCP_HOST/HOST in stdio mode.
+  if (key === "serverHost" && !isHttpTransport) {
+    return false;
+  }
   // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file,
   // except TLS flags (`ssl` / `pgbouncerSsl`), which layer additively over connection URLs.
   if (
@@ -263,13 +268,23 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
     ? "--config"
     : "MCP_CONFIG_FILE";
   const fileConfig = loadConfigFile(configPath, configSource);
+  const rawEnvTransport = (env["MCP_TRANSPORT"] ?? "").trim();
+  const effectiveTransport = (
+    (isExplicitCliOption("transport") ? cliOptions.transport : undefined) ??
+    (rawEnvTransport !== "" ? rawEnvTransport : undefined) ??
+    fileConfig.transport ??
+    "stdio"
+  )
+    .trim()
+    .toLowerCase();
+  const isHttpTransport = effectiveTransport === "http";
   const merged: T = { ...cliOptions };
 
   for (const key of CONFIG_FILE_KEYS) {
     const rawVal = fileConfig[key];
     if (rawVal === undefined) continue;
     if (isExplicitCliOption(key)) continue;
-    if (hasActiveEnvOverride(key, env)) continue;
+    if (hasActiveEnvOverride(key, env, true, isHttpTransport)) continue;
     if (hasUrlShadowedByFieldOverride(key, isExplicitCliOption, env)) continue;
     Reflect.set(merged, key, normalizeFileValueForCli(key, rawVal));
   }

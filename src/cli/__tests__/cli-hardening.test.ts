@@ -1664,4 +1664,46 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       parseArgs([], { OAUTH_RESOURCE_URI: "https://api.example.com/mcp\r\n" }),
     ).toThrow(/OAUTH_RESOURCE_URI/);
   });
+
+  it("preserves config-file serverHost under stdio when HOST/MCP_HOST env is set (L1)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-stdio-host-${randomUUID()}-`));
+    try {
+      const cfgPath = join(dir, "config.json");
+      writeFileSync(cfgPath, JSON.stringify({ serverHost: "::1" }), "utf8");
+      const resolvedStdio = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        { HOST: "0.0.0.0", MCP_HOST: "0.0.0.0" },
+      );
+      expect(resolvedStdio.serverHost).toBe("::1");
+
+      const resolvedHttpCli = resolveCliOptionsWithConfigFile(
+        { config: cfgPath, transport: " http " },
+        (opt) => opt === "transport",
+        { HOST: "0.0.0.0" },
+      );
+      expect(resolvedHttpCli.serverHost).toBeUndefined();
+
+      const resolvedHttpEnv = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        { MCP_TRANSPORT: "http", MCP_HOST: "0.0.0.0" },
+      );
+      expect(resolvedHttpEnv.serverHost).toBeUndefined();
+
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ transport: "http", serverHost: "::1" }),
+        "utf8",
+      );
+      const resolvedHttpFile = resolveCliOptionsWithConfigFile(
+        { config: cfgPath },
+        () => false,
+        { HOST: "0.0.0.0" },
+      );
+      expect(resolvedHttpFile.serverHost).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
