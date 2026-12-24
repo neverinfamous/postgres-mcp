@@ -285,7 +285,11 @@ export const ObjectDetailsOutputSchema = z
     type: z.string().optional().describe("Object type"),
     owner: z.string().optional().describe("Object owner"),
     columns: z.array(z.unknown()).optional().describe("Table/view columns"),
-    primaryKey: z.array(z.string()).optional().describe("Primary key columns"),
+    primaryKey: z
+      .array(z.string())
+      .nullable()
+      .optional()
+      .describe("Primary key columns"),
     foreignKeys: z.array(z.unknown()).optional().describe("Foreign key details"),
     indexes: z.array(z.unknown()).optional().describe("Index details"),
     rowCount: z.number().nullable().optional().describe("Estimated row count"),

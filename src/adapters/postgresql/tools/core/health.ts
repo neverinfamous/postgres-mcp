@@ -336,7 +336,10 @@ async function handleAnalyzeQueryIndexes(
         success: false,
         sql,
         error: "Write queries not allowed - EXPLAIN ANALYZE executes the query",
-        hint: "Use pg_explain for write queries (no ANALYZE option) or wrap in a transaction and rollback",
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        suggestion: "Use pg_explain for write queries (no ANALYZE option) or wrap in a transaction and rollback.",
+        recoverable: false,
       };
     }
     return formatHandlerErrorResponse(err, {
