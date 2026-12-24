@@ -269,7 +269,7 @@ jsonb Tool Group (20 tools +1 for code mode):
 
 **Domain error paths (🔴):**
 
-15. 🔴 `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → must NOT return raw MCP `-32602` error — should silently default `sampleSize` to 1000 and return valid stats (wrong-type numeric param coercion)
+15. 🔴 `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → must NOT return raw MCP `-32602` error — returns structured `VALIDATION_ERROR` rejecting non-numeric `sampleSize` (strict integer validation)
 
 16. `pg_jsonb_index_suggest()` → verify happy path expected behavior
 17. 🔴 `pg_jsonb_index_suggest({})` → verify structured P154 error response or valid defaults
