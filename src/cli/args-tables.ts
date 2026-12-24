@@ -1,6 +1,6 @@
 /**
  * postgres-mcp — CLI Argument Tables & Help Text
- * [AGENT-HINT]: Backs the test-only args.ts parser; mirror flag/bounds changes with cli.ts, audit-options.ts, ecosystem-options.ts, ecosystem-options-cli.ts, and config-file.ts.
+ * [AGENT-HINT]: Backs the test-only args.ts parser; mirror flag/bounds changes with cli.ts, audit-options.ts, ecosystem-options.ts, ecosystem-options-cli.ts, and config-file-schema.ts.
  */
 
 import type {
@@ -247,7 +247,7 @@ Audit Options:
   --audit-backup            Enable pre-mutation snapshots for destructive ops (env: AUDIT_BACKUP)
   --audit-backup-data       Include sample data rows in backup snapshots (env: AUDIT_BACKUP_DATA)
   --audit-backup-max-age <days>   Max snapshot age in days (default: 30, env: AUDIT_BACKUP_MAX_AGE)
-  --audit-backup-max-count <n>    Max snapshots to retain (default: 1000, env: AUDIT_BACKUP_MAX_COUNT)
+  --audit-backup-max-count <count>  Max snapshots to retain (default: 1000, env: AUDIT_BACKUP_MAX_COUNT)
   --audit-backup-max-data-size <bytes>  Max table size for snapshot data (default: 52428800, env: AUDIT_BACKUP_MAX_DATA_SIZE)
   --audit-reads             Enable audit logging for read-scoped tool calls (default: off, env: AUDIT_READS)
   --audit-log-max-size <bytes>    Max log file size before rotation (default: 10485760, env: AUDIT_LOG_MAX_SIZE)

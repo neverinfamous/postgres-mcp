@@ -63,15 +63,18 @@ function assertValidPgBackRestIdentifier(
   }
 }
 
-/**
- * [BOUNDARY]: Fail-closed pgBackRest configuration builder enforcing the
- * `CONTAINER_OR_STANZA_RE` allowlist on `stanza` and `dockerContainer`.
- * [INVARIANT]: `allowRestore` defaults to `false` unless explicitly enabled.
- */
-export function buildPgBackRestConfig(
+function resolvePgBackRestStrings(
   options: PgBackRestCliOptions,
-  env: NodeJS.ProcessEnv = process.env,
-): PgBackRestConfig | undefined {
+  env: NodeJS.ProcessEnv,
+): {
+  binPath: string | undefined;
+  configPath: string | undefined;
+  explicitStanza: string | undefined;
+  stanza: string | undefined;
+  repoPath: string | undefined;
+  explicitDockerContainer: string | undefined;
+  dockerContainer: string | undefined;
+} {
   const binPath =
     rejectBlankCliOption(options.pgbackrestPath, "--pgbackrest-path") ??
     nonEmptyEnv(env["PGBACKREST_PATH"]);
@@ -92,6 +95,35 @@ export function buildPgBackRestConfig(
   );
   const dockerContainer =
     explicitDockerContainer ?? nonEmptyEnv(env["PGBACKREST_DOCKER_CONTAINER"]);
+  return {
+    binPath,
+    configPath,
+    explicitStanza,
+    stanza,
+    repoPath,
+    explicitDockerContainer,
+    dockerContainer,
+  };
+}
+
+/**
+ * [BOUNDARY]: Fail-closed pgBackRest configuration builder enforcing the
+ * `CONTAINER_OR_STANZA_RE` allowlist on `stanza` and `dockerContainer`.
+ * [INVARIANT]: `allowRestore` defaults to `false` unless explicitly enabled.
+ */
+export function buildPgBackRestConfig(
+  options: PgBackRestCliOptions,
+  env: NodeJS.ProcessEnv = process.env,
+): PgBackRestConfig | undefined {
+  const {
+    binPath,
+    configPath,
+    explicitStanza,
+    stanza,
+    repoPath,
+    explicitDockerContainer,
+    dockerContainer,
+  } = resolvePgBackRestStrings(options, env);
 
   if (
     binPath === undefined &&

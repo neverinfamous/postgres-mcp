@@ -62,7 +62,7 @@ postgres-mcp/
 │   ├── adapters/ (375 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (13 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (25 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
-│   ├── cli/ (20 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
+│   ├── cli/ (24 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
 │   ├── codemode/ (28 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry

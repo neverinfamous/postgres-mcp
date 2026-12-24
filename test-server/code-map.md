@@ -51,16 +51,20 @@ src/
 │
 ├── cli/
 │   ├── args.ts                     # Standalone argument parser (unit test helper)
+│   ├── args-db.ts                  # DatabaseConfig accumulator resolver (unit test helper)
 │   ├── args-tables.ts              # CLI option tables & metadata
 │   ├── audit-options.ts            # CLI audit flag definitions and AuditConfig builder
 │   ├── bounded-file-reader.ts      # Symlink-safe, O_NOFOLLOW, fstat-verified bounded file reader
 │   ├── commands.ts                 # Discovery subcommands (list-tools, info)
-│   ├── config.ts                   # DB/OAuth config builders (re-exports parsers from option-parsers.ts)
+│   ├── config.ts                   # DB/OAuth config builders (re-exports parsers from option-parsers.ts and oauth-options.ts)
 │   ├── config-dump.ts              # Redacted --dump-config serializer
 │   ├── config-file.ts              # --config YAML/JSON loader
+│   ├── config-file-schema.ts       # Zod ConfigFileSchema and OPTION_ENV_OVERRIDES map (loaded via config-file.ts)
 │   ├── ecosystem-options.ts        # PgBouncer, Patroni, pgBackRest CLI option builders
 │   ├── ecosystem-options-cli.ts    # CLI flags & parsers for PgBouncer, Patroni, pgBackRest
-│   ├── http-server-helpers.ts      # HTTP transport startup & TLS/OAuth config helpers
+│   ├── http-server-config.ts       # HTTP bind, OAuth, shared audit, and transport config builders
+│   ├── http-server-helpers.ts      # HTTP transport startup & rollback helpers (re-exports http-server-config.ts)
+│   ├── oauth-options.ts            # OAuth 2.1 option validation, RFC 9728 URI checks, and lazy discovery
 │   ├── option-parsers.ts           # Fail-closed primitive int/boolean/enum/port parsers
 │   ├── pgbackrest-options.ts       # CLI flags & config builder for pgBackRest
 │   ├── server.ts                   # stdio/HTTP server starters
