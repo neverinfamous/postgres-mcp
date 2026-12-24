@@ -441,7 +441,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `POSTGRES_DATABASE`                | `postgres`  | Database name                                                                               | `--database`                       |
 | `POSTGRES_URL`                     | —           | Connection string (overrides the individual `PG*` / `POSTGRES_*` vars; `--postgres` and explicit connection flags win) | `--postgres`                       |
 | `MCP_TRANSPORT`                    | `stdio`     | Transport type: `stdio`, `http`                                                             | `--transport`                      |
-| `MCP_HOST`                         | `127.0.0.1` | Server bind host (`0.0.0.0` for containers; requires auth or unauthenticated opt-in)        | `--server-host`                    |
+| `MCP_HOST`                         | `127.0.0.1` | Server bind host for `http` transport (`0.0.0.0` for containers; `stdio` stays on `127.0.0.1` unless `--server-host` is explicit) | `--server-host`                    |
 | `PORT`                             | `3000`      | HTTP port for `http` transport                                                              | `--port`                           |
 | `ALLOWED_IO_ROOTS`                 | —           | Comma-separated/JSON absolute directory roots for host file I/O (required for `http`)       | `--allowed-io-roots`               |
 | `MCP_ALLOWED_HOSTS`                | —           | Comma-separated allowed `Host` header hostnames for HTTP transport (also `ALLOWED_HOSTS`)   | `--allowed-hosts`                  |

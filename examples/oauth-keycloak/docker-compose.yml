@@ -84,7 +84,7 @@ services:
 
   postgres-mcp:
     # Override with POSTGRES_MCP_IMAGE to test a locally built image (`docker build -t postgres-mcp:local .`).
-    image: ${POSTGRES_MCP_IMAGE:-writenotenow/postgres-mcp:4.0.0}
+    image: ${POSTGRES_MCP_IMAGE:-writenotenow/postgres-mcp:v4.0.0}
     container_name: pg-mcp-oauth-dev
     network_mode: 'service:keycloak'
     depends_on:

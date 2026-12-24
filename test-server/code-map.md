@@ -159,6 +159,7 @@ src/
 │   ├── otel-instruments.ts         # OpenTelemetry GenAI instruments
 │   ├── prometheus.ts               # 35 Prometheus v0.0.4 metric families formatter
 │   ├── system-db.ts                # SystemDb SQLite sidecar (better-sqlite3, trusted_schema=OFF)
+│   ├── system-db-audit-helpers.ts  # SystemDb audit query filter & retention-pruning helpers
 │   ├── system-db-schema.ts         # SystemDb schema & migrations
 │   ├── system-db-snapshots.ts      # SystemDb metric snapshot & pruning helpers
 │   ├── tracing.ts                  # Distributed tracing helpers
