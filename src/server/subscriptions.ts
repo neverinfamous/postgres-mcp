@@ -178,6 +178,17 @@ async function computeHealthFingerprint(
   return `${String(health.connected)}|${health.error ?? ""}|${health.version ?? ""}|${dbName}`;
 }
 
+// [BOUNDARY]: Pre-cap at 8192 chars and redact SQL literals before log sanitization.
+function logHealthPollFailure(error: unknown): void {
+  const rawError = (
+    error instanceof Error ? error.message : String(error)
+  ).slice(0, 8192);
+  logger.warn("Health subscription poll failed", {
+    module: "RESOURCES",
+    error: sanitizeLogText(redactPgSqlLiterals(rawError)),
+  });
+}
+
 /**
  * Poll `postgres://health` only when at least one subscriber is active,
  * emitting notifications only when connection/health status changes after
@@ -233,13 +244,7 @@ export function startHealthSubscriptionPoller(
           await subscriptionManager.notifyResourceUpdated("postgres://health");
         }
       } catch (error: unknown) {
-        const rawError = (
-          error instanceof Error ? error.message : String(error)
-        ).slice(0, 8192);
-        logger.warn("Health subscription poll failed", {
-          module: "RESOURCES",
-          error: sanitizeLogText(redactPgSqlLiterals(rawError)),
-        });
+        logHealthPollFailure(error);
       } finally {
         inFlight = false;
       }
