@@ -50,7 +50,7 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 | Schedule downtime | `pup downtime create --file downtime.json` |
 | Live dashboard URL (`v2.x+`) | `pup dashboards url <id> --from now-1h --to now --live true` |
 | Slow traces (`@duration` in ns: `500ms = 500000000`) | `pup traces search --query "service:<svc> @duration:>500000000" --from 1h` |
-| Query metrics | `pup metrics query --query "avg:system.cpu.user{*}"` |
+| Query metrics / list hosts (`1.6.2`) | `pup metrics query --query "avg:system.cpu.user{*}"` / `pup infrastructure hosts list` |
 | Audit logs & auth status | `pup audit-logs search --query "@action:deleted" --from 24h` / `pup auth status` |
 
 - **Core Flags (`1.6.2+`)**: `-o json`, `--jq "<expr>"`, `--org <name>`, `--read-only` (blocks create/update/delete), `--no-agent`, `--trust-site`, and `-y` / `--yes` (`v3.2.0+` adds `--enable-pii-redaction` / `PUP_ENABLE_PII_REDACTION` / `DD_ENABLE_PII_REDACTION=true` / `enable_pii_redaction: true` in `config.yaml` to redact PII/secrets via `flare-redact` before `--jq` and output formatting).
@@ -74,9 +74,13 @@ Check `pup --version` and `pup <command> --help` before assuming subcommand synt
 Strip API-only response fields cleanly before writing portable backups (`id`, `author_handle`, `author_name`, `created_at`, `modified_at`, `url`), and strip org-specific widget `widgets[].id` (and nested group `definition.widgets[].id`) fields when backing up full `pup dashboards get` JSON. Note that omitting `id` makes backups environment-agnostic, so updates must resolve the target `id` via `pup dashboards list -o json` (and preserve `layout_type`, `reflow_type`, and recursive widget `layout` coordinates):
 
 ```powershell
-$json = pup dashboards get <id> --read-only -o json --jq "{title, description, widgets, template_variables, layout_type, notify_list, pause_auto_refresh, reflow_type}"
+$jq = '{title, description, widgets: (.widgets | map(del(.id) | if .definition.widgets then .definition.widgets |= map(del(.id)) else . end)), template_variables, layout_type, notify_list, reflow_type} + (if .pause_auto_refresh != null then {pause_auto_refresh} else {} end)'
+$json = pup dashboards get <id> --read-only -o json --jq $jq
 [System.IO.File]::WriteAllText("$PWD\dashboard.json", $json, [System.Text.UTF8Encoding]::new($false))
 ```
+
+- **Metric Tag-Filter Boolean Syntax**: Inside `{...}` metric tag scopes, **never** mix comma-separated clauses with Boolean `OR` or parentheses (e.g., `{$scope,(tool:a OR tool:b)}` fails when `$scope` is non-`*`); use explicit `AND` (`{$scope AND (tool:a OR tool:b)}`).
+- **Live-vs-Local Parity (Zero ID Leaks)**: Resolve target dashboard IDs in-memory via `pup --read-only dashboards list -o json`, fetch with `--read-only --jq $jq`, and compare key-sorted widgets and `template_variables` against local JSON without printing personal IDs or URLs.
 
 ### Upload Pattern & `$scope` Safety
 ```powershell
@@ -97,6 +101,7 @@ pup dashboards update <id> --file dashboard.json -y
 - **No Duplicate Autodiscovery**: Never combine static `conf.d/<check>.d/conf.yaml` files with Docker Autodiscovery labels (`com.datadoghq.ad.check_names`) for the same integration; it doubles check execution and skews alerts. Reserve static `conf.yaml` strictly for host-level system checks (`cpu`, `memory`, `disk`) or endpoints without an AD container check.
 - **OpenMetrics v2 & Cardinality Caps**: Always use OpenMetrics v2 (`openmetrics_endpoint`, never legacy v1 `prometheus_url`, which emits `_total` instead of `.count`), set `timeout: 10` so hung endpoints cannot stall the agent check cycle, and set `max_returned_metrics: 10000` (the default `2000` cap silently truncates MCP servers with ~1,700+ pre-registered tool series).
 - **Satellite Agent Isolation (`DD_CONTAINER_INCLUDE` / `DD_CONTAINER_EXCLUDE`)**: Co-located agents running `DD_LOGS_CONFIG_CONTAINER_COLLECT_ALL=true` over `/var/run/docker.sock` double-ship logs and container metrics unless bidirectionally isolated. Never use unanchored regexes (e.g., `name:datadog-unified` also matches `mj-datadog-unified`). On satellite stacks, set `DD_CONTAINER_INCLUDE=name:^<prefix>-.*` + `DD_CONTAINER_EXCLUDE=name:.*`; on the primary agent, anchor exclusions with `DD_CONTAINER_EXCLUDE=name:^<prefix>-.*`.
+- **Shared-Agent `reported_hostname` Alignment**: Database checks (`postgres`, `pgbouncer`, `mysql`) default `reported_hostname` to the target IP (`%%host%%`) when omitted, creating orphan agentless hosts in Datadog Host Map. When multiple stacks share one Datadog Agent, set `reported_hostname` on DB and OpenMetrics AD labels to match the agent's `DD_HOSTNAME` (and validate dashboard IDs against `/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/` in backup/upload scripts).
 - **ProxySQL `check_status` Widget Grouping**: When ProxySQL Autodiscovery connects via `%%host%%` (container IP), `check_status` dashboard widgets must use `"group": "*"` rather than hardcoded `proxysql_server:localhost` or `host:docker-desktop`.
 
 ## 4. WSL2 Container Agent Hardening
@@ -141,3 +146,7 @@ com.datadoghq.ad.instances: |
 - **`opentelemetry`**: OTLP HTTP/gRPC export (`:4318`), `gen_ai.*` semantic conventions, cumulative monotonic sum invariants, and Prometheus `/metrics` formatting.
 - **`mysql-router`** & **`proxysql`**: Router REST API (`:8443` `http_check` / `:6446-6447` `tcp_check`) and ProxySQL Admin (`:6032`) integration labels and expected log patterns.
 - **`docker`** & **`wsl`**: Compose v5 schema rules (`daemon.json` `"default-cgroupns-mode": "host"`), container healthchecks, and WSL2 `9p` bind-mount log-tailing behavior.
+
+## 7. Closed-Loop Self-Improvement
+
+When observability audits or live `pup` workflows uncover new CLI syntax quirks, dashboard query pitfalls, or integration anti-patterns, capture them back into this `SKILL.md` (keeping all additions 100% path-neutral and stack-generic) and graduate mechanically enforceable rules into static parity checks.
