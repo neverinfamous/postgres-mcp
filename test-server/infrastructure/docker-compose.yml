@@ -222,6 +222,7 @@ services:
       ADMIN_USERS: postgres
       STATS_USERS: postgres,datadog
       AUTH_TYPE: scram-sha-256
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s
@@ -232,7 +233,7 @@ services:
         max-size: "10m"
         max-file: "3"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 6432 -U postgres -d pgbouncer || exit 1"]
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -p 6432 -U postgres -d postgres -tAc 'SELECT 1' >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

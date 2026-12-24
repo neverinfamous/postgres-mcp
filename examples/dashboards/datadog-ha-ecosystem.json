@@ -37,7 +37,7 @@
     },
     {
       "definition": {
-        "title": "Patroni REST API",
+        "title": "Patroni REST API (HA Stack Only)",
         "type": "check_status",
         "check": "http.can_connect",
         "group": "*",
