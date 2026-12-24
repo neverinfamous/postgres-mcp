@@ -58,7 +58,73 @@ SELECT partman.create_parent(
 \`\`\`
 `;
 
-function buildPartmanFooter(parentTable: string): string {
+const PARTMAN_STATIC_FOOTER = `## Available Tools
+
+| Tool | Purpose |
+|------|---------|
+| \`pg_partman_create_extension\` | Enable pg_partman extension |
+| \`pg_partman_create_parent\` | Create managed partition set |
+| \`pg_partman_run_maintenance\` | Execute maintenance |
+| \`pg_partman_show_partitions\` | List partitions |
+| \`pg_partman_show_config\` | View configuration |
+| \`pg_partman_check_default\` | Check default partition |
+| \`pg_partman_partition_data\` | Move data to partitions |
+| \`pg_partman_set_retention\` | Configure retention |
+| \`pg_partman_undo_partition\` | Convert back to regular table |
+| \`pg_partman_analyze_partition_health\` | Health check |
+
+## Best Practices
+
+1. **Always create a default partition** — Catches data that doesn't match ranges
+2. **Pre-create future partitions** — Avoid write failures
+3. **Schedule regular maintenance** — At least hourly for active tables
+4. **Monitor default partition** — Data there indicates problems
+5. **Use appropriate retention** — Balance storage vs query history needs
+6. **Add indexes to parent** — They propagate to children
+
+## Common Pitfalls
+
+- ❌ Forgetting to schedule maintenance
+- ❌ Not creating default partition
+- ❌ Ignoring data in default partition
+- ❌ Retention too aggressive (losing needed data)
+- ❌ Not considering query patterns when choosing partition key
+
+**Pro Tip:** pg_partman + pg_cron = fully automated partition lifecycle!
+
+Inspect partition sets and maintenance status with \`postgres://partman\`.`;
+
+function buildPartmanMigrationSection(isSerial: boolean): string {
+  const tableName = isSerial ? "orders" : "events";
+  const controlColumn = isSerial ? "id" : "event_time";
+  const batchPredicate = isSerial
+    ? "id >= 1 AND id < 1000001"
+    : "event_time >= '2024-01-01' AND event_time < '2024-02-01'";
+  const label = isSerial ? "ID/Serial-Based" : "Time-Based";
+
+  return `## Migration: Converting Existing Table (${label})
+
+\`\`\`sql
+-- 1. Rename existing table
+ALTER TABLE ${tableName} RENAME TO ${tableName}_old;
+
+-- 2. Create new partitioned table
+CREATE TABLE ${tableName} (...) PARTITION BY RANGE (${controlColumn});
+
+-- 3. Configure pg_partman
+SELECT partman.create_parent(...);
+
+-- 4. Migrate data in batches
+INSERT INTO ${tableName} SELECT * FROM ${tableName}_old
+WHERE ${batchPredicate};
+-- Repeat for each range
+
+-- 5. Drop old table when complete
+DROP TABLE ${tableName}_old;
+\`\`\``;
+}
+
+function buildPartmanFooter(parentTable: string, isSerial: boolean): string {
   return `Or use the tool: \`pg_partman_set_retention\`
 
 ### 5. Schedule Maintenance
@@ -95,62 +161,9 @@ SELECT * FROM partman.show_partitions('${parentTable}');
 
 Use \`pg_partman_check_default\` — data in default means partitions need adjustment.
 
-## Available Tools
+${buildPartmanMigrationSection(isSerial)}
 
-| Tool | Purpose |
-|------|---------|
-| \`pg_partman_create_extension\` | Enable pg_partman extension |
-| \`pg_partman_create_parent\` | Create managed partition set |
-| \`pg_partman_run_maintenance\` | Execute maintenance |
-| \`pg_partman_show_partitions\` | List partitions |
-| \`pg_partman_show_config\` | View configuration |
-| \`pg_partman_check_default\` | Check default partition |
-| \`pg_partman_partition_data\` | Move data to partitions |
-| \`pg_partman_set_retention\` | Configure retention |
-| \`pg_partman_undo_partition\` | Convert back to regular table |
-| \`pg_partman_analyze_partition_health\` | Health check |
-
-## Best Practices
-
-1. **Always create a default partition** — Catches data that doesn't match ranges
-2. **Pre-create future partitions** — Avoid write failures
-3. **Schedule regular maintenance** — At least hourly for active tables
-4. **Monitor default partition** — Data there indicates problems
-5. **Use appropriate retention** — Balance storage vs query history needs
-6. **Add indexes to parent** — They propagate to children
-
-## Common Pitfalls
-
-- ❌ Forgetting to schedule maintenance
-- ❌ Not creating default partition
-- ❌ Ignoring data in default partition
-- ❌ Retention too aggressive (losing needed data)
-- ❌ Not considering query patterns when choosing partition key
-
-## Migration: Converting Existing Table
-
-\`\`\`sql
--- 1. Rename existing table
-ALTER TABLE events RENAME TO events_old;
-
--- 2. Create new partitioned table
-CREATE TABLE events (...) PARTITION BY RANGE (event_time);
-
--- 3. Configure pg_partman
-SELECT partman.create_parent(...);
-
--- 4. Migrate data in batches
-INSERT INTO events SELECT * FROM events_old
-WHERE event_time >= '2024-01-01' AND event_time < '2024-02-01';
--- Repeat for each period
-
--- 5. Drop old table when complete
-DROP TABLE events_old;
-\`\`\`
-
-**Pro Tip:** pg_partman + pg_cron = fully automated partition lifecycle!
-
-Inspect partition sets and maintenance status with \`postgres://partman\`.`;
+${PARTMAN_STATIC_FOOTER}`;
 }
 
 function buildPartmanTimeSection(interval: string): string {
@@ -251,7 +264,7 @@ SET retention = '${retention}',
 WHERE parent_table = '${parentTable}';
 \`\`\`
 
-${buildPartmanFooter(parentTable)}`);
+${buildPartmanFooter(parentTable, isSerial)}`);
     },
   };
 }

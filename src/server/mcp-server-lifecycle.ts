@@ -2,12 +2,26 @@
  * postgres-mcp — MCP Server Audit & Init Lifecycle Helpers
  */
 
+import type { McpServer } from "@modelcontextprotocol/server";
 import type { DatabaseAdapter } from "../adapters/database-adapter.js";
-import type { AuditLogger, BackupManager } from "../audit/index.js";
+import {
+  AuditLogger,
+  BackupManager,
+  createAuditInterceptor,
+  type AuditConfig,
+} from "../audit/index.js";
 import type { SystemDb } from "../observability/system-db.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
-import type { SubscriptionManager } from "./subscription-manager.js";
+import {
+  createSnapshotAdapter,
+  startBackgroundSystemDb,
+} from "./observability.js";
+import { SubscriptionManager } from "./subscription-manager.js";
+import {
+  setupSubscriptions,
+  startHealthSubscriptionPoller,
+} from "./subscriptions.js";
 
 export interface OwnedLifecycleRefs {
   adapter: DatabaseAdapter;
@@ -142,5 +156,180 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
         closeDb();
       }
     }
+  }
+}
+
+export interface InitSubscriptionParams {
+  mcpServer: McpServer;
+  adapter: DatabaseAdapter;
+  shared: SubscriptionManager | undefined;
+  stateless: boolean;
+}
+
+export interface InitSubscriptionResult {
+  subscriptionManager: SubscriptionManager;
+  ownsSubscriptionLifecycle: boolean;
+  stopHealthPoller: (() => void) | null;
+}
+
+export function initSubscriptionSubsystem(
+  params: InitSubscriptionParams,
+): InitSubscriptionResult {
+  const { mcpServer, adapter, shared, stateless } = params;
+  const ownsSubscriptionLifecycle = shared === undefined;
+  const mgr = shared ?? new SubscriptionManager(mcpServer);
+  let stopHealthPoller: (() => void) | null = null;
+  try {
+    if (shared === undefined && !stateless) {
+      adapter.setSchemaChangeListener((event) => {
+        void mgr.notifySchemaSubscribers(event);
+      });
+      stopHealthPoller = startHealthSubscriptionPoller(adapter, mgr);
+    }
+    if (!stateless) {
+      setupSubscriptions(
+        mcpServer,
+        mgr,
+        () => adapter.getConnectedDatabaseName(),
+        { requireSessionId: shared !== undefined },
+      );
+    }
+  } catch (err: unknown) {
+    if (stopHealthPoller !== null) {
+      stopHealthPoller();
+    }
+    if (ownsSubscriptionLifecycle) {
+      adapter.setSchemaChangeListener(null);
+      mgr.dispose();
+    }
+    throw err;
+  }
+  return {
+    subscriptionManager: mgr,
+    ownsSubscriptionLifecycle,
+    stopHealthPoller,
+  };
+}
+
+export interface InitAuditParams {
+  adapter: DatabaseAdapter;
+  auditConfig?: AuditConfig | undefined;
+  allowedIoRoots?: readonly string[] | undefined;
+  sharedAuditLogger?: AuditLogger | null | undefined;
+  sharedBackupManager?: BackupManager | null | undefined;
+}
+
+export interface InitAuditResult {
+  auditLogger: AuditLogger | null;
+  backupManager: BackupManager | null;
+  systemDb: SystemDb | null;
+  systemDbInitPromise: Promise<void> | null;
+  ownsAuditLifecycle: boolean;
+}
+
+export function initAuditSubsystem(params: InitAuditParams): InitAuditResult {
+  const {
+    adapter,
+    auditConfig,
+    allowedIoRoots,
+    sharedAuditLogger,
+    sharedBackupManager,
+  } = params;
+  if (sharedAuditLogger !== undefined) {
+    return {
+      auditLogger: sharedAuditLogger,
+      backupManager: sharedBackupManager ?? null,
+      systemDb: null,
+      systemDbInitPromise: null,
+      ownsAuditLifecycle: false,
+    };
+  }
+  if (!auditConfig?.enabled) {
+    return {
+      auditLogger: null,
+      backupManager: null,
+      systemDb: null,
+      systemDbInitPromise: null,
+      ownsAuditLifecycle: false,
+    };
+  }
+
+  const auditLogger = new AuditLogger(auditConfig, allowedIoRoots);
+  let backupManager: BackupManager | null = null;
+  let sidecar: ReturnType<typeof startBackgroundSystemDb> = null;
+  try {
+    adapter.setAuditLogger(auditLogger);
+
+    if (
+      auditConfig.backup?.enabled &&
+      auditConfig.logPath.toLowerCase() !== "stderr"
+    ) {
+      backupManager = new BackupManager(
+        auditConfig.backup,
+        auditConfig.logPath,
+        allowedIoRoots,
+      );
+      if (hasSetBackupManager(adapter)) {
+        adapter.setBackupManager(backupManager);
+      }
+    }
+
+    const interceptor = createAuditInterceptor(
+      auditLogger,
+      backupManager ?? undefined,
+      createSnapshotAdapter(adapter),
+    );
+    adapter.setAuditInterceptor(interceptor);
+    sidecar = startBackgroundSystemDb(
+      auditConfig,
+      auditLogger,
+      allowedIoRoots,
+    );
+    logger.info("Audit logging enabled", {
+      path: auditConfig.logPath,
+      redact: auditConfig.redact,
+      backup: auditConfig.backup?.enabled ?? false,
+      backupData: auditConfig.backup?.includeData ?? false,
+    });
+  } catch (err: unknown) {
+    rollbackPartialAuditInit(adapter, auditLogger, sidecar);
+    throw err;
+  }
+  return {
+    auditLogger,
+    backupManager,
+    systemDb: sidecar?.systemDb ?? null,
+    systemDbInitPromise: sidecar?.initPromise ?? null,
+    ownsAuditLifecycle: true,
+  };
+}
+
+function rollbackPartialAuditInit(
+  adapter: DatabaseAdapter,
+  auditLogger: AuditLogger,
+  sidecar: ReturnType<typeof startBackgroundSystemDb>,
+): void {
+  void auditLogger.close().catch((closeErr: unknown) => {
+    logger.error("Failed to close audit logger during init rollback", {
+      error: sanitizeLogText(
+        closeErr instanceof Error ? closeErr.message : String(closeErr),
+      ),
+    });
+  });
+  adapter.setAuditLogger(null);
+  adapter.setAuditInterceptor(null);
+  if (hasSetBackupManager(adapter)) {
+    adapter.setBackupManager(null);
+  }
+  if (sidecar !== null) {
+    const db = sidecar.systemDb;
+    const closeDb = (): void => {
+      try {
+        db.close();
+      } catch {
+        // Best-effort SQLite close during init rollback
+      }
+    };
+    void sidecar.initPromise.catch(() => undefined).finally(closeDb);
   }
 }

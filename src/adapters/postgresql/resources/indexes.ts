@@ -84,6 +84,28 @@ function mapIndexRow(row: Record<string, unknown>): IndexRow {
   };
 }
 
+function pushUnusedIndexRecommendations(
+  recommendations: IndexRecommendation[],
+  trulyUnusedIndexes: readonly IndexRow[],
+): void {
+  for (const idx of trulyUnusedIndexes.slice(0, 5)) {
+    const quotedIndex = tryQuoteIndexTarget(idx.schemaname, idx.indexname);
+    recommendations.push({
+      type: "UNUSED_INDEX",
+      priority: "HIGH",
+      index: `${idx.schemaname}.${idx.indexname}`,
+      table: idx.tablename,
+      size: idx.index_size,
+      scans: idx.index_scans,
+      action:
+        quotedIndex !== null
+          ? `DROP INDEX IF EXISTS ${quotedIndex};`
+          : "-- Review index manually (identifier could not be safely quoted)",
+      benefit: `Reclaim ${idx.index_size} and reduce write overhead`,
+    });
+  }
+}
+
 function buildIndexRecommendations(
   emptyTableIndexes: readonly IndexRow[],
   potentiallyNewIndexes: readonly IndexRow[],
@@ -120,22 +142,7 @@ function buildIndexRecommendations(
     });
   }
 
-  for (const idx of trulyUnusedIndexes.slice(0, 5)) {
-    const quotedIndex = tryQuoteIndexTarget(idx.schemaname, idx.indexname);
-    recommendations.push({
-      type: "UNUSED_INDEX",
-      priority: "HIGH",
-      index: `${idx.schemaname}.${idx.indexname}`,
-      table: idx.tablename,
-      size: idx.index_size,
-      scans: idx.index_scans,
-      action:
-        quotedIndex !== null
-          ? `DROP INDEX IF EXISTS ${quotedIndex};`
-          : "-- Review index manually (identifier could not be safely quoted)",
-      benefit: `Reclaim ${idx.index_size} and reduce write overhead`,
-    });
-  }
+  pushUnusedIndexRecommendations(recommendations, trulyUnusedIndexes);
 
   for (const idx of rarelyUsed.slice(0, 3)) {
     recommendations.push({
@@ -265,7 +272,7 @@ export function createIndexesResource(
 
       return {
         totalIndexes: indexes.length,
-        ...(truncated ? { truncated: true } : {}),
+        truncated,
         emptyTableIndexes: emptyTableIndexes.length,
         potentiallyNewIndexes: potentiallyNewIndexes.length,
         unusedIndexes: trulyUnusedIndexes.length,

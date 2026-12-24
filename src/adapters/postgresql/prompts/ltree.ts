@@ -93,106 +93,7 @@ const LTREE_EXAMPLES: Record<string, LtreeExample> = {
   },
 };
 
-const LTREE_BODY = `### 4. Path Syntax
-
-ltree labels:
-- Use \`.\` as separator
-- Labels can contain letters, numbers, underscores
-- Case-sensitive
-- Up to 65,535 labels per path (up to 1,000 characters per label in PG 16+; 255/256 bytes in older versions)
-
-\`\`\`
-electronics.computers.laptops.gaming
-    ^          ^        ^        ^
-    |          |        |        |
-  level 1   level 2  level 3  level 4
-\`\`\`
-
-### 5. Hierarchical Queries
-
-**Find all descendants (children, grandchildren, etc.):**
-\`\`\`sql
--- All items under 'electronics.computers'
-SELECT * FROM categories
-WHERE path <@ 'electronics.computers';
-
--- Or using the tool:
--- pg_ltree_query(table: "categories", column: "path",
---                path: "electronics.computers", mode: "descendants")
-\`\`\`
-
-**Find all ancestors (parents, grandparents, etc.):**
-\`\`\`sql
--- All parents of 'electronics.computers.laptops'
-SELECT * FROM categories
-WHERE path @> 'electronics.computers.laptops';
-
--- Or using the tool:
--- pg_ltree_query(..., mode: "ancestors")
-\`\`\`
-
-**Find direct children only:**
-\`\`\`sql
-SELECT * FROM categories
-WHERE path ~ 'electronics.*{1}';
-\`\`\`
-
-### 6. Pattern Matching (lquery)
-
-lquery uses special syntax for pattern matching:
-
-| Pattern | Meaning |
-|---------|---------|
-| \`*\` | Match zero or more labels |
-| \`*{n}\` | Match exactly n labels |
-| \`*{n,}\` | Match n or more labels |
-| \`*{n,m}\` | Match between n and m labels |
-| \`word\` | Match exact label |
-| \`word*\` | Match label starting with word |
-| \`word%\` | Match initial underscore-separated word(s) |
-
-\`\`\`sql
--- Find all leaf nodes (no children)
-SELECT path FROM categories c1
-WHERE NOT EXISTS (
-    SELECT 1 FROM categories c2 
-    WHERE c2.path <@ c1.path AND c2.path != c1.path
-);
-
--- Match pattern: electronics.*.laptops
-SELECT * FROM categories WHERE path ~ 'electronics.*.laptops';
-
--- Match 2-3 levels deep under electronics
-SELECT * FROM categories WHERE path ~ 'electronics.*{2,3}';
-\`\`\`
-
-Use \`pg_ltree_match\` for pattern matching.
-
-### 7. Common Ancestor
-
-\`\`\`sql
--- Find longest common ancestor of multiple paths
-SELECT lca('electronics.computers.laptops', 'electronics.phones.smartphones');
--- Result: 'electronics'
-\`\`\`
-
-Use \`pg_ltree_lca\` for this operation.
-
-### 8. Subpath Extraction
-
-\`\`\`sql
--- Get subpath from position 1 for 2 labels
-SELECT subpath('electronics.computers.laptops', 1, 2);
--- Result: 'computers.laptops'
-
--- Get number of labels
-SELECT nlevel('electronics.computers.laptops');
--- Result: 3
-\`\`\`
-
-Use \`pg_ltree_subpath\` for extraction.
-
-## Available Tools
+const LTREE_STATIC_FOOTER = `## Available Tools
 
 | Tool | Purpose |
 |------|---------|
@@ -204,18 +105,6 @@ Use \`pg_ltree_subpath\` for extraction.
 | \`pg_ltree_list_columns\` | List ltree columns |
 | \`pg_ltree_convert_column\` | Convert text to ltree |
 | \`pg_ltree_create_index\` | Create GiST index |
-
-## Indexing
-
-\`\`\`sql
--- GiST index for hierarchical queries (recommended)
-CREATE INDEX ON categories USING GIST (path);
-
--- B-tree for exact matches and sorting
-CREATE INDEX ON categories (path);
-
--- Note: ltree supports GiST (hierarchical <@, @>, ~ and ltxtquery @) and B-tree indexes only (no GIN operator class).
-\`\`\`
 
 ## Best Practices
 
@@ -245,6 +134,82 @@ CREATE INDEX ON categories (path);
 | Insert | Simple | Simple |
 
 Inspect installed extensions with \`postgres://extensions\`.`;
+
+function buildLtreeBody(example: LtreeExample): string {
+  const { tableName, columnName } = example;
+  return `### 4. Path Syntax
+
+ltree labels:
+- Use \`.\` as separator (up to 65,535 labels; 1,000 chars/label in PG 16+, 255/256 bytes older)
+- Labels contain letters, numbers, underscores (case-sensitive)
+
+\`\`\`
+electronics.computers.laptops.gaming
+  level 1   level 2  level 3  level 4
+\`\`\`
+
+### 5. Hierarchical Queries
+
+**Descendants & ancestors:**
+\`\`\`sql
+-- All items under 'electronics.computers'
+SELECT * FROM ${tableName}
+WHERE ${columnName} <@ 'electronics.computers';
+-- Tool: pg_ltree_query(table: "${tableName}", column: "${columnName}", path: "electronics.computers", mode: "descendants")
+
+-- All parents of 'electronics.computers.laptops'
+SELECT * FROM ${tableName}
+WHERE ${columnName} @> 'electronics.computers.laptops';
+-- Tool: pg_ltree_query(..., mode: "ancestors")
+
+-- Direct children only
+SELECT * FROM ${tableName}
+WHERE ${columnName} ~ 'electronics.*{1}';
+\`\`\`
+
+### 6. Pattern Matching (lquery)
+
+| Pattern | Meaning |
+|---------|---------|
+| \`*\` / \`*{n}\` / \`*{n,}\` / \`*{n,m}\` | Zero+, exact n, n+, or n..m labels |
+| \`word\` / \`word*\` / \`word%\` | Exact, prefix, or underscore-word prefix |
+
+\`\`\`sql
+-- Find all leaf nodes (no children)
+SELECT ${columnName} FROM ${tableName} c1
+WHERE NOT EXISTS (
+    SELECT 1 FROM ${tableName} c2
+    WHERE c2.${columnName} <@ c1.${columnName} AND c2.${columnName} != c1.${columnName}
+);
+
+-- Match pattern: electronics.*.laptops or 2-3 levels deep
+SELECT * FROM ${tableName} WHERE ${columnName} ~ 'electronics.*.laptops';
+SELECT * FROM ${tableName} WHERE ${columnName} ~ 'electronics.*{2,3}';
+\`\`\`
+
+Use \`pg_ltree_match\` for pattern matching.
+
+### 7. Common Ancestor & Subpath Extraction
+
+\`\`\`sql
+SELECT lca('electronics.computers.laptops', 'electronics.phones.smartphones'); -- 'electronics'
+SELECT subpath('electronics.computers.laptops', 1, 2); -- 'computers.laptops'
+SELECT nlevel('electronics.computers.laptops'); -- 3
+\`\`\`
+
+Use \`pg_ltree_lca\` and \`pg_ltree_subpath\` for these operations.
+
+## Indexing
+
+\`\`\`sql
+-- GiST index for hierarchical queries is created in Step 2 above.
+-- B-tree for exact matches and sorting
+CREATE INDEX ON ${tableName} (${columnName});
+-- Note: ltree supports GiST (hierarchical <@, @>, ~ and ltxtquery @) and B-tree indexes only (no GIN operator class).
+\`\`\`
+
+${LTREE_STATIC_FOOTER}`;
+}
 
 export function createSetupLtreePrompt(): PromptDefinition {
   return {
@@ -311,7 +276,7 @@ CREATE INDEX idx_path_gist ON ${example.tableName} USING GIST (${example.columnN
 ${example.data}
 \`\`\`
 
-${LTREE_BODY}
+${buildLtreeBody(example)}
 
 **Pro Tip:** For ${useCase}, ltree queries are 10-100x faster than recursive CTEs for large hierarchies!`);
     },

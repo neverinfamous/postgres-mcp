@@ -1476,6 +1476,49 @@ describe("ecosystem, restore, docstore, filtered tool index, and prototype safet
       const result = (await prompt!.handler({}, mockContext)) as string;
       expect(result.length).toBeGreaterThan(50);
     }
+    const docstorePrompt = prompts.find((p) => p.name === "pg_setup_docstore")!;
+    const docstoreResult = (await docstorePrompt.handler(
+      {},
+      mockContext,
+    )) as string;
+    expect(docstoreResult).toContain("pg_doc_create_collection");
+    expect(docstoreResult).toContain("postgres://docstore");
+  });
+
+  it("should parameterize ltree, citext, partman, and kcache prompts by arguments", async () => {
+    const ltreePrompt = prompts.find((p) => p.name === "pg_setup_ltree")!;
+    const orgChart = (await ltreePrompt.handler(
+      { useCase: "org_chart" },
+      mockContext,
+    )) as string;
+    expect(orgChart).toContain("SELECT * FROM employees");
+    expect(orgChart).toContain("org_path <@");
+    expect(orgChart).not.toContain("SELECT * FROM categories");
+
+    const citextPrompt = prompts.find((p) => p.name === "pg_setup_citext")!;
+    const username = (await citextPrompt.handler(
+      { useCase: "username" },
+      mockContext,
+    )) as string;
+    expect(username).toContain("ALTER TABLE accounts ALTER COLUMN username");
+    expect(username).toContain("CREATE INDEX ON accounts (username)");
+    expect(username).not.toContain("CREATE UNIQUE INDEX idx_users_email");
+
+    const partmanPrompt = prompts.find((p) => p.name === "pg_setup_partman")!;
+    const serial = (await partmanPrompt.handler(
+      { partitionType: "serial" },
+      mockContext,
+    )) as string;
+    expect(serial).toContain("ALTER TABLE orders RENAME TO orders_old");
+    expect(serial).not.toContain("ALTER TABLE events RENAME TO events_old");
+
+    const kcachePrompt = prompts.find((p) => p.name === "pg_setup_kcache")!;
+    const ioFocus = (await kcachePrompt.handler(
+      { focus: "io" },
+      mockContext,
+    )) as string;
+    expect(ioFocus).toContain("### I/O Analysis");
+    expect(ioFocus).not.toContain("### 5. I/O Analysis");
   });
 
   it("should filter pg_tool_index by adapter.getEnabledToolNames()", async () => {
@@ -1495,6 +1538,7 @@ describe("ecosystem, restore, docstore, filtered tool index, and prototype safet
       { name: "pg_setup_pgcron", argKey: "useCase" },
       { name: "pg_setup_pgcrypto", argKey: "useCase" },
       { name: "pg_setup_postgis", argKey: "useCase" },
+      { name: "pg_setup_kcache", argKey: "focus" },
       { name: "pg_setup_partman", argKey: "partitionType" },
       { name: "pg_setup_partman", argKey: "interval" },
     ];

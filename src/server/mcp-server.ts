@@ -14,36 +14,25 @@ import type { ToolFilterConfig } from "../types/index.js";
 import { parseToolFilter } from "../filtering/tool-filter.js";
 import { logger } from "../utils/logger.js";
 import { buildServerInstructions } from "../constants/server-instructions.js";
-import {
-  AuditLogger,
-  createAuditInterceptor,
-  BackupManager,
-} from "../audit/index.js";
-import type { AuditConfig } from "../audit/index.js";
+import type { AuditConfig, AuditLogger, BackupManager } from "../audit/index.js";
 import { buildSdkServerOptions } from "./sdk-options.js";
 import {
   closeOwnedAuditResources,
   hasSetBackupManager,
+  initAuditSubsystem,
+  initSubscriptionSubsystem,
   rollbackPartialServerInit,
   runStopStep,
 } from "./mcp-server-lifecycle.js";
 import { loadBundledSkillCatalog } from "./bundled-skills.js";
-import { SubscriptionManager } from "./subscription-manager.js";
-import {
-  setupSubscriptions,
-  startHealthSubscriptionPoller,
-} from "./subscriptions.js";
+import type { SubscriptionManager } from "./subscription-manager.js";
 import { preRegisterAdapterCatalog } from "../adapters/mcp-metrics-helpers.js";
 import {
   registerAuditResource,
   registerDynamicTableResource,
   registerHelpResources,
 } from "./resources.js";
-import {
-  createSnapshotAdapter,
-  registerMetricsResource,
-  startBackgroundSystemDb,
-} from "./observability.js";
+import { registerMetricsResource } from "./observability.js";
 import { metrics, type SystemDb } from "../observability/index.js";
 import { startStdioMetricsServer } from "../transports/http/metrics-endpoint.js";
 
@@ -157,10 +146,15 @@ export class PostgresMcpServer {
       this.skillCatalog = config.sharedSkillCatalog;
     }
 
-    this.subscriptionManager = this.initSubscriptionSubsystem(
-      config.sharedSubscriptionManager,
+    const subInit = initSubscriptionSubsystem({
+      mcpServer: this.mcpServer,
+      adapter: this.adapter,
+      shared: config.sharedSubscriptionManager,
       stateless,
-    );
+    });
+    this.subscriptionManager = subInit.subscriptionManager;
+    this.ownsSubscriptionLifecycle = subInit.ownsSubscriptionLifecycle;
+    this.stopHealthPoller = subInit.stopHealthPoller;
 
     if (config.bindGlobalLogger !== false) {
       logger.setMcpServer(this.mcpServer);
@@ -175,7 +169,18 @@ export class PostgresMcpServer {
     }
 
     try {
-      this.initAuditSubsystem(config);
+      const auditInit = initAuditSubsystem({
+        adapter: this.adapter,
+        auditConfig: config.auditConfig,
+        allowedIoRoots: config.allowedIoRoots,
+        sharedAuditLogger: config.sharedAuditLogger,
+        sharedBackupManager: config.sharedBackupManager,
+      });
+      this.auditLogger = auditInit.auditLogger;
+      this.backupManager = auditInit.backupManager;
+      this.systemDb = auditInit.systemDb;
+      this.systemDbInitPromise = auditInit.systemDbInitPromise;
+      this.ownsAuditLifecycle = auditInit.ownsAuditLifecycle;
       if (config.precomputedFilter === undefined) {
         preRegisterAdapterCatalog(this.adapter);
       }
@@ -203,97 +208,6 @@ export class PostgresMcpServer {
       this.systemDb = null;
       this.systemDbInitPromise = null;
     }
-  }
-
-  private initSubscriptionSubsystem(
-    shared: SubscriptionManager | undefined,
-    stateless: boolean,
-  ): SubscriptionManager {
-    let mgr: SubscriptionManager;
-    if (shared !== undefined) {
-      mgr = shared;
-      this.ownsSubscriptionLifecycle = false;
-    } else {
-      mgr = new SubscriptionManager(this.mcpServer);
-      this.ownsSubscriptionLifecycle = true;
-    }
-    try {
-      if (shared === undefined && !stateless) {
-        this.adapter.setSchemaChangeListener((event) => {
-          void mgr.notifySchemaSubscribers(event);
-        });
-        this.stopHealthPoller = startHealthSubscriptionPoller(this.adapter, mgr);
-      }
-      if (!stateless) {
-        setupSubscriptions(this.mcpServer, mgr, () => this.adapter.getConnectedDatabaseName(), {
-          requireSessionId: shared !== undefined,
-        });
-      }
-    } catch (err: unknown) {
-      if (this.stopHealthPoller !== null) {
-        this.stopHealthPoller();
-        this.stopHealthPoller = null;
-      }
-      if (this.ownsSubscriptionLifecycle) {
-        this.adapter.setSchemaChangeListener(null);
-        mgr.dispose();
-      }
-      throw err;
-    }
-    return mgr;
-  }
-
-  private initAuditSubsystem(config: ServerConfig): void {
-    if (config.sharedAuditLogger !== undefined) {
-      this.auditLogger = config.sharedAuditLogger;
-      this.backupManager = config.sharedBackupManager ?? null;
-      this.ownsAuditLifecycle = false;
-      return;
-    }
-    if (!config.auditConfig?.enabled) return;
-
-    this.ownsAuditLifecycle = true;
-    this.auditLogger = new AuditLogger(
-      config.auditConfig,
-      config.allowedIoRoots,
-    );
-    this.adapter.setAuditLogger(this.auditLogger);
-
-    if (
-      config.auditConfig.backup?.enabled &&
-      config.auditConfig.logPath.toLowerCase() !== "stderr"
-    ) {
-      this.backupManager = new BackupManager(
-        config.auditConfig.backup,
-        config.auditConfig.logPath,
-        config.allowedIoRoots,
-      );
-      if (hasSetBackupManager(this.adapter)) {
-        this.adapter.setBackupManager(this.backupManager);
-      }
-    }
-
-    const interceptor = createAuditInterceptor(
-      this.auditLogger,
-      this.backupManager ?? undefined,
-      createSnapshotAdapter(this.adapter),
-    );
-    this.adapter.setAuditInterceptor(interceptor);
-    const sidecar = startBackgroundSystemDb(
-      config.auditConfig,
-      this.auditLogger,
-      config.allowedIoRoots,
-    );
-    if (sidecar) {
-      this.systemDb = sidecar.systemDb;
-      this.systemDbInitPromise = sidecar.initPromise;
-    }
-    logger.info("Audit logging enabled", {
-      path: config.auditConfig.logPath,
-      redact: config.auditConfig.redact,
-      backup: config.auditConfig.backup?.enabled ?? false,
-      backupData: config.auditConfig.backup?.includeData ?? false,
-    });
   }
 
   private attachSkillsIfReady(): void {

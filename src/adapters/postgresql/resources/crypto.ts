@@ -39,7 +39,7 @@ interface CryptoResourceData {
   } | null;
   uuid: {
     genRandomUuidAvailable: boolean;
-    truncated?: boolean;
+    truncated: boolean;
     uuidColumns: {
       schema: string;
       table: string;
@@ -49,14 +49,14 @@ interface CryptoResourceData {
   };
   passwordHashing: {
     status: "detected" | "none_found" | "not_checked";
-    truncated?: boolean;
+    truncated: boolean;
     detectedColumns: {
       schema: string;
       table: string;
       column: string;
     }[];
   };
-  encryptedColumnsTruncated?: boolean;
+  encryptedColumnsTruncated: boolean;
   encryptedColumns: {
     schema: string;
     table: string;
@@ -88,8 +88,13 @@ function createEmptyCryptoData(): CryptoResourceData {
       encryption: [],
     },
     securityNotes: null,
-    uuid: { genRandomUuidAvailable: false, uuidColumns: [] },
-    passwordHashing: { status: "not_checked", detectedColumns: [] },
+    uuid: { genRandomUuidAvailable: false, truncated: false, uuidColumns: [] },
+    passwordHashing: {
+      status: "not_checked",
+      truncated: false,
+      detectedColumns: [],
+    },
+    encryptedColumnsTruncated: false,
     encryptedColumns: [],
     recommendations: [],
   };
@@ -138,7 +143,7 @@ async function fetchUuidInfo(
 
   return {
     genRandomUuidAvailable,
-    ...(truncated ? { truncated: true } : {}),
+    truncated,
     uuidColumns,
   };
 }
@@ -174,7 +179,7 @@ async function fetchPasswordHashingInfo(
 
   return {
     status: detectedColumns.length > 0 ? "detected" : "none_found",
-    ...(truncated ? { truncated: true } : {}),
+    truncated,
     detectedColumns,
   };
 }
@@ -295,9 +300,7 @@ export function createCryptoResource(
         result.uuid = uuid;
         result.passwordHashing = passwordHashing;
         result.encryptedColumns = encryptedColumns.columns;
-        if (encryptedColumns.truncated) {
-          result.encryptedColumnsTruncated = true;
-        }
+        result.encryptedColumnsTruncated = encryptedColumns.truncated;
         populateCryptoRecommendations(result);
       } catch (err: unknown) {
         const message = (err instanceof Error ? err.message : String(err)).slice(

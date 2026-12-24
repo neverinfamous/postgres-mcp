@@ -118,7 +118,7 @@ CREATE INDEX idx_products_gin ON products USING GIN (doc);
 2. **Remove fields**: \`pg_doc_modify({ collection: "products", filter: "name=Widget", unset: ["category"] })\`
 3. **Delete documents**: \`pg_doc_remove({ collection: "products", filter: "name=Widget" })\`
 
-Start by listing collections with \`pg_doc_list_collections\`.`;
+Start by listing collections with \`pg_doc_list_collections\` or inspecting \`postgres://docstore\`.`;
 
 export function createSetupDocstorePrompt(): PromptDefinition {
   return {

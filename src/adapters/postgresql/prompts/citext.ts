@@ -114,26 +114,65 @@ SELECT * FROM websites WHERE domain = 'EXAMPLE.COM';  -- ✓ Matches
 `,
 };
 
-const CITEXT_FOOTER = `
-### 3. Migrating Existing Columns
+interface CitextTarget {
+  table: string;
+  column: string;
+}
+
+const CITEXT_TARGETS: Record<string, CitextTarget> = {
+  email: { table: "users", column: "email" },
+  username: { table: "accounts", column: "username" },
+  tags: { table: "tags", column: "name" },
+  domains: { table: "websites", column: "domain" },
+};
+
+const CITEXT_STATIC_FOOTER = `## Best Practices
+
+1. **Use for identifiers** — Emails, usernames, domain names, tags
+2. **Check for duplicates before converting** — Migration can fail
+3. **Don't use for content** — Full names, descriptions should preserve case
+4. **Consider collation for sorting** — citext sorts case-insensitively by default; cast to \`text COLLATE "C"\` when case-sensitive byte order is required
+5. **Document the type usage** — Help future developers understand
+
+## Common Pitfalls
+
+- ❌ Using citext for all text columns (only use for identifiers)
+- ❌ Forgetting to check for duplicates before migration
+- ❌ Expecting \`COLLATE "C"\` on \`citext\` to sort case-sensitively (cast to \`::text COLLATE "C"\` for case-sensitive byte order; \`citext\` still compares via \`lower()\`)
+- ❌ Using with binary data or non-text identifiers
+
+## Performance Notes
+
+- citext adds minimal overhead vs text
+- Comparison uses \`lower()\` internally
+- B-tree indexes work normally
+- Slightly slower than text for exact matches
+
+**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!
+
+Inspect installed extensions with \`postgres://extensions\`.`;
+
+function buildCitextFooter(target: CitextTarget): string {
+  const { table, column } = target;
+  return `### 3. Migrating Existing Columns
 
 Use \`pg_citext_convert_column\` or manually:
 
 \`\`\`sql
 -- 1. Check for case-insensitive duplicates first!
-SELECT LOWER(email), COUNT(*) 
-FROM users 
-GROUP BY LOWER(email) 
+SELECT LOWER(${column}), COUNT(*) 
+FROM ${table} 
+GROUP BY LOWER(${column}) 
 HAVING COUNT(*) > 1;
 
 -- 2. If duplicates exist, resolve them first
 
 -- 3. Convert column
-ALTER TABLE users ALTER COLUMN email TYPE CITEXT;
+ALTER TABLE ${table} ALTER COLUMN ${column} TYPE CITEXT;
 
 -- 4. Recreate indexes if needed
-DROP INDEX IF EXISTS idx_users_email_lower;
-CREATE UNIQUE INDEX idx_users_email ON users (email);
+DROP INDEX IF EXISTS idx_${table}_${column}_lower;
+CREATE UNIQUE INDEX idx_${table}_${column} ON ${table} (${column});
 \`\`\`
 
 ### 4. Find Candidate Columns
@@ -175,41 +214,18 @@ SELECT * FROM tags ORDER BY name::text COLLATE "C";
 
 \`\`\`sql
 -- Regular B-tree index works for citext
-CREATE INDEX ON users (email);
+CREATE INDEX ON ${table} (${column});
 
 -- For pattern matching, use gin_trgm_ops
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
-CREATE INDEX ON users USING gin (email gin_trgm_ops);
+CREATE INDEX ON ${table} USING gin (${column} gin_trgm_ops);
 
 -- LIKE patterns work case-insensitively
-SELECT * FROM users WHERE email LIKE '%@example%';  -- Case-insensitive!
+SELECT * FROM ${table} WHERE ${column} LIKE '%@example%';  -- Case-insensitive!
 \`\`\`
 
-## Best Practices
-
-1. **Use for identifiers** — Emails, usernames, domain names, tags
-2. **Check for duplicates before converting** — Migration can fail
-3. **Don't use for content** — Full names, descriptions should preserve case
-4. **Consider collation for sorting** — citext sorts case-insensitively by default; cast to \`text COLLATE "C"\` when case-sensitive byte order is required
-5. **Document the type usage** — Help future developers understand
-
-## Common Pitfalls
-
-- ❌ Using citext for all text columns (only use for identifiers)
-- ❌ Forgetting to check for duplicates before migration
-- ❌ Expecting \`COLLATE "C"\` on \`citext\` to sort case-sensitively (cast to \`::text COLLATE "C"\` for case-sensitive byte order; \`citext\` still compares via \`lower()\`)
-- ❌ Using with binary data or non-text identifiers
-
-## Performance Notes
-
-- citext adds minimal overhead vs text
-- Comparison uses \`lower()\` internally
-- B-tree indexes work normally
-- Slightly slower than text for exact matches
-
-**Pro Tip:** citext eliminates an entire category of authentication bugs. Always use it for email and username columns!
-
-Inspect installed extensions with \`postgres://extensions\`.`;
+${CITEXT_STATIC_FOOTER}`;
+}
 
 const CITEXT_TITLES: Record<string, string> = {
   email: "Emails",
@@ -242,8 +258,12 @@ export function createSetupCitextPrompt(): PromptDefinition {
         ? (CITEXT_TITLES[useCase] ?? "Emails")
         : "Emails";
       const example = CITEXT_USE_CASES[useCase] ?? "";
+      const target = CITEXT_TARGETS[useCase] ?? {
+        table: "users",
+        column: "email",
+      };
 
-      const sections = [CITEXT_INTRO, example, CITEXT_FOOTER]
+      const sections = [CITEXT_INTRO, example, buildCitextFooter(target)]
         .map((s) => s.trim())
         .filter(Boolean);
 

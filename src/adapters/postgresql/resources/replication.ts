@@ -74,6 +74,30 @@ function fenceReplicationRows(
   return { replicationSlots, replicationStats, rawLabels };
 }
 
+async function fetchPrimaryWalStatus(
+  adapter: PostgresAdapter,
+): Promise<Record<string, unknown>> {
+  const walResult = await adapter
+    .executeQuery(`
+        SELECT pg_current_wal_lsn() as current_wal_lsn,
+               pg_walfile_name(pg_current_wal_lsn()) as current_wal_file
+      `)
+    .catch((err: unknown) => {
+      const state = getPgSqlState(err);
+      if (state !== "25006" && state !== "42501") {
+        const msg = err instanceof Error ? err.message : String(err);
+        logger.warn("Primary WAL position lookup failed", {
+          error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(
+            0,
+            1024,
+          ),
+        });
+      }
+      return null;
+    });
+  return walResult?.rows?.[0] ?? { note: "WAL position unavailable" };
+}
+
 async function fetchPrimaryReplicationState(
   adapter: PostgresAdapter,
   nonce: string,
@@ -85,7 +109,7 @@ async function fetchPrimaryReplicationState(
   walStatus: Record<string, unknown>;
   rawLabels: string[];
 }> {
-  const [slotsResult, statsResult, walResult] = await Promise.all([
+  const [slotsResult, statsResult, walStatus] = await Promise.all([
     adapter.executeQuery(`
         SELECT slot_name, slot_type, database, active,
                restart_lsn, confirmed_flush_lsn, wal_status, safe_wal_size
@@ -96,23 +120,9 @@ async function fetchPrimaryReplicationState(
         SELECT client_addr, application_name, state, sync_state,
                replay_lsn, write_lag, flush_lag, replay_lag
         FROM pg_stat_replication
-        ORDER BY application_name, client_addr
+        ORDER BY application_name, client_addr, pid
     `),
-    adapter
-      .executeQuery(`
-        SELECT pg_current_wal_lsn() as current_wal_lsn,
-               pg_walfile_name(pg_current_wal_lsn()) as current_wal_file
-      `)
-      .catch((err: unknown) => {
-        const state = getPgSqlState(err);
-        if (state !== "25006" && state !== "42501") {
-          const msg = err instanceof Error ? err.message : String(err);
-          logger.warn("Primary WAL position lookup failed", {
-            error: sanitizeLogText(redactPgSqlLiterals(msg.slice(0, 8192))).slice(0, 1024),
-          });
-        }
-        return null;
-      }),
+    fetchPrimaryWalStatus(adapter),
   ]);
   const { replicationSlots, replicationStats, rawLabels } =
     fenceReplicationRows(
@@ -120,22 +130,20 @@ async function fetchPrimaryReplicationState(
       statsResult.rows ?? [],
       nonce,
     );
-  const walStatus: Record<string, unknown> =
-    walResult?.rows?.[0] ?? { note: "WAL position unavailable" };
 
   const hasReplicationSlots = replicationSlots.length > 0;
   const hasConnectedReplicas = replicationStats.length > 0;
 
   if (!hasReplicationSlots && !hasConnectedReplicas) {
     return {
-    role: "standalone",
-    statusMessage:
-      "Standalone PostgreSQL server with no replication configured. This is expected if you do not require high availability or read replicas.",
-    replicationSlots,
-    replicationStats,
-    walStatus,
-    rawLabels,
-  };
+      role: "standalone",
+      statusMessage:
+        "Standalone PostgreSQL server with no replication configured. This is expected if you do not require high availability or read replicas.",
+      replicationSlots,
+      replicationStats,
+      walStatus,
+      rawLabels,
+    };
   }
 
   const activeSlots = replicationSlots.filter(

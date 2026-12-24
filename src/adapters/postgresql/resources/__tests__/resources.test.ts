@@ -1792,6 +1792,8 @@ describe("Crypto Resource", () => {
     );
     expect(resource.uri).toBe("postgres://crypto");
     expect(resource.name).toBe("pgcrypto Status");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
   });
 
   it("should recommend installation when pgcrypto is not installed", async () => {
@@ -4062,6 +4064,8 @@ describe("Settings Resource", () => {
           unit: null,
           category: "Memory Management",
           short_desc: "Sets shared memory",
+          boot_val: "128MB",
+          reset_val: "128MB",
         },
         {
           name: "max_connections",
@@ -4069,6 +4073,8 @@ describe("Settings Resource", () => {
           unit: null,
           category: "Connection Settings",
           short_desc: "Max concurrent connections",
+          boot_val: "100",
+          reset_val: "100",
         },
       ],
     });
@@ -4080,11 +4086,56 @@ describe("Settings Resource", () => {
       "postgres://settings",
       mockContext,
     )) as {
-      settings: Array<{ name: string; setting: string; category: string }>;
+      settings: Array<{
+        name: string;
+        setting: string;
+        boot_val: string;
+        reset_val: string;
+        short_desc: string;
+        category: string;
+      }>;
     };
 
     expect(result.settings).toHaveLength(2);
-    expect(result.settings[0].name).toBe("shared_buffers");
+    const fenceRe =
+      /^<untrusted_remote_content_([0-9a-f]{32})>\n([\s\S]+)\n<\/untrusted_remote_content_\1>$/;
+    const firstMatch = fenceRe.exec(result.settings[0].name);
+    expect(firstMatch).not.toBeNull();
+    const sharedNonce = firstMatch![1]!;
+    const expectedRows: Array<
+      Record<"name" | "setting" | "boot_val" | "reset_val" | "short_desc", string>
+    > = [
+      {
+        name: "shared_buffers",
+        setting: "128MB",
+        boot_val: "128MB",
+        reset_val: "128MB",
+        short_desc: "Sets shared memory",
+      },
+      {
+        name: "max_connections",
+        setting: "100",
+        boot_val: "100",
+        reset_val: "100",
+        short_desc: "Max concurrent connections",
+      },
+    ];
+    for (let i = 0; i < expectedRows.length; i++) {
+      const row = result.settings[i]!;
+      const exp = expectedRows[i]!;
+      for (const field of [
+        "name",
+        "setting",
+        "boot_val",
+        "reset_val",
+        "short_desc",
+      ] as const) {
+        const m = fenceRe.exec(row[field]);
+        expect(m).not.toBeNull();
+        expect(m![1]).toBe(sharedNonce);
+        expect(m![2]).toBe(exp[field]);
+      }
+    }
     expect(result.settings[1].category).toBe("Connection Settings");
   });
 });
@@ -7991,7 +8042,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       (await vector.handler("postgres://vector", mockContext)) as string,
     ) as { truncated?: boolean };
     expect(pgExact.truncated).toBe(false);
-    expect(vecExact.truncated).toBeUndefined();
+    expect(vecExact.truncated).toBe(false);
   });
 
   it("keeps partman maintenanceMethod unknown on non-missing cron.job errors", async () => {
@@ -8188,7 +8239,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       "postgres://indexes",
       mockContext,
     )) as { truncated?: boolean; recommendations: Array<{ type: string }> };
-    expect(exactRes.truncated).toBeUndefined();
+    expect(exactRes.truncated).toBe(false);
     expect(exactRes.recommendations.some((r) => r.type === "HEALTHY")).toBe(
       true,
     );
@@ -8579,5 +8630,205 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
           ),
       ),
     ).toBe(true);
+  });
+
+  it("enforces private uncached metadata, unconditional truncated flags, and LIMIT + 1 boundaries across crypto/docstore/vector/postgis/activity", async () => {
+    const adapter = createMockPostgresAdapter();
+    for (const r of [
+      createCryptoResource(adapter as unknown as PostgresAdapter),
+      createDocstoreResource(adapter as unknown as PostgresAdapter),
+      createVectorResource(adapter as unknown as PostgresAdapter),
+      createPostgisResource(adapter as unknown as PostgresAdapter),
+    ]) {
+      expect(r.ttlMs).toBe(0);
+      expect(r.cacheScope).toBe("private");
+    }
+
+    // crypto: 100/101 uuid, 20/21 password hash, 20/21 encrypted bytea
+    adapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "1.3" }] };
+      }
+      if (sql.includes("SELECT gen_random_uuid()")) {
+        return { rows: [{ gen_random_uuid: "uuid" }] };
+      }
+      if (sql.includes("t.typname = 'uuid'")) {
+        return {
+          rows: Array.from({ length: 101 }, (_, i) => ({
+            schema_name: "public",
+            table_name: `t_${String(i)}`,
+            column_name: "id",
+            has_default: true,
+          })),
+        };
+      }
+      if (sql.includes("password%hash")) {
+        return {
+          rows: Array.from({ length: 21 }, (_, i) => ({
+            schema_name: "public",
+            table_name: `u_${String(i)}`,
+            column_name: "password_hash",
+          })),
+        };
+      }
+      if (sql.includes("t.typname = 'bytea'")) {
+        return {
+          rows: Array.from({ length: 21 }, (_, i) => ({
+            schema_name: "public",
+            table_name: `s_${String(i)}`,
+            column_name: "secret_data",
+          })),
+        };
+      }
+      return { rows: [] };
+    });
+    const cryptoRes = JSON.parse(
+      (await createCryptoResource(adapter as unknown as PostgresAdapter).handler(
+        "postgres://crypto",
+        mockContext,
+      )) as string,
+    ) as {
+      uuid: { truncated: boolean; uuidColumns: unknown[] };
+      passwordHashing: { truncated: boolean; detectedColumns: unknown[] };
+      encryptedColumnsTruncated: boolean;
+      encryptedColumns: unknown[];
+    };
+    expect(cryptoRes.uuid.truncated).toBe(true);
+    expect(cryptoRes.uuid.uuidColumns).toHaveLength(100);
+    expect(cryptoRes.passwordHashing.truncated).toBe(true);
+    expect(cryptoRes.passwordHashing.detectedColumns).toHaveLength(20);
+    expect(cryptoRes.encryptedColumnsTruncated).toBe(true);
+    expect(cryptoRes.encryptedColumns).toHaveLength(20);
+
+    // crypto not-installed emits explicit false booleans
+    adapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+    const cryptoEmpty = JSON.parse(
+      (await createCryptoResource(adapter as unknown as PostgresAdapter).handler(
+        "postgres://crypto",
+        mockContext,
+      )) as string,
+    ) as {
+      uuid: { truncated: boolean };
+      passwordHashing: { truncated: boolean };
+      encryptedColumnsTruncated: boolean;
+    };
+    expect(cryptoEmpty.uuid.truncated).toBe(false);
+    expect(cryptoEmpty.passwordHashing.truncated).toBe(false);
+    expect(cryptoEmpty.encryptedColumnsTruncated).toBe(false);
+
+    // docstore: 101 rows -> truncated: true + fenced collection_name; error -> truncated: false
+    adapter.executeQuery.mockResolvedValueOnce({
+      rows: Array.from({ length: 101 }, (_, i) => ({
+        collection_name: `coll_${String(i)}`,
+        row_count: i,
+        size: "8192 bytes",
+      })),
+    });
+    const docRaw = (await createDocstoreResource(
+      adapter as unknown as PostgresAdapter,
+    ).handler("postgres://docstore", mockContext)) as {
+      collectionCount: number;
+      truncated: boolean;
+      collections: Array<{ collection_name: string }>;
+    };
+    expect(docRaw.collectionCount).toBe(100);
+    expect(docRaw.truncated).toBe(true);
+    expect(docRaw.collections[0]!.collection_name).toBe("coll_0");
+
+    adapter.executeQuery.mockRejectedValueOnce(new Error("boom"));
+    const docErr = (await createDocstoreResource(
+      adapter as unknown as PostgresAdapter,
+    ).handler("postgres://docstore", mockContext)) as {
+      truncated: boolean;
+      collectionCount: number;
+    };
+    expect(docErr.truncated).toBe(false);
+    expect(docErr.collectionCount).toBe(0);
+
+    // docstore adversarial identifier is nonce-fenced
+    adapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ collection_name: "bad name; DROP", row_count: 1, size: "8 kB" }],
+    });
+    const docFenced = (await createDocstoreResource(
+      adapter as unknown as PostgresAdapter,
+    ).handler("postgres://docstore", mockContext)) as {
+      truncated: boolean;
+      collections: Array<{ collection_name: string }>;
+    };
+    expect(docFenced.truncated).toBe(false);
+    expect(docFenced.collections[0]!.collection_name).toMatch(
+      /<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+
+    // vector & postgis: 201 column rows -> truncated: true
+    adapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("FROM pg_extension")) {
+        return { rows: [{ extversion: "1.0" }] };
+      }
+      if (sql.includes("t.typname = 'vector'")) {
+        return {
+          rows: Array.from({ length: 201 }, (_, i) => ({
+            schema_name: "public",
+            table_name: `v_${String(i)}`,
+            column_name: "emb",
+            dimensions: 3,
+            row_count: 10,
+          })),
+        };
+      }
+      if (sql.includes("geometry_columns") || sql.includes("geography_columns")) {
+        return {
+          rows: Array.from({ length: 201 }, (_, i) => ({
+            schema_name: "public",
+            table_name: `g_${String(i)}`,
+            column_name: "geom",
+            type: "POINT",
+            srid: 4326,
+          })),
+        };
+      }
+      return { rows: [] };
+    });
+    const vecTrunc = JSON.parse(
+      (await createVectorResource(adapter as unknown as PostgresAdapter).handler(
+        "postgres://vector",
+        mockContext,
+      )) as string,
+    ) as { truncated: boolean; vectorColumns: unknown[] };
+    expect(vecTrunc.truncated).toBe(true);
+    expect(vecTrunc.vectorColumns).toHaveLength(200);
+
+    const pgTrunc = JSON.parse(
+      (await createPostgisResource(adapter as unknown as PostgresAdapter).handler(
+        "postgres://postgis",
+        mockContext,
+      )) as string,
+    ) as { truncated: boolean };
+    expect(pgTrunc.truncated).toBe(true);
+
+    // activity: 101 rows triggers truncated even when state counts match <= 100
+    adapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("LIMIT 101")) {
+        return {
+          rows: Array.from({ length: 101 }, (_, i) => ({
+            pid: i + 1,
+            state: "active",
+            query_preview: `SELECT ${String(i)}`,
+          })),
+        };
+      }
+      if (sql.includes("GROUP BY state")) {
+        return { rows: [{ state: "active", count: 100 }] };
+      }
+      return { rows: [] };
+    });
+    const actRes = (await createActivityResource(
+      adapter as unknown as PostgresAdapter,
+    ).handler("postgres://activity", mockContext)) as {
+      connections: unknown[];
+      truncated: boolean;
+    };
+    expect(actRes.connections).toHaveLength(100);
+    expect(actRes.truncated).toBe(true);
   });
 });

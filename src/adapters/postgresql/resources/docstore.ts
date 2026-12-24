@@ -73,7 +73,7 @@ export function createDocstoreResource(
         }));
         return {
           collectionCount: collections.length,
-          ...(truncated ? { truncated: true } : {}),
+          truncated,
           collections,
           note: "JSONB document collections detected by convention (doc JSONB + _id column)",
         };
@@ -88,6 +88,7 @@ export function createDocstoreResource(
         });
         return {
           collectionCount: 0,
+          truncated: false,
           collections: [],
           error: fenceUntrustedContent(sanitized, 4096),
         };

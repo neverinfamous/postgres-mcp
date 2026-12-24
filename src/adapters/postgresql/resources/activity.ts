@@ -61,7 +61,7 @@ const ACTIVITY_QUERY = `
     FROM pg_stat_activity
     WHERE pid != pg_backend_pid()
     ORDER BY query_start NULLS LAST, pid
-    LIMIT 100
+    LIMIT 101
 `;
 
 const STATE_COUNTS_QUERY = `
@@ -234,16 +234,18 @@ export function createActivityResource(
 
       const rawRows = result.rows ?? [];
       const rowUntrusted: string[] = [];
-      const rows = rawRows.map((r: Record<string, unknown>) =>
-        sanitizeActivityRow(r, rowUntrusted, nonce),
-      );
+      const rows = rawRows
+        .slice(0, 100)
+        .map((r: Record<string, unknown>) =>
+          sanitizeActivityRow(r, rowUntrusted, nonce),
+        );
       const untrustedQueries = [...rowUntrusted, ...rawUntrusted];
       const countRows = Array.isArray(counts.rows) ? counts.rows : [];
       const { total, activeCount, idleCount } = summarizeConnectionCounts(
         countRows,
         rows,
       );
-      const truncated = total > rows.length;
+      const truncated = rawRows.length > 100 || total > rows.length;
 
       return {
         connections: result.rows == null ? result.rows : rows,

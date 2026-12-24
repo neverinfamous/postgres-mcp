@@ -61,7 +61,7 @@ interface VectorResourceData {
   hnswIndexCount: number;
   ivfflatIndexCount: number;
   unindexedColumns: UnindexedVectorColumn[];
-  truncated?: boolean;
+  truncated: boolean;
   indexTypeGuidance?: {
     hnsw: string;
     ivfflat: string;
@@ -82,6 +82,7 @@ function createEmptyVectorData(): VectorResourceData {
     hnswIndexCount: 0,
     ivfflatIndexCount: 0,
     unindexedColumns: [],
+    truncated: false,
     recommendations: [],
   };
 }
@@ -378,6 +379,64 @@ function recordVectorTruncationNotes(
   }
 }
 
+async function populateVectorData(
+  adapter: PostgresAdapter,
+  result: VectorResourceData,
+  nonce: string,
+): Promise<void> {
+  try {
+    const [colRes, indexes, existingIdxRes] = await Promise.all([
+      fetchVectorColumns(adapter),
+      fetchVectorIndexes(adapter),
+      adapter.executeQuery(
+        `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname, schemaname LIMIT 501`,
+      ),
+    ]);
+    const vectorColumns = colRes.vectorColumns;
+    const cappedIndexes = indexes.slice(0, 200);
+    const existingIdxRows = existingIdxRes.rows ?? [];
+    // [INVARIANT]: Suppress unindexed suggestions when index queries exceed LIMIT to avoid false positives.
+    const catalogsTruncated =
+      indexes.length > 200 || existingIdxRows.length > 500;
+    const { unindexedColumns, unindexedKeys, smallTableCount } =
+      catalogsTruncated
+        ? {
+            unindexedColumns: [],
+            unindexedKeys: new Set<string>(),
+            smallTableCount: 0,
+          }
+        : findUnindexedVectorColumns(
+            vectorColumns,
+            cappedIndexes,
+            existingIdxRows,
+          );
+    populateFencedVectorData(
+      result,
+      vectorColumns,
+      cappedIndexes,
+      unindexedColumns,
+      unindexedKeys,
+      smallTableCount,
+      nonce,
+      indexes.length > 200,
+    );
+    recordVectorTruncationNotes(result, colRes.truncated, catalogsTruncated);
+  } catch (err: unknown) {
+    const message = (err instanceof Error ? err.message : String(err)).slice(
+      0,
+      8192,
+    );
+    result.error = fenceUntrustedContent(
+      sanitizeLogText(redactPgSqlLiterals(message)),
+      4096,
+      nonce,
+    );
+    result.recommendations.push(
+      "Error querying pgvector data. Check permissions on vector columns and indexes.",
+    );
+  }
+}
+
 export function createVectorResource(
   adapter: PostgresAdapter,
 ): ResourceDefinition {
@@ -410,53 +469,7 @@ export function createVectorResource(
           ? fenceMetadataComment(extVersion, nonce)
           : null;
 
-      try {
-        const [colRes, indexes, existingIdxRes] = await Promise.all([
-          fetchVectorColumns(adapter),
-          fetchVectorIndexes(adapter),
-          adapter.executeQuery(
-            `SELECT indexname FROM pg_indexes WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY indexname, schemaname LIMIT 501`,
-          ),
-        ]);
-        const vectorColumns = colRes.vectorColumns;
-        const cappedIndexes = indexes.slice(0, 200);
-        const existingIdxRows = existingIdxRes.rows ?? [];
-        // [INVARIANT]: Suppress unindexed suggestions when index queries exceed LIMIT to avoid false positives.
-        const catalogsTruncated =
-          indexes.length > 200 || existingIdxRows.length > 500;
-        const { unindexedColumns, unindexedKeys, smallTableCount } = catalogsTruncated
-          ? { unindexedColumns: [], unindexedKeys: new Set<string>(), smallTableCount: 0 }
-          : findUnindexedVectorColumns(
-              vectorColumns,
-              cappedIndexes,
-              existingIdxRows,
-            );
-        populateFencedVectorData(
-          result,
-          vectorColumns,
-          cappedIndexes,
-          unindexedColumns,
-          unindexedKeys,
-          smallTableCount,
-          nonce,
-          indexes.length > 200,
-        );
-        recordVectorTruncationNotes(result, colRes.truncated, catalogsTruncated);
-      } catch (err: unknown) {
-        const message = (err instanceof Error ? err.message : String(err)).slice(
-          0,
-          8192,
-        );
-        result.error = fenceUntrustedContent(
-          sanitizeLogText(redactPgSqlLiterals(message)),
-          4096,
-          nonce,
-        );
-        result.recommendations.push(
-          "Error querying pgvector data. Check permissions on vector columns and indexes.",
-        );
-      }
-
+      await populateVectorData(adapter, result, nonce);
       return stringifyWithTokenEstimate(result);
     },
   };

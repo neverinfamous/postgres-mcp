@@ -65,7 +65,7 @@ SELECT * FROM pg_extension WHERE extname IN ('pg_stat_statements', 'pg_stat_kcac
 `;
 
 const KCACHE_CPU_SECTION = `
-### 4. CPU Analysis
+### CPU Analysis
 
 **Find CPU-intensive queries:**
 \`\`\`sql
@@ -89,7 +89,7 @@ Or use: \`pg_kcache_top_cpu\`
 `;
 
 const KCACHE_IO_SECTION = `
-### 5. I/O Analysis
+### I/O Analysis
 
 **Find I/O-intensive queries:**
 \`\`\`sql
@@ -114,7 +114,7 @@ Or use: \`pg_kcache_top_io\`
 `;
 
 const KCACHE_MEMORY_SECTION = `
-### 6. Memory Analysis
+### Memory Analysis
 
 **Find queries with memory pressure:**
 \`\`\`sql
@@ -137,7 +137,7 @@ LIMIT 10;
 `;
 
 const KCACHE_FOOTER = `
-### 7. Resource Classification
+### Resource Classification
 
 Use \`pg_kcache_resource_analysis\` to automatically classify queries:
 
