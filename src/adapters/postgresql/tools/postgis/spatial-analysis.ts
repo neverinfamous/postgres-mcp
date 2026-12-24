@@ -404,7 +404,12 @@ async function handleGeoCluster(
         noise_points: Number(rawSummary["noise_points"] ?? 0),
         total_points: Number(rawSummary["total_points"] ?? 0),
       },
-      clusterRows.map((row) => ({ ...row, point_count: Number(row["point_count"]) })),
+      clusterRows.map((row) => ({
+        cluster_id: row["cluster_id"],
+        point_count: Number(row["point_count"]),
+        centroid: row["centroid"],
+        hull: row["hull"],
+      })),
     );
   } catch (error: unknown) {
     const table = isRecord(params) ? asOptionalString(params["table"]) : undefined;
