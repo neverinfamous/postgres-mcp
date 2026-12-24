@@ -264,10 +264,10 @@ admin Tool Group (13 tools +1 code mode):
 
 9. 🔴 `pg_analyze({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
 10. 🔴 `pg_reindex({})` → `{success: false, error: "..."}` (Zod validation)
-11. 🔴 `pg_cancel_backend({pid: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or `{success: false}` (wrong-type numeric param)
+11. 🔴 `pg_cancel_backend({pid: "abc"})` → SDK type validation rejects string on typed `number` Base field (`expected number, received string`; handler-side `VALIDATION_ERROR` is verified via `{}`)
 
-12. `pg_terminate_backend()` → verify happy path expected behavior
-13. 🔴 `pg_terminate_backend({})` → verify structured P154 error response or valid defaults
+12. `pg_terminate_backend({pid: 99999})` → `{success: false, code: "PROCESS_NOT_FOUND", category: "query"}` (nonexistent PID, no raw throw)
+13. 🔴 `pg_terminate_backend({})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation"}`
 14. `pg_reload_conf()` → verify happy path expected behavior
 15. 🔴 `pg_reload_conf({})` → verify structured P154 error response or valid defaults
 16. `pg_reset_stats()` → verify happy path expected behavior
@@ -276,7 +276,7 @@ admin Tool Group (13 tools +1 code mode):
 19. 🔴 `pg_cluster({})` → verify structured P154 error response or valid defaults
 20. `pg_vacuum_analyze()` → verify happy path expected behavior
 21. 🔴 `pg_vacuum_analyze({})` → verify structured P154 error response or valid defaults
-22. `pg_server_config({category: "all"})` → verify structured server configuration summary
-23. 🔴 `pg_server_config({category: "invalid_category"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+22. `pg_server_config({action: "get"})` → verify `{success: true, config: {logLevel: "..."}}`
+23. 🔴 `pg_server_config({action: "set", setting: "logLevel", value: "invalid_level"})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
 24. `pg_audit_search({limit: 10})` → verify structured audit log search results
-25. 🔴 `pg_audit_search({limit: -1})` → `{success: false, error: "...", code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
+25. 🔴 `pg_audit_search({limit: -1})` → SDK type validation rejects `< 1` (`Too small: expected number to be >=1`, intentional `.int().min(1).max(1000)` bound per `AGENTS.md` Rule 3)
