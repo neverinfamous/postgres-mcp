@@ -342,13 +342,9 @@ async function handleCreatePartition(
   const { parent, name, schema, forValues, subpartitionBy, subpartitionKey, ifNotExists } = parsed;
   const resolvedParent = parent ?? "";
   const resolvedName = name ?? "";
-  if (subpartitionBy !== undefined && subpartitionKey === undefined) {
-    return formatHandlerErrorResponse(
-      new ValidationError(
-        "subpartitionKey is required when subpartitionBy is specified",
-      ),
-      { tool: "pg_create_partition" },
-    );
+  if ((subpartitionBy !== undefined) !== (subpartitionKey !== undefined)) {
+    const msg = subpartitionBy !== undefined ? "subpartitionKey is required when subpartitionBy is specified" : "subpartitionBy is required when subpartitionKey is specified";
+    return formatHandlerErrorResponse(new ValidationError(msg), { tool: "pg_create_partition" });
   }
   try {
     const parsedParent = parseSchemaTable(resolvedParent, schema);

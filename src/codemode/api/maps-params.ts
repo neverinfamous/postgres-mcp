@@ -76,7 +76,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   statsHypothesis: ["table", "column", "testType", "hypothesizedMean"],
   statsSampling: ["table", "sampleSize"],
   statsRegression: ["table", "xColumn", "yColumn"],
-  statsTrend: ["table", "timeColumn", "valueColumn", "interval"],
   trend: ["table", "timeColumn", "valueColumn", "interval"],
   rowNumber: ["table", "orderBy"],
   rank: ["table", "orderBy"],

@@ -88,8 +88,6 @@ export function parseColumnReference(
 const NUMERIC_DEFAULT_RE = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const SQL_KEYWORD_DEFAULT_RE =
   /^(NULL|TRUE|FALSE|CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|CURRENT_USER|SESSION_USER|LOCALTIME|LOCALTIMESTAMP)$/i;
-const NEXTVAL_DEFAULT_RE = /^nextval\s*\(/i;
-const UUID_FUNC_DEFAULT_RE = /^(gen_random_uuid|uuid_generate_v[1-4])\s*\(/i;
 
 /**
  * Normalize a column default value (handling SQL functions vs string literals).
@@ -105,15 +103,12 @@ export function resolveColumnDefault(
   if (typeof rawDefault !== "string") return defaultValue;
   const isAlreadyQuoted =
     trimmed.length >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'");
-  const lp = trimmed.indexOf("(");
-  const hasParenPair = lp !== -1 && trimmed.includes(")", lp + 1);
+  const isFunctionCall = /^[a-zA-Z_][a-zA-Z0-9_$.]*\([^)]*\)$/.test(trimmed);
   const isSqlExpression =
     NUMERIC_DEFAULT_RE.test(trimmed) ||
-    hasParenPair ||
+    isFunctionCall ||
     trimmed.includes("::") ||
-    SQL_KEYWORD_DEFAULT_RE.test(trimmed) ||
-    NEXTVAL_DEFAULT_RE.test(trimmed) ||
-    UUID_FUNC_DEFAULT_RE.test(trimmed);
+    SQL_KEYWORD_DEFAULT_RE.test(trimmed);
   return !isAlreadyQuoted && !isSqlExpression
     ? `'${trimmed.replace(/'/g, "''")}'`
     : defaultValue;

@@ -60,8 +60,9 @@ export function createListSchemasTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         strictSchema.parse(params ?? {});
+        const nonce = createResponseFenceNonce();
         const schemas = (await adapter.listSchemas()).map((s) =>
-          fenceMetadataIdentifier(s),
+          fenceMetadataIdentifier(s, nonce),
         );
         return { schemas, count: schemas.length };
       } catch (error: unknown) {

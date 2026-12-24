@@ -11,7 +11,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
   makeBoundedCatalogIndexName,
@@ -287,8 +287,9 @@ function mapCreateIndexError(
 ): Record<string, unknown> | null {
   if (!(error instanceof Error)) return null;
   if (ifNotExists === true) {
+    const sqlState = getPgSqlState(error);
     const msg = error.message.toLowerCase();
-    if (msg.includes("already exists") || msg.includes("duplicate")) {
+    if (sqlState === "42P07" || (sqlState === undefined && msg.includes("already exists"))) {
       return {
         success: true,
         index: indexNameRaw,

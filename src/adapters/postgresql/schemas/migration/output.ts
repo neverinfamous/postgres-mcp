@@ -20,6 +20,7 @@ const MigrationRecordOutputEntry = z.object({
   migrationHash: z.string(),
   sourceSystem: z.string().nullable(),
   status: z.string(),
+  hasRollback: z.boolean().optional(),
   errorInformation: z.string().nullable().optional(),
 });
 

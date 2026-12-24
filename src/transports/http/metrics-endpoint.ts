@@ -304,6 +304,7 @@ export function startStdioMetricsServer(
   server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
 
   server.on("error", (err: Error) => {
+    limiter.close();
     const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
     if (code === "EADDRINUSE") {
       logger.warn(

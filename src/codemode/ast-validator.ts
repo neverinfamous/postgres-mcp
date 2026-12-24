@@ -10,11 +10,14 @@ import { createHash } from "node:crypto";
 import * as acorn from "acorn";
 import type { SandboxResult } from "./types.js";
 import { isRecord } from "../utils/type-guards.js";
+import {
+  extractAutoReturnOffsetFromAst,
+  WRAPPER_PREFIX,
+} from "./auto-return.js";
 
 // [INVARIANT]: Bounded LRU (MAX_AST_CACHE_SIZE = 500) caches only validated-safe script keys -> auto-return offset; never caches rejections.
 const astHashCache = new Map<string, number | null>();
 const MAX_AST_CACHE_SIZE = 500;
-const WRAPPER_PREFIX = '"use strict";\nasync function __wrapper() {\n';
 
 const FORBIDDEN_IDENTIFIERS = new Set([
   "process",
@@ -221,6 +224,7 @@ function checkMemberProperty(
 function recordVarBinding(
   node: Record<string, unknown>,
   env: Map<string, string>,
+  scopeUndo?: Map<string, string | undefined>,
 ): void {
   const declarations = node["declarations"];
   const kind = node["kind"];
@@ -240,9 +244,13 @@ function recordVarBinding(
     ) {
       continue;
     }
+    const name = id["name"];
+    if (scopeUndo !== undefined && !scopeUndo.has(name)) {
+      scopeUndo.set(name, env.get(name));
+    }
     const val = resolveStaticStringExpr(decl["init"], env);
-    if (val !== null) env.set(id["name"], val);
-    else env.delete(id["name"]);
+    if (val !== null) env.set(name, val);
+    else env.delete(name);
   }
 }
 
@@ -271,6 +279,7 @@ function checkNodeViolations(
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
+  scopeUndo?: Map<string, string | undefined>,
 ): string | null {
   if (
     nodeType === "WithStatement" ||
@@ -287,7 +296,7 @@ function checkNodeViolations(
   }
 
   if (nodeType === "VariableDeclaration") {
-    recordVarBinding(node, env);
+    recordVarBinding(node, env, scopeUndo);
   } else if (nodeType === "AssignmentExpression") {
     recordAssignmentBinding(node, env);
   } else if (nodeType === "MemberExpression") {
@@ -316,30 +325,24 @@ function checkNodeViolations(
 }
 
 const MAX_AST_DEPTH = 256;
+const LEXICAL_SCOPE_NODES = new Set([
+  "BlockStatement",
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "ForStatement",
+  "ForInStatement",
+  "ForOfStatement",
+  "CatchClause",
+]);
 
-function validateAstNode(
-  node: unknown,
+function validateAstChildren(
+  node: Record<string, unknown>,
+  nodeType: string,
   env: Map<string, string>,
-  parentType?: string,
-  parentKey?: string,
-  parentComputed?: boolean,
-  depth = 0,
+  depth: number,
+  scopeUndo: Map<string, string | undefined> | undefined,
 ): string | null {
-  if (depth > MAX_AST_DEPTH) {
-    return `Code exceeds maximum AST nesting depth (${String(MAX_AST_DEPTH)}).`;
-  }
-  if (!isRecord(node)) return null;
-  const nodeType = typeof node["type"] === "string" ? node["type"] : "";
-  const violation = checkNodeViolations(
-    node,
-    nodeType,
-    env,
-    parentType,
-    parentKey,
-    parentComputed,
-  );
-  if (violation !== null) return violation;
-
   const ownComputed = node["computed"] === true;
   for (const key in node) {
     if (
@@ -355,36 +358,59 @@ function validateAstNode(
     if (Array.isArray(value)) {
       for (const item of value) {
         if (!isRecord(item)) continue;
-        const err = validateAstNode(item, env, nodeType, key, ownComputed, depth + 1);
+        const err = validateAstNode(item, env, nodeType, key, ownComputed, depth + 1, scopeUndo);
         if (err !== null) return err;
       }
     } else if (isRecord(value)) {
-      const err = validateAstNode(value, env, nodeType, key, ownComputed, depth + 1);
+      const err = validateAstNode(value, env, nodeType, key, ownComputed, depth + 1, scopeUndo);
       if (err !== null) return err;
     }
   }
   return null;
 }
 
-function extractAutoReturnOffsetFromAst(
-  ast: unknown,
-  codeLength: number,
-): number | null {
-  if (!isRecord(ast) || !Array.isArray(ast["body"])) return null;
-  const fnDecl: unknown = ast["body"][1];
-  if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") return null;
-  const block: unknown = fnDecl["body"];
-  if (!isRecord(block) || !Array.isArray(block["body"])) return null;
-  const stmts: unknown[] = block["body"];
-  if (stmts.length === 0) return null;
-  const lastStmt: unknown = stmts[stmts.length - 1];
-  if (!isRecord(lastStmt) || lastStmt["type"] !== "ExpressionStatement") {
-    return null;
+function validateAstNode(
+  node: unknown,
+  env: Map<string, string>,
+  parentType?: string,
+  parentKey?: string,
+  parentComputed?: boolean,
+  depth = 0,
+  activeScopeUndo?: Map<string, string | undefined>,
+): string | null {
+  if (depth > MAX_AST_DEPTH) {
+    return `Code exceeds maximum AST nesting depth (${String(MAX_AST_DEPTH)}).`;
   }
-  const start = lastStmt["start"];
-  if (typeof start !== "number") return null;
-  const localOffset = start - WRAPPER_PREFIX.length;
-  return localOffset >= 0 && localOffset < codeLength ? localOffset : null;
+  if (!isRecord(node)) return null;
+  const nodeType = typeof node["type"] === "string" ? node["type"] : "";
+  // [INVARIANT]: Record only locally declared bindings on scope entry so inner shadowing restores outer values on exit without hiding non-shadowed AssignmentExpression invalidations.
+  const isScopeBoundary = LEXICAL_SCOPE_NODES.has(nodeType);
+  const scopeUndo = isScopeBoundary ? new Map<string, string | undefined>() : activeScopeUndo;
+  try {
+    const violation = checkNodeViolations(
+      node,
+      nodeType,
+      env,
+      parentType,
+      parentKey,
+      parentComputed,
+      scopeUndo,
+    );
+    if (violation !== null) return violation;
+    return validateAstChildren(node, nodeType, env, depth, scopeUndo);
+  } finally {
+    if (isScopeBoundary && scopeUndo) restoreScopeUndo(env, scopeUndo);
+  }
+}
+
+function restoreScopeUndo(
+  env: Map<string, string>,
+  undo: Map<string, string | undefined>,
+): void {
+  for (const [name, prev] of undo) {
+    if (prev === undefined) env.delete(name);
+    else env.set(name, prev);
+  }
 }
 
 function buildValidationErrorResult(message: string): SandboxResult {

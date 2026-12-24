@@ -78,14 +78,18 @@ export function collectHelpDirectoryGroups(
     helpUri: string;
   }[];
 } {
-  const groups: Record<string, { tools: string[]; allReadOnly: boolean }> = {};
+  const groups = new Map<string, { tools: string[]; allReadOnly: boolean }>();
   let includedToolCount = 0;
 
   for (const tool of allTools) {
     if (!enabledTools.has(tool.name)) continue;
     const toolGroup = getToolGroup(tool.name) ?? "core";
 
-    const entry = (groups[toolGroup] ??= { tools: [], allReadOnly: true });
+    let entry = groups.get(toolGroup);
+    if (!entry) {
+      entry = { tools: [], allReadOnly: true };
+      groups.set(toolGroup, entry);
+    }
     entry.tools.push(tool.name);
     includedToolCount++;
     if (tool.annotations?.readOnlyHint !== true) {
@@ -93,21 +97,19 @@ export function collectHelpDirectoryGroups(
     }
   }
 
-  groups["gotchas"] = { tools: [], allReadOnly: true };
+  groups.set("gotchas", { tools: [], allReadOnly: true });
 
-  const formattedGroups = Object.keys(groups).map((groupName) => {
-    const groupInfo = groups[groupName];
-    const toolCount = groupInfo?.tools.length ?? 0;
+  const formattedGroups = Array.from(groups.entries()).map(([groupName, groupInfo]) => {
+    const toolCount = groupInfo.tools.length;
     const readOnly =
-      groupName === "gotchas" ||
-      (toolCount > 0 && groupInfo?.allReadOnly === true);
+      groupName === "gotchas" || (toolCount > 0 && groupInfo.allReadOnly);
     return {
       name: groupName,
       description:
         GROUP_DESCRIPTIONS[groupName] ?? `Tools related to ${groupName}`,
       toolCount,
       readOnly,
-      tools: groupInfo?.tools ?? [],
+      tools: groupInfo.tools,
       helpUri: `postgres://help/${groupName}`,
     };
   });

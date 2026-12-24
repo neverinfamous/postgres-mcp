@@ -19,6 +19,7 @@ import {
 } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
+  makeBoundedCatalogIndexName,
   sanitizeIdentifier,
   sanitizeIndexName,
   sanitizeTableName,
@@ -112,21 +113,10 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, column, pattern, schema, limit } =
           LtreeMatchSchema.parse(params);
 
-        if (
-          limit !== undefined &&
-          (!Number.isInteger(limit) || limit < 1)
-        ) {
-          throw new ValidationError(
-            `Limit must be at least 1, received: ${String(limit)}`,
-            { limit },
-          );
-        }
-
         const schemaName = schema ?? "public";
         const qualifiedTable = sanitizeTableName(table, schemaName);
         const quotedCol = sanitizeIdentifier(column);
-        const effectiveLimit = limit ?? 100;
-        const limitClause = `LIMIT ${String(effectiveLimit)}`;
+        const limitClause = `LIMIT ${String(limit)}`;
 
         await assertColumnIsLtree(
           adapter,
@@ -316,7 +306,9 @@ async function handleLtreeCreateIndex(
   const schemaName = schema ?? "public";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);
-  const idxName = indexName ?? `idx_${table}_${column}_ltree`;
+  const idxName =
+    indexName ??
+    makeBoundedCatalogIndexName(`idx_${table}_${column}_ltree`, new Set());
   const quotedIdxName = sanitizeIndexName(idxName);
 
   await assertColumnIsLtree(adapter, schemaName, table, column, qualifiedTable);
@@ -327,11 +319,19 @@ async function handleLtreeCreateIndex(
       [schemaName, idxName],
     ),
     adapter.executeQuery(
-      `SELECT indexname FROM pg_indexes
-       WHERE schemaname = $1 AND tablename = $2
-         AND indexdef ILIKE '%using gist%'
-         AND (indexdef ILIKE $3 OR indexdef ILIKE $4)`,
-      [schemaName, table, `%(${column})%`, `%("${column}")%`],
+      `SELECT ic.relname AS indexname
+       FROM pg_index ix
+       JOIN pg_class tc ON tc.oid = ix.indrelid
+       JOIN pg_namespace ns ON ns.oid = tc.relnamespace
+       JOIN pg_class ic ON ic.oid = ix.indexrelid
+       JOIN pg_am am ON am.oid = ic.relam
+       JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = ix.indkey[0]
+       WHERE ns.nspname = $1 AND tc.relname = $2
+         AND am.amname = 'gist'
+         AND ix.indpred IS NULL
+         AND ix.indexprs IS NULL
+         AND a.attname = $3`,
+      [schemaName, table, column],
     ),
   ]);
   if (asBoolean(idxCheck.rows?.[0]?.["exists"])) {

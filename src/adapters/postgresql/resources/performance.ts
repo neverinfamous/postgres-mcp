@@ -36,7 +36,12 @@ async function buildNoQueryData(
             SELECT EXISTS(SELECT 1 FROM pg_stat_statements WHERE calls > 0 LIMIT 1) as has_any
         `);
     anyStatsExist = Boolean(anyStatsResult.rows?.[0]?.["has_any"]);
-  } catch {
+  } catch (err: unknown) {
+    logger.warn("Unable to check pg_stat_statements visibility across users", {
+      error: sanitizeLogText(
+        redactPgSqlLiterals(err instanceof Error ? err.message : String(err)),
+      ).slice(0, 1024),
+    });
     checkFailed = true;
   }
 

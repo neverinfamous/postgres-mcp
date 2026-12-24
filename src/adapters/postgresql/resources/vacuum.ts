@@ -185,7 +185,11 @@ function fenceVacuumOutput(
         ? { table: fenceMetadataIdentifier(w.table, nonce) }
         : {}),
       ...(w.recommendation !== undefined
-        ? { recommendation: fenceMetadataSqlExpr(w.recommendation, nonce) }
+        ? {
+            recommendation: w.recommendation.startsWith("Run VACUUM ANALYZE ")
+              ? fenceMetadataSqlExpr(w.recommendation, nonce)
+              : fenceMetadataComment(w.recommendation, nonce),
+          }
         : {}),
     })),
     suggestions: suggestions.map((s) => ({

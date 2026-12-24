@@ -154,6 +154,7 @@ export class HttpTransport {
         this.config.headersTimeoutMs ?? HTTP_HEADERS_TIMEOUT_MS;
 
       const onStartupError = (err: Error): void => {
+        this.server = null;
         reject(err);
       };
       this.server.once("error", onStartupError);

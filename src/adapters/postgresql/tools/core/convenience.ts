@@ -14,6 +14,7 @@ import type {
   RequestContext,
   QueryResult,
 } from "../../../../types/index.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { idempotent, write } from "../../../../utils/annotations.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
@@ -80,7 +81,7 @@ async function runWithOptionalTx(
   const client = txRecord?.client ?? adapter.getTransactionConnection(txId);
   if (!client) {
     throw new ValidationError(
-      `Invalid or expired transactionId: ${txId}. Use pg_transaction_begin to start a new transaction.`,
+      `Invalid or expired transactionId: ${sanitizeLogText(txId)}. Use pg_transaction_begin to start a new transaction.`,
     );
   }
   return adapter.executeOnConnection(client, sql, values);
@@ -103,6 +104,14 @@ function buildUpsertConstraintError(
     recoverable: false,
     details: undefined,
   };
+}
+
+function resolveUpsertOperation(
+  firstRow: Record<string, unknown> | undefined,
+  rowsAffected: number,
+): "insert" | "update" | "none" {
+  if (firstRow === undefined && rowsAffected === 0) return "none";
+  return Number(firstRow?.["_xmax"] ?? 0) === 0 ? "insert" : "update";
 }
 
 async function handleUpsert(
@@ -157,7 +166,8 @@ async function handleUpsert(
   try {
     const result = await runWithOptionalTx(adapter, sql, values, txId);
     const firstRow = result.rows?.[0];
-    const operation = Number(firstRow?.["_xmax"] ?? 0) === 0 ? "insert" : "update";
+    const rowsAffected = result.rowsAffected ?? 0;
+    const operation = resolveUpsertOperation(firstRow, rowsAffected);
     const cleanedRows = result.rows?.map((row) =>
       Object.fromEntries(
         Object.entries(row).filter(([key]) => key !== "_xmax"),
@@ -166,7 +176,7 @@ async function handleUpsert(
     return {
       success: true,
       operation,
-      rowsAffected: result.rowsAffected ?? 0,
+      rowsAffected,
       ...(hasReturning &&
         cleanedRows &&
         cleanedRows.length > 0 && { rows: cleanedRows }),

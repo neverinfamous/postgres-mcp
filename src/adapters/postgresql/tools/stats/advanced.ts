@@ -122,7 +122,7 @@ async function handleStatsTopN(
     validateIdentifier(schemaName);
     validateIdentifier(table);
     validateIdentifier(column);
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const { columnList, hint } = await resolveTopNColumnList(
@@ -192,7 +192,8 @@ export function createStatsDistinctTool(
         const parsed = StatsDistinctSchema.parse(params);
 
         const { table, column, schema, where } = parsed;
-        validateIdentifier(schema ?? "public");
+        const schemaName = schema ?? "public";
+        validateIdentifier(schemaName);
         validateIdentifier(table);
         validateIdentifier(column);
         const limit = parsed.limit ?? 100;
@@ -202,7 +203,7 @@ export function createStatsDistinctTool(
           );
         }
         const finalLimit = Math.min(limit, 1000);
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const schemaPrefix = `"${schemaName}".`;
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
@@ -253,7 +254,8 @@ export function createStatsFrequencyTool(
         const parsed = StatsFrequencySchema.parse(params);
 
         const { table, column, schema, where } = parsed;
-        validateIdentifier(schema ?? "public");
+        const schemaName = schema ?? "public";
+        validateIdentifier(schemaName);
         validateIdentifier(table);
         validateIdentifier(column);
         const limit = parsed.limit ?? 20;
@@ -263,7 +265,7 @@ export function createStatsFrequencyTool(
           );
         }
         const finalLimit = Math.min(limit, 1000);
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const schemaPrefix = `"${schemaName}".`;
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         const sql = `
@@ -376,7 +378,7 @@ async function handleStatsSummary(
     if (parsed.columns) {
       for (const c of parsed.columns) validateIdentifier(c);
     }
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const [tableCheck, targetColumns] = await Promise.all([

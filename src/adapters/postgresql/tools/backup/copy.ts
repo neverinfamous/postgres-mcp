@@ -217,9 +217,17 @@ function parseSchemaTable(
 ): { tableNamePart: string; schemaNamePart: string | undefined } {
   if (table.includes(".")) {
     const parts = table.split(".");
-    if (parts.length === 2 && parts[0] && parts[1]) {
-      return { schemaNamePart: parts[0], tableNamePart: parts[1] };
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new Error(
+        `Validation error: invalid table identifier "${table}" (expected "table" or "schema.table")`,
+      );
     }
+    if (schema !== undefined && schema !== parts[0]) {
+      throw new Error(
+        `Validation error: conflicting schema "${schema}" and qualified table "${table}"`,
+      );
+    }
+    return { schemaNamePart: parts[0], tableNamePart: parts[1] };
   }
   return { tableNamePart: table, schemaNamePart: schema };
 }
@@ -250,7 +258,7 @@ async function handleCopyImport(
 
   const checkSchema = schemaNamePart ?? "public";
   const tableExists = await adapter.executeQuery(
-    "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2",
+    "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')",
     [tableNamePart, checkSchema],
   );
   if (tableExists.rows === undefined || tableExists.rows.length === 0) {
@@ -285,6 +293,9 @@ async function handleCopyImport(
       : rawParams.format === "binary"
         ? "bin"
         : "csv";
+  if (rawParams.filePath?.trim() === "") {
+    throw new Error("Validation error: filePath must not be empty");
+  }
   const allowedIoRoots = adapter.getAllowedIoRoots();
   if (rawParams.filePath !== undefined && allowedIoRoots !== undefined) {
     assertSafeIoPath(rawParams.filePath, allowedIoRoots);

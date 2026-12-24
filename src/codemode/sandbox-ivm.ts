@@ -123,11 +123,14 @@ function createHelpReference(
     if (cached !== undefined) return cached;
     const fn =
       groupName === ""
-        ? apiBindings["help"]
+        ? (Object.hasOwn(apiBindings, "help") ? apiBindings["help"] : undefined)
         : groupDispatch.get(groupName)?.get("help");
     if (!isCallable(fn)) return undefined;
     const res = fn();
-    if (res instanceof Promise) return undefined;
+    if (res instanceof Promise) {
+      res.catch(() => undefined);
+      return undefined;
+    }
     const json = JSON.stringify(res);
     if (json !== undefined) {
       helpJsonCache.set(groupName, json);

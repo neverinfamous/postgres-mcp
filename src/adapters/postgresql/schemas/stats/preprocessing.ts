@@ -31,6 +31,7 @@ export function preprocessBasicStatsParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
+  delete result["_percentileScaleWarning"];
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
@@ -120,6 +121,7 @@ export function preprocessCorrelationParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
+  delete result["_percentileScaleWarning"];
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
@@ -161,6 +163,7 @@ export function preprocessRegressionParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
+  delete result["_percentileScaleWarning"];
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }

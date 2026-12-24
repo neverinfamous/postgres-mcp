@@ -19,7 +19,7 @@ import {
 } from "../core/error-helpers.js";
 import { createResponseFenceNonce, fenceUntrustedContent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
-const fenceRollbackSql = (sql: string): string => fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(sql.slice(0, 8192))), 8192, createResponseFenceNonce());
+const fenceRollbackSql = (sql: string): string => fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(sql.slice(0, 16_384))), 8192, createResponseFenceNonce());
 import {
   buildProgressContext,
   sendProgress,

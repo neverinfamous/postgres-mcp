@@ -298,7 +298,7 @@ async function handleStatsDistribution(
     } = StatsDistributionSchema.parse(params);
 
     const schemaName = schema ?? "public";
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
     if (buckets !== undefined && typeof buckets !== "number") {
       throw new ValidationError("buckets must be an integer between 1 and 1000");

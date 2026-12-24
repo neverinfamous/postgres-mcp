@@ -140,14 +140,41 @@ export function extractIndexColumns(
  * Extract the column expression part from an index definition, handling nested parentheses.
  * E.g., "CREATE INDEX idx ON tbl USING btree (lower(name))" → "lower(name)"
  */
+const USING_OPEN_PAREN_RE = /USING\s+\w+\s*\(/iy;
+
+function findUnquotedUsingOpenParen(definition: string): number {
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < definition.length; i++) {
+    const ch = definition[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (definition[i + 1] === quote) i++;
+        else quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (
+      (ch === "U" || ch === "u") &&
+      (i === 0 || !/[A-Za-z0-9_$]/.test(definition[i - 1] ?? ""))
+    ) {
+      USING_OPEN_PAREN_RE.lastIndex = i;
+      const m = USING_OPEN_PAREN_RE.exec(definition);
+      if (m) return i + m[0].length - 1;
+    }
+  }
+  return -1;
+}
+
 export function extractIndexExpressionPart(definition: string): string | null {
-  // Find the opening "(" of the USING <method> (...) column list
-  const usingMatch = /USING\s+\w+\s*\(/i.exec(definition);
-  if (!usingMatch) {
+  // Find the opening "(" of the unquoted USING <method> (...) column list
+  const startIdx = findUnquotedUsingOpenParen(definition);
+  if (startIdx === -1) {
     return null;
   }
-
-  const startIdx = usingMatch.index + usingMatch[0].length - 1; // Position of opening paren
   let depth = 0;
   let endIdx = -1;
   let quote: "'" | '"' | null = null;

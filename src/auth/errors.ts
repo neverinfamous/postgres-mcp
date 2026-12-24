@@ -90,7 +90,7 @@ export class InsufficientScopeError extends OAuthError {
         let out = "";
         for (let i = 0; i < s.length; i++) {
           const code = s.charCodeAt(i);
-          if (code > 0x1f && code !== 0x7f && code !== 0x22) {
+          if (code > 0x1f && code !== 0x7f && code !== 0x22 && code !== 0x5c) {
             out += s[i] ?? "";
           }
         }
@@ -150,15 +150,4 @@ export class ClientRegistrationError extends OAuthError {
  */
 export function isOAuthError(error: unknown): error is OAuthError {
   return error instanceof OAuthError;
-}
-
-/**
- * Get WWW-Authenticate header for an OAuth error.
- * @deprecated Use error.wwwAuthenticate property directly instead.
- */
-export function getWWWAuthenticateHeader(
-  error: OAuthError,
-  _realm = "postgres-mcp",
-): string {
-  return error.wwwAuthenticate;
 }

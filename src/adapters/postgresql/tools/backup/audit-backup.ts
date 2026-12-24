@@ -18,6 +18,7 @@ import { runSequential } from "../../../../utils/async-helpers.js";
 import {
   formatHandlerErrorResponse,
   formatPostgresError,
+  getPgSqlState,
 } from "../core/error-helpers.js";
 import { ValidationError, QueryError } from "../../../../types/index.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
@@ -168,8 +169,8 @@ function prepareRestoreSql(
       /[.*+?^${}()|[\]\\]/g,
       "\\$&",
     );
-    const seqPattern1 = new RegExp(`${safeOriginalTarget}_id_seq([0-9]*)`, "g");
-    const seqPattern2 = new RegExp(`${safeOriginalTarget}_seq([0-9]*)`, "g");
+    const seqPattern1 = new RegExp(`(?<=")${safeOriginalTarget}_id_seq([0-9]*)(?=")`, "g");
+    const seqPattern2 = new RegExp(`(?<=")${safeOriginalTarget}_seq([0-9]*)(?=")`, "g");
     ddl = ddl.replace(seqPattern1, `${restoreAs}_id_seq$1`);
     ddl = ddl.replace(seqPattern2, `${restoreAs}_seq$1`);
 
@@ -274,13 +275,8 @@ async function executeRestoreTransaction(
     const msg = formatPostgresError(restoreErr, {
       tool: "pg_audit_restore_backup",
     });
-    const errStr =
-      restoreErr instanceof Error ? restoreErr.message : String(restoreErr);
-    if (
-      msg.includes("already exists") ||
-      msg.includes("duplicate") ||
-      errStr.includes("already exists")
-    ) {
+    const sqlState = getPgSqlState(restoreErr);
+    if (sqlState === "42P07" || sqlState === "42710") {
       const err = new ValidationError(
         `Restore failed: Table '${restoreAs ?? metadata.target}' already exists.`,
       );
@@ -332,12 +328,8 @@ async function handleAuditRestoreBackup(
 
   if (parsed.dryRun === true) {
     const nonce = createResponseFenceNonce();
-    const boundedDdl = ddl.length > 100_000 ? ddl.slice(0, 100_000) : ddl;
-    const safeDdl = fenceUntrustedContent(
-      sanitizeLogText(redactPgSqlLiterals(boundedDdl)),
-      100_000,
-      nonce,
-    );
+    const redactedDdl = sanitizeLogText(redactPgSqlLiterals(ddl.slice(0, 200_000)));
+    const safeDdl = fenceUntrustedContent(redactedDdl, 100_000, nonce);
     return {
       success: true,
       dryRun: true,

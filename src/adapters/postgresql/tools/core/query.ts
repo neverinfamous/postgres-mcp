@@ -44,10 +44,7 @@ async function executeReadSqlWithOptionalTx(
   sql: string,
   queryParams: unknown[] | undefined,
   transactionId: string | undefined,
-): Promise<
-  | { ok: true; result: Awaited<ReturnType<PostgresAdapter["executeReadQuery"]>> }
-  | { ok: false; errorResponse: { success: false; error: string } }
-> {
+): Promise<Awaited<ReturnType<PostgresAdapter["executeReadQuery"]>>> {
   if (transactionId !== undefined) {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) {
@@ -55,15 +52,9 @@ async function executeReadSqlWithOptionalTx(
         `Invalid or expired transactionId: ${sanitizeLogText(transactionId)}. Use pg_transaction_begin to start a new transaction.`,
       );
     }
-    return {
-      ok: true,
-      result: await adapter.executeOnConnection(client, sql, queryParams),
-    };
+    return adapter.executeOnConnection(client, sql, queryParams);
   }
-  return {
-    ok: true,
-    result: await adapter.executeReadQuery(sql, queryParams),
-  };
+  return adapter.executeReadQuery(sql, queryParams);
 }
 
 /**
@@ -87,14 +78,12 @@ export function createReadQueryTool(adapter: PostgresAdapter): ToolDefinition {
         const tokens = tokenizePgSql(parsed.sql);
         classifySqlForRead(parsed.sql, { tokens });
         const pagination = preparePaginatedReadSql(parsed.sql, parsed.limit, parsed.cursor, tokens);
-        const execOut = await executeReadSqlWithOptionalTx(
+        const result = await executeReadSqlWithOptionalTx(
           adapter,
           pagination.effectiveSql,
           parsed.params,
           parsed.transactionId,
         );
-        if (!execOut.ok) return execOut.errorResponse;
-        const { result } = execOut;
 
         const progressCtx = buildProgressContext(context);
         const canStream =

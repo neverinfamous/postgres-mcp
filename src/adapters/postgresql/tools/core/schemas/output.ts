@@ -54,7 +54,7 @@ export const ReadQueryOutputSchema = z
 export const WriteQueryOutputSchema = z
   .object({
     success: z.boolean().optional().describe("Whether the operation succeeded"),
-    operation: z.string().optional().describe("Operation type (insert/update)"),
+    operation: z.string().optional().describe("Operation type (insert/update/none)"),
     rowsAffected: z.number().optional().describe("Number of rows affected"),
     insertedCount: z
       .number()
@@ -308,7 +308,7 @@ export const ObjectDetailsOutputSchema = z
     increment: z.union([z.number(), z.string()]).optional().describe("Sequence increment"),
     cycle: z.boolean().optional().describe("Whether sequence cycles"),
     cache: z.union([z.number(), z.string()]).optional().describe("Sequence cache size"),
-    last_value: z.number().optional().describe("Sequence last value"),
+    last_value: z.union([z.number(), z.string()]).optional().describe("Sequence last value"),
     is_called: z.boolean().optional().describe("Whether sequence has been called"),
     current_value: z.union([z.number(), z.string()]).optional().describe("Sequence current value"),
     index_name: z.string().optional().describe("Index name"),

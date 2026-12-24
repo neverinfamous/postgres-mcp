@@ -68,15 +68,16 @@ export function normalizePathForInsert(
   if (typeof path === "number") {
     return [path];
   }
+  const toBoundedSegment = (p: string): string | number => {
+    if (!/^-?\d+$/.test(p)) return p;
+    const n = Number(p);
+    return Number.isSafeInteger(n) && n >= -2_147_483_648 && n <= 2_147_483_647 ? n : p;
+  };
   if (typeof path === "string") {
     const segments = stringPathToArray(path);
-    // Convert numeric strings to numbers for array access
-    return segments.map((p) => (/^-?\d+$/.test(p) ? parseInt(p, 10) : p));
+    return segments.map(toBoundedSegment);
   }
-  // Already mixed types - ensure numbers stay as numbers
-  return path.map((p) =>
-    typeof p === "number" ? p : /^-?\d+$/.test(p) ? parseInt(p, 10) : p,
-  );
+  return path.map((p) => (typeof p === "number" ? p : toBoundedSegment(p)));
 }
 
 /**
@@ -263,13 +264,11 @@ export function preprocessJsonbParams(input: unknown): unknown {
     result["value"] = result["contains"];
   }
 
-  // Parse schema.table format (explicit schema takes priority)
+  // Parse schema.table format only when schema is unset (never discard conflicting embedded schema)
   if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
-    if (parts.length === 2 && parts[0] && parts[1]) {
-      if (result["schema"] === undefined) {
-        result["schema"] = parts[0];
-      }
+    if (parts.length === 2 && parts[0] && parts[1] && result["schema"] === undefined) {
+      result["schema"] = parts[0];
       result["table"] = parts[1];
     }
   }

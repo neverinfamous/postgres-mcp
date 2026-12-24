@@ -236,10 +236,12 @@ function attachBoundedResponseReader(
 ): void {
   const status = res.statusCode ?? 500;
   if (status >= 300 && status < 400) {
-    res.resume();
-    finishErr(
-      new Error(`Disallowed HTTP redirect (${String(status)}) on auth fetch`),
+    const redirectErr = new Error(
+      `Disallowed HTTP redirect (${String(status)}) on auth fetch`,
     );
+    res.destroy(redirectErr);
+    req.destroy(redirectErr);
+    finishErr(redirectErr);
     return;
   }
   const chunks: Buffer[] = [];
@@ -261,14 +263,19 @@ function attachBoundedResponseReader(
     finishErr(err);
   });
   res.on("end", () => {
-    const bodyBuf = Buffer.concat(chunks, total);
-    finishOk(
-      new Response(bodyBuf, {
-        status,
-        statusText: res.statusMessage ?? "",
-        headers: toFetchHeaders(res.headers),
-      }),
-    );
+    try {
+      const isNullBodyStatus = status === 204 || status === 205 || status === 304;
+      const body = isNullBodyStatus ? null : Buffer.concat(chunks, total);
+      finishOk(
+        new Response(body, {
+          status,
+          statusText: res.statusMessage ?? "",
+          headers: toFetchHeaders(res.headers),
+        }),
+      );
+    } catch (err: unknown) {
+      finishErr(err instanceof Error ? err : new Error(String(err)));
+    }
   });
 }
 

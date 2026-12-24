@@ -65,6 +65,37 @@ function buildAggSelectExpr(select: string[] | undefined): string {
   return `jsonb_build_object(${selectParts.join(", ")})`;
 }
 
+function rewriteTableAliasToSub(selectExpr: string): string {
+  const chunks: string[] = [];
+  let segStart = 0;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < selectExpr.length; i++) {
+    const ch = selectExpr[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (selectExpr[i + 1] === quote) i++;
+        else quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (
+      (ch === "t" || ch === "T") &&
+      selectExpr[i + 1] === "." &&
+      (i === 0 || !/[A-Za-z0-9_$]/.test(selectExpr[i - 1] ?? ""))
+    ) {
+      chunks.push(selectExpr.slice(segStart, i), "sub");
+      segStart = i + 1;
+    }
+  }
+  if (segStart === 0) return selectExpr;
+  chunks.push(selectExpr.slice(segStart));
+  return chunks.join("");
+}
+
 async function handleJsonbAgg(
   adapter: PostgresAdapter,
   params: unknown,
@@ -120,7 +151,7 @@ async function handleJsonbAgg(
               .join(", ")
         : "*";
     const innerSql = `SELECT ${innerSelect} FROM ${qualifiedTable} t${whereClause}${orderByClause}${limitClause}`;
-    const sql = `SELECT jsonb_agg(${selectExpr.replace(/\bt\./g, "sub.")}) as result FROM (${innerSql}) sub`;
+    const sql = `SELECT jsonb_agg(${rewriteTableAliasToSub(selectExpr)}) as result FROM (${innerSql}) sub`;
     const result = await executeReadOnlyQuery(adapter, sql);
     const arr = result.rows?.[0]?.["result"] ?? [];
     const count = Array.isArray(arr) ? arr.length : 0;

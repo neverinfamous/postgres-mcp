@@ -190,7 +190,7 @@ async function handleStatsDescriptive(
       limit,
     } = StatsDescriptiveSchema.parse(params);
     const schemaName = schema ?? "public";
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     await assertDescriptiveNumericColumn(adapter, schema, table, column);
@@ -356,7 +356,7 @@ async function handleStatsPercentiles(
     await validateNumericColumn(adapter, table, column, schemaName);
 
     const pctiles = percentiles ?? [0.25, 0.5, 0.75];
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
     const percentileSelects = `PERCENTILE_CONT(ARRAY[${pctiles.map((p) => String(p)).join(", ")}]) WITHIN GROUP (ORDER BY "${column}") as pct_values`;
 

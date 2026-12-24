@@ -214,6 +214,24 @@ export function isPostgresWriteTool(tool: ToolDefinition): boolean {
   return tool.annotations?.readOnlyHint !== true;
 }
 
+function makeCodeModeError(
+  error: string,
+  code: string,
+  category: string,
+  recoverable: boolean,
+  suggestion: string,
+): Record<string, unknown> {
+  return {
+    success: false,
+    error,
+    code,
+    category,
+    recoverable,
+    suggestion,
+    metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
+  };
+}
+
 async function handleExecuteCode(
   adapter: PostgresAdapter,
   params: unknown,
@@ -224,20 +242,12 @@ async function handleExecuteCode(
 
   const clientId = resolveRateLimitClientId();
   if (!security.checkRateLimit(clientId)) {
-    return {
-      success: false,
-      error: "Rate limit exceeded. Please wait before executing more code.",
-      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-    };
+    return makeCodeModeError("Rate limit exceeded. Please wait before executing more code.", "RATE_LIMIT_EXCEEDED", "resource", true, "Wait briefly and retry the pg_execute_code call.");
   }
 
   const validation = security.validateCode(code);
   if (!validation.valid) {
-    return {
-      success: false,
-      error: `Code validation failed: ${validation.errors.join("; ")}`,
-      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-    };
+    return makeCodeModeError(`Code validation failed: ${validation.errors.join("; ")}`, "VALIDATION_ERROR", "validation", true, "Fix the reported code validation errors and retry.");
   }
 
   const isReadonlyExec =
@@ -250,12 +260,13 @@ async function handleExecuteCode(
     enforceReadonly,
   );
   if (totalMethods === 0) {
-    return {
-      success: false,
-      error:
-        "pg.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
-      metrics: { wallTimeMs: 0, cpuTimeMs: 0, memoryUsedMb: 0 },
-    };
+    return makeCodeModeError(
+      "pg.* API not available: no tool bindings were created. Ensure adapter.getToolDefinitions() returns valid tools.",
+      "INTERNAL_ERROR",
+      "internal",
+      false,
+      "Check server tool-filter configuration and restart the server.",
+    );
   }
 
   const executionTxIds = new Set<string>();

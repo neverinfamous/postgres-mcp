@@ -9,8 +9,27 @@
 import * as acorn from "acorn";
 import { isRecord } from "../utils/type-guards.js";
 
-const WRAPPER_PREFIX = '"use strict";\nasync function __pg_auto() {\n';
+export const WRAPPER_PREFIX = '"use strict";\nasync function __pg_auto() {\n';
 const WRAPPER_SUFFIX = "\n}";
+
+export function extractAutoReturnOffsetFromAst(
+  ast: unknown,
+  codeLength: number,
+): number | null {
+  if (!isRecord(ast) || !Array.isArray(ast["body"])) return null;
+  const fnDecl: unknown = ast["body"][1];
+  if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") return null;
+  const block: unknown = fnDecl["body"];
+  if (!isRecord(block) || !Array.isArray(block["body"])) return null;
+  const stmts: unknown[] = block["body"];
+  if (stmts.length === 0) return null;
+  const lastStmt: unknown = stmts[stmts.length - 1];
+  if (!isRecord(lastStmt) || lastStmt["type"] !== "ExpressionStatement") return null;
+  const start = lastStmt["start"];
+  if (typeof start !== "number") return null;
+  const localOffset = start - WRAPPER_PREFIX.length;
+  return localOffset >= 0 && localOffset < codeLength ? localOffset : null;
+}
 
 function findLastExpressionOffset(code: string): number | null {
   let ast: unknown;
@@ -22,31 +41,7 @@ function findLastExpressionOffset(code: string): number | null {
   } catch {
     return null;
   }
-  if (!isRecord(ast) || !Array.isArray(ast["body"])) {
-    return null;
-  }
-  const fnDecl: unknown = ast["body"][1];
-  if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") {
-    return null;
-  }
-  const block: unknown = fnDecl["body"];
-  if (!isRecord(block) || !Array.isArray(block["body"])) {
-    return null;
-  }
-  const stmts: unknown[] = block["body"];
-  if (stmts.length === 0) {
-    return null;
-  }
-  const lastStmt: unknown = stmts[stmts.length - 1];
-  if (!isRecord(lastStmt) || lastStmt["type"] !== "ExpressionStatement") {
-    return null;
-  }
-  const start = lastStmt["start"];
-  if (typeof start !== "number") {
-    return null;
-  }
-  const localOffset = start - WRAPPER_PREFIX.length;
-  return localOffset >= 0 && localOffset < code.length ? localOffset : null;
+  return extractAutoReturnOffsetFromAst(ast, code.length);
 }
 
 /**

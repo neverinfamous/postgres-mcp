@@ -57,13 +57,21 @@ const DEFAULT_THRESHOLDS: Record<string, AlertThresholdDef> = {
   },
 };
 
+const THRESHOLD_PERCENT_RE = /^\s*(?:[<>]=?\s*)?(\d+(?:\.\d+)?)\s*%\s*$/;
+
 function validateThresholdPercent(val: string | undefined): void {
   if (val?.trim() === "") {
     throw new ValidationError(`Threshold percentage cannot be empty`);
   }
   if (val?.includes("%")) {
-    const num = parseFloat(val.replace(/[^\d.-]/g, ""));
-    if (Number.isNaN(num) || num < 0 || num > 100) {
+    const match = THRESHOLD_PERCENT_RE.exec(val);
+    if (!match?.[1]) {
+      throw new ValidationError(
+        `Invalid threshold percentage format, got ${val}`,
+      );
+    }
+    const num = Number(match[1]);
+    if (!Number.isFinite(num) || num < 0 || num > 100) {
       throw new ValidationError(
         `Threshold percentage must be between 0% and 100%, got ${val}`,
       );

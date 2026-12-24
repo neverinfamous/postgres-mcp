@@ -93,6 +93,7 @@ export async function queryAllIndexes(
   const cached = cache.getCached(cacheKey);
   if (isIndexInfoArray(cached)) return cached;
 
+  const startEpoch = cache.getInvalidationEpoch?.() ?? 0;
   const queryParams = schema !== undefined ? [schema] : undefined;
   const schemaFilter = schema !== undefined ? `AND n.nspname = $1` : "";
   const sql = `
@@ -141,7 +142,9 @@ export async function queryAllIndexes(
     };
   });
 
-  cache.setCache(cacheKey, indexes);
+  if ((cache.getInvalidationEpoch?.() ?? 0) === startEpoch) {
+    cache.setCache(cacheKey, indexes);
+  }
   return indexes;
 }
 
@@ -220,6 +223,7 @@ export async function queryListTables(
   const cached = cache.getCached("list_tables");
   if (isTableInfoArray(cached)) return cached;
 
+  const startEpoch = cache.getInvalidationEpoch?.() ?? 0;
   const result = await executeQuery(`
             SELECT
                 c.relname as name,
@@ -278,7 +282,9 @@ export async function queryListTables(
     };
   });
 
-  cache.setCache("list_tables", tables);
+  if ((cache.getInvalidationEpoch?.() ?? 0) === startEpoch) {
+    cache.setCache("list_tables", tables);
+  }
   return tables;
 }
 

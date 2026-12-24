@@ -14,7 +14,10 @@ import {
 
 import { adminIdempotent, write } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "../core/error-helpers.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   PartmanCreateExtensionSchema,
@@ -125,14 +128,15 @@ function wrapCreateParentError(
   validatedControlColumn: string,
   validatedInterval: string,
 ): never {
+  const sqlState = getPgSqlState(e);
   const errorMsg = e instanceof Error ? e.message : String(e);
-  if (errorMsg.includes("duplicate key") || errorMsg.includes("already exists in part_config")) {
+  if (sqlState === "23505" || errorMsg.includes("duplicate key") || errorMsg.includes("already exists in part_config")) {
     throw new ValidationError(
       `Table '${validatedParentTable}' is already managed by pg_partman.`,
       { hint: `Use pg_partman_show_config to view existing configuration. To recreate: use pg_partman_undo_partition first, or if the table was dropped, clean up with: DELETE FROM ${partmanSchema}.part_config WHERE parent_table = '${validatedParentTable}';` },
     );
   }
-  if (errorMsg.includes("does not exist") && errorMsg.includes("relation")) {
+  if (sqlState === "42P01" || (errorMsg.includes("does not exist") && errorMsg.includes("relation"))) {
     throw new Error(`Table '${validatedParentTable}' does not exist. Create the parent table first with appropriate columns, then call pg_partman_create_parent.`, { cause: e });
   }
   if (errorMsg.includes("Unable to find given parent table")) {
@@ -143,7 +147,7 @@ function wrapCreateParentError(
       hint: "Create the table with PARTITION BY clause. Example: CREATE TABLE events (ts TIMESTAMPTZ NOT NULL, ...) PARTITION BY RANGE (ts);",
     });
   }
-  if (errorMsg.includes("cannot be null") || errorMsg.includes("NOT NULL")) {
+  if (sqlState === "23502" || errorMsg.includes("cannot be null") || errorMsg.includes("NOT NULL")) {
     throw new ValidationError(`Control column '${validatedControlColumn}' must have a NOT NULL constraint.`, {
       hint: "Add NOT NULL constraint to the control column. Example: ALTER TABLE events ALTER COLUMN ts SET NOT NULL;",
     });
@@ -160,6 +164,11 @@ function wrapCreateParentError(
     });
   }
   throw e;
+}
+
+function lookupDeprecatedInterval(interval: string): string | undefined {
+  const key = interval.toLowerCase();
+  return Object.hasOwn(DEPRECATED_INTERVALS, key) ? DEPRECATED_INTERVALS[key] : undefined;
 }
 
 async function handlePartmanCreateParent(
@@ -183,7 +192,7 @@ async function handlePartmanCreateParent(
     );
   }
 
-  const deprecatedReplacement = DEPRECATED_INTERVALS[interval.toLowerCase()];
+  const deprecatedReplacement = lookupDeprecatedInterval(interval);
   if (deprecatedReplacement) {
     return {
       success: false,

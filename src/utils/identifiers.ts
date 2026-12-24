@@ -298,14 +298,7 @@ export function generateIndexName(
 ): string {
   const columnPart = Array.isArray(columns) ? columns.join("_") : columns;
   const name = `${prefix}_${table}_${columnPart}`;
-  let truncated = name;
-  while (
-    truncated.length * 3 > MAX_IDENTIFIER_LENGTH &&
-    Buffer.byteLength(truncated, "utf8") > MAX_IDENTIFIER_LENGTH
-  ) {
-    truncated = truncated.slice(0, -1);
-  }
-  return sanitizeIdentifier(truncated);
+  return sanitizeIdentifier(truncateUtf8Bytes(name, MAX_IDENTIFIER_LENGTH));
 }
 
 /**

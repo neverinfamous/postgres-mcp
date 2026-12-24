@@ -87,7 +87,7 @@ export async function beginTransaction(
     normalizedLevel = isolationLevel.trim().toUpperCase();
     if (!ALLOWED_ISOLATION_LEVELS.has(normalizedLevel)) {
       throw new ValidationError(
-        `Invalid transaction isolation level: ${isolationLevel}`,
+        `Invalid transaction isolation level: ${sanitizeLogText(isolationLevel)}`,
       );
     }
   }

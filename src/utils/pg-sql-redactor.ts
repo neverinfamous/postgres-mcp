@@ -141,7 +141,12 @@ export function redactPgSqlLiterals(sql: string): string {
     }
 
     // Unicode escape string literal `U&'...'` (preserve `U&"ident"`)
-    if ((ch === "U" || ch === "u") && next === "&" && sql[i + 2] === "'") {
+    if (
+      (ch === "U" || ch === "u") &&
+      next === "&" &&
+      sql[i + 2] === "'" &&
+      (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))
+    ) {
       out += sql.slice(lastClean, i);
       const end = scanSingleQuotedEnd(sql, i + 2, false);
       out += "U&'***'";

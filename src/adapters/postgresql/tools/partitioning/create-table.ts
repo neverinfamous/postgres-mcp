@@ -87,8 +87,9 @@ function buildColumnDefinition(
     } else if (typeof col.default === "string") {
       let defaultVal = col.default;
       if (
-        (defaultVal.startsWith("'") && defaultVal.endsWith("'")) ||
-        (defaultVal.startsWith('"') && defaultVal.endsWith('"'))
+        defaultVal.length >= 2 &&
+        ((defaultVal.startsWith("'") && defaultVal.endsWith("'")) ||
+          (defaultVal.startsWith('"') && defaultVal.endsWith('"')))
       ) {
         defaultVal = defaultVal.slice(1, -1);
       }
@@ -147,6 +148,33 @@ function buildCreatePartitionedTableSql(
   return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy} (${resolvedPartitionKey})`;
 }
 
+function splitPartitionKeyColumns(rawKey: string): string[] {
+  const inner = rawKey.trim().replace(/^\(([\s\S]*)\)$/, "$1");
+  const parts: string[] = [];
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  let start = 0;
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (inner[i + 1] === quote) i++;
+        else quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "(") depth++;
+    else if (ch === ")" && depth > 0) depth--;
+    else if (ch === "," && depth === 0) {
+      parts.push(inner.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(inner.slice(start).trim());
+  return parts.filter((p) => /^[a-zA-Z_][a-zA-Z0-9_$]*$/.test(p));
+}
+
 async function handleCreatePartitionedTable(
   adapter: PostgresAdapter,
   params: unknown,
@@ -163,11 +191,7 @@ async function handleCreatePartitionedTable(
   const { name, schema, columns, partitionBy, partitionKey, primaryKey, ifNotExists } =
     parsed;
   const resolvedName = name ?? "";
-  const partitionKeyColumns = (partitionKey ?? "")
-    .replace(/^\(|\)$/g, "")
-    .split(",")
-    .map((col) => col.trim())
-    .filter((col) => col.length > 0);
+  const partitionKeyColumns = splitPartitionKeyColumns(partitionKey ?? "");
 
   const pkError = validatePartitionPrimaryKey(
     partitionKeyColumns,

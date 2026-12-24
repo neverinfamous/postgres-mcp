@@ -139,7 +139,7 @@ async function handleStatsCorrelation(
       limit,
     } = StatsCorrelationSchema.parse(params);
     const schemaName = schema ?? "public";
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const col1 = column1 ?? "";
@@ -313,7 +313,7 @@ async function handleStatsRegression(
       limit,
     } = StatsRegressionSchema.parse(params);
     const schemaName = schema ?? "public";
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     const xCol = xColumn ?? "";

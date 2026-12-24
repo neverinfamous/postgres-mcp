@@ -179,7 +179,7 @@ async function handleStatsHypothesis(
       schema, where, params: queryParams, groupBy, limit,
     } = StatsHypothesisSchema.parse(params);
     const schemaName = schema ?? "public";
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
     await validateNumericColumn(adapter, table, column, schemaName);

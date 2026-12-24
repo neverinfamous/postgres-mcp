@@ -158,7 +158,14 @@ function preprocessIntersectionParams(input: unknown): unknown {
   const result: Record<string, unknown> = { ...processed };
 
   if (isRecord(result["geometry"])) {
-    result["geometry"] = JSON.stringify(result["geometry"]);
+    const check = safeUnknownRecordSchema().safeParse(result["geometry"]);
+    if (check.success) {
+      try {
+        result["geometry"] = JSON.stringify(check.data);
+      } catch {
+        // Leave non-serializable value for Zod validation to reject cleanly
+      }
+    }
   }
 
   return result;

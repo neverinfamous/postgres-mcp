@@ -61,10 +61,10 @@ export async function fetchForeignKeys(
       c.conname AS constraint_name,
       src_ns.nspname AS from_schema,
       src_t.relname AS from_table,
-      array_agg(DISTINCT src_a.attname ORDER BY src_a.attname) AS from_columns,
+      array_agg(src_a.attname ORDER BY k.ord) AS from_columns,
       ref_ns.nspname AS to_schema,
       ref_t.relname AS to_table,
-      array_agg(DISTINCT ref_a.attname ORDER BY ref_a.attname) AS to_columns,
+      array_agg(ref_a.attname ORDER BY k.ord) AS to_columns,
       CASE c.confdeltype
         WHEN 'a' THEN 'NO ACTION' WHEN 'r' THEN 'RESTRICT'
         WHEN 'c' THEN 'CASCADE' WHEN 'n' THEN 'SET NULL'

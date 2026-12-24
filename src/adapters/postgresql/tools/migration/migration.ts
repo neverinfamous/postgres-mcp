@@ -162,10 +162,10 @@ export function createMigrationRecordTool(
 
         const resultRows = result.rows ?? [];
         if (resultRows.length === 0) {
-          return {
-            success: false,
-            error: "Failed to insert migration record.",
-          };
+          return formatHandlerErrorResponse(
+            new Error("Failed to insert migration record."),
+            { tool: "pg_migration_record" },
+          );
         }
         const row = resultRows[0] ?? {};
         return {
@@ -253,10 +253,10 @@ async function executeMigrationApplyTx(
 
     const resultRows = result.rows ?? [];
     if (resultRows.length === 0) {
-      return {
-        success: false,
-        error: "Migration was applied but failed to insert tracking record.",
-      };
+      return formatHandlerErrorResponse(
+        new Error("Migration was applied but failed to insert tracking record."),
+        { tool: "pg_migration_apply" },
+      );
     }
     return { success: true, record: formatRecord(resultRows[0] ?? {}) };
   } catch (err: unknown) {

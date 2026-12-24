@@ -194,6 +194,15 @@ export const CreatePartitionSchema = z.preprocess(
     hashRemainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
   }).refine(
     (data) =>
+      data.modulus === undefined ||
+      data.remainder === undefined ||
+      data.remainder < data.modulus,
+    {
+      error: "remainder must be strictly less than modulus",
+      path: ["remainder"],
+    },
+  ).refine(
+    (data) =>
       data.parent !== undefined ||
       data.parentTable !== undefined ||
       data.table !== undefined,
@@ -280,6 +289,15 @@ export const AttachPartitionSchema = z.preprocess(
     remainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
     hashRemainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
   }).refine(
+    (data) =>
+      data.modulus === undefined ||
+      data.remainder === undefined ||
+      data.remainder < data.modulus,
+    {
+      error: "remainder must be strictly less than modulus",
+      path: ["remainder"],
+    },
+  ).refine(
     (data) =>
       data.parent !== undefined ||
       data.parentTable !== undefined ||

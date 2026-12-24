@@ -153,13 +153,18 @@ function buildForValuesClause(result: Record<string, unknown>): void {
     return;
   }
 
+  const mod = result["modulus"];
+  const rem = result["remainder"];
   if (
-    (typeof result["modulus"] === "number" ||
-      typeof result["modulus"] === "string") &&
-    (typeof result["remainder"] === "number" ||
-      typeof result["remainder"] === "string")
+    typeof mod === "number" &&
+    typeof rem === "number" &&
+    Number.isSafeInteger(mod) &&
+    Number.isSafeInteger(rem) &&
+    mod >= 1 &&
+    rem >= 0 &&
+    rem < mod
   ) {
-    result["forValues"] = `WITH (MODULUS ${String(result["modulus"])}, REMAINDER ${String(result["remainder"])})`;
+    result["forValues"] = `WITH (MODULUS ${String(mod)}, REMAINDER ${String(rem)})`;
     return;
   }
 

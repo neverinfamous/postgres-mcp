@@ -116,18 +116,6 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
       "Both query and table parameters provided. Using query parameter (table ignored).";
   }
 
-  if (
-    input.limit !== undefined &&
-    (!Number.isInteger(input.limit) || input.limit < 0)
-  ) {
-    ctx.addIssue({
-      code: "custom",
-      message: "Validation error: limit must be a non-negative integer",
-      path: ["limit"],
-    });
-    return z.NEVER;
-  }
-
   // Resolve effective limit:
   // - undefined = use DEFAULT_EXPORT_LIMIT (500)
   // - 0 = MAX_EXPORT_LIMIT (10000)

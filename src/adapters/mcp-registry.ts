@@ -385,7 +385,7 @@ export function registerAdapterResources(
   server: McpServer,
 ): void {
   const resources = adapter.getResourceDefinitions();
-  metrics.preRegisterResources(resources.map((r) => r.uri));
+  metrics.preRegisterResources(resources.map((r) => normalizeResourceMetricUri(r.uri)));
   for (const resource of resources) {
     registerSingleResource(adapter, server, resource);
   }

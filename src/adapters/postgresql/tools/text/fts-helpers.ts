@@ -238,13 +238,13 @@ export function finalizeFtsRows(
     };
   }
 
+  const hasMore = cleanedRows.length > plan.limitVal;
+  const rows = hasMore ? cleanedRows.slice(0, plan.limitVal) : cleanedRows;
   const truncated =
-    windowTotal !== undefined
-      ? windowTotal > plan.limitVal
-      : cleanedRows.length > plan.limitVal;
+    windowTotal !== undefined ? windowTotal > plan.limitVal : hasMore;
   return {
-    rows: cleanedRows,
-    count: cleanedRows.length,
+    rows,
+    count: rows.length,
     truncated,
     ...(truncated ? { nextCursor: encodeOffsetCursor(plan.limitVal) } : {}),
     ...(windowTotal !== undefined ? { windowTotal } : {}),

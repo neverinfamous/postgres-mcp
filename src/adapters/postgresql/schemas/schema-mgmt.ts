@@ -179,7 +179,7 @@ export const CreateSequenceSchema = z.preprocess(
       ),
       cache: z.preprocess(
         coerceStrictNumber,
-        z.number().int().min(1).refine(Number.isSafeInteger, "cache must be a positive safe integer").optional(),
+        z.number().int().min(1).max(2_147_483_647).refine(Number.isSafeInteger, "cache must be a positive safe integer").optional(),
       ),
       cycle: z.boolean().optional(),
       ownedBy: z.string().optional(),

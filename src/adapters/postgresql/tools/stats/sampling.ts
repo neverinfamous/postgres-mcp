@@ -189,7 +189,7 @@ async function handleStatsSampling(
     const schemaName = schema ?? "public";
     await validateTableExists(adapter, table, schemaName);
 
-    const schemaPrefix = schema ? `"${schema}".` : "";
+    const schemaPrefix = `"${schemaName}".`;
     const columns =
       select && select.length > 0
         ? sanitizeIdentifiers(select).join(", ")

@@ -4,9 +4,10 @@
 
 import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type {
-  ToolDefinition,
-  RequestContext,
+import {
+  ValidationError,
+  type ToolDefinition,
+  type RequestContext,
 } from "../../../../types/index.js";
 
 import { readOnly } from "../../../../utils/annotations.js";
@@ -107,6 +108,21 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
 
 // ─── pg_bloat_check ──────────────────────────────────────────────────────────
 
+function parseBloatTarget(
+  table: string | undefined,
+  schema: string | undefined,
+): { tableName: string | undefined; schemaName: string | undefined } {
+  if (!table?.includes(".")) return { tableName: table, schemaName: schema };
+  const parts = table.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new ValidationError(`Invalid table identifier "${table}": expected "table" or "schema.table"`);
+  }
+  if (schema !== undefined && schema !== parts[0]) {
+    throw new ValidationError(`Conflicting schema "${schema}" and qualified table "${table}"`);
+  }
+  return { tableName: parts[1], schemaName: parts[0] };
+}
+
 export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_bloat_check",
@@ -120,15 +136,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = BloatCheckSchema.parse(params);
-        let tableName = parsed.table;
-        let schemaName = parsed.schema;
-        if (tableName?.includes(".")) {
-          const parts = tableName.split(".");
-          if (parts.length === 2 && parts[0] && parts[1]) {
-            schemaName = schemaName ?? parts[0];
-            tableName = parts[1];
-          }
-        }
+        const { tableName, schemaName } = parseBloatTarget(parsed.table, parsed.schema);
         let whereClause = "n_dead_tup > 0";
         if (!schemaName && !tableName) {
           whereClause +=

@@ -172,7 +172,7 @@ async function handleLtreeQuery(
   const queryMode = mode ?? "descendants";
   const qualifiedTable = sanitizeTableName(table, schemaName);
   const quotedCol = sanitizeIdentifier(column);
-  const effectiveLimit = limit ?? 1000;
+  const effectiveLimit = limit;
   if (!Number.isSafeInteger(effectiveLimit) || effectiveLimit < 1 || effectiveLimit > 10_000) {
     throw new ValidationError("limit must be an integer between 1 and 10000", { limit });
   }

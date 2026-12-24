@@ -85,11 +85,7 @@ function validateSafeSqlFragmentTokens(
   if (trimmed === "" || trimmed.includes("\x00")) {
     throw new ValidationError(`Invalid ${label}: must be a non-empty SQL expression`);
   }
-  if (trimmed.includes("--") || trimmed.includes("/*") || trimmed.includes("*/")) {
-    throw new ValidationError(`Invalid ${label}: SQL comments are not permitted`);
-  }
-
-  const tokens = tokenizePgSql(trimmed, { maxBytes: MAX_WHERE_BYTES });
+  const tokens = tokenizePgSql(trimmed, { maxBytes: MAX_WHERE_BYTES, forbidComments: true });
   if (tokens.length === 0) {
     throw new ValidationError(`Invalid ${label}: must be a non-empty SQL expression`);
   }

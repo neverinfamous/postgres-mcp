@@ -5,7 +5,7 @@
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";
-import type { RequestContext } from "../../../../types/index.js";
+import { ValidationError, type RequestContext } from "../../../../types/index.js";
 import { logger } from "../../../../utils/logger.js";
 import {
   fenceUntrustedContent,
@@ -34,9 +34,17 @@ export function parseDumpTarget(
 ): { schemaName: string; tableName: string } {
   if (table.includes(".")) {
     const parts = table.split(".");
-    if (parts.length === 2 && parts[0] && parts[1]) {
-      return { schemaName: parts[0], tableName: parts[1] };
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new ValidationError(
+        `Invalid table identifier "${table}": expected "table" or "schema.table"`,
+      );
     }
+    if (schema !== undefined && schema !== parts[0]) {
+      throw new ValidationError(
+        `Conflicting schema "${schema}" and qualified table "${table}"`,
+      );
+    }
+    return { schemaName: parts[0], tableName: parts[1] };
   }
   return { schemaName: schema ?? "public", tableName: table };
 }
@@ -389,16 +397,22 @@ export async function fetchOwnedSequencesDdl(
   tableName: string,
 ): Promise<string> {
   const res = await adapter.executeQuery(
-    `SELECT s.relname as seq_name FROM pg_class s
+    `SELECT s.relname as seq_name, sn.nspname as seq_schema FROM pg_class s
+     JOIN pg_namespace sn ON sn.oid = s.relnamespace
      JOIN pg_depend d ON d.objid = s.oid JOIN pg_class t ON d.refobjid = t.oid
      JOIN pg_namespace n ON t.relnamespace = n.oid
-     WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
+     WHERE s.relkind = 'S' AND d.classid = 'pg_class'::regclass
+       AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a', 'i')
+       AND t.relname = $1 AND n.nspname = $2`,
     [tableName, schemaName],
   );
   return (res.rows ?? [])
     .map(
-      (r) =>
-        `CREATE SEQUENCE IF NOT EXISTS ${sanitizeTableName(String(r["seq_name"]), schemaName)};\n`,
+      (r) => {
+        const seqSchema =
+          typeof r["seq_schema"] === "string" ? r["seq_schema"] : schemaName;
+        return `CREATE SEQUENCE IF NOT EXISTS ${sanitizeTableName(String(r["seq_name"]), seqSchema)};\n`;
+      },
     )
     .join("");
 }

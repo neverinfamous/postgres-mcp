@@ -124,7 +124,7 @@ export function createBatchProgressReporter(
   if (ctx === undefined || total <= 0) {
     return () => Promise.resolve();
   }
-  const step = Math.max(1, Math.trunc(throttle));
+  const step = Number.isFinite(throttle) ? Math.max(1, Math.trunc(throttle)) : 10;
   let lastReported = 0;
 
   return async (current: number, message?: string) => {

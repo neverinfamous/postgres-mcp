@@ -213,6 +213,12 @@ function parsePathExistenceFilter(
     );
   }
 
+  if (filter.includes("[")) {
+    return {
+      where: `jsonb_path_exists(doc, $${String(paramOffset + 1)}::jsonpath)`,
+      params: [filter],
+    };
+  }
   const pathParts = filter.substring(2).split(".");
   if (
     pathParts.length === 1 &&

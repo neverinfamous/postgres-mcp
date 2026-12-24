@@ -1609,9 +1609,9 @@ describe("preprocessTextParams", () => {
       column: "body",
       schema: "explicit",
     }) as Record<string, unknown>;
-    // Table is still parsed but schema is preserved
+    // Conflicting embedded schema is preserved (never silently discarded)
     expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("articles");
+    expect(result.table).toBe("other.articles");
   });
 });
 
@@ -1736,7 +1736,7 @@ describe("preprocessJsonbParams", () => {
       schema: "explicit",
     }) as Record<string, unknown>;
     expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("events");
+    expect(result.table).toBe("other.events");
   });
 });
 

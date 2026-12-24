@@ -50,6 +50,49 @@ import {
   parseRowVersion,
 } from "./versioning-helpers.js";
 
+async function executeEnableVersioningDdl(
+  adapter: PostgresAdapter,
+  qualifiedTable: string,
+  quotedColumn: string,
+  quotedFn: string,
+  quotedTrg: string,
+): Promise<void> {
+  const txId = await adapter.beginTransaction();
+  try {
+    const client = adapter.getTransactionConnection(txId);
+    if (!client) {
+      throw new Error("Transaction connection unavailable for pg_enable_versioning");
+    }
+    await adapter.executeOnConnection(
+      client,
+      `ALTER TABLE ${qualifiedTable} ADD COLUMN IF NOT EXISTS ${quotedColumn} BIGINT NOT NULL DEFAULT 1`,
+    );
+    const occTag = `$occ_${randomBytes(6).toString("hex")}$`;
+    await adapter.executeOnConnection(
+      client,
+      `CREATE OR REPLACE FUNCTION ${quotedFn}() RETURNS TRIGGER LANGUAGE plpgsql AS ${occTag}
+BEGIN
+  -- [INVARIANT]: Compute version from OLD (not NEW) so pg_conditional_update's SET clause and this trigger never double-increment.
+  NEW.${quotedColumn} := COALESCE(OLD.${quotedColumn}, 0) + 1;
+  RETURN NEW;
+END;
+${occTag}`,
+    );
+    await adapter.executeOnConnection(
+      client,
+      `DROP TRIGGER IF EXISTS ${quotedTrg} ON ${qualifiedTable}`,
+    );
+    await adapter.executeOnConnection(
+      client,
+      `CREATE TRIGGER ${quotedTrg} BEFORE UPDATE ON ${qualifiedTable} FOR EACH ROW EXECUTE FUNCTION ${quotedFn}()`,
+    );
+    await adapter.commitTransaction(txId);
+  } catch (ddlErr: unknown) {
+    await adapter.rollbackTransaction(txId).catch(() => undefined);
+    throw ddlErr;
+  }
+}
+
 export function createEnableVersioningTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -83,24 +126,12 @@ export function createEnableVersioningTool(
         );
         const alreadyEnabled = (colCheck.rows?.length ?? 0) > 0;
 
-        await adapter.executeWriteQuery(
-          `ALTER TABLE ${qualifiedTable} ADD COLUMN IF NOT EXISTS ${quotedColumn} BIGINT NOT NULL DEFAULT 1`,
-        );
-        const occTag = `$occ_${randomBytes(6).toString("hex")}$`;
-        await adapter.executeWriteQuery(
-          `CREATE OR REPLACE FUNCTION ${quotedFn}() RETURNS TRIGGER LANGUAGE plpgsql AS ${occTag}
-BEGIN
-  -- [INVARIANT]: Compute version from OLD (not NEW) so pg_conditional_update's SET clause and this trigger never double-increment.
-  NEW.${quotedColumn} := COALESCE(OLD.${quotedColumn}, 0) + 1;
-  RETURN NEW;
-END;
-${occTag}`,
-        );
-        await adapter.executeWriteQuery(
-          `DROP TRIGGER IF EXISTS ${quotedTrg} ON ${qualifiedTable}`,
-        );
-        await adapter.executeWriteQuery(
-          `CREATE TRIGGER ${quotedTrg} BEFORE UPDATE ON ${qualifiedTable} FOR EACH ROW EXECUTE FUNCTION ${quotedFn}()`,
+        await executeEnableVersioningDdl(
+          adapter,
+          qualifiedTable,
+          quotedColumn,
+          quotedFn,
+          quotedTrg,
         );
 
         return {
@@ -147,16 +178,30 @@ export function createDisableVersioningTool(
         const quotedFn = `${quotedSchema}.${sanitizeIdentifier(functionName)}`;
         const quotedTrg = sanitizeIdentifier(triggerName);
 
-        await adapter.executeWriteQuery(
-          `DROP TRIGGER ${ifExistsSql}${quotedTrg} ON ${qualifiedTable}`,
-        );
-        await adapter.executeWriteQuery(
-          `DROP FUNCTION ${ifExistsSql}${quotedFn}()`,
-        );
-        if (parsed.dropColumn) {
-          await adapter.executeWriteQuery(
-            `ALTER TABLE ${qualifiedTable} DROP COLUMN ${ifExistsSql}${quotedColumn}`,
+        const txId = await adapter.beginTransaction();
+        try {
+          const client = adapter.getTransactionConnection(txId);
+          if (!client) {
+            throw new Error("Transaction connection unavailable for pg_disable_versioning");
+          }
+          await adapter.executeOnConnection(
+            client,
+            `DROP TRIGGER ${ifExistsSql}${quotedTrg} ON ${qualifiedTable}`,
           );
+          await adapter.executeOnConnection(
+            client,
+            `DROP FUNCTION ${ifExistsSql}${quotedFn}()`,
+          );
+          if (parsed.dropColumn) {
+            await adapter.executeOnConnection(
+              client,
+              `ALTER TABLE ${qualifiedTable} DROP COLUMN ${ifExistsSql}${quotedColumn}`,
+            );
+          }
+          await adapter.commitTransaction(txId);
+        } catch (ddlErr: unknown) {
+          await adapter.rollbackTransaction(txId).catch(() => undefined);
+          throw ddlErr;
         }
 
         return {
@@ -264,11 +309,13 @@ async function executeConditionalUpdate(
   const versionParamIdx = filterSpec.nextParamIndex;
   const returningSql =
     parsed.returning && parsed.returning.length > 0
-      ? sanitizeIdentifiers(
-          parsed.returning.includes(parsed.column)
-            ? parsed.returning
-            : [...parsed.returning, parsed.column],
-        ).join(", ")
+      ? parsed.returning.includes("*")
+        ? "*"
+        : sanitizeIdentifiers(
+            parsed.returning.includes(parsed.column)
+              ? parsed.returning
+              : [...parsed.returning, parsed.column],
+          ).join(", ")
       : "*";
 
   const updateSql = `UPDATE ${qualifiedTable} SET ${setSpec.setClause} WHERE ${filterSpec.whereClause} AND ${quotedVersion} = $${String(versionParamIdx)} RETURNING ${returningSql}`;

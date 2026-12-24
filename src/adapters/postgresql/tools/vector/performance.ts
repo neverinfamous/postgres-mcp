@@ -17,7 +17,8 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { asNumber, asOptionalString } from "../../../../utils/type-guards.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
+import { createResponseFenceNonce, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { sanitizeAndFenceSqlField } from "../schema/catalog-helpers.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
@@ -74,8 +75,10 @@ async function resolveTestVector(
         source: "auto-generated from first row",
       };
     }
-  } catch {
-    // Silently ignore - benchmark just won't be available
+  } catch (err: unknown) {
+    logger.debug("Auto-sampling test vector failed; benchmark unavailable", {
+      error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
+    });
   }
   return { testVector: undefined, source: undefined };
 }
@@ -106,7 +109,7 @@ async function runPerformanceBenchmark(
     throw error;
   }
 
-  const vectorPattern = /\[[\d.,\s-e]+\]'::vector/g;
+  const vectorPattern = /\[[\d.,\s+\-eE]+\]'::vector/g;
   const rows = (benchResult.rows ?? []).map((row: Record<string, unknown>) => {
     const planLine = asOptionalString(row["QUERY PLAN"]);
     if (planLine !== undefined) {

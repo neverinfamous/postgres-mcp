@@ -73,7 +73,7 @@ export function createStatsOutliersTool(
         }
 
         const schemaName = schema ?? "public";
-        const schemaPrefix = schema ? `"${schema}".` : "";
+        const schemaPrefix = `"${schemaName}".`;
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         await validateNumericColumn(adapter, table, column, schemaName);

@@ -52,7 +52,7 @@ export const PgBouncerClientsSchema = z.preprocess(
       database: z.string().max(63).optional(),
       user: z.string().max(63).optional(),
       state: z.string().max(32).optional(),
-      limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(200).optional()),
+      limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(200).refine(Number.isSafeInteger).optional()),
     })
     .strict(),
 );
@@ -72,7 +72,7 @@ export const PgBouncerServersSchema = z.preprocess(
     .object({
       database: z.string().max(63).optional(),
       state: z.string().max(32).optional(),
-      limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(200).optional()),
+      limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(200).refine(Number.isSafeInteger).optional()),
     })
     .strict(),
 );

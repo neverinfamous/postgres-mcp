@@ -56,13 +56,11 @@ export function preprocessTextParams(input: unknown): unknown {
     result["columns"] = [result["column"]];
   }
 
-  // Parse schema.table format (explicit schema takes priority)
+  // Parse schema.table format only when schema is unset (never discard conflicting embedded schema)
   if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
-    if (parts.length === 2 && parts[0] && parts[1]) {
-      if (result["schema"] === undefined) {
-        result["schema"] = parts[0];
-      }
+    if (parts.length === 2 && parts[0] && parts[1] && result["schema"] === undefined) {
+      result["schema"] = parts[0];
       result["table"] = parts[1];
     }
   }

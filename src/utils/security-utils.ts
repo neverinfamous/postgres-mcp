@@ -95,7 +95,7 @@ function assertValidIoPathSyntax(
   if (options.validateExtension === true) {
     const exts = options.allowedExtensions ?? DEFAULT_IO_EXTENSIONS;
     const lowerBase = base.toLowerCase();
-    if (!exts.some((ext) => lowerBase.endsWith(ext))) {
+    if (!exts.some((ext) => lowerBase.endsWith(ext.toLowerCase()))) {
       throw new IoPathError(
         `Security: Invalid file extension. Allowed extensions are: ${exts.join(", ")}`,
       );
@@ -249,17 +249,21 @@ export function parseAllowedIoRoots(
   try {
     if (raw.trim().startsWith("[")) {
       const parsed: unknown = JSON.parse(raw);
-      if (
-        !Array.isArray(parsed) ||
-        parsed.length === 0 ||
-        !parsed.every(
-          (p): p is string =>
-            typeof p === "string" && p.trim() !== "" && isAbsolute(p.trim()),
-        )
-      ) {
+      if (!Array.isArray(parsed) || parsed.length === 0) {
         throw new ConfigurationError("Must be a JSON array of absolute paths");
       }
-      paths = (parsed as readonly string[]).map((p) => p.trim());
+      const normalized: string[] = [];
+      for (const item of parsed) {
+        if (
+          typeof item !== "string" ||
+          item.trim() === "" ||
+          !isAbsolute(item.trim())
+        ) {
+          throw new ConfigurationError("Must be a JSON array of absolute paths");
+        }
+        normalized.push(item.trim());
+      }
+      paths = normalized;
     } else {
       paths = raw
         .split(",")

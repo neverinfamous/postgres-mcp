@@ -164,8 +164,11 @@ async function handleQueryPlanCompare(
     const cost1 = getPlanTotalCost(plan1);
     const cost2 = getPlanTotalCost(plan2);
     const costDifference =
-      plan1 !== undefined && plan2 !== undefined
-        ? Number(cost1) - Number(cost2)
+      typeof cost1 === "number" &&
+      typeof cost2 === "number" &&
+      Number.isFinite(cost1) &&
+      Number.isFinite(cost2)
+        ? cost1 - cost2
         : null;
     const recommendation = buildCostRecommendation(costDifference);
     const nonce = createResponseFenceNonce();

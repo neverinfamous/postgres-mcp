@@ -28,8 +28,25 @@ const sessionOwners = new WeakMap<
   NodeStreamableHTTPServerTransport,
   string | null
 >();
-let inFlightSessionCount = 0;
-const inFlightByPrincipal = new Map<string, number>();
+interface InFlightQuotaState {
+  count: number;
+  byPrincipal: Map<string, number>;
+}
+// [INVARIANT]: Scope in-flight session quotas per `transports` Map via WeakMap so concurrent instances never share quotas and Maps remain GC-eligible.
+const inFlightByTransports = new WeakMap<
+  Map<string, NodeStreamableHTTPServerTransport>,
+  InFlightQuotaState
+>();
+function getInFlightState(
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
+): InFlightQuotaState {
+  let state = inFlightByTransports.get(transports);
+  if (!state) {
+    state = { count: 0, byPrincipal: new Map<string, number>() };
+    inFlightByTransports.set(transports, state);
+  }
+  return state;
+}
 
 function currentSessionPrincipal(): string | null {
   const authCtx = getAuthContext();
@@ -196,8 +213,9 @@ function tryReserveInFlightSession(
   transports: Map<string, NodeStreamableHTTPServerTransport>,
   sessionManager: StreamableSessionManager | undefined,
 ): boolean {
+  const state = getInFlightState(transports);
   if (
-    transports.size + inFlightSessionCount >= MAX_STREAMABLE_SESSIONS ||
+    transports.size + state.count >= MAX_STREAMABLE_SESSIONS ||
     sessionManager?.isFull() === true
   ) {
     writeJsonRpcError(
@@ -211,7 +229,7 @@ function tryReserveInFlightSession(
   const activeForPrincipal =
     sessionManager?.getPrincipalCount(creatorPrincipal) ?? 0;
   const inFlightForPrincipal =
-    creatorPrincipal !== null ? (inFlightByPrincipal.get(creatorPrincipal) ?? 0) : 0;
+    creatorPrincipal !== null ? (state.byPrincipal.get(creatorPrincipal) ?? 0) : 0;
   if (activeForPrincipal + inFlightForPrincipal >= MAX_SESSIONS_PER_PRINCIPAL) {
     writeJsonRpcError(
       res,
@@ -221,19 +239,23 @@ function tryReserveInFlightSession(
     );
     return false;
   }
-  inFlightSessionCount += 1;
+  state.count += 1;
   if (creatorPrincipal !== null) {
-    inFlightByPrincipal.set(creatorPrincipal, inFlightForPrincipal + 1);
+    state.byPrincipal.set(creatorPrincipal, inFlightForPrincipal + 1);
   }
   return true;
 }
 
-function releaseInFlightSession(creatorPrincipal: string | null): void {
-  inFlightSessionCount = Math.max(0, inFlightSessionCount - 1);
+function releaseInFlightSession(
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
+  creatorPrincipal: string | null,
+): void {
+  const state = getInFlightState(transports);
+  state.count = Math.max(0, state.count - 1);
   if (creatorPrincipal !== null) {
-    const remaining = (inFlightByPrincipal.get(creatorPrincipal) ?? 1) - 1;
-    if (remaining <= 0) inFlightByPrincipal.delete(creatorPrincipal);
-    else inFlightByPrincipal.set(creatorPrincipal, remaining);
+    const remaining = (state.byPrincipal.get(creatorPrincipal) ?? 1) - 1;
+    if (remaining <= 0) state.byPrincipal.delete(creatorPrincipal);
+    else state.byPrincipal.set(creatorPrincipal, remaining);
   }
 }
 
@@ -298,7 +320,7 @@ async function initializeStreamableSession(
     }
     throw err;
   } finally {
-    releaseInFlightSession(creatorPrincipal);
+    releaseInFlightSession(transports, creatorPrincipal);
   }
   await closeUninitializedTransport(
     newTransport,

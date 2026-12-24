@@ -19,6 +19,7 @@ import {
   sanitizeTableName,
   validateIdentifier,
 } from "../utils/identifiers.js";
+import { tokenizePgSql } from "../utils/pg-sql-lexer.js";
 
 /** Tools that trigger pre-mutation snapshots, mapped to target/schema argument keys. */
 export const SNAPSHOT_TOOL_ARGS: Record<
@@ -77,6 +78,43 @@ export const MAX_SAMPLE_ROWS = 100;
 /** Default max data size for snapshot data capture (50 MB) */
 export const DEFAULT_MAX_DATA_SIZE_BYTES = 50 * 1024 * 1024;
 
+function formatSequenceRefFromDefault(
+  defaultValue: string,
+  schemaName: string,
+): string | null {
+  const tokens = tokenizePgSql(defaultValue);
+  for (let i = 0; i + 2 < tokens.length; i++) {
+    const fn = tokens[i];
+    const lp = tokens[i + 1];
+    const arg = tokens[i + 2];
+    if (
+      fn?.kind !== "word" ||
+      fn.lower !== "nextval" ||
+      lp?.kind !== "lparen" ||
+      arg?.kind !== "string"
+    ) {
+      continue;
+    }
+    const refTokens = tokenizePgSql(arg.raw);
+    const t0 = refTokens[0];
+    const t1 = refTokens[1];
+    const t2 = refTokens[2];
+    if (refTokens.length === 1 && (t0?.kind === "word" || t0?.kind === "ident")) {
+      return `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(schemaName)}.${quoteCatalogIdentifier(t0.raw)};\n`;
+    }
+    if (
+      refTokens.length === 3 &&
+      (t0?.kind === "word" || t0?.kind === "ident") &&
+      t1?.kind === "dot" &&
+      (t2?.kind === "word" || t2?.kind === "ident")
+    ) {
+      return `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(t0.raw)}.${quoteCatalogIdentifier(t2.raw)};\n`;
+    }
+    return null;
+  }
+  return null;
+}
+
 function extractSequenceFallbackDdls(
   columns: {
     name: string;
@@ -92,14 +130,8 @@ function extractSequenceFallbackDdls(
       typeof col.defaultValue === "string" &&
       col.defaultValue.includes("nextval(")
     ) {
-      const match = /nextval\('([^']+)'::regclass\)/.exec(col.defaultValue);
-      if (match?.[1]) {
-        const rawRef = match[1].replace(/"/g, "");
-        const dotIdx = rawRef.lastIndexOf(".");
-        const seqSchema = dotIdx >= 0 ? rawRef.slice(0, dotIdx) : schemaName;
-        const seqName = dotIdx >= 0 ? rawRef.slice(dotIdx + 1) : rawRef;
-        ddls += `CREATE SEQUENCE IF NOT EXISTS ${quoteCatalogIdentifier(seqSchema)}.${quoteCatalogIdentifier(seqName)};\n`;
-      }
+      const ddl = formatSequenceRefFromDefault(col.defaultValue, schemaName);
+      if (ddl !== null) ddls += ddl;
     }
   }
   return ddls;

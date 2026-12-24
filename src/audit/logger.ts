@@ -376,7 +376,7 @@ export class AuditLogger {
     checked: boolean;
     stat: Stats | null;
   }> {
-    if (this.stderrMode || !this.config.maxSizeBytes) {
+    if (this.stderrMode || !Number.isFinite(this.config.maxSizeBytes) || this.config.maxSizeBytes <= 0) {
       return { checked: false, stat: null };
     }
     try {
@@ -393,6 +393,8 @@ export class AuditLogger {
       await runSequential([4, 3, 2, 1], async (i) => {
         const oldFile = `${this.config.logPath}.${String(i)}`;
         const newFile = `${this.config.logPath}.${String(i + 1)}`;
+        await this.assertNotSymlink(oldFile);
+        await this.assertNotSymlink(newFile);
         try {
           await rename(oldFile, newFile);
         } catch (err: unknown) {

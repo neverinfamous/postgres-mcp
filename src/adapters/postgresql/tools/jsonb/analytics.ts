@@ -328,6 +328,16 @@ async function queryTopJsonbKeys(
   }
 }
 
+function fenceTopJsonbKeys(
+  topKeys: readonly { key: string; frequency: number }[],
+): { key: string; frequency: number }[] {
+  const nonce = createResponseFenceNonce();
+  return topKeys.map((entry) => ({
+    ...entry,
+    key: fenceMetadataComment(entry.key, nonce),
+  }));
+}
+
 async function handleJsonbStats(
   adapter: PostgresAdapter,
   params: unknown,
@@ -402,7 +412,7 @@ async function handleJsonbStats(
 
     const response: Record<string, unknown> = { success: true, sqlNullCount };
     if (basicsNormalized) response["basics"] = basicsNormalized;
-    if (topKeys.length > 0) response["topKeys"] = topKeys;
+    if (topKeys.length > 0) response["topKeys"] = fenceTopJsonbKeys(topKeys);
     if (typeDistribution.length > 0) {
       response["typeDistribution"] = typeDistribution;
     }

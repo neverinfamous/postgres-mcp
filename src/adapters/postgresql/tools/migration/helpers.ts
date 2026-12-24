@@ -127,6 +127,7 @@ export interface FormattedRecord {
   migrationHash: string;
   sourceSystem: string | null;
   status: string;
+  hasRollback?: boolean;
   errorInformation?: string | null;
 }
 
@@ -145,6 +146,9 @@ export function formatRecord(row: Record<string, unknown>): FormattedRecord {
     migrationHash: asString(row["migration_hash"]),
     sourceSystem: asNullableString(row["source_system"]),
     status: asString(row["status"]),
+    ...(row["has_rollback"] !== undefined
+      ? { hasRollback: Boolean(row["has_rollback"]) }
+      : {}),
     ...(row["error_information"] !== undefined
       ? {
           errorInformation: asNullableString(row["error_information"]),
