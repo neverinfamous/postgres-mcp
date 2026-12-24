@@ -15,10 +15,10 @@
 #### Deterministic Checklist
 1. `pg_replication_status({})` → verify `{role: "primary"|"replica"}`
 2. `pg_recovery_status({})` → verify `{in_recovery: boolean}`
-3. `pg_replication_lag({limit: 10})` → verify `{role}` and lag fields
-4. `pg_replication_slots({slotType: "all"})` → verify `{slots, count, activeCount, inactiveCount}`
-5. `pg_wal_status({})` → verify `{inRecovery, wal, archiver, settings}`
-6. `pg_wal_receiver({})` → verify `{active: boolean, receiver}` and zero plaintext passwords in `conninfo`
-7. `pg_logical_replication({})` → verify `{publications, subscriptions, publicationCount, subscriptionCount}` and redacted `subconninfo`
-8. 🔴 `pg_replication_slots({slotType: "invalid"})` → verify structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}`
-9. 🔴 `pg_replication_lag({limit: -1})` → verify structured handler error `{success: false, error, code, category, recoverable}` (Zod bounds check; `{}` defaults cleanly on optional tools)
+3. `pg_replication_lag({})` → verify `{role, replicas, maxReplayLagBytes}` on primary (or `{role, replayLagSeconds, maxReplayLagBytes, receiveLsn, replayLsn}` on replica; optional filter is `applicationName`, not `limit`)
+4. `pg_replication_slots({})` → verify `{slots, count, activeCount, inactiveCount}` (omit `slotType` for all; valid `slotType` values are `"physical" | "logical"`)
+5. `pg_wal_status({})` → verify `{role, currentLsn, currentWalFile, walStats, archiverStats}`
+6. `pg_wal_receiver({})` → verify `{inRecovery: boolean, configured: boolean, receiver}` and zero plaintext passwords in `conninfo`
+7. `pg_logical_replication({})` → verify `{publications, publicationTables, subscriptions, subscriptionStats}` and redacted `subconninfo`
+8. 🔴 `pg_replication_slots({slotType: "invalid"})` → verify MCP SDK input validation error (enum constraint `"physical" | "logical"` on `ReplicationSlotsSchemaBase`)
+9. 🔴 `pg_replication_slots({limit: -1})` → verify structured handler error `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (Zod bounds check; `{}` defaults cleanly on optional tools)
