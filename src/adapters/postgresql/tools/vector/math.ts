@@ -55,7 +55,6 @@ export function createVectorDistanceTool(
           };
         }
 
-        // Validate dimension match before query
         if (parsed.vector1.length !== parsed.vector2.length) {
           return new PostgresMcpError(
             `Vector dimensions must match: vector1 has ${String(parsed.vector1.length)} dimensions, vector2 has ${String(parsed.vector2.length)} dimensions`,
@@ -132,7 +131,6 @@ export function createVectorNormalizeTool(): ToolDefinition {
       try {
         const parsed = NormalizeSchemaBase.parse(params ?? {});
 
-        // Validate required param
         if (!parsed.vector) {
           return Promise.resolve({
             success: false,
@@ -147,7 +145,6 @@ export function createVectorNormalizeTool(): ToolDefinition {
           parsed.vector.reduce((sum, x) => sum + x * x, 0),
         );
 
-        // Check for zero vector
         if (magnitude === 0) {
           return Promise.resolve({
             success: false,

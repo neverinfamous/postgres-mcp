@@ -69,7 +69,7 @@ export interface ToolAnnotations {
 }
 
 /**
- * MCP Tool Icon (SDK 1.25+)
+ * MCP Tool Icon (MCP SDK v2.5+)
  * Visual representation of a tool for display in client UIs.
  */
 export interface ToolIcon {
@@ -94,7 +94,7 @@ export interface ToolDefinition {
   /** Tool group for filtering */
   group: ToolGroup;
 
-  /** Searchable tags for tool discovery (used by lazy hydration) */
+  /** Searchable tags for tool discovery */
   tags?: string[];
 
   /** Zod schema for input validation */
@@ -146,7 +146,7 @@ export interface ResourceDefinition {
 }
 
 /**
- * MCP Resource Annotations (SDK 1.25+)
+ * MCP Resource Annotations (MCP SDK v2.5+)
  * Provides metadata hints about resource content to help clients
  * manage and display resources appropriately.
  */

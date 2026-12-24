@@ -349,7 +349,7 @@ async function handleAuditRestoreBackup(
 }
 
 /**
- * Create pg_audit_restore_backup tool — restores DDL from a snapshot.
+ * Create pg_audit_restore_backup tool — restores DDL and optional data INSERTs from a snapshot.
  */
 export function createAuditRestoreBackupTool(
   adapter: PostgresAdapter,

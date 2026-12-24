@@ -40,7 +40,7 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       const dbName = `postgres_mcp_test_w${workerIndex}`;
       const port = 3200 + workerIndex;
 
-      // Sanitize the password before passing to docker/psql.
+      // Validate password characters before embedding in pgUrl and docker exec args.
       const rawPassword = process.env["POSTGRES_PASSWORD"] ?? "postgres";
       if (!/^[\w.-]+$/.test(rawPassword)) {
         throw new Error(
@@ -89,10 +89,8 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       process.env.MCP_TEST_PORT = String(port);
 
       try {
-        // Tell Playwright wait for server
         await startServer(port, ["--postgres", pgUrl], `worker-${workerIndex}`);
 
-        // Yield the server configuration
         await use({ port, dbName });
       } finally {
         // 3. Teardown

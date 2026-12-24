@@ -51,6 +51,7 @@ async function fetchUngroupedDistribution(
   ctx: DistributionQueryContext,
 ): Promise<{ moments: DistributionMoments; histogram: HistogramBucket[] } | null> {
   const filterClause = ctx.whereClause;
+  // [INVARIANT] Extend WIDTH_BUCKET upper bound past max_val so max-value rows stay in bucket N and constant columns (min=max) do not error.
   const combinedSql = `
     WITH stats AS MATERIALIZED (
       SELECT
@@ -175,6 +176,7 @@ async function fetchGroupedDistributionData(
   moments: GroupedDistributionRow[];
   histograms: Map<string, HistogramBucket[]>;
 }> {
+  // [INVARIANT] Extend WIDTH_BUCKET upper bound past max_val so max-value rows stay in bucket N and constant columns (min=max) do not error.
   const combinedSql = `
     WITH stats AS MATERIALIZED (
       SELECT "${groupBy}" as group_key,

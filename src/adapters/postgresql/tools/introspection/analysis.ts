@@ -313,6 +313,7 @@ async function handleConstraintAnalysis(
     }
     if (parsed.table) {
       schemaParams.push(parsed.table);
+      // [INVARIANT]: Alias must stay 'c.relname' (single occurrence); checkUnindexedFks/checkRedundantIndexes rewrite it to 't.relname'.
       tableWhere = `AND c.relname = $${String(schemaParams.length)}`;
     }
     const extensionSchemaExclude =

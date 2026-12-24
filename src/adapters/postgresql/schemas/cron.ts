@@ -116,6 +116,13 @@ const CoercibleJobId = z
   .transform((v, ctx) => parseStrictJobId(v, ctx))
   .describe("Job ID (accepts number or numeric string)");
 
+export const CronCreateExtensionSchemaBase = z.object({});
+
+export const CronCreateExtensionSchema = z.preprocess(
+  (input) => (typeof input === "object" && input !== null ? input : {}),
+  z.object({}).strict(),
+);
+
 /**
  * Schedule for cron jobs. Supports:
  * - Standard cron: "0 10 * * *" (daily at 10:00)
@@ -126,13 +133,6 @@ const CoercibleJobId = z
  * Accepts 'sql' or 'query' as alias for 'command'.
  * Uses base schema for MCP exposure and transform schema for validation.
  */
-export const CronCreateExtensionSchemaBase = z.object({});
-
-export const CronCreateExtensionSchema = z.preprocess(
-  (input) => (typeof input === "object" && input !== null ? input : {}),
-  z.object({}).strict(),
-);
-
 export const CronScheduleSchemaBase = z.object({
   schedule: z
     .string()

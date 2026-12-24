@@ -38,13 +38,10 @@ function stripZeroValuePlanFields(obj: unknown): unknown {
   if (isRecord(obj)) {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
-      // Strip zero-value block stats
       if (typeof value === "number" && value === 0 && key.includes("Blocks"))
         continue;
-      // Strip empty Triggers arrays
       if (key === "Triggers" && Array.isArray(value) && value.length === 0)
         continue;
-      // Strip empty Planning objects
       if (
         key === "Planning" &&
         typeof value === "object" &&

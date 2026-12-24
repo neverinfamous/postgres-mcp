@@ -27,7 +27,6 @@ export function stringPathToArray(path: string): string[] {
   // Replace array notation [0] or [-1] with .0 or .-1 (supports negative indices)
   normalized = normalized.replace(/\[(-?\d+)\]/g, ".$1");
 
-  // Split by dot and filter empty strings
   return normalized.split(".").filter((p) => p !== "");
 }
 
@@ -162,8 +161,9 @@ export function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean 
 }
 
 /**
- * Parse JSON string values for JSONB value parameters
- * MCP clients may send objects as JSON strings
+ * Parse JSON string values for JSONB value parameters.
+ * MCP clients may send objects as JSON strings.
+ * [BOUNDARY] `exceedsJsonBracketDepth` runs pre-parse to prevent V8 `JSON.parse` stack overflow; `catch` rethrows `RangeError`/size/depth errors and falls back to raw strings on other parse errors.
  */
 export function parseJsonbValue(value: unknown): unknown {
   if (typeof value === "string") {
@@ -213,8 +213,7 @@ export function parseJsonbValue(value: unknown): unknown {
  * Exported so tools can apply it in their handlers.
  *
  * SPLIT SCHEMA PATTERN:
- * - Base schemas are plain `z.object()` without `.refine()`; refinements live on handler schemas (`jsonb/advanced.ts`, `jsonb/pretty.ts`)
- * - Handlers use z.preprocess(preprocessJsonbParams, BaseSchema) for alias resolution
+ * - Schema modules (`jsonb/{basic,basic-extra,advanced,pretty}.ts`) wrap refined handler schemas with `z.preprocess(preprocessJsonbParams, ...)` and export `Jsonb*Schema` for handlers, while plain `z.object()` `*SchemaBase` exports remain un-preprocessed for MCP inputSchema visibility.
  */
 export function preprocessJsonbParams(input: unknown): unknown {
   if (!isRecord(input)) {

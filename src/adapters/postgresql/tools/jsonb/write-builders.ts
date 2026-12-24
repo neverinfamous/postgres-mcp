@@ -211,7 +211,6 @@ export function createJsonbStripNullsTool(
           );
         }
 
-        // Validate schema and build qualified table name
         const [qualifiedTable, tableError] = await resolveJsonbTable(
           adapter,
           table,
@@ -219,7 +218,6 @@ export function createJsonbStripNullsTool(
         );
         if (tableError) throw new ValidationError(tableError.error);
 
-        // Validate required 'where' parameter before SQL execution
         if (whereClause === undefined || whereClause.trim() === "") {
           throw new ValidationError(
             'pg_jsonb_strip_nulls requires a WHERE clause to identify rows to update. Example: where: "id = 1"',
@@ -228,7 +226,6 @@ export function createJsonbStripNullsTool(
 
         const quotedCol = sanitizeIdentifier(column);
         if (asOptionalBoolean(parsed["preview"]) === true) {
-          // Preview mode - show before/after without modifying
           const previewSql = `SELECT ${quotedCol} as before, jsonb_strip_nulls(${quotedCol}) as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
           const result = await executeReadOnlyQuery(adapter, previewSql);
           return {

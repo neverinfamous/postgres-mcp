@@ -179,7 +179,6 @@ export class ConnectionPool {
         this.stats.waiting = Math.max(0, this.stats.waiting - 1);
       }
 
-      // Run initialization SQL if configured and not already initialized
       await this.applyInitializationSql(client);
 
       return client;
@@ -321,7 +320,6 @@ export class ConnectionPool {
    */
   getStats(): PoolStats {
     if (this.pool !== null) {
-      // Update stats from pool if available
       this.stats.total = this.pool.totalCount;
       this.stats.idle = this.pool.idleCount;
       this.stats.waiting = this.pool.waitingCount;
@@ -411,7 +409,7 @@ export class ConnectionPool {
   /**
    * Apply initialization SQL to a connection if configured and not yet applied.
    * Uses WeakSet tracking so init runs exactly once per physical connection.
-   * Releases the connection and throws PoolError on failure.
+   * Destroys the connection (`client.release(true)`) and throws PoolError on failure.
    */
   private async applyInitializationSql(client: PoolClient): Promise<void> {
     if (

@@ -39,6 +39,7 @@ function formatCsvCell(v: unknown, delim: string): string {
     (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")
       ? JSON.stringify(v)
       : String(v);
+  // [INVARIANT]: Neutralize CSV formula injection on string cells only so negative numbers remain intact.
   const safe =
     typeof v === "string" && /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
   return safe.includes(delim) ||

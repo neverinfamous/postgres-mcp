@@ -9,12 +9,10 @@
 export const DEFAULT_QUERY_LIMIT = 100;
 
 /**
- * Safe numeric coercion for z.preprocess() in SchemaBase definitions.
- *
- * z.coerce.number() converts "abc" → NaN, which Zod rejects at the SDK
- * boundary with a raw MCP -32602 error before the handler's try/catch.
- * This helper converts non-numeric values to undefined so the
- * .optional() chain kicks in and the handler receives undefined instead.
+ * Safe numeric coercion for `z.preprocess()` in handler-parsed `XxxSchema`
+ * definitions (never MCP-visible `*SchemaBase`, which forbid `z.preprocess()`).
+ * Converts non-numeric values to `undefined` instead of `NaN` when `.optional()`
+ * defaulting is desired.
  *
  * Usage: `z.preprocess(coerceNumber, z.number().optional())`
  */

@@ -51,12 +51,10 @@ export class OAuthResourceServer {
    * Verify that a scope is supported by this resource
    */
   isScopeSupported(scope: string): boolean {
-    // Check if in explicit list
     if (this.config.scopesSupported.includes(scope)) {
       return true;
     }
 
-    // Check for PostgreSQL-specific scope patterns
     if (
       SCOPE_PATTERNS.DATABASE.test(scope) ||
       SCOPE_PATTERNS.SCHEMA.test(scope) ||

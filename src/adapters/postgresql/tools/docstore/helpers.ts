@@ -14,7 +14,7 @@ import { ValidationError } from "../../../../types/errors.js";
 export const IDENTIFIER_RE =
   /^[a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)*$/;
 
-/** Strict PostgreSQL object identifier (no dots; <= 63 UTF-8 bytes). */
+/** Strict PostgreSQL object identifier pattern (no dots; use isValidSqlIdentifier to also enforce the 63-byte UTF-8 limit). */
 export const SQL_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
 
 export function isValidSqlIdentifier(name: string): boolean {
@@ -227,7 +227,7 @@ function parsePathExistenceFilter(
  * - _id match: 32-char hex string → WHERE _id = $1
  * - JSON object: {"name":"Alice"} → WHERE doc->>'name' = $1
  * - Field equality: name=Alice → WHERE doc->>'name' = $1
- * - JSON path existence: $.name → WHERE doc ? 'name'
+ * - JSON path existence: $.name → WHERE doc ? $1
  */
 export function parseDocFilter(filter: string, paramOffset = 0): FilterClause {
   if (/^[a-f0-9]{32}$/i.test(filter)) {

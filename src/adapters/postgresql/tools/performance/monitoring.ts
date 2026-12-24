@@ -119,7 +119,6 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = BloatCheckSchema.parse(params);
-        // Parse schema from table if it contains a dot (e.g., 'myschema.orders')
         let tableName = parsed.table;
         let schemaName = parsed.schema;
         if (tableName?.includes(".")) {
@@ -144,7 +143,6 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
           whereClause += ` AND relname = $${String(queryParams.length)}`;
         }
 
-        // Validate table/schema existence before querying (throws ValidationError on failure)
         await validatePerformanceTableExists(adapter, tableName, schemaName);
 
         const rawLimit = parsed.limit;
@@ -166,7 +164,6 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
 
         const result = await adapter.executeQuery(sql, queryParams);
         const rowTotal = result.rows?.[0]?.["total_count"];
-        // Coerce numeric fields to JavaScript numbers
         const tables = (result.rows ?? []).map(
           ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
             ...rest,
@@ -181,7 +178,6 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
           tables,
           count: tables.length,
         };
-        // Add totalCount if results were limited
         if (limit !== null && tables.length === limit) {
           const totalCount = await resolveTotalCount(adapter, rowTotal, `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`, queryParams);
           response["totalCount"] = totalCount;

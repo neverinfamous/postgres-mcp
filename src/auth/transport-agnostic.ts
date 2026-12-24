@@ -2,7 +2,7 @@
  * postgres-mcp — Transport-Agnostic Auth
  *
  * Authentication utilities that work across any transport layer
- * (Express, Streamable HTTP, or future transports).
+ * (native Node HTTP, Streamable HTTP, or future transports).
  */
 
 import type { TokenClaims } from "./types.js";
@@ -23,7 +23,7 @@ import { extractBearerToken } from "./helpers.js";
 
 /**
  * Transport-agnostic authenticated request context.
- * Usable by Express middleware, Streamable HTTP, or any future transport.
+ * Usable by Streamable HTTP or any future HTTP transport.
  */
 export interface AuthenticatedContext {
   /** Whether request is authenticated */

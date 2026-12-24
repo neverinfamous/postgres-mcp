@@ -15,7 +15,6 @@ import { ValidationError } from "../../../../types/errors.js";
  * - Alias: tableName -> table
  * - Parse schema.table format
  * - Fold flat coordinate aliases (lat/latitude/y, lng/lon/longitude/x) into `point` and delete those top-level keys when `point` is missing or empty
- * Exported for use in tool files with inline schemas.
  */
 export function preprocessPostgisParams(input: unknown): unknown {
   if (!isRecord(input)) {

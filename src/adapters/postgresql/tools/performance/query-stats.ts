@@ -125,6 +125,7 @@ export function createStatStatementsTool(
   };
 }
 
+// [INVARIANT]: Redact and sanitize before truncating, then fence last so nonce tags are never sliced.
 function formatSafeTruncatedQuery(
   queryVal: unknown,
   truncateLen: number | null,

@@ -265,7 +265,7 @@ export const LtreeSubpathSchema = z.preprocess(
     if (result["offset"] === undefined) {
       result["offset"] = 0;
     }
-    // Alias: end -> length (calculate length from start/end if both provided)
+    // Alias: end -> length (computed as end - offset, where offset defaults to 0)
     if (
       result["end"] !== undefined &&
       result["length"] === undefined &&

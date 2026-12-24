@@ -3,7 +3,7 @@
  *
  * [BOUNDARY]: Consumes `PgToken[]` from `pg-sql-lexer.ts` to enforce:
  *   - Read-only statement grammar & side-effect function blocking (`classifySqlForRead`)
- *   - Unconditional `COPY ... PROGRAM` blocking (`hasCopyProgram`, `classifySqlForWrite`)
+ *   - Default-deny `COPY ... PROGRAM` blocking (`hasCopyProgram`, `assertNoCopyProgram`, `classifySqlForWrite`; opt-in via `ALLOW_COPY_PROGRAM=true`)
  *   - Lexer-backed `WHERE` clause validation (`classifyWhereClause`)
  *   - Relation target extraction for OAuth `schema:*`/`table:*:*` (`extractSqlRelations`)
  *   - Session-dirtying statement detection (`detectsSessionDirtyingSql`)
@@ -72,7 +72,7 @@ export function isCopyProgramAllowed(): boolean {
 }
 
 /**
- * Unconditional `COPY ... PROGRAM` guard safe for both single-statement and
+ * Default-deny `COPY ... PROGRAM` guard (opt-in via `ALLOW_COPY_PROGRAM=true`) safe for both single-statement and
  * multi-statement admin DDL paths (`executeQuery` / `executeOnConnection`).
  */
 export function assertNoCopyProgram(sql: string): void {

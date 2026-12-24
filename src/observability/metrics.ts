@@ -107,6 +107,7 @@ export class MetricsRegistry {
     this.syncTimer.unref();
   }
 
+  // [INTENT]: Ref-counted NUL-delimited deduplication so syncFromDb() skips audit rows already recorded in-process via recordToolCall().
   trackLocalRequestId(requestId: string, toolName: string): void {
     const key = `${requestId}\0${toolName}`;
     this.localRequestIds.set(key, (this.localRequestIds.get(key) ?? 0) + 1);

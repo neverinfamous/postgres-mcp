@@ -83,7 +83,6 @@ export function createSeqScanTablesTool(
 
         const result = await adapter.executeQuery(sql, queryParams);
         const rowTotal = result.rows?.[0]?.["total_count"];
-        // Coerce numeric fields to JavaScript numbers
         const tables = (result.rows ?? []).map(
           ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
             ...rest,
@@ -104,7 +103,6 @@ export function createSeqScanTablesTool(
           hint: "High seq_scan_pct indicates tables that could benefit from indexes.",
         };
 
-        // Add totalCount if results were limited
         if (tables.length === limit) {
           const totalCount = await resolveTotalCount(
             adapter,

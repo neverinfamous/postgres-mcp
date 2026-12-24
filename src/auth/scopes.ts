@@ -30,7 +30,8 @@ export const SCOPES = {
 export type StandardScope = (typeof SCOPES)[keyof typeof SCOPES];
 
 /**
- * All supported scopes including patterns
+ * All 4 static standard scopes (read, write, admin, full).
+ * Dynamic pattern scopes (db:{name}, schema:{name}, table:{schema}:{table}) are validated via SCOPE_PATTERNS.
  */
 export const ALL_SCOPES = [
   SCOPES.READ,
@@ -120,13 +121,10 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
 /**
  * Per-tool scope overrides.
  *
- * The group-level mapping above is the default. These overrides raise
- * individual tools to the correct scope when the group default is too
- * permissive — most notably the `core` group, which contains both
- * read-only and destructive tools.
- *
- * BREAKING CHANGE: OAuth users with only `read` scope will lose access
- * to write/destructive core tools. They need `write` or `admin` scope.
+ * Overrides adjust individual tools above or below their group default
+ * (e.g. lowering read-only migration/backup/roles tools to `read` while
+ * raising mutating/destructive tools), with monotonic annotation floors
+ * enforced in `scope-map.ts`.
  */
 export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   // Core group — write operations

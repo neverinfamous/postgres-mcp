@@ -88,6 +88,7 @@ export function createEnableVersioningTool(
         await adapter.executeWriteQuery(
           `CREATE OR REPLACE FUNCTION ${quotedFn}() RETURNS TRIGGER LANGUAGE plpgsql AS $occ$
 BEGIN
+  -- [INVARIANT]: Compute version from OLD (not NEW) so pg_conditional_update's SET clause and this trigger never double-increment.
   NEW.${quotedColumn} := COALESCE(OLD.${quotedColumn}, 0) + 1;
   RETURN NEW;
 END;

@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Admin Tools — Insights Schemas
  *
- * Enforces the `4,000`-character SSoT bound on `pg_append_insight` inputs.
+ * Documents the `MAX_INSIGHT_CHARS` (`4,000`) SSoT bound on `pg_append_insight` inputs (enforced post-trim in the handler and `InsightsManager`).
  */
 
 import { z } from "zod";

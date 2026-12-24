@@ -75,7 +75,6 @@ export function createListTablesTool(adapter: PostgresAdapter): ToolDefinition {
           }
         }
 
-        // Filter out excluded schemas/extensions
         if (exclude !== undefined && exclude.length > 0) {
           const excludeSet = new Set(exclude);
           tables = tables.filter((t) => !excludeSet.has(t.schema ?? ""));

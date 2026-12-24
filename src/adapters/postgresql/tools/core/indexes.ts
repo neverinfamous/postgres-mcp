@@ -102,7 +102,7 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
         const effectiveLimit = resolveIndexLimit(limit, 1000);
         const indexes = await adapter.getTableIndexes(table, schema);
 
-        // Defer schema/table existence verification until empty result so populated tables skip 2 pre-flight RTTs
+        // Defer schema/table existence verification until empty result so populated tables skip the pre-flight existence RTT
         if (indexes.length === 0) {
           const existsCheck = await adapter.executeQuery(
             `SELECT
@@ -239,6 +239,7 @@ async function handleCreateIndex(
         (pgCode === undefined &&
           error.message.toLowerCase().includes("already exists"))
       ) {
+        // [INVARIANT]: SQLSTATE 42P07 fires for any pg_class relation collision (e.g. table/sequence); recheck pg_indexes before reporting alreadyExists.
         const recheck = await adapter.executeQuery(
           `SELECT 1 FROM pg_indexes WHERE schemaname = $1 AND indexname = $2`,
           [schemaName, name],

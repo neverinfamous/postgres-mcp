@@ -67,7 +67,6 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
 
         await sendProgress(progress, 2, 2, "VACUUM complete");
 
-        // Build accurate message reflecting all options used
         const parts: string[] = ["VACUUM"];
         if (full === true) parts.push("FULL");
         if (analyze === true) parts.push("ANALYZE");
@@ -162,7 +161,6 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = AnalyzeSchema.parse(params);
         const { table, schema, columns, verbose, skipLocked } = parsed;
 
-        // Validate: columns requires table
         if (
           columns !== undefined &&
           columns.length > 0 &&

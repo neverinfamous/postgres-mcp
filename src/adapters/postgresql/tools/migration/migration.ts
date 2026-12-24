@@ -69,7 +69,6 @@ export function createMigrationInitTool(
         // Sanitize schema to prevent SQL injection via identifier interpolation
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
 
-        // Compute qualified table name once, reuse for DDL and queries
         const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;
 
         const check = await adapter.executeQuery(

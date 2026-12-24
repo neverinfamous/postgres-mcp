@@ -47,6 +47,7 @@ export function validateWhereClause(where: string): void {
  * @throws UnsafeWhereClauseError if a dangerous pattern is detected
  */
 export function sanitizeWhereClause(where: string): string {
+  // [BOUNDARY]: Returns the raw fragment unparenthesized; callers combining with AND must wrap `(${sanitizeWhereClause(...)})` to preserve OR precedence.
   validateWhereClause(where);
   return where;
 }

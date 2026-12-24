@@ -9,7 +9,7 @@ import { isRecord } from "../../../../utils/type-guards.js";
 
 /**
  * Parse schema from schema.table format identifier
- * Returns { name, schema? } or undefined if input is undefined
+ * Returns { name, schema } or undefined if input is undefined, null, or empty.
  */
 export function parseSchemaFromIdentifier(
   value: unknown,
@@ -155,6 +155,7 @@ function buildForValuesClause(result: Record<string, unknown>): void {
   }
 
   if (result["isDefault"] === true) {
+    // [INVARIANT] Sentinel string consumed by partitioning handlers to emit DEFAULT instead of FOR VALUES
     result["forValues"] = "__DEFAULT__";
   }
 }

@@ -46,6 +46,7 @@ function validateIdentifier(name: string): boolean {
   );
 }
 
+// [INVARIANT]: Wrap SET LOCAL ROLE in BEGIN...ROLLBACK (and destroy on rollback failure) so pooled connections never leak role state.
 async function runRoleSetOnPoolClient(
   pool: NonNullable<ReturnType<PostgresAdapter["getPool"]>>,
   roleSql: string,
@@ -163,7 +164,6 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = UserRolesSchema.parse(params);
 
-        // Check user existence
         const exists = await roleExists(adapter, parsed.user);
         if (!exists) {
           return {

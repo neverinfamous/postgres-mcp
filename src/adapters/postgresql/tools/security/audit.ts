@@ -316,7 +316,6 @@ export function createSecurityFirewallStatusTool(
       try {
         FirewallStatusSchema.parse(_params);
 
-        // Try to read pg_hba_file_rules
         try {
           const hbaResult = await adapter.executeQuery(`
             SELECT type, auth_method, count(*) as cnt
@@ -328,7 +327,6 @@ export function createSecurityFirewallStatusTool(
 
           const rows = hbaResult.rows ?? [];
 
-          // Aggregate by type
           const rulesByType: Record<string, number> = {};
           const authMethods: Record<string, number> = {};
           let totalRules = 0;
@@ -343,7 +341,6 @@ export function createSecurityFirewallStatusTool(
             totalRules += cnt;
           }
 
-          // Check if hostssl is enforced for remote
           const hostRules = rulesByType["host"] ?? 0;
           const hostsslRules = rulesByType["hostssl"] ?? 0;
           const hostsslEnforced = hostRules === 0 && hostsslRules > 0;

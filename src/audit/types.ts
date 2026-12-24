@@ -70,7 +70,7 @@ export interface AuditConfig {
   /** Master switch — false means no interceptor is created */
   enabled: boolean;
 
-  /** Absolute path to the JSONL output file */
+  /** Path to the JSONL output file, or "stderr" to write to stderr */
   logPath: string;
 
   /** Optional separate read-only JSONL path tailed by a Split-Path exporter container */
@@ -127,7 +127,7 @@ export interface SnapshotMetadata {
   /** Original audit requestId for correlation */
   requestId: string;
 
-  /** Size of snapshot file in bytes */
+  /** Uncompressed JSON snapshot payload size in bytes (measured before gzip compression) */
   sizeBytes: number;
 
   /** Snapshot filename (populated by listSnapshots for getSnapshot lookup) */
@@ -139,7 +139,7 @@ export interface SnapshotMetadata {
   /** Approximate total size in bytes at snapshot time (from pg_class) */
   totalSizeBytes?: number;
 
-  /** Whether data capture was skipped due to size exceeding threshold */
+  /** Whether data capture was skipped (e.g., table size exceeded threshold or query failed) */
   dataSkipped?: boolean;
 
   /** Reason data capture was skipped (e.g., "Table exceeds 50MB threshold") */

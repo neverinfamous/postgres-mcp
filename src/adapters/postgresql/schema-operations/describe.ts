@@ -111,7 +111,6 @@ export function extractIndexColumns(
   columns: string[],
   definition: string,
 ): string[] {
-  // If no NULL columns, return as-is
   if (!columns.some((c) => c === null || c === "NULL" || c === "")) {
     return columns;
   }
@@ -123,15 +122,12 @@ export function extractIndexColumns(
     return columns;
   }
 
-  // Parse the column expressions, handling nested parentheses
   const exprs = parseIndexExpressions(exprPart);
 
-  // If counts don't match, something is off - return original
   if (exprs.length !== columns.length) {
     return columns;
   }
 
-  // Replace NULL columns with the parsed expressions
   return columns.map((col, i) => {
     if (col === null || col === "NULL" || col === "") {
       return exprs[i]?.trim() ?? col;

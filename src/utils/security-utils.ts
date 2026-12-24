@@ -210,6 +210,7 @@ export function assertSafeIoPath(
   assertValidIoPathSyntax(targetPath, options);
 
   const resolved = resolve(targetPath);
+  // [INVARIANT]: Check leaf lstat before realpath resolution so symlinks targeting inside allowedRoots are still rejected.
   const existingStats = lstatSync(resolved, { throwIfNoEntry: false });
   if (existingStats?.isSymbolicLink()) {
     throw new IoPathError(

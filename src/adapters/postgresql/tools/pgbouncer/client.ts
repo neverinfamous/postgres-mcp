@@ -104,7 +104,7 @@ function getOrCreatePool(adapter: PostgresAdapter, cfg: PgBouncerConfig): pg.Poo
     ...(cfg.ssl ? { ssl: { rejectUnauthorized: true } } : {}),
   });
   pool.on("error", () => {
-    // Evict and close unhealthy pool on next call; suppress unhandled EventEmitter crash
+    // Evict and close unhealthy pool immediately so the next call recreates it; suppress unhandled EventEmitter crash
     if (adapterPools.get(adapter) === pool) {
       adapterPools.delete(adapter);
       void pool.end().catch(() => undefined);

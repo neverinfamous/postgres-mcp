@@ -44,7 +44,7 @@ function sanitizeReplicationRow(
 }
 
 // =============================================================================
-// pg_replication_status (moved from monitoring -> replication)
+// pg_replication_status
 // =============================================================================
 
 export function createReplicationStatusTool(
@@ -94,7 +94,7 @@ export function createReplicationStatusTool(
 }
 
 // =============================================================================
-// pg_recovery_status (moved from monitoring -> replication)
+// pg_recovery_status
 // =============================================================================
 
 export function createRecoveryStatusTool(

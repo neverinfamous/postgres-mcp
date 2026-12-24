@@ -28,12 +28,10 @@ function preprocessCreatePartitionedTable(input: unknown): unknown {
 
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: table → name
   if (result["table"] !== undefined && result["name"] === undefined) {
     result["name"] = result["table"];
   }
 
-  // Parse schema.table format from name parameter
   const nameValue = result["name"];
   if (typeof nameValue === "string" && nameValue.includes(".")) {
     const parsed = parseSchemaFromIdentifier(nameValue);
@@ -43,12 +41,10 @@ function preprocessCreatePartitionedTable(input: unknown): unknown {
     }
   }
 
-  // Alias: key → partitionKey
   if (result["key"] !== undefined && result["partitionKey"] === undefined) {
     result["partitionKey"] = result["key"];
   }
 
-  // Normalize partitionBy to lowercase
   if (typeof result["partitionBy"] === "string") {
     result["partitionBy"] = result["partitionBy"].toLowerCase();
   }

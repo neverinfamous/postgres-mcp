@@ -193,6 +193,7 @@ function buildRoleAttributes(parsed: {
     }
     attributes.push(`CONNECTION LIMIT ${String(parsed.connectionLimit)}`);
   }
+  // [BOUNDARY]: PostgreSQL CREATE ROLE DDL rejects $1 bind params; reject NUL bytes and escape backslashes/quotes for E'...' literals.
   if (parsed.validUntil !== undefined && parsed.validUntil !== "") {
     if (parsed.validUntil.includes("\\") || parsed.validUntil.includes("\0")) {
       throw new ValidationError("validUntil must not contain backslashes or NUL bytes");

@@ -41,7 +41,7 @@ export function createExplainTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_explain",
     description: "Show query execution plan without running the query.",
     group: "performance",
-    inputSchema: ExplainToolInputSchemaBase, // Base schema for MCP visibility
+    inputSchema: ExplainToolInputSchemaBase,
     outputSchema: ExplainOutputSchema,
     annotations: readOnly("Explain Query"),
     icons: getToolIcons("performance", readOnly("Explain Query")),
@@ -91,7 +91,7 @@ export function createExplainAnalyzeTool(
     name: "pg_explain_analyze",
     description: "Run query and show actual execution plan with timing.",
     group: "performance",
-    inputSchema: ExplainToolInputSchemaBase, // Base schema for MCP visibility
+    inputSchema: ExplainToolInputSchemaBase,
     outputSchema: ExplainOutputSchema,
     annotations: readOnly("Explain Analyze"),
     icons: getToolIcons("performance", readOnly("Explain Analyze")),
@@ -143,7 +143,7 @@ export function createExplainBuffersTool(
     name: "pg_explain_buffers",
     description: "Show query plan with buffer usage statistics.",
     group: "performance",
-    inputSchema: ExplainToolInputSchemaBase, // Base schema for MCP visibility
+    inputSchema: ExplainToolInputSchemaBase,
     outputSchema: ExplainOutputSchema,
     annotations: readOnly("Explain Buffers"),
     icons: getToolIcons("performance", readOnly("Explain Buffers")),

@@ -28,10 +28,6 @@ import {
 } from "../../schemas/performance.js";
 import { toNum, toStr, riskFromScore } from "./anomaly-detection.js";
 
-// =============================================================================
-// pg_detect_connection_spike
-// =============================================================================
-
 interface ConnectionConcentration {
   dimension: string;
   value: string;

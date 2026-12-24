@@ -267,7 +267,7 @@ export const ResetStatsSchemaBase = z.object({});
 
 /**
  * Preprocess set_config parameters:
- * - Alias: param/setting → name
+ * - Aliases: param → name, setting → value
  */
 function preprocessSetConfigParams(input: unknown): unknown {
   if (!isRecord(input)) {

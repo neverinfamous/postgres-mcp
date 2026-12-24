@@ -71,7 +71,6 @@ export async function resolveJsonbTable(
   schema?: string,
 ): Promise<[string, null] | [null, { success: false; error: string }]> {
   const schemaName = schema ?? "public";
-  // Validate schema existence for non-public schemas
   if (schemaName !== "public") {
     const schemaResult = await adapter.executeQuery(
       `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
@@ -475,7 +474,6 @@ export function parseSelectAlias(selectItem: string): {
       }
     }
   }
-  // No alias - use the expression as-is for both
   // For simple column names, use them directly; for expressions, use a sanitized key
   const cleanKey =
     selectItem.includes("->") || selectItem.includes("(")

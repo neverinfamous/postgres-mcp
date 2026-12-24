@@ -44,7 +44,7 @@ CREATE TABLE IF NOT EXISTS ${qualifiedTable} (
 }
 
 /**
- * Ensure the _mcp_schema_versions table exists in the public schema.
+ * Ensure the _mcp_schema_versions table exists in the target schema (defaults to "public").
  * Returns true if the table was newly created, false if it already existed.
  */
 export async function ensureTrackingTable(
@@ -75,7 +75,7 @@ export function hashMigrationSql(sql: string): string {
 
 /**
  * Check for an already-applied migration with the same SQL hash.
- * Returns an error result object if duplicate found, or null if clear.
+ * Returns { migrationHash, duplicateError } where duplicateError is an error result object if duplicate found, or null if clear.
  */
 export async function checkDuplicateHash(
   adapter: PostgresAdapter,

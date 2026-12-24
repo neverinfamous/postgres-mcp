@@ -33,7 +33,6 @@ import { createAnalyzeWorkloadIndexesTool } from "./workload-indexes.js";
 import { getConvenienceTools } from "./utility.js";
 import { getVersioningTools } from "./versioning.js";
 
-// Re-export schemas from core tools (moved to schemas dir)
 export {
   ListObjectsSchema,
   ObjectDetailsSchema,

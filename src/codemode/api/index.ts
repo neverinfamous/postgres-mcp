@@ -141,9 +141,6 @@ export class PgApi {
     }
   }
 
-  /**
-   * Group tools by their tool group
-   */
   private groupTools(tools: ToolDefinition[]): Map<string, ToolDefinition[]> {
     const grouped = new Map<string, ToolDefinition[]>();
 
@@ -237,10 +234,8 @@ export class PgApi {
 
     for (const groupName of groupNames) {
       const groupApi = this[groupName];
-      // Capture all method names including aliases
       const allMethodNames = Object.keys(groupApi);
 
-      // Separate canonical methods from aliases for structured help output
       const aliases = METHOD_ALIASES[groupName] ?? {};
       const aliasNames = new Set(Object.keys(aliases));
       const canonicalMethodNames = allMethodNames.filter(
@@ -257,12 +252,8 @@ export class PgApi {
         return !lowerAlias.startsWith(lowerGroupName);
       });
 
-      // Add all methods plus a 'help' property that lists them
       bindings[groupName] = {
         ...groupApi,
-        // Help returns all methods - canonical first, then method aliases, plus examples
-        // Note: methodAliases are alternate names within THIS group (e.g., pg.partman.analyzeHealth → pg.partman.analyzePartitionHealth)
-        // They are NOT top-level pg.* aliases. Redundant prefix aliases (e.g., partmanShowConfig) are excluded.
         help: () => ({
           methods: canonicalMethodNames,
           methodAliases: usefulAliases,
@@ -271,10 +262,8 @@ export class PgApi {
       };
     }
 
-    // Add top-level help as directly callable pg.help()
     bindings["help"] = () => this.help();
 
-    // Add all top-level aliases from the data-driven constant
     for (const { group, bindingName, methodName } of TOP_LEVEL_ALIASES) {
       const groupApi = bindings[group];
       if (isRecord(groupApi) && groupApi[methodName] !== undefined) {

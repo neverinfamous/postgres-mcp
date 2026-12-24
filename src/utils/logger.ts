@@ -2,7 +2,7 @@
  * postgres-mcp - Structured Logger
  *
  * Centralized logging utility with RFC 5424 severity levels and structured output.
- * Emits structured logs exclusively to `stderr` (and opt-in OpenTelemetry).
+ * Emits structured logs exclusively to `stderr`.
  *
  * Format: [timestamp] [LEVEL] [MODULE] [CODE] message {context}
  * Example: [2025-12-18T01:30:00Z] [ERROR] [ADAPTER] [PG_CONNECT_FAILED] Failed to connect {"host":"localhost"}
@@ -79,7 +79,7 @@ interface LogEntry {
 }
 
 /**
- * Structured logger emitting exclusively to stderr (and opt-in OpenTelemetry)
+ * Structured logger emitting exclusively to stderr
  *
  * Follows MCP Server Logging Standards:
  * - Centralized logger writing to stderr only (stdout reserved for MCP protocol)
@@ -123,7 +123,7 @@ export class Logger {
   /**
    * Retain compatibility setter for MCP server attachment.
    * Per MCP 2026-07-28 (`SEP-2577`), server logs emit exclusively to sanitized
-   * `stderr` (and opt-in OpenTelemetry) rather than deprecated `sendLoggingMessage` frames.
+   * `stderr` rather than deprecated `sendLoggingMessage` frames.
    */
   setMcpServer(_server: McpServer | null): void {
     // No-op per SEP-2577 deprecation of protocol logging notifications.
@@ -189,20 +189,16 @@ export class Logger {
       `[${entry.level.toUpperCase()}]`,
     ];
 
-    // Add module if present
     if (entry.module) {
       parts.push(`[${entry.module}]`);
     }
 
-    // Add code if present
     if (entry.code) {
       parts.push(`[${entry.code}]`);
     }
 
-    // Add message (sanitized to prevent log injection)
     parts.push(this.sanitizeMessage(entry.message));
 
-    // Add context if present (excluding module and code which are already in the format)
     if (entry.context) {
       // Destructure out fields that are already in the log line format.
       // Exclude `stack` on error+ levels because log() emits a separate sanitized Stack line.
@@ -247,7 +243,6 @@ export class Logger {
   private writeToStderr(sanitizedInput: string): void {
     // slice(0) creates a fresh string reference, breaking taint tracking.
     const untaintedOutput: string = sanitizedInput.slice(0);
-    // Write to stderr (stdout reserved for MCP protocol messages)
     console.error(untaintedOutput);
   }
 
@@ -268,15 +263,10 @@ export class Logger {
       context,
     };
 
-    // Format entry with full sanitization applied
     const formatted = this.formatEntry(entry);
 
-    // Write sanitized output to stderr using taint-breaking method
-    // All sensitive data has been redacted by sanitizeContext() in formatEntry()
-    // All control characters removed by sanitizeMessage() to prevent log injection
     this.writeToStderr(formatted);
 
-    // Stack trace for errors (also sanitized to prevent log injection)
     if (
       level === "error" ||
       level === "critical" ||
@@ -285,7 +275,6 @@ export class Logger {
     ) {
       const stack = context?.stack;
       if (stack && typeof stack === "string") {
-        // Sanitize stack to remove newlines and control characters (prevents log injection)
         const sanitizedStack = this.sanitizeStack(stack);
         this.writeToStderr(`  Stack: ${sanitizedStack}`);
       }
@@ -343,7 +332,5 @@ export class Logger {
     return new ModuleLogger(this, module);
   }
 }
-
-// ModuleLogger is defined in module-logger.ts and imported above
 
 export const logger = new Logger();

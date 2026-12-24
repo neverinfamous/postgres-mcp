@@ -272,6 +272,7 @@ function attachBoundedResponseReader(
   });
 }
 
+// [INVARIANT]: Keep node:http(s) + pinned lookup (not fetch) with hostname/SNI preserved (omitting servername for IP literals) so DNS rebinding cannot bypass SSRF checks.
 function executePinnedRequest(
   target: PinnedOutboundTarget,
   init:

@@ -28,7 +28,7 @@ import {
 export type { ErrorContext } from "../../../../types/error-types.js";
 
 /**
- * Parse a raw PostgreSQL error and return a structured Error with
+ * Parse a raw PostgreSQL error and always throw a structured Error with
  * actionable guidance. Non-PG errors (connection refused, auth, etc.)
  * are re-thrown unchanged to preserve their original stack trace.
  */
@@ -86,6 +86,7 @@ export function parsePostgresError(
       },
     );
   }
+  // [INVARIANT]: Order is load-bearing — specific "does not exist" rules must precede checkUndefinedObjectErrors's broad /does not exist/i catch-all.
   checkExtensionMissingErrors(error, msg, context);
   checkRelationNotFoundError(error, pgCode, msg, context);
   checkDuplicateAndSyntaxErrors(error, pgCode, msg, context);
@@ -94,6 +95,6 @@ export function parsePostgresError(
   checkUndefinedObjectErrors(error, pgCode, msg, context);
   checkPrivilegeAndMiscErrors(error, pgCode, msg, context);
 
-  // Unrecognized PG error — re-throw with cause preserved
+  // Unrecognized error — re-throw unchanged to preserve original stack trace
   throw error;
 }

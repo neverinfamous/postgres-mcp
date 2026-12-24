@@ -64,7 +64,6 @@ import {
  */
 export function getStatsTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
-    // Existing tools
     createStatsDescriptiveTool(adapter),
     createStatsPercentilesTool(adapter),
     createStatsCorrelationTool(adapter),
@@ -92,7 +91,6 @@ export function getStatsTools(adapter: PostgresAdapter): ToolDefinition[] {
 
 // Re-export individual tool creators and schemas
 export {
-  // Existing
   createStatsDescriptiveTool,
   createStatsPercentilesTool,
   createStatsCorrelationTool,

@@ -251,6 +251,7 @@ function buildTopoStructures(
     const to = qualifiedName(fk.toSchema, fk.toTable);
     allNodes.add(from);
     allNodes.add(to);
+    // [INVARIANT]: Skip self-referencing FKs so single-table hierarchies do not falsely register as DDL cycles.
     if (from === to) continue;
 
     const deps = dependsOn.get(from) ?? new Set<string>();

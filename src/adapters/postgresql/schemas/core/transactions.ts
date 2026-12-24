@@ -14,11 +14,6 @@ import { ErrorResponseFields } from "../error-response-fields.js";
 // Transaction Schemas
 // =============================================================================
 
-/**
- * Preprocess transaction begin params:
- * - Normalize isolationLevel case (serializable → SERIALIZABLE)
- * - Handle shorthand forms (ru → READ UNCOMMITTED, etc.)
- */
 const ISOLATION_LEVEL_MAP: Readonly<Record<string, string>> = Object.freeze({
   RU: "READ UNCOMMITTED",
   RC: "READ COMMITTED",
@@ -29,6 +24,11 @@ const ISOLATION_LEVEL_MAP: Readonly<Record<string, string>> = Object.freeze({
   REPEATABLEREAD: "REPEATABLE READ",
 });
 
+/**
+ * Preprocess transaction begin params:
+ * - Normalize isolationLevel case (serializable → SERIALIZABLE)
+ * - Handle shorthand forms (ru → READ UNCOMMITTED, etc.)
+ */
 function preprocessBeginParams(input: unknown): unknown {
   const raw = defaultToEmpty(input);
   if (!isRecord(raw)) return raw;
@@ -76,6 +76,7 @@ const BeginTransactionValidationSchema = z.object({
     .describe("Set to true for read-only transaction"),
 });
 
+// [INVARIANT] Conflicting read_only/readOnly aliases fail closed to true; non-booleans forward to read_only for Zod rejection.
 function resolveFailSafeReadOnly(
   normalized: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -155,7 +156,7 @@ export const SavepointSchema = z
     },
   );
 
-// Base schema for MCP visibility — uses z.record() for statement items and
+// Base schema for MCP visibility — uses z.unknown() for statements and
 // z.string() for isolationLevel so invalid values reach the handler's try/catch.
 export const TransactionExecuteSchemaBase = z.object({
   statements: z

@@ -132,7 +132,6 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
         }
         const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
 
-        // Build SQL with optional WHERE clause
         const whereValue = parsed.where ?? "";
         const hasWhere = whereValue.trim() !== "";
         const whereClause = hasWhere

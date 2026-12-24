@@ -192,7 +192,7 @@ export function qualifiedName(schema: string, table: string): string {
 
 /**
  * Check if a schema exists in the database.
- * Returns null if schema exists or no filter specified, or error response if nonexistent.
+ * Resolves if the schema exists or no filter is specified; throws ValidationError if nonexistent.
  */
 export async function checkSchemaExists(
   adapter: PostgresAdapter,
@@ -212,7 +212,7 @@ export async function checkSchemaExists(
 
 /**
  * Check if a table exists in the database.
- * Returns null if table exists or no filter specified, or error response if nonexistent.
+ * Resolves if the table exists or no filter is specified; throws ValidationError if nonexistent.
  */
 export async function checkTableExists(
   adapter: PostgresAdapter,

@@ -11,7 +11,6 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type { ToolDefinition } from "../../../../types/index.js";
 
-// Scheduling tools
 import {
   createCronExtensionTool,
   createCronScheduleTool,
@@ -19,7 +18,6 @@ import {
   createCronUnscheduleTool,
 } from "./scheduling.js";
 
-// Management tools
 import {
   createCronAlterJobTool,
   createCronListJobsTool,
@@ -43,7 +41,6 @@ export function getCronTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators
 export {
   createCronExtensionTool,
   createCronScheduleTool,

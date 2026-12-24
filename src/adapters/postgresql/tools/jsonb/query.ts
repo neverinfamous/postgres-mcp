@@ -180,7 +180,6 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
             throw new ValidationError("table and column are required");
           }
 
-          // Validate schema and build qualified table name
           const [qualifiedTable, tableError] = await resolveJsonbTable(
             adapter,
             table,
@@ -250,7 +249,6 @@ export function createJsonbTypeofTool(
         let types: (string | null)[] = [];
         let columnNull = false;
 
-        // Normalize path to array format (accepts both string and array)
         const pathArray =
           parsed.path !== undefined
             ? normalizePathToArray(parsed.path)
@@ -269,7 +267,6 @@ export function createJsonbTypeofTool(
             throw new ValidationError("table and column are required");
           }
 
-          // Validate schema and build qualified table name
           const [qualifiedTable, tableError] = await resolveJsonbTable(
             adapter,
             table,

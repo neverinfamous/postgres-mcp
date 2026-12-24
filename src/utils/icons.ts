@@ -16,7 +16,6 @@ import type { ToolIcon, ToolGroup, ToolAnnotations } from "../types/index.js";
  */
 function createSvgDataUri(pathContent: string, color: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${pathContent}</svg>`;
-  // Use Buffer for Node.js base64 encoding
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
 }
 
@@ -243,12 +242,10 @@ export function getToolIcons(
   group: ToolGroup,
   annotations?: ToolAnnotations,
 ): ToolIcon[] {
-  // Destructive operations get warning icon
   if (annotations?.destructiveHint === true) {
     return createWarningIcon();
   }
 
-  // Admin/maintenance operations get gear icon (only for non-read-only tools)
   const title = annotations?.title?.toLowerCase() ?? "";
   if (
     annotations?.readOnlyHint !== true &&
@@ -259,7 +256,6 @@ export function getToolIcons(
     return createAdminIcon();
   }
 
-  // Default to category icon
   return createCategoryIcon(group);
 }
 

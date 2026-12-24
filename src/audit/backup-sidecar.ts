@@ -255,7 +255,7 @@ function parseSnapshotMetadataSidecar(
 /**
  * Write a snapshot's lightweight JSON metadata sidecar atomically (`0o600` temp file + rename).
  * [SIDE-EFFECT] Validates `metaPath` against `allowedIoRoots` when provided and writes via `O_CREAT | O_EXCL | O_NOFOLLOW`.
- * [INVARIANT] Best-effort non-throwing contract: logs failures via `logSnapshotIoWarning` and unlinks any temp file created.
+ * [INVARIANT] Best-effort non-throwing contract for I/O errors after `assertSafeIoPath()` validation (throws if `metaPath` is outside `allowedIoRoots`): logs failures via `logSnapshotIoWarning` and unlinks any temp file created.
  */
 export async function writeSnapshotMetadataSidecar(
   filePath: string,

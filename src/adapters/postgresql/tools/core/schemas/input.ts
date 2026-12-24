@@ -43,7 +43,6 @@ function preprocessListObjectsParams(input: unknown): unknown {
   return result;
 }
 
-// Base schema for MCP visibility - exposes all parameters without transform
 // Valid object types for ListObjects
 export const VALID_OBJECT_TYPES = [
   "table",
@@ -56,6 +55,7 @@ export const VALID_OBJECT_TYPES = [
   "trigger",
 ] as const;
 
+// Base schema for MCP visibility - exposes all parameters without transform
 export const ListObjectsSchemaBase = z.object({
   schema: z
     .string()
@@ -87,7 +87,6 @@ export const ListObjectsSchema = z.preprocess(
   ListObjectsParseSchema,
 );
 
-// Inner schema for ObjectDetails (used by preprocess and as base for MCP visibility)
 // Valid object types for ObjectDetails
 export const VALID_OBJECT_DETAIL_TYPES = [
   "table",
@@ -99,6 +98,7 @@ export const VALID_OBJECT_DETAIL_TYPES = [
   "index",
 ] as const;
 
+// Inner schema for ObjectDetails (used by preprocess and as base for MCP visibility)
 const ObjectDetailsInnerSchema = z.object({
   name: z
     .string()

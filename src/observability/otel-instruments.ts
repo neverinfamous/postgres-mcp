@@ -41,6 +41,7 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
   let tokenUsage: Counter | null = null;
   const attrCache = new Map<string, CachedToolAttrs>();
 
+  // [INVARIANT]: Must remain lazy — createOtelMetricsBundle() runs at module load before an external OTel MeterProvider is registered, and getMeter() caches on first call.
   const ensureInstruments = (): {
     duration: Histogram;
     count: Counter;

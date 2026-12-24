@@ -49,7 +49,6 @@ function parseGeometryWithSrid(
 ): { sql: string; isGeoJson: boolean } {
   const trimmed = geometry.trim();
   const isGeoJson = trimmed.startsWith("{");
-  // GeoJSON uses 4326 implicitly; WKT has no SRID. Normalize both.
   const baseExpr = isGeoJson ? "ST_GeomFromGeoJSON($1)" : "ST_GeomFromText($1)";
   return {
     sql: `ST_SetSRID(${baseExpr}, ${String(srid)})`,
@@ -79,10 +78,8 @@ export function createGeometryBufferTool(
         const sridVal = srid ?? 4326;
         const { sql: geomExpr, isGeoJson } = parseGeometry(geometry);
 
-        // Build buffer expression
         const bufferExpr = `ST_Buffer(ST_SetSRID(${geomExpr}, ${String(sridVal)})::geography, $2)::geometry`;
 
-        // Apply optional simplification
         const outputExpr =
           simplify !== undefined && simplify > 0
             ? `ST_Simplify(${bufferExpr}, ${String(simplify / 111000)})` // Convert meters to degrees approx
@@ -110,7 +107,6 @@ export function createGeometryBufferTool(
           inputFormat: isGeoJson ? "GeoJSON" : "WKT",
         };
 
-        // Include simplification info if applied
         if (simplify !== undefined && simplify > 0) {
           response["simplified"] = true;
           response["simplifyTolerance"] = simplify;

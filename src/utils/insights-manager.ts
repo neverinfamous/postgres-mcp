@@ -10,7 +10,7 @@
  * subscription broadcasts across tenants).
  * [INVARIANT]: Enforces per-entry (`4,000` chars), per-principal (`500` entries,
  * `100,000` chars), and global (`128` principals LRU, `500,000` total chars)
- * bounds in O(1) amortized time.
+ * bounds with O(1) partition LRU and bounded array eviction.
  */
 
 import { getAuthContext } from "../auth/auth-context.js";

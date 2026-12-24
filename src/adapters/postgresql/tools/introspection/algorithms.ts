@@ -5,10 +5,6 @@
  * No database dependencies — operates on adjacency lists.
  */
 
-// =============================================================================
-// Graph algorithms
-// =============================================================================
-
 /**
  * Detect circular dependencies using DFS
  */
@@ -56,7 +52,6 @@ export function topologicalSort(
   adjacency: Map<string, string[]>,
   allNodes: Set<string>,
 ): string[] | null {
-  // Compute in-degrees
   const inDegree = new Map<string, number>();
   for (const node of allNodes) {
     inDegree.set(node, 0);

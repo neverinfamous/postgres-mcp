@@ -42,6 +42,7 @@ export function isTableInfo(val: unknown): val is TableInfo {
 // SQL queries for queryDescribeTable
 // ---------------------------------------------------------------------------
 
+// [INVARIANT]: Parameter order is [$1=schemaName, $2=tableName] (reversed from the other DESCRIBE_*_SQL constants).
 export const DESCRIBE_COLUMNS_SQL = `
             SELECT
                 a.attname as name,

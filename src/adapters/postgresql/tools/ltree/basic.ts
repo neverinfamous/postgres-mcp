@@ -254,7 +254,6 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { path, offset, length } = LtreeSubpathSchema.parse(params);
 
-        // First get the path depth for validation
         const depthResult = await adapter.executeQuery(
           `SELECT nlevel($1::ltree) as depth`,
           [path],
@@ -268,7 +267,6 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        // Validate offset is within bounds
         const effectiveOffset = offset < 0 ? pathDepth + offset : offset;
         if (effectiveOffset < 0 || effectiveOffset >= pathDepth) {
           throw new ValidationError(

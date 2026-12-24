@@ -121,6 +121,7 @@ export {
   VectorDimensionReduceSchemaBase,
   EmbedSchemaBase,
   VectorClusterSchemaBase,
+  VectorCreateExtensionSchemaBase,
   // Transformed schemas for handler validation
   VectorSearchSchema,
   VectorCreateIndexSchema,
@@ -133,7 +134,6 @@ export {
   // Utilities
   FiniteNumberArray,
   // Output schemas
-  VectorCreateExtensionSchemaBase,
   VectorCreateExtensionOutputSchema,
   VectorAddColumnOutputSchema,
   VectorInsertOutputSchema,

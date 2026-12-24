@@ -1,8 +1,8 @@
 /**
  * postgres-mcp - JSONB Advanced Schemas
  *
- * Schemas for advanced JSONB operations: normalize, stats, index suggest, security scan.
- * Also includes all JSONB output schemas.
+ * Schemas for advanced JSONB operations: merge, diff, normalize, stats, index suggest, security scan.
+ * Re-exports all JSONB output schemas from ./output.js.
  */
 
 import { z } from "zod";

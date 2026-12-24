@@ -58,7 +58,7 @@ export function formatPartmanSchemaIdent(schema: string): string {
 }
 
 /**
- * Safely format a single-quoted string literal for pg_partman named arguments
+ * Validate and return an unquoted string value for caller-quoted `'...'` pg_partman arguments
  * (rejecting control characters, single quotes, and semicolons).
  */
 export function sanitizePartmanStringArg(value: string, label: string): string {
@@ -108,7 +108,7 @@ export async function getPartmanSchema(
  * SET search_path cannot resolve it.
  *
  * This function creates the 'partman' schema if needed and adds a thin wrapper
- * function that delegates to public.check_control_type().
+ * function that delegates to `${partmanSchema}.check_control_type()` for any non-`partman` installation schema.
  */
 export async function ensurePartmanSchemaAlias(
   adapter: PostgresAdapter,

@@ -146,6 +146,7 @@ async function handleUpsert(
 
   const returningCols = parsed.returning ?? [];
   const hasReturning = returningCols.length > 0;
+  // [INTENT]: PostgreSQL system column xmax is 0 for inserts and non-zero for ON CONFLICT updates; stripped from returned rows below.
   const xmaxClause = "xmax::text::bigint as _xmax";
   const returningClause = hasReturning
     ? ` RETURNING ${returningCols.map((c) => (c === "*" ? "*" : sanitizeIdentifier(c))).join(", ")}, ${xmaxClause}`
@@ -220,6 +221,7 @@ async function insertDefaultValuesBatch(
   txId: string | undefined,
   progress: ProgressContext | undefined,
 ): Promise<Record<string, unknown>> {
+  // [INVARIANT]: PostgreSQL INSERT ... DEFAULT VALUES only accepts one row per statement, so sequential execution is required when no columns are specified.
   const sql = `INSERT INTO ${qualifiedTable} DEFAULT VALUES${returningClause}`;
   const throttle =
     rowCount <= 20 ? 1 : Math.max(1, Math.floor(rowCount / 10));

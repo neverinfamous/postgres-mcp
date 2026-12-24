@@ -148,7 +148,6 @@ export const BufferSchema = z
  * - Converts geometry objects to JSON strings (for GeoJSON object support)
  */
 function preprocessIntersectionParams(input: unknown): unknown {
-  // First apply standard postgis preprocessing
   const processed = preprocessPostgisParams(input);
 
   if (!isRecord(processed)) {
@@ -157,7 +156,6 @@ function preprocessIntersectionParams(input: unknown): unknown {
 
   const result: Record<string, unknown> = { ...processed };
 
-  // Convert geometry object to JSON string if needed
   if (isRecord(result["geometry"])) {
     result["geometry"] = JSON.stringify(result["geometry"]);
   }

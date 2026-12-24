@@ -143,7 +143,7 @@ export const JsonbKeysOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Output schema for pg_jsonb_strip_nulls (two modes: update or preview)
+// Output schema for pg_jsonb_strip_nulls (three modes: raw JSON, update, or preview)
 // Uses combined schema with optional fields instead of union with z.literal() to avoid Zod validation issues
 export const JsonbStripNullsOutputSchema = z
   .object({

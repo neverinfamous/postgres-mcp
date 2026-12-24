@@ -50,7 +50,7 @@ function findLastExpressionOffset(code: string): number | null {
 }
 
 /**
- * Prepend `return ` at a precomputed AST offset (used by `validateAstAndExtractOffset`
+ * Prepend `return ` at a precomputed AST offset (used with `validateAstAndExtractOffset`
  * to avoid a duplicate `acorn.parse()` pass).
  */
 export function applyAutoReturnAtOffset(

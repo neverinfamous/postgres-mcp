@@ -393,7 +393,7 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// Helper to convert internal Postgres pgcrypto panics into typed errors
+// Map PostgreSQL pgcrypto error messages into structured ValidationError responses
 function handlePgcryptoError(
   error: unknown,
   toolName: string,

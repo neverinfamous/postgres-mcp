@@ -36,7 +36,6 @@ export function getCitextTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators
 export {
   createCitextExtensionTool,
   createCitextConvertColumnTool,

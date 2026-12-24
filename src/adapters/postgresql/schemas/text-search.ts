@@ -23,39 +23,31 @@ export function preprocessTextParams(input: unknown): unknown {
   }
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName → table
+  // [INVARIANT]: Alias order is load-bearing — col→column→columns and text/query→value→query/pattern cascade transitively.
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
-  // Alias: col → column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
-  // Alias: filter → where
   if (result["filter"] !== undefined && result["where"] === undefined) {
     result["where"] = result["filter"];
   }
-  // Alias: text → value (for trigram/fuzzy tools)
   if (result["text"] !== undefined && result["value"] === undefined) {
     result["value"] = result["text"];
   }
-  // Alias: query → value (cross-tool normalization)
   if (result["query"] !== undefined && result["value"] === undefined) {
     result["value"] = result["query"];
   }
-  // Alias: value → query (cross-tool normalization)
   if (result["value"] !== undefined && result["query"] === undefined) {
     result["query"] = result["value"];
   }
-  // Alias: value → pattern (for like search)
   if (result["value"] !== undefined && result["pattern"] === undefined) {
     result["pattern"] = result["value"];
   }
-  // Alias: indexName → name (for FTS index tool)
   if (result["indexName"] !== undefined && result["name"] === undefined) {
     result["name"] = result["indexName"];
   }
-  // Alias: column (singular) → columns (array) for text search
   if (
     result["column"] !== undefined &&
     result["columns"] === undefined &&
@@ -68,7 +60,6 @@ export function preprocessTextParams(input: unknown): unknown {
   if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
     if (parts.length === 2 && parts[0] && parts[1]) {
-      // Only override schema if not already explicitly set
       if (result["schema"] === undefined) {
         result["schema"] = parts[0];
       }

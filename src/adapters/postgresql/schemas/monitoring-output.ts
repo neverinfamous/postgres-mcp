@@ -322,15 +322,15 @@ export const SystemHealthOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_alert_threshold_set output (single metric or all thresholds)
- */
 const ThresholdSchema = z.object({
   warning: z.string().describe("Warning threshold"),
   critical: z.string().describe("Critical threshold"),
   description: z.string().describe("Metric description"),
 });
 
+/**
+ * pg_alert_threshold_set output (single metric or all thresholds)
+ */
 export const AlertThresholdOutputSchema = z
   .object({
     // Single metric response

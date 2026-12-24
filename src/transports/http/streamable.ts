@@ -105,6 +105,7 @@ async function dispatchTrackedSessionRequest(
     return;
   }
   const invoke = async (): Promise<void> => {
+    // [INTENT]: Disable HTTP request/response timeouts on GET SSE streams so HTTP_REQUEST_TIMEOUT_MS does not sever long-lived connections (absolute TTL still applies).
     if (req.method === "GET") {
       req.setTimeout?.(0);
       res.setTimeout?.(0);
@@ -188,6 +189,7 @@ async function closeUninitializedTransport(
   });
 }
 
+// [INVARIANT]: Reserve global and per-principal session slots synchronously before async initialize awaits to prevent concurrent quota bypass; pair with releaseInFlightSession in finally.
 function tryReserveInFlightSession(
   res: ServerResponse,
   creatorPrincipal: string | null,

@@ -16,14 +16,12 @@ import {
 } from "./errors.js";
 import { hasScope, hasAnyScope, SCOPES } from "./scopes.js";
 
-// Re-export shared type and formatter from transport-agnostic module
 export type { AuthenticatedContext } from "./transport-agnostic.js";
 export { formatOAuthError } from "./transport-agnostic.js";
 
 // Re-export shared helper for backward compat
 export { extractBearerToken } from "./helpers.js";
 
-// Import for local use
 import type { AuthenticatedContext } from "./transport-agnostic.js";
 import { extractBearerToken } from "./helpers.js";
 

@@ -50,7 +50,6 @@ export function getRoleTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createRoleListTool,
   createRoleCreateTool,

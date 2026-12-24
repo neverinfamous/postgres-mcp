@@ -75,13 +75,6 @@ export function inferToolErrorCategory(errOrResult: unknown): string | undefined
   return undefined;
 }
 
-/**
- * Pre-register all adapter tools (derived dynamically from `getToolDefinitions()`),
- * all static adapter & built-in server resources, and the live `pg.Pool` provider.
- * [INVARIANT]: Called eagerly at server startup (before the first HTTP `/mcp`
- * session connects) so `/metrics` never renders empty on cold start and filtered
- * Code Mode inner tools always initialize at `0` for Datadog `monotonic_diff`.
- */
 function hasGetPool(
   adapter: DatabaseAdapter,
 ): adapter is DatabaseAdapter & {
@@ -90,6 +83,13 @@ function hasGetPool(
   return "getPool" in adapter && typeof adapter.getPool === "function";
 }
 
+/**
+ * Pre-register all adapter tools (derived dynamically from `getToolDefinitions()`),
+ * all static adapter & built-in server resources, and the live `pg.Pool` provider.
+ * [INVARIANT]: Called eagerly at server startup (before the first HTTP `/mcp`
+ * session connects) so `/metrics` never renders empty on cold start and filtered
+ * Code Mode inner tools always initialize at `0` for Datadog `monotonic_diff`.
+ */
 export function preRegisterAdapterCatalog(adapter: DatabaseAdapter): void {
   if (typeof adapter.getToolDefinitions === "function") {
     const toolNames = adapter.getToolDefinitions().map((t) => t.name);

@@ -88,7 +88,7 @@ export interface PoolConfig {
   /** Maximum connection lifetime in ms (default: unlimited) */
   maxLifetimeMillis?: number;
 
-  /** Connection timeout in ms (default: 0 = unlimited) */
+  /** Connection timeout in ms (default: 10000) */
   connectionTimeoutMillis?: number;
 
   /** Allow exit on idle (default: true) */

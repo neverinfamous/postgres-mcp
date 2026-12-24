@@ -27,7 +27,7 @@ const REFINABLE_CODES = new Set([
 export class PostgresMcpError extends Error {
   /** Error category for classification */
   readonly category: ErrorCategory;
-  /** Module-prefixed error code (e.g., CONNECTION_ERROR) */
+  /** Machine-readable error code (e.g., CONNECTION_ERROR) */
   readonly code: string;
   /** Actionable suggestion for resolving the error */
   readonly suggestion: string | undefined;
@@ -63,7 +63,6 @@ export class PostgresMcpError extends Error {
         ? match.category
         : category;
 
-    // Capture stack trace
     Error.captureStackTrace?.(this, this.constructor);
   }
 

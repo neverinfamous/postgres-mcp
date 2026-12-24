@@ -55,7 +55,6 @@ const overviewMd = readFileSync(
 ).trim();
 const overviewEscaped = escapeForTemplateLiteral(overviewMd);
 
-// Read all help files (everything except overview.md)
 const helpFiles = readdirSync(helpDir)
   .filter(
     (f) =>

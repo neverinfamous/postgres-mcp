@@ -7,9 +7,7 @@
 
 import type { ToolAnnotations } from "../types/index.js";
 
-// =============================================================================
-// Base Annotation Presets
-// =============================================================================
+// [INVARIANT] `readOnlyHint`/`destructiveHint` drive monotonic OAuth scope floors in `src/auth/scope-map.ts` (`destructiveHint: true` -> `admin`, `readOnlyHint !== true` -> `write`); all presets must explicitly declare `openWorldHint`.
 
 /** Read-only query tools (SELECT, EXPLAIN, metadata retrieval) */
 export const READ_ONLY: ToolAnnotations = {

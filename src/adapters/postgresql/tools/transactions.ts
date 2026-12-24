@@ -124,8 +124,7 @@ function createTransactionStatusTool(adapter: PostgresAdapter): ToolDefinition {
           };
         }
 
-        // Probe the connection to determine if the transaction is healthy
-        // or in an aborted state (same technique used in commitTransaction).
+        // Probe with SELECT 1 to detect an aborted transaction (SQLSTATE 25P02) without mutating state.
         try {
           await adapter.executeOnConnection(client, "SELECT 1");
           return {
@@ -169,7 +168,7 @@ function createCommitTransactionTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_transaction_commit",
     description: "Commit a transaction, making all changes permanent.",
     group: "transactions",
-    inputSchema: TransactionIdSchemaBase, // Use base schema for MCP visibility
+    inputSchema: TransactionIdSchemaBase,
     outputSchema: TransactionResultOutputSchema,
     annotations: write("Commit Transaction"),
     icons: getToolIcons("transactions", write("Commit Transaction")),
@@ -198,7 +197,7 @@ function createRollbackTransactionTool(
     name: "pg_transaction_rollback",
     description: "Rollback a transaction, undoing all changes.",
     group: "transactions",
-    inputSchema: TransactionIdSchemaBase, // Use base schema for MCP visibility
+    inputSchema: TransactionIdSchemaBase,
     outputSchema: TransactionResultOutputSchema,
     annotations: write("Rollback Transaction"),
     icons: getToolIcons("transactions", write("Rollback Transaction")),
@@ -226,7 +225,7 @@ function createSavepointTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Create a savepoint within a transaction for partial rollback.",
     group: "transactions",
-    inputSchema: SavepointSchemaBase, // Use base schema for MCP visibility
+    inputSchema: SavepointSchemaBase,
     outputSchema: SavepointResultOutputSchema,
     annotations: write("Create Savepoint"),
     icons: getToolIcons("transactions", write("Create Savepoint")),
@@ -255,7 +254,7 @@ function createReleaseSavepointTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Release a savepoint, keeping all changes since it was created.",
     group: "transactions",
-    inputSchema: SavepointSchemaBase, // Use base schema for MCP visibility
+    inputSchema: SavepointSchemaBase,
     outputSchema: SavepointResultOutputSchema,
     annotations: write("Release Savepoint"),
     icons: getToolIcons("transactions", write("Release Savepoint")),
@@ -285,7 +284,7 @@ function createRollbackToSavepointTool(
     name: "pg_transaction_rollback_to",
     description: "Rollback to a savepoint, undoing changes made after it.",
     group: "transactions",
-    inputSchema: SavepointSchemaBase, // Use base schema for MCP visibility
+    inputSchema: SavepointSchemaBase,
     outputSchema: SavepointResultOutputSchema,
     annotations: write("Rollback to Savepoint"),
     icons: getToolIcons("transactions", write("Rollback to Savepoint")),
@@ -331,6 +330,7 @@ async function executeTransactionStatements(
     );
   }
 
+  // [INVARIANT] Joined read-only transactions remain read-only even if caller omits read_only; authenticated non-admin callers are restricted to DML via classifySqlForWrite.
   const effectiveReadOnly = isReadOnlyTx || txRecord?.readOnly === true;
   const authCtx = getAuthContext();
   const restrictToDml = Boolean(
@@ -401,7 +401,6 @@ async function handleTransactionExecute(
   const { statements, transactionId, isolationLevel, read_only, limit } =
     parsed;
 
-  // Check if joining an existing transaction or creating a new one
   const isJoiningExisting = transactionId !== undefined;
   let txId: string;
   try {
@@ -448,7 +447,6 @@ async function handleTransactionExecute(
       }
     }
 
-    // Build structured error response with partial results and rollback context
     const errResponse = formatHandlerErrorResponse(error, {
       tool: "pg_transaction_execute",
     });
@@ -474,7 +472,7 @@ function createTransactionExecuteTool(
     description:
       "Execute multiple statements atomically in a single transaction.",
     group: "transactions",
-    inputSchema: TransactionExecuteSchemaBase, // Use base schema for MCP visibility
+    inputSchema: TransactionExecuteSchemaBase,
     outputSchema: TransactionExecuteOutputSchema,
     annotations: write("Transaction Execute"),
     icons: getToolIcons("transactions", write("Transaction Execute")),

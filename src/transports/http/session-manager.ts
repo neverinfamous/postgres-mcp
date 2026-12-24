@@ -183,7 +183,7 @@ export class StreamableSessionManager {
 
   /**
    * Run a single expiration sweep across all tracked sessions.
-   * Sessions with active `inFlightRequests > 0` are protected from reaping.
+   * Sessions with active `inFlightRequests > 0` are protected from idle reaping (absolute TTL eviction still applies).
    */
   sweep(now = Date.now()): string[] {
     const evicted: string[] = [];

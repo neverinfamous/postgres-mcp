@@ -279,10 +279,11 @@ export abstract class DatabaseAdapter {
   }
 
   /**
-   * Validate full query for safety (SQL statement injection prevention)
-   * Note: This intentionally uses a less restrictive blocklist than
-   * `where-clause.ts` because full queries legitimately contain constructs
-   * (like UNION, SELECT, file ops) that are dangerous in a WHERE fragment.
+   * Validate full query for safety (SQL statement injection prevention).
+   * Delegates to lexical `pg-sql-classifier` validation in `query-validation.ts`,
+   * permitting full-query constructs like `UNION` and `SELECT` disallowed in
+   * `where-clause.ts` while rejecting `COPY ... PROGRAM` (default-deny, opt-in via
+   * `ALLOW_COPY_PROGRAM=true`) and (in read-only mode) server-file/network/locking/DoS functions.
    * Parameterized queries provide the primary defense against data-level injection.
    *
    * @param sql - SQL query to validate
