@@ -70,12 +70,13 @@ export class TokenValidator {
 
       const headerTyp = protectedHeader.typ;
       if (
-        typeof headerTyp === "string" &&
-        !ALLOWED_JWT_TYPS.has(headerTyp.toLowerCase())
+        headerTyp !== undefined &&
+        (typeof headerTyp !== "string" ||
+          !ALLOWED_JWT_TYPS.has(headerTyp.toLowerCase()))
       ) {
         return {
           valid: false,
-          error: `Unsupported JWT typ header: ${headerTyp}`,
+          error: `Unsupported JWT typ header: ${typeof headerTyp === "string" ? headerTyp : typeof headerTyp}`,
           errorCode: "INVALID_CLAIMS",
         };
       }
@@ -141,9 +142,12 @@ export class TokenValidator {
       } catch {
         customFetchSym = undefined;
       }
-      if (typeof customFetchSym === "symbol") {
-        jwksOpts[customFetchSym] = createGuardedFetch({ allowLoopback });
+      if (typeof customFetchSym !== "symbol") {
+        throw new JwksFetchError(
+          "jose.customFetch symbol is unavailable; refusing unguarded JWKS fetch",
+        );
       }
+      jwksOpts[customFetchSym] = createGuardedFetch({ allowLoopback });
       this.jwksCache = jose.createRemoteJWKSet(parsedJwksUrl, jwksOpts);
       this.jwksCacheTime = now;
 

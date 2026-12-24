@@ -243,7 +243,13 @@ export const TerminateBackendSchemaBase = z.object({
 export const TerminateBackendSchema = z.preprocess(
   preprocessPidParams,
   z.object({
-    pid: z.number().int().describe("Process ID to terminate"),
+    pid: z
+      .number()
+      .int()
+      .min(1)
+      .max(2_147_483_647)
+      .refine(Number.isSafeInteger)
+      .describe("Process ID to terminate"),
   }),
 );
 
@@ -257,7 +263,13 @@ export const CancelBackendSchemaBase = z.object({
 export const CancelBackendSchema = z.preprocess(
   preprocessPidParams,
   z.object({
-    pid: z.number().int().describe("Process ID to cancel"),
+    pid: z
+      .number()
+      .int()
+      .min(1)
+      .max(2_147_483_647)
+      .refine(Number.isSafeInteger)
+      .describe("Process ID to cancel"),
   }),
 );
 

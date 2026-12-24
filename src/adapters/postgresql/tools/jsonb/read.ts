@@ -26,6 +26,7 @@ import {
   sanitizeIdentifier,
 } from "../../../../utils/identifiers.js";
 import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
+import { assertBoundedRawJson, exceedsJsonbDepth, MAX_JSONB_DEPTH } from "../../schemas/jsonb/utils.js";
 import {
   JsonbExtractSchemaBase,
   JsonbContainsSchemaBase,
@@ -50,12 +51,17 @@ export function toJsonString(value: unknown): string {
     const trimmed = value.trim();
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
       try {
-        JSON.parse(trimmed);
+        assertBoundedRawJson(trimmed);
+        const parsed: unknown = JSON.parse(trimmed);
+        if (exceedsJsonbDepth(parsed, MAX_JSONB_DEPTH)) throw new ValidationError(`JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`);
         return trimmed;
-      } catch {
-        throw new ValidationError("Invalid JSON string literal provided");
+      } catch (err: unknown) {
+        if (err instanceof ValidationError) throw err;
+        throw new ValidationError(err instanceof Error && err.message.startsWith("JSONB ") ? err.message : "Invalid JSON string literal provided");
       }
     }
+  } else if (value !== null && typeof value === "object" && exceedsJsonbDepth(value, MAX_JSONB_DEPTH)) {
+    throw new ValidationError(`JSONB value exceeds maximum nesting depth of ${String(MAX_JSONB_DEPTH)}`);
   }
   return JSON.stringify(value);
 }
@@ -366,6 +372,7 @@ async function handleJsonbPathQuery(
     };
 
     if (parsed.json !== undefined) {
+      if (typeof parsed.json === "string") assertBoundedRawJson(parsed.json);
       const subSql = `SELECT jsonb_path_query($1::jsonb, $2::jsonpath, $3::jsonb) as result`;
       queryOutcome = await runPathQueryWithCount(
         adapter,

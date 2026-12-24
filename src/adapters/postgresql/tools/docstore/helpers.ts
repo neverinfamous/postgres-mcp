@@ -25,6 +25,9 @@ export function isValidSqlIdentifier(name: string): boolean {
 export const JSON_PATH_RE =
   /^(\$)((\.([a-zA-Z_][a-zA-Z0-9_]*))((\[\d+\])|(\[\*\]))?)*((\[\d+\])|(\[\*\]))?$/;
 
+const MAX_DOCSTORE_FILTER_BYTES = 65_536;
+const MAX_DOCSTORE_IN_ELEMENTS = 1_000;
+
 const COMPARISON_OPS: Record<string, string> = {
   $gt: ">",
   $gte: ">=",
@@ -104,6 +107,11 @@ function parseOperatorFilter(
   if (arrOp === undefined || !Array.isArray(opVal) || opVal.length === 0) {
     return null;
   }
+  if (opVal.length > MAX_DOCSTORE_IN_ELEMENTS) {
+    throw new ValidationError(
+      `${op} array exceeds maximum length of ${String(MAX_DOCSTORE_IN_ELEMENTS)} elements`,
+    );
+  }
 
   const allNumbers = opVal.every((v) => typeof v === "number");
   const placeholders = opVal
@@ -125,6 +133,11 @@ function parseJsonObjectFilter(
   const trimmed = filter.trim();
   if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
     return null;
+  }
+  if (Buffer.byteLength(trimmed, "utf8") > MAX_DOCSTORE_FILTER_BYTES) {
+    throw new ValidationError(
+      `Document filter exceeds maximum size of ${String(MAX_DOCSTORE_FILTER_BYTES)} bytes`,
+    );
   }
 
   let parsed: unknown;

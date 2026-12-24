@@ -85,13 +85,25 @@ export class InsufficientScopeError extends OAuthError {
   public readonly requiredScopes: string[];
 
   constructor(requiredScopes: string[], message?: string) {
+    const sanitizedScopes = requiredScopes
+      .map((s) => {
+        let out = "";
+        for (let i = 0; i < s.length; i++) {
+          const code = s.charCodeAt(i);
+          if (code > 0x1f && code !== 0x7f && code !== 0x22) {
+            out += s[i] ?? "";
+          }
+        }
+        return out;
+      })
+      .filter((s) => s.length > 0);
     super(
       message ?? `Insufficient scope. Required: ${requiredScopes.join(", ")}`,
       "INSUFFICIENT_SCOPE",
       403,
       {
         details: { requiredScopes },
-        wwwAuthenticate: `Bearer error="insufficient_scope", scope="${requiredScopes.join(" ")}"`,
+        wwwAuthenticate: `Bearer error="insufficient_scope", scope="${sanitizedScopes.join(" ")}"`,
       },
     );
     this.name = "InsufficientScopeError";

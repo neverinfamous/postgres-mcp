@@ -14,8 +14,10 @@ import { ExtensionNotAvailableError } from "../../../../types/index.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { InsufficientScopeError } from "../../../../auth/errors.js";
 import { SCOPES, hasScope } from "../../../../auth/scopes.js";
+import { fenceAuditEntry } from "../../../../server/resources.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   AuditSearchOutputSchema,
   AuditSearchSchema,
@@ -53,9 +55,10 @@ export function createAuditSearchTool(adapter: PostgresAdapter): ToolDefinition 
         const { entries, totalCount, source } =
           await auditLogger.search(parsed);
 
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
-          entries: entries.map((e) => ({ ...e })),
+          entries: entries.map((e) => fenceAuditEntry(e, nonce)),
           count: entries.length,
           totalCount,
           source,

@@ -183,7 +183,7 @@ export const RoleGrantSchema = z.preprocess((val: unknown) => {
  */
 export const RoleAssignSchemaBase = z.object({
   role: z.string().describe("Role to grant (the membership)"),
-  user: z.string().describe("User/role that receives the membership"),
+  user: z.string().optional().describe("User/role that receives the membership"),
   member: z.string().optional().describe("Alias for user"),
   withAdminOption: z
     .boolean()
@@ -205,7 +205,7 @@ export const RoleAssignSchema = z.preprocess((val: unknown) => {
     ...val,
     user: val["user"] ?? val["member"],
   };
-}, RoleAssignSchemaBase);
+}, RoleAssignSchemaBase.extend({ user: z.string().describe("User/role that receives the membership") }));
 
 /**
  * pg_role_revoke — revoke role or privileges from a user/role
@@ -259,7 +259,7 @@ export const RoleRevokeSchema = z.preprocess((val: unknown) => {
  * pg_user_roles — list roles assigned to a user/role
  */
 export const UserRolesSchemaBase = z.object({
-  user: z.string().describe("User/role name to inspect"),
+  user: z.string().optional().describe("User/role name to inspect"),
   role: z.string().optional().describe("Alias for user"),
 });
 
@@ -269,7 +269,7 @@ export const UserRolesSchema = z.preprocess((val: unknown) => {
     ...val,
     user: val["user"] ?? val["role"],
   };
-}, UserRolesSchemaBase);
+}, UserRolesSchemaBase.extend({ user: z.string().describe("User/role name to inspect") }));
 
 /**
  * pg_role_set — set session's active role

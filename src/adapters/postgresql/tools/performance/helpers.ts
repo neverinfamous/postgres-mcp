@@ -11,12 +11,48 @@ import {
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import { isRecord } from "../../../../utils/type-guards.js";
 
 /** Redact SQL literals, strip control/BiDi chars, and nonce-fence untrusted query text. */
 export const fenceSqlField = (val: unknown): unknown =>
   typeof val === "string" && val !== ""
     ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
     : val;
+
+const MAX_PLAN_FENCE_DEPTH = 32;
+const FORBIDDEN_PLAN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Recursively redact, sanitize, and nonce-fence string leaves inside EXPLAIN plan
+ * payloads while enforcing a recursion depth cap and stripping prototype keys.
+ */
+export function fenceJsonPlanValue(
+  val: unknown,
+  nonce: string,
+  depth = 0,
+): unknown {
+  if (depth > MAX_PLAN_FENCE_DEPTH) return "[MAX_DEPTH]";
+  if (typeof val === "string") {
+    const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
+    return fenceUntrustedContent(
+      sanitizeLogText(redactPgSqlLiterals(bounded)),
+      8192,
+      nonce,
+    );
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => fenceJsonPlanValue(item, nonce, depth + 1));
+  }
+  if (isRecord(val)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (FORBIDDEN_PLAN_KEYS.has(k)) continue;
+      out[k] = fenceJsonPlanValue(v, nonce, depth + 1);
+    }
+    return out;
+  }
+  return val;
+}
 
 /** Helper to handle undefined params (allows tools to be called without {}) */
 export const defaultToEmpty = (val: unknown): unknown => val ?? {};

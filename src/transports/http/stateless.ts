@@ -92,7 +92,7 @@ export async function handleStatelessRequest(
     return;
   }
 
-  if (!enforceHttpRpcScopeGuard(body, res)) {
+  if (!enforceHttpRpcScopeGuard(body, res, config.databaseName)) {
     return;
   }
 

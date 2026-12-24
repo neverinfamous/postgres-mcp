@@ -262,7 +262,9 @@ function buildCreatePartitionSql(
     sql += " DEFAULT";
     boundsDescription = "DEFAULT";
   } else {
-    const safeForValues = assertSafeSqlFragment(forValues, "forValues");
+    const safeForValues = assertSafeSqlFragment(forValues, "forValues", {
+      allowNextval: false,
+    });
     sql += ` FOR VALUES ${safeForValues}`;
     boundsDescription = safeForValues;
   }

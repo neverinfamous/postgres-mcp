@@ -22,7 +22,11 @@ import {
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asOptionalString, isRecord } from "../../../../utils/type-guards.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   GeoIndexOptimizeSchemaBase,
   GeoIndexOptimizeSchema,
@@ -97,6 +101,24 @@ async function diagnoseMissingSpatialTable(
   };
 }
 
+function fenceSpatialRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  return {
+    ...row,
+    ...(typeof row["table_name"] === "string"
+      ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+      : {}),
+    ...(typeof row["index_name"] === "string"
+      ? { index_name: fenceMetadataIdentifier(row["index_name"], nonce) }
+      : {}),
+    ...(typeof row["column_name"] === "string"
+      ? { column_name: fenceMetadataIdentifier(row["column_name"], nonce) }
+      : {}),
+  };
+}
+
 async function handleGeoIndexOptimize(
   adapter: PostgresAdapter,
   params: unknown,
@@ -145,11 +167,12 @@ async function handleGeoIndexOptimize(
       );
     }
 
+    const nonce = createResponseFenceNonce();
     const recommendations = buildIndexRecommendations(indexRows, tableRows);
     return {
       success: true,
-      spatialIndexes: indexRows,
-      tableStats: tableRows,
+      spatialIndexes: indexRows.map((row) => fenceSpatialRow(row, nonce)),
+      tableStats: tableRows.map((row) => fenceSpatialRow(row, nonce)),
       recommendations:
         recommendations.length > 0
           ? recommendations

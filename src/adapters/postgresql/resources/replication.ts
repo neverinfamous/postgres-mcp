@@ -43,7 +43,7 @@ function fenceReplicationRows(
   const replicationSlots = slotRows.map((row): Record<string, unknown> => {
     const slotName =
       typeof row["slot_name"] === "string"
-        ? sanitizeLogText(row["slot_name"])
+        ? sanitizeLogText(row["slot_name"].slice(0, 8192))
         : undefined;
     if (slotName) rawLabels.push(slotName);
     const database =
@@ -61,7 +61,7 @@ function fenceReplicationRows(
   const replicationStats = statRows.map((row): Record<string, unknown> => {
     const appName =
       typeof row["application_name"] === "string"
-        ? sanitizeLogText(row["application_name"])
+        ? sanitizeLogText(row["application_name"].slice(0, 8192))
         : undefined;
     if (appName) rawLabels.push(appName);
     return {

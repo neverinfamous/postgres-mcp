@@ -14,9 +14,9 @@ import { preprocessBasicStatsParams } from "./preprocessing.js";
 // =============================================================================
 
 export const StatsOutliersSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Numeric column to analyze"),
+  column: z.string().optional().describe("Numeric column to analyze"),
   col: z.string().optional().describe("Alias for column"),
   method: z
     .string()
@@ -42,9 +42,9 @@ export const StatsOutliersSchemaBase = z.object({
 });
 
 export const StatsTopNSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Column to rank by"),
+  column: z.string().optional().describe("Column to rank by"),
   col: z.string().optional().describe("Alias for column"),
   n: z
     .unknown()
@@ -64,9 +64,9 @@ export const StatsTopNSchemaBase = z.object({
 });
 
 export const StatsDistinctSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Column to get distinct values from"),
+  column: z.string().optional().describe("Column to get distinct values from"),
   col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
@@ -78,9 +78,9 @@ export const StatsDistinctSchemaBase = z.object({
 });
 
 export const StatsFrequencySchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Column to count frequency"),
+  column: z.string().optional().describe("Column to count frequency"),
   col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
@@ -92,7 +92,7 @@ export const StatsFrequencySchemaBase = z.object({
 });
 
 export const StatsSummarySchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   columns: z
     .array(z.string())
@@ -110,6 +110,8 @@ export const StatsSummarySchemaBase = z.object({
 export const StatsOutliersSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsOutliersSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Numeric column to analyze"),
     method: z.enum(["iqr", "zscore"]).optional(),
     limit: z.preprocess(
       coerceStrictNumber,
@@ -141,6 +143,8 @@ export const StatsOutliersSchema = z.preprocess(
 export const StatsTopNSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsTopNSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Column to rank by"),
     direction: z.enum(["asc", "desc"]).optional(),
     n: z.preprocess(
       coerceStrictNumber,
@@ -152,6 +156,8 @@ export const StatsTopNSchema = z.preprocess(
 export const StatsDistinctSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsDistinctSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Column to get distinct values from"),
     limit: z.preprocess(
       coerceStrictNumber,
       z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
@@ -162,6 +168,8 @@ export const StatsDistinctSchema = z.preprocess(
 export const StatsFrequencySchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsFrequencySchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Column to count frequency"),
     limit: z.preprocess(
       coerceStrictNumber,
       z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional(),
@@ -171,7 +179,9 @@ export const StatsFrequencySchema = z.preprocess(
 
 export const StatsSummarySchema = z.preprocess(
   preprocessBasicStatsParams,
-  StatsSummarySchemaBase,
+  StatsSummarySchemaBase.extend({
+    table: z.string().describe("Table name"),
+  }),
 );
 
 // =============================================================================

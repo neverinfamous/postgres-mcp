@@ -197,6 +197,8 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_security_user_privileges: SCOPES.ADMIN,
   pg_security_audit: SCOPES.ADMIN,
   pg_security_firewall_rules: SCOPES.ADMIN,
+  pg_security_firewall_status: SCOPES.ADMIN,
+  pg_security_ssl_status: SCOPES.ADMIN,
 
   // Roles group — read-only inspection tools
   pg_role_list: SCOPES.READ,

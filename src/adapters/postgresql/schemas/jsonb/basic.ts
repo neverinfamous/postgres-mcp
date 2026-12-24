@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { preprocessJsonbParams } from "./utils.js";
+import { safeUnknownRecordSchema } from "../prototype-guard.js";
 
 const JsonbBasicLimitSchema = z
   .preprocess(
@@ -210,7 +211,7 @@ export const JsonbPathQuerySchemaBase = z.object({
       'JSONPath expression (e.g., "$.items[*].name" or "$.* ? (@.price > 10)")',
     ),
   vars: z
-    .record(z.string(), z.unknown())
+    .unknown()
     .optional()
     .describe("Variables for JSONPath (access with $var_name)"),
   where: z.string().optional().describe("WHERE clause"),
@@ -226,6 +227,7 @@ export const JsonbPathQuerySchemaBase = z.object({
 
 // Internal schema with refine (for handler validation)
 const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
+  vars: safeUnknownRecordSchema().optional(),
   limit: JsonbBasicLimitSchema,
 })
   .refine(

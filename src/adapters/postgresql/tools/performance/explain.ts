@@ -15,6 +15,8 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceJsonPlanValue } from "./helpers.js";
 import {
   classifySqlForRead,
   classifySqlForWrite,
@@ -34,6 +36,28 @@ async function runReadOnlyExplain(
   return typeof adapter.executeReadOnlyPoolQuery === "function"
     ? adapter.executeReadOnlyPoolQuery(explainSql, queryParams)
     : adapter.executeQuery(explainSql, queryParams);
+}
+
+function formatFencedPlan(
+  fmt: string,
+  rows: Record<string, unknown>[] | undefined,
+): unknown {
+  const nonce = createResponseFenceNonce();
+  if (fmt === "json") {
+    return fenceJsonPlanValue(rows?.[0]?.["QUERY PLAN"], nonce);
+  }
+  const raw =
+    rows
+      ?.map((r) => {
+        const val: unknown = Object.values(r)[0];
+        return typeof val === "string"
+          ? val
+          : typeof val === "number" || typeof val === "boolean"
+            ? String(val)
+            : "";
+      })
+      .join("\n") ?? "";
+  return fenceJsonPlanValue(raw, nonce);
 }
 
 export function createExplainTool(adapter: PostgresAdapter): ToolDefinition {
@@ -67,15 +91,9 @@ export function createExplainTool(adapter: PostgresAdapter): ToolDefinition {
           queryParams ?? [],
         );
 
-        if (fmt === "json") {
-          return {
-            success: true as const,
-            plan: result.rows?.[0]?.["QUERY PLAN"],
-          };
-        }
         return {
           success: true as const,
-          plan: result.rows?.map((r) => Object.values(r)[0]).join("\n"),
+          plan: formatFencedPlan(fmt, result.rows),
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, { tool: "pg_explain" });
@@ -117,15 +135,9 @@ export function createExplainAnalyzeTool(
           queryParams ?? [],
         );
 
-        if (fmt === "json") {
-          return {
-            success: true as const,
-            plan: result.rows?.[0]?.["QUERY PLAN"],
-          };
-        }
         return {
           success: true as const,
-          plan: result.rows?.map((r) => Object.values(r)[0]).join("\n"),
+          plan: formatFencedPlan(fmt, result.rows),
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {
@@ -169,15 +181,9 @@ export function createExplainBuffersTool(
           queryParams ?? [],
         );
 
-        if (fmt === "json") {
-          return {
-            success: true as const,
-            plan: result.rows?.[0]?.["QUERY PLAN"],
-          };
-        }
         return {
           success: true as const,
-          plan: result.rows?.map((r) => Object.values(r)[0]).join("\n"),
+          plan: formatFencedPlan(fmt, result.rows),
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

@@ -9,6 +9,7 @@
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
+import { safeUnknownRecordSchema } from "./prototype-guard.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -195,7 +196,7 @@ export const AddDocSchemaBase = z.object({
 export const AddDocSchema = z.object({
   collection: z.string(),
   schema: z.string().optional(),
-  documents: z.array(z.record(z.string(), z.unknown())),
+  documents: z.array(safeUnknownRecordSchema()),
 });
 
 /**
@@ -225,7 +226,7 @@ export const ModifyDocSchema = z.object({
       typeof val === "object" && val !== null ? JSON.stringify(val) : val,
     z.string(),
   ),
-  set: z.record(z.string(), z.unknown()).optional(),
+  set: safeUnknownRecordSchema().optional(),
   unset: z.array(z.string()).optional(),
 });
 

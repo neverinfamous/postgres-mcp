@@ -432,10 +432,22 @@ async function handleVectorCreateIndex(
     const cfg = buildVectorIndexConfig(table, column, indexType, metric, customIndexName, lists, m, efConstruction);
     if (ifNotExists === true) {
       const checkResult = await adapter.executeQuery(
-        `SELECT 1 FROM pg_indexes WHERE schemaname = $2 AND indexname = $1`,
+        `SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $2 AND c.relname = $1 LIMIT 1`,
         [cfg.indexNameRaw, schema ?? "public"],
       );
-      if (checkResult.rows && checkResult.rows.length > 0) {
+      const existingRow = checkResult.rows?.[0];
+      if (existingRow !== undefined) {
+        const relkindVal: unknown = existingRow["relkind"];
+        const relkind = typeof relkindVal === "string" ? relkindVal : "";
+        if (relkind !== "i" && relkind !== "I") {
+          return {
+            success: false,
+            error: `Relation '${cfg.indexNameRaw}' already exists in schema '${schema ?? "public"}' and is not an index (relkind='${relkind}')`,
+            code: "RELATION_CONFLICT",
+            category: "validation",
+            recoverable: false,
+          };
+        }
         return {
           success: true, index: cfg.indexNameRaw, type: indexType, metric, table, column,
           ifNotExists: true, alreadyExists: true, message: `Index ${cfg.indexNameRaw} already exists`,

@@ -12,7 +12,11 @@ import type {
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import {
   asNullableIsoString,
   asNullableNumber,
@@ -33,9 +37,15 @@ const EMPTY_STRICT_SCHEMA = z.object({}).strict();
 
 function sanitizeReplicationRow(
   row: Record<string, unknown>,
+  nonce = createResponseFenceNonce(),
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
-  for (const key of ["application_name", "client_hostname", "state", "sync_state"]) {
+  for (const key of ["application_name", "client_hostname"]) {
+    if (typeof out[key] === "string") {
+      out[key] = fenceUntrustedContent(sanitizeLogText(out[key]), 256, nonce);
+    }
+  }
+  for (const key of ["state", "sync_state"]) {
     if (typeof out[key] === "string") {
       out[key] = sanitizeLogText(out[key]);
     }
@@ -79,10 +89,13 @@ export function createReplicationStatusTool(
                             now() - backend_start as connection_duration
                             FROM pg_stat_replication`;
         const result = await adapter.executeQuery(sql);
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           role: "primary",
-          replicas: (result.rows ?? []).map(sanitizeReplicationRow),
+          replicas: (result.rows ?? []).map((row) =>
+            sanitizeReplicationRow(row, nonce),
+          ),
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, {
@@ -186,8 +199,9 @@ async function queryPrimaryReplicationLag(
     ORDER BY replay_lag_bytes DESC NULLS LAST
   `;
   const res = await adapter.executeQuery(sql, queryParams);
+  const nonce = createResponseFenceNonce();
   const replicas = (res.rows ?? []).map((row) => ({
-    ...sanitizeReplicationRow(row),
+    ...sanitizeReplicationRow(row, nonce),
     pending_bytes: asNullableNumber(row["pending_bytes"]),
     write_lag_bytes: asNullableNumber(row["write_lag_bytes"]),
     flush_lag_bytes: asNullableNumber(row["flush_lag_bytes"]),

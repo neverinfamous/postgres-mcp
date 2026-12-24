@@ -13,6 +13,10 @@ import {
   extractSequenceOwnedByTarget,
   type DdlTargetDeps,
 } from "./scope-ddl-targets.js";
+import {
+  extractSequenceFunctionTargets,
+  SEQUENCE_TARGET_FUNCTIONS,
+} from "./scope-regclass-targets.js";
 
 export interface ScopedTarget {
   readonly schema: string;
@@ -161,122 +165,6 @@ function pushQualifiedRelation(
   return true;
 }
 
-const SEQUENCE_TARGET_FUNCTIONS = new Set([
-  "nextval",
-  "currval",
-  "setval",
-  "pg_sequence_last_value",
-  "pg_sequence_parameters",
-]);
-
-function readRegclassSegment(
-  raw: string,
-  start: number,
-): { value: string; next: number } | null {
-  if (raw[start] === '"') {
-    let out = "";
-    for (let i = start + 1; i < raw.length; i++) {
-      if (raw[i] !== '"') { out += raw[i] ?? ""; continue; }
-      if (raw[i + 1] === '"') { out += '"'; i++; continue; }
-      return out === "" ? null : { value: out, next: i + 1 };
-    }
-    return null;
-  }
-  const ch = raw[start];
-  if (ch === undefined || !/[a-zA-Z_\u0080-\uFFFF]/.test(ch)) return null;
-  let i = start;
-  while (i < raw.length && raw[i] !== "." && !/\s/.test(raw[i] ?? "")) {
-    if (raw[i] === '"') return null;
-    i++;
-  }
-  return i === start
-    ? null
-    : { value: raw.slice(start, i).replace(/[A-Z]/g, (c) => c.toLowerCase()), next: i };
-}
-
-function parseRegclassTarget(raw: string): ScopedTarget | null {
-  const s = raw.trim();
-  const first = readRegclassSegment(s, 0);
-  if (first === null) return null;
-  let pos = first.next;
-  while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
-  if (pos === s.length) return { schema: "public", table: first.value };
-  if (s[pos] !== ".") return null;
-  pos++;
-  while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
-  const second = readRegclassSegment(s, pos);
-  return second?.next === s.length ? { schema: first.value, table: second.value } : null;
-}
-
-function extractSequenceFunctionTargets(
-  tokens: readonly PgToken[],
-  targets: ScopedTarget[],
-): { ok: boolean; count: number } {
-  let count = 0;
-  // [INVARIANT]: Scan `nextval`/`currval`/`setval`/`pg_sequence_last_value`/
-  // `pg_sequence_parameters(...)` lexically so E-strings, dollar-quoted literals,
-  // and quoted function names cannot bypass sequence scope extraction; fail closed
-  // on any non-literal argument.
-  for (let i = 0; i < tokens.length; i++) {
-    const tok = tokens[i];
-    const isSeqFn =
-      (tok?.kind === "word" && SEQUENCE_TARGET_FUNCTIONS.has(tok.lower)) ||
-      (tok?.kind === "ident" && SEQUENCE_TARGET_FUNCTIONS.has(tok.lower));
-    if (!isSeqFn || tokens[i + 1]?.kind !== "lparen") continue;
-    const arg = tokens[i + 2];
-    if (arg?.kind !== "string" || arg.raw.trim() === "") {
-      return { ok: false, count };
-    }
-    // [INVARIANT]: Fail closed unless the literal argument immediately terminates
-    // at `)` (`nextval`/`currval`/`pg_sequence_*`) or `,` (`setval`), optionally
-    // after `::regclass` or `::pg_catalog.regclass`, blocking `||` and adjacent-literal
-    // concatenation.
-    let nextIdx = i + 3;
-    const maybeCastFirst = tokens[nextIdx];
-    const maybeCastSecond = tokens[nextIdx + 1];
-    if (
-      maybeCastFirst?.kind === "op" &&
-      maybeCastFirst.raw === ":" &&
-      maybeCastSecond?.kind === "op" &&
-      maybeCastSecond.raw === ":"
-    ) {
-      const castTok = tokens[nextIdx + 2];
-      if (
-        (castTok?.kind === "word" || castTok?.kind === "ident") &&
-        castTok.lower === "regclass"
-      ) {
-        nextIdx += 3;
-      } else if (
-        (castTok?.kind === "word" || castTok?.kind === "ident") &&
-        castTok.lower === "pg_catalog" &&
-        tokens[nextIdx + 3]?.kind === "dot" &&
-        (tokens[nextIdx + 4]?.kind === "word" ||
-          tokens[nextIdx + 4]?.kind === "ident") &&
-        tokens[nextIdx + 4]?.lower === "regclass"
-      ) {
-        nextIdx += 5;
-      } else {
-        return { ok: false, count };
-      }
-    }
-    const terminator = tokens[nextIdx];
-    const validTerminator =
-      tok.lower === "setval"
-        ? terminator?.kind === "comma"
-        : terminator?.kind === "rparen";
-    if (!validTerminator) {
-      return { ok: false, count };
-    }
-    const seqTarget = parseRegclassTarget(arg.raw);
-    if (seqTarget === null) {
-      return { ok: false, count };
-    }
-    targets.push(seqTarget);
-    count++;
-  }
-  return { ok: true, count };
-}
-
 function scanSqlAndSequenceTargets(
   sql: string,
   targets: ScopedTarget[],
@@ -369,14 +257,17 @@ function extractSqlTargets(
 }
 
 function extractExplicitSchema(args: Record<string, unknown>): string | null | undefined {
+  let resolved: string | undefined;
   for (const key of ["schema", "schemaName"] as const) {
     const val = args[key];
     if (typeof val === "string" && val.trim() !== "") {
       const clean = val.replace(/"/g, "").trim();
-      return clean === "" ? null : clean;
+      if (clean === "") return null;
+      if (resolved !== undefined && resolved !== clean) return null;
+      resolved = clean;
     }
   }
-  return undefined;
+  return resolved;
 }
 
 function collectNamedRelationTargets(
@@ -455,8 +346,14 @@ export function extractTargetsFromArgs(
   ) {
     return [];
   }
-  // [INVARIANT]: Cluster-wide diagnostic cannot be statically scoped; fail closed.
-  if (toolName === "pg_diagnose_database_performance") return [];
+  // [INVARIANT]: Cluster-wide diagnostic and cross-schema cascade traversal cannot
+  // be statically scoped under `schema:*`/`table:*:*` tokens; fail closed.
+  if (
+    toolName === "pg_diagnose_database_performance" ||
+    toolName === "pg_cascade_simulator"
+  ) {
+    return [];
+  }
 
   const explicitSchema = extractExplicitSchema(args);
   if (explicitSchema === null) return [];

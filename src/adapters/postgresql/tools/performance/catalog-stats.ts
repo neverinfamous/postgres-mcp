@@ -12,6 +12,8 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   IndexStatsSchema,
   IndexStatsSchemaBase,
@@ -88,8 +90,18 @@ async function handleIndexStats(
       FROM top_indexes`,
       queryParams,
     );
+    const nonce = createResponseFenceNonce();
     const indexes = (result.rows ?? []).map((row: Record<string, unknown>) => ({
       ...row,
+      ...(typeof row["schemaname"] === "string"
+        ? { schemaname: fenceMetadataIdentifier(row["schemaname"], nonce) }
+        : {}),
+      ...(typeof row["table_name"] === "string"
+        ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+        : {}),
+      ...(typeof row["index_name"] === "string"
+        ? { index_name: fenceMetadataIdentifier(row["index_name"], nonce) }
+        : {}),
       scans: toNum(row["scans"]),
       tuples_read: toNum(row["tuples_read"]),
       tuples_fetched: toNum(row["tuples_fetched"]),

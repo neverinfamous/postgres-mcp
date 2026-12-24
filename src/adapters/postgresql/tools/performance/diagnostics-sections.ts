@@ -172,6 +172,7 @@ export async function diagnoseConnectionPressure(
     SELECT state, count(*) AS count,
            current_setting('max_connections')::int AS max_connections
     FROM pg_stat_activity
+    WHERE datname = current_database()
     GROUP BY state
     ORDER BY count DESC
   `);

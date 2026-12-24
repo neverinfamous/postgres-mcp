@@ -14,6 +14,9 @@ import { ValidationError } from "../../../../types/index.js";
 import { readOnly, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce, fenceUntrustedContent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+const fenceRollbackSql = (sql: string): string => fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(sql.slice(0, 8192))), 8192, createResponseFenceNonce());
 import {
   buildProgressContext,
   sendProgress,
@@ -86,7 +89,7 @@ async function executeRollbackTransaction(
     return {
       success: true,
       dryRun: false,
-      rollbackSql,
+      rollbackSql: fenceRollbackSql(rollbackSql),
       record: {
         ...formatRecord(row),
         status: "rolled_back",
@@ -210,7 +213,7 @@ async function handleMigrationRollback(
     return {
       success: true,
       dryRun: true,
-      rollbackSql,
+      rollbackSql: fenceRollbackSql(rollbackSql),
       record: formatRecord(row),
     };
   }

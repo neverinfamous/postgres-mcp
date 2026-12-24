@@ -365,19 +365,20 @@ export function createListExtensionsTool(
           LEFT JOIN pg_description c ON c.objoid = e.oid AND c.classoid = 'pg_extension'::regclass
           ORDER BY e.extname
         `);
+        const nonce = createResponseFenceNonce();
         const extensions = (result.rows ?? []).map((row) => {
           const out: Record<string, unknown> = { ...row };
           if (typeof out["name"] === "string" && out["name"] !== "") {
-            out["name"] = fenceMetadataIdentifier(out["name"]);
+            out["name"] = fenceMetadataIdentifier(out["name"], nonce);
           }
           if (typeof out["schema"] === "string" && out["schema"] !== "") {
-            out["schema"] = fenceMetadataIdentifier(out["schema"]);
+            out["schema"] = fenceMetadataIdentifier(out["schema"], nonce);
           }
           if (typeof out["version"] === "string" && out["version"] !== "") {
-            out["version"] = fenceMetadataComment(out["version"]);
+            out["version"] = fenceMetadataComment(out["version"], nonce);
           }
           if (typeof out["description"] === "string" && out["description"] !== "") {
-            out["description"] = fenceMetadataComment(out["description"]);
+            out["description"] = fenceMetadataComment(out["description"], nonce);
           }
           return out;
         });

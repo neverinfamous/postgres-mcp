@@ -2,6 +2,7 @@
  * PostgreSQL Monitoring — Resource Usage Analysis
  */
 
+import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -72,7 +73,7 @@ async function fetchSystemHealthQueries(
       adapter.executeQuery(`
         SELECT state, wait_event_type, wait_event, count(*) as count
         FROM pg_stat_activity
-        WHERE backend_type = 'client backend'
+        WHERE backend_type = 'client backend' AND datname = current_database()
         GROUP BY state, wait_event_type, wait_event
       `),
       adapter.executeQuery(`
@@ -88,7 +89,7 @@ async function fetchSystemHealthQueries(
                count(*) FILTER (WHERE wait_event_type = 'Lock') as lock_waiting,
                count(*) FILTER (WHERE wait_event_type = 'IO') as io_waiting
         FROM pg_stat_activity
-        WHERE backend_type = 'client backend'
+        WHERE backend_type = 'client backend' AND datname = current_database()
       `),
     ]);
 
@@ -175,8 +176,9 @@ export function createSystemHealthTool(
     outputSchema: SystemHealthOutputSchema,
     annotations: readOnly("Resource Usage Analysis"),
     icons: getToolIcons("monitoring", readOnly("Resource Usage Analysis")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        z.object({}).strict().parse(params ?? {});
         const versionResult = await adapter.executeQuery(
           `SELECT current_setting('server_version_num')::int as version_num`,
         );

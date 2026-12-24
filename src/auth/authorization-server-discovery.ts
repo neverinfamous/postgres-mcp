@@ -173,8 +173,9 @@ export class AuthorizationServerDiscovery {
       );
       const normalizedActualIssuer = metadata.issuer.replace(/\/+$/, "");
       if (normalizedActualIssuer !== normalizedExpectedIssuer) {
+        const safeActual = sanitizeLogText(normalizedActualIssuer.slice(0, 200));
         throw new Error(
-          `Issuer mismatch: expected ${normalizedExpectedIssuer}, got ${normalizedActualIssuer}`,
+          `Issuer mismatch: expected ${normalizedExpectedIssuer}, got ${safeActual}`,
         );
       }
 

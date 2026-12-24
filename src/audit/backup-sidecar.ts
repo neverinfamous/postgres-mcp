@@ -279,10 +279,12 @@ export async function writeSnapshotMetadataSidecar(
     createdTmp = true;
     try {
       await fh.writeFile(payload, "utf-8");
+      if (process.platform !== "win32") {
+        await fh.chmod(0o600);
+      }
     } finally {
       await fh.close();
     }
-    await safeChmod(tmpMetaPath, 0o600);
     await rename(tmpMetaPath, metaPath);
   } catch (err: unknown) {
     if (createdTmp) {

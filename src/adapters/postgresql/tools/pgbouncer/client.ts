@@ -15,6 +15,8 @@ import {
   ValidationError,
 } from "../../../../types/index.js";
 import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
   redactInlineSecrets,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
@@ -136,7 +138,8 @@ export async function executePgBouncerCommand(
     // [INVARIANT]: Omit `values` so node-postgres uses the Simple Query protocol
     // required by PgBouncer's virtual admin console.
     const result = await pool.query({ text: command });
-    return asRecordArray(result.rows).map(sanitizePgBouncerRow);
+    const nonce = createResponseFenceNonce();
+    return asRecordArray(result.rows).map((r) => sanitizePgBouncerRow(r, nonce));
   } catch (err: unknown) {
     if (isNetworkError(err)) {
       await closePgBouncerPool(adapter);
@@ -152,13 +155,17 @@ export async function executePgBouncerCommand(
 
 export function sanitizePgBouncerRow(
   row: Record<string, unknown>,
+  nonce = createResponseFenceNonce(),
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(row)) {
     if (k === "__proto__" || k === "constructor" || k === "prototype") {
       continue;
     }
-    out[k] = typeof v === "string" ? sanitizeLogText(v) : v;
+    out[k] =
+      typeof v === "string"
+        ? fenceUntrustedContent(sanitizeLogText(v), 1024, nonce)
+        : v;
   }
   return out;
 }

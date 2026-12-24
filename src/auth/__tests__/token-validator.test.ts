@@ -9,6 +9,7 @@ import { TokenValidator, createTokenValidator } from "../token-validator.js";
 
 // Mock jose module
 vi.mock("jose", () => ({
+  customFetch: Symbol("jose.customFetch"),
   jwtVerify: vi.fn(),
   createRemoteJWKSet: vi.fn(() => {
     return () => Promise.resolve({ type: "remote" });
@@ -290,5 +291,40 @@ describe("TokenValidator (Branch Coverage)", () => {
     expect(result.claims?.scopes).toContain("admin");
     expect(result.claims?.scopes).toContain("write");
     expect(result.claims?.scopes).toContain("read");
+  });
+
+  it("L1: rejects non-string and unsupported JWT typ headers", async () => {
+    const validator = new TokenValidator(defaultConfig);
+    vi.mocked(jose.jwtVerify).mockResolvedValueOnce({
+      payload: { sub: "u1", exp: Math.floor(Date.now() / 1000) + 3600 },
+      protectedHeader: { alg: "RS256", typ: 123 as unknown as string },
+    } as unknown as Awaited<ReturnType<typeof jose.jwtVerify>>);
+    const nonStr = await validator.validate("non.string.typ");
+    expect(nonStr.valid).toBe(false);
+    expect(nonStr.errorCode).toBe("INVALID_CLAIMS");
+
+    vi.mocked(jose.jwtVerify).mockResolvedValueOnce({
+      payload: { sub: "u1", exp: Math.floor(Date.now() / 1000) + 3600 },
+      protectedHeader: { alg: "RS256", typ: "secevent+jwt" },
+    } as unknown as Awaited<ReturnType<typeof jose.jwtVerify>>);
+    const badTyp = await validator.validate("bad.typ");
+    expect(badTyp.valid).toBe(false);
+    expect(badTyp.errorCode).toBe("INVALID_CLAIMS");
+  });
+
+  it("M2: passes jose.customFetch guarded fetch to createRemoteJWKSet", async () => {
+    vi.mocked(jose.createRemoteJWKSet).mockClear();
+    vi.mocked(jose.jwtVerify).mockResolvedValueOnce({
+      payload: { sub: "u1", exp: Math.floor(Date.now() / 1000) + 3600 },
+      protectedHeader: { alg: "RS256", typ: "at+jwt" },
+    } as unknown as Awaited<ReturnType<typeof jose.jwtVerify>>);
+
+    const validator = new TokenValidator(defaultConfig);
+    const result = await validator.validate("valid.token");
+    expect(result.valid).toBe(true);
+    const opts = vi.mocked(jose.createRemoteJWKSet).mock.calls[0]?.[1] as
+      | Record<symbol, unknown>
+      | undefined;
+    expect(typeof opts?.[jose.customFetch]).toBe("function");
   });
 });

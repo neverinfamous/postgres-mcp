@@ -119,7 +119,9 @@ async function handleAttachPartition(
       resolvedForValues.toUpperCase().trim() === "DEFAULT";
     const safeForValues = isDefaultPartition
       ? "DEFAULT"
-      : assertSafeSqlFragment(resolvedForValues, "forValues");
+      : assertSafeSqlFragment(resolvedForValues, "forValues", {
+          allowNextval: false,
+        });
     const sql = isDefaultPartition
       ? `ALTER TABLE ${parentName} ATTACH PARTITION ${partitionName} DEFAULT`
       : `ALTER TABLE ${parentName} ATTACH PARTITION ${partitionName} FOR VALUES ${safeForValues}`;
@@ -309,6 +311,9 @@ function fencePartitionInfoRows(
   const tableInfo = tableInfoRaw
     ? {
         ...tableInfoRaw,
+        ...(typeof tableInfoRaw["table_name"] === "string" && {
+          table_name: fenceMetadataIdentifier(tableInfoRaw["table_name"], nonce),
+        }),
         ...(typeof tableInfoRaw["partition_key"] === "string" && {
           partition_key: fenceMetadataSqlExpr(tableInfoRaw["partition_key"], nonce),
         }),

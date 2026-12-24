@@ -14,6 +14,11 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   isRecord,
   asNumber,
@@ -367,6 +372,17 @@ async function fetchCollectionStats(
   const rowCount = asNumber(countResult.rows?.[0]?.["rowCount"]);
   const sizeRow = sizeResult.rows?.[0];
 
+  const nonce = createResponseFenceNonce();
+  const indexes = (indexResult.rows ?? []).map((row) => ({
+    ...row,
+    ...(typeof row["indexName"] === "string"
+      ? { indexName: fenceMetadataIdentifier(row["indexName"], nonce) }
+      : {}),
+    ...(typeof row["definition"] === "string"
+      ? { definition: fenceMetadataSqlExpr(row["definition"], nonce) }
+      : {}),
+  }));
+
   return {
     success: true,
     collection,
@@ -376,7 +392,7 @@ async function fetchCollectionStats(
       tableSize: sizeRow?.["tableSize"],
       indexSize: sizeRow?.["indexSize"],
     },
-    indexes: indexResult.rows ?? [],
+    indexes,
   };
 }
 

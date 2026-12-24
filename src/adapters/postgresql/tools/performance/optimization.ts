@@ -2,6 +2,7 @@
  * PostgreSQL Performance Tools - Optimization
  */
 
+import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -14,6 +15,8 @@ import { toNum } from "../../../../utils/query-helpers.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { validatePerformanceTableExists } from "./helpers.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 
 import {
   PerformanceBaselineOutputSchema,
@@ -67,7 +70,7 @@ async function handlePerformanceBaseline(
           SELECT count(*) as total_connections,
                  count(*) FILTER (WHERE state = 'active') as active_connections,
                  count(*) FILTER (WHERE state = 'idle') as idle_connections
-          FROM pg_stat_activity WHERE backend_type = 'client backend'`),
+          FROM pg_stat_activity WHERE backend_type = 'client backend' AND datname = current_database()`),
         adapter.executeQuery(
           `SELECT pg_database_size(current_database()) as size_bytes`,
         ),
@@ -165,7 +168,7 @@ async function handleConnectionPoolOptimize(
       adapter.executeQuery(`
         SELECT wait_event_type, wait_event, count(*) as count
         FROM pg_stat_activity
-        WHERE wait_event IS NOT NULL AND backend_type = 'client backend'
+        WHERE wait_event IS NOT NULL AND backend_type = 'client backend' AND datname = current_database()
         GROUP BY wait_event_type, wait_event ORDER BY count DESC LIMIT 10`),
     ]);
 
@@ -219,8 +222,18 @@ export function createConnectionPoolOptimizeTool(
     outputSchema: ConnectionPoolOptimizeOutputSchema,
     annotations: readOnly("Connection Pool Optimize"),
     icons: getToolIcons("performance", readOnly("Connection Pool Optimize")),
-    handler: (_params: unknown, _context: RequestContext) =>
-      handleConnectionPoolOptimize(adapter),
+    handler: (params: unknown, _context: RequestContext) => {
+      try {
+        z.object({}).strict().parse(params ?? {});
+      } catch (err: unknown) {
+        return Promise.resolve(
+          formatHandlerErrorResponse(err, {
+            tool: "pg_connection_pool_optimize",
+          }),
+        );
+      }
+      return handleConnectionPoolOptimize(adapter);
+    },
   };
 }
 
@@ -313,9 +326,14 @@ async function handlePartitionStrategySuggest(
         "Table is over 1GB - partitioning can improve query performance and maintenance";
     }
 
+    const nonce = createResponseFenceNonce();
+    const fencedSuggestions = suggestions.slice(0, 5).map((s) => ({
+      ...s,
+      column: fenceMetadataIdentifier(s.column, nonce),
+    }));
     return {
       success: true as const,
-      table: `${schemaName}.${tableName}`,
+      table: `${fenceMetadataIdentifier(schemaName, nonce)}.${fenceMetadataIdentifier(tableName, nonce)}`,
       tableStats: table
         ? {
             ...table,
@@ -328,7 +346,7 @@ async function handlePartitionStrategySuggest(
       tableSize: size ? { ...size, size_bytes: toNum(size["size_bytes"]) } : null,
       partitioningRecommended,
       reason,
-      suggestions: suggestions.slice(0, 5),
+      suggestions: fencedSuggestions,
       note: "Consider your query patterns when choosing partition key. Range partitioning on date columns is most common.",
     };
   } catch (error: unknown) {

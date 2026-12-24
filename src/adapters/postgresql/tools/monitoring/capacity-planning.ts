@@ -78,7 +78,7 @@ async function fetchCapacityInputs(adapter: PostgresAdapter): Promise<{
           current_setting('max_connections')::int as max_connections,
           count(*) as current_connections
       FROM pg_stat_activity
-      WHERE backend_type = 'client backend'
+      WHERE backend_type = 'client backend' AND datname = current_database()
     `),
     adapter.executeQuery(`
       SELECT

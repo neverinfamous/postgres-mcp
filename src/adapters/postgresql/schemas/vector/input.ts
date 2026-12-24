@@ -21,8 +21,8 @@ export const VectorSearchSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Vector column name"),
   col: z.string().optional().describe("Alias for column"),
-  vector: FiniteNumberArray.optional().describe("Query vector"),
-  queryVector: FiniteNumberArray.optional().describe("Alias for vector"),
+  vector: z.array(z.number()).optional().describe("Query vector"),
+  queryVector: z.array(z.number()).optional().describe("Alias for vector"),
   metric: z.string().optional().describe("Distance metric"),
   limit: z.unknown().optional().describe("Number of results"),
   select: z
@@ -40,7 +40,10 @@ export const VectorSearchSchemaBase = z.object({
 });
 
 // Transformed schema with alias resolution and schema.table parsing
-export const VectorSearchSchema = VectorSearchSchemaBase.transform(
+export const VectorSearchSchema = VectorSearchSchemaBase.extend({
+  vector: FiniteNumberArray.optional(),
+  queryVector: FiniteNumberArray.optional(),
+}).transform(
   (data, ctx) => {
     // Parse schema.table format (embedded schema takes priority over explicit schema param)
     let resolvedTable = data.table ?? data.tableName ?? "";
@@ -233,9 +236,9 @@ export const HybridSearchSchemaBase = z.object({
   textColumn: z.string().optional().describe("Text column for FTS"),
   searchColumn: z.string().optional().describe("Alias for textColumn"),
   search_column: z.string().optional().describe("Alias for textColumn"),
-  vector: FiniteNumberArray.optional().describe("Query vector"),
-  queryVector: FiniteNumberArray.optional().describe("Alias for vector"),
-  query_vector: FiniteNumberArray.optional().describe("Alias for vector"),
+  vector: z.array(z.number()).optional().describe("Query vector"),
+  queryVector: z.array(z.number()).optional().describe("Alias for vector"),
+  query_vector: z.array(z.number()).optional().describe("Alias for vector"),
   textQuery: z.string().optional().describe("Text search query"),
   queryText: z.string().optional().describe("Alias for text search query"),
   query: z.string().optional().describe("Alias for text search query"),
@@ -254,6 +257,9 @@ export const HybridSearchSchemaBase = z.object({
 });
 
 export const HybridSearchSchema = HybridSearchSchemaBase.extend({
+  vector: FiniteNumberArray.optional(),
+  queryVector: FiniteNumberArray.optional(),
+  query_vector: FiniteNumberArray.optional(),
   vectorWeight: z.preprocess(coerceNumber, z.number().min(0).max(1).optional()),
   limit: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
 }).transform((data) => ({
@@ -278,13 +284,15 @@ export const PerformanceSchemaBase = z.object({
   tableName: z.string().optional().describe("Alias for table"),
   column: z.string().optional().describe("Vector column"),
   col: z.string().optional().describe("Alias for column"),
-  testVector: FiniteNumberArray.optional().describe(
+  testVector: z.array(z.number()).optional().describe(
     "Test vector for benchmarking",
   ),
   schema: z.string().optional().describe("Database schema (default: public)"),
 });
 
-export const PerformanceSchema = PerformanceSchemaBase.transform((data) => ({
+export const PerformanceSchema = PerformanceSchemaBase.extend({
+  testVector: FiniteNumberArray.optional(),
+}).transform((data) => ({
   table: data.table ?? data.tableName ?? "",
   column: data.column ?? data.col ?? "",
   testVector: data.testVector,

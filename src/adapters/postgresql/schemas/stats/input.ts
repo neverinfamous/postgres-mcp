@@ -76,6 +76,8 @@ const GroupedStatsLimitSchema = z
 export const StatsDescriptiveSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsDescriptiveSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Numeric column to analyze"),
     limit: GroupedStatsLimitSchema,
   }),
 );
@@ -83,6 +85,8 @@ export const StatsDescriptiveSchema = z.preprocess(
 export const StatsPercentilesSchema = z.preprocess(
   preprocessBasicStatsParams,
   StatsPercentilesSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Numeric column"),
     limit: GroupedStatsLimitSchema,
     percentiles: z
       .array(z.number())
@@ -109,6 +113,7 @@ export const StatsPercentilesSchema = z.preprocess(
 export const StatsCorrelationSchema = z.preprocess(
   preprocessCorrelationParams,
   StatsCorrelationSchemaBase.extend({
+    table: z.string().describe("Table name"),
     limit: GroupedStatsLimitSchema,
   })
     .refine((data) => data.column1 !== undefined, {
@@ -124,6 +129,7 @@ export const StatsCorrelationSchema = z.preprocess(
 export const StatsRegressionSchema = z.preprocess(
   preprocessRegressionParams,
   StatsRegressionSchemaBase.extend({
+    table: z.string().describe("Table name"),
     limit: GroupedStatsLimitSchema,
   })
     .refine((data) => data.xColumn !== undefined, {
@@ -139,6 +145,7 @@ export const StatsRegressionSchema = z.preprocess(
 export const StatsTimeSeriesSchema = z.preprocess(
   preprocessTimeSeriesParams,
   StatsTimeSeriesSchemaBase.extend({
+    table: z.string().describe("Table name"),
     interval: z
       .enum(["second", "minute", "hour", "day", "week", "month", "year"])
       .describe("Time bucket size (default: day)"),
@@ -178,6 +185,8 @@ export const StatsTimeSeriesSchema = z.preprocess(
 export const StatsDistributionSchema = z.preprocess(
   preprocessDistributionParams,
   StatsDistributionSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Numeric column"),
     buckets: z
       .number()
       .int()
@@ -202,6 +211,8 @@ export const StatsDistributionSchema = z.preprocess(
 export const StatsHypothesisSchema = z.preprocess(
   preprocessHypothesisParams,
   StatsHypothesisSchemaBase.extend({
+    table: z.string().describe("Table name"),
+    column: z.string().describe("Numeric column"),
     testType: z
       .enum(["t_test", "z_test"])
       .describe(
@@ -265,6 +276,7 @@ export const StatsHypothesisSchema = z.preprocess(
 export const StatsSamplingSchema = z.preprocess(
   preprocessSamplingParams,
   StatsSamplingSchemaBase.extend({
+    table: z.string().describe("Table name"),
     method: z
       .enum(["random", "bernoulli", "system"])
       .optional()

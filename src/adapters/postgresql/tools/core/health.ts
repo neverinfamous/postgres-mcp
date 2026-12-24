@@ -14,6 +14,11 @@ import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { logger } from "../../../../utils/logger.js";
 import { classifySqlForRead } from "../../../../utils/pg-sql-classifier.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   asBoolean,
   asNullableNumber,
@@ -167,7 +172,7 @@ async function handleAnalyzeDbHealth(
               COUNT(*) FILTER (WHERE state = 'idle') as idle,
               COUNT(*) FILTER (WHERE state = 'idle in transaction') as idle_in_transaction,
               current_setting('max_connections')::int as max_connections
-          FROM pg_stat_activity WHERE backend_type = 'client backend'
+          FROM pg_stat_activity WHERE backend_type = 'client backend' AND datname = current_database()
         `)
       : Promise.resolve(null),
   ]);
@@ -243,15 +248,18 @@ function analyzePlanNode(
   node: Record<string, unknown>,
   issues: string[],
   recommendations: string[],
+  nonce: string,
 ): void {
   const nodeType = asString(node["Node Type"]);
   const actualRows = asNumber(node["Actual Rows"]);
   const plannedRows = asNumber(node["Plan Rows"]);
 
   if (nodeType === "Seq Scan") {
-    const tableName = asString(node["Relation Name"]);
-    const filter = asString(node["Filter"]);
-    if (actualRows > 1000 && filter !== "") {
+    const rawTableName = asString(node["Relation Name"]);
+    const rawFilter = asString(node["Filter"]);
+    if (actualRows > 1000 && rawFilter !== "") {
+      const tableName = fenceMetadataIdentifier(rawTableName, nonce);
+      const filter = fenceMetadataSqlExpr(rawFilter, nonce);
       issues.push(`Sequential scan on ${tableName} with filter: ${filter}`);
       recommendations.push(
         `Consider creating an index on ${tableName} for the filtered columns`,
@@ -277,12 +285,35 @@ function analyzePlanNode(
   }
 
   for (const childPlan of asRecordArray(node["Plans"])) {
-    analyzePlanNode(childPlan, issues, recommendations);
+    analyzePlanNode(childPlan, issues, recommendations, nonce);
   }
+}
+
+function fencePlanNodeStrings(
+  node: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...node };
+  for (const key of ["Relation Name", "Index Name"] as const) {
+    if (typeof out[key] === "string") {
+      out[key] = fenceMetadataIdentifier(out[key], nonce);
+    }
+  }
+  for (const key of ["Filter", "Index Cond"] as const) {
+    if (typeof out[key] === "string") {
+      out[key] = fenceMetadataSqlExpr(out[key], nonce);
+    }
+  }
+  const childPlans = asRecordArray(node["Plans"]);
+  if (childPlans.length > 0) {
+    out["Plans"] = childPlans.map((c) => fencePlanNodeStrings(c, nonce));
+  }
+  return out;
 }
 
 function createSummaryPlan(
   node: Record<string, unknown>,
+  nonce: string,
 ): Record<string, unknown> {
   const summary: Record<string, unknown> = {
     "Node Type": node["Node Type"],
@@ -290,17 +321,27 @@ function createSummaryPlan(
     "Actual Total Time": node["Actual Total Time"],
   };
   if (node["Relation Name"] !== undefined)
-    summary["Relation Name"] = node["Relation Name"];
+    summary["Relation Name"] = fenceMetadataIdentifier(
+      asString(node["Relation Name"]),
+      nonce,
+    );
   if (node["Index Name"] !== undefined)
-    summary["Index Name"] = node["Index Name"];
-  if (node["Filter"] !== undefined) summary["Filter"] = node["Filter"];
+    summary["Index Name"] = fenceMetadataIdentifier(
+      asString(node["Index Name"]),
+      nonce,
+    );
+  if (node["Filter"] !== undefined)
+    summary["Filter"] = fenceMetadataSqlExpr(asString(node["Filter"]), nonce);
   if (node["Index Cond"] !== undefined)
-    summary["Index Cond"] = node["Index Cond"];
+    summary["Index Cond"] = fenceMetadataSqlExpr(
+      asString(node["Index Cond"]),
+      nonce,
+    );
   if (node["Join Type"] !== undefined) summary["Join Type"] = node["Join Type"];
 
   const childPlans = asRecordArray(node["Plans"]);
   if (childPlans.length > 0) {
-    summary["Plans"] = childPlans.map(createSummaryPlan);
+    summary["Plans"] = childPlans.map((c) => createSummaryPlan(c, nonce));
   }
   return summary;
 }
@@ -382,8 +423,9 @@ async function handleAnalyzeQueryIndexes(
   }
 
   const recommendations: string[] = [];
+  const nonce = createResponseFenceNonce();
   const issues: string[] = [];
-  analyzePlanNode(rootPlan, issues, recommendations);
+  analyzePlanNode(rootPlan, issues, recommendations, nonce);
 
   const baseResult = {
     sql,
@@ -394,14 +436,9 @@ async function handleAnalyzeQueryIndexes(
   };
 
   if (verbosity === "full") {
-    return { ...baseResult, plan: rootPlan };
+    return { ...baseResult, plan: fencePlanNodeStrings(rootPlan, nonce) };
   }
-  return {
-    ...baseResult,
-    plan: createSummaryPlan(rootPlan),
-    verbosity: "summary",
-    hint: "Use verbosity: 'full' to include complete plan with all metrics",
-  };
+  return { ...baseResult, plan: createSummaryPlan(rootPlan, nonce), verbosity: "summary", hint: "Use verbosity: 'full' to include complete plan with all metrics" };
 }
 
 /**

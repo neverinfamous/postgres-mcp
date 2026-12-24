@@ -275,7 +275,7 @@ function buildAuditResourceSummary(
   };
 }
 
-function fenceAuditEntry(
+export function fenceAuditEntry(
   entry: Awaited<ReturnType<AuditLogger["recent"]>>[number],
   nonce: string,
 ): Record<string, unknown> {

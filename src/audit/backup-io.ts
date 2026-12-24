@@ -142,10 +142,12 @@ export async function queueCompressedSnapshotWrite(
       createdTmp = true;
       try {
         await fh.writeFile(compressed);
+        if (process.platform !== "win32") {
+          await fh.chmod(0o600);
+        }
       } finally {
         await fh.close();
       }
-      await safeChmod(tmpPath, 0o600);
       await rename(tmpPath, filePath);
       await writeSnapshotMetadataSidecar(
         filePath,

@@ -166,7 +166,7 @@ async function runHealthQueries(adapter: PostgresAdapter): Promise<{
     `),
     adapter.executeQuery(`
       SELECT COUNT(*) as count FROM pg_stat_activity
-      WHERE state = 'active' AND query NOT LIKE '%pg_stat_activity%'
+      WHERE state = 'active' AND datname = current_database() AND query NOT LIKE '%pg_stat_activity%'
         AND now() - query_start > interval '5 minutes'
     `),
   ]);

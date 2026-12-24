@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { preprocessPostgisParams, convertToMeters } from "./utils.js";
+import { safeUnknownRecordSchema } from "../prototype-guard.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
 const RelaxedNumericBase = z.union([z.number(), z.string()]).optional();
@@ -171,7 +172,7 @@ export const IntersectionSchemaBase = z.object({
   geom: z.string().optional().describe("Alias for column"),
   geometryColumn: z.string().optional().describe("Alias for column"),
   geometry: z
-    .union([z.string(), z.record(z.string(), z.unknown())])
+    .union([z.string(), z.unknown()])
     .optional()
     .describe(
       'GeoJSON or WKT geometry to check intersection (e.g., "POINT(0 0)" or GeoJSON object)',
@@ -186,6 +187,7 @@ export const IntersectionSchemaBase = z.object({
 });
 
 const IntersectionSchemaStrict = IntersectionSchemaBase.extend({
+  geometry: z.union([z.string(), safeUnknownRecordSchema()]).optional(),
   srid: StrictSridSchema,
   limit: StrictLimitOneToThousandSchema,
 });

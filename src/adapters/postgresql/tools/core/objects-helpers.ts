@@ -8,6 +8,7 @@
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { asBoolean, asNumber } from "../../../../utils/type-guards.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
@@ -18,18 +19,19 @@ function fenceFields(
   row: Record<string, unknown>,
   identFields: readonly string[],
   sqlFields: readonly string[] = [],
+  nonce?: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
   for (const field of identFields) {
     const raw = out[field];
     if (typeof raw === "string" && raw !== "") {
-      out[field] = fenceMetadataIdentifier(raw);
+      out[field] = fenceMetadataIdentifier(raw, nonce);
     }
   }
   for (const field of sqlFields) {
     const raw = out[field];
     if (typeof raw === "string" && raw !== "") {
-      out[field] = fenceMetadataSqlExpr(raw);
+      out[field] = fenceMetadataSqlExpr(raw, nonce);
     }
   }
   return out;
@@ -39,6 +41,7 @@ async function fetchSequenceDetails(
   adapter: PostgresAdapter,
   schemaName: string,
   name: string,
+  nonce: string,
 ): Promise<Record<string, unknown>> {
   let out: Record<string, unknown> = {};
   const qualifiedSeq = sanitizeTableName(name, schemaName);
@@ -58,7 +61,7 @@ async function fetchSequenceDetails(
   ]);
   const metaRow = metaResult.rows?.[0];
   if (metaRow) {
-    out = { ...out, ...fenceFields(metaRow, ["owner"]) };
+    out = { ...out, ...fenceFields(metaRow, ["owner"], [], nonce) };
   }
   const seqRow = valueResult?.rows?.[0];
   if (seqRow) {
@@ -77,6 +80,7 @@ async function fetchFunctionDetails(
   adapter: PostgresAdapter,
   schemaName: string,
   name: string,
+  nonce: string,
 ): Promise<Record<string, unknown>> {
   const result = await adapter.executeQuery(
     `SELECT p.proname as name, pg_get_function_arguments(p.oid) as arguments,
@@ -94,6 +98,7 @@ async function fetchFunctionDetails(
     funcRow,
     ["name", "language", "owner"],
     ["arguments", "return_type", "source"],
+    nonce,
   );
   return { ...fenced, returnType: fenced["return_type"] };
 }
@@ -102,6 +107,7 @@ async function fetchIndexDetails(
   adapter: PostgresAdapter,
   schemaName: string,
   name: string,
+  nonce: string,
 ): Promise<Record<string, unknown>> {
   const result = await adapter.executeQuery(
     `SELECT i.relname as index_name, t.relname as table_name, am.amname as index_type,
@@ -119,6 +125,7 @@ async function fetchIndexDetails(
         idxRow,
         ["index_name", "table_name", "index_type"],
         ["definition"],
+        nonce,
       )
     : {};
 }
@@ -133,9 +140,10 @@ export async function fetchObjectTypeDetails(
   name: string,
   schemaName: string,
 ): Promise<Record<string, unknown>> {
+  const nonce = createResponseFenceNonce();
   const details: Record<string, unknown> = {
-    name: fenceMetadataIdentifier(name),
-    schema: fenceMetadataIdentifier(schemaName),
+    name: fenceMetadataIdentifier(name, nonce),
+    schema: fenceMetadataIdentifier(schemaName, nonce),
     type: objectType,
   };
   if (objectType === "view" || objectType === "materialized_view") {
@@ -154,7 +162,7 @@ export async function fetchObjectTypeDetails(
       ...details,
       ...fenceTableInfo(tableInfo),
       ...(viewRow
-        ? { ...fenceFields(viewRow, [], ["definition"]), hasDefinition: true }
+        ? { ...fenceFields(viewRow, [], ["definition"], nonce), hasDefinition: true }
         : {}),
     };
   }
@@ -165,13 +173,13 @@ export async function fetchObjectTypeDetails(
     };
   }
   if (objectType === "function") {
-    return { ...details, ...(await fetchFunctionDetails(adapter, schemaName, name)) };
+    return { ...details, ...(await fetchFunctionDetails(adapter, schemaName, name, nonce)) };
   }
   if (objectType === "sequence") {
-    return { ...details, ...(await fetchSequenceDetails(adapter, schemaName, name)) };
+    return { ...details, ...(await fetchSequenceDetails(adapter, schemaName, name, nonce)) };
   }
   if (objectType === "index") {
-    return { ...details, ...(await fetchIndexDetails(adapter, schemaName, name)) };
+    return { ...details, ...(await fetchIndexDetails(adapter, schemaName, name, nonce)) };
   }
   return details;
 }

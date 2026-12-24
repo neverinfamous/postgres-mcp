@@ -25,6 +25,7 @@ import {
   CopyImportOutputSchema,
 } from "../../schemas/index.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { stripUnsafeControlChars } from "../../../../utils/log-sanitizer.js";
 import {
   sanitizeIdentifiers,
   sanitizeTableName,
@@ -126,7 +127,7 @@ async function buildDelimitedExport(
 
   return {
     success: true,
-    data: dataStr,
+    data: stripUnsafeControlChars(dataStr, true),
     rowCount: result.rows.length,
     ...(isPayloadTruncated
       ? { truncated: true, limit: options.effectiveLimit }

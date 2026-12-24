@@ -226,13 +226,18 @@ export function createJsonbStripNullsTool(
 
         const quotedCol = sanitizeIdentifier(column);
         if (asOptionalBoolean(parsed["preview"]) === true) {
-          const previewSql = `SELECT ${quotedCol} as before, jsonb_strip_nulls(${quotedCol}) as after FROM ${qualifiedTable} WHERE ${sanitizeWhereClause(whereClause)}`;
+          const previewLimit = 100;
+          const previewSql = `SELECT ${quotedCol} as before, jsonb_strip_nulls(${quotedCol}) as after FROM ${qualifiedTable} WHERE (${sanitizeWhereClause(whereClause)}) LIMIT ${String(previewLimit + 1)}`;
           const result = await executeReadOnlyQuery(adapter, previewSql);
+          const allRows = result.rows ?? [];
+          const truncated = allRows.length > previewLimit;
+          const rows = truncated ? allRows.slice(0, previewLimit) : allRows;
           return {
             success: true,
             preview: true,
-            rows: result.rows,
-            count: result.rows?.length ?? 0,
+            rows,
+            count: rows.length,
+            ...(truncated ? { truncated: true } : {}),
             hint: "No changes made - preview only",
           };
         }

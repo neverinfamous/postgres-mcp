@@ -16,6 +16,7 @@ import { runSequential } from "../../../../utils/async-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce, fenceUntrustedContent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -136,6 +137,7 @@ async function maintainPartitionConfig(
     orphanedTables: string[];
     errors: { table: string; reason: string }[];
   },
+  nonce: string,
 ): Promise<string> {
   if (!tableExists) {
     state.orphanedTables.push(table);
@@ -154,7 +156,7 @@ async function maintainPartitionConfig(
     if (isNoChildTablesError(reason)) {
       state.maintained.push(table);
     } else {
-      state.errors.push({ table, reason });
+      state.errors.push({ table, reason: fenceUntrustedContent(sanitizeLogText(reason), 1024, nonce) });
     }
   }
   return `Maintained ${table}`;
@@ -170,6 +172,7 @@ async function runAllMaintenance(
     `SELECT parent_table, (to_regclass(parent_table) IS NOT NULL) AS table_exists FROM ${partmanSchema}.part_config`,
   );
   const configs = configsResult.rows ?? [];
+  const nonce = createResponseFenceNonce();
   const state = { maintained: [] as string[], orphanedTables: [] as string[], errors: [] as { table: string; reason: string }[] };
   const progress = buildProgressContext(context);
   const totalConfigs = configs.length;
@@ -182,7 +185,7 @@ async function runAllMaintenance(
       return;
     }
     const tableExists = config["table_exists"] === undefined ? true : Boolean(config["table_exists"]);
-    const msg = await maintainPartitionConfig(adapter, partmanSchema, asString(config["parent_table"]), tableExists, analyze, state);
+    const msg = await maintainPartitionConfig(adapter, partmanSchema, asString(config["parent_table"]), tableExists, analyze, state, nonce);
     processed += 1;
     await sendProgress(progress, processed, totalConfigs, msg);
   });

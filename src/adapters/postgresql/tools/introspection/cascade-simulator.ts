@@ -13,6 +13,8 @@ import { ValidationError } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   CascadeSimulatorSchemaBase,
   CascadeSimulatorSchema,
@@ -121,6 +123,43 @@ function processCascadeEdge(
   }
 }
 
+function fenceQName(qn: string, nonce: string): string {
+  const idx = qn.indexOf(".");
+  return idx === -1
+    ? fenceMetadataIdentifier(qn, nonce)
+    : `${fenceMetadataIdentifier(qn.slice(0, idx), nonce)}.${fenceMetadataIdentifier(qn.slice(idx + 1), nonce)}`;
+}
+
+function buildCascadeResponse(
+  sourceQName: string,
+  operation: string,
+  affected: AffectedEntry[],
+  stats: CascadeStats,
+): Record<string, unknown> {
+  const maxDepth = affected.reduce((max, a) => Math.max(max, a.depth), 0);
+  const severity = assessCascadeSeverity(operation, stats, maxDepth);
+  const nonce = createResponseFenceNonce();
+  const fencedAffected = affected.map((a) => ({
+    ...a,
+    table: fenceQName(a.table, nonce),
+    path: a.path.map((p) => fenceQName(p, nonce)),
+  }));
+  return {
+    success: true,
+    sourceTable: fenceQName(sourceQName, nonce),
+    operation,
+    ...(fencedAffected.length > 0 ? { affectedTables: fencedAffected } : {}),
+    severity,
+    stats: {
+      totalTablesAffected: affected.length,
+      cascadeActions: stats.cascadeActions,
+      blockingActions: stats.blockingActions,
+      setNullActions: stats.setNullActions,
+      maxDepth,
+    },
+  };
+}
+
 async function handleCascadeSimulator(
   adapter: PostgresAdapter,
   params: unknown,
@@ -183,23 +222,7 @@ async function handleCascadeSimulator(
       }
     }
 
-    const maxDepth = affected.reduce((max, a) => Math.max(max, a.depth), 0);
-    const severity = assessCascadeSeverity(operation, stats, maxDepth);
-
-    return {
-      success: true,
-      sourceTable: sourceQName,
-      operation,
-      ...(affected.length > 0 ? { affectedTables: affected } : {}),
-      severity,
-      stats: {
-        totalTablesAffected: affected.length,
-        cascadeActions: stats.cascadeActions,
-        blockingActions: stats.blockingActions,
-        setNullActions: stats.setNullActions,
-        maxDepth,
-      },
-    };
+    return buildCascadeResponse(sourceQName, operation, affected, stats);
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_cascade_simulator",

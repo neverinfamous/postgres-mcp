@@ -13,6 +13,8 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   DependencyGraphSchemaBase,
   DependencyGraphSchema,
@@ -114,6 +116,36 @@ function buildGraphEdges(
   }));
 }
 
+function fenceGraphQName(qn: string, nonce: string): string {
+  const idx = qn.indexOf(".");
+  return idx === -1
+    ? fenceMetadataIdentifier(qn, nonce)
+    : `${fenceMetadataIdentifier(qn.slice(0, idx), nonce)}.${fenceMetadataIdentifier(qn.slice(idx + 1), nonce)}`;
+}
+
+function buildFencedGraphEdges(
+  fks: FkEdge[],
+  activeNodes: Set<string>,
+  compact: boolean | undefined,
+  nonce: string,
+): Record<string, unknown>[] {
+  return buildGraphEdges(fks, activeNodes, compact).map((e) => ({
+    ...e,
+    from: fenceGraphQName(typeof e["from"] === "string" ? e["from"] : "", nonce),
+    to: fenceGraphQName(typeof e["to"] === "string" ? e["to"] : "", nonce),
+    ...(typeof e["constraint"] === "string"
+      ? { constraint: fenceMetadataIdentifier(e["constraint"], nonce) }
+      : {}),
+    ...(Array.isArray(e["columns"])
+      ? {
+          columns: e["columns"].map((c: unknown) =>
+            typeof c === "string" ? fenceMetadataIdentifier(c, nonce) : c,
+          ),
+        }
+      : {}),
+  }));
+}
+
 async function handleDependencyGraph(
   adapter: PostgresAdapter,
   params: unknown,
@@ -150,24 +182,26 @@ async function handleDependencyGraph(
     }
     const activeNodes = new Set(finalNodes);
 
+    const nonce = createResponseFenceNonce();
     const nodes = finalNodes.map((name) => {
       const info = tableMap.get(name);
       const parts = name.split(".");
       return {
-        table: parts[1] ?? name,
-        schema: parts[0] ?? "public",
+        table: fenceMetadataIdentifier(parts[1] ?? name, nonce),
+        schema: fenceMetadataIdentifier(parts[0] ?? "public", nonce),
         ...(includeRowCounts && info
           ? { rowCount: info.rowCount, sizeBytes: info.sizeBytes }
           : {}),
       };
     });
-    const edges = buildGraphEdges(fks, activeNodes, parsed.compact);
+    const edges = buildFencedGraphEdges(fks, activeNodes, parsed.compact, nonce);
+    const fencedCycles = cycles.map((c) => c.map((n) => fenceGraphQName(n, nonce)));
 
     return {
       success: true,
       ...(nodes.length > 0 ? { nodes } : {}),
       ...(edges.length > 0 ? { edges } : {}),
-      ...(cycles.length > 0 ? { circularDependencies: cycles } : {}),
+      ...(fencedCycles.length > 0 ? { circularDependencies: fencedCycles } : {}),
       stats: {
         totalTables: allNodes.size,
         totalRelationships: fks.length,
@@ -175,8 +209,12 @@ async function handleDependencyGraph(
         ...(parsed.compact
           ? {}
           : {
-              ...(rootTables.length > 0 ? { rootTables } : {}),
-              ...(leafTables.length > 0 ? { leafTables } : {}),
+              ...(rootTables.length > 0
+                ? { rootTables: rootTables.map((n) => fenceGraphQName(n, nonce)) }
+                : {}),
+              ...(leafTables.length > 0
+                ? { leafTables: leafTables.map((n) => fenceGraphQName(n, nonce)) }
+                : {}),
             }),
       },
       hint: isTruncated
@@ -306,15 +344,16 @@ async function handleTopologicalSort(
       levelMap = computeDependencyLevels(createOrder, dependsOn);
     }
 
+    const nonce = createResponseFenceNonce();
     const order = (sorted ?? [...allNodes].sort()).map((name) => {
       const parts = name.split(".");
       const nodeDeps = dependsOn.get(name);
       return {
-        table: parts[1] ?? name,
-        schema: parts[0] ?? "public",
+        table: fenceMetadataIdentifier(parts[1] ?? name, nonce),
+        schema: fenceMetadataIdentifier(parts[0] ?? "public", nonce),
         level: levelMap.get(name) ?? 0,
         ...(nodeDeps && nodeDeps.size > 0
-          ? { dependencies: [...nodeDeps].sort() }
+          ? { dependencies: [...nodeDeps].sort().map((d) => fenceGraphQName(d, nonce)) }
           : {}),
       };
     });
@@ -324,7 +363,7 @@ async function handleTopologicalSort(
       ...(order.length > 0 ? { order } : {}),
       direction,
       hasCycles: sorted === null,
-      ...(cycles.length > 0 ? { cycles } : {}),
+      ...(cycles.length > 0 ? { cycles: cycles.map((c) => c.map((n) => fenceGraphQName(n, nonce))) } : {}),
     };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, { tool: "pg_topological_sort" });

@@ -161,6 +161,7 @@ async function prepareHttpServerContext(
     tokenValidator,
     env,
   );
+  transportConfig.databaseName ??= adapter.getConnectedDatabaseName();
   const stateless = options.stateless === true;
   const { precomputedFilter, precomputedInstructions } =
     httpHelpers.initHttpFilterAndInstructions(adapter, toolFilter);

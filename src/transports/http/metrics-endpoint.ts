@@ -20,9 +20,11 @@ import { authorizeResourceRead } from "../../auth/scope-enforcement.js";
 import { isRecord, asOptionalString } from "../../utils/type-guards.js";
 import { handleHealthCheck } from "./handlers.js";
 import {
+  checkRateLimit,
   setSecurityHeaders,
   validateHostHeader,
   verifyBearerTokenConstantTime,
+  type RateLimitEntry,
 } from "./security.js";
 import { assertHttpBindIsSafe, parseRequestUrl } from "./body-and-bind.js";
 import {
@@ -109,7 +111,8 @@ export function attachHttpMetricsListener(
 
 /**
  * Return true for read-only `/health` and `/metrics` scrapes (`GET`/`HEAD`)
- * that bypass per-IP rate-limiting so 15s Prometheus/Datadog scrapes never hit 429.
+ * eligible for rate-limit exemption when auth is disabled or a valid static
+ * Bearer token is verified (OAuth JWKS verification remains rate-limited).
  */
 export function isRateLimitExemptMetricsRequest(
   req: IncomingMessage,
@@ -213,6 +216,43 @@ function checkMetricsBearerAuth(
   return false;
 }
 
+function createMetricsRateLimiter(hostConfig: HttpTransportConfig): {
+  enforce: (req: IncomingMessage, res: ServerResponse, authToken?: string) => boolean;
+  close: () => void;
+} {
+  const rateLimitConfig: HttpTransportConfig = { ...hostConfig, enableRateLimit: true };
+  const rateLimitMap = new Map<string, RateLimitEntry>();
+  const timer = setInterval(() => {
+    const now = Date.now();
+    for (const [ip, entry] of rateLimitMap) {
+      if (now >= entry.resetTime) rateLimitMap.delete(ip);
+    }
+  }, 60_000);
+  timer.unref();
+  return {
+    enforce(req, res, authToken) {
+      const authHeader = req.headers.authorization;
+      const hasValidBearer =
+        authToken !== undefined &&
+        authHeader?.startsWith("Bearer ") === true &&
+        verifyBearerTokenConstantTime(authHeader.slice(7), authToken);
+      if (hasValidBearer) return true;
+      const limit = checkRateLimit(req, rateLimitConfig, rateLimitMap);
+      if (limit.allowed) return true;
+      res.writeHead(429, {
+        "Content-Type": "application/json",
+        "Retry-After": String(limit.retryAfterSeconds ?? 60),
+      });
+      res.end(JSON.stringify({ error: "Too many requests", retryAfter: limit.retryAfterSeconds }));
+      return false;
+    },
+    close() {
+      clearInterval(timer);
+      rateLimitMap.clear();
+    },
+  };
+}
+
 /**
  * Start a lightweight standalone HTTP server exposing ONLY `/metrics` and `/health`
  * when running `postgres-mcp` over `stdio` with `--metrics-export prometheus`.
@@ -234,35 +274,29 @@ export function startStdioMetricsServer(
   };
   assertHttpBindIsSafe(hostConfig);
 
+  const limiter = createMetricsRateLimiter(hostConfig);
+
   const server = createServer((req, res) => {
     attachHttpMetricsListener(req, res);
     setSecurityHeaders(res, hostConfig);
-    if (!validateHostHeader(req, res, hostConfig)) {
-      return;
-    }
+    if (!validateHostHeader(req, res, hostConfig)) return;
     const url = parseRequestUrl(req, res);
-    if (url === null) {
-      return;
-    }
-    if (
-      url.pathname === "/health" &&
-      (req.method === "GET" || req.method === "HEAD")
-    ) {
+    if (url === null) return;
+    if (url.pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
       handleHealthCheck(res, false, req.method === "HEAD");
       return;
     }
-    if (
-      url.pathname === "/metrics" &&
-      (req.method === "GET" || req.method === "HEAD")
-    ) {
-      if (checkMetricsBearerAuth(req, res, options.authToken)) {
-        return;
-      }
+    if (url.pathname === "/metrics" && (req.method === "GET" || req.method === "HEAD")) {
+      if (!limiter.enforce(req, res, options.authToken)) return;
+      if (checkMetricsBearerAuth(req, res, options.authToken)) return;
       handlePrometheusMetrics(res, req.method === "HEAD");
       return;
     }
     res.writeHead(404, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ error: "Not found" }));
+  });
+  server.on("close", () => {
+    limiter.close();
   });
 
   server.setTimeout(HTTP_REQUEST_TIMEOUT_MS);

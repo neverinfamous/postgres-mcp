@@ -110,6 +110,7 @@ async function handleAnalyzeWorkloadIndexes(
         rows / NULLIF(calls, 0) as avg_rows
      FROM pg_stat_statements
      WHERE calls >= $1
+       AND dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
        AND query NOT LIKE '%pg_stat%'
        AND query NOT LIKE '%pg_catalog%'
      ORDER BY mean_exec_time DESC

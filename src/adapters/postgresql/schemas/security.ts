@@ -74,15 +74,9 @@ export const MaskDataSchemaBase = z
     type: z
       .string()
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
-    keepFirst: z
-      .number()
-      .default(0)
-      .describe("Characters to keep from start (partial type)"),
-    keepLast: z
-      .number()
-      .default(0)
-      .describe("Characters to keep from end (partial type)"),
-    maskChar: z.string().default("*").describe("Character to use for masking"),
+    keepFirst: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from start (partial type)"),
+    keepLast: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from end (partial type)"),
+    maskChar: z.string().min(1).max(4).default("*").describe("Character to use for masking"),
   })
   .partial();
 
@@ -93,15 +87,9 @@ export const MaskDataSchema = z.preprocess(
     type: z
       .string()
       .describe("Masking type (email, phone, ssn, credit_card, partial)"),
-    keepFirst: z
-      .number()
-      .default(0)
-      .describe("Characters to keep from start (partial type)"),
-    keepLast: z
-      .number()
-      .default(0)
-      .describe("Characters to keep from end (partial type)"),
-    maskChar: z.string().default("*").describe("Character to use for masking"),
+    keepFirst: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from start (partial type)"),
+    keepLast: z.number().int().min(0).max(10_000).refine(Number.isSafeInteger).default(0).describe("Characters to keep from end (partial type)"),
+    maskChar: z.string().min(1).max(4).default("*").describe("Character to use for masking"),
   }),
 );
 

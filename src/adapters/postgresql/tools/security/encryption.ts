@@ -5,7 +5,11 @@
  * 3 tools total.
  */
 
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -124,6 +128,7 @@ export function createSecuritySSLStatusTool(
     outputSchema: SSLStatusOutputSchema,
     annotations: readOnlySensitive("SSL Status"),
     icons: getToolIcons("security", readOnlySensitive("SSL Status")),
+    requiredScopes: ["admin"],
     handler: async (params: unknown, _context: RequestContext) =>
       handleSslStatus(adapter, params),
   };
@@ -153,7 +158,14 @@ async function handleEncryptionStatus(
       `),
       adapter
         .executeQuery(`SELECT 1 FROM pg_extension WHERE extname = 'pgcrypto'`)
-        .catch(() => null),
+        .catch((err: unknown) => {
+          if (getPgSqlState(err) !== "42501") {
+            logger.warn("pg_security_encryption_status failed to probe pgcrypto extension", {
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+          return null;
+        }),
     ]);
 
     const settings: Record<string, unknown> = Object.fromEntries(

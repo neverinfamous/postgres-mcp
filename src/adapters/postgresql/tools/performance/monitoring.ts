@@ -2,6 +2,7 @@
  * PostgreSQL Performance Tools - Monitoring
  */
 
+import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -204,8 +205,9 @@ export function createCacheHitRatioTool(
     outputSchema: CacheHitRatioOutputSchema,
     annotations: readOnly("Cache Hit Ratio"),
     icons: getToolIcons("performance", readOnly("Cache Hit Ratio")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        z.object({}).strict().parse(params ?? {});
         const sql = `SELECT
                         sum(heap_blks_read) as heap_read,
                         sum(heap_blks_hit) as heap_hit,

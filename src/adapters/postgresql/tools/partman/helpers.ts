@@ -64,7 +64,7 @@ export function formatPartmanSchemaIdent(schema: string): string {
 export function sanitizePartmanStringArg(value: string, label: string): string {
   for (let i = 0; i < value.length; i++) {
     const c = value.charCodeAt(i);
-    if (c <= 0x1f || c === 0x7f || c === 0x27 || c === 0x3b) {
+    if (c <= 0x1f || c === 0x7f || c === 0x27 || c === 0x3b || c === 0x5c) {
       throw new ValidationError(
         `Invalid ${label} for pg_partman operation: contains disallowed characters`,
       );

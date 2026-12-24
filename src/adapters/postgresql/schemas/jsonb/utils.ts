@@ -95,8 +95,29 @@ export function normalizePathToString(
   return path;
 }
 
-const MAX_JSONB_STRING_BYTES = 2 * 1024 * 1024;
+export const MAX_JSONB_STRING_BYTES = 2 * 1024 * 1024;
 export const MAX_JSONB_DEPTH = 64;
+
+/**
+ * Validate a raw JSON string against byte-size and bracket-nesting caps
+ * before invoking `JSON.parse()` or forwarding to PostgreSQL `::jsonb`.
+ */
+export function assertBoundedRawJson(
+  raw: string,
+  maxBytes = MAX_JSONB_STRING_BYTES,
+  maxDepth = MAX_JSONB_DEPTH,
+): void {
+  if (Buffer.byteLength(raw, "utf8") > maxBytes) {
+    throw new Error(
+      `JSONB string value exceeds maximum size of ${String(maxBytes)} bytes`,
+    );
+  }
+  if (exceedsJsonBracketDepth(raw, maxDepth)) {
+    throw new Error(
+      `JSONB value exceeds maximum nesting depth of ${String(maxDepth)}`,
+    );
+  }
+}
 
 export function exceedsJsonbDepth(value: unknown, maxDepth: number): boolean {
   const vals: unknown[] = [value];

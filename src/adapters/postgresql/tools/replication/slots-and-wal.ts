@@ -12,7 +12,12 @@ import type {
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   asNullableNumber,
   asNumber,
@@ -34,17 +39,20 @@ const EMPTY_STRICT_SCHEMA = z.object({}).strict();
 // pg_replication_slots
 // =============================================================================
 
-function sanitizeSlotRow(row: Record<string, unknown>): Record<string, unknown> {
+function sanitizeSlotRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
   return {
     ...row,
     ...(typeof row["slot_name"] === "string"
-      ? { slot_name: sanitizeLogText(row["slot_name"]) }
+      ? { slot_name: fenceMetadataIdentifier(row["slot_name"], nonce) }
       : {}),
     ...(typeof row["plugin"] === "string"
-      ? { plugin: sanitizeLogText(row["plugin"]) }
+      ? { plugin: fenceMetadataIdentifier(row["plugin"], nonce) }
       : {}),
     ...(typeof row["database"] === "string"
-      ? { database: sanitizeLogText(row["database"]) }
+      ? { database: fenceMetadataIdentifier(row["database"], nonce) }
       : {}),
     ...(row["safe_wal_size"] != null
       ? { safe_wal_size: asNullableNumber(row["safe_wal_size"]) }
@@ -106,7 +114,10 @@ export function createReplicationSlotsTool(
           LIMIT ${String(effLimit)}
         `;
         const res = await adapter.executeQuery(sql, queryParams);
-        const slots: Record<string, unknown>[] = (res.rows ?? []).map(sanitizeSlotRow);
+        const nonce = createResponseFenceNonce();
+        const slots: Record<string, unknown>[] = (res.rows ?? []).map((row) =>
+          sanitizeSlotRow(row, nonce),
+        );
         const activeCount = slots.filter((s) => s["active"] === true).length;
         return {
           success: true,
@@ -235,16 +246,28 @@ export function createWalReceiverTool(adapter: PostgresAdapter): ToolDefinition 
             receiver: null,
           };
         }
+        const nonce = createResponseFenceNonce();
         const sanitized: Record<string, unknown> = { ...rawRow };
-        // [BOUNDARY]: Always redact upstream credentials from pg_stat_wal_receiver.conninfo.
+        // [BOUNDARY]: Always redact upstream credentials and fence pg_stat_wal_receiver strings.
         if (typeof sanitized["conninfo"] === "string") {
-          sanitized["conninfo"] = sanitizeLogText(sanitized["conninfo"]);
+          sanitized["conninfo"] = fenceUntrustedContent(
+            sanitizeLogText(sanitized["conninfo"]),
+            1024,
+            nonce,
+          );
         }
         if (typeof sanitized["slot_name"] === "string") {
-          sanitized["slot_name"] = sanitizeLogText(sanitized["slot_name"]);
+          sanitized["slot_name"] = fenceMetadataIdentifier(
+            sanitized["slot_name"],
+            nonce,
+          );
         }
         if (typeof sanitized["sender_host"] === "string") {
-          sanitized["sender_host"] = sanitizeLogText(sanitized["sender_host"]);
+          sanitized["sender_host"] = fenceUntrustedContent(
+            sanitizeLogText(sanitized["sender_host"]),
+            256,
+            nonce,
+          );
         }
         return {
           success: true,

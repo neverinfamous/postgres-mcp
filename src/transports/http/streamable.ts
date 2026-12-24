@@ -342,7 +342,7 @@ export async function handleStreamableRequest(
   if (!parsed.ok) return;
   const { body } = parsed;
 
-  if (!enforceHttpRpcScopeGuard(body, res)) {
+  if (!enforceHttpRpcScopeGuard(body, res, config.databaseName)) {
     return;
   }
 

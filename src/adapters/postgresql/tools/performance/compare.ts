@@ -13,6 +13,8 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceJsonPlanValue } from "./helpers.js";
 import {
   classifySqlForRead,
   classifySqlForWrite,
@@ -166,6 +168,7 @@ async function handleQueryPlanCompare(
         ? Number(cost1) - Number(cost2)
         : null;
     const recommendation = buildCostRecommendation(costDifference);
+    const nonce = createResponseFenceNonce();
     return {
       success: true as const,
       query1: toPlanMetrics(plan1, cost1),
@@ -175,8 +178,8 @@ async function handleQueryPlanCompare(
         ? {}
         : {
             fullPlans: {
-              plan1: stripZeroValuePlanFields(plan1),
-              plan2: stripZeroValuePlanFields(plan2),
+              plan1: fenceJsonPlanValue(stripZeroValuePlanFields(plan1), nonce),
+              plan2: fenceJsonPlanValue(stripZeroValuePlanFields(plan2), nonce),
             },
           }),
     };

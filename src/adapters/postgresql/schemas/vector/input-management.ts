@@ -8,7 +8,7 @@ import { z } from "zod";
 import { coerceNumber, FiniteNumberArray } from "./input-primitives.js";
 
 export const VectorDimensionReduceSchemaBase = z.object({
-  vector: FiniteNumberArray.optional().describe(
+  vector: z.array(z.number()).optional().describe(
     "Vector to reduce (for direct mode)",
   ),
   table: z.string().optional().describe("Table name (for table mode)"),
@@ -50,6 +50,7 @@ export const VectorDimensionReduceSchemaBase = z.object({
 
 export const VectorDimensionReduceSchema =
   VectorDimensionReduceSchemaBase.extend({
+    vector: FiniteNumberArray.optional(),
     limit: z.preprocess(coerceNumber, z.number().int().min(1).max(100).optional()),
     targetDimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),
     target_dimensions: z.preprocess(coerceNumber, z.number().int().min(1).max(16_000).optional()),

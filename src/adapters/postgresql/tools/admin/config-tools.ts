@@ -80,12 +80,39 @@ export function createSetConfigTool(adapter: PostgresAdapter): ToolDefinition {
         const parsed = SetConfigSchema.parse(params);
         const local = parsed.isLocal ?? false;
         const sql = `SELECT set_config($1, $2, $3)`;
-        const result = await adapter.executeQuery(sql, [
-          parsed.name,
-          parsed.value,
-          local,
-        ]);
-        const actualValue = asString(result.rows?.[0]?.["set_config"]);
+        let actualValue: string;
+        const pool = adapter.getPool();
+        // [INVARIANT]: Non-local set_config mutates session GUCs; isolate on a dedicated
+        // client and destroy it on release so dirty state never returns to the shared pool.
+        if (!local && pool) {
+          const client = await pool.getConnection();
+          let destroy = false;
+          try {
+            const result = await client.query(sql, [
+              parsed.name,
+              parsed.value,
+              local,
+            ]);
+            const row: unknown = result.rows[0];
+            actualValue =
+              row !== null && typeof row === "object" && "set_config" in row
+                ? asString(row.set_config)
+                : "";
+            destroy = true;
+          } catch (queryErr: unknown) {
+            destroy = true;
+            throw queryErr;
+          } finally {
+            pool.releaseConnection(client, destroy);
+          }
+        } else {
+          const result = await adapter.executeQuery(sql, [
+            parsed.name,
+            parsed.value,
+            local,
+          ]);
+          actualValue = asString(result.rows?.[0]?.["set_config"]);
+        }
         return {
           success: true,
           message: `Set ${parsed.name} = ${actualValue}`,

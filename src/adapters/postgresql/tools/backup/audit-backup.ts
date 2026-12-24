@@ -22,7 +22,12 @@ import {
 import { ValidationError, QueryError } from "../../../../types/index.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { splitSqlStatements } from "../../../../utils/pg-sql-fragments.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import type { SnapshotMetadata } from "../../../../audit/types.js";
 import {
@@ -326,11 +331,18 @@ async function handleAuditRestoreBackup(
   );
 
   if (parsed.dryRun === true) {
+    const nonce = createResponseFenceNonce();
+    const boundedDdl = ddl.length > 100_000 ? ddl.slice(0, 100_000) : ddl;
+    const safeDdl = fenceUntrustedContent(
+      sanitizeLogText(redactPgSqlLiterals(boundedDdl)),
+      100_000,
+      nonce,
+    );
     return {
       success: true,
       dryRun: true,
       metadata: snapshot.metadata,
-      ddl,
+      ddl: safeDdl,
       ...(dataStatements !== undefined && {
         dataStatements: splitSqlStatements(dataStatements).length,
       }),

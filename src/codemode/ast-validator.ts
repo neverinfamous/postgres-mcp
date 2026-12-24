@@ -315,13 +315,19 @@ function checkNodeViolations(
   return null;
 }
 
+const MAX_AST_DEPTH = 256;
+
 function validateAstNode(
   node: unknown,
   env: Map<string, string>,
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
+  depth = 0,
 ): string | null {
+  if (depth > MAX_AST_DEPTH) {
+    return `Code exceeds maximum AST nesting depth (${String(MAX_AST_DEPTH)}).`;
+  }
   if (!isRecord(node)) return null;
   const nodeType = typeof node["type"] === "string" ? node["type"] : "";
   const violation = checkNodeViolations(
@@ -349,11 +355,11 @@ function validateAstNode(
     if (Array.isArray(value)) {
       for (const item of value) {
         if (!isRecord(item)) continue;
-        const err = validateAstNode(item, env, nodeType, key, ownComputed);
+        const err = validateAstNode(item, env, nodeType, key, ownComputed, depth + 1);
         if (err !== null) return err;
       }
     } else if (isRecord(value)) {
-      const err = validateAstNode(value, env, nodeType, key, ownComputed);
+      const err = validateAstNode(value, env, nodeType, key, ownComputed, depth + 1);
       if (err !== null) return err;
     }
   }
@@ -407,8 +413,8 @@ export function validateAstAndExtractOffset(code: string): {
   }
   const codeHash =
     code.length <= 2048
-      ? code
-      : createHash("sha256").update(code, "utf8").digest("hex");
+      ? `raw:${code}`
+      : `sha256:${createHash("sha256").update(code, "utf8").digest("hex")}`;
   const cachedOffset = astHashCache.get(codeHash);
   if (cachedOffset !== undefined) {
     astHashCache.delete(codeHash);

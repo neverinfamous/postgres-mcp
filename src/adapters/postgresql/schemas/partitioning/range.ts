@@ -187,7 +187,12 @@ export const CreatePartitionSchemaBase = z.object({
 // Preprocessed schema for handler parsing (with alias support)
 export const CreatePartitionSchema = z.preprocess(
   preprocessPartitionParams,
-  CreatePartitionSchemaBase.refine(
+  CreatePartitionSchemaBase.extend({
+    modulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    hashModulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    remainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+    hashRemainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+  }).refine(
     (data) =>
       data.parent !== undefined ||
       data.parentTable !== undefined ||
@@ -269,7 +274,12 @@ export const AttachPartitionSchemaBase = z.object({
 // Preprocessed schema for handler parsing (with alias support)
 export const AttachPartitionSchema = z.preprocess(
   preprocessPartitionParams,
-  AttachPartitionSchemaBase.refine(
+  AttachPartitionSchemaBase.extend({
+    modulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    hashModulus: z.number().int().min(1).max(10_000).refine(Number.isSafeInteger).optional(),
+    remainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+    hashRemainder: z.number().int().min(0).max(9_999).refine(Number.isSafeInteger).optional(),
+  }).refine(
     (data) =>
       data.parent !== undefined ||
       data.parentTable !== undefined ||

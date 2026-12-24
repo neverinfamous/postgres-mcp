@@ -12,6 +12,7 @@ import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
 import { preprocessTableParams } from "./core/queries.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
+import { safeUnknownRecordSchema } from "./prototype-guard.js";
 
 function preprocessConditionalUpdateParams(input: unknown): unknown {
   const withTable = preprocessTableParams(input);
@@ -133,7 +134,7 @@ export const CheckVersionSchemaBase = z.object({
   name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   filter: z
-    .record(z.string(), z.unknown())
+    .unknown()
     .optional()
     .describe("Key-value equality filter uniquely identifying the row (e.g., { id: 42 })"),
   column: z
@@ -147,7 +148,12 @@ export const CheckVersionSchemaBase = z.object({
 });
 
 export const CheckVersionSchema = z
-  .preprocess(preprocessTableParams, CheckVersionSchemaBase)
+  .preprocess(
+    preprocessTableParams,
+    CheckVersionSchemaBase.extend({
+      filter: safeUnknownRecordSchema().optional(),
+    }),
+  )
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
     schema: d.schema ?? "public",
@@ -186,15 +192,15 @@ export const ConditionalUpdateSchemaBase = z.object({
   name: z.string().optional().describe("Alias for table"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   filter: z
-    .record(z.string(), z.unknown())
+    .unknown()
     .optional()
     .describe("Key-value equality filter uniquely identifying the target row"),
   data: z
-    .record(z.string(), z.unknown())
+    .unknown()
     .optional()
     .describe("Columns and new values to update"),
   values: z
-    .record(z.string(), z.unknown())
+    .unknown()
     .optional()
     .describe("Alias for data"),
   expectedVersion: z
@@ -212,7 +218,14 @@ export const ConditionalUpdateSchemaBase = z.object({
 });
 
 export const ConditionalUpdateSchema = z
-  .preprocess(preprocessConditionalUpdateParams, ConditionalUpdateSchemaBase)
+  .preprocess(
+    preprocessConditionalUpdateParams,
+    ConditionalUpdateSchemaBase.extend({
+      filter: safeUnknownRecordSchema().optional(),
+      data: safeUnknownRecordSchema().optional(),
+      values: safeUnknownRecordSchema().optional(),
+    }),
+  )
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
     schema: d.schema ?? "public",

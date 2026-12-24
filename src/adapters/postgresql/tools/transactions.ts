@@ -26,6 +26,8 @@ import {
   formatHandlerErrorResponse,
   getPgSqlState,
 } from "./core/error-helpers.js";
+import { sanitizeLogText } from "../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../utils/pg-sql-redactor.js";
 import { ValidationError } from "../../../types/errors.js";
 import {
   BeginTransactionSchemaBase,
@@ -451,12 +453,16 @@ async function handleTransactionExecute(
       tool: "pg_transaction_execute",
     });
 
+    const failedSql = statements[results.length]?.sql;
     return {
       ...errResponse,
       error: `${errResponse.error}${!isJoiningExisting ? " Transaction was automatically rolled back." : ""}`,
       statementsExecuted: results.length,
       statementsTotal: statements.length,
-      failedStatement: statements[results.length]?.sql,
+      failedStatement:
+        failedSql !== undefined
+          ? sanitizeLogText(redactPgSqlLiterals(failedSql))
+          : undefined,
       ...(isJoiningExisting
         ? { transactionId: txId }
         : { autoRolledBack: true }),

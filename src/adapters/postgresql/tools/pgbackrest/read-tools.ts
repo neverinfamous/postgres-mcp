@@ -9,13 +9,17 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
+import { ValidationError } from "../../../../types/index.js";
 import { QueryError } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
   redactSensitiveValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { STANZA_NAME_RE } from "../../schemas/index.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -37,10 +41,30 @@ import {
   runPgBackRest,
 } from "./exec.js";
 
+function fencePgBackRestStrings(val: unknown, nonce: string, depth = 0): unknown {
+  if (depth > 16) return "[MAX_DEPTH]";
+  if (typeof val === "string") {
+    return fenceUntrustedContent(sanitizeLogText(val), 4096, nonce);
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => fencePgBackRestStrings(item, nonce, depth + 1));
+  }
+  if (isRecord(val)) {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val)) {
+      if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+      out[k] = fencePgBackRestStrings(v, nonce, depth + 1);
+    }
+    return out;
+  }
+  return val;
+}
+
 function parsePgBackRestJson(raw: string, action: string): unknown {
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
-    return redactSensitiveValue(parsed);
+    const redacted = redactSensitiveValue(parsed);
+    return fencePgBackRestStrings(redacted, createResponseFenceNonce());
   } catch {
     throw new QueryError(
       `pgBackRest ${action} returned malformed JSON: ${sanitizeLogText(raw.trim()).slice(0, 256)}`,
@@ -110,6 +134,11 @@ export function createPgBackRestInfoTool(
         const args = ["info", "--output=json"];
         const effectiveStanza = stanza ?? cfg.stanza;
         if (effectiveStanza !== undefined) {
+          if (!STANZA_NAME_RE.test(effectiveStanza)) {
+            throw new ValidationError(
+              `Invalid pgBackRest stanza name: '${sanitizeLogText(effectiveStanza)}'`,
+            );
+          }
           args.push(`--stanza=${effectiveStanza}`);
         }
         if (set !== undefined) {

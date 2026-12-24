@@ -14,7 +14,7 @@ import type {
   ToolDefinition,
   RequestContext,
 } from "../../../../types/index.js";
-import { readOnly, readOnlySensitive } from "../../../../utils/annotations.js";
+import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -310,8 +310,9 @@ export function createSecurityFirewallStatusTool(
     group: "security",
     inputSchema: FirewallStatusSchemaBase,
     outputSchema: FirewallStatusOutputSchema,
-    annotations: readOnly("HBA/Firewall Status"),
-    icons: getToolIcons("security", readOnly("HBA/Firewall Status")),
+    annotations: readOnlySensitive("HBA/Firewall Status"),
+    icons: getToolIcons("security", readOnlySensitive("HBA/Firewall Status")),
+    requiredScopes: ["admin"],
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
         FirewallStatusSchema.parse(_params);

@@ -14,6 +14,8 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   DatabaseSizeSchemaBase,
   DatabaseSizeSchema,
@@ -163,8 +165,18 @@ async function handleTableSizes(
                 ORDER BY total_bytes DESC`;
 
   const result = await adapter.executeQuery(sql, queryParams);
+  const nonce = createResponseFenceNonce();
   const tables = (result.rows ?? []).map((row) => ({
     ...row,
+    ...(typeof row["schema"] === "string"
+      ? { schema: fenceMetadataIdentifier(row["schema"], nonce) }
+      : {}),
+    ...(typeof row["table"] === "string"
+      ? { table: fenceMetadataIdentifier(row["table"], nonce) }
+      : {}),
+    ...(typeof row["table_name"] === "string"
+      ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+      : {}),
     total_bytes: asNumber(row["total_bytes"]),
   }));
 

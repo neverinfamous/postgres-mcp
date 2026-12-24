@@ -14,6 +14,8 @@ import {
   ValidationError,
 } from "../../../../types/index.js";
 import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
   redactSensitiveValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
@@ -87,14 +89,19 @@ function buildAuthHeaders(cfg: PatroniConfig): Record<string, string> {
 export function redactPatroniPayload(
   value: unknown,
   depth = 0,
+  nonce: string = createResponseFenceNonce(),
 ): unknown {
   if (depth > 16) return "[MAX_DEPTH]";
   if (Array.isArray(value)) {
-    const mapped = value.map((item) => redactPatroniPayload(item, depth + 1));
+    const mapped = value.map((item) =>
+      redactPatroniPayload(item, depth + 1, nonce),
+    );
     return depth === 0 ? redactSensitiveValue(mapped) : mapped;
   }
   if (!isRecord(value)) {
-    return typeof value === "string" ? sanitizeLogText(value) : value;
+    return typeof value === "string"
+      ? fenceUntrustedContent(sanitizeLogText(value), 4096, nonce)
+      : value;
   }
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
@@ -102,7 +109,7 @@ export function redactPatroniPayload(
     if (PATRONI_SECRET_KEYS.has(k.toLowerCase())) {
       out[k] = "[REDACTED]";
     } else {
-      out[k] = redactPatroniPayload(v, depth + 1);
+      out[k] = redactPatroniPayload(v, depth + 1, nonce);
     }
   }
   return depth === 0 ? redactSensitiveValue(out) : out;

@@ -12,9 +12,9 @@ import { z } from "zod";
 // =============================================================================
 
 export const StatsDescriptiveSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Numeric column to analyze"),
+  column: z.string().optional().describe("Numeric column to analyze"),
   col: z.string().optional().describe("Alias for column"),
   schema: z.string().optional().describe("Schema name (default: public)"),
   where: z.string().optional().describe("Filter condition"),
@@ -31,9 +31,9 @@ export const StatsDescriptiveSchemaBase = z.object({
 });
 
 export const StatsPercentilesSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Numeric column"),
+  column: z.string().optional().describe("Numeric column"),
   col: z.string().optional().describe("Alias for column"),
   percentiles: z
     .array(z.union([z.number(), z.string()]))
@@ -60,7 +60,7 @@ export const StatsPercentilesSchemaBase = z.object({
 });
 
 export const StatsCorrelationSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   column1: z.string().optional().describe("First numeric column"),
   column2: z.string().optional().describe("Second numeric column"),
@@ -83,7 +83,7 @@ export const StatsCorrelationSchemaBase = z.object({
 });
 
 export const StatsRegressionSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   xColumn: z.string().optional().describe("Independent variable (X)"),
   yColumn: z.string().optional().describe("Dependent variable (Y)"),
@@ -114,7 +114,7 @@ export const StatsRegressionSchemaBase = z.object({
 });
 
 export const StatsTimeSeriesSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   valueColumn: z.string().optional().describe("Numeric column to aggregate"),
   timeColumn: z.string().optional().describe("Timestamp column"),
@@ -153,9 +153,9 @@ export const StatsTimeSeriesSchemaBase = z.object({
 });
 
 export const StatsDistributionSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Numeric column"),
+  column: z.string().optional().describe("Numeric column"),
   col: z.string().optional().describe("Alias for column"),
   buckets: z
     .unknown()
@@ -178,9 +178,9 @@ export const StatsDistributionSchemaBase = z.object({
 });
 
 export const StatsHypothesisSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
-  column: z.string().describe("Numeric column"),
+  column: z.string().optional().describe("Numeric column"),
   col: z.string().optional().describe("Alias for column"),
   testType: z
     .string()
@@ -219,7 +219,7 @@ export const StatsHypothesisSchemaBase = z.object({
 });
 
 export const StatsSamplingSchemaBase = z.object({
-  table: z.string().describe("Table name"),
+  table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Alias for table"),
   method: z
     .string()

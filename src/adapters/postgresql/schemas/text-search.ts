@@ -460,18 +460,12 @@ export const NormalizeSchema = z.object({
 
 export const ToVectorSchema = z.object({
   text: z.string().describe("Text to convert to tsvector"),
-  config: z
-    .string()
-    .optional()
-    .describe("Text search configuration (default: english)"),
+  config: z.string().max(63).optional().describe("Text search configuration (default: english)"),
 });
 
 export const ToQuerySchema = z.object({
   text: z.string().describe("Text to convert to tsquery"),
-  config: z
-    .string()
-    .optional()
-    .describe("Text search configuration (default: english)"),
+  config: z.string().max(63).optional().describe("Text search configuration (default: english)"),
   mode: z
     .enum(["plain", "phrase", "websearch"])
     .optional()

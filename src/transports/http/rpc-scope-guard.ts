@@ -16,7 +16,7 @@ import {
   authorizePromptRead,
   authorizeResourceRead,
 } from "../../auth/scope-enforcement.js";
-import { hasScope, SCOPES } from "../../auth/scopes.js";
+import { hasDatabaseScope, hasScope, SCOPE_PATTERNS, SCOPES } from "../../auth/scopes.js";
 import { isRecord } from "../../utils/type-guards.js";
 import { MAX_JSONRPC_BATCH_SIZE } from "./body-and-bind.js";
 
@@ -38,6 +38,7 @@ function checkSingleRpcMessage(
   msg: Record<string, unknown>,
   res: ServerResponse,
   authCtx: ReturnType<typeof getAuthContext>,
+  databaseName?: string,
 ): boolean {
   if (!authCtx?.authenticated) {
     return true;
@@ -51,6 +52,23 @@ function checkSingleRpcMessage(
   if (method.startsWith("skills/")) {
     if (!hasScope(authCtx.scopes, SCOPES.READ)) {
       writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));
+      return false;
+    }
+    const isAdmin =
+      hasScope(authCtx.scopes, SCOPES.ADMIN) ||
+      hasScope(authCtx.scopes, SCOPES.FULL);
+    const hasDb = authCtx.scopes.some((s) => SCOPE_PATTERNS.DATABASE.test(s));
+    if (
+      !isAdmin &&
+      hasDb &&
+      databaseName !== undefined &&
+      databaseName !== "" &&
+      !hasDatabaseScope(authCtx.scopes, databaseName)
+    ) {
+      writeOAuthForbidden(
+        res,
+        new InsufficientScopeError([`db:${databaseName}`]),
+      );
       return false;
     }
     return true;
@@ -88,7 +106,7 @@ function checkSingleRpcMessage(
       return true;
     }
     try {
-      authorizeResourceRead(authCtx, uri);
+      authorizeResourceRead(authCtx, uri, databaseName);
       return true;
     } catch (err: unknown) {
       writeOAuthForbidden(res, err);
@@ -106,6 +124,7 @@ function checkSingleRpcMessage(
 export function enforceHttpRpcScopeGuard(
   body: unknown,
   res: ServerResponse,
+  databaseName?: string,
 ): boolean {
   const authCtx = getAuthContext();
   if (Array.isArray(body)) {
@@ -135,7 +154,10 @@ export function enforceHttpRpcScopeGuard(
       return false;
     }
     for (const item of body) {
-      if (!isRecord(item) || !checkSingleRpcMessage(item, res, authCtx)) {
+      if (
+        !isRecord(item) ||
+        !checkSingleRpcMessage(item, res, authCtx, databaseName)
+      ) {
         return false;
       }
     }
@@ -143,7 +165,7 @@ export function enforceHttpRpcScopeGuard(
   }
 
   if (isRecord(body)) {
-    return checkSingleRpcMessage(body, res, authCtx);
+    return checkSingleRpcMessage(body, res, authCtx, databaseName);
   }
   return true;
 }

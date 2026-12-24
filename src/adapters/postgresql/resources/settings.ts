@@ -11,7 +11,12 @@ import type {
 } from "../../../types/index.js";
 import { ASSISTANT_FOCUSED } from "../../../utils/resource-annotations.js";
 import { asNullableString, asString } from "../../../utils/type-guards.js";
-import { redactPgSettingValue } from "../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  redactPgSettingValue,
+  sanitizeLogText,
+} from "../../../utils/log-sanitizer.js";
 
 interface ProductionRecommendation {
   setting: string;
@@ -199,7 +204,7 @@ export function createSettingsResource(
       "Current PostgreSQL configuration settings with production defaults analysis",
     mimeType: "application/json",
     annotations: ASSISTANT_FOCUSED,
-    ttlMs: 300_000,
+    ttlMs: 0,
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const result = await adapter.executeQuery(`
@@ -209,7 +214,8 @@ export function createSettingsResource(
                 ORDER BY category, name
             `);
 
-      const sanitizedRows = (result.rows ?? []).map((row) => {
+      const nonce = createResponseFenceNonce();
+      const rawSanitizedRows = (result.rows ?? []).map((row) => {
         const name = asString(row["name"]);
         const next: Record<string, unknown> = { ...row };
         for (const field of ["setting", "boot_val", "reset_val"] as const) {
@@ -222,16 +228,38 @@ export function createSettingsResource(
       });
 
       const settingsMap = new Map<string, SettingEntry>();
-      for (const row of sanitizedRows) {
+      for (const row of rawSanitizedRows) {
         settingsMap.set(asString(row["name"]), {
           value: asString(row["setting"]),
           unit: asNullableString(row["unit"]),
         });
       }
 
+      const fencedRows = rawSanitizedRows.map((row) => {
+        const next: Record<string, unknown> = { ...row };
+        for (const field of [
+          "name",
+          "setting",
+          "boot_val",
+          "reset_val",
+          "short_desc",
+        ] as const) {
+          const val = asNullableString(next[field]);
+          if (val !== null) {
+            const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
+            next[field] = fenceUntrustedContent(
+              sanitizeLogText(bounded),
+              4096,
+              nonce,
+            );
+          }
+        }
+        return next;
+      });
+
       return {
-        settings: sanitizedRows,
-        settingsCount: sanitizedRows.length,
+        settings: fencedRows,
+        settingsCount: fencedRows.length,
         productionRecommendations: buildSettingsRecommendations(settingsMap),
         memoryContext: buildMemoryContext(settingsMap),
         analysisNote:

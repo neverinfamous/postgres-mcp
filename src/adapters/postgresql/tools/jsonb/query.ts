@@ -21,6 +21,7 @@ import {
   DEFAULT_QUERY_LIMIT,
   coerceLimit,
 } from "../../../../utils/query-helpers.js";
+import { assertBoundedRawJson } from "../../schemas/jsonb/utils.js";
 import { assertSafeSqlFragment } from "../../../../utils/pg-sql-fragments.js";
 import {
   JsonbAggSchemaBase,
@@ -172,6 +173,7 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
         let keys: string[] = [];
 
         if (parsed.json !== undefined) {
+          if (typeof parsed.json === "string") assertBoundedRawJson(parsed.json);
           const sql = `SELECT DISTINCT jsonb_object_keys($1::jsonb) as key`;
           const result = await adapter.executeQuery(sql, [parsed.json]);
           keys = (result.rows ?? []).map((r) => asString(r["key"]));
@@ -255,6 +257,7 @@ export function createJsonbTypeofTool(
             : undefined;
 
         if (parsed.json !== undefined) {
+          if (typeof parsed.json === "string") assertBoundedRawJson(parsed.json);
           const pathExpr = pathArray !== undefined ? ` #> $2` : "";
           const sql = `SELECT jsonb_typeof($1::jsonb${pathExpr}) as type, false as column_null`;
           const queryParams = pathArray

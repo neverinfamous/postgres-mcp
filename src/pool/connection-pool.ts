@@ -10,6 +10,7 @@ import type { PoolClient, QueryResult as PgQueryResult } from "pg";
 import type { PoolConfig, PoolStats, HealthStatus } from "../types/index.js";
 import { PoolError, ConnectionError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { asOptionalString, isRecord } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
 import { detectsSessionDirtyingSql } from "../utils/pg-sql-classifier.js";
@@ -152,7 +153,9 @@ export class ConnectionPool {
         }
         this.pool = null;
       }
-      const message = error instanceof Error ? error.message : "Unknown error";
+      const message = sanitizeLogText(
+        error instanceof Error ? error.message : "Unknown error",
+      );
       logger.error("Failed to initialize connection pool", { error: message });
       throw new ConnectionError(`Failed to connect to PostgreSQL: ${message}`);
     }
@@ -184,7 +187,9 @@ export class ConnectionPool {
       return client;
     } catch (error: unknown) {
       this.stats.connectionErrors = (this.stats.connectionErrors ?? 0) + 1;
-      const message = error instanceof Error ? error.message : "Unknown error";
+      const message = sanitizeLogText(
+        error instanceof Error ? error.message : "Unknown error",
+      );
       throw new PoolError(`Failed to acquire connection: ${message}`);
     }
   }
@@ -363,7 +368,9 @@ export class ConnectionPool {
     } catch (error: unknown) {
       return {
         connected: false,
-        error: error instanceof Error ? error.message : "Unknown error",
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
         latencyMs: Date.now() - startTime,
       };
     }
@@ -427,7 +434,9 @@ export class ConnectionPool {
       this.initializedConnections.add(client);
     } catch (error: unknown) {
       client.release(true);
-      const message = error instanceof Error ? error.message : "Unknown error";
+      const message = sanitizeLogText(
+        error instanceof Error ? error.message : "Unknown error",
+      );
       throw new PoolError(`Failed to initialize connection: ${message}`);
     }
   }

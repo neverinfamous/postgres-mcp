@@ -298,7 +298,7 @@ export const CreateTableSchemaBase = z.object({
     .array(
       z.object({
         name: z.string().optional().describe("Constraint name"),
-        type: z.enum(["check", "unique"]).describe("Constraint type"),
+        type: z.string().describe("Constraint type (check, unique)"),
         expression: z
           .string()
           .optional()
@@ -396,12 +396,32 @@ export const CreateTableSchema = z
       });
     }
 
+    const validConstraints: {
+      name?: string | undefined;
+      type: "check" | "unique";
+      expression?: string | undefined;
+      columns?: string[] | undefined;
+    }[] = [];
+    if (data.constraints !== undefined) {
+      for (const c of data.constraints) {
+        if (c.type !== "check" && c.type !== "unique") {
+          ctx.addIssue({
+            code: "custom",
+            message: `Invalid constraint type '${c.type}'. Expected 'check' or 'unique'.`,
+            path: ["constraints"],
+          });
+          return z.NEVER;
+        }
+        validConstraints.push({ ...c, type: c.type });
+      }
+    }
+
     return {
       name: data.table ?? data.tableName ?? data.name ?? "",
       schema: data.schema,
       columns,
       primaryKey: data.primaryKey,
-      constraints: data.constraints,
+      constraints: data.constraints !== undefined ? validConstraints : undefined,
       ifNotExists: data.ifNotExists,
     };
   })

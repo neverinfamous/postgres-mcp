@@ -8,6 +8,7 @@
  * - `pg_conditional_update`
  */
 
+import { randomBytes } from "node:crypto";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   RequestContext,
@@ -85,14 +86,15 @@ export function createEnableVersioningTool(
         await adapter.executeWriteQuery(
           `ALTER TABLE ${qualifiedTable} ADD COLUMN IF NOT EXISTS ${quotedColumn} BIGINT NOT NULL DEFAULT 1`,
         );
+        const occTag = `$occ_${randomBytes(6).toString("hex")}$`;
         await adapter.executeWriteQuery(
-          `CREATE OR REPLACE FUNCTION ${quotedFn}() RETURNS TRIGGER LANGUAGE plpgsql AS $occ$
+          `CREATE OR REPLACE FUNCTION ${quotedFn}() RETURNS TRIGGER LANGUAGE plpgsql AS ${occTag}
 BEGIN
   -- [INVARIANT]: Compute version from OLD (not NEW) so pg_conditional_update's SET clause and this trigger never double-increment.
   NEW.${quotedColumn} := COALESCE(OLD.${quotedColumn}, 0) + 1;
   RETURN NEW;
 END;
-$occ$`,
+${occTag}`,
         );
         await adapter.executeWriteQuery(
           `DROP TRIGGER IF EXISTS ${quotedTrg} ON ${qualifiedTable}`,

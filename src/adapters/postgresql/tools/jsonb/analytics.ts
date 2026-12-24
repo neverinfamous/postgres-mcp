@@ -20,6 +20,11 @@ import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -86,6 +91,21 @@ async function prepareJsonbAnalyticsTarget(
   };
 }
 
+function fenceExistingIndexes(
+  rows: readonly Record<string, unknown>[],
+  nonce: string,
+): Record<string, unknown>[] {
+  return rows.map((row) => ({
+    ...row,
+    ...(typeof row["indexname"] === "string"
+      ? { indexname: fenceMetadataIdentifier(row["indexname"], nonce) }
+      : {}),
+    ...(typeof row["indexdef"] === "string"
+      ? { indexdef: fenceMetadataSqlExpr(row["indexdef"], nonce) }
+      : {}),
+  }));
+}
+
 async function handleJsonbIndexSuggest(
   adapter: PostgresAdapter,
   params: unknown,
@@ -131,9 +151,10 @@ async function handleJsonbIndexSuggest(
       }
     }
 
+    const nonce = createResponseFenceNonce();
     const response: Record<string, unknown> = { success: true };
     if (keys.length > 0) response["keyDistribution"] = keys;
-    if (hasExisting) response["existingIndexes"] = indexResult.rows;
+    if (hasExisting) response["existingIndexes"] = fenceExistingIndexes(indexResult.rows ?? [], nonce);
     if (recommendations.length > 0) {
       response["recommendations"] = recommendations;
     } else if (hasExisting) {

@@ -13,6 +13,8 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataSqlExpr } from "../../metadata-fencing.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
   MaskDataSchemaBase,
@@ -198,6 +200,7 @@ function groupSensitiveColumnsByTable(
   limited: boolean;
   totalAvailable: number;
 } {
+  const nonce = createResponseFenceNonce();
   const tableMap = new Map<string, Record<string, unknown>[]>();
   for (const row of rows) {
     const tableName = asString(row["table_name"]);
@@ -206,7 +209,14 @@ function groupSensitiveColumnsByTable(
       cols = [];
       tableMap.set(tableName, cols);
     }
-    cols.push(row);
+    cols.push(
+      typeof row["column_default"] === "string"
+        ? {
+            ...row,
+            column_default: fenceMetadataSqlExpr(row["column_default"], nonce),
+          }
+        : row,
+    );
   }
   const allItems = Array.from(tableMap.entries()).map(([table, columns]) => ({
     table,

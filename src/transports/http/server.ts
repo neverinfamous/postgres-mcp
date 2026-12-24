@@ -385,13 +385,13 @@ export class HttpTransport {
     setSecurityHeaders(res, this.config);
     setCorsHeaders(req, res, this.config);
 
-    if (req.method === "OPTIONS") {
-      res.writeHead(204);
-      res.end();
+    if (!validateHostHeader(req, res, this.config)) {
       return;
     }
 
-    if (!validateHostHeader(req, res, this.config)) {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
       return;
     }
 
