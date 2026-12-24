@@ -154,9 +154,16 @@ export async function checkTableExists(
   adapter: PostgresAdapter,
   tableWithSchema: string,
 ): Promise<boolean> {
-  const [schema, tableName] = tableWithSchema.includes(".")
-    ? [tableWithSchema.split(".")[0], tableWithSchema.split(".")[1]]
-    : ["public", tableWithSchema];
+  let schema = "public";
+  let tableName = tableWithSchema;
+  if (tableWithSchema.includes(".")) {
+    const parts = tableWithSchema.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      return false;
+    }
+    schema = parts[0];
+    tableName = parts[1];
+  }
 
   const result = await adapter.executeQuery(
     `

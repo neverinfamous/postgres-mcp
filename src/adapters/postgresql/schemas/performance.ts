@@ -115,6 +115,7 @@ export const IndexStatsSchemaBase = z.object({
     .describe("Max rows to return (default: 10, max: 100, use 0 for max 100)"),
 });
 
+// [BOUNDARY]: Handlers clamp `limit`/`topN` to documented 100/50 caps while Zod permits up to 10_000/1000.
 export const IndexStatsSchema = z.preprocess(
   (input) => {
     const tableMapped = preprocessTableAliasParams(input);

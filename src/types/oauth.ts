@@ -46,6 +46,7 @@ export type OAuthScope =
   | "read" // Read-only access to all databases
   | "write" // Read and write access
   | "admin" // Full administrative access
+  | "full" // Full access across all databases
   | `db:${string}` // Access to specific database
   | `schema:${string}` // Access to specific schema
   | `table:${string}:${string}`; // Access to specific table

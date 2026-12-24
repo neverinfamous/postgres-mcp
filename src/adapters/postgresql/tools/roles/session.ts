@@ -6,7 +6,7 @@
  * 4 tools total.
  */
 
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { QueryError, ValidationError } from "../../../../types/errors.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
@@ -203,7 +203,10 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
             adminOption: asBoolean(row["adminOption"]),
             setOption: asBoolean(row["setOption"]),
           }));
-        } catch {
+        } catch (innerErr: unknown) {
+          if (getPgSqlState(innerErr) !== "42703") {
+            throw innerErr;
+          }
           // Fallback for PG < 16 (no set_option column)
           const result = await adapter.executeQuery(
             `SELECT

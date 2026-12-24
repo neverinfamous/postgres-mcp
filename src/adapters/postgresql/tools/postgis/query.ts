@@ -331,7 +331,9 @@ async function handleBuffer(
     }
     let bufferExpr = `ST_Buffer(${columnName}::geography, $1)::geometry`;
     if (effectiveSimplify > 0) {
-      bufferExpr = `ST_SimplifyPreserveTopology(${bufferExpr}, ${String(effectiveSimplify)})`;
+      // Convert simplify tolerance from meters to approximate degrees for SRID 4326 geometry
+      const simplifyDegrees = effectiveSimplify / 111000;
+      bufferExpr = `ST_SimplifyPreserveTopology(${bufferExpr}, ${String(simplifyDegrees)})`;
     }
     const selectCols =
       nonGeomCols.length > 0

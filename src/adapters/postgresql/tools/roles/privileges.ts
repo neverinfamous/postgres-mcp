@@ -50,7 +50,7 @@ export function createRoleGrantsTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_role_grants",
     description:
-      "Show privileges and memberships for a PostgreSQL role. Includes role attributes, membership in other roles, and optionally table-level grants.",
+      "Show privileges and memberships for a PostgreSQL role. Includes membership in other roles and optionally table-level grants.",
     group: "roles",
     inputSchema: RoleGrantsSchemaBase.partial(),
     outputSchema: RoleGrantsOutputSchema,

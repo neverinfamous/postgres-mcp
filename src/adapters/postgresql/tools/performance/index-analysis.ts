@@ -106,11 +106,12 @@ async function queryUnusedIndexesSummary(
      ORDER BY total_size_bytes DESC`,
     [...queryParams],
   );
+  const nonce = createResponseFenceNonce();
   const bySchema = (summaryResult.rows ?? []).map(
     (row: Record<string, unknown>) => ({
       schema:
         typeof row["schemaname"] === "string"
-          ? fenceMetadataIdentifier(row["schemaname"])
+          ? fenceMetadataIdentifier(row["schemaname"], nonce)
           : row["schemaname"],
       unusedCount: toNum(row["unused_count"]),
       totalSize: row["total_size"],

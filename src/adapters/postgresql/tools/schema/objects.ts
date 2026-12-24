@@ -20,6 +20,7 @@ import {
 } from "../../../../utils/identifiers.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   CreateSchemaSchemaBase,
@@ -239,10 +240,11 @@ async function handleListSequences(
     }
     const rawTotal = rawRows[0]?.["total_count"];
     const hasMore = limitVal > 0 && rawRows.length > limitVal;
+    const nonce = createResponseFenceNonce();
     const sequences = (hasMore ? rawRows.slice(0, limitVal) : rawRows).map((row) => {
       const { total_count: _tc, ...rest } = row;
       for (const k of SEQUENCE_IDENT_KEYS) {
-        if (typeof rest[k] === "string") rest[k] = fenceMetadataIdentifier(rest[k]);
+        if (typeof rest[k] === "string") rest[k] = fenceMetadataIdentifier(rest[k], nonce);
       }
       return rest;
     });

@@ -202,7 +202,9 @@ export class ConnectionPool {
       client.release(destroy);
     } catch (error: unknown) {
       logger.warn("Error releasing connection", {
-        error: error instanceof Error ? error.message : "Unknown error",
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
       });
     }
   }

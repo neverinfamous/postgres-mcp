@@ -134,6 +134,7 @@ export function createPgBouncerClientsTool(adapter: PostgresAdapter): ToolDefini
       try {
         const { database, user, state, limit = 50 } =
           PgBouncerClientsSchema.parse(params);
+        // [BOUNDARY]: Fetch unfenced rows so filtering/redaction runs before single-nonce response fencing.
         const rawRows = await executePgBouncerCommand(
           adapter,
           "SHOW CLIENTS",
@@ -232,6 +233,7 @@ export function createPgBouncerListsTool(adapter: PostgresAdapter): ToolDefiniti
     icons: getToolIcons("pgbouncer", annotations),
     handler: async (_params: unknown, _context: RequestContext) => {
       try {
+        // [INVARIANT]: `SHOW LISTS` rejection fails closed; `SHOW MEM` and `SHOW VERSION` degrade to `[]`/`null`.
         const [listsRes, memRes, verRes] = await Promise.allSettled([
           executePgBouncerCommand(adapter, "SHOW LISTS"),
           executePgBouncerCommand(adapter, "SHOW MEM"),

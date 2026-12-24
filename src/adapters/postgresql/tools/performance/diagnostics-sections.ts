@@ -9,6 +9,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { fenceSqlField } from "./helpers.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
@@ -32,10 +33,11 @@ export const statusWeight: Record<HealthRating, number> = {
 function sanitizeRowStrings(
   row: Record<string, unknown>,
   keys: readonly string[],
+  nonce: string,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
   for (const k of keys) {
-    if (typeof out[k] === "string") out[k] = fenceMetadataIdentifier(out[k]);
+    if (typeof out[k] === "string") out[k] = fenceMetadataIdentifier(out[k], nonce);
   }
   return out;
 }
@@ -78,8 +80,9 @@ export async function diagnoseSlowQueries(
     LIMIT 20
   `);
 
+  const nonce = createResponseFenceNonce();
   const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-    ...sanitizeRowStrings(row, ["usename", "datname"]),
+    ...sanitizeRowStrings(row, ["usename", "datname"], nonce),
     ...("query_preview" in row
       ? { query_preview: fenceSqlField(row["query_preview"]) }
       : {}),
@@ -128,8 +131,9 @@ export async function diagnoseBlockingLocks(
     LIMIT 20
   `);
 
+  const nonce = createResponseFenceNonce();
   const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-    ...sanitizeRowStrings(row, ["blocked_user", "blocking_user"]),
+    ...sanitizeRowStrings(row, ["blocked_user", "blocking_user"], nonce),
     ...("blocked_query" in row
       ? { blocked_query: fenceSqlField(row["blocked_query"]) }
       : {}),
@@ -326,8 +330,9 @@ export async function diagnoseTopTables(
     ? topRow["by_activity"].filter(isObj)
     : [];
 
-  const bySize = rawBySize.map((r) => sanitizeRowStrings(r, ["schema", "table"]));
-  const byActivity = rawByActivity.map((r) => sanitizeRowStrings(r, ["schema", "table"]));
+  const nonce = createResponseFenceNonce();
+  const bySize = rawBySize.map((r) => sanitizeRowStrings(r, ["schema", "table"], nonce));
+  const byActivity = rawByActivity.map((r) => sanitizeRowStrings(r, ["schema", "table"], nonce));
 
   const recommendations: string[] = [];
 

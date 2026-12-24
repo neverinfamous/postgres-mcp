@@ -150,7 +150,7 @@ export const CreatePartitionSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "Raw SQL partition bounds string (REQUIRED). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
+      "Raw SQL partition bounds string (optional if using isDefault, from/to, values, or modulus/remainder). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
     ),
   isDefault: z
     .boolean()
@@ -250,7 +250,7 @@ export const AttachPartitionSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "Raw SQL partition bounds string (REQUIRED). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
+      "Raw SQL partition bounds string (optional if using isDefault, from/to, values, or modulus/remainder). Examples: \"FROM ('2024-01-01') TO ('2024-07-01')\", \"IN ('US', 'CA')\", \"WITH (MODULUS 4, REMAINDER 0)\". For DEFAULT partitions, use isDefault: true instead",
     ),
   isDefault: z
     .boolean()

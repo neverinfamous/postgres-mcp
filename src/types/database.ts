@@ -79,13 +79,13 @@ export interface PoolConfig {
   /** Minimum number of connections in pool (default: 0) */
   min?: number;
 
-  /** Connection acquire timeout in ms (default: 10000) */
+  /** Connection acquire timeout in ms (not currently wired into `pg.PoolConfig`) */
   acquireTimeoutMillis?: number;
 
   /** Idle timeout before closing connection in ms (default: 10000) */
   idleTimeoutMillis?: number;
 
-  /** Maximum connection lifetime in ms (default: unlimited) */
+  /** Maximum connection lifetime in ms (not currently wired into `pg.PoolConfig`) */
   maxLifetimeMillis?: number;
 
   /** Connection timeout in ms (default: 10000) */

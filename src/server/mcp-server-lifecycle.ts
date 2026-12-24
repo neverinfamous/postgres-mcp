@@ -128,13 +128,19 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
   }
   if (refs.ownsAuditLifecycle) {
     if (refs.auditLogger !== null) {
-      void refs.auditLogger.close().catch((closeErr: unknown) => {
-        logger.error("Failed to close audit logger during init rollback", {
-          error: sanitizeLogText(
-            closeErr instanceof Error ? closeErr.message : String(closeErr),
-          ),
+      const auditLogger = refs.auditLogger;
+      const waitForDb = refs.systemDbInitPromise ?? Promise.resolve();
+      void waitForDb
+        .catch(() => undefined)
+        .finally(() => {
+          void auditLogger.close().catch((closeErr: unknown) => {
+            logger.error("Failed to close audit logger during init rollback", {
+              error: sanitizeLogText(
+                closeErr instanceof Error ? closeErr.message : String(closeErr),
+              ),
+            });
+          });
         });
-      });
     }
     refs.adapter.setAuditLogger(null);
     refs.adapter.setAuditInterceptor(null);

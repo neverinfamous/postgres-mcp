@@ -202,7 +202,7 @@ export const ReindexSchema = z
   )
   .refine(
     (data) => {
-      // name is required for table, index, and schema targets
+      // name is required for table, index, schema, and system targets (all except database)
       if (!isRecord(data) || typeof data.target !== "string") {
         return false;
       }
@@ -212,7 +212,7 @@ export const ReindexSchema = z
       return true;
     },
     {
-      error: "name is required when target is table, index, or schema",
+      error: "name is required when target is table, index, schema, or system",
     },
   );
 

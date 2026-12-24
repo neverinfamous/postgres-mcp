@@ -380,23 +380,14 @@ export class PostgresMcpServer {
     this.systemDbInitPromise = null;
   }
 
-  /**
-   * Get the underlying MCP server instance
-   */
   getMcpServer(): McpServer {
     return this.mcpServer;
   }
 
-  /**
-   * Get the database adapter
-   */
   getAdapter(): DatabaseAdapter {
     return this.adapter;
   }
 
-  /**
-   * Get filter configuration
-   */
   getFilterConfig(): ToolFilterConfig {
     return this.filterConfig;
   }

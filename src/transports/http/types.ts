@@ -55,7 +55,7 @@ export interface HttpTransportConfig {
   /** Allow credentials in CORS requests (default: false) */
   corsAllowCredentials?: boolean;
 
-  /** Connected PostgreSQL database name for granular `db:{name}` scope checks on `/metrics` */
+  /** Connected PostgreSQL database name for granular `db:{name}` scope checks on `/metrics` and `/mcp` (`enforceHttpRpcScopeGuard`) */
   databaseName?: string;
 
   /** Paths that bypass authentication */

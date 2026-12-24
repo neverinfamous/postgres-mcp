@@ -235,6 +235,7 @@ async function handleJsonbSecurityScan(
       UNION ALL
       SELECT 'row_count' AS issue_type, '' AS key, COUNT(*) AS count FROM sample_rows`;
 
+    const nonce = createResponseFenceNonce();
     const secResult = await executeReadOnlyQuery(adapter, combinedSql);
     let actualRowsScanned = 0;
     const issues: { type: string; key: string; count: number; severity: string }[] = [];
@@ -245,7 +246,7 @@ async function handleJsonbSecurityScan(
       } else {
         issues.push({
           type: issueType,
-          key: asNullableString(row["key"]) ?? "unknown",
+          key: fenceMetadataComment(asNullableString(row["key"]) ?? "unknown", nonce),
           count: asNumber(row["count"]),
           severity: "high",
         });

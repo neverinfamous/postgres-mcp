@@ -255,12 +255,10 @@ export function hasScope(
   grantedScopes: string[],
   requiredScope: string,
 ): boolean {
-  // Full scope grants everything
   if (grantedScopes.includes(SCOPES.FULL)) {
     return true;
   }
 
-  // Direct match
   if (grantedScopes.includes(requiredScope)) {
     return true;
   }
@@ -316,7 +314,6 @@ export function hasDatabaseScope(
   grantedScopes: string[],
   database: string,
 ): boolean {
-  // Full or admin grants all databases
   if (
     grantedScopes.includes(SCOPES.FULL) ||
     grantedScopes.includes(SCOPES.ADMIN)
@@ -324,7 +321,6 @@ export function hasDatabaseScope(
     return true;
   }
 
-  // Check for db:{name} pattern
   const dbScope = `db:${database}`;
   return grantedScopes.includes(dbScope);
 }
@@ -336,7 +332,6 @@ export function hasSchemaScope(
   grantedScopes: string[],
   schema: string,
 ): boolean {
-  // Full or admin grants all schemas
   if (
     grantedScopes.includes(SCOPES.FULL) ||
     grantedScopes.includes(SCOPES.ADMIN)
@@ -344,7 +339,6 @@ export function hasSchemaScope(
     return true;
   }
 
-  // Check for schema:{name} pattern
   const schemaScope = `schema:${schema}`;
   return grantedScopes.includes(schemaScope);
 }
@@ -357,7 +351,6 @@ export function hasTableScope(
   schema: string,
   table: string,
 ): boolean {
-  // Full or admin grants all tables
   if (
     grantedScopes.includes(SCOPES.FULL) ||
     grantedScopes.includes(SCOPES.ADMIN)
@@ -365,12 +358,10 @@ export function hasTableScope(
     return true;
   }
 
-  // Check for schema:{name} scope (grants access to all tables in schema)
   if (hasSchemaScope(grantedScopes, schema)) {
     return true;
   }
 
-  // Check for table:{schema}:{table} pattern
   const tableScope = `table:${schema}:${table}`;
   return grantedScopes.includes(tableScope);
 }

@@ -295,7 +295,7 @@ export function filterTools(
 }
 
 /**
- * Get the tool filter from environment variable
+ * Get the tool filter from env (`POSTGRES_TOOL_FILTER` > `MCP_TOOL_FILTER` > `TOOL_FILTER`).
  */
 export function getToolFilterFromEnv(): ToolFilterConfig {
   const filterString =

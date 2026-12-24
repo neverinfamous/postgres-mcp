@@ -19,6 +19,8 @@ import { adminIdempotent, write, destructive } from "../../../../utils/annotatio
 import { getToolIcons } from "../../../../utils/icons.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   CronCreateExtensionSchema,
   CronCreateExtensionSchemaBase,
@@ -237,8 +239,12 @@ export function createCronUnscheduleTool(
               jobname: asNullableString(row?.["jobname"]),
             };
           }
-        } catch {
-          // Lookup failed, continue with unschedule attempt
+        } catch (lookupErr: unknown) {
+          logger.debug("pg_cron job lookup failed before unschedule; continuing", {
+            error: sanitizeLogText(
+              lookupErr instanceof Error ? lookupErr.message : String(lookupErr),
+            ),
+          });
         }
 
         // Use explicit type casting to ensure correct pg_cron function overload:

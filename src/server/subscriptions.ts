@@ -164,7 +164,7 @@ export function setupSubscriptions(
   });
 }
 
-// [INVARIANT]: Hashes only `connected | error | version | database` (excluding volatile metrics) so `resources/updated` fires only on health/connection transitions.
+// [INVARIANT]: Joins only `connected | error | version | database` (excluding volatile metrics) so `resources/updated` fires only on health/connection transitions.
 async function computeHealthFingerprint(
   adapter: DatabaseAdapter,
 ): Promise<string> {

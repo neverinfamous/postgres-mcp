@@ -256,6 +256,7 @@ function fetchSnapshotSecondaryObjects(
       CASE WHEN typtype = 'e' THEN (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid = top_types.oid) END AS values
     FROM top_types
     ORDER BY schema, name`),
+    // [INVARIANT]: Extensions are intentionally omitted whenever a schema filter is supplied (even if listed in `sections`).
     (ctx.includeAll || ctx.sections.has("extensions")) && !ctx.schema
       ? adapter.executeQuery(`SELECT extname AS name, extversion AS version, n.nspname AS schema
           FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace ORDER BY e.extname ${ctx.limitClause}`)

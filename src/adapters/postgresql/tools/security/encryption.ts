@@ -90,7 +90,10 @@ async function handleSslStatus(
         totalConnections: connections.length,
         sslConnectionCount: sslCount,
       };
-    } catch {
+    } catch (innerErr: unknown) {
+      if (getPgSqlState(innerErr) !== "42501") {
+        throw innerErr;
+      }
       const sslSettingResult = await adapter.executeQuery(
         `SELECT current_setting('ssl', true) as ssl_enabled`,
       );

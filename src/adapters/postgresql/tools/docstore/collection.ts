@@ -137,6 +137,7 @@ export function createListCollectionsTool(
 // pg_doc_create_collection
 // =============================================================================
 
+// [INVARIANT]: Existing relations with `relkind` outside ('r', 'p') must fail closed instead of returning `skipped: true`.
 async function assertCollectionPrecheck(
   adapter: PostgresAdapter,
   name: string,

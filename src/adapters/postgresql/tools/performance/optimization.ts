@@ -276,6 +276,25 @@ function suggestPartitionColumns(
   return suggestions;
 }
 
+function resolvePartitionTarget(
+  table: string,
+  schema: string | undefined,
+): { schemaName: string; tableName: string } | { error: string } {
+  if (!table.includes(".")) {
+    return { schemaName: schema ?? "public", tableName: table };
+  }
+  const parts = table.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { error: `Validation error: Invalid table identifier '${table}'` };
+  }
+  if (schema !== undefined && schema !== parts[0]) {
+    return {
+      error: `Validation error: Conflicting schema '${schema}' and embedded schema '${parts[0]}'`,
+    };
+  }
+  return { schemaName: parts[0], tableName: parts[1] };
+}
+
 async function handlePartitionStrategySuggest(
   adapter: PostgresAdapter,
   params: unknown,
@@ -292,13 +311,20 @@ async function handlePartitionStrategySuggest(
       };
     }
 
-    let schemaName = typeof parsed.schema === "string" ? parsed.schema : "public";
-    let tableName = parsed.table;
-    if (tableName.includes(".")) {
-      const parts = tableName.split(".");
-      schemaName = parts[0] ?? "public";
-      tableName = parts[1] ?? tableName;
+    const target = resolvePartitionTarget(
+      parsed.table,
+      typeof parsed.schema === "string" ? parsed.schema : undefined,
+    );
+    if ("error" in target) {
+      return {
+        success: false as const,
+        error: target.error,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        recoverable: false,
+      };
     }
+    const { schemaName, tableName } = target;
 
     await validatePerformanceTableExists(adapter, tableName, schemaName);
     const qualifiedTable = sanitizeTableName(tableName, schemaName);

@@ -17,6 +17,7 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
@@ -92,6 +93,7 @@ function analyzeConnectionConcentrations(
 } {
   const concentrations: ConnectionConcentration[] = [];
   const warnings: string[] = [];
+  const nonce = createResponseFenceNonce();
 
   for (const row of userRows) {
     const count = toNum(row["count"]);
@@ -102,6 +104,8 @@ function analyzeConnectionConcentrations(
     if (percent >= warningPercent) {
       const user = fenceUntrustedContent(
         sanitizeLogText(toStr(row["usename"], "unknown")),
+        undefined,
+        nonce,
       );
       concentrations.push({ dimension: "user", value: user, count, percent });
       warnings.push(
@@ -119,7 +123,7 @@ function analyzeConnectionConcentrations(
     const rawApp = toStr(row["app_name"]);
     if (percent >= warningPercent && rawApp !== "") {
       const cleanedApp = sanitizeLogText(rawApp);
-      const fencedApp = fenceUntrustedContent(cleanedApp);
+      const fencedApp = fenceUntrustedContent(cleanedApp, undefined, nonce);
       concentrations.push({
         dimension: "application",
         value: fencedApp,

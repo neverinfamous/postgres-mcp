@@ -113,8 +113,7 @@ export function createVectorDistanceTool(
 export function createVectorNormalizeTool(): ToolDefinition {
   // Base schema for MCP visibility — array optional to prevent MCP -32602 rejection
   const NormalizeSchemaBase = z.object({
-    vector: z
-      .array(z.number())
+    vector: FiniteNumberArray
       .optional()
       .describe("Vector to normalize to unit length"),
   });

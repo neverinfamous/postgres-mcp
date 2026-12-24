@@ -215,6 +215,7 @@ export function createSettingsResource(
             `);
 
       const nonce = createResponseFenceNonce();
+      // [INVARIANT]: Redact secrets before building `settingsMap`; fence metadata only after recommendation/memory checks read raw values.
       const rawSanitizedRows = (result.rows ?? []).map((row) => {
         const name = asString(row["name"]);
         const next: Record<string, unknown> = { ...row };

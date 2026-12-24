@@ -115,21 +115,21 @@ const CascadeSimulatorInnerSchema = z.object({
 });
 
 export const CascadeSimulatorSchema = z.preprocess((input: unknown) => {
-  if (typeof input === "string") return { table: input };
-  if (isRecord(input)) {
+  const normalized = typeof input === "string" ? { table: input } : input;
+  if (isRecord(normalized)) {
     // Parse schema.table format
     if (
-      typeof input["table"] === "string" &&
-      input["table"].includes(".") &&
-      typeof input["schema"] === "undefined"
+      typeof normalized["table"] === "string" &&
+      normalized["table"].includes(".") &&
+      typeof normalized["schema"] === "undefined"
     ) {
-      const parts = input["table"].split(".");
+      const parts = normalized["table"].split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...input, schema: parts[0], table: parts[1] };
+        return { ...normalized, schema: parts[0], table: parts[1] };
       }
     }
   }
-  return input;
+  return normalized;
 }, CascadeSimulatorInnerSchema);
 
 /**
@@ -233,20 +233,20 @@ const ConstraintAnalysisInnerSchema = z.object({
 });
 
 export const ConstraintAnalysisSchema = z.preprocess((input: unknown) => {
-  if (typeof input === "string") return { table: input };
-  if (isRecord(input)) {
+  const normalized = typeof input === "string" ? { table: input } : input;
+  if (isRecord(normalized)) {
     if (
-      typeof input["table"] === "string" &&
-      input["table"].includes(".") &&
-      typeof input["schema"] === "undefined"
+      typeof normalized["table"] === "string" &&
+      normalized["table"].includes(".") &&
+      typeof normalized["schema"] === "undefined"
     ) {
-      const parts = input["table"].split(".");
+      const parts = normalized["table"].split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {
-        return { ...input, schema: parts[0], table: parts[1] };
+        return { ...normalized, schema: parts[0], table: parts[1] };
       }
     }
   }
-  return input;
+  return normalized;
 }, ConstraintAnalysisInnerSchema.default({}));
 
 /**

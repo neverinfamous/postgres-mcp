@@ -287,6 +287,7 @@ function tokenizeDdlSubStatements(stmt: string): string[][] {
     }
     return chunks;
   } catch {
+    // [BOUNDARY]: Fall back to regex tokenization on draft DDL; string/comment stripping is bypassed on malformed input.
     const fallbackRe = /[a-zA-Z_][a-zA-Z0-9_]*|;/g;
     let m: RegExpExecArray | null;
     while ((m = fallbackRe.exec(stmt)) !== null) {

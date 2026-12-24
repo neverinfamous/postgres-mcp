@@ -76,9 +76,6 @@ export const ADMIN_IDEMPOTENT: ToolAnnotations = {
 // Helper Functions
 // =============================================================================
 
-/**
- * Create annotations with a custom title
- */
 export function withTitle(
   title: string,
   base: ToolAnnotations = READ_ONLY,
@@ -86,51 +83,30 @@ export function withTitle(
   return { title, ...base };
 }
 
-/**
- * Create read-only annotations with title
- */
 export function readOnly(title: string): ToolAnnotations {
   return { title, ...READ_ONLY };
 }
 
-/**
- * Create sensitive read-only annotations with title
- */
 export function readOnlySensitive(title: string): ToolAnnotations {
   return { title, ...READ_ONLY_SENSITIVE };
 }
 
-/**
- * Create write annotations with title
- */
 export function write(title: string): ToolAnnotations {
   return { title, ...WRITE };
 }
 
-/**
- * Create destructive annotations with title
- */
 export function destructive(title: string): ToolAnnotations {
   return { title, ...DESTRUCTIVE };
 }
 
-/**
- * Create idempotent annotations with title
- */
 export function idempotent(title: string): ToolAnnotations {
   return { title, ...IDEMPOTENT };
 }
 
-/**
- * Create admin annotations with title
- */
 export function admin(title: string): ToolAnnotations {
   return { title, ...ADMIN };
 }
 
-/**
- * Create idempotent admin annotations with title
- */
 export function adminIdempotent(title: string): ToolAnnotations {
   return { title, ...ADMIN_IDEMPOTENT };
 }
