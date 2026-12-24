@@ -24,6 +24,7 @@ export { parseTableResourceTarget } from "./subscription-index.js";
 
 export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
 export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
+export const MAX_SUBSCRIPTION_URI_LENGTH = 2048;
 export const DEFAULT_SCHEMA_DEBOUNCE_MS = 50;
 export const DEFAULT_MAX_CONCURRENT_NOTIFICATIONS = 32;
 
@@ -129,6 +130,12 @@ export class SubscriptionManager {
   }
 
   public subscribe(uri: string, sessionId?: string): void {
+    if (uri.length > MAX_SUBSCRIPTION_URI_LENGTH) {
+      throw new ProtocolError(
+        ProtocolErrorCode.InvalidParams,
+        `Subscription URI exceeds maximum length (${String(MAX_SUBSCRIPTION_URI_LENGTH)} chars)`,
+      );
+    }
     if (!sessionId) {
       logger.debug(
         `Subscription requested for ${sanitizeLogText(uri)} without sessionId; skipping stateless subscription`,

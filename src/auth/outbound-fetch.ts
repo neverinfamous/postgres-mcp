@@ -331,13 +331,19 @@ function executePinnedRequest(
   });
 }
 
+function resolveMaxResponseBytes(raw: number | undefined): number {
+  return raw !== undefined && Number.isSafeInteger(raw) && raw > 0
+    ? raw
+    : MAX_OAUTH_RESPONSE_BYTES;
+}
+
 export async function pinnedFetch(
   rawUrl: string,
   init?: { method?: string; headers?: PinnedHeadersInput; signal?: AbortSignal },
   options?: OutboundUrlOptions & { maxBytes?: number },
 ): Promise<Response> {
   const target = await resolveAndValidateOutboundUrl(rawUrl, options);
-  const maxBytes = options?.maxBytes ?? MAX_OAUTH_RESPONSE_BYTES;
+  const maxBytes = resolveMaxResponseBytes(options?.maxBytes);
   return executePinnedRequest(target, init, maxBytes);
 }
 
@@ -347,7 +353,7 @@ export function createGuardedFetch(options?: {
   lookupFn?: OutboundUrlOptions["lookupFn"];
 }): jose.FetchImplementation {
   const allowLoopback = options?.allowLoopback === true;
-  const maxBytes = options?.maxBytes ?? MAX_OAUTH_RESPONSE_BYTES;
+  const maxBytes = resolveMaxResponseBytes(options?.maxBytes);
 
   return async (url, init) => {
     return pinnedFetch(url, init, {

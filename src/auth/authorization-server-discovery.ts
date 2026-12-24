@@ -12,6 +12,7 @@ import type {
 } from "./types.js";
 import { AuthServerDiscoveryError } from "./errors.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   isLoopbackHost,
   pinnedFetch,
@@ -142,8 +143,9 @@ export class AuthorizationServerDiscovery {
 
       if (!response.ok) {
         await response.body?.cancel();
+        const safeStatusText = sanitizeLogText(response.statusText.slice(0, 200));
         throw new Error(
-          `HTTP ${response.status.toString()}: ${response.statusText}`,
+          `HTTP ${response.status.toString()}: ${safeStatusText}`,
         );
       }
 

@@ -362,6 +362,16 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
         );
         expect(res._headers["access-control-allow-origin"]).toBeUndefined();
       }
+
+      for (const badPattern of ["*.com", "*..com", "*.example.com."]) {
+        const res = createMockResponse();
+        setCorsHeaders(
+          createMockRequest({ headers: { origin: "https://app.example.com" } }),
+          res,
+          { port: 3000, corsOrigins: [badPattern] },
+        );
+        expect(res._headers["access-control-allow-origin"]).toBeUndefined();
+      }
     });
   });
 

@@ -119,6 +119,28 @@ describe("AuthorizationServerDiscovery", () => {
       );
     });
 
+    it("should sanitize and bound remote HTTP statusText in discovery errors", async () => {
+      const longStatus = `Bad\r\n\u001b[31mGateway ${"x".repeat(250)}`;
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 502,
+        statusText: longStatus,
+        body: { cancel: vi.fn().mockResolvedValue(undefined) },
+      });
+
+      const discovery = new AuthorizationServerDiscovery(defaultConfig);
+
+      await expect(discovery.discover()).rejects.toSatisfy((err: unknown) => {
+        if (!(err instanceof AuthServerDiscoveryError)) return false;
+        expect(err.message).not.toContain("\r");
+        expect(err.message).not.toContain("\n");
+        expect(err.message).not.toContain("\u001b");
+        expect(err.message).toContain("HTTP 502:");
+        expect(err.message.length).toBeLessThan(320);
+        return true;
+      });
+    });
+
     it("should throw error for network failures", async () => {
       mockFetch.mockRejectedValueOnce(new Error("Network error"));
 

@@ -35,6 +35,7 @@ import { logger } from "../../utils/logger.js";
 import {
   SubscriptionManager,
   MAX_SUBSCRIPTIONS_PER_SESSION,
+  MAX_SUBSCRIPTION_URI_LENGTH,
 } from "../subscription-manager.js";
 import {
   setupSubscriptions,
@@ -1601,6 +1602,21 @@ describe("enforceHttpRpcScopeGuard", () => {
       );
     } finally {
       errorLogSpy.mockRestore();
+      subscriptionManager.dispose();
+    }
+  });
+
+  it("rejects subscription URIs exceeding MAX_SUBSCRIPTION_URI_LENGTH before mutating state", () => {
+    const subscriptionManager = new SubscriptionManager(null, {
+      debounceMs: 0,
+    });
+    const oversizedUri = `postgres://table/${"a".repeat(MAX_SUBSCRIPTION_URI_LENGTH)}`;
+    try {
+      expect(() => subscriptionManager.subscribe(oversizedUri, "s1")).toThrow(
+        /exceeds maximum length/,
+      );
+      expect(subscriptionManager.getSubscriptionCount()).toBe(0);
+    } finally {
       subscriptionManager.dispose();
     }
   });

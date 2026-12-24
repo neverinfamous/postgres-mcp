@@ -337,6 +337,13 @@ function isWildcardSubdomainMatch(allowed: string, requestOrigin: string): boole
       return false;
     }
     const domain = allowed.slice(1).toLowerCase();
+    if (
+      domain.startsWith("..") ||
+      domain.endsWith(".") ||
+      !domain.includes(".", 1)
+    ) {
+      return false;
+    }
     const hostname = parsedOrigin.hostname.toLowerCase();
     return hostname.endsWith(domain) && hostname.length > domain.length;
   } catch {
