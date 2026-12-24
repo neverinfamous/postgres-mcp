@@ -1615,7 +1615,7 @@ describe("enforceHttpRpcScopeGuard", () => {
       expect(() => subscriptionManager.subscribe(oversizedUri, "s1")).toThrow(
         /exceeds maximum length/,
       );
-      expect(subscriptionManager.getSubscriptionCount()).toBe(0);
+      expect(subscriptionManager.hasSubscribers(oversizedUri)).toBe(false);
     } finally {
       subscriptionManager.dispose();
     }
