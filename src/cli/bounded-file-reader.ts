@@ -116,7 +116,7 @@ export function readBoundedRegularFile(
   let fd: number | undefined;
   try {
     assertNoAncestorSymlinks(resolved, label, safeDisplayPath);
-    const preStat = lstatSync(resolved, { throwIfNoEntry: false });
+    const preStat = lstatSync(resolved, { bigint: true, throwIfNoEntry: false });
     if (!preStat) {
       throw new ConfigurationError(`${label} file not found: ${safeDisplayPath}`);
     }
@@ -130,21 +130,21 @@ export function readBoundedRegularFile(
       resolved,
       constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0),
     );
-    const st = fstatSync(fd);
+    const st = fstatSync(fd, { bigint: true });
     if (!st.isFile()) {
       throw new ConfigurationError(
         `${label} must be a regular non-symlink file: ${safeDisplayPath}`,
       );
     }
     if (
-      preStat.ino !== 0 &&
+      preStat.ino !== 0n &&
       (st.dev !== preStat.dev || st.ino !== preStat.ino)
     ) {
       throw new ConfigurationError(
         `${label} changed during read (TOCTOU mismatch): ${safeDisplayPath}`,
       );
     }
-    if (st.size > maxBytes) {
+    if (st.size > BigInt(maxBytes)) {
       throw new ConfigurationError(
         `${label} exceeds ${String(maxBytes)} byte limit (${String(st.size)} bytes): ${safeDisplayPath}`,
       );
