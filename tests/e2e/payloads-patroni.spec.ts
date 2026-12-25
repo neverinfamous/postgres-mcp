@@ -9,7 +9,6 @@
 import { expect, test } from "@playwright/test";
 import {
   callToolAndParse,
-  callToolRaw,
   createClient,
   expectSuccess,
   startServer,
@@ -95,10 +94,13 @@ test.describe("Payload Contracts: Patroni", () => {
       );
       expectSuccess(switchover);
 
-      const blockedFailover = await callToolRaw(client, "pg_patroni_failover", {
-        candidate: "node2",
-      });
-      expect(blockedFailover.isError).toBe(true);
+      const blockedFailover = await callToolAndParse(
+        client,
+        "pg_patroni_failover",
+        { candidate: "node2" },
+      );
+      expect(blockedFailover.success).toBe(false);
+      expect(blockedFailover.code).toBe("VALIDATION_ERROR");
 
       const okFailover = await callToolAndParse(client, "pg_patroni_failover", {
         candidate: "node2",
@@ -106,12 +108,13 @@ test.describe("Payload Contracts: Patroni", () => {
       });
       expectSuccess(okFailover);
 
-      const blockedReinit = await callToolRaw(
+      const blockedReinit = await callToolAndParse(
         client,
         "pg_patroni_reinitialize",
         { force: false },
       );
-      expect(blockedReinit.isError).toBe(true);
+      expect(blockedReinit.success).toBe(false);
+      expect(blockedReinit.code).toBe("VALIDATION_ERROR");
 
       const okReinit = await callToolAndParse(
         client,
@@ -120,12 +123,13 @@ test.describe("Payload Contracts: Patroni", () => {
       );
       expectSuccess(okReinit);
 
-      const emptySwitchover = await callToolRaw(
+      const emptySwitchover = await callToolAndParse(
         client,
         "pg_patroni_switchover",
         {},
       );
-      expect(emptySwitchover.isError).toBe(true);
+      expect(emptySwitchover.success).toBe(false);
+      expect(emptySwitchover.code).toBe("VALIDATION_ERROR");
     } finally {
       await client.close();
     }

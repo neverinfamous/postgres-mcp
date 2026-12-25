@@ -10,7 +10,6 @@
 import { expect, test } from "@playwright/test";
 import {
   callToolAndParse,
-  callToolRaw,
   createClient,
   expectSuccess,
   startServer,
@@ -73,10 +72,11 @@ test.describe("Payload Contracts: pgBackRest", () => {
       );
       expectSuccess(archiveStatus);
 
-      const injected = await callToolRaw(client, "pg_backrest_info", {
+      const injected = await callToolAndParse(client, "pg_backrest_info", {
         stanza: "--config=/etc/passwd",
       });
-      expect(injected.isError).toBe(true);
+      expect(injected.success).toBe(false);
+      expect(injected.code).toBe("VALIDATION_ERROR");
     } finally {
       await client.close();
     }
