@@ -142,7 +142,7 @@ function readQuotedOrPlainSegment(
         i++;
         continue;
       }
-      return out === "" ? null : { value: out, next: i + 1 };
+      return out.trim() === "" ? null : { value: out, next: i + 1 };
     }
     return null;
   }
