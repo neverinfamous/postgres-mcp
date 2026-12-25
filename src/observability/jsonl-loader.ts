@@ -5,8 +5,9 @@
  * call/error/token telemetry from a Windows host's `logs/mcp-audit.jsonl` over a
  * read-only WSL2 `9p` bind mount (`:ro`) without ever opening host SQLite WAL
  * `-shm` shared-memory files across OS kernels.
- * [BOUNDARY]: Enforces `assertSafeIoPath()`, `O_RDONLY | O_NOFOLLOW`, regular-file
- * `fstat.isFile()`, and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
+ * [BOUNDARY]: Enforces `assertSafeIoPath()` when `allowedIoRoots` is provided,
+ * `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, unconditional `lstatSync`/`fstatSync` `{ bigint: true }`
+ * regular-file and inode checks, and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
  * files never stall scrapes or leak symlinks.
  */
 
@@ -90,18 +91,16 @@ export class JsonlDeltaLoader {
       assertSafeIoPath(this.filePath, this.allowedIoRoots);
     }
     const noFollow = fsConstants.O_NOFOLLOW ?? 0;
-    let preStat: ReturnType<typeof lstatSync> | undefined;
-    if (noFollow === 0) {
-      try {
-        preStat = lstatSync(this.filePath);
-        if (preStat.isSymbolicLink() || !preStat.isFile()) return [];
-      } catch (err: unknown) {
-        const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
-        if (code === "ENOENT") return [];
-        throw err;
-      }
-    }
     const nonBlock = fsConstants.O_NONBLOCK ?? 0;
+    let preStat: ReturnType<typeof lstatSync>;
+    try {
+      preStat = lstatSync(this.filePath, { bigint: true });
+      if (preStat.isSymbolicLink() || !preStat.isFile()) return [];
+    } catch (err: unknown) {
+      const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
+      if (code === "ENOENT") return [];
+      throw err;
+    }
     const openFlags = fsConstants.O_RDONLY | noFollow | nonBlock;
     let fd: number;
     try {
@@ -113,20 +112,20 @@ export class JsonlDeltaLoader {
     }
 
     try {
-      const stat = fstatSync(fd);
+      const stat = fstatSync(fd, { bigint: true });
       if (!stat.isFile()) return [];
       if (
-        preStat !== undefined &&
-        preStat.ino !== 0 &&
+        preStat.ino !== 0n &&
         (stat.dev !== preStat.dev || stat.ino !== preStat.ino)
       ) {
         return [];
       }
 
+      const fileSize = Number(stat.size);
       // Reset offset and UTF-8 decoder on file rotation (inode change) or truncation
       if (
         (this.lastIno !== null && stat.ino !== this.lastIno) ||
-        stat.size < this.byteOffset
+        fileSize < this.byteOffset
       ) {
         this.byteOffset = 0;
         this.trailingPartial = "";
@@ -134,10 +133,10 @@ export class JsonlDeltaLoader {
         this.decoder = new StringDecoder("utf8");
       }
       this.lastIno = stat.ino;
-      if (stat.size <= this.byteOffset) return [];
+      if (fileSize <= this.byteOffset) return [];
 
       const maxToRead = Math.min(
-        stat.size - this.byteOffset,
+        fileSize - this.byteOffset,
         MAX_DELTA_READ_BYTES,
       );
       const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxToRead));

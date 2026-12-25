@@ -40,9 +40,9 @@ function Write-Success { param($Message) Write-Host "  OK " -ForegroundColor Gre
 function Write-Info { param($Message) Write-Host "  -> " -ForegroundColor DarkGray -NoNewline; Write-Host $Message -ForegroundColor DarkGray }
 function Write-Error { param($Message) Write-Host "  ERR " -ForegroundColor Red -NoNewline; Write-Host $Message -ForegroundColor Red }
 
-Write-Host "`n╔════════════════════════════════════════════════════════════╗" -ForegroundColor Magenta
-Write-Host "║           PostgreSQL MCP Test Database Reset               ║" -ForegroundColor Magenta
-Write-Host "╚════════════════════════════════════════════════════════════╝" -ForegroundColor Magenta
+Write-Host "`n+============================================================+" -ForegroundColor Magenta
+Write-Host "|           PostgreSQL MCP Test Database Reset               |" -ForegroundColor Magenta
+Write-Host "+============================================================+" -ForegroundColor Magenta
 
 # Verify prerequisites
 if (-not (Test-Path $SqlFile)) {
@@ -364,7 +364,7 @@ if (Test-Path $ResourceSqlFile) {
 # Verification
 # ============================================================================
 if (-not $SkipVerify) {
-    Write-Host "`n────────────────────────────────────────────────────────────" -ForegroundColor DarkGray
+    Write-Host "`n------------------------------------------------------------" -ForegroundColor DarkGray
     Write-Host "Verification" -ForegroundColor Yellow
 
     # Expected table counts (combined state after test-database.sql + test-resources.sql)
@@ -426,7 +426,7 @@ if (-not $SkipVerify) {
     }
 
     if ($allPassed) {
-        Write-Host "`n  ✓ " -ForegroundColor Green -NoNewline
+        Write-Host "`n  [OK] " -ForegroundColor Green -NoNewline
         Write-Host "All tables verified successfully"
     } else {
         Write-Host "`n  WARN " -ForegroundColor Yellow -NoNewline
@@ -441,7 +441,7 @@ if (-not $SkipVerify) {
     foreach ($line in $tableLines) {
         $name = $line.Trim()
         if (-not $name) { continue }
-        # Allow pg_partman extension tables (part_config, part_config_sub) — these are not droppable
+        # Allow pg_partman extension tables (part_config, part_config_sub) -- these are not droppable
         # Allow partition children of test_events and test_logs (created by seed SQL)
         if (-not $expectedTables.ContainsKey($name) `
             -and $name -ne "spatial_ref_sys" `
@@ -454,17 +454,17 @@ if (-not $SkipVerify) {
     }
 
     if ($unexpectedTables.Count -gt 0) {
-        Write-Host "    WARN Found $($unexpectedTables.Count) unexpected table(s) — possible stale test artifacts:" -ForegroundColor Yellow
+        Write-Host "    WARN Found $($unexpectedTables.Count) unexpected table(s) -- possible stale test artifacts:" -ForegroundColor Yellow
         foreach ($ut in $unexpectedTables) {
             Write-Host "    [stale] " -ForegroundColor Yellow -NoNewline
             Write-Host $ut -ForegroundColor Gray
         }
     } else {
-        Write-Host "    ✓ " -ForegroundColor Green -NoNewline
+        Write-Host "    [OK] " -ForegroundColor Green -NoNewline
         Write-Host "No stale test artifacts found"
     }
 }
 
-Write-Host "`n╔════════════════════════════════════════════════════════════╗" -ForegroundColor Green
-Write-Host "║                    Reset Complete! ✓                       ║" -ForegroundColor Green
-Write-Host "╚════════════════════════════════════════════════════════════╝`n" -ForegroundColor Green
+Write-Host "`n+============================================================+" -ForegroundColor Green
+Write-Host "|                    Reset Complete! [OK]                    |" -ForegroundColor Green
+Write-Host "+============================================================+`n" -ForegroundColor Green
