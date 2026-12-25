@@ -171,8 +171,11 @@ function extractForwardedClientIp(
 
 /**
  * Extract the client IP address from the request.
- * [BOUNDARY] When `trustProxy` is enabled and `trustProxyHops` is a positive safe
- * integer `N`, selects the entry `N` hops from the right of `X-Forwarded-For`
+ * [BOUNDARY] Honors `X-Forwarded-For` only when `trustProxy` is enabled AND
+ * the direct TCP peer (`req.socket?.remoteAddress`) is defined and matches
+ * `isPrivateOrReservedIp(peer)` — non-private direct peers cannot spoof
+ * forwarded headers even when `trustProxy` is true. When `trustProxyHops` is a
+ * positive safe integer `N`, selects the entry `N` hops from the right
  * (clamping to the leftmost non-empty entry when fewer than `N` entries are
  * present) so private-network clients behind internal proxies cannot spoof public
  * IPs to rotate rate-limit keys. Otherwise walks right-to-left for the rightmost
@@ -193,7 +196,8 @@ export function getClientIp(
     typeof trustProxyOrConfig === "boolean"
       ? undefined
       : trustProxyOrConfig.trustProxyHops;
-  if (trustProxy) {
+  const peer = req.socket?.remoteAddress;
+  if (trustProxy && peer !== undefined && isPrivateOrReservedIp(peer)) {
     const forwarded = req.headers["x-forwarded-for"];
     if (typeof forwarded === "string") {
       const resolved = extractForwardedClientIp(forwarded, trustProxyHops);
@@ -202,7 +206,7 @@ export function getClientIp(
       }
     }
   }
-  return req.socket.remoteAddress ?? "unknown";
+  return peer ?? "unknown";
 }
 
 let cachedRateLimitEnvRaw: string | undefined;

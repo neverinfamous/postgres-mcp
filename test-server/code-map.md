@@ -198,6 +198,7 @@ src/
 │       ├── session-manager.ts      # Stateful HTTP session lifecycle & 24h TTL manager
 │       ├── rpc-scope-guard.ts      # Pre-dispatch OAuth scope guard for HTTP JSON-RPC methods
 │       ├── metrics-endpoint.ts     # Prometheus /metrics HTTP & standalone (:9464) endpoint
+│       ├── request-guards.ts       # Bearer auth, OAuth context, rate-limit sweep & Content-Length guards
 │       ├── body-and-bind.ts        # Request body size & fail-closed bind safety guards
 │       ├── handlers.ts             # Route handlers (POST/GET/DELETE /mcp, /health, etc.)
 │       ├── security.ts             # Security headers, rate limiting, CORS, DNS rebinding (validateHostHeader)

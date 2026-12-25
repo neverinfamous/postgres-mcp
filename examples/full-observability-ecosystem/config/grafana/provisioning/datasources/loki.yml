@@ -10,7 +10,9 @@ datasources:
       derivedFields:
         - name: trace_id
           matcherRegex: '"trace_id":"([a-f0-9]+)"'
-          url: "$${__value.raw}"
+          datasourceUid: loki
+          url: '{job="postgres-mcp-audit"} |= "$${__value.raw}"'
         - name: requestId
           matcherRegex: '"requestId":"([^"]+)"'
-          url: "$${__value.raw}"
+          datasourceUid: loki
+          url: '{job="postgres-mcp-audit"} |= "$${__value.raw}"'

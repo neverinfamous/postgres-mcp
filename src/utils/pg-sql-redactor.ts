@@ -99,6 +99,57 @@ function scanNestedBlockCommentEnd(sql: string, start: number): number {
 }
 
 /**
+ * Match and redact PostgreSQL quoted string literal tokens starting at `i`
+ * (`U&'...'`, `E/B/X/N'...'`, `'...'`, and `$tag$...$tag$`).
+ */
+function tryRedactQuotedLiteral(
+  sql: string,
+  i: number,
+  ch: string,
+  next: string,
+): { replacement: string; nextIndex: number } | null {
+  const atBoundary = i === 0 || !isIdentPart(sql.charCodeAt(i - 1));
+
+  // Unicode escape string literal `U&'...'` (preserve `U&"ident"`)
+  if ((ch === "U" || ch === "u") && next === "&" && sql[i + 2] === "'" && atBoundary) {
+    return {
+      replacement: "U&'***'",
+      nextIndex: scanSingleQuotedEnd(sql, i + 2, false),
+    };
+  }
+
+  // Prefixed string literals `E'...'`, `B'...'`, `X'...'`, `N'...'`
+  if (PREFIXED_STRING_CHARS.has(ch) && next === "'" && atBoundary) {
+    return {
+      replacement: `${ch}'***'`,
+      nextIndex: scanSingleQuotedEnd(sql, i + 1, ch === "E" || ch === "e"),
+    };
+  }
+
+  // Standard single-quoted string literal `'...'`
+  if (ch === "'") {
+    return {
+      replacement: "'***'",
+      nextIndex: scanSingleQuotedEnd(sql, i, false),
+    };
+  }
+
+  // Dollar-quoted string `$tag$...$tag$` (preserve positional params `$1` and identifiers like `foo$bar$`)
+  if (ch === "$" && atBoundary) {
+    const tag = tryMatchDollarTag(sql, i);
+    if (tag !== null) {
+      const closeIdx = sql.indexOf(tag, i + tag.length);
+      return {
+        replacement: `${tag}***${tag}`,
+        nextIndex: closeIdx === -1 ? sql.length : closeIdx + tag.length,
+      };
+    }
+  }
+
+  return null;
+}
+
+/**
  * Redact all PostgreSQL string literals and block/line comment bodies in `sql`
  * in a single O(N) pass without throwing on malformed queries.
  */
@@ -140,56 +191,12 @@ export function redactPgSqlLiterals(sql: string): string {
       continue;
     }
 
-    // Unicode escape string literal `U&'...'` (preserve `U&"ident"`)
-    if (
-      (ch === "U" || ch === "u") &&
-      next === "&" &&
-      sql[i + 2] === "'" &&
-      (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))
-    ) {
-      out += sql.slice(lastClean, i);
-      const end = scanSingleQuotedEnd(sql, i + 2, false);
-      out += "U&'***'";
-      i = end;
+    const literal = tryRedactQuotedLiteral(sql, i, ch, next);
+    if (literal !== null) {
+      out += `${sql.slice(lastClean, i)}${literal.replacement}`;
+      i = literal.nextIndex;
       lastClean = i;
       continue;
-    }
-
-    // Prefixed string literals `E'...'`, `B'...'`, `X'...'`, `N'...'`
-    if (
-      PREFIXED_STRING_CHARS.has(ch) &&
-      next === "'" &&
-      (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))
-    ) {
-      out += sql.slice(lastClean, i);
-      const end = scanSingleQuotedEnd(sql, i + 1, ch === "E" || ch === "e");
-      out += `${ch}'***'`;
-      i = end;
-      lastClean = i;
-      continue;
-    }
-
-    // Standard single-quoted string literal `'...'`
-    if (ch === "'") {
-      out += sql.slice(lastClean, i);
-      const end = scanSingleQuotedEnd(sql, i, false);
-      out += "'***'";
-      i = end;
-      lastClean = i;
-      continue;
-    }
-
-    // Dollar-quoted string `$tag$...$tag$` (preserve positional params `$1` and identifiers like `foo$bar$`)
-    if (ch === "$" && (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))) {
-      const tag = tryMatchDollarTag(sql, i);
-      if (tag !== null) {
-        out += sql.slice(lastClean, i);
-        const closeIdx = sql.indexOf(tag, i + tag.length);
-        out += `${tag}***${tag}`;
-        i = closeIdx === -1 ? sql.length : closeIdx + tag.length;
-        lastClean = i;
-        continue;
-      }
     }
 
     i++;

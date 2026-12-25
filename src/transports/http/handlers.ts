@@ -13,16 +13,24 @@ import type { OAuthResourceServer } from "../../auth/oauth-resource-server.js";
 export function handleProtectedResourceMetadata(
   res: ServerResponse,
   resourceServer?: OAuthResourceServer,
+  isHead = false,
 ): void {
   if (!resourceServer) {
-    res.writeHead(404, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "OAuth not configured" }));
+    const body = JSON.stringify({ error: "OAuth not configured" });
+    res.writeHead(404, {
+      "Content-Type": "application/json",
+      "Content-Length": Buffer.byteLength(body, "utf8"),
+    });
+    res.end(isHead ? undefined : body);
     return;
   }
 
-  const metadata = resourceServer.getMetadata();
-  res.writeHead(200, { "Content-Type": "application/json" });
-  res.end(JSON.stringify(metadata));
+  const body = JSON.stringify(resourceServer.getMetadata());
+  res.writeHead(200, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body, "utf8"),
+  });
+  res.end(isHead ? undefined : body);
 }
 
 /**

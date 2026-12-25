@@ -280,6 +280,67 @@ describe("BackupManager", () => {
       expect(filename).toContain("unknown");
       await mgr.flush();
     });
+
+    it("should record numeric id and version fallback for pg_migration_rollback", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath);
+
+      const byId = await mgr.createSnapshot(
+        "pg_migration_rollback",
+        { id: 42 },
+        "req-008b",
+        adapter,
+      );
+      const byVersion = await mgr.createSnapshot(
+        "pg_migration_rollback",
+        { version: "20261225_01" },
+        "req-008c",
+        adapter,
+      );
+
+      expect(byId).toBeDefined();
+      expect(byId).toContain("42");
+      expect(byVersion).toBeDefined();
+      expect(byVersion).toContain("20261225_01");
+      await mgr.flush();
+    });
+
+    it("should skip captured INSERT data when formatted payload exceeds maxDataSizeBytes", async () => {
+      const adapter = mockAdapter({
+        executeQuery: vi.fn().mockImplementation(async (sql: string) => {
+          if (sql.includes("pg_table_size")) {
+            return { rows: [{ row_count: 2, total_size_bytes: 16 }] };
+          }
+          if (sql.startsWith("SELECT * FROM")) {
+            return {
+              rows: [
+                { id: 1, payload: "x".repeat(200) },
+                { id: 2, payload: "y".repeat(200) },
+              ],
+            };
+          }
+          return { rows: [] };
+        }),
+      });
+      const mgr = new BackupManager(
+        defaultConfig({ includeData: true, maxDataSizeBytes: 120 }),
+        logPath,
+      );
+
+      const filename = await mgr.createSnapshot(
+        "pg_drop_table",
+        { table: "users", schema: "public" },
+        "req-008d",
+        adapter,
+      );
+
+      expect(filename).toBeDefined();
+      await mgr.flush();
+      const snapshot = await mgr.getSnapshot(filename!);
+      expect(snapshot?.metadata.dataSkipped).toBe(true);
+      expect(snapshot?.metadata.dataSkippedReason).toContain("INSERT payload");
+      expect(snapshot?.data).toBeUndefined();
+    });
   });
 
   // =========================================================================

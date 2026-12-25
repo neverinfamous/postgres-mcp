@@ -434,7 +434,9 @@ export class MetricsRegistry {
       }
     } catch (err: unknown) {
       logger.warn("Failed to hydrate historical metrics from SystemDb", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(
+          err instanceof Error ? err.message : String(err),
+        ),
       });
     }
   }

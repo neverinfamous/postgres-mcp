@@ -69,7 +69,7 @@ postgres-mcp/
 │   ├── observability/ (13 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
 │   ├── server/ (16 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
-│   ├── transports/ (14 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
+│   ├── transports/ (15 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard
 │   ├── types/ (10 files)                         # Core adapter, tool, and protocol TypeScript interfaces
 │   ├── utils/ (37 files)                         # SQL identifier quoting, error formatting, and token estimation
 │   ├── cli.ts                                    # CLI binary entrypoint

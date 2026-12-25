@@ -3,8 +3,11 @@
  *
  * Streamable HTTP transport:
  * - `/mcp` — Streamable HTTP transport (MCP protocol 2025-11-25)
+ * - `/metrics` — Prometheus v0.0.4 metrics exposition (when enabled)
  *
  * Transport-specific handlers are in ./streamable.ts and ./stateless.ts.
+ * Request guards, metrics, sessions, and bind helpers are in ./request-guards.ts,
+ * ./metrics-endpoint.ts, ./session-manager.ts, and ./body-and-bind.ts.
  * Security utilities and endpoint handlers are in ./security.ts and ./handlers.ts.
  * Config types and constants are in ./types.ts.
  */
@@ -16,12 +19,6 @@ import {
 } from "node:http";
 import type { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import type { Transport } from "@modelcontextprotocol/server";
-import {
-  validateAuth,
-  formatOAuthError,
-  type AuthenticatedContext,
-} from "../../auth/middleware.js";
-import { isOAuthError } from "../../auth/errors.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
 import { logger } from "../../utils/logger.js";
 import type { HttpTransportConfig } from "./types.js";
@@ -34,13 +31,18 @@ import {
   type RateLimitEntry,
   DEFAULTS,
   isPublicPath as matchPublicPath,
-  checkRateLimit,
   parseStrictPositiveInt,
   setSecurityHeaders,
   setCorsHeaders,
   validateHostHeader,
-  verifyBearerTokenConstantTime,
 } from "./security.js";
+import {
+  checkBearerAuth,
+  checkRequestLimits,
+  resolveOAuthContext,
+  shouldEnforceRequestLimits,
+  startRateLimitCleanup,
+} from "./request-guards.js";
 import {
   handleProtectedResourceMetadata,
   handleHealthCheck,
@@ -57,12 +59,9 @@ import {
 import {
   attachHttpMetricsListener,
   handleAuthenticatedMetricsRequest,
-  isRateLimitExemptMetricsRequest,
 } from "./metrics-endpoint.js";
 
 export type { HttpTransportConfig } from "./types.js";
-
-const DIGITS_ONLY_RE = /^\d+$/;
 
 /**
  * HTTP Transport for MCP
@@ -169,15 +168,9 @@ export class HttpTransport {
         });
         // Start deterministic rate limit cleanup (every 60s)
         if (this.config.enableRateLimit) {
-          this.rateLimitCleanupInterval = setInterval(() => {
-            const now = Date.now();
-            for (const [ip, entry] of this.rateLimitMap) {
-              if (now > entry.resetTime) {
-                this.rateLimitMap.delete(ip);
-              }
-            }
-          }, 60_000);
-          this.rateLimitCleanupInterval.unref();
+          this.rateLimitCleanupInterval = startRateLimitCleanup(
+            this.rateLimitMap,
+          );
         }
 
         if (!this.config.stateless) {
@@ -197,6 +190,7 @@ export class HttpTransport {
       clearInterval(this.rateLimitCleanupInterval);
       this.rateLimitCleanupInterval = null;
     }
+    this.rateLimitMap.clear();
 
     // Close all active transports and stop idle/TTL sweep
     await this.sessionManager.closeAll();
@@ -216,164 +210,41 @@ export class HttpTransport {
     });
   }
 
-  /**
-   * Check if a path is public (bypasses authentication)
-   */
   private isPublicPath(pathname: string): boolean {
     return matchPublicPath(pathname, this.config.publicPaths ?? []);
   }
 
-  /** Validate bearer token auth when configured. Returns true if request was rejected. */
-  private checkBearerAuth(
+  private async dispatchAuthenticatedRoute(
     req: IncomingMessage,
     res: ServerResponse,
     pathname: string,
-  ): boolean {
-    if (!this.config.authToken || (this.config.resourceServer && this.config.tokenValidator)) return false;
-    if (this.isPublicPath(pathname)) return false;
-    const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith("Bearer ")) {
-      res.writeHead(401, {
-        "Content-Type": "application/json",
-        "WWW-Authenticate": 'Bearer realm="postgres-mcp"',
-      });
-      res.end(
-        JSON.stringify({
-          error: "unauthorized",
-          error_description: "Bearer token required",
-        }),
-      );
-      return true;
-    }
-    if (
-      !verifyBearerTokenConstantTime(
-        authHeader.slice(7),
-        this.config.authToken,
-      )
-    ) {
-      res.writeHead(401, {
-        "Content-Type": "application/json",
-        "WWW-Authenticate":
-          'Bearer realm="postgres-mcp", error="invalid_token"',
-      });
-      res.end(
-        JSON.stringify({
-          error: "unauthorized",
-          error_description: "Invalid bearer token",
-        }),
-      );
-      return true;
-    }
-    return false;
-  }
-
-  // [INVARIANT]: Exempt /metrics from rate limits only when unauthenticated or carrying a valid static bearer token so OAuth JWKS verification stays rate-limited.
-  private shouldEnforceRequestLimits(
-    req: IncomingMessage,
-    pathname: string,
-  ): { enforce: boolean; staticBearerVerified: boolean } {
-    const exemptFromRateLimit = isRateLimitExemptMetricsRequest(
-      req,
-      pathname,
-      this.config.enableMetrics === true,
-    );
-    if (!exemptFromRateLimit) {
-      return { enforce: true, staticBearerVerified: false };
-    }
-    const hasAuth =
-      this.config.authToken !== undefined ||
-      this.config.resourceServer !== undefined;
-    if (!hasAuth) {
-      return { enforce: false, staticBearerVerified: false };
-    }
-    const hasValidStaticBearer =
-      this.config.authToken !== undefined &&
-      this.config.resourceServer === undefined &&
-      req.headers.authorization?.startsWith("Bearer ") === true &&
-      verifyBearerTokenConstantTime(
-        req.headers.authorization.slice(7),
-        this.config.authToken,
-      );
-    return {
-      enforce: !hasValidStaticBearer,
-      staticBearerVerified: hasValidStaticBearer,
+    authCtx?: Parameters<typeof runWithAuthContext>[0],
+  ): Promise<void> {
+    const dispatch = async (): Promise<void> => {
+      if (
+        this.config.enableMetrics === true &&
+        pathname === "/metrics" &&
+        handleAuthenticatedMetricsRequest(
+          req,
+          res,
+          authCtx,
+          this.config.databaseName,
+        )
+      ) {
+        return;
+      }
+      if (pathname === "/mcp") {
+        await this.dispatchMcpRequest(req, res);
+        return;
+      }
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found" }));
     };
-  }
 
-  /** Reject requests that exceed rate limit or Content-Length ceiling. */
-  private checkRequestLimits(
-    req: IncomingMessage,
-    res: ServerResponse,
-  ): boolean {
-    const rateLimitResult = checkRateLimit(req, this.config, this.rateLimitMap);
-    if (!rateLimitResult.allowed) {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (rateLimitResult.retryAfterSeconds !== undefined) {
-        headers["Retry-After"] = String(rateLimitResult.retryAfterSeconds);
-      }
-      res.writeHead(429, headers);
-      res.end(
-        JSON.stringify({
-          error: "rate_limit_exceeded",
-          error_description: "Too many requests. Please try again later.",
-        }),
-      );
-      return true;
-    }
-    const maxBodySize = this.config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
-    const rawContentLength = req.headers["content-length"];
-    if (rawContentLength !== undefined && rawContentLength !== "") {
-      const trimmed = rawContentLength.trim();
-      if (!DIGITS_ONLY_RE.test(trimmed)) {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: "invalid_content_length" }));
-        return true;
-      }
-      const contentLength = Number(trimmed);
-      if (!Number.isSafeInteger(contentLength) || contentLength > maxBodySize) {
-        res.writeHead(413, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            error: "payload_too_large",
-            error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-          }),
-        );
-        return true;
-      }
-    }
-    return false;
-  }
-
-  /** Validate OAuth bearer token when configured. Returns `{ rejected, authCtx }`. */
-  private async resolveOAuthContext(
-    req: IncomingMessage,
-    res: ServerResponse,
-    pathname: string,
-  ): Promise<{ rejected: boolean; authCtx?: AuthenticatedContext | undefined }> {
-    if (
-      !this.config.resourceServer ||
-      !this.config.tokenValidator ||
-      this.isPublicPath(pathname)
-    ) {
-      return { rejected: false };
-    }
-    try {
-      const authCtx = await validateAuth(req.headers.authorization, {
-        tokenValidator: this.config.tokenValidator,
-        required: true,
-      });
-      return { rejected: false, authCtx };
-    } catch (error: unknown) {
-      const { status, body } = formatOAuthError(error);
-      const wwwAuth = isOAuthError(error) ? error.wwwAuthenticate : "Bearer";
-      res.writeHead(status, {
-        "Content-Type": "application/json",
-        "WWW-Authenticate": wwwAuth,
-      });
-      res.end(JSON.stringify(body));
-      return { rejected: true };
+    if (authCtx) {
+      await runWithAuthContext(authCtx, dispatch);
+    } else {
+      await dispatch();
     }
   }
 
@@ -410,55 +281,54 @@ export class HttpTransport {
       return;
     }
 
-    const limitCheck = this.shouldEnforceRequestLimits(req, url.pathname);
-    if (limitCheck.enforce && this.checkRequestLimits(req, res)) {
+    const limitCheck = shouldEnforceRequestLimits(
+      req,
+      url.pathname,
+      this.config,
+    );
+    if (
+      limitCheck.enforce &&
+      checkRequestLimits(req, res, this.config, this.rateLimitMap)
+    ) {
       return;
     }
-    if (url.pathname === "/.well-known/oauth-protected-resource" && (req.method === "GET" || req.method === "HEAD")) {
-      handleProtectedResourceMetadata(res, this.config.resourceServer);
+    if (
+      url.pathname === "/.well-known/oauth-protected-resource" &&
+      (req.method === "GET" || req.method === "HEAD")
+    ) {
+      handleProtectedResourceMetadata(
+        res,
+        this.config.resourceServer,
+        req.method === "HEAD",
+      );
       return;
     }
     if (url.pathname === "/" && req.method === "GET") {
       handleRootInfo(res, this.config.enableMetrics === true);
       return;
     }
+    const isPublic = this.isPublicPath(url.pathname);
     if (
       !limitCheck.staticBearerVerified &&
-      this.checkBearerAuth(req, res, url.pathname)
+      checkBearerAuth(req, res, url.pathname, this.config, isPublic)
     ) {
       return;
     }
 
-    const authResult = await this.resolveOAuthContext(req, res, url.pathname);
+    const authResult = await resolveOAuthContext(
+      req,
+      res,
+      url.pathname,
+      this.config,
+      isPublic,
+    );
     if (authResult.rejected) return;
-    const authCtx = authResult.authCtx;
-
-    const dispatch = async (): Promise<void> => {
-      if (
-        this.config.enableMetrics === true &&
-        url.pathname === "/metrics" &&
-        handleAuthenticatedMetricsRequest(
-          req,
-          res,
-          authCtx,
-          this.config.databaseName,
-        )
-      ) {
-        return;
-      }
-      if (url.pathname === "/mcp") {
-        await this.dispatchMcpRequest(req, res);
-        return;
-      }
-      res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Not found" }));
-    };
-
-    if (authCtx) {
-      await runWithAuthContext(authCtx, dispatch);
-    } else {
-      await dispatch();
-    }
+    await this.dispatchAuthenticatedRoute(
+      req,
+      res,
+      url.pathname,
+      authResult.authCtx,
+    );
   }
 
   private async dispatchMcpRequest(

@@ -108,7 +108,19 @@ export class BackupManager {
       if (!mapping) return undefined;
 
       const rawTarget = args[mapping.targetKey];
-      const target = typeof rawTarget === "string" ? rawTarget : "unknown";
+      let target = "unknown";
+      if (typeof rawTarget === "string" && rawTarget.length > 0) {
+        target = rawTarget;
+      } else if (toolName === "pg_migration_rollback") {
+        if (typeof rawTarget === "number" && Number.isFinite(rawTarget)) {
+          target = String(rawTarget);
+        } else if (
+          typeof args["version"] === "string" &&
+          args["version"].length > 0
+        ) {
+          target = args["version"];
+        }
+      }
       const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
       const schema = typeof rawSchema === "string" ? rawSchema : "public";
       let filename: string | undefined;

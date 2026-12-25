@@ -62,18 +62,25 @@ export function attachHttpMetricsListener(
   const startSocketRx = req.socket?.bytesRead ?? 0;
   let txBytes = 0;
 
+  const isHead = req.method === "HEAD";
   const isRealResponse = res instanceof ServerResponse;
   if (isRealResponse) {
     const origWrite = res.write.bind(res);
     const wrappedWrite = (...args: unknown[]): boolean => {
-      txBytes += measureChunkBytes(args[0], args[1]);
+      if (!isHead) {
+        txBytes += measureChunkBytes(args[0], args[1]);
+      }
       return Boolean(Reflect.apply(origWrite, res, args));
     };
     Reflect.set(res, "write", wrappedWrite);
 
     const origEnd = res.end.bind(res);
     const wrappedEnd = (...args: unknown[]): ServerResponse => {
-      if (typeof args[0] !== "function" && res.getHeader?.("content-length") === undefined) {
+      if (
+        !isHead &&
+        typeof args[0] !== "function" &&
+        res.getHeader?.("content-length") === undefined
+      ) {
         txBytes += measureChunkBytes(args[0], args[1]);
       }
       Reflect.apply(origEnd, res, args);
@@ -82,7 +89,10 @@ export function attachHttpMetricsListener(
     Reflect.set(res, "end", wrappedEnd);
   }
 
-  res.on("finish", () => {
+  let recorded = false;
+  const recordOnce = (): void => {
+    if (recorded) return;
+    recorded = true;
     const rxHeader = req.headers["content-length"];
     const headerRx =
       typeof rxHeader === "string" && /^\d+$/.test(rxHeader)
@@ -91,14 +101,17 @@ export function attachHttpMetricsListener(
     const socketDelta = Math.max(0, (req.socket?.bytesRead ?? 0) - startSocketRx);
     const rxBytes = Math.max(headerRx, socketDelta);
 
-    const txHeader = res.getHeader?.("content-length");
-    const headerTx =
-      typeof txHeader === "number"
-        ? txHeader
-        : typeof txHeader === "string" && /^\d+$/.test(txHeader)
-          ? Number(txHeader)
-          : 0;
-    const finalTxBytes = Math.max(txBytes, headerTx);
+    let finalTxBytes = 0;
+    if (!isHead) {
+      const txHeader = res.getHeader?.("content-length");
+      const headerTx =
+        typeof txHeader === "number"
+          ? txHeader
+          : typeof txHeader === "string" && /^\d+$/.test(txHeader)
+            ? Number(txHeader)
+            : 0;
+      finalTxBytes = Math.max(txBytes, headerTx);
+    }
 
     if (rxBytes > 0 || finalTxBytes > 0) {
       metrics.recordHttpTraffic(rxBytes, finalTxBytes);
@@ -106,7 +119,14 @@ export function attachHttpMetricsListener(
     if (res.statusCode >= 400) {
       metrics.recordHttpError(res.statusCode);
     }
-  });
+  };
+  if (typeof res.once === "function") {
+    res.once("finish", recordOnce);
+    res.once("close", recordOnce);
+  } else {
+    res.on("finish", recordOnce);
+    res.on("close", recordOnce);
+  }
 }
 
 /**

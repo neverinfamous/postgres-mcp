@@ -1547,6 +1547,18 @@ describe("HttpTransport", () => {
       ).toBe("10.10.0.5");
     });
 
+    it("should ignore X-Forwarded-For when direct peer is a public IP even if trustProxy is true", () => {
+      const req = createMockRequest({
+        headers: { "x-forwarded-for": "1.2.3.4" },
+      });
+      Object.defineProperty(req, "socket", {
+        value: { remoteAddress: "93.184.216.34" },
+        configurable: true,
+      });
+
+      expect(getClientIp(req, { trustProxy: true })).toBe("93.184.216.34");
+    });
+
     it("should ignore X-Forwarded-For when trustProxy is false (default)", () => {
       const transport = new HttpTransport({ port: 3000 });
 
@@ -1669,6 +1681,15 @@ describe("HttpTransport", () => {
       setSecurityHeaders(res, transport.config);
 
       expect(res._headers["referrer-policy"]).toBe("no-referrer");
+    });
+  });
+
+  describe("HEAD protected resource metadata", () => {
+    it("should omit response body when isHead is true", () => {
+      const res = createMockResponse();
+      handleProtectedResourceMetadata(res, undefined, true);
+      expect(res._statusCode).toBe(404);
+      expect(res._body).toBe("");
     });
   });
 });

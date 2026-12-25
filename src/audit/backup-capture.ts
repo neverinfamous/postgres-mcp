@@ -225,7 +225,7 @@ export async function captureVolumeMetadata(
     const qualifiedTable = sanitizeTableName(tableName, schemaName);
     const sizeResult = await adapter.executeQuery(
       `SELECT reltuples::bigint AS row_count,
-              relpages::bigint * current_setting('block_size')::bigint AS total_size_bytes
+              pg_table_size(c.oid)::bigint AS total_size_bytes
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
        WHERE c.relname = $1 AND n.nspname = $2`,
@@ -324,16 +324,30 @@ export async function captureTableData(
     );
     const firstRow = result.rows?.[0];
     if (result.rows && firstRow) {
+      const effectiveMaxBytes = Math.min(
+        maxDataSize,
+        DEFAULT_MAX_DATA_SIZE_BYTES,
+      );
       const cols = Object.keys(firstRow)
         .map((c) => quoteCatalogIdentifier(c))
         .join(", ");
-      const data = result.rows
-        .map((row) => {
-          const vals = Object.values(row).map(formatSqlValue).join(", ");
-          return `INSERT INTO ${qualifiedTable} (${cols}) VALUES (${vals});`;
-        })
-        .join("\n");
-      return { data, dataSkipped: false };
+      const statements: string[] = [];
+      let totalBytes = 0;
+      for (const row of result.rows) {
+        const vals = Object.values(row).map(formatSqlValue).join(", ");
+        const stmt = `INSERT INTO ${qualifiedTable} (${cols}) VALUES (${vals});`;
+        totalBytes +=
+          Buffer.byteLength(stmt, "utf8") + (statements.length > 0 ? 1 : 0);
+        if (totalBytes > effectiveMaxBytes) {
+          const thresholdMB = Math.round(effectiveMaxBytes / (1024 * 1024));
+          return {
+            dataSkipped: true,
+            dataSkippedReason: `Captured INSERT payload exceeds ${String(thresholdMB)}MB threshold`,
+          };
+        }
+        statements.push(stmt);
+      }
+      return { data: statements.join("\n"), dataSkipped: false };
     }
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err);

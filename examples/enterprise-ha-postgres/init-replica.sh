@@ -46,4 +46,4 @@ if [ ! -s "${DATA_DIR}/PG_VERSION" ]; then
 fi
 
 unset PGPASSWORD
-exec docker-entrypoint.sh postgres -c hot_standby=on
+exec docker-entrypoint.sh postgres -c hot_standby=on -c shared_preload_libraries=pg_stat_statements -c track_io_timing=on -c track_functions=all
