@@ -788,10 +788,10 @@ describe("Vector Tools", () => {
       mockContext,
     );
     const idxCheck = mockAdapter.executeQuery.mock.calls.find(
-      (call) => typeof call[0] === "string" && call[0].includes("pg_indexes"),
+      (call) => typeof call[0] === "string" && call[0].includes("pg_class") && call[0].includes("relkind"),
     ) as [string, unknown[]] | undefined;
     expect(idxCheck).toBeDefined();
-    expect(idxCheck?.[0]).toContain("schemaname = $2");
+    expect(idxCheck?.[0]).toContain("n.nspname = $2");
     expect(idxCheck?.[1]?.[1]).toBe("ml");
 
     const addCol = tools.find((t) => t.name === "pg_vector_add_column")!;

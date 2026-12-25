@@ -1973,7 +1973,16 @@ describe("EXPLAIN Tools (Coverage)", () => {
       expect.stringContaining("FORMAT JSON"),
       [],
     );
-    expect(result.plan).toEqual(jsonPlan);
+    expect(result.plan).toEqual([
+      {
+        Plan: {
+          "Node Type": expect.stringMatching(
+            /^<untrusted_remote_content_[0-9a-f]{32}>\nSeq Scan\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+          ),
+          "Actual Rows": 100,
+        },
+      },
+    ]);
   });
 
   it("pg_explain_buffers should return JSON plan when format is json (line 69-70)", async () => {

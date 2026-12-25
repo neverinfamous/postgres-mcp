@@ -271,10 +271,10 @@ describe("Bug Fixes", () => {
 
   describe("pg_vector_create_index ifNotExists option", () => {
     it("should check for existing index and return alreadyExists when ifNotExists is true and index exists", async () => {
-      // First: existence check (column found), Second: pg_indexes check (index exists)
+      // First: existence check (column found), Second: pg_class relkind check (index exists)
       mockAdapter.executeQuery
         .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // existence check
-        .mockResolvedValueOnce({ rows: [{ "1": 1 }] }); // pg_indexes check - index exists
+        .mockResolvedValueOnce({ rows: [{ relkind: "i" }] }); // pg_class check - index exists
 
       const tool = tools.find((t) => t.name === "pg_vector_create_index")!;
       const result = (await tool.handler(

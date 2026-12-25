@@ -1769,7 +1769,9 @@ describe("pg_migration_rollback", () => {
 
     expect(result.success).toBe(true);
     expect(result.dryRun).toBe(true);
-    expect(result.rollbackSql).toBe("DROP TABLE users");
+    expect(result.rollbackSql).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nDROP TABLE users\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.record.version).toBe("1.0.0");
   });
 
@@ -1847,7 +1849,9 @@ describe("pg_migration_rollback", () => {
 
     expect(result.success).toBe(true);
     expect(result.dryRun).toBe(false);
-    expect(result.rollbackSql).toBe("DROP TABLE users");
+    expect(result.rollbackSql).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nDROP TABLE users\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.record.status).toBe("rolled_back");
 
     // Verify transaction sequence
@@ -1957,7 +1961,7 @@ describe("pg_migration_rollback", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Rollback failed");
-    expect(result.error).toContain('table "users" does not exist');
+    expect(result.error).toContain("Object 'users' not found");
     expect(mockAdapter.rollbackTransaction).toHaveBeenCalled();
   });
 });
@@ -2428,7 +2432,7 @@ describe("pg_migration_rollback — uncovered branches", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("Rollback failed");
-    expect(result.error).toContain("table does not exist");
+    expect(result.error).toContain("Object 'unknown' not found");
   });
 
   it("should handle outer error gracefully", async () => {

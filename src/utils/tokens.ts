@@ -145,16 +145,22 @@ function estimateJsonBytesInner(
 }
 
 /**
- * Estimate JSON token count for an arbitrary object/value without full `JSON.stringify` allocation.
+ * Estimate compact JSON byte length for an arbitrary object/value without full `JSON.stringify` allocation.
  */
-export function estimateJsonTokens(value: unknown, maxNodes = 25_000): number {
-  const bytes = estimateJsonBytesInner(
+export function estimateJsonBytes(value: unknown, maxNodes = 25_000): number {
+  return estimateJsonBytesInner(
     value,
     new WeakSet(),
     { remaining: maxNodes },
     0,
   );
-  return Math.ceil(bytes / 3);
+}
+
+/**
+ * Estimate JSON token count for an arbitrary object/value without full `JSON.stringify` allocation.
+ */
+export function estimateJsonTokens(value: unknown, maxNodes = 25_000): number {
+  return Math.ceil(estimateJsonBytes(value, maxNodes) / 3);
 }
 
 const SQL_PREFIX_RE =

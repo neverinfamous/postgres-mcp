@@ -6,7 +6,7 @@
  * tools are logged only when `--audit-reads` is enabled.
  *
  * Each entry includes a `tokenEstimate` (~3 bytes per token for JSON payloads)
- * computed from the serialized result size.
+ * computed from the estimated serialized result size.
  *
  * When a BackupManager is provided, captures pre-mutation
  * snapshots of target objects before destructive tool execution.
@@ -27,6 +27,7 @@ import {
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
 import {
+  estimateJsonBytes,
   estimateJsonTokens,
   estimatePayloadTokens,
 } from "../utils/tokens.js";
@@ -71,14 +72,31 @@ function scopeToCategory(scope: string): AuditCategory {
   return "write";
 }
 
-// Overhead tokens for the `,"_meta":{"tokenEstimate":0}` envelope (~28 bytes / 3 chars-per-token).
-const META_ENVELOPE_TOKEN_OVERHEAD = 10;
+const PLACEHOLDER_META = Object.freeze({ tokenEstimate: 0 });
+// Compact JSON byte overhead of `,"_meta":{"tokenEstimate":0}` (28B non-empty, 27B empty `{}`).
+const META_ENVELOPE_BYTES_NON_EMPTY = 28;
+const META_ENVELOPE_BYTES_EMPTY = 27;
+// Overhead bytes of `<untrusted_remote_content_<32-hex>>\n...\n</untrusted_remote_content_<32-hex>>`.
+const ERROR_FENCE_OVERHEAD_BYTES = 119;
+const MAX_ERROR_FENCE_CHARS = 4096;
 
+// [INVARIANT]: Include the `_meta` envelope bytes before dividing by 3 to match
+// `serializeWithTokenEstimate()` and avoid +1 `Math.ceil` drift when `bytes % 3 !== 0`.
 function computeTokenEstimate(result: unknown): number | undefined {
   if (result === undefined) return undefined;
   try {
-    if (isRecord(result)) {
-      return estimateJsonTokens(result) + META_ENVELOPE_TOKEN_OVERHEAD;
+    if (
+      isRecord(result) &&
+      !ArrayBuffer.isView(result) &&
+      !(result instanceof Date)
+    ) {
+      if (!Object.hasOwn(result, "_meta")) {
+        const bytes = estimateJsonBytes(result);
+        const overhead =
+          bytes > 2 ? META_ENVELOPE_BYTES_NON_EMPTY : META_ENVELOPE_BYTES_EMPTY;
+        return Math.ceil((bytes + overhead) / 3);
+      }
+      return estimateJsonTokens({ ...result, _meta: PLACEHOLDER_META });
     }
     return estimatePayloadTokens(result);
   } catch {
@@ -87,14 +105,20 @@ function computeTokenEstimate(result: unknown): number | undefined {
 }
 
 function computeErrorTokenEstimate(error: string): number {
-  return estimateJsonTokens({
-    success: false,
-    error,
-    code: "INTERNAL_ERROR",
-    category: "internal",
-    recoverable: false,
-    _meta: { tokenEstimate: 0 },
-  });
+  const boundedError =
+    error.length > MAX_ERROR_FENCE_CHARS
+      ? error.slice(0, MAX_ERROR_FENCE_CHARS)
+      : error;
+  const bytes =
+    estimateJsonBytes({
+      success: false,
+      error: boundedError,
+      code: "INTERNAL_ERROR",
+      category: "internal",
+      recoverable: false,
+      _meta: PLACEHOLDER_META,
+    }) + ERROR_FENCE_OVERHEAD_BYTES;
+  return Math.ceil(bytes / 3);
 }
 
 interface LogInvocationParams {
@@ -210,53 +234,39 @@ async function capturePreMutationSnapshotIfNeeded(
   }
 }
 
-function recordOutcomeAndAudit(params: {
-  auditLogger: AuditLogger;
-  shouldAudit: boolean;
-  scope: string;
-  requestId: string;
-  toolName: string;
-  logAs: string | undefined;
-  durationMs: number;
-  success: boolean;
-  error: string | undefined;
-  errorCategory: string | undefined;
-  args: unknown;
-  backupRef: string | undefined;
-  inputTokens: number;
-  tokenEstimate: number | undefined;
-}): void {
-  // [INVARIANT]: Always attribute metrics to canonical `params.toolName`;
-  // `params.logAs` records Code Mode provenance in `AuditEntry.caller` only.
-  metrics.recordToolCall(
-    params.toolName,
-    params.durationMs,
-    params.success,
-    params.inputTokens,
-    params.tokenEstimate ?? 0,
-    params.errorCategory,
-  );
-  if (!params.shouldAudit) return;
-  metrics.trackLocalRequestId(params.requestId, params.toolName);
+function emitAuditRecord(
+  auditLogger: AuditLogger,
+  scope: string,
+  requestId: string,
+  toolName: string,
+  logAs: string | undefined,
+  durationMs: number,
+  success: boolean,
+  error: string | undefined,
+  errorCategory: string | undefined,
+  args: unknown,
+  backupRef: string | undefined,
+  inputTokens: number,
+  tokenEstimate: number | undefined,
+): void {
+  metrics.trackLocalRequestId(requestId, toolName);
   const caller =
-    params.logAs !== undefined && params.logAs !== params.toolName
-      ? params.logAs
-      : undefined;
+    logAs !== undefined && logAs !== toolName ? logAs : undefined;
   writeAuditEntry({
-    auditLogger: params.auditLogger,
-    isReadScope: params.scope === "read",
-    requestId: params.requestId,
-    toolName: params.toolName,
+    auditLogger,
+    isReadScope: scope === "read",
+    requestId,
+    toolName,
     caller,
-    scope: params.scope,
-    durationMs: params.durationMs,
-    success: params.success,
-    error: params.error,
-    errorCategory: params.errorCategory,
-    args: params.args,
-    backupRef: params.backupRef,
-    inputTokens: params.inputTokens,
-    tokenEstimate: params.tokenEstimate,
+    scope,
+    durationMs,
+    success,
+    error,
+    errorCategory,
+    args,
+    backupRef,
+    inputTokens,
+    tokenEstimate,
   });
 }
 
@@ -292,17 +302,9 @@ export function createAuditInterceptor(
       const inputTokens = estimateToolInputTokens(args);
 
       const backupRef =
-        options?.skipSnapshot === true
-          ? undefined
-          : await capturePreMutationSnapshotIfNeeded(
-              shouldAudit,
-              backupManager,
-              queryAdapter,
-              toolName,
-              args,
-              requestId,
-              options?.logAs,
-            );
+        options?.skipSnapshot !== true && shouldAudit && backupManager && queryAdapter && backupManager.shouldSnapshot(toolName)
+          ? await capturePreMutationSnapshotIfNeeded(shouldAudit, backupManager, queryAdapter, toolName, args, requestId, options?.logAs)
+          : undefined;
 
       try {
         const result = await fn();
@@ -321,22 +323,15 @@ export function createAuditInterceptor(
         throw err;
       } finally {
         try {
-          recordOutcomeAndAudit({
-            auditLogger,
-            shouldAudit,
-            scope,
-            requestId,
-            toolName,
-            logAs: options?.logAs,
-            durationMs: Math.round(performance.now() - start),
-            success,
-            error,
-            errorCategory,
-            args,
-            backupRef,
-            inputTokens,
-            tokenEstimate,
-          });
+          const durationMs = Math.round(performance.now() - start);
+          // [INVARIANT]: Attribute metrics to canonical `toolName`; `options?.logAs` records Code Mode provenance in `AuditEntry.caller` only.
+          metrics.recordToolCall(toolName, durationMs, success, inputTokens, tokenEstimate ?? 0, errorCategory);
+          if (shouldAudit) {
+            emitAuditRecord(
+              auditLogger, scope, requestId, toolName, options?.logAs,
+              durationMs, success, error, errorCategory, args, backupRef, inputTokens, tokenEstimate,
+            );
+          }
         } catch (auditErr) {
           const msg = sanitizeLogText(auditErr instanceof Error ? auditErr.message : String(auditErr));
           process.stderr.write(
