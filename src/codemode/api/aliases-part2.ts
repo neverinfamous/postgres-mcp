@@ -14,7 +14,7 @@ export const TOP_LEVEL_ALIASES_PART_2: readonly TopLevelAlias[] = [
   { group: "monitoring", bindingName: "showSettings", methodName: "showSettings" },
   { group: "monitoring", bindingName: "capacityPlanning", methodName: "capacityPlanning" },
   { group: "monitoring", bindingName: "resourceUsageAnalyze", methodName: "resourceUsageAnalyze" },
-  { group: "monitoring", bindingName: "systemHealth", methodName: "resourceUsageAnalyze" },
+  { group: "monitoring", bindingName: "systemHealth", methodName: "systemHealth" },
   { group: "monitoring", bindingName: "alertThresholdSet", methodName: "alertThresholdSet" },
   { group: "monitoring", bindingName: "activeConnections", methodName: "connectionStats" },
   // replication

@@ -249,13 +249,13 @@ roles Tool Group (12 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-**Test data:** Roles tools operate on PostgreSQL catalog views (`pg_roles`, `pg_auth_members`, `pg_policies`) and DDL statements (`CREATE ROLE`, `GRANT`, `SET ROLE`, etc.). No user-created test tables are required for most tools. Create `temp_rls_demo` for RLS testing via `pg.execute()`. Create `temp_test_role_*` roles for role CRUD and privilege testing.
+**Test data:** Roles tools operate on PostgreSQL catalog views (`pg_roles`, `pg_auth_members`, `pg_policies`) and DDL statements (`CREATE ROLE`, `GRANT`, `SET ROLE`, etc.). No user-created test tables are required for most tools. Create `temp_rls_demo` for RLS testing via `pg.core.writeQuery()`. Create `temp_test_role_*` roles for role CRUD and privilege testing.
 
 > **Superuser note:** Most roles tools (`pg_role_create`, `pg_role_drop`, `pg_role_grant`, `pg_role_assign`, `pg_role_revoke`, `pg_role_set`, `pg_role_rls_enable`) require superuser access or appropriate role management privileges. The test server runs as `postgres` (superuser). If running against a non-superuser connection, these tools should return a structured error — not a raw MCP error.
 
 **Checklist:**
 
-✅ 1. `pg.execute("CREATE TABLE IF NOT EXISTS temp_rls_demo (id SERIAL PRIMARY KEY, user_id TEXT, data TEXT)")` → setup temp table for RLS tests
+✅ 1. `pg.core.writeQuery("CREATE TABLE IF NOT EXISTS temp_rls_demo (id SERIAL PRIMARY KEY, user_id TEXT, data TEXT)")` → setup temp table for RLS tests
 ✅ 2. `pg.roles.list()` → verify `{success: true, roles: [...]}` with `postgres` present
 ✅ 3. `pg.roles.list({pattern: "postgres"})` → verify filtered result
 ✅ 4. `pg.roles.create({name: "temp_test_role_analyst"})` → verify `{success: true}`
@@ -287,4 +287,4 @@ roles Tool Group (12 tools +1 for code mode)
 **Cleanup (inside the script):**
 
 ✅ 28. `pg.roles.drop({name: "temp_test_role_analyst"})` (revoke grants first if needed)
-✅ 29. `pg.execute("DROP TABLE IF EXISTS temp_rls_demo")`
+✅ 29. `pg.core.writeQuery("DROP TABLE IF EXISTS temp_rls_demo")`

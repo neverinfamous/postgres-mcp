@@ -20,10 +20,10 @@ When tasked with running tests from this folder, adhere to the following optimiz
 
 ### 3. Tracking Metrics & Progress
 
-- **Strict Coverage Matrix**: You must maintain a table tracking your progress in `tmp/task.md` logging completion for:
+- **Strict Coverage Matrix**: You must maintain a table tracking your progress in an agent scratch file (outside the repository) logging completion for:
   `| Tool | Direct Call (Happy Path) | Domain Error | Zod Empty Param | Alias Acceptance |`
   Never proceed to the final step until every tool in a given group is fully checked off.
-- **Session Token Usage**: Use `read_resource` on `postgres://audit` at the end of your test group to capture the total `sessionTokenEstimate` and log it in your summaries.
+- **Session Token Usage**: Use `read_resource` on `postgres://audit` at the end of your test group to capture the total `summary.totalTokenEstimate` and log it in your summaries.
 
 ### 4. Cleanup & Scope
 

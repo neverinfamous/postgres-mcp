@@ -579,6 +579,8 @@ Example `mcpServers` snippet enabling opt-in ecosystem integrations alongside `-
 | `--audit-backup-max-data-size <bytes>` | Maximum table size for data capture (default: `52428800`)                                                                                         |
 | `--audit-reads`                        | Log read-scoped tool calls (compact entries)                                                                                                      |
 | `--audit-log-max-size <bytes>`         | Max log file size before rotation (default: 10MB). System retains up to 5 rotated historical archives before oldest deletion (`.1` through `.5`). |
+| `-h, --help`                           | Print CLI help and exit                                                                                                                           |
+| `-V, --version`                        | Print package version and exit                                                                                                                    |
 
 ## 🤖 AI-Powered Prompts
 

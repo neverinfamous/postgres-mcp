@@ -169,7 +169,7 @@ src/
 │   ├── connection-hygiene.ts       # Connection pool hygiene & stale-client cleanup helpers
 │   └── connection-pool.ts          # PostgreSQL connection pool manager (pg), initializationSql support
 │
-├── auth/                           # OAuth 2.1 implementation (17 files)
+├── auth/                           # OAuth 2.1 implementation (18 files)
 │   ├── helpers.ts                  # Shared auth utility helpers
 │   ├── ip-cidr.ts                  # IPv4/IPv6 CIDR matching for SSRF protection
 │   ├── outbound-fetch.ts           # DNS-pinned SSRF-safe HTTPS fetch for JWKS/discovery
@@ -178,6 +178,7 @@ src/
 │   ├── token-validator.ts          # JWT/JWKS token validation
 │   ├── scopes.ts                   # Scope parsing, enforcement
 │   ├── scope-enforcement.ts        # Request-level scope enforcement helpers
+│   ├── scope-regclass-targets.ts   # Lexical regclass coercion & metadata target extraction
 │   ├── scope-target-extraction.ts  # SQL/argument schema & table target extraction for granular scopes
 │   ├── scope-ddl-targets.ts        # Secondary DDL target extraction (REFERENCES, ownedBy, partitioned tables)
 │   ├── scope-map.ts                # Tool→scope mapping
