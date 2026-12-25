@@ -159,7 +159,7 @@ docker run --rm -i postgres-mcp-dev --transport stdio --postgres "postgresql://u
 
 - **Strict mode** — `tsconfig.json` and `tsconfig.scripts.json` enforce strict TypeScript
 - **ESLint** — Run `pnpm run lint` to validate `src/` and `scripts/`
-- **Prettier** — Formatting is handled automatically during the release workflow
+- **Formatting** — Follow existing TypeScript style and validate with `pnpm run lint` (ESLint enforces code style across `src/` and `scripts/`)
 - **Type safety** — Avoid `any`; use proper types and Zod schemas
 - **Modularity** — Keep files under ~500 lines; split into sub-modules when approaching the limit
 - **Token estimation** — Use calibrated content-type-aware token estimation (`src/utils/tokens.ts`: `/3` JSON, `/3.5` SQL, `/4` text)

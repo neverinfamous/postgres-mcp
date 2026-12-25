@@ -12,7 +12,7 @@
 | `test-preflight.md`                          | ~2KB        | **Pre-flight check** — validates slim instructions, help resources, data resources, and tool-filter alignment in 5 steps                                                                                    | Before any test pass                                                                               |
 | `test-resources.sql`                         | 10 KB       | Seed SQL for resource-specific test data (`resource_test_job` cron, vacuum stats, etc.)                                                                                                                     | Run before resource testing                                                                        |
 | `Tool-Reference.md`                          | ~70 KB      | **Complete Tool Reference** — Detailed list of all 320 tools mapped to their specific tool groups.                                                                                                          | Reference                                                                                          |
-| [`code-map.md`](code-map.md)                 | ~109 KB     | **Source Code Map** — Directory tree, handler→tool mapping, type/schema locations, error hierarchy, constants, architecture patterns.                                                                       | When debugging source code or making changes                                                       |
+| [`code-map.md`](code-map.md)                 | ~111 KB     | **Source Code Map** — Directory tree, handler→tool mapping, type/schema locations, error hierarchy, constants, architecture patterns.                                                                       | When debugging source code or making changes                                                       |
 | `test-database.sql`                          | ~11 KB      | Core seed SQL for all `test_*` tables                                                                                                                                                                       | Reference only — reset script uses this                                                            |
 | `reset-database.ps1`                         | ~20 KB      | PowerShell script to reset Docker container DB from seed data. Handles `_mcp_schema_versions`, partman cleanup, cron jobs.                                                                                  | After migration/partman testing or data pollution                                                  |
 
@@ -23,7 +23,7 @@
 | Host      | `localhost`       |
 | Port      | `5432`            |
 | Database  | `postgres`        |
-| Container | `postgres-server` (managed in `test-server/infrastructure`; logs in Dozzle `http://localhost:8080`, DB UI in Adminer `http://localhost:8081`) |
+| Container | `postgres-server` (managed in `test-server/infrastructure` alongside `postgres-pgbouncer` on `:6432` and `postgres-mcp-exporter` on `:3004`) |
 | Password  | `postgres`        |
 | User      | `postgres`        |
 
