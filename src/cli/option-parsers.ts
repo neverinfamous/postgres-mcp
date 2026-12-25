@@ -109,6 +109,21 @@ export function getInvalidRawCliPathReason(raw: string): string | undefined {
 }
 
 /**
+ * [BOUNDARY]: Fail-closed wrapper around `getInvalidRawCliPathReason` that
+ * throws `ValidationError` before `.trim()` can strip control characters.
+ */
+export function validateRawCliPath(
+  raw: string | undefined,
+  label: string,
+): void {
+  if (raw === undefined) return;
+  const reason = getInvalidRawCliPathReason(raw);
+  if (reason !== undefined) {
+    throw new ValidationError(`Invalid ${label}: ${reason}`);
+  }
+}
+
+/**
  * [BOUNDARY]: Reject explicit blank/whitespace-only CLI flags fail-closed
  * while leaving omitted (`undefined`) options untouched.
  */

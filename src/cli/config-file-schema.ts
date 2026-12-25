@@ -21,6 +21,11 @@ const LOG_LEVEL_SCHEMA = z.enum([
   "emergency",
 ]);
 
+// [INVARIANT]: Preserve raw string (no .trim()) so downstream getInvalidRawCliPathReason rejects oversized paths and leading/trailing C0/DEL/C1/BiDi control characters (including \u2028/\u2029).
+const rawNonEmptyPathSchema = z
+  .string()
+  .refine((v) => v.trim().length > 0, "Expected non-empty string");
+
 export const ConfigFileSchema = z
   .object({
     postgres: z.string().trim().min(1).optional(),
@@ -67,8 +72,8 @@ export const ConfigFileSchema = z
       .refine((v) => v.trim().length > 0, "Expected non-empty string")
       .optional(),
     oauthClockTolerance: z.number().int().min(0).max(3600).optional(),
-    auditLog: z.string().trim().min(1).optional(),
-    auditReadPath: z.string().trim().min(1).optional(),
+    auditLog: rawNonEmptyPathSchema.optional(),
+    auditReadPath: rawNonEmptyPathSchema.optional(),
     auditRedact: z.boolean().optional(),
     auditReads: z.boolean().optional(),
     auditLogMaxSize: z.number().int().min(1).max(1_073_741_824).optional(),
@@ -92,16 +97,16 @@ export const ConfigFileSchema = z
     patroniAuthToken: z.string().trim().min(1).optional(),
     patroniUsername: z.string().trim().min(1).optional(),
     patroniPassword: z.string().optional(),
-    patroniTlsCa: z.string().trim().min(1).optional(),
-    patroniTlsCert: z.string().trim().min(1).optional(),
-    patroniTlsKey: z.string().trim().min(1).optional(),
+    patroniTlsCa: rawNonEmptyPathSchema.optional(),
+    patroniTlsCert: rawNonEmptyPathSchema.optional(),
+    patroniTlsKey: rawNonEmptyPathSchema.optional(),
     patroniAllowHttp: z.boolean().optional(),
     patroniAllowPrivateIps: z.boolean().optional(),
     patroniTimeout: z.number().int().min(1000).max(60000).optional(),
-    pgbackrestPath: z.string().trim().min(1).optional(),
-    pgbackrestConfig: z.string().trim().min(1).optional(),
+    pgbackrestPath: rawNonEmptyPathSchema.optional(),
+    pgbackrestConfig: rawNonEmptyPathSchema.optional(),
     pgbackrestStanza: z.string().trim().min(1).optional(),
-    pgbackrestRepoPath: z.string().trim().min(1).optional(),
+    pgbackrestRepoPath: rawNonEmptyPathSchema.optional(),
     pgbackrestDockerContainer: z.string().trim().min(1).optional(),
     pgbackrestTimeout: z.number().int().min(1000).max(600000).optional(),
     allowPgbackrestRestore: z.boolean().optional(),

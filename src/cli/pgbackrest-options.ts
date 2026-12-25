@@ -16,6 +16,7 @@ import {
   rejectBlankCliOption,
   type IntBounds,
 } from "./config.js";
+import { validateRawCliPath } from "./option-parsers.js";
 
 const CONTAINER_OR_STANZA_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,62}$/;
 
@@ -75,6 +76,12 @@ function resolvePgBackRestStrings(
   explicitDockerContainer: string | undefined;
   dockerContainer: string | undefined;
 } {
+  validateRawCliPath(options.pgbackrestPath, "--pgbackrest-path");
+  validateRawCliPath(options.pgbackrestConfig, "--pgbackrest-config");
+  validateRawCliPath(options.pgbackrestRepoPath, "--pgbackrest-repo-path");
+  validateRawCliPath(env["PGBACKREST_PATH"], "PGBACKREST_PATH");
+  validateRawCliPath(env["PGBACKREST_CONFIG"], "PGBACKREST_CONFIG");
+  validateRawCliPath(env["PGBACKREST_REPO_PATH"], "PGBACKREST_REPO_PATH");
   const binPath =
     rejectBlankCliOption(options.pgbackrestPath, "--pgbackrest-path") ??
     nonEmptyEnv(env["PGBACKREST_PATH"]);

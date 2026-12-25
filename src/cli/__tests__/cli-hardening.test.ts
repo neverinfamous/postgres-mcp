@@ -690,7 +690,6 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       {
         oauthIssuer: "https://auth.example.com\x9B\u202E",
         oauthAudience: "api\u202E\x07",
-        pgbackrestRepoPath: "/backups/pg\x9B\u202E",
         allowedHosts: "localhost,\x9Bapi.local",
       },
       {},
@@ -699,6 +698,10 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     expect(serialized).not.toContain("\x9B");
     expect(serialized).not.toContain("\u202E");
     expect(serialized).not.toContain("\x07");
+
+    expect(() =>
+      buildRedactedConfigDump({ pgbackrestRepoPath: "/backups/pg\x9B\u202E" }, {}),
+    ).toThrow(ValidationError);
 
     expect(() => buildRedactedConfigDump({ allowedHosts: "" }, {})).toThrow(
       /--allowed-hosts/,
@@ -1830,6 +1833,129 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     ).toThrow(ValidationError);
     expect(() =>
       buildPgBackRestConfig({}, { ALLOW_PGBACKREST_RESTORE: "yes" }),
+    ).toThrow(ValidationError);
+  });
+
+  it("rejects control characters and oversized raw paths in pgBackRest CLI and env inputs", () => {
+    const oversized = "a".repeat(4097);
+    expect(() =>
+      buildPgBackRestConfig({ pgbackrestPath: "/usr/bin/pgbackrest\x00evil" }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBackRestConfig({ pgbackrestConfig: "/etc/pgbackrest.conf\n" }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBackRestConfig({ pgbackrestRepoPath: oversized }, {}),
+    ).toThrow(ValidationError);
+
+    expect(() =>
+      buildPgBackRestConfig({}, { PGBACKREST_PATH: "\n/usr/bin/pgbackrest" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBackRestConfig({}, { PGBACKREST_CONFIG: "/etc/pgbackrest.conf\r" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPgBackRestConfig({}, { PGBACKREST_REPO_PATH: oversized }),
+    ).toThrow(ValidationError);
+  });
+
+  it("rejects control characters in Patroni TLS paths even when loadTlsFiles is false", () => {
+    for (const loadTlsFiles of [true, false]) {
+      expect(() =>
+        buildPatroniConfig(
+          {
+            patroniUrl: "https://patroni.internal:8008",
+            patroniTlsCa: "\n/path/to/ca.pem\r",
+          },
+          {},
+          loadTlsFiles,
+        ),
+      ).toThrow(ValidationError);
+      expect(() =>
+        buildPatroniConfig(
+          {
+            patroniUrl: "https://patroni.internal:8008",
+            patroniTlsCert: "/path/to/cert.pem\x00",
+          },
+          {},
+          loadTlsFiles,
+        ),
+      ).toThrow(ValidationError);
+      expect(() =>
+        buildPatroniConfig(
+          {
+            patroniUrl: "https://patroni.internal:8008",
+            patroniTlsKey: "a".repeat(4097),
+          },
+          {},
+          loadTlsFiles,
+        ),
+      ).toThrow(ValidationError);
+      expect(() =>
+        buildPatroniConfig(
+          { patroniUrl: "https://patroni.internal:8008" },
+          { PATRONI_TLS_CA_FILE: "\n/path/to/ca.pem\r" },
+          loadTlsFiles,
+        ),
+      ).toThrow(ValidationError);
+      expect(() =>
+        buildPatroniConfig(
+          { patroniUrl: "https://patroni.internal:8008" },
+          { PATRONI_TLS_CERT_FILE: "\r/path/to/cert.pem" },
+          loadTlsFiles,
+        ),
+      ).toThrow(ValidationError);
+      expect(() =>
+        buildPatroniConfig(
+          { patroniUrl: "https://patroni.internal:8008" },
+          { PATRONI_TLS_KEY_FILE: "/path/to/key.pem\n" },
+          loadTlsFiles,
+        ),
+      ).toThrow(ValidationError);
+    }
+  });
+
+  it("preserves raw path strings in ConfigFileSchema so downstream validators reject CTLs", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-raw-paths-${randomUUID()}-`));
+    const cfgPath = join(dir, "config.json");
+    try {
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          auditLog: "\n/tmp/audit.jsonl\r",
+          patroniTlsCa: "\n/tmp/ca.pem\r",
+          pgbackrestPath: "/usr/bin/pgbackrest\n",
+        }),
+        "utf8",
+      );
+      const loaded = loadConfigFile(cfgPath);
+      expect(loaded.auditLog).toBe("\n/tmp/audit.jsonl\r");
+      expect(loaded.patroniTlsCa).toBe("\n/tmp/ca.pem\r");
+      expect(loaded.pgbackrestPath).toBe("/usr/bin/pgbackrest\n");
+      expect(() => buildAuditConfigFromOptions(loaded, {})).toThrow(
+        ValidationError,
+      );
+      expect(() => buildPatroniConfig(loaded, {}, false)).toThrow(
+        ValidationError,
+      );
+      expect(() => buildPgBackRestConfig(loaded, {})).toThrow(ValidationError);
+
+      writeFileSync(cfgPath, JSON.stringify({ auditLog: "   " }), "utf8");
+      expect(() => loadConfigFile(cfgPath)).toThrow(ConfigurationError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects port 0 in Patroni URLs", () => {
+    expect(() =>
+      buildPatroniConfig({ patroniUrl: "https://patroni.internal:0" }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildPatroniConfig(
+        { patroniUrls: "https://patroni1.internal:8008,https://patroni2.internal:0" },
+        {},
+      ),
     ).toThrow(ValidationError);
   });
 });

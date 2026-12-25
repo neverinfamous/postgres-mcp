@@ -23,6 +23,7 @@ import {
   parseStrictEnvBoolean,
   rejectBlankCliOption,
 } from "./config.js";
+import { validateRawCliPath } from "./option-parsers.js";
 import {
   buildPgBackRestConfig,
   resolveEcosystemIntOption as resolveIntOption,
@@ -220,6 +221,12 @@ function parsePatroniUrls(raw: string, urlSource: string): string[] {
         `${urlSource} URL must not contain embedded credentials; use --patroni-auth-token or --patroni-username/--patroni-password`,
       );
     }
+    if (url.port !== "") {
+      parseStrictCliInt(url.port, `${urlSource} port`, {
+        min: 1,
+        max: 65535,
+      });
+    }
     validated.push(url.origin);
   }
   return validated;
@@ -341,8 +348,14 @@ export function buildPatroniConfig(
     options.patroniUsername,
     "--patroni-username",
   );
-  // Validate blank CLI TLS options eagerly even if Patroni is unconfigured,
-  // but defer disk reads until urls is confirmed defined.
+  // Validate raw and blank CLI/env TLS options eagerly even if Patroni is
+  // unconfigured, while deferring disk reads until urls is confirmed defined.
+  validateRawCliPath(options.patroniTlsCa, "--patroni-tls-ca");
+  validateRawCliPath(options.patroniTlsCert, "--patroni-tls-cert");
+  validateRawCliPath(options.patroniTlsKey, "--patroni-tls-key");
+  validateRawCliPath(env["PATRONI_TLS_CA_FILE"], "PATRONI_TLS_CA_FILE");
+  validateRawCliPath(env["PATRONI_TLS_CERT_FILE"], "PATRONI_TLS_CERT_FILE");
+  validateRawCliPath(env["PATRONI_TLS_KEY_FILE"], "PATRONI_TLS_KEY_FILE");
   rejectBlankCliOption(options.patroniTlsCa, "--patroni-tls-ca");
   rejectBlankCliOption(options.patroniTlsCert, "--patroni-tls-cert");
   rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");

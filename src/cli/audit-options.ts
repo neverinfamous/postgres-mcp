@@ -18,7 +18,7 @@ import {
   parseStrictEnvBoolean,
   type IntBounds,
 } from "./config.js";
-import { getInvalidRawCliPathReason } from "./option-parsers.js";
+import { validateRawCliPath } from "./option-parsers.js";
 
 export interface CliAuditOptions {
   auditLog?: string;
@@ -38,24 +38,14 @@ export const MAX_AUDIT_BACKUP_MAX_AGE_DAYS = 3650;
 export const MAX_AUDIT_BACKUP_MAX_COUNT = 100_000;
 export const MAX_AUDIT_BACKUP_MAX_DATA_SIZE_BYTES = 1_073_741_824; // 1 GiB
 
-function validateRawAuditPath(raw: string | undefined, label: string): void {
-  if (raw === undefined) {
-    return;
-  }
-  const reason = getInvalidRawCliPathReason(raw);
-  if (reason !== undefined) {
-    throw new ValidationError(`Invalid ${label}: ${reason}`);
-  }
-}
-
 function resolveAuditPaths(
   options: CliAuditOptions,
   env: NodeJS.ProcessEnv,
 ): { logPath: string; readPath?: string } | undefined {
-  validateRawAuditPath(options.auditLog, "--audit-log");
-  validateRawAuditPath(options.auditReadPath, "--audit-read-path");
-  validateRawAuditPath(env["AUDIT_LOG_PATH"], "AUDIT_LOG_PATH");
-  validateRawAuditPath(env["AUDIT_READ_PATH"], "AUDIT_READ_PATH");
+  validateRawCliPath(options.auditLog, "--audit-log");
+  validateRawCliPath(options.auditReadPath, "--audit-read-path");
+  validateRawCliPath(env["AUDIT_LOG_PATH"], "AUDIT_LOG_PATH");
+  validateRawCliPath(env["AUDIT_READ_PATH"], "AUDIT_READ_PATH");
   if (options.auditLog?.trim() === "") {
     throw new ValidationError(
       "Invalid --audit-log path: must be a non-empty file path",
