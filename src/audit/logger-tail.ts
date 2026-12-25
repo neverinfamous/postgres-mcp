@@ -33,12 +33,11 @@ function parseTailLines(
 ): AuditEntry[] {
   // If we started mid-file, discard the first (likely partial) line
   const rawLines = chunk.split("\n");
-  const lines = (startOffset > 0 ? rawLines.slice(1) : rawLines).filter(
-    Boolean,
-  );
-  const tail = lines.slice(-count);
+  const lines = startOffset > 0 ? rawLines.slice(1) : rawLines;
   const entries: AuditEntry[] = [];
-  for (const line of tail) {
+  for (let i = lines.length - 1; i >= 0 && entries.length < count; i--) {
+    const line = lines[i];
+    if (line === undefined || line.trim() === "") continue;
     try {
       const entry = parseAuditEntry(JSON.parse(line));
       if (entry) entries.push(entry);
@@ -46,7 +45,26 @@ function parseTailLines(
       // Gracefully ignore corrupted or partial log entries
     }
   }
+  entries.reverse();
   return entries;
+}
+
+async function readExactTail(
+  fh: Awaited<ReturnType<typeof open>>,
+  buf: Buffer,
+  readSize: number,
+  startOffset: number,
+  totalRead = 0,
+): Promise<number> {
+  if (totalRead >= readSize) return totalRead;
+  const { bytesRead } = await fh.read(
+    buf,
+    totalRead,
+    readSize - totalRead,
+    startOffset + totalRead,
+  );
+  if (bytesRead === 0) return totalRead;
+  return readExactTail(fh, buf, readSize, startOffset, totalRead + bytesRead);
 }
 
 export async function readRecentAuditJsonlWithMeta(opts: {
@@ -96,8 +114,8 @@ export async function readRecentAuditJsonlWithMeta(opts: {
       const readSize = Math.min(info.size, opts.tailReadBytes);
       const startOffset = info.size - readSize;
       const buf = Buffer.alloc(readSize);
-      const { bytesRead } = await fh.read(buf, 0, readSize, startOffset);
-      const chunk = buf.subarray(0, bytesRead).toString("utf-8");
+      const totalRead = await readExactTail(fh, buf, readSize, startOffset);
+      const chunk = buf.subarray(0, totalRead).toString("utf-8");
       const entries = parseTailLines(
         chunk,
         count,

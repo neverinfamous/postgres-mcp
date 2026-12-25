@@ -302,8 +302,8 @@ export class HttpTransport {
       );
       return;
     }
-    if (url.pathname === "/" && req.method === "GET") {
-      handleRootInfo(res, this.config.enableMetrics === true);
+    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
+      handleRootInfo(res, this.config.enableMetrics === true, req.method === "HEAD");
       return;
     }
     const isPublic = this.isPublicPath(url.pathname);

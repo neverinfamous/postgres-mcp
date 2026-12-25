@@ -241,7 +241,10 @@ export async function pruneExpiredSnapshots(
   }
   const files = await readdir(snapshotDir);
   const snapshotFiles = files.filter(isSnapshotFilename);
-  if (snapshotFiles.length === 0) return 0;
+  if (snapshotFiles.length === 0) {
+    onRemaining?.(0);
+    return 0;
+  }
 
   const rawInfos = await mapWithConcurrency(
     snapshotFiles,

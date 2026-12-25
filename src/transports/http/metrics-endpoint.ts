@@ -18,6 +18,7 @@ import { isOAuthError } from "../../auth/errors.js";
 import { formatOAuthError, type AuthenticatedContext } from "../../auth/middleware.js";
 import { authorizeResourceRead } from "../../auth/scope-enforcement.js";
 import { isRecord, asOptionalString } from "../../utils/type-guards.js";
+import { sanitizeLogText } from "../../utils/log-sanitizer.js";
 import { handleHealthCheck } from "./handlers.js";
 import {
   checkRateLimit,
@@ -314,23 +315,35 @@ export function startStdioMetricsServer(
   const limiter = createMetricsRateLimiter(hostConfig);
 
   const server = createServer((req, res) => {
-    attachHttpMetricsListener(req, res);
-    setSecurityHeaders(res, hostConfig);
-    if (!validateHostHeader(req, res, hostConfig)) return;
-    const url = parseRequestUrl(req, res);
-    if (url === null) return;
-    if (url.pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
-      handleHealthCheck(res, false, req.method === "HEAD");
-      return;
+    try {
+      attachHttpMetricsListener(req, res);
+      setSecurityHeaders(res, hostConfig);
+      if (!validateHostHeader(req, res, hostConfig)) return;
+      const url = parseRequestUrl(req, res);
+      if (url === null) return;
+      if (url.pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
+        handleHealthCheck(res, false, req.method === "HEAD");
+        return;
+      }
+      if (url.pathname === "/metrics" && (req.method === "GET" || req.method === "HEAD")) {
+        if (!limiter.enforce(req, res, options.authToken)) return;
+        if (checkMetricsBearerAuth(req, res, options.authToken)) return;
+        handlePrometheusMetrics(res, req.method === "HEAD");
+        return;
+      }
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Not found" }));
+    } catch (error: unknown) {
+      logger.error("Standalone Prometheus metrics request error", {
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : String(error),
+        ),
+      });
+      if (!res.headersSent) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: "Internal server error" }));
+      }
     }
-    if (url.pathname === "/metrics" && (req.method === "GET" || req.method === "HEAD")) {
-      if (!limiter.enforce(req, res, options.authToken)) return;
-      if (checkMetricsBearerAuth(req, res, options.authToken)) return;
-      handlePrometheusMetrics(res, req.method === "HEAD");
-      return;
-    }
-    res.writeHead(404, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ error: "Not found" }));
   });
   server.on("close", () => {
     limiter.close();

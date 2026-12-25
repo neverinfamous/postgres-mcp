@@ -107,8 +107,9 @@ function tryRedactQuotedLiteral(
   i: number,
   ch: string,
   next: string,
+  atTokenBoundary: boolean,
 ): { replacement: string; nextIndex: number } | null {
-  const atBoundary = i === 0 || !isIdentPart(sql.charCodeAt(i - 1));
+  const atBoundary = atTokenBoundary || i === 0 || !isIdentPart(sql.charCodeAt(i - 1));
 
   // Unicode escape string literal `U&'...'` (preserve `U&"ident"`)
   if ((ch === "U" || ch === "u") && next === "&" && sql[i + 2] === "'" && atBoundary) {
@@ -191,7 +192,7 @@ export function redactPgSqlLiterals(sql: string): string {
       continue;
     }
 
-    const literal = tryRedactQuotedLiteral(sql, i, ch, next);
+    const literal = tryRedactQuotedLiteral(sql, i, ch, next, i === lastClean);
     if (literal !== null) {
       out += `${sql.slice(lastClean, i)}${literal.replacement}`;
       i = literal.nextIndex;

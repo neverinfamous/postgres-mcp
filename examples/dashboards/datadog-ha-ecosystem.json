@@ -118,11 +118,20 @@
             "response_format": "timeseries",
             "display_type": "line",
             "formulas": [
-              { "alias": "Max Wait (s)", "formula": "wait" },
+              { "alias": "Max Wait (s)", "formula": "wait" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "wait", "query": "max:pgbouncer.pools.maxwait{$scope}" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
               { "alias": "Queries/s", "formula": "qps" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "wait", "query": "max:pgbouncer.pools.maxwait{$scope}" },
               { "data_source": "metrics", "name": "qps", "query": "sum:pgbouncer.stats.queries_per_second{$scope}" }
             ]
           }
@@ -132,7 +141,7 @@
     },
     {
       "definition": {
-        "title": "Patroni Leader, Timeline & XLog Replay",
+        "title": "Patroni Leader, Running Nodes & Timeline",
         "type": "timeseries",
         "show_legend": true,
         "requests": [
@@ -147,7 +156,7 @@
             "queries": [
               { "data_source": "metrics", "name": "primary", "query": "sum:patroni.patroni_primary{$scope}" },
               { "data_source": "metrics", "name": "running", "query": "sum:patroni.patroni_postgres_running{$scope}" },
-              { "data_source": "metrics", "name": "tli", "query": "max:patroni.patroni_timeline{$scope}" }
+              { "data_source": "metrics", "name": "tli", "query": "max:patroni.patroni_postgres_timeline{$scope}" }
             ]
           }
         ]

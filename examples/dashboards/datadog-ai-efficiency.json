@@ -214,11 +214,20 @@
             "response_format": "timeseries",
             "display_type": "bars",
             "formulas": [
-              { "alias": "Bytes Served", "formula": "bytes" },
+              { "alias": "Bytes Served", "formula": "bytes" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "bytes", "query": "sum:postgres_mcp.postgres_mcp_resource_read_bytes.count{*} by {resource}.as_count()" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
               { "alias": "Reads", "formula": "reads" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "bytes", "query": "sum:postgres_mcp.postgres_mcp_resource_read_bytes.count{*} by {resource}.as_count()" },
               { "data_source": "metrics", "name": "reads", "query": "sum:postgres_mcp.postgres_mcp_resource_reads.count{*} by {resource}.as_count()" }
             ]
           }

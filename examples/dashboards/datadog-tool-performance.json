@@ -51,13 +51,13 @@
                 "data_source": "metrics",
                 "name": "calls",
                 "aggregator": "sum",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$tool} by {tool}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$scope,$tool} by {tool}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "latency",
                 "aggregator": "avg",
-                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p50{$tool} by {tool}"
+                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p50{$scope,$tool} by {tool}"
               }
             ]
           }
@@ -86,7 +86,7 @@
                 "data_source": "metrics",
                 "name": "p95",
                 "aggregator": "avg",
-                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{$tool} by {tool}"
+                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{$scope,$tool} by {tool}"
               }
             ]
           }
@@ -116,13 +116,13 @@
                 "data_source": "metrics",
                 "name": "errs",
                 "aggregator": "sum",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_errors.count{$tool}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_errors.count{$scope,$tool}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "calls",
                 "aggregator": "sum",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$tool}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$scope,$tool}.as_count()"
               }
             ]
           }
@@ -178,12 +178,12 @@
               {
                 "data_source": "metrics",
                 "name": "calls",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$tool} by {tool}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$scope,$tool} by {tool}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "errors",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_errors.count{$tool} by {tool}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_errors.count{$scope,$tool} by {tool}.as_count()"
               }
             ]
           }
@@ -211,17 +211,17 @@
               {
                 "data_source": "metrics",
                 "name": "p50",
-                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p50{$tool}"
+                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p50{$scope,$tool}"
               },
               {
                 "data_source": "metrics",
                 "name": "p95",
-                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{$tool}"
+                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p95{$scope,$tool}"
               },
               {
                 "data_source": "metrics",
                 "name": "p99",
-                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p99{$tool}"
+                "query": "avg:postgres_mcp.postgres_mcp_tool_latency_ms_p99{$scope,$tool}"
               }
             ]
           }
@@ -245,7 +245,7 @@
               {
                 "data_source": "metrics",
                 "name": "cat_errs",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_errors_by_category.count{$tool,!category:historical} by {category}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_errors_by_category.count{$scope,$tool,!category:historical} by {category}.as_count()"
               }
             ]
           }
@@ -269,7 +269,7 @@
               {
                 "data_source": "metrics",
                 "name": "dur",
-                "query": "sum:postgres_mcp.postgres_mcp_tool_duration_seconds.count{$tool} by {tool}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_tool_duration_seconds.count{$scope,$tool} by {tool}.as_count()"
               }
             ]
           }

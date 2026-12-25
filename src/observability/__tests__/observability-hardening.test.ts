@@ -274,6 +274,44 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       }
     });
 
+    it("syncs pending local audit rows inside flushToDb() before saving snapshot watermark", async () => {
+      const dbPath = join(tempDir, "flush-watermark.sqlite");
+      const sysDb = new SystemDb({ dbPath, allowedIoRoots: [tempDir] });
+      await sysDb.init();
+      try {
+        const reg1 = new MetricsRegistry();
+        reg1.setSystemDb(sysDb);
+        reg1.recordToolCall("pg_read_query", 10, true, 5, 10);
+        reg1.trackLocalRequestId("req-fw-1", "pg_read_query");
+        sysDb.insertAuditBatch([
+          {
+            timestamp: new Date().toISOString(),
+            requestId: "req-fw-1",
+            tool: "pg_read_query",
+            category: "read",
+            scope: "read",
+            user: null,
+            scopes: [],
+            durationMs: 10,
+            success: true,
+            inputTokens: 5,
+            tokenEstimate: 10,
+          },
+        ]);
+        // Must advance maxSeenAuditId past req-fw-1 even without an explicit syncFromDb() call
+        reg1.flushToDb();
+        reg1.close();
+
+        const reg2 = new MetricsRegistry();
+        reg2.setSystemDb(sysDb);
+        reg2.syncFromDb();
+        expect(reg2.getSummary().tools["pg_read_query"]?.calls).toBe(1);
+        reg2.close();
+      } finally {
+        sysDb.close();
+      }
+    });
+
     it("handles init() -> close() -> init() cleanly without returning a stale aborted promise", async () => {
       const dbPath = join(tempDir, "reinit.sqlite");
       const sysDb = new SystemDb({ dbPath, allowedIoRoots: [tempDir] });
@@ -424,6 +462,15 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       const malformed = "ALTER ROLE app WITH PASSWORD 'unterminated_secret";
       const safeMalformed = redactPgSqlLiterals(malformed);
       expect(safeMalformed).toBe("ALTER ROLE app WITH PASSWORD '***'");
+
+      // Adjacent dollar-quoted / prefixed literals must still respect token boundary
+      expect(redactPgSqlLiterals("SELECT $$a$$$$secret$$")).toBe(
+        "SELECT $$***$$$$***$$",
+      );
+      expect(redactPgSqlLiterals("SELECT $$a$$E'it\\'s secret'")).toBe(
+        "SELECT $$***$$E'***'",
+      );
+      expect(redactPgSqlLiterals("SELECT foo$bar$")).toBe("SELECT foo$bar$");
 
       const scrubbedObj = redactSensitiveValue({
         sql: "INSERT INTO secrets VALUES ('hunter2')",

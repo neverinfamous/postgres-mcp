@@ -18,7 +18,7 @@ import { MAX_RPC_BATCH_SIZE } from "../http/rpc-scope-guard.js";
 import { StreamableSessionManager } from "../http/session-manager.js";
 import { handleStreamableRequest } from "../http/streamable.js";
 import { handleStatelessRequest } from "../http/stateless.js";
-import { handleHealthCheck } from "../http/handlers.js";
+import { handleHealthCheck, handleRootInfo } from "../http/handlers.js";
 import { startStdioMetricsServer } from "../http/metrics-endpoint.js";
 import { HttpTransport } from "../http/server.js";
 import { PostgresMcpServer } from "../../server/mcp-server.js";
@@ -393,6 +393,38 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
       expect(res._statusCode).toBe(200);
       expect(res._headers["content-type"]).toBe("application/json");
       expect(res._body).toBe("");
+    });
+
+    it("writes Content-Length and empty body for HEAD /", () => {
+      const res = createMockResponse();
+      handleRootInfo(res, true, true);
+      expect(res._statusCode).toBe(200);
+      expect(res._headers["content-type"]).toBe("application/json");
+      expect(Number(res._headers["content-length"])).toBeGreaterThan(0);
+      expect(res._body).toBe("");
+    });
+
+    it("catches synchronous throws in startStdioMetricsServer without crashing", async () => {
+      const { metrics } = await import("../../observability/index.js");
+      const spy = vi.spyOn(metrics, "toPrometheus").mockImplementationOnce(() => {
+        throw new Error("boom metrics");
+      });
+      const server = startStdioMetricsServer({ port: 0, host: "127.0.0.1" });
+      try {
+        await new Promise<void>((resolve) => {
+          if (server.listening) resolve();
+          else server.once("listening", () => resolve());
+        });
+        const addr = server.address();
+        const port = typeof addr === "object" && addr !== null ? addr.port : 0;
+        const resp = await fetch(`http://127.0.0.1:${String(port)}/metrics`);
+        expect(resp.status).toBe(500);
+        const body = (await resp.json()) as { error?: string };
+        expect(body.error).toBe("Internal server error");
+      } finally {
+        spy.mockRestore();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     });
 
     it("calls closeIdleConnections during HttpTransport.stop()", async () => {

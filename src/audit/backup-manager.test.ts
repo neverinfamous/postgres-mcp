@@ -695,6 +695,21 @@ describe("BackupManager", () => {
       expect(snapshots).toHaveLength(1);
     });
 
+    it("should invoke onRemaining(0) when snapshot directory is empty", async () => {
+      const emptyDir = join(dir, "empty-snapshots");
+      await mkdir(emptyDir, { recursive: true });
+      const onRemaining = vi.fn();
+      const pruned = await pruneExpiredSnapshots(
+        emptyDir,
+        7,
+        10,
+        [dir],
+        onRemaining,
+      );
+      expect(pruned).toBe(0);
+      expect(onRemaining).toHaveBeenCalledWith(0);
+    });
+
     it("should return accurate stats when allowedIoRoots is configured", async () => {
       const adapter = mockAdapter();
       const mgr = new BackupManager(defaultConfig(), logPath, [dir]);

@@ -129,10 +129,13 @@ export class MetricsRegistry {
   }
 
   flushToDb(): void {
+    if (!this.systemDb?.isReady()) return;
+    if (this.maxSeenAuditId > 0 || this.localRequestIds.size > 0) {
+      this.syncFromDb();
+    }
     if (
-      !this.systemDb?.isReady() ||
-      (this.dirtyVersion === this.lastFlushedVersion &&
-        this.maxSeenAuditId === this.lastFlushedAuditId)
+      this.dirtyVersion === this.lastFlushedVersion &&
+      this.maxSeenAuditId === this.lastFlushedAuditId
     ) {
       return;
     }

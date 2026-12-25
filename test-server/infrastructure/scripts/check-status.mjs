@@ -160,9 +160,9 @@ if (exporterInfo) {
 
 // 4. Shared datadog-unified checks (if running)
 if (ddRunning) {
-  const hasPg = Boolean(ddOut && /Instance ID: postgres:/m.test(ddOut));
-  const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp/m.test(ddOut));
-  const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:/m.test(ddOut));
+  const hasPg = Boolean(ddOut && /Instance ID: postgres:[^\n]*\[OK\]/m.test(ddOut));
+  const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp[^\n]*\[OK\]/m.test(ddOut));
+  const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:[^\n]*\[OK\]/m.test(ddOut));
   console.log(`${hasPg ? "✅" : "⚠️"} datadog-unified postgres : ${hasPg ? "discovered" : "not found"}`);
   console.log(`${hasOm ? "✅" : "⚠️"} datadog-unified openmet  : ${hasOm ? "discovered" : "not found"}`);
   console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
