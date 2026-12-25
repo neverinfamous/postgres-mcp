@@ -35,7 +35,6 @@ import { createInsightsResource } from "../insights.js";
 import { createDocstoreResource } from "../docstore.js";
 import { logger } from "../../../../utils/logger.js";
 import * as logSanitizer from "../../../../utils/log-sanitizer.js";
-import { logger } from "../../../../utils/logger.js";
 
 describe("Health Resource", () => {
   let mockAdapter: ReturnType<typeof createMockPostgresAdapter>;
@@ -6455,6 +6454,138 @@ describe("Settings Resource", () => {
       redactSpy.mockRestore();
     }
   });
+
+  it("should redact TLS/Kerberos keys, host paths, and custom credential GUCs without over-redacting benign settings (H2)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            name: "ssl_key_file",
+            setting: "/etc/ssl/private/server.key",
+            unit: null,
+            category: "Connections and Authentication / SSL",
+            short_desc: "Server SSL private key file",
+            boot_val: "server.key",
+            reset_val: "/etc/ssl/private/server.key",
+          },
+          {
+            name: "krb_server_keyfile",
+            setting: "/etc/krb5.keytab",
+            unit: null,
+            category: "Connections and Authentication / Authentication",
+            short_desc: "Kerberos keytab file",
+            boot_val: "",
+            reset_val: "/etc/krb5.keytab",
+          },
+          {
+            name: "data_directory",
+            setting: "/var/lib/postgresql/data",
+            unit: null,
+            category: "File Locations",
+            short_desc: "Data directory path",
+            boot_val: "/var/lib/postgresql/data",
+            reset_val: "/var/lib/postgresql/data",
+          },
+          {
+            name: "custom.api_key",
+            setting: "sk_live_secret_123",
+            unit: null,
+            category: "Customized Options",
+            short_desc: "Custom API key",
+            boot_val: null,
+            reset_val: null,
+          },
+          {
+            name: "app.db_dsn",
+            setting: "postgres://user:pass@host/db",
+            unit: null,
+            category: "Customized Options",
+            short_desc: "Custom DSN",
+            boot_val: null,
+            reset_val: null,
+          },
+          {
+            name: "app.credentials",
+            setting: "opaque-creds-blob",
+            unit: null,
+            category: "Customized Options",
+            short_desc: "Custom credentials",
+            boot_val: null,
+            reset_val: null,
+          },
+          {
+            name: "app.connectionstring",
+            setting: "host=db user=admin",
+            unit: null,
+            category: "Customized Options",
+            short_desc: "Custom connection string",
+            boot_val: null,
+            reset_val: null,
+          },
+          {
+            name: "app.master_key",
+            setting: "mk_live_xyz",
+            unit: null,
+            category: "Customized Options",
+            short_desc: "Custom master key",
+            boot_val: null,
+            reset_val: null,
+          },
+          {
+            name: "password_encryption",
+            setting: "scram-sha-256",
+            unit: null,
+            category: "Connections and Authentication / Authentication",
+            short_desc: "Password encryption method",
+            boot_val: "scram-sha-256",
+            reset_val: "scram-sha-256",
+          },
+          {
+            name: "shared_buffers",
+            setting: "16384",
+            unit: "8kB",
+            category: "Resource Usage / Memory",
+            short_desc: "Shared memory buffers",
+            boot_val: "16384",
+            reset_val: "16384",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] });
+
+    const resource = createSettingsResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://settings",
+      mockContext,
+    )) as {
+      settings: Array<{ name: string; setting: string }>;
+    };
+
+    const valueOf = (settingName: string): string =>
+      result.settings.find((s) => s.name.includes(settingName))?.setting ?? "";
+    expect(valueOf("ssl_key_file")).toContain("[REDACTED]");
+    expect(valueOf("ssl_key_file")).not.toContain("server.key");
+    expect(valueOf("krb_server_keyfile")).toContain("[REDACTED]");
+    expect(valueOf("krb_server_keyfile")).not.toContain("krb5.keytab");
+    expect(valueOf("data_directory")).toContain("[REDACTED]");
+    expect(valueOf("data_directory")).not.toContain("/var/lib/postgresql");
+    expect(valueOf("custom.api_key")).toContain("[REDACTED]");
+    expect(valueOf("custom.api_key")).not.toContain("sk_live_secret_123");
+    expect(valueOf("app.db_dsn")).toContain("[REDACTED]");
+    expect(valueOf("app.db_dsn")).not.toContain("user:pass");
+    expect(valueOf("app.credentials")).toContain("[REDACTED]");
+    expect(valueOf("app.credentials")).not.toContain("opaque-creds-blob");
+    expect(valueOf("app.connectionstring")).toContain("[REDACTED]");
+    expect(valueOf("app.connectionstring")).not.toContain("host=db");
+    expect(valueOf("app.master_key")).toContain("[REDACTED]");
+    expect(valueOf("app.master_key")).not.toContain("mk_live_xyz");
+    expect(valueOf("password_encryption")).toContain("scram-sha-256");
+    expect(valueOf("password_encryption")).not.toContain("[REDACTED]");
+    expect(valueOf("shared_buffers")).toContain("16384");
+    expect(valueOf("shared_buffers")).not.toContain("[REDACTED]");
+  });
 });
 
 // =============================================================================
@@ -7320,6 +7451,66 @@ describe("Replication Resource — uncovered branches", () => {
 
     // numeric non-null non-string non-object → JSON.stringify
     expect(result.replicationDelay).toBe("12345");
+  });
+
+  it("should enforce LIMIT 101 sentinel and set truncated: true when slots exceed 100 (L1)", async () => {
+    const slotRows = Array.from({ length: 101 }, (_, i) => ({
+      slot_name: `slot_${String(i).padStart(3, "0")}`,
+      slot_type: "logical",
+      database: "postgres",
+      active: true,
+    }));
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ is_replica: false }] })
+      .mockResolvedValueOnce({ rows: slotRows })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          { current_wal_lsn: "0/1000", current_wal_file: "0000000100000000" },
+        ],
+      });
+
+    const resource = createReplicationResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://replication",
+      mockContext,
+    )) as {
+      replicationSlots: unknown[];
+      truncated: boolean;
+    };
+
+    expect(result.truncated).toBe(true);
+    expect(result.replicationSlots).toHaveLength(100);
+    const slotsSql = mockAdapter.executeQuery.mock.calls[1]?.[0];
+    const statsSql = mockAdapter.executeQuery.mock.calls[2]?.[0];
+    expect(slotsSql).toContain("LIMIT 101");
+    expect(statsSql).toContain("LIMIT 101");
+  });
+
+  it("should report truncated: false on primary within LIMIT 100 (L1)", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ is_replica: false }] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          { current_wal_lsn: "0/1000", current_wal_file: "0000000100000000" },
+        ],
+      });
+
+    const resource = createReplicationResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://replication",
+      mockContext,
+    )) as {
+      truncated: boolean;
+    };
+
+    expect(result.truncated).toBe(false);
   });
 });
 

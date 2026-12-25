@@ -27,6 +27,7 @@ interface ReplicationInfo {
   walStatus: Record<string, unknown>;
   replicationDelay?: string;
   statusMessage: string;
+  truncated: boolean;
   untrustedClientLabels?: string;
 }
 
@@ -98,6 +99,8 @@ async function fetchPrimaryWalStatus(
   return walResult?.rows?.[0] ?? { note: "WAL position unavailable" };
 }
 
+const REPLICATION_ROW_LIMIT = 100;
+
 async function fetchPrimaryReplicationState(
   adapter: PostgresAdapter,
   nonce: string,
@@ -107,6 +110,7 @@ async function fetchPrimaryReplicationState(
   replicationSlots: Record<string, unknown>[];
   replicationStats: Record<string, unknown>[];
   walStatus: Record<string, unknown>;
+  truncated: boolean;
   rawLabels: string[];
 }> {
   const [slotsResult, statsResult, walStatus] = await Promise.all([
@@ -115,19 +119,26 @@ async function fetchPrimaryReplicationState(
                restart_lsn, confirmed_flush_lsn, wal_status, safe_wal_size
         FROM pg_replication_slots
         ORDER BY slot_name
+        LIMIT ${String(REPLICATION_ROW_LIMIT + 1)}
     `),
     adapter.executeQuery(`
         SELECT client_addr, application_name, state, sync_state,
                replay_lsn, write_lag, flush_lag, replay_lag
         FROM pg_stat_replication
         ORDER BY application_name, client_addr, pid
+        LIMIT ${String(REPLICATION_ROW_LIMIT + 1)}
     `),
     fetchPrimaryWalStatus(adapter),
   ]);
+  const rawSlots = slotsResult.rows ?? [];
+  const rawStats = statsResult.rows ?? [];
+  const truncated =
+    rawSlots.length > REPLICATION_ROW_LIMIT ||
+    rawStats.length > REPLICATION_ROW_LIMIT;
   const { replicationSlots, replicationStats, rawLabels } =
     fenceReplicationRows(
-      slotsResult.rows ?? [],
-      statsResult.rows ?? [],
+      rawSlots.slice(0, REPLICATION_ROW_LIMIT),
+      rawStats.slice(0, REPLICATION_ROW_LIMIT),
       nonce,
     );
 
@@ -142,6 +153,7 @@ async function fetchPrimaryReplicationState(
       replicationSlots,
       replicationStats,
       walStatus,
+      truncated,
       rawLabels,
     };
   }
@@ -161,6 +173,7 @@ async function fetchPrimaryReplicationState(
     replicationSlots,
     replicationStats,
     walStatus,
+    truncated,
     rawLabels,
   };
 }
@@ -204,6 +217,7 @@ export function createReplicationResource(
           replicationDelay,
           statusMessage:
             "This server is a replica receiving data from a primary server.",
+          truncated: false,
         };
       }
 
@@ -215,6 +229,7 @@ export function createReplicationResource(
         replicationStats: state.replicationStats,
         walStatus: state.walStatus,
         statusMessage: state.statusMessage,
+        truncated: state.truncated,
         ...(state.rawLabels.length > 0
           ? {
               untrustedClientLabels: fenceUntrustedContent(

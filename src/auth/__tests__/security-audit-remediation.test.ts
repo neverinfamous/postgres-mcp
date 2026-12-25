@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { InsufficientScopeError } from "../errors.js";
-import { authorizeToolCall } from "../scope-enforcement.js";
+import { authorizeResourceRead, authorizeToolCall } from "../scope-enforcement.js";
 import { extractTargetsFromArgs } from "../scope-target-extraction.js";
 import { getRequiredScope } from "../scope-map.js";
 import type { AuthenticatedContext } from "../transport-agnostic.js";
@@ -416,5 +416,16 @@ describe("Fresh Security Audit Remediation — M1–M5, L1–L4", () => {
         }),
       ).toThrow(InsufficientScopeError);
     }
+  });
+
+  it("PR-H1: blocks postgres://settings under db:{name} tokens without admin/full", () => {
+    const dbScoped = authWithScopes(["read", "db:app_db"]);
+    expect(() => authorizeResourceRead(dbScoped, "postgres://settings")).toThrow(
+      InsufficientScopeError,
+    );
+    const adminScoped = authWithScopes(["read", "admin", "db:app_db"]);
+    expect(() =>
+      authorizeResourceRead(adminScoped, "postgres://settings"),
+    ).not.toThrow();
   });
 });

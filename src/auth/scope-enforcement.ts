@@ -95,6 +95,7 @@ const CLUSTER_WIDE_DB_RESOURCES = new Set([
   "postgres://cron",
   "postgres://replication",
   "postgres://performance",
+  "postgres://settings",
 ]);
 
 function readOptionalDbArg(

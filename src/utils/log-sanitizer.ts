@@ -194,17 +194,36 @@ export function redactSensitiveValue(
 
 const SAFE_PG_SETTING_NAMES = new Set(["password_encryption"]);
 
+const SENSITIVE_PG_SETTING_NAMES = new Set([
+  "ssl_key_file",
+  "krb_server_keyfile",
+  "ssl_cert_file",
+  "ssl_ca_file",
+  "ssl_crl_file",
+  "ssl_crl_dir",
+  "ssl_dh_params_file",
+  "data_directory",
+  "config_file",
+  "hba_file",
+  "ident_file",
+  "external_pid_file",
+  "unix_socket_directories",
+]);
+
 const SENSITIVE_PG_SETTING_RE =
-  /(?:password|passphrase|secret|token|conninfo|archive_command|restore_command|recovery_end_command|archive_cleanup_command)/i;
+  /(?:password|passphrase|secret|token|conninfo|archive_command|restore_command|recovery_end_command|archive_cleanup_command|(?:^|[._-])(?:api_?key|private_?key|secret_?key|access_?key|signing_?key|encryption_?key|master_?key|keyfile|key_file|credentials?|dsn|connection_?string|passwd|pwd)(?:$|[._-]))/i;
 
 /**
  * Redact sensitive `pg_settings` values (e.g., `primary_conninfo`,
- * `ssl_passphrase_command`, `archive_command`) and strip control characters.
+ * `ssl_passphrase_command`, `archive_command`, TLS/Kerberos key and host-path
+ * settings, and delimited custom credential GUCs) and strip control characters.
  */
 export function redactPgSettingValue(name: string, value: string): string {
+  const lower = name.toLowerCase();
   if (
-    !SAFE_PG_SETTING_NAMES.has(name.toLowerCase()) &&
-    SENSITIVE_PG_SETTING_RE.test(name) &&
+    !SAFE_PG_SETTING_NAMES.has(lower) &&
+    (SENSITIVE_PG_SETTING_NAMES.has(lower) ||
+      SENSITIVE_PG_SETTING_RE.test(name)) &&
     value !== ""
   ) {
     return "[REDACTED]";
