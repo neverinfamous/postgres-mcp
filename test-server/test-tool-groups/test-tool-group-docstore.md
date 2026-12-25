@@ -5,7 +5,7 @@
 - Execute **EVERY** numbered deterministic checklist item below using direct MCP tool calls, **NOT** codemode.
 - Do not use scripts or terminal to replace planned tests.
 - Do not modify or skip tests.
-- Do not put temp files in root; Use ./tmp
+- Do not put temp files in root; use an agent scratch file (outside the repository)
 
 ## Reporting Format
 
@@ -39,7 +39,7 @@ The test database (`postgres`) contains these tables:
 | `test_projects`     | 2    | id, name, lead_id (FK SET NULL), department_id (FK RESTRICT)                       | —                        | Introspection         |
 | `test_assignments`  | 3    | id, employee_id (FK CASCADE), project_id (FK CASCADE), role — UNIQUE(emp,proj)     | —                        | Introspection         |
 | `test_audit_log`    | 3    | entry_id (no PK!), employee_id (FK, no index!), action, created_at                 | —                        | Introspection         |
-| `test_documents`    | 5    | doc (JSONB NOT NULL), _id (TEXT GENERATED ALWAYS AS doc->>'_id' STORED PK)         | doc                      | Docstore (9 tools)    |
+| `test_documents`    | 5    | _id (TEXT PK), doc (JSONB)                                                         | doc                      | Docstore (9 tools)    |
 
 Schema objects: `test_schema`, `test_schema.order_seq` (starts at 1000), `test_order_summary` (view), `test_get_order_count()` (function).
 

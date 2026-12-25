@@ -7565,8 +7565,28 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     const result = (await resource.handler(
       "postgres://capabilities",
       mockContext,
-    )) as { toolCategories: Record<string, unknown> };
+    )) as { toolCategories: Record<string, unknown>; totalResources: number };
     expect(Object.keys(result.toolCategories)).toHaveLength(29);
+    // mockAdapter.getResourceDefinitions() returns [] -> 0 + 5 server overhead
+    expect(result.totalResources).toBe(5);
+  });
+
+  it("should include server-level resource overhead in postgres://capabilities totalResources", async () => {
+    const adapterWithResources = {
+      ...mockAdapter,
+      getResourceDefinitions: vi.fn().mockReturnValue(new Array(22).fill({})),
+    };
+    adapterWithResources.executeQuery
+      .mockResolvedValueOnce({ rows: [{ version: "PostgreSQL 17.0" }] })
+      .mockResolvedValueOnce({ rows: [] });
+    const resource = createCapabilitiesResource(
+      adapterWithResources as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://capabilities",
+      mockContext,
+    )) as { totalResources: number };
+    expect(result.totalResources).toBe(27);
   });
 
   it("should sanitize and nonce-fence untrusted query text in performance and locks", async () => {
