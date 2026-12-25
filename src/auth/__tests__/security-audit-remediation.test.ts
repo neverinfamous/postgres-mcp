@@ -429,3 +429,93 @@ describe("Fresh Security Audit Remediation — M1–M5, L1–L4", () => {
     ).not.toThrow();
   });
 });
+
+describe("Security Audit Remediation — reg*/array coercion & schema-qualified literals", () => {
+  const readTool = {
+    name: "pg_read_query",
+    annotations: { readOnlyHint: true },
+  } as Parameters<typeof authorizeToolCall>[1];
+  const tableScoped = authWithScopes(["read", "table:public:allowed"]);
+
+  it("handles pg_input_* schema-qualified types, array probes, and extended OID aliases", () => {
+    for (const typeLit of ["secret.users", "secret.users[]", "public.other"]) {
+      expect(() =>
+        authorizeToolCall(tableScoped, readTool, {
+          sql: `SELECT pg_input_is_valid('(1,2)', '${typeLit}') FROM public.allowed`,
+        }),
+      ).toThrow(InsufficientScopeError);
+      expect(() =>
+        authorizeToolCall(tableScoped, readTool, {
+          sql: `SELECT pg_input_error_info('(1,2)', '${typeLit}') FROM public.allowed`,
+        }),
+      ).toThrow(InsufficientScopeError);
+    }
+
+    for (const blockedType of [
+      "regclass[]",
+      "regtype[]",
+      "regnamespace[]",
+      "regclass ARRAY",
+      "_regclass",
+      "regrole",
+      "a.b.c",
+    ]) {
+      expect(
+        extractTargetsFromArgs("pg_read_query", {
+          sql: `SELECT pg_input_is_valid('{secret.users}', '${blockedType}') FROM public.allowed`,
+        }),
+        blockedType,
+      ).toEqual([]);
+    }
+
+    for (const allowedType of ["integer", "pg_catalog.int4"]) {
+      expect(
+        extractTargetsFromArgs("pg_read_query", {
+          sql: `SELECT pg_input_is_valid('123', '${allowedType}') FROM public.allowed`,
+        }),
+        allowedType,
+      ).toEqual([{ schema: "public", table: "allowed" }]);
+    }
+  });
+
+  it("blocks array coercions, internal _reg* aliases, and extended to_reg* functions across all 4 syntaxes", () => {
+    for (const sql of [
+      "SELECT '{secret.users}'::regclass[] FROM public.allowed",
+      "SELECT '{secret.users}'::regtype[] FROM public.allowed",
+      "SELECT '{secret}'::regnamespace[] FROM public.allowed",
+      "SELECT '{secret.users}'::regclass ARRAY FROM public.allowed",
+      "SELECT '{secret.users}'::_regclass FROM public.allowed",
+      "SELECT 'postgres'::regrole FROM public.allowed",
+      "SELECT CAST('{secret.users}' AS regclass[]) FROM public.allowed",
+      "SELECT CAST('{secret.users}' AS regtype[]) FROM public.allowed",
+      "SELECT CAST('{secret}' AS regnamespace[]) FROM public.allowed",
+      "SELECT CAST('{secret.users}' AS regclass ARRAY) FROM public.allowed",
+      "SELECT CAST('postgres' AS regrole) FROM public.allowed",
+      "SELECT regclass[] '{secret.users}' FROM public.allowed",
+      "SELECT regtype[] '{secret.users}' FROM public.allowed",
+      "SELECT regnamespace[] '{secret}' FROM public.allowed",
+      "SELECT regclass ARRAY '{secret.users}' FROM public.allowed",
+      "SELECT regrole 'postgres' FROM public.allowed",
+      "SELECT to_regrole('postgres') FROM public.allowed",
+      "SELECT to_regprocedure('secret.fn(int)') FROM public.allowed",
+    ]) {
+      expect(extractTargetsFromArgs("pg_read_query", { sql }), sql).toEqual([]);
+    }
+
+    for (const sql of [
+      "SELECT 'secret.fn'::regproc FROM public.allowed",
+      "SELECT to_regproc('secret.fn') FROM public.allowed",
+      "SELECT pg_input_is_valid('secret.fn', 'regproc') FROM public.allowed",
+      "SELECT secret.users '(1,2)' FROM public.allowed",
+      "SELECT secret.users[] '{(1,2)}' FROM public.allowed",
+      "SELECT secret.users ARRAY '{(1,2)}' FROM public.allowed",
+      "SELECT CAST('(1,2)' AS secret.users ARRAY) FROM public.allowed",
+    ]) {
+      const targets = extractTargetsFromArgs("pg_read_query", { sql });
+      expect(targets.some((t) => t.schema === "secret"), sql).toBe(true);
+      expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+    }
+  });
+});

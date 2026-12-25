@@ -15,10 +15,13 @@ import type { ScopedTarget } from "./scope-target-extraction.js";
 import {
   REGTYPE_TARGET_FUNCTIONS,
   buildMatchingRparenMap,
+  consumeTrailingTypeArrayTokens,
+  extractQualifiedInputProbeTypeTarget,
   isMetadataProbeTypeLiteral,
   isStandaloneLiteralBeforeCast,
   pushMetadataProbeTarget,
   splitTopLevelArgs,
+  stripTrailingTypeArrayBefore,
   tryConsumeQualifiedCompositeCast,
   tryConsumeRegtypeCoercion,
   tryConsumeRegtypeFunction,
@@ -112,13 +115,13 @@ function readRegclassSegment(
       };
 }
 
-export function parseRegclassTarget(raw: string): ScopedTarget | null {
+function parseRegclassParts(raw: string, requireDot: boolean): ScopedTarget | null {
   const s = raw.trim();
   const first = readRegclassSegment(s, 0);
   if (first === null) return null;
   let pos = first.next;
   while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
-  if (pos === s.length) return { schema: "public", table: first.value };
+  if (pos === s.length) return requireDot ? null : { schema: "public", table: first.value };
   if (s[pos] !== ".") return null;
   pos++;
   while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
@@ -126,6 +129,14 @@ export function parseRegclassTarget(raw: string): ScopedTarget | null {
   return second?.next === s.length
     ? { schema: first.value, table: second.value }
     : null;
+}
+
+export function parseRegclassTarget(raw: string): ScopedTarget | null {
+  return parseRegclassParts(raw, false);
+}
+
+export function parseExplicitlyQualifiedRegclassTarget(raw: string): ScopedTarget | null {
+  return parseRegclassParts(raw, true);
 }
 
 /**
@@ -205,16 +216,18 @@ function tryConsumeCastRegclass(
   }
   const rparenIdx = rparenMap[castIdx + 1] ?? -1;
   if (rparenIdx === -1) return { matched: false, ok: true, endIdx: castIdx };
+  const { typeEnd, isArray } = stripTrailingTypeArrayBefore(tokens, rparenIdx, castIdx + 4);
   const singleAs =
-    tokens[rparenIdx - 2]?.kind === "word" &&
-    tokens[rparenIdx - 2]?.lower === "as" &&
-    matchRegclassTypeAt(tokens, rparenIdx - 1) === rparenIdx;
+    tokens[typeEnd - 2]?.kind === "word" &&
+    tokens[typeEnd - 2]?.lower === "as" &&
+    matchRegclassTypeAt(tokens, typeEnd - 1) === typeEnd;
   const qualAs =
-    tokens[rparenIdx - 4]?.kind === "word" &&
-    tokens[rparenIdx - 4]?.lower === "as" &&
-    matchRegclassTypeAt(tokens, rparenIdx - 3) === rparenIdx;
+    tokens[typeEnd - 4]?.kind === "word" &&
+    tokens[typeEnd - 4]?.lower === "as" &&
+    matchRegclassTypeAt(tokens, typeEnd - 3) === typeEnd;
   if (!singleAs && !qualAs) return { matched: false, ok: true, endIdx: castIdx };
-  const asIdx = singleAs ? rparenIdx - 2 : rparenIdx - 4;
+  if (isArray) return { matched: true, ok: false, endIdx: rparenIdx };
+  const asIdx = singleAs ? typeEnd - 2 : typeEnd - 4;
   const innerArg = tokens[castIdx + 2];
   const ok =
     castIdx + 3 === asIdx &&
@@ -230,23 +243,26 @@ function tryConsumeTypedRegclass(
 ): { matched: boolean; ok: boolean; endIdx: number } {
   const typeEnd = matchRegclassTypeAt(tokens, typeStart);
   if (typeEnd <= typeStart) return { matched: false, ok: true, endIdx: typeStart };
-  const next = tokens[typeEnd];
+  const arr = consumeTrailingTypeArrayTokens(tokens, typeEnd, tokens.length);
+  const next = tokens[arr.endIdx];
   if (next?.kind === "string") {
+    if (arr.isArray) return { matched: true, ok: false, endIdx: arr.endIdx };
     return {
       matched: true,
       ok:
-        tokens[typeEnd + 1]?.kind !== "string" &&
+        tokens[arr.endIdx + 1]?.kind !== "string" &&
         pushLiteralRegclassTarget(next.raw, targets),
-      endIdx: typeEnd,
+      endIdx: arr.endIdx,
     };
   }
   if (next?.kind === "lparen") {
-    const arg = tokens[typeEnd + 1];
+    if (arr.isArray) return { matched: true, ok: false, endIdx: arr.endIdx };
+    const arg = tokens[arr.endIdx + 1];
     const ok =
       arg?.kind === "string" &&
-      tokens[typeEnd + 2]?.kind === "rparen" &&
+      tokens[arr.endIdx + 2]?.kind === "rparen" &&
       pushLiteralRegclassTarget(arg.raw, targets);
-    return { matched: true, ok, endIdx: typeEnd + 2 };
+    return { matched: true, ok, endIdx: arr.endIdx + 2 };
   }
   return { matched: false, ok: true, endIdx: typeStart };
 }
@@ -331,9 +347,21 @@ function tryConsumeSpecialTargetFunction(
     return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
   }
   const probeKind = isMetadataProbeTypeLiteral(typeArg[0].raw);
+  if (probeKind === "regfail") {
+    return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
+  }
   if (probeKind === null) {
+    const qualType = extractQualifiedInputProbeTypeTarget(typeArg[0].raw, targets);
+    if (!qualType.ok) {
+      return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
+    }
     const siblings = scanSiblingArgs(args, 1, targets);
-    return { matched: true, ok: siblings.ok, endIdx: rparenIdx, counted: siblings.counted };
+    return {
+      matched: true,
+      ok: siblings.ok,
+      endIdx: rparenIdx,
+      counted: qualType.added + siblings.counted,
+    };
   }
   const first = valArg?.[0];
   const after = valArg !== undefined ? consumeRegclassCast(valArg, 1) : -1;
@@ -379,9 +407,10 @@ export function extractSequenceFunctionTargets(
   targets: ScopedTarget[],
   startIdx = 0,
   endIdx = tokens.length,
+  existingRparenMap: Int32Array | null = null,
 ): { ok: boolean; count: number } {
   let count = 0;
-  let rparenMap: Int32Array | null = null;
+  let rparenMap: Int32Array | null = existingRparenMap;
   const getRparenMap = (): Int32Array => (rparenMap ??= buildMatchingRparenMap(tokens));
   // [INVARIANT]: Scan sequence/regclass/privilege/input-probe functions and all regclass
   // coercions lexically so E-strings, dollar-quoted literals, adjacent string continuations,
@@ -424,13 +453,13 @@ export function extractSequenceFunctionTargets(
     }
 
     if (isRegclassCastAt(tokens, i)) {
-      const castEnd = consumeRegclassCast(tokens, i);
+      const arr = consumeTrailingTypeArrayTokens(tokens, consumeRegclassCast(tokens, i), endIdx);
       const prev = tokens[i - 1];
-      if (!isStandaloneLiteralBeforeCast(tokens, i) || prev?.kind !== "string" || !pushLiteralRegclassTarget(prev.raw, targets)) {
+      if (arr.isArray || !isStandaloneLiteralBeforeCast(tokens, i) || prev?.kind !== "string" || !pushLiteralRegclassTarget(prev.raw, targets)) {
         return { ok: false, count };
       }
       count++;
-      i = castEnd - 1;
+      i = arr.endIdx - 1;
       continue;
     }
 
