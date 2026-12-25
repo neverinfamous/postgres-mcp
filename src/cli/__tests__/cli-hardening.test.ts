@@ -75,6 +75,15 @@ describe("CLI Hardening: Strict Parsers & Fail-Closed Resolvers", () => {
     expect(() => parseStrictCliInt("12.5", "port", { min: 1 })).toThrow(
       ValidationError,
     );
+    expect(() => parseStrictCliInt("0080", "port", { min: 1, max: 65535 })).toThrow(
+      ValidationError,
+    );
+    expect(() => parseStrictCliInt("00", "tolerance", { min: 0, max: 3600 })).toThrow(
+      ValidationError,
+    );
+    expect(() => parseStrictCliInt("01", "tolerance", { min: 0, max: 3600 })).toThrow(
+      ValidationError,
+    );
   });
 
   it("fails closed on invalid transport, logLevel, and metricsExport", () => {
@@ -173,6 +182,56 @@ describe("CLI Hardening: Audit Options, Config File & Dump Parity", () => {
     expect(cfg?.maxSizeBytes).toBe(200);
     expect(cfg?.redact).toBe(true);
     expect(cfg?.backup?.maxAgeDays).toBe(14);
+
+    // M2: Reject control characters and oversized paths before trim on CLI flags and env vars
+    const oversizedAuditPath = `/tmp/${"a".repeat(4096)}.jsonl`;
+    expect(() =>
+      buildAuditConfigFromOptions({ auditLog: "\n/tmp/audit.jsonl\r" }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({ auditLog: "/tmp/audit\x00.jsonl" }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({ auditLog: "/tmp/audit\x1b[31m.jsonl" }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({ auditLog: oversizedAuditPath }, {}),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions(
+        { auditLog: "/tmp/audit.jsonl", auditReadPath: "\n/tmp/read.jsonl\r" },
+        {},
+      ),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions(
+        { auditLog: "/tmp/audit.jsonl", auditReadPath: oversizedAuditPath },
+        {},
+      ),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({}, { AUDIT_LOG_PATH: "/tmp/audit\x1b[31m.jsonl" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({}, { AUDIT_LOG_PATH: "\n/tmp/audit.jsonl\r" }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions({}, { AUDIT_LOG_PATH: oversizedAuditPath }),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions(
+        {},
+        { AUDIT_LOG_PATH: "/tmp/audit.jsonl", AUDIT_READ_PATH: "/tmp/read\x00.jsonl" },
+      ),
+    ).toThrow(ValidationError);
+    expect(() =>
+      buildAuditConfigFromOptions(
+        {},
+        { AUDIT_LOG_PATH: "/tmp/audit.jsonl", AUDIT_READ_PATH: oversizedAuditPath },
+      ),
+    ).toThrow(ValidationError);
+    // ASCII spaces only in env var remains treated as unset
+    expect(buildAuditConfigFromOptions({}, { AUDIT_LOG_PATH: "   " })).toBeUndefined();
   });
 
   it("rejects explicit blank --config and missing/oversized config files", () => {
@@ -522,6 +581,19 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       expect(() =>
         readBoundedRegularFile(join(dir, "missing.txt"), 64, "Sample"),
       ).toThrow(/not found/);
+      // M1: Reject control characters and oversized paths before trim
+      expect(() => readBoundedRegularFile(`\n${filePath}\r`, 64, "Sample")).toThrow(
+        /control characters/,
+      );
+      expect(() => readBoundedRegularFile(`${filePath}\x1b[31m`, 64, "Sample")).toThrow(
+        /control characters/,
+      );
+      expect(() => readBoundedRegularFile(`${filePath}\x00`, 64, "Sample")).toThrow(
+        /control characters/,
+      );
+      expect(() => readBoundedRegularFile("a".repeat(4097), 64, "Sample")).toThrow(
+        /character limit/,
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -251,7 +251,7 @@ describe("parseArgs", () => {
     it("should reject --pool-max 0 fail-closed", () => {
       expect(() =>
         parseArgs(["--host", "localhost", "--pool-max", "0"]),
-      ).toThrow(/Out-of-range --pool-max/);
+      ).toThrow(/Invalid --pool-max: '0' \(expected positive integer\)/);
     });
 
     it("should combine multiple individual params into a complete config", () => {

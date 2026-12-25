@@ -7,7 +7,10 @@
 
 import type { TransportType } from "../types/index.js";
 import { ValidationError } from "../types/index.js";
-import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import {
+  sanitizeLogText,
+  stripUnsafeControlChars,
+} from "../utils/log-sanitizer.js";
 
 export type CliLogLevel =
   | "debug"
@@ -40,7 +43,8 @@ function isTransportType(val: string): val is TransportType {
   return VALID_TRANSPORTS.has(val);
 }
 
-const DIGITS_ONLY_RE = /^\d+$/;
+const POSITIVE_INT_RE = /^[1-9]\d*$/;
+const NON_NEGATIVE_INT_RE = /^(?:0|[1-9]\d*)$/;
 
 export interface IntBounds {
   min?: number;
@@ -54,8 +58,8 @@ export const TRUST_PROXY_HOPS_BOUNDS = {
 
 /**
  * [INTENT]: Parse a non-negative integer string with strict bounds checking.
- * [INVARIANT]: Rejects decimals, scientific notation, signs, whitespace-only
- * inputs, and unsafe integers so CLI/env numbers fail closed.
+ * [INVARIANT]: Rejects leading zeros, decimals, scientific notation, signs,
+ * whitespace-only inputs, and unsafe integers so CLI/env numbers fail closed.
  */
 export function parseStrictCliInt(
   raw: string,
@@ -65,7 +69,8 @@ export function parseStrictCliInt(
   const min = bounds?.min ?? 0;
   const max = bounds?.max;
   const trimmed = raw.trim();
-  if (!DIGITS_ONLY_RE.test(trimmed)) {
+  const intRe = min >= 1 ? POSITIVE_INT_RE : NON_NEGATIVE_INT_RE;
+  if (!intRe.test(trimmed)) {
     const kind = min >= 1 ? "positive integer" : "non-negative integer";
     throw new ValidationError(
       `Invalid ${label}: '${sanitizeLogText(raw)}' (expected ${kind})`,
@@ -85,6 +90,22 @@ export function parseStrictCliInt(
     );
   }
   return num;
+}
+
+export const MAX_CLI_PATH_LENGTH = 4096;
+
+/**
+ * [BOUNDARY]: Validate raw CLI/env file paths before `.trim()` so oversized
+ * inputs and C0/DEL/C1/BiDi control characters fail closed consistently.
+ */
+export function getInvalidRawCliPathReason(raw: string): string | undefined {
+  if (raw.length > MAX_CLI_PATH_LENGTH) {
+    return `exceeds ${String(MAX_CLI_PATH_LENGTH)} character limit`;
+  }
+  if (stripUnsafeControlChars(raw) !== raw) {
+    return "contains control characters";
+  }
+  return undefined;
 }
 
 /**

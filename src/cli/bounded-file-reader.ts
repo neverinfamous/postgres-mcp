@@ -16,6 +16,7 @@ import { dirname, parse, resolve } from "node:path";
 import { ConfigurationError } from "../types/index.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
+import { getInvalidRawCliPathReason } from "./option-parsers.js";
 
 export const MAX_CLI_FILE_BYTES = 1_048_576; // 1 MiB
 const READ_CHUNK_BYTES = 65_536;
@@ -100,10 +101,20 @@ export function readBoundedRegularFile(
   maxBytes: number,
   label: string,
 ): string {
+  const rawPathReason = getInvalidRawCliPathReason(filePath);
+  if (rawPathReason !== undefined) {
+    const detail =
+      rawPathReason === "contains control characters"
+        ? ` (${sanitizeLogText(filePath.slice(0, 256))})`
+        : "";
+    throw new ConfigurationError(
+      `Invalid ${label} path: ${rawPathReason}${detail}`,
+    );
+  }
   const trimmed = filePath.trim();
   const safeDisplayPath = sanitizeLogText(trimmed);
-  if (trimmed === "" || trimmed.includes("\x00")) {
-    throw new ConfigurationError(`Invalid ${label} path: empty or null byte`);
+  if (trimmed === "") {
+    throw new ConfigurationError(`Invalid ${label} path: empty`);
   }
   const win32Reason = getUnsafeWin32PathReason(trimmed);
   if (win32Reason !== undefined) {
