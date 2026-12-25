@@ -432,7 +432,7 @@ export function enforceReadonly(
     }
   }
 
-  // 2. Replace top-level write aliases and sweep any surviving write references
+  // Replace top-level write aliases and sweep any surviving write references
   for (const [key, val] of Object.entries(bindings)) {
     if (key === "help" || typeof val !== "function") continue;
     if (writableTopLevel.has(key) || unguardedWriteFns.has(val)) {

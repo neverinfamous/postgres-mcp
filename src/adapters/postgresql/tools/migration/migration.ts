@@ -30,7 +30,6 @@ import {
   MigrationRecordSchema,
   MigrationApplySchemaBase,
   MigrationApplySchema,
-  // Output schemas
   MigrationInitOutputSchema,
   MigrationRecordOutputSchema,
   MigrationApplyOutputSchema,
@@ -66,7 +65,6 @@ export function createMigrationInitTool(
         const parsed = MigrationInitSchema.parse(params);
         const targetSchema = parsed.schema ?? "public";
 
-        // Sanitize schema to prevent SQL injection via identifier interpolation
         const sanitizedSchema = sanitizeIdentifier(targetSchema);
 
         const qualifiedTable = `${sanitizedSchema}."${TRACKING_TABLE}"`;

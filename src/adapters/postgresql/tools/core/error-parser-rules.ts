@@ -407,7 +407,7 @@ export function checkPrivilegeAndMiscErrors(
       { cause: error },
     );
   }
-  if (pgCode === "3F000" || /schema ["'].*["'] does not exist/i.test(msg)) {
+  if (pgCode === "3F000") {
     const match = /schema "([^"]+)"/i.exec(msg);
     const schemaName = match?.[1] ?? context.schema ?? "unknown";
     throw new Error(

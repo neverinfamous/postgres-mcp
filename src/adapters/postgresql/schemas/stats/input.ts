@@ -259,7 +259,7 @@ export const StatsHypothesisSchema = z.preprocess(
       populationStdDev: data.populationStdDev ?? data.sigma,
       schema: data.schema,
       where: data.where,
-      params: data.params, // Preserve params for parameterized WHERE clauses
+      params: data.params,
       groupBy: data.groupBy,
       limit: data.limit,
     }))

@@ -13,7 +13,7 @@ import { ErrorCategory } from "../types/error-types.js";
 
 /**
  * Pattern-based suggestions for common errors.
- * [INVARIANT] Evaluated top-to-bottom (first match wins); specific rules (e.g., `JOB_NAME_CONFLICT`, `(?<!of )relation` before `COLUMN_NOT_FOUND`) must precede broad fallbacks like `/already exists/i`.
+ * [INVARIANT]: Evaluated top-to-bottom (first match wins); specific rules (e.g., `JOB_NAME_CONFLICT`, `(?<!of )relation` before `COLUMN_NOT_FOUND`) must precede broad fallbacks like `/already exists/i`.
  */
 const ERROR_SUGGESTIONS: {
   pattern: RegExp;

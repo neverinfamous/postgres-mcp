@@ -279,7 +279,7 @@ async function testHypoPgCandidate(
 ): Promise<HypoPgRecommendation | null> {
   try {
     await adapter.executeQuery("SELECT hypopg_create_index($1)", [candidate.indexDDL]);
-    // Share connection with session-scoped hypopg_create_index in pool===null fallback.
+    // Best-effort sequential fallback when pool === null (no dedicated connection).
     const res = await adapter.executeQuery(`EXPLAIN (FORMAT JSON) ${sqlStr}`, [...queryParams]);
     const improvedCost = extractCost(extractPlanRoot(res.rows?.[0]));
     await adapter.executeQuery("SELECT hypopg_reset()");

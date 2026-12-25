@@ -89,9 +89,6 @@ async function handleJsonbValidatePath(
   }
 }
 
-/**
- * Validate JSON path expression
- */
 export function createJsonbValidatePathTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -197,9 +194,6 @@ function parseMergeParams(params: unknown): {
   return { base, overlay, deep: parsed.deep, mergeArrays: parsed.mergeArrays };
 }
 
-/**
- * Deep merge two JSONB documents
- */
 export function createJsonbMergeTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_jsonb_merge",

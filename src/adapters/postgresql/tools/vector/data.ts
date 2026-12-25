@@ -75,7 +75,6 @@ export function truncateVector(
   if (vec.length <= maxDisplay) {
     return { preview: vec, dimensions: vec.length, truncated: false };
   }
-  // Show first half and last half (5 each for default maxDisplay = 10)
   const half = Math.floor(maxDisplay / 2);
   const preview =
     half > 0
@@ -120,7 +119,7 @@ export async function checkTableAndColumn(
   const colResult = client
     ? await adapter.executeOnConnection(client, colSql, [schema, table, column])
     : await adapter.executeQuery(colSql, [schema, table, column]);
-  if ((colResult.rows?.length ?? 0) > 0) return null; // both exist
+  if ((colResult.rows?.length ?? 0) > 0) return null;
 
   // Step 2: disambiguate — is it the table or the column?
   const tblSql = `

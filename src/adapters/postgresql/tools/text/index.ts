@@ -37,9 +37,6 @@ import {
   createTextSentimentTool,
 } from "./search-tools.js";
 
-/**
- * Get all text processing tools
- */
 export function getTextTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createTextSearchTool(adapter),

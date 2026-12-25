@@ -23,19 +23,16 @@ function preprocessLtreeTableParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName/name -> table
   if (result["table"] === undefined) {
     if (result["tableName"] !== undefined)
       result["table"] = result["tableName"];
     else if (result["name"] !== undefined) result["table"] = result["name"];
   }
 
-  // Alias: col -> column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&

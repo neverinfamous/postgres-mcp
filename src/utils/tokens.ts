@@ -187,14 +187,14 @@ const PLACEHOLDER_META = Object.freeze({ tokenEstimate: 0 });
 // Compact JSON byte overhead of `,"_meta":{"tokenEstimate":0}` (28B non-empty, 27B empty `{}`).
 const META_ENVELOPE_BYTES_NON_EMPTY = 28;
 const META_ENVELOPE_BYTES_EMPTY = 27;
-// Overhead bytes of `<untrusted_remote_content_<32-hex>>\n...\n</untrusted_remote_content_<32-hex>>`.
-const ERROR_FENCE_OVERHEAD_BYTES = 119;
+// JSON-encoded byte overhead of `<untrusted_remote_content_<32-hex>>\n...\n</untrusted_remote_content_<32-hex>>` (59 + 2 + 2 + 60).
+const ERROR_FENCE_OVERHEAD_BYTES = 123;
 const MAX_ERROR_FENCE_CHARS = 4096;
 
 /**
  * Estimate compact JSON output tokens for a tool result including the `_meta` envelope.
  * [INVARIANT]: Folds the 27/28-byte `_meta` envelope before dividing by 3 to match
- * `serializeWithTokenEstimate()` and avoid +1 `Math.ceil` drift when `bytes % 3 !== 0`.
+ * `stringifyWithTokenEstimate()` and avoid +1 `Math.ceil` drift when `bytes % 3 !== 0`.
  */
 export function estimateToolResultTokens(result: unknown): number | undefined {
   if (result === undefined) return undefined;

@@ -77,7 +77,6 @@ export class HttpTransport {
   private readonly transports = new Map<string, NodeStreamableHTTPServerTransport>();
   private readonly sessionManager: StreamableSessionManager;
 
-  // Rate limiting state
   private readonly rateLimitMap = new Map<string, RateLimitEntry>();
   private rateLimitCleanupInterval: NodeJS.Timeout | null = null;
 

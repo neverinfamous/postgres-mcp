@@ -5,7 +5,6 @@
  * 1 tool total.
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
@@ -132,9 +131,6 @@ async function handleCreateDocIndex(
     adapter.invalidateSchemaCache();
     return { success: true, index: name };
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_doc_create_index" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_doc_create_index" });
   }
 }

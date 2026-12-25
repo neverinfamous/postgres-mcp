@@ -132,7 +132,7 @@ function preprocessUpsertParams(input: unknown): unknown {
 // Upsert Schema
 // =============================================================================
 
-// MCP visibility schema - table/tableName/name required, data/values required
+// MCP visibility schema - all fields optional; requiredness enforced in UpsertSchema
 export const UpsertSchemaBase = z.object({
   table: z
     .string()
@@ -198,7 +198,7 @@ export const UpsertSchema = z
 // BatchInsert Schema
 // =============================================================================
 
-// MCP visibility schema - table/tableName/name required
+// MCP visibility schema - all fields optional; requiredness enforced in BatchInsertSchema
 export const BatchInsertSchemaBase = z.object({
   table: z
     .string()
@@ -238,7 +238,7 @@ export const BatchInsertSchema = z
 // Count Schema
 // =============================================================================
 
-// MCP visibility schema - table/tableName/name required
+// MCP visibility schema - all fields optional; requiredness enforced in CountSchema
 export const CountSchemaBase = z.object({
   table: z
     .string()
@@ -324,7 +324,7 @@ export const CountSchema = z
 // Exists Schema
 // =============================================================================
 
-// MCP visibility schema - table/tableName/name required
+// MCP visibility schema - all fields optional; requiredness enforced in ExistsSchema
 export const ExistsSchemaBase = z.object({
   table: z
     .string()
@@ -399,7 +399,7 @@ export const ExistsSchema = z
 // Truncate Schema
 // =============================================================================
 
-// MCP visibility schema - table/tableName/name required
+// MCP visibility schema - all fields optional; requiredness enforced in TruncateSchema
 export const TruncateSchemaBase = z.object({
   table: z
     .string()

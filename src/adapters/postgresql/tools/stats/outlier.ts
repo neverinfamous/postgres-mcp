@@ -125,7 +125,6 @@ async function detectZScoreOutliers(
   const effectiveMax = Math.min(limit, maxOutliers);
   const { table, column, schemaPrefix, whereClause } = parts;
 
-  // Get statistics using PostgreSQL aggregate functions
   const statsSql = `
     SELECT
       AVG("${column}")::float8 AS mean,

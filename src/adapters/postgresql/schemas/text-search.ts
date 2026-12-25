@@ -2,11 +2,6 @@
  * postgres-mcp - Text Search Tool Schemas
  *
  * Input validation schemas for full-text search and pattern matching.
- *
- * NOTE: Some tools use the "Split Schema" pattern where a Base schema (without
- * z.preprocess) is used for MCP inputSchema visibility, while the full schema
- * (with preprocess) is used in the handler. This is because z.preprocess() can
- * interfere with JSON Schema generation for direct MCP tool calls.
  */
 
 import { z } from "zod";

@@ -11,6 +11,7 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { logger } from "../../../../utils/logger.js";
 import {
   isRecord,
   asOptionalString,
@@ -142,8 +143,15 @@ async function resolveRowIdExpr(
     if (checkResult.rows && checkResult.rows.length > 0) {
       return { rowIdExpr: '"id"', rowIdAlias: "source_id" };
     }
-  } catch {
-    // Fallback to ctid when information_schema lookup fails
+  } catch (err: unknown) {
+    logger.debug(
+      "Falling back to ctid for JSONB normalization after information_schema lookup failed",
+      {
+        schema: schemaName,
+        table,
+        error: err instanceof Error ? err.message : String(err),
+      },
+    );
   }
   return { rowIdExpr: "ctid::text", rowIdAlias: "source_ctid" };
 }

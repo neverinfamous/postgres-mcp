@@ -2,7 +2,7 @@
  * PostgreSQL Monitoring Tools - Basic Status & Info
  *
  * Database sizes, connections, and replication status.
- * Re-exports server info tools from `./server-info.js`.
+ * Re-exports server info tools from `./server-info.js` and replication/recovery status tools from `../replication/status.js`.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

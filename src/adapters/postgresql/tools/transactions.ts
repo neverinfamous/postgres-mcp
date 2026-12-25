@@ -38,7 +38,6 @@ import {
   SavepointSchemaBase,
   TransactionExecuteSchema,
   TransactionExecuteSchemaBase,
-  // Output schemas
   TransactionBeginOutputSchema,
   TransactionResultOutputSchema,
   TransactionStatusOutputSchema,

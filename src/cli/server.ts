@@ -180,7 +180,7 @@ async function prepareHttpServerContext(
   };
 }
 
-/** [BOUNDARY]/[SIDE-EFFECT]: Validates HTTP bind/OAuth/IO roots before mutating `adapter`, starting listener, and rolling back on error. */
+/** [BOUNDARY]: Validates HTTP bind/OAuth/IO roots before mutating `adapter`. [SIDE-EFFECT]: Starts HTTP listener and rolls back on error. */
 export async function startHttpServer(
   adapter: PostgresAdapter,
   toolFilter: string | undefined,

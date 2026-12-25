@@ -26,7 +26,7 @@ export const GROUP_DESCRIPTIONS: Record<string, string> = {
   text: "Full-text search (tsvector/tsquery), trigram similarity, and regex operations",
   performance: "EXPLAIN ANALYZE, pg_stat_statements, index recommendations, and anomaly detection",
   admin: "VACUUM, ANALYZE, REINDEX, and server configuration reload operations",
-  monitoring: "Database health, locks, replication lag, activity, and capacity planning",
+  monitoring: "Database sizes, table sizes, cache hit ratios, server version, and capacity planning",
   replication: "Physical and logical replication status, lag, slots, and WAL metrics",
   pgbouncer: "Opt-in PgBouncer connection pooler admin inspection and control",
   patroni: "Opt-in Patroni HA cluster REST API status, health, and failover",

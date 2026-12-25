@@ -13,7 +13,7 @@ import { preprocessTableParams } from "./queries.js";
 // Index Schemas
 // =============================================================================
 
-// Base schema for MCP visibility - exported for inputSchema (Split Schema pattern)
+// Base schema for MCP visibility - exported for inputSchema (Dual-Schema pattern)
 export const GetIndexesSchemaBase = z.object({
   table: z
     .string()

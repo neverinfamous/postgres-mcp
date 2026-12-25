@@ -46,9 +46,6 @@ import {
   createVectorEmbedTool,
 } from "./management.js";
 
-/**
- * Get all pgvector tools
- */
 export function getVectorTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createVectorExtensionTool(adapter),

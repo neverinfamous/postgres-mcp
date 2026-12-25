@@ -180,7 +180,6 @@ function createPgcryptoEncryptTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("pgcrypto", readOnly("Encrypt Data")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Use transformed schema with alias resolution for validation
         const { data, password, options } = PgcryptoEncryptSchema.parse(params);
         const sql =
           options !== undefined
@@ -218,7 +217,6 @@ function createPgcryptoDecryptTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("pgcrypto", readOnly("Decrypt Data")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Use transformed schema with alias resolution for validation
         const { data, password } = PgcryptoDecryptSchema.parse(params);
         const result = await adapter.executeQuery(
           `SELECT pgp_sym_decrypt(decode($1, 'base64'), $2) as decrypted`,
@@ -257,7 +255,6 @@ function createPgcryptoGenRandomUuidTool(
     icons: getToolIcons("pgcrypto", readOnly("Generate UUID")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Parse via Zod to enforce count validation (max 100)
         const parsed = PgcryptoGenRandomUuidSchema.parse(params);
         const generateCount = parsed.count ?? 1;
         const result = await adapter.executeQuery(

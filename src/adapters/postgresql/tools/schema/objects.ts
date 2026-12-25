@@ -33,7 +33,6 @@ import {
   DropSequenceSchema,
   ListSequencesSchemaBase,
   ListSequencesSchema,
-  // Output schemas
   ListSchemasOutputSchema,
   CreateSchemaOutputSchema,
   DropSchemaOutputSchema,

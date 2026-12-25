@@ -353,7 +353,7 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
     if (!codeMapOk) success = false;
   }
 
-  // [INVARIANT] `ok` reflects every tracked gate, so a partial run cannot mask a previously failed gate.
+  // [INVARIANT]: `ok` reflects every tracked gate, so a partial run cannot mask a previously failed gate.
   const overallOk = success && lintOk && typecheckOk && codeMapOk;
   console.log(success ? "Checks passed!" : "Checks failed!");
   writeFileSync(

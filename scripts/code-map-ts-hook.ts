@@ -1,5 +1,5 @@
 /**
- * [INTENT] Confined Node `registerHooks` TypeScript loader and bounded atomic file I/O for `update-code-map.ts`.
+ * [INTENT]: Confined Node `registerHooks` TypeScript loader and bounded atomic file I/O for `update-code-map.ts`.
  */
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -125,7 +125,7 @@ export function writeCodeMapAtomically(
 }
 
 /**
- * [BOUNDARY] Node native TypeScript type-stripping (`node scripts/update-code-map.ts`)
+ * [BOUNDARY]: Node native TypeScript type-stripping (`node scripts/update-code-map.ts`)
  * does not rewrite relative `./*.js` value specifiers or strip parameter properties
  * inside `src/`. Install an idempotent synchronous resolver + `esbuild` loader hook
  * confined strictly to canonical regular non-symlink `.ts` files inside `ROOT/src/`.

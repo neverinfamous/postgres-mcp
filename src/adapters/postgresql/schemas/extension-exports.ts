@@ -7,7 +7,7 @@
 
 // JSONB operation schemas
 export {
-  // Base schemas for MCP visibility (Split Schema pattern)
+  // Base schemas for MCP visibility (Dual-Schema pattern)
   JsonbExtractSchemaBase,
   JsonbSetSchemaBase,
   JsonbContainsSchemaBase,
@@ -112,7 +112,7 @@ export {
 
 // pgvector schemas
 export {
-  // Base schemas for MCP visibility (Split Schema pattern)
+  // Base schemas for MCP visibility (Dual-Schema pattern)
   VectorSearchSchemaBase,
   VectorCreateIndexSchemaBase,
   HybridSearchSchemaBase,
@@ -360,7 +360,7 @@ export {
   LtreeListColumnsOutputSchema,
   LtreeConvertColumnOutputSchema,
   LtreeCreateIndexOutputSchema,
-  // pgcrypto — Base schemas for MCP visibility (Split Schema pattern)
+  // pgcrypto — Base schemas for MCP visibility (Dual-Schema pattern)
   PgcryptoCreateExtensionSchemaBase,
   PgcryptoGenRandomUuidSchemaBase,
   PgcryptoHashSchemaBase,

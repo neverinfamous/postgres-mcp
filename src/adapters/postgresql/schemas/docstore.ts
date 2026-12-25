@@ -22,7 +22,7 @@ const coerceStrictBool = (val: unknown): unknown => {
 };
 
 // =============================================================================
-// Input Schemas (Split Schema pattern: Base for MCP, Preprocessed for handler)
+// Input Schemas (Dual-Schema pattern: Base for MCP, Preprocessed for handler)
 // =============================================================================
 
 /**

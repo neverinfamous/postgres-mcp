@@ -221,7 +221,6 @@ export async function validateNumericColumn(
   const typeRow = typeResult.rows?.[0];
 
   if (!typeRow) {
-    // Check if table exists
     const tableCheckQuery = `
       SELECT 1 FROM information_schema.tables
       WHERE table_schema = $1 AND table_name = $2

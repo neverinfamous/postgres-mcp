@@ -131,8 +131,7 @@ export function attachHttpMetricsListener(
 
 /**
  * Return true for read-only `/health` and `/metrics` scrapes (`GET`/`HEAD`)
- * eligible for rate-limit exemption when auth is disabled or a valid static
- * Bearer token is verified (OAuth JWKS verification remains rate-limited).
+ * by method and path only; auth/static-Bearer gating is enforced by `shouldEnforceRequestLimits`.
  */
 export function isRateLimitExemptMetricsRequest(
   req: IncomingMessage,

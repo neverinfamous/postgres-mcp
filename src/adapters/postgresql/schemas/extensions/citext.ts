@@ -61,17 +61,14 @@ export function preprocessCitextTableParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName -> table
   if (result["table"] === undefined && result["tableName"] !== undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Alias: col -> column
   if (result["col"] !== undefined && result["column"] === undefined) {
     result["column"] = result["col"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&

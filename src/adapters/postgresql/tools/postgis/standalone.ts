@@ -111,7 +111,6 @@ export function createGeometryBufferTool(
           response["simplified"] = true;
           response["simplifyTolerance"] = simplify;
 
-          // Check if simplification caused geometry to collapse to null
           if (row?.["buffer_geojson"] === null) {
             response["warning"] =
               `Simplification tolerance (${String(simplify)}m) is too high relative to buffer distance (${String(distance)}m). The geometry collapsed to null. Reduce simplify value or set simplify: 0 to disable.`;

@@ -56,7 +56,6 @@ export function createGeocodeTool(adapter: PostgresAdapter): ToolDefinition {
           srid,
         ]);
 
-        // Add note about SRID for non-4326 cases
         const row = result.rows?.[0];
         if (row === undefined) {
           return { success: true };

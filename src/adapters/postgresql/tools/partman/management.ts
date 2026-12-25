@@ -1,9 +1,9 @@
 /**
  * PostgreSQL pg_partman Extension Tools - Inspection
  *
- * [INTENT] Inspect pg_partman child partitions and part_config entries.
- * [SIDE-EFFECT] Executes read-only queries against `<partman>.show_partitions(...)` and `<partman>.part_config`.
- * [INVARIANT] Validates `limit` as a safe integer in `[1, 10_000]` and sanitizes parent table identifiers.
+ * [INTENT]: Inspect pg_partman child partitions and part_config entries.
+ * [SIDE-EFFECT]: Executes read-only queries against `<partman>.show_partitions(...)` and `<partman>.part_config`.
+ * [INVARIANT]: Validates `limit` as a safe integer in `[1, 10_000]` and sanitizes parent table identifiers.
  * 2 tools: show_partitions, show_config.
  */
 

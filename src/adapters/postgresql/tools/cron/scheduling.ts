@@ -76,14 +76,12 @@ export function createCronScheduleTool(
     description: `Schedule a new cron job. Supports standard cron syntax (e.g., "0 2 * * *" for 2 AM daily)
 or interval syntax (e.g., "30 seconds"). Note: pg_cron allows duplicate job names; use unique names to avoid confusion. Returns the job ID.`,
     group: "cron",
-    // Use base schema for MCP so properties are properly exposed
     inputSchema: CronScheduleSchemaBase,
     outputSchema: CronScheduleOutputSchema,
     annotations: write("Schedule Cron Job"),
     icons: getToolIcons("cron", write("Schedule Cron Job")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Use transformed schema with alias resolution for validation
         const { schedule, command, jobName } = CronScheduleSchema.parse(params);
 
         if (jobName !== undefined) {
@@ -140,14 +138,12 @@ export function createCronScheduleInDatabaseTool(
     description: `Schedule a cron job to run in a different database. Useful for cross-database
 maintenance tasks. Returns the job ID.`,
     group: "cron",
-    // Use base schema for MCP so properties are properly exposed
     inputSchema: CronScheduleInDatabaseSchemaBase,
     outputSchema: CronScheduleInDatabaseOutputSchema,
     annotations: write("Schedule Cron in Database"),
     icons: getToolIcons("cron", write("Schedule Cron in Database")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Use transformed schema with alias resolution for validation
         const { jobName, schedule, command, database, username, active } =
           CronScheduleInDatabaseSchema.parse(params);
 

@@ -5,7 +5,6 @@
  * 4 tools total.
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
@@ -31,7 +30,6 @@ import {
   ModifyDocSchemaBase,
   RemoveDocSchema,
   RemoveDocSchemaBase,
-  // Output schemas
   FindOutputSchema,
   AddDocOutputSchema,
   ModifyDocOutputSchema,
@@ -142,9 +140,6 @@ async function handleFind(
     const docs = (result.rows ?? []).map(normalizeFoundDoc);
     return { success: true, documents: docs, count: docs.length };
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_doc_find" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_doc_find" });
   }
 }
@@ -226,9 +221,6 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
         );
         return { success: true, inserted: jsonDocs.length };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_doc_add" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_doc_add" });
       }
     },
@@ -354,9 +346,6 @@ async function handleModify(
     const result = await adapter.executeQuery(query, allParams);
     return { success: true, modified: result.rowsAffected ?? 0 };
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, { tool: "pg_doc_modify" });
-    }
     return formatHandlerErrorResponse(err, { tool: "pg_doc_modify" });
   }
 }
@@ -427,9 +416,6 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
         const result = await adapter.executeQuery(query, whereParams);
         return { success: true, removed: result.rowsAffected ?? 0 };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, { tool: "pg_doc_remove" });
-        }
         return formatHandlerErrorResponse(err, { tool: "pg_doc_remove" });
       }
     },

@@ -25,7 +25,6 @@ import {
   PartmanCreateParentSchema,
   PartmanCreateParentSchemaBase,
   DEPRECATED_INTERVALS,
-  // Output schemas
   PartmanCreateExtensionOutputSchema,
   PartmanCreateParentOutputSchema,
 } from "../../schemas/index.js";

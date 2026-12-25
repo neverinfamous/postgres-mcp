@@ -491,10 +491,7 @@ export function validateAstAndExtractOffset(code: string): {
   return { error: null, autoReturnOffset };
 }
 
-/**
- * Validate user code AST in strict mode before execution in `isolated-vm`.
- * Returns `null` if valid, or a `SandboxResult` error payload on failure.
- */
+/** Validate user code AST in strict mode before execution in `isolated-vm`; returns `null` if valid or a `SandboxResult` error. */
 export function validateAstOrError(code: string): SandboxResult | null {
   return validateAstAndExtractOffset(code).error;
 }

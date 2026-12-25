@@ -185,7 +185,7 @@ export function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean 
 /**
  * Parse JSON string values for JSONB value parameters.
  * MCP clients may send objects as JSON strings.
- * [BOUNDARY] `exceedsJsonBracketDepth` runs pre-parse to prevent V8 `JSON.parse` stack overflow; `catch` rethrows `RangeError`/size/depth errors and falls back to raw strings on other parse errors.
+ * [BOUNDARY]: `exceedsJsonBracketDepth` runs pre-parse to prevent V8 `JSON.parse` stack overflow; `catch` rethrows `RangeError`/size/depth errors and falls back to raw strings on other parse errors.
  */
 export function parseJsonbValue(value: unknown): unknown {
   if (typeof value === "string") {

@@ -28,7 +28,7 @@ export function describeCacheKey(
   schemaName: string,
   tableName: string,
 ): string {
-  // JSON array encoding prevents cross-schema collisions on quoted identifiers containing '.'
+  // [INVARIANT]: JSON array encoding prevents cross-schema collisions on quoted identifiers containing '.'
   return `describe:${JSON.stringify([schemaName, tableName])}`;
 }
 

@@ -165,11 +165,9 @@ export function preprocessHypothesisParams(input: unknown): unknown {
   if (typeof result["testType"] === "string") {
     const normalized = result["testType"].toLowerCase().trim();
 
-    // t_test variants: t, ttest, t-test, t_test, T_TEST
     if (normalized === "t" || /^t[-_]?test$/.test(normalized)) {
       result["testType"] = "t_test";
     }
-    // z_test variants: z, ztest, z-test, z_test, Z_TEST
     else if (normalized === "z" || /^z[-_]?test$/.test(normalized)) {
       result["testType"] = "z_test";
     }

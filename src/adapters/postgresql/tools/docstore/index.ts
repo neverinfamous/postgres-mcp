@@ -41,7 +41,6 @@ export function getDocStoreTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createListCollectionsTool,
   createCreateCollectionTool,

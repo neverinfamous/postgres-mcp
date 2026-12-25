@@ -208,27 +208,27 @@ export {
   CreateSchemaSchema,
   DropSchemaSchemaBase,
   DropSchemaSchema,
-  // Sequence schemas - Split Schema pattern for MCP visibility
+  // Sequence schemas - Dual-Schema pattern for MCP visibility
   CreateSequenceSchemaBase,
   CreateSequenceSchema,
   DropSequenceSchemaBase,
   DropSequenceSchema,
   ListSequencesSchemaBase,
   ListSequencesSchema,
-  // View schemas - Split Schema pattern for MCP visibility
+  // View schemas - Dual-Schema pattern for MCP visibility
   CreateViewSchemaBase,
   CreateViewSchema,
   DropViewSchemaBase,
   DropViewSchema,
   ListViewsSchemaBase,
   ListViewsSchema,
-  // List functions schemas - Split Schema pattern for MCP visibility
+  // List functions schemas - Dual-Schema pattern for MCP visibility
   ListFunctionsSchemaBase,
   ListFunctionsSchema,
-  // List triggers schemas - Split Schema pattern for MCP visibility
+  // List triggers schemas - Dual-Schema pattern for MCP visibility
   ListTriggersSchemaBase,
   ListTriggersSchema,
-  // List constraints schemas - Split Schema pattern for MCP visibility
+  // List constraints schemas - Dual-Schema pattern for MCP visibility
   ListConstraintsSchemaBase,
   ListConstraintsSchema,
   // Output schemas

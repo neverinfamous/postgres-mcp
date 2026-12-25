@@ -197,7 +197,6 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("jsonb", readOnly("JSONB Keys")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Parse with preprocess schema to resolve aliases (tableName→table, col→column, filter→where)
         const parsed = JsonbKeysSchema.parse(params);
         const table = parsed.table;
         const column = parsed.column;
@@ -241,7 +240,6 @@ export function createJsonbKeysTool(adapter: PostgresAdapter): ToolDefinition {
         };
         return response;
       } catch (error: unknown) {
-        // Improve error for array columns
         if (
           error instanceof Error &&
           error.message.includes("cannot call jsonb_object_keys")
@@ -275,7 +273,6 @@ export function createJsonbTypeofTool(
     icons: getToolIcons("jsonb", readOnly("JSONB Typeof")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        // Parse with preprocess schema to resolve aliases (tableName→table, col→column, filter→where)
         const parsed = JsonbTypeofSchema.parse(params);
         const table = parsed.table;
         const column = parsed.column;

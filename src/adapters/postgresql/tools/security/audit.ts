@@ -24,7 +24,6 @@ import {
   FirewallStatusSchema,
   FirewallRulesSchemaBase,
   FirewallRulesSchema,
-  // Output schemas
   SecurityAuditOutputSchema,
   FirewallStatusOutputSchema,
   FirewallRulesOutputSchema,

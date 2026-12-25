@@ -1,9 +1,9 @@
 /**
  * PostgreSQL pg_partman Extension Tools - Maintenance
  *
- * [INTENT] Execute pg_partman partition maintenance for a single parent table or all managed sets.
- * [SIDE-EFFECT] Invokes `<partman>.run_maintenance(...)` on PostgreSQL and emits progress notifications.
- * [INVARIANT] Sanitizes parent table identifiers, fences untrusted PG error reasons per response nonce,
+ * [INTENT]: Execute pg_partman partition maintenance for a single parent table or all managed sets.
+ * [SIDE-EFFECT]: Invokes `<partman>.run_maintenance(...)` on PostgreSQL and emits progress notifications.
+ * [INVARIANT]: Sanitizes parent table identifiers, fences untrusted PG error reasons per response nonce,
  * and stops gracefully when the request abort signal fires.
  */
 

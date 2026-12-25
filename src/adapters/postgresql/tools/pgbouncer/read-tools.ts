@@ -134,7 +134,7 @@ export function createPgBouncerClientsTool(adapter: PostgresAdapter): ToolDefini
       try {
         const { database, user, state, limit = 50 } =
           PgBouncerClientsSchema.parse(params);
-        // [BOUNDARY]: Fetch unfenced rows so filtering/redaction runs before single-nonce response fencing.
+        // [BOUNDARY]: Fetch unfenced rows so filtering runs before single-nonce response fencing.
         const rawRows = await executePgBouncerCommand(
           adapter,
           "SHOW CLIENTS",

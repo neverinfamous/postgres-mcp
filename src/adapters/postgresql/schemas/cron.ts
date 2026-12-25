@@ -466,7 +466,6 @@ export const CronCleanupHistorySchema = z.preprocess(
       jobId: z.unknown().optional(),
     })
     .transform((data, ctx) => {
-      // Coerce jobId through CoercibleJobId for type safety
       const rawJobId = data.jobId;
       let parsedJobId: number | undefined;
       if (rawJobId !== undefined && rawJobId !== null) {

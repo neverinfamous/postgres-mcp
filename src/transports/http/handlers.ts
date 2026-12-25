@@ -7,9 +7,6 @@
 import type { ServerResponse } from "node:http";
 import type { OAuthResourceServer } from "../../auth/oauth-resource-server.js";
 
-/**
- * Handle protected resource metadata endpoint
- */
 export function handleProtectedResourceMetadata(
   res: ServerResponse,
   resourceServer?: OAuthResourceServer,
@@ -33,9 +30,6 @@ export function handleProtectedResourceMetadata(
   res.end(isHead ? undefined : body);
 }
 
-/**
- * Handle health check endpoint
- */
 export function handleHealthCheck(
   res: ServerResponse,
   oauthEnabled: boolean,

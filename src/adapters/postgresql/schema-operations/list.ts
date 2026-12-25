@@ -88,7 +88,6 @@ export async function queryAllIndexes(
   cache: CacheHelpers,
   schema?: string,
 ): Promise<IndexInfo[]> {
-  // Check cache first
   const cacheKey = schema !== undefined ? `all_indexes:${schema}` : "all_indexes";
   const cached = cache.getCached(cacheKey);
   if (isIndexInfoArray(cached)) return cached;
@@ -219,7 +218,6 @@ export async function queryListTables(
   executeQuery: QueryExecutor,
   cache: CacheHelpers,
 ): Promise<TableInfo[]> {
-  // Performance optimization: return cached result if within TTL
   const cached = cache.getCached("list_tables");
   if (isTableInfoArray(cached)) return cached;
 

@@ -35,7 +35,6 @@ function preprocessCreateSchemaParams(input: unknown): unknown {
   return result;
 }
 
-// Full schema parsed inside the handler
 export const CreateSchemaSchema = z
   .preprocess(preprocessCreateSchemaParams, CreateSchemaSchemaBase)
   .transform((data) => ({
@@ -55,7 +54,6 @@ export const DropSchemaSchemaBase = z.object({
   ifExists: z.boolean().optional().describe("Use IF EXISTS"),
 });
 
-// Full schema parsed inside the handler
 export const DropSchemaSchema = z
   .preprocess(preprocessCreateSchemaParams, DropSchemaSchemaBase)
   .refine((data) => typeof data.name === "string" && data.name.length > 0, {

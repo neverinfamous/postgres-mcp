@@ -99,7 +99,7 @@ function isCatalogStubAdapter(value: unknown): value is PostgresAdapter {
 }
 
 /**
- * [BOUNDARY] Null-prototype stub exposing only synchronous catalog getters read
+ * [BOUNDARY]: Null-prototype stub exposing only synchronous catalog getters read
  * during prompt/resource factory construction while failing closed on DB queries.
  */
 function createCatalogStubAdapter(): PostgresAdapter {

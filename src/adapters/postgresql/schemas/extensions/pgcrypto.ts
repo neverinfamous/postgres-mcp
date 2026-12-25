@@ -122,7 +122,6 @@ export const PgcryptoEncryptSchemaBase = z.object({
 
 export const PgcryptoEncryptSchema = PgcryptoEncryptSchemaBase.transform(
   (data) => {
-    // Handle alias: key -> password
     const resolvedPassword = data.password ?? data.key;
     return {
       ...data,
@@ -163,7 +162,6 @@ export const PgcryptoDecryptSchemaBase = z.object({
 
 export const PgcryptoDecryptSchema = PgcryptoDecryptSchemaBase.transform(
   (payload) => {
-    // Handle aliases
     const resolvedData = payload.data ?? payload.encryptedData;
     const resolvedPassword = payload.password ?? payload.key;
     return {

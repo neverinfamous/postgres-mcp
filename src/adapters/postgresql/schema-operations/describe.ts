@@ -349,7 +349,6 @@ export async function queryDescribeTable(
   tableName: string,
   schemaName = "public",
 ): Promise<TableInfo> {
-  // Performance optimization: return cached result if within TTL
   const cacheKey = describeCacheKey(schemaName, tableName);
   const cached = cache.getCached(cacheKey);
   if (isTableInfo(cached)) return cached;

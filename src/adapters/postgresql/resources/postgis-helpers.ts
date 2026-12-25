@@ -83,8 +83,8 @@ export function createEmptyPostgisData(): PostgisResourceData {
 }
 
 /**
- * [INTENT] Identify spatial columns on larger tables lacking a spatial index (callers pre-filter `indexes` to GiST/SP-GiST/BRIN).
- * [INVARIANT] Keys use JSON.stringify([schema, table, column]) to avoid delimiter collisions.
+ * [INTENT]: Identify spatial columns on larger tables lacking a spatial index (callers pre-filter `indexes` to GiST/SP-GiST/BRIN).
+ * [INVARIANT]: Keys use JSON.stringify([schema, table, column]) to avoid delimiter collisions.
  */
 export function findUnindexedSpatialColumns(
   spatialColumns: readonly SpatialColumn[],
@@ -148,7 +148,7 @@ export function findUnindexedSpatialColumns(
 }
 
 /**
- * [INTENT] Populate human- and agent-readable PostGIS index, type, and SRID guidance.
+ * [INTENT]: Populate human- and agent-readable PostGIS index, type, and SRID guidance.
  */
 export function populatePostgisRecommendations(
   result: PostgisResourceData,
@@ -230,8 +230,8 @@ export function populatePostgisRecommendations(
 }
 
 /**
- * [INTENT] Fence all catalog-derived metadata, SQL expressions, and errors with a single per-response nonce.
- * [BOUNDARY] Returns a new object without mutating the input record.
+ * [INTENT]: Fence all catalog-derived metadata, SQL expressions, and errors with a single per-response nonce.
+ * [BOUNDARY]: Returns a new object without mutating the input record.
  */
 export function fencePostgisResult(
   result: PostgisResourceData,

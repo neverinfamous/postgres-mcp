@@ -5,7 +5,6 @@
  * 4 tools total.
  */
 
-import { ZodError } from "zod";
 import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
@@ -38,7 +37,6 @@ import {
   DropCollectionSchemaBase,
   CollectionInfoSchema,
   CollectionInfoSchemaBase,
-  // Output schemas
   ListCollectionsOutputSchema,
   CreateCollectionOutputSchema,
   DropCollectionOutputSchema,
@@ -127,11 +125,6 @@ export function createListCollectionsTool(
           count: collections.length,
         };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_list_collections",
-          });
-        }
         return formatHandlerErrorResponse(err, {
           tool: "pg_doc_list_collections",
         });
@@ -423,11 +416,6 @@ async function handleCollectionInfo(
 
     return await fetchCollectionStats(adapter, collection, schema);
   } catch (err) {
-    if (err instanceof ZodError) {
-      return formatHandlerErrorResponse(err, {
-        tool: "pg_doc_collection_info",
-      });
-    }
     return formatHandlerErrorResponse(err, {
       tool: "pg_doc_collection_info",
     });

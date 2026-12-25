@@ -5,7 +5,6 @@
  * bounded so callers cannot pin PostgreSQL backend CPU cores via extreme salt/S2K costs.
  */
 
-// [BOUNDARY]: Cap bcrypt/xdes/sha-crypt/S2K work factors so read-scoped callers cannot pin a backend CPU core.
 export const MAX_BF_ITERATIONS = 16;
 export const MAX_XDES_ITERATIONS = 100_000;
 export const MAX_SHA_CRYPT_ROUNDS = 100_000;

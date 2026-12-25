@@ -368,9 +368,6 @@ async function handleStatsTimeSeries(
   }
 }
 
-/**
- * Time series analysis
- */
 export function createStatsTimeSeriesTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

@@ -30,7 +30,6 @@ import {
   EncryptionStatusSchema,
   PasswordValidateSchemaBase,
   PasswordValidateSchema,
-  // Output schemas
   SSLStatusOutputSchema,
   EncryptionStatusOutputSchema,
   PasswordValidateOutputSchema,

@@ -160,7 +160,7 @@ function buildUnusedIndexesFilters(parsed: {
 }
 
 /**
- * [BOUNDARY][INVARIANT] Validates index analysis `limit` as a safe integer in `0..10_000`.
+ * [BOUNDARY]: Validates index analysis `limit` as a safe integer in `0..10_000`.
  * `0` is a sentinel mapped to the `10_000` hard cap (not 0 rows or unbounded) to prevent
  * unbounded query allocations.
  */

@@ -44,7 +44,6 @@ export function getSecurityTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createSecurityAuditTool,
   createSecurityFirewallStatusTool,

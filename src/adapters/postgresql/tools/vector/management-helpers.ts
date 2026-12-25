@@ -112,9 +112,9 @@ export function buildReducedTableRows(
 }
 
 /**
- * [INVARIANT] Safe scalar primitives (`null`, `undefined`, `number`, `boolean`,
+ * [INVARIANT]: Safe scalar primitives (`null`, `undefined`, `number`, `boolean`,
  * `bigint`) return `undefined` so callers pass them through unfenced.
- * [BOUNDARY] `Uint8Array` values are capped at a 64-byte hex preview; objects/arrays
+ * [BOUNDARY]: `Uint8Array` values are capped at a 64-byte hex preview; objects/arrays
  * fall back to `"[unserializable]"` if JSON serialization fails or returns `undefined`.
  */
 function serializeUntrustedRowId(id: unknown): string | undefined {
@@ -150,9 +150,9 @@ function serializeUntrustedRowId(id: unknown): string | undefined {
 }
 
 /**
- * [INTENT] Fence string and non-primitive `idColumn` values returned by table-mode dimension
+ * [INTENT]: Fence string and non-primitive `idColumn` values returned by table-mode dimension
  * reduction using one shared per-response 128-bit nonce across all rows.
- * [BOUNDARY] Raw serialized text is sliced to 8192 chars before `sanitizeLogText`,
+ * [BOUNDARY]: Raw serialized text is sliced to 8192 chars before `sanitizeLogText`,
  * then truncated to 1024 chars inside `fenceUntrustedContent`.
  */
 export function fenceReducedRowIds(

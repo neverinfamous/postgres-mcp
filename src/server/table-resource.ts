@@ -91,7 +91,7 @@ function pushRawMetadata(buf: RawMetadataBuffer, text: string): void {
   buf.chars += slice.length + 1;
 }
 
-// [INVARIANT][BOUNDARY] These fields hold SQL expressions/DDL whose literals and comments
+// [INVARIANT]: These fields hold SQL expressions/DDL whose literals and comments
 // must be stripped via redactPgSqlLiterals() before fenceUntrustedContent(..., 4096) to
 // prevent secret/PII leakage (including partitionKey and index predicate).
 const SQL_EXPR_METADATA_KEYS = new Set([
@@ -129,7 +129,7 @@ function fenceRecordFields(
 }
 
 /**
- * [BOUNDARY] Set `redactSqlExpr` to `true` for expression-capable arrays such as
+ * [BOUNDARY]: Set `redactSqlExpr` to `true` for expression-capable arrays such as
  * `indexes[].columns`; leave `false` only for plain identifier arrays (`primaryKey`,
  * `constraints[].columns`).
  */

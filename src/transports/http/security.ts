@@ -171,7 +171,7 @@ function extractForwardedClientIp(
 
 /**
  * Extract the client IP address from the request.
- * [BOUNDARY] Honors `X-Forwarded-For` only when `trustProxy` is enabled AND
+ * [BOUNDARY]: Honors `X-Forwarded-For` only when `trustProxy` is enabled AND
  * the direct TCP peer (`req.socket?.remoteAddress`) is defined and matches
  * `isPrivateOrReservedIp(peer)` — non-private direct peers cannot spoof
  * forwarded headers even when `trustProxy` is true. When `trustProxyHops` is a

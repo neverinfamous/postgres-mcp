@@ -180,7 +180,7 @@ function buildForValuesClause(result: Record<string, unknown>): void {
   }
 
   if (result["isDefault"] === true) {
-    // [INVARIANT] Sentinel string consumed by partitioning handlers to emit DEFAULT instead of FOR VALUES
+    // [INVARIANT]: Sentinel string consumed by partitioning handlers to emit DEFAULT instead of FOR VALUES
     result["forValues"] = "__DEFAULT__";
   }
 }

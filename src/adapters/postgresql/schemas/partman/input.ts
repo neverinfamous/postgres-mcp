@@ -75,7 +75,7 @@ export const DEPRECATED_INTERVALS: Record<string, string> = {
 };
 
 /**
- * Preprocess partman aliases (`table`/`parent`/`name` -> `parentTable`, `column`/`control`/`partitionColumn` -> `controlColumn`, `target` -> `parentTable`, `partitionInterval`, `keepTable`) and auto-prefix `public.` on unqualified `parentTable`.
+ * Preprocess partman aliases (`table`/`parent`/`name` -> `parentTable`, `column`/`control`/`partitionColumn` -> `controlColumn`, `target` -> `targetTable`, `partitionInterval`, `keepTable`) and auto-prefix `public.` on unqualified `parentTable`.
  */
 function preprocessPartmanParams(input: unknown): unknown {
   if (!isRecord(input)) {
