@@ -542,7 +542,11 @@ describe("HttpTransport", () => {
   describe("handleRequest", () => {
     it("should handle OPTIONS preflight requests", async () => {
       const transport = new HttpTransport({ port: 3000 });
-      const req = createMockRequest({ method: "OPTIONS", url: "/messages" });
+      const req = createMockRequest({
+        method: "OPTIONS",
+        url: "/messages",
+        headers: { host: "localhost:3000" },
+      });
       const res = createMockResponse();
 
       const handleRequest = (

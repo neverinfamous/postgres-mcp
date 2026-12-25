@@ -10,7 +10,6 @@ import type { Client } from "@modelcontextprotocol/client";
 import {
   createClient,
   callToolAndParse,
-  callToolRaw,
   expectSuccess,
 } from "./helpers.js";
 
@@ -41,10 +40,11 @@ test.describe("Payload Contracts: Replication", () => {
     expect(typeof payload.activeCount).toBe("number");
     expect(typeof payload.inactiveCount).toBe("number");
 
-    const bad = await callToolRaw(client, "pg_replication_slots", {
+    const bad = await callToolAndParse(client, "pg_replication_slots", {
       slotType: "invalid",
     });
-    expect(bad.isError).toBe(true);
+    expect(bad.success).toBe(false);
+    expect(bad.code).toBe("VALIDATION_ERROR");
   });
 
   test("pg_wal_status returns WAL and archiver telemetry", async () => {
