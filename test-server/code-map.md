@@ -255,7 +255,7 @@ src/
 │       │   └── index.ts            # Barrel
 │       ├── schemas/                # Zod schemas (see § below)
 │       ├── prompts/                # MCP prompts (see § Prompts below)
-│       ├── resources/              # MCP data resources (see § Resources below)
+│       ├── resources/              # MCP data resources (see § Resources below; helpers: vector-helpers.ts, postgis-helpers.ts)
 │       └── tools/                  # Tool handler files (see § Handler → Tool Mapping below)
 ```
 
@@ -413,7 +413,8 @@ Each handler file registers tools with `group` labels.
 |                   | `cron/management.ts`                 | 2     | `pg_cron_alter_job`, `pg_cron_cleanup_history`                                                                                                                                                                                   |
 |                   | `cron/management-queries.ts`         | 2     | `pg_cron_list_jobs`, `pg_cron_job_run_details`                                                                                                                                                                                   |
 | **partman**       | `partman/create.ts`                  | 2     | `pg_partman_create_extension`, `pg_partman_create_parent`                                                                                                                                                                        |
-|                   | `partman/management.ts`              | 3     | `pg_partman_run_maintenance`, `pg_partman_show_partitions`, `pg_partman_show_config`                                                                                                                                             |
+|                   | `partman/management.ts`              | 2     | `pg_partman_show_partitions`, `pg_partman_show_config`                                                                                                                                                                           |
+|                   | `partman/maintenance.ts`             | 1     | `pg_partman_run_maintenance`                                                                                                                                                                                                     |
 |                   | `partman/retention.ts`               | 1     | `pg_partman_set_retention`                                                                                                                                                                                                       |
 |                   | `partman/health-analysis.ts`         | 2     | `pg_partman_undo_partition`, `pg_partman_analyze_partition_health`                                                                                                                                                               |
 |                   | `partman/operations.ts`              | 2     | `pg_partman_check_default`, `pg_partman_partition_data`                                                                                                                                                                          |
@@ -471,6 +472,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `core-exports.ts`                                                                                                                                         | Core schema barrel exports                                                        |
 | `extension-exports.ts`                                                                                                                                    | Extension schema barrel exports                                                   |
 | `error-response-fields.ts`                                                                                                                                | Shared `ErrorResponseFields` — merged into output schemas via `.extend()`         |
+| `prototype-guard.ts`                                                                                                                                      | Zod `z.record()` prototype-pollution key guard                                    |
 | `core/queries.ts`                                                                                                                                         | Core read/write query schemas                                                     |
 | `core/reference-helpers.ts`                                                                                                                               | Core reference & identifier validation helpers                                    |
 | `core/transactions.ts`                                                                                                                                    | Transaction schemas                                                               |
@@ -485,6 +487,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `extensions/ltree.ts`                                                                                                                                     | Ltree schemas                                                                     |
 | `extensions/ltree-output.ts`                                                                                                                              | Ltree output schemas                                                              |
 | `extensions/pgcrypto.ts`                                                                                                                                  | pgcrypto schemas                                                                  |
+| `extensions/pgcrypto-bounds.ts`                                                                                                                           | pgcrypto CPU work-factor & PGP option bounds                                      |
 | `extensions/kcache.ts`                                                                                                                                    | pg_stat_kcache schemas                                                            |
 | `extensions/shared.ts`                                                                                                                                    | Shared extension schemas                                                          |
 | `stats/base-schemas.ts`                                                                                                                                   | Statistics base schemas                                                           |

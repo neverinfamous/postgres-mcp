@@ -70,7 +70,7 @@ flowchart LR
 | :--- | :--- | :--- |
 | [gatekeeper.yml](gatekeeper.yml) | `push` to `main` / tag `v*` | Orchestrates parallel CI and security fan-out (`lint`, `codeql`, `secrets`, `trivy`) and gates `docker-publish` strictly on `refs/tags/v*` when all four gates pass |
 | [lint-and-test.yml](lint-and-test.yml) | PR to `main` / `workflow_call` | ESLint, strict `typecheck`, `build`, Vitest unit tests (Node 24.x & 26.x), `pnpm audit`, and container HTTP smoke test (`ALLOWED_IO_ROOTS=/tmp`) |
-| [e2e.yml](e2e.yml) | `workflow_dispatch` / `workflow_call` | Full Playwright E2E suite against stock `postgres:17` |
+| [e2e.yml](e2e.yml) | `workflow_dispatch` / `workflow_call` | Full Playwright E2E suite against stock `postgres:17.9` |
 
 ### Security Scanning
 
@@ -111,7 +111,7 @@ push tag v*
         docker-publish.yml (pre-push scan -> smoke-test -> multi-arch amd64/arm64 -> push)
               │
               ▼
-        publish-npm.yml (npm publish --provenance via OIDC)
+        publish-npm.yml (pnpm publish --provenance via OIDC)
 ```
 
 ---

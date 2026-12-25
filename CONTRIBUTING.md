@@ -192,7 +192,7 @@ Error logic should leverage the `PostgresMcpError` hierarchy (e.g., `ValidationE
 ### Input Validation
 
 - All parameters are validated via **Zod schemas** with explicit coercion controls (e.g., `z.preprocess(coerceNumber, z.number().optional())` instead of aggressive `z.coerce.number()`)
-- Output schemas are strictly defined to guarantee AI agents receive deterministic P154-compliant structures (using `openWorldHint: false`)
+- Output schemas are strictly defined to guarantee AI agents receive deterministic P154-compliant structures (explicitly setting `openWorldHint`: `false` for database/local tools, `true` for external network APIs such as Patroni)
 - Invalid inputs must return structured errors, automatically handled by `formatHandlerErrorResponse()` without raw Zod validation messages
 - SQL injection is prevented via **parameter binding** — never interpolate user input into SQL strings
 

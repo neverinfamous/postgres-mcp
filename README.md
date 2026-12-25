@@ -451,7 +451,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 | `MCP_AUTH_TOKEN`                   | —           | Simple bearer token for HTTP (and stdio `/metrics`) auth                                    | `--auth-token`                     |
 | `LOG_LEVEL`                        | `info`      | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` | `--log-level`                  |
 | `METADATA_CACHE_TTL_MS`            | `30000`     | Schema cache TTL (ms)                                                                       | —                                  |
-| `POSTGRES_TOOL_FILTER`             | —           | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`; library `TOOL_FILTER`) | `--tool-filter`                    |
+| `POSTGRES_TOOL_FILTER`             | —           | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`)                       | `--tool-filter`                    |
 | `MCP_RATE_LIMIT_MAX`               | `100`       | Rate limit per IP per 1-minute (`60000` ms) window                                          | —                                  |
 | `MCP_REQUEST_TIMEOUT`              | `120000`    | HTTP request timeout (ms, 120s) for Slowloris protection                                    | —                                  |
 | `MCP_HEADERS_TIMEOUT`              | `66000`     | HTTP headers timeout (ms, 66s)                                                              | —                                  |

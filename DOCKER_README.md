@@ -172,7 +172,7 @@ Add this to your MCP client config (e.g., `~/.cursor/mcp.json` for Cursor):
 | `ALLOW_COPY_PROGRAM` | `false` | Permit PostgreSQL `COPY ... TO/FROM PROGRAM` statements |
 | `LOG_LEVEL` | `info` | RFC 5424 level: `debug`, `info`, `notice`, `warning`, `error`, `critical`, `alert`, `emergency` |
 | `METADATA_CACHE_TTL_MS` | `30000` | Schema cache TTL (ms) |
-| `POSTGRES_TOOL_FILTER` | — | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`; library `TOOL_FILTER`) |
+| `POSTGRES_TOOL_FILTER` | — | Tool filter preset, meta-group, or +/- rules (also `MCP_TOOL_FILTER`) |
 | `MCP_RATE_LIMIT_MAX` | `100` | Rate limit per IP per 1-minute window |
 | `MCP_REQUEST_TIMEOUT` | `120000` | HTTP request timeout (ms, 120s) for Slowloris protection |
 | `MCP_HEADERS_TIMEOUT` | `66000` | HTTP headers timeout (ms, 66s) |
