@@ -25,6 +25,19 @@ export interface HttpShutdownDeps {
   sharedSubscriptionManager: SubscriptionManager;
 }
 
+async function runCodeModeCleanup(
+  onError: (error: unknown) => void,
+): Promise<void> {
+  try {
+    const { cleanupCodeMode } = await import(
+      "../adapters/postgresql/tools/codemode/index.js"
+    );
+    cleanupCodeMode();
+  } catch (error: unknown) {
+    onError(error);
+  }
+}
+
 export function registerStdioSignalShutdown(
   server: PostgresMcpServer,
   adapter: PostgresAdapter,
@@ -47,6 +60,13 @@ export function registerStdioSignalShutdown(
           error: sanitizeLogText(rawMsg),
         });
       }
+      await runCodeModeCleanup((error) => {
+        exitCode = 1;
+        const rawMsg = error instanceof Error ? error.message : String(error);
+        logger.error("Error cleaning up Code Mode during shutdown", {
+          error: sanitizeLogText(rawMsg),
+        });
+      });
       try {
         await adapter.disconnect();
       } catch (error: unknown) {
@@ -168,6 +188,10 @@ async function runHttpShutdownSequence(
       recordTeardownFailure("systemDb.close", error);
     }
   }
+
+  await runCodeModeCleanup((error) => {
+    recordTeardownFailure("cleanupCodeMode", error);
+  });
 
   try {
     await deps.adapter.disconnect();

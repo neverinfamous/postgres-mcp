@@ -373,6 +373,7 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
         const algorithm =
           salt.startsWith("$2a$") ||
           salt.startsWith("$2b$") ||
+          salt.startsWith("$2x$") ||
           salt.startsWith("$2y$")
             ? "bcrypt"
             : salt.startsWith("$5$")

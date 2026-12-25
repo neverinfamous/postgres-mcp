@@ -14,8 +14,12 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { formatHandlerErrorResponse } from "./error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataSqlExpr } from "../../metadata-fencing.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import {
   AnalyzeWorkloadIndexesSchemaBase,
   AnalyzeWorkloadIndexesSchema,
@@ -60,12 +64,13 @@ function buildWorkloadRecommendations(
     const query = asString(row["query"]);
     const rec = recommendIndexForQuery(query.toLowerCase());
     if (rec !== "") {
+      const redacted = sanitizeLogText(redactPgSqlLiterals(query));
       const preview =
-        query.length > previewLen
-          ? query.substring(0, previewLen) + "\u2026"
-          : query;
+        redacted.length > previewLen
+          ? redacted.substring(0, previewLen) + "\u2026"
+          : redacted;
       recommendations.push({
-        query: fenceMetadataSqlExpr(preview, nonce),
+        query: fenceUntrustedContent(preview, 1024, nonce),
         avgTimeMs: asNumber(row["avg_time_ms"]),
         calls: asNumber(row["calls"]),
         recommendation: rec,
@@ -103,7 +108,7 @@ async function handleAnalyzeWorkloadIndexes(
 
   const result = await adapter.executeQuery(
     `SELECT
-        query,
+        LEFT(query, 4096) as query,
         calls,
         mean_exec_time::numeric(10,2) as avg_time_ms,
         (total_exec_time / 1000)::numeric(10,2) as total_time_sec,

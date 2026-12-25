@@ -143,7 +143,8 @@ function buildCreatePartitionedTableSql(
     "partitionKey",
     { allowNextval: false },
   );
-  const resolvedSchema = schema && schema.trim() !== "" ? schema : "public";
+  const resolvedSchema =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
   const tableName = sanitizeTableName(resolvedName, resolvedSchema);
   return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy} (${resolvedPartitionKey})`;
 }

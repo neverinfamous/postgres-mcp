@@ -276,13 +276,13 @@ ${SANDBOX_ESC_REDACT_JS}
       return nullProto({ __isIsolateSuccess: true });
     }
     if (rawStr.length > maxSize) {
-      const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
+      const previewSlice = strSlice(redactPreviewStr(strSlice(rawStr, 0, 1256)), 0, 1000) + "...";
       return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(rawStr.length, maxSize, previewSlice) });
     }
     if (rawStr.length * 3 > maxSize) {
       const byteSize = utf8ByteLength(rawStr, maxSize);
       if (byteSize > maxSize) {
-        const previewSlice = redactPreviewStr(strSlice(rawStr, 0, 1000)) + "...";
+        const previewSlice = strSlice(redactPreviewStr(strSlice(rawStr, 0, 1256)), 0, 1000) + "...";
         return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(byteSize, maxSize, previewSlice) });
       }
     }

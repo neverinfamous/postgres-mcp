@@ -7,22 +7,10 @@
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
+import { coerceLimitFallback } from "./performance-coerce.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
-
-/**
- * Coerce string-typed numbers to actual numbers for z.preprocess().
- * Returns undefined for non-numeric strings so .optional() defaults kick in.
- * Prevents NaN leaking into SQL via z.coerce.number().
- */
-const coerceNumber = (val: unknown): unknown => {
-  if (typeof val !== "string") return val;
-  const trimmed = val.trim();
-  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : undefined;
-};
 
 /**
  * Preprocess explain params to normalize aliases.
@@ -125,7 +113,7 @@ export const IndexStatsSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -148,7 +136,7 @@ export const TableStatsSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -166,7 +154,7 @@ export const VacuumStatsSchema = z.preprocess(
   z.object({
     schema: z.string().optional(),
     table: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -187,7 +175,7 @@ export const StatStatementsSchemaBase = z.object({
 export const StatStatementsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
     orderBy: z.string().optional(),
     truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
   }),
@@ -213,7 +201,7 @@ export const StatActivitySchema = z.preprocess(
   z.object({
     includeIdle: z.boolean().optional(),
     truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -233,7 +221,7 @@ export const QueryPlanStatsSchemaBase = z.object({
 export const QueryPlanStatsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
     truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
   }),
 );
@@ -253,7 +241,7 @@ export const LocksSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     showBlocked: z.boolean().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 
@@ -274,7 +262,7 @@ export const BloatCheckSchema = z.preprocess(
   z.object({
     table: z.string().optional(),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(100).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(100).optional()),
   }),
 );
 
@@ -316,7 +304,7 @@ export const SeqScanTablesSchema = z.preprocess(
   z.object({
     minScans: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(1_000_000_000).refine(Number.isSafeInteger).optional()),
     schema: z.string().optional(),
-    limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
+    limit: z.preprocess(coerceLimitFallback, z.number().int().min(0).max(10_000).optional()),
   }),
 );
 

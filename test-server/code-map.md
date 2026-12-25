@@ -213,6 +213,7 @@ src/
 │   ├── sandbox-ivm-redact.ts       # Sandbox error/output credential redaction helpers
 │   ├── sandbox-ivm-runner.ts       # Bounded RPC dispatch (200 calls / 2 MiB / 16 concurrent)
 │   ├── sandbox-factory.ts          # Mode validator ("isolate" only; rejects vm/worker fail-closed)
+│   ├── ast-constant-eval.ts        # Static string eval & fn/block var-shadowing scope undo helpers
 │   ├── ast-validator.ts            # Acorn AST security validator (500-entry LRU cache)
 │   ├── auto-return.ts              # Last-expression auto-return transform (IIFE helper)
 │   ├── progress-context.ts         # Hardened Code Mode reportProgress notification bridge
@@ -518,7 +519,7 @@ Per-group Zod schema files (unlike mysql-mcp's monolithic 72KB file):
 | `vector/input-primitives.ts`                                                                                                                              | Shared vector primitive and validation schemas                                    |
 | `vector/output.ts`                                                                                                                                        | Vector output schemas                                                             |
 | `vector/output-analysis.ts`                                                                                                                               | Vector analysis, clustering, and dimension-reduction output schemas               |
-| Plus: `admin-insights.ts`, `admin.ts`, `backup-output.ts`, `backup.ts`, `cron-output.ts`, `cron.ts`, `docstore.ts`, `ecosystem-exports.ts`, `monitoring-output.ts`, `monitoring.ts`, `patroni.ts`, `performance-input-extra.ts`, `performance-output-core.ts`, `performance-output-diagnostics.ts`, `performance.ts`, `pgbackrest.ts`, `pgbouncer.ts`, `replication.ts`, `roles-output.ts`, `roles.ts`, `schema-mgmt-list.ts`, `schema-mgmt-output.ts`, `schema-mgmt.ts`, `security.ts`, `server-admin.ts`, `text-search-output.ts`, `text-search.ts`, `versioning.ts` |
+| Plus: `admin-insights.ts`, `admin.ts`, `backup-output.ts`, `backup.ts`, `cron-output.ts`, `cron.ts`, `docstore.ts`, `ecosystem-exports.ts`, `monitoring-output.ts`, `monitoring.ts`, `patroni.ts`, `performance-coerce.ts`, `performance-input-extra.ts`, `performance-output-core.ts`, `performance-output-diagnostics.ts`, `performance.ts`, `pgbackrest.ts`, `pgbouncer.ts`, `replication.ts`, `roles-output.ts`, `roles.ts`, `schema-mgmt-list.ts`, `schema-mgmt-output.ts`, `schema-mgmt.ts`, `security.ts`, `server-admin.ts`, `text-search-output.ts`, `text-search.ts`, `versioning.ts` |
 
 ---
 

@@ -28,6 +28,9 @@ export interface LoadBadgeMetricsOptions {
   rootDir?: string | undefined;
   argv?: readonly string[] | undefined;
   env?: NodeJS.ProcessEnv | undefined;
+  coverageOnly?: boolean | undefined;
+  e2eOnly?: boolean | undefined;
+  allowPartial?: boolean | undefined;
 }
 
 export interface BadgeMetrics {
@@ -273,8 +276,9 @@ export function loadBadgeMetrics(
   const rootDir = options.rootDir ?? defaultRootDir;
   const argv = options.argv ?? process.argv;
   const env = options.env ?? process.env;
-  const coverageOnly = argv.includes("--coverage-only");
-  const e2eOnly = argv.includes("--e2e-only");
+  const coverageOnly = options.coverageOnly ?? argv.includes("--coverage-only");
+  const e2eOnly = options.e2eOnly ?? argv.includes("--e2e-only");
+  const allowPartial = options.allowPartial ?? argv.includes("--allow-partial");
   const includeCoverage = !e2eOnly || coverageOnly;
   const includeE2e = !coverageOnly || e2eOnly;
 
@@ -314,7 +318,7 @@ export function loadBadgeMetrics(
         );
       } else {
         const totalSpecs =
-          !argv.includes("--allow-partial") &&
+          !allowPartial &&
           pw.suites !== undefined &&
           !hasActivePlaywrightFilter(pw.config)
             ? countE2eSpecFiles(

@@ -17,7 +17,6 @@ import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
-import { asString } from "../../../../utils/type-guards.js";
 import {
   // Base schemas for MCP visibility
   StatsDescriptiveSchemaBase,
@@ -30,61 +29,6 @@ import {
   PercentilesOutputSchema,
 } from "../../schemas/index.js";
 import { validateNumericColumn } from "./validators.js";
-
-const DESCRIPTIVE_NUMERIC_TYPES: readonly string[] = [
-  "integer",
-  "bigint",
-  "smallint",
-  "numeric",
-  "decimal",
-  "real",
-  "double precision",
-  "money",
-];
-
-async function assertDescriptiveNumericColumn(
-  adapter: PostgresAdapter,
-  schema: string | undefined,
-  table: string,
-  column: string,
-): Promise<void> {
-  const schemaName = schema ?? "public";
-  validateIdentifier(schemaName);
-  validateIdentifier(table);
-  validateIdentifier(column);
-  const typeResult = await adapter.executeQuery(
-    `
-      SELECT data_type
-      FROM information_schema.columns
-      WHERE table_schema = $1
-      AND table_name = $2
-      AND column_name = $3
-    `,
-    [schemaName, table, column],
-  );
-  const typeRow = typeResult.rows?.[0];
-
-  if (!typeRow) {
-    const tableResult = await adapter.executeQuery(
-      `
-        SELECT 1 FROM information_schema.tables
-        WHERE table_schema = $1 AND table_name = $2
-      `,
-      [schemaName, table],
-    );
-    if (tableResult.rows?.length === 0) {
-      throw new ValidationError(`Table "${schemaName}.${table}" does not exist`);
-    }
-    throw new ValidationError(`Column "${column}" does not exist`);
-  }
-
-  const dataType = asString(typeRow["data_type"]);
-  if (!DESCRIPTIVE_NUMERIC_TYPES.includes(dataType)) {
-    throw new ValidationError(
-      `Column "${column}" is type "${dataType}" but must be a numeric type for statistical analysis`,
-    );
-  }
-}
 
 function mapDescriptiveStats(row: Record<string, unknown>): {
   count: number;
@@ -193,7 +137,7 @@ async function handleStatsDescriptive(
     const schemaPrefix = `"${schemaName}".`;
     const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
-    await assertDescriptiveNumericColumn(adapter, schema, table, column);
+    await validateNumericColumn(adapter, table, column, schema ?? "public");
 
     if (groupBy !== undefined) {
       validateIdentifier(groupBy);

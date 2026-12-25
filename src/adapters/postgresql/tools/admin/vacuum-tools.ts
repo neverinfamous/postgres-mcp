@@ -60,7 +60,14 @@ export function createVacuumTool(adapter: PostgresAdapter): ToolDefinition {
         const optionsClause =
           options.length > 0 ? `(${options.join(", ")}) ` : "";
         const target =
-          table !== undefined ? sanitizeTableName(table, schema) : "";
+          table !== undefined
+            ? sanitizeTableName(
+                table,
+                schema !== undefined && schema.trim() !== ""
+                  ? schema
+                  : "public",
+              )
+            : "";
 
         const sql = `VACUUM ${optionsClause}${target}`;
         await adapter.executeQuery(sql);
@@ -119,7 +126,14 @@ export function createVacuumAnalyzeTool(
         const optionsClause =
           options.length > 0 ? `(${options.join(", ")}) ` : "";
         const target =
-          table !== undefined ? sanitizeTableName(table, schema) : "";
+          table !== undefined
+            ? sanitizeTableName(
+                table,
+                schema !== undefined && schema.trim() !== ""
+                  ? schema
+                  : "public",
+              )
+            : "";
 
         const sql = `VACUUM ${optionsClause}${target}`;
         await adapter.executeQuery(sql);
@@ -175,7 +189,14 @@ export function createAnalyzeTool(adapter: PostgresAdapter): ToolDefinition {
         await sendProgress(progress, 1, 2, "Starting ANALYZE...");
 
         const target =
-          table !== undefined ? sanitizeTableName(table, schema) : "";
+          table !== undefined
+            ? sanitizeTableName(
+                table,
+                schema !== undefined && schema.trim() !== ""
+                  ? schema
+                  : "public",
+              )
+            : "";
         const columnClause =
           columns !== undefined && columns.length > 0
             ? `(${sanitizeIdentifiers(columns).join(", ")})`

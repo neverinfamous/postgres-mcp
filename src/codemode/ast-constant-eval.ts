@@ -1,0 +1,213 @@
+/**
+ * postgres-mcp - Code Mode AST Static String & Scope Binding Evaluator
+ *
+ * [INTENT]: Extracted from `ast-validator.ts` to keep the AST security validator
+ * comfortably under the 500-line ceiling while preserving constant propagation
+ * and separate function-vs-block lexical undo tracking for `var`/`let`/`const`.
+ */
+
+import { isRecord } from "../utils/type-guards.js";
+
+export type ScopeUndoMap = Map<string, string | undefined>;
+
+export interface ScopeUndoContext {
+  readonly fnScopeUndo: ScopeUndoMap | undefined;
+  readonly blockScopeUndo: ScopeUndoMap | undefined;
+}
+
+function resolveArrayJoinCall(
+  node: Record<string, unknown>,
+  env: ReadonlyMap<string, string> | undefined,
+  depth: number,
+): string | null {
+  const callee = node["callee"];
+  const args = node["arguments"];
+  if (
+    !isRecord(callee) ||
+    callee["type"] !== "MemberExpression" ||
+    callee["computed"] === true
+  ) {
+    return null;
+  }
+  const prop = callee["property"];
+  if (
+    !isRecord(prop) ||
+    prop["type"] !== "Identifier" ||
+    prop["name"] !== "join"
+  ) {
+    return null;
+  }
+  const obj = callee["object"];
+  if (
+    !isRecord(obj) ||
+    obj["type"] !== "ArrayExpression" ||
+    !Array.isArray(obj["elements"])
+  ) {
+    return null;
+  }
+  let sep = ",";
+  if (Array.isArray(args) && args.length > 0) {
+    if (args.length > 1) return null;
+    const resolvedSep = resolveStaticStringExpr(args[0], env, depth + 1);
+    if (resolvedSep === null) return null;
+    sep = resolvedSep;
+  }
+  const parts: string[] = [];
+  for (const el of obj["elements"]) {
+    const part = resolveStaticStringExpr(el, env, depth + 1);
+    if (part === null) return null;
+    parts.push(part);
+  }
+  return parts.join(sep);
+}
+
+function resolveTemplateLiteralExpr(
+  node: Record<string, unknown>,
+  env: ReadonlyMap<string, string> | undefined,
+  depth: number,
+): string | null {
+  const quasis = node["quasis"];
+  const exprs = node["expressions"];
+  if (
+    !Array.isArray(quasis) ||
+    !Array.isArray(exprs) ||
+    quasis.length !== exprs.length + 1
+  ) {
+    return null;
+  }
+  let acc = "";
+  for (let i = 0; i < quasis.length; i++) {
+    const q: unknown = quasis[i];
+    const qValue = isRecord(q) ? q["value"] : undefined;
+    const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
+    if (typeof cooked !== "string") return null;
+    acc += cooked;
+    if (i < exprs.length) {
+      const resolvedExpr = resolveStaticStringExpr(exprs[i], env, depth + 1);
+      if (resolvedExpr === null) return null;
+      acc += resolvedExpr;
+    }
+  }
+  return acc;
+}
+
+export function resolveStaticStringExpr(
+  node: unknown,
+  env?: ReadonlyMap<string, string>,
+  depth = 0,
+): string | null {
+  if (depth > 16 || !isRecord(node)) return null;
+  if (node["type"] === "Literal" && typeof node["value"] === "string") {
+    return node["value"];
+  }
+  if (
+    node["type"] === "Identifier" &&
+    typeof node["name"] === "string" &&
+    env !== undefined
+  ) {
+    return env.get(node["name"]) ?? null;
+  }
+  if (node["type"] === "CallExpression") {
+    return resolveArrayJoinCall(node, env, depth);
+  }
+  if (node["type"] === "TemplateLiteral") {
+    return resolveTemplateLiteralExpr(node, env, depth);
+  }
+  if (node["type"] === "BinaryExpression" && node["operator"] === "+") {
+    const left = resolveStaticStringExpr(node["left"], env, depth + 1);
+    const right = resolveStaticStringExpr(node["right"], env, depth + 1);
+    if (left !== null && right !== null) return left + right;
+  }
+  return null;
+}
+
+/**
+ * Record variable binding changes while isolating function-scoped `var`
+ * mutations from inner block exits so nested function `var` declarations
+ * restore outer `const`/`let` constants when the function returns.
+ */
+export function recordVarBinding(
+  node: Record<string, unknown>,
+  env: Map<string, string>,
+  scopes: ScopeUndoContext,
+): void {
+  const declarations = node["declarations"];
+  const kind = node["kind"];
+  if (
+    (kind !== "const" && kind !== "let" && kind !== "var") ||
+    !Array.isArray(declarations)
+  ) {
+    return;
+  }
+  for (const decl of declarations) {
+    if (!isRecord(decl) || decl["type"] !== "VariableDeclarator") continue;
+    const id = decl["id"];
+    if (
+      !isRecord(id) ||
+      id["type"] !== "Identifier" ||
+      typeof id["name"] !== "string"
+    ) {
+      continue;
+    }
+    const name = id["name"];
+    const targetUndo =
+      kind === "var"
+        ? scopes.fnScopeUndo
+        : (scopes.blockScopeUndo ?? scopes.fnScopeUndo);
+    if (targetUndo !== undefined && !targetUndo.has(name)) {
+      targetUndo.set(name, env.get(name));
+    }
+    const val = resolveStaticStringExpr(decl["init"], env);
+    if (val !== null) env.set(name, val);
+    else env.delete(name);
+  }
+}
+
+function invalidateAssignmentTarget(
+  target: unknown,
+  env: Map<string, string>,
+): void {
+  if (!isRecord(target)) return;
+  const type = target["type"];
+  if (type === "Identifier" && typeof target["name"] === "string") {
+    env.delete(target["name"]);
+  } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
+    for (const el of target["elements"]) invalidateAssignmentTarget(el, env);
+  } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
+    for (const prop of target["properties"]) {
+      if (isRecord(prop)) {
+        invalidateAssignmentTarget(prop["value"] ?? prop["argument"], env);
+      }
+    }
+  } else if (type === "AssignmentPattern") {
+    invalidateAssignmentTarget(target["left"], env);
+  } else if (type === "RestElement") {
+    invalidateAssignmentTarget(target["argument"], env);
+  }
+}
+
+export function recordAssignmentBinding(
+  node: Record<string, unknown>,
+  env: Map<string, string>,
+): void {
+  const op = node["operator"];
+  if (
+    op === "=" ||
+    op === "+=" ||
+    op === "||=" ||
+    op === "&&=" ||
+    op === "??="
+  ) {
+    invalidateAssignmentTarget(node["left"], env);
+  }
+}
+
+export function restoreScopeUndo(
+  env: Map<string, string>,
+  undo: ScopeUndoMap,
+): void {
+  for (const [name, prev] of undo) {
+    if (prev === undefined) env.delete(name);
+    else env.set(name, prev);
+  }
+}

@@ -11,11 +11,15 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
-  fenceMetadataSqlExpr,
 } from "../../metadata-fencing.js";
 import {
   isRecord,
@@ -74,6 +78,16 @@ function truncateText(value: string, maxLen = 200): string {
   return value.length > maxLen ? value.substring(0, maxLen - 3) + "..." : value;
 }
 
+function redactAndFenceSqlPreview(
+  raw: string,
+  compact: boolean,
+  nonce: string,
+): string {
+  const redacted = sanitizeLogText(redactPgSqlLiterals(raw));
+  const preview = compact ? truncateText(redacted) : redacted;
+  return fenceUntrustedContent(preview, 4096, nonce);
+}
+
 async function handleCronListJobs(
   adapter: PostgresAdapter,
   params: unknown,
@@ -88,7 +102,7 @@ async function handleCronListJobs(
     const { limitVal } = limitParsed;
 
     const countSelect = ", COUNT(*) OVER () as _total_count";
-    let sql = `SELECT jobid, jobname, schedule, command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
+    let sql = `SELECT jobid, jobname, schedule, LEFT(command, 4096) as command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
     const queryParams: unknown[] = [];
     if (active !== undefined) {
       sql += " WHERE active = $1";
@@ -105,8 +119,6 @@ async function handleCronListJobs(
     const nonce = createResponseFenceNonce();
     const jobs: Record<string, unknown>[] = rawRows.map(({ _total_count, ...row }) => {
       const cmdRaw = asOptionalString(row["command"]);
-      const cmdTrunc =
-        compact && cmdRaw !== undefined ? truncateText(cmdRaw) : cmdRaw;
       const jobname = asOptionalString(row["jobname"]);
       const schedule = asOptionalString(row["schedule"]);
       const nodename = asOptionalString(row["nodename"]);
@@ -119,7 +131,10 @@ async function handleCronListJobs(
         ...(nodename !== undefined && { nodename: fenceMetadataIdentifier(nodename, nonce) }),
         ...(database !== undefined && { database: fenceMetadataIdentifier(database, nonce) }),
         ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
-        command: cmdTrunc !== undefined ? fenceMetadataSqlExpr(cmdTrunc, nonce) : cmdTrunc,
+        command:
+          cmdRaw !== undefined
+            ? redactAndFenceSqlPreview(cmdRaw, compact, nonce)
+            : cmdRaw,
         jobid: row["jobid"] !== null && row["jobid"] !== undefined ? Number(row["jobid"]) : null,
       };
     });
@@ -183,9 +198,6 @@ function normalizeRunRows(
   return rows.map((r) => {
     const cmdRaw = asString(r["command"]);
     const retMsgRaw = asNullableString(r["return_message"]);
-    const cmd = compact ? truncateText(cmdRaw) : cmdRaw;
-    const retMsg =
-      compact && retMsgRaw !== null ? truncateText(retMsgRaw) : retMsgRaw;
 
     const database = asOptionalString(r["database"]);
     const username = asOptionalString(r["username"]);
@@ -196,9 +208,11 @@ function normalizeRunRows(
       ...(database !== undefined && { database: fenceMetadataIdentifier(database, nonce) }),
       ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
       ...(status !== undefined && { status: fenceMetadataComment(status, nonce) }),
-      command: fenceMetadataSqlExpr(cmd, nonce),
+      command: redactAndFenceSqlPreview(cmdRaw, compact, nonce),
       return_message:
-        retMsg !== null ? fenceMetadataSqlExpr(retMsg, nonce) : null,
+        retMsgRaw !== null
+          ? redactAndFenceSqlPreview(retMsgRaw, compact, nonce)
+          : null,
       runid:
         r["runid"] !== null && r["runid"] !== undefined
           ? Number(r["runid"])
@@ -235,16 +249,8 @@ async function fetchRunSummaryCounts(
   return { totalCount, summaryStats };
 }
 
-function summarizeRunRows(rows: Record<string, unknown>[]): RunSummaryStats {
-  return {
-    succeeded: rows.filter((r) => r["status"] === "succeeded").length,
-    failed: rows.filter((r) => r["status"] === "failed").length,
-    running: rows.filter((r) => r["status"] === "running").length,
-  };
-}
-
 function validateRunDetailsLimitAndStatus(parsed: Record<string, unknown>):
-  | { ok: true; limitVal: number | null }
+  | { ok: true; limitVal: number }
   | { ok: false; error: Record<string, unknown> } {
   const status = asOptionalString(parsed["status"]);
   const limitParsed = parseCronLimit(parsed["limit"], 10);
@@ -282,21 +288,16 @@ async function handleCronJobRunDetails(
     const whereClause =
       conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    const limitClause = limitVal !== null ? `LIMIT ${String(limitVal)}` : "";
-    const sql = `SELECT runid, jobid, job_pid, database, username, command, status, return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC ${limitClause}`;
+    const sql = `SELECT runid, jobid, job_pid, database, username, LEFT(command, 4096) as command, status, LEFT(return_message, 4096) as return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC LIMIT ${String(limitVal)}`;
     const [counts, result] = await Promise.all([
-      limitVal !== null
-        ? fetchRunSummaryCounts(adapter, whereClause, queryParams)
-        : Promise.resolve(null),
+      fetchRunSummaryCounts(adapter, whereClause, queryParams),
       adapter.executeQuery(sql, queryParams),
     ]);
-    const totalCount = counts?.totalCount;
+    const totalCount = counts.totalCount;
     const rows = normalizeRunRows(result.rows ?? [], compact);
-    const summaryStats =
-      counts !== null ? counts.summaryStats : summarizeRunRows(rows);
+    const summaryStats = counts.summaryStats;
 
-    const truncated =
-      limitVal !== null && totalCount !== undefined && rows.length < totalCount;
+    const truncated = rows.length < totalCount;
     const resultPayload: Record<string, unknown> = {
       success: true,
       count: rows.length,

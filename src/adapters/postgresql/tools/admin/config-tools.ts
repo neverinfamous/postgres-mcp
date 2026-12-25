@@ -180,7 +180,11 @@ export function createClusterTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         // Table-specific CLUSTER
-        const tableName = sanitizeTableName(parsed.table, parsed.schema);
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
+        const tableName = sanitizeTableName(parsed.table, schemaName);
         let sql = `CLUSTER ${tableName}`;
         if (parsed.index !== undefined) {
           sql += ` USING ${sanitizeIdentifier(parsed.index)}`;

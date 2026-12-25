@@ -12,6 +12,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
@@ -67,11 +68,13 @@ async function handleStatStatements(
        ORDER BY ${orderBy === "total_time" ? "total_exec_time" : orderBy} DESC
        LIMIT ${String(limit)}`,
     );
+    const nonce = createResponseFenceNonce();
     const statements = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
         const { query, queryTruncated } = formatSafeTruncatedQuery(
           row["query"],
           truncateLen,
+          nonce,
         );
         return {
           ...row,
@@ -129,6 +132,7 @@ export function createStatStatementsTool(
 function formatSafeTruncatedQuery(
   queryVal: unknown,
   truncateLen: number | null,
+  nonce: string,
 ): { query: string; queryTruncated: boolean } {
   const raw = typeof queryVal === "string" ? queryVal : "";
   const redacted = raw === "" ? "" : sanitizeLogText(redactPgSqlLiterals(raw));
@@ -138,17 +142,21 @@ function formatSafeTruncatedQuery(
     ? redacted.substring(0, effectiveMax) + "..."
     : redacted;
   const query =
-    truncatedQuery === "" ? "" : fenceUntrustedContent(truncatedQuery);
+    truncatedQuery === ""
+      ? ""
+      : fenceUntrustedContent(truncatedQuery, 4096, nonce);
   return { query, queryTruncated };
 }
 
 function formatActivityConnectionRow(
   row: Record<string, unknown>,
   truncateLen: number | null,
+  nonce: string,
 ): Record<string, unknown> {
   const { query, queryTruncated } = formatSafeTruncatedQuery(
     row["query"],
     truncateLen,
+    nonce,
   );
   const { bg_count: _bg, ...rest } = row;
   return {
@@ -211,8 +219,9 @@ export function createStatActivityTool(
         const truncated = allRows.length > limit;
         const slicedRows = truncated ? allRows.slice(0, limit) : allRows;
 
+        const nonce = createResponseFenceNonce();
         const connections = slicedRows.map((row: Record<string, unknown>) =>
-          formatActivityConnectionRow(row, truncateLen),
+          formatActivityConnectionRow(row, truncateLen, nonce),
         );
         const bgCount =
           allRows.length > 0
@@ -267,11 +276,13 @@ async function handleQueryPlanStats(
        ORDER BY total_plan_time + total_exec_time DESC
        LIMIT ${String(limit)}`,
     );
+    const nonce = createResponseFenceNonce();
     const queryPlanStats = (result.rows ?? []).map(
       (row: Record<string, unknown>) => {
         const { query, queryTruncated } = formatSafeTruncatedQuery(
           row["query"],
           truncateLen,
+          nonce,
         );
         return {
           query,

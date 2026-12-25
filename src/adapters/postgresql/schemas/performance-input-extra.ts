@@ -8,19 +8,11 @@
 import { z } from "zod";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { isRecord } from "../../../utils/type-guards.js";
+import { coerceLimitFallback } from "./performance-coerce.js";
 import { preprocessTableAliasParams } from "./performance.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
-
-// [INTENT]: Non-numeric string limits intentionally fall back to defaults (tested in performance.test.ts).
-const coerceLimitFallback = (val: unknown): unknown => {
-  if (typeof val !== "string") return val;
-  const trimmed = val.trim();
-  if (!/^-?\d+(?:\.\d+)?$/.test(trimmed)) return undefined;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : undefined;
-};
 
 export const PerformanceBaselineSchemaBase = z.object({
   name: z.unknown().optional().describe("Baseline name for reference"),

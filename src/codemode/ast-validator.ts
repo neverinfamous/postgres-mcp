@@ -14,6 +14,14 @@ import {
   extractAutoReturnOffsetFromAst,
   WRAPPER_PREFIX,
 } from "./auto-return.js";
+import {
+  recordAssignmentBinding,
+  recordVarBinding,
+  resolveStaticStringExpr,
+  restoreScopeUndo,
+  type ScopeUndoContext,
+  type ScopeUndoMap,
+} from "./ast-constant-eval.js";
 
 // [INVARIANT]: Bounded LRU (MAX_AST_CACHE_SIZE = 500) caches only validated-safe script keys -> auto-return offset; never caches rejections.
 const astHashCache = new Map<string, number | null>();
@@ -58,112 +66,6 @@ function isForbiddenPropName(name: string): boolean {
   return (
     FORBIDDEN_MEMBER_PROPS.has(name) || DESTRUCTURE_PROTOTYPE_PROPS.has(name)
   );
-}
-
-function resolveArrayJoinCall(
-  node: Record<string, unknown>,
-  env: ReadonlyMap<string, string> | undefined,
-  depth: number,
-): string | null {
-  const callee = node["callee"];
-  const args = node["arguments"];
-  if (
-    !isRecord(callee) ||
-    callee["type"] !== "MemberExpression" ||
-    callee["computed"] === true
-  ) {
-    return null;
-  }
-  const prop = callee["property"];
-  if (
-    !isRecord(prop) ||
-    prop["type"] !== "Identifier" ||
-    prop["name"] !== "join"
-  ) {
-    return null;
-  }
-  const obj = callee["object"];
-  if (
-    !isRecord(obj) ||
-    obj["type"] !== "ArrayExpression" ||
-    !Array.isArray(obj["elements"])
-  ) {
-    return null;
-  }
-  let sep = ",";
-  if (Array.isArray(args) && args.length > 0) {
-    if (args.length > 1) return null;
-    const resolvedSep = resolveStaticStringExpr(args[0], env, depth + 1);
-    if (resolvedSep === null) return null;
-    sep = resolvedSep;
-  }
-  const parts: string[] = [];
-  for (const el of obj["elements"]) {
-    const part = resolveStaticStringExpr(el, env, depth + 1);
-    if (part === null) return null;
-    parts.push(part);
-  }
-  return parts.join(sep);
-}
-
-function resolveTemplateLiteralExpr(
-  node: Record<string, unknown>,
-  env: ReadonlyMap<string, string> | undefined,
-  depth: number,
-): string | null {
-  const quasis = node["quasis"];
-  const exprs = node["expressions"];
-  if (
-    !Array.isArray(quasis) ||
-    !Array.isArray(exprs) ||
-    quasis.length !== exprs.length + 1
-  ) {
-    return null;
-  }
-  let acc = "";
-  for (let i = 0; i < quasis.length; i++) {
-    const q: unknown = quasis[i];
-    const qValue = isRecord(q) ? q["value"] : undefined;
-    const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
-    if (typeof cooked !== "string") return null;
-    acc += cooked;
-    if (i < exprs.length) {
-      const resolvedExpr = resolveStaticStringExpr(exprs[i], env, depth + 1);
-      if (resolvedExpr === null) return null;
-      acc += resolvedExpr;
-    }
-  }
-  return acc;
-}
-
-function resolveStaticStringExpr(
-  node: unknown,
-  env?: ReadonlyMap<string, string>,
-  depth = 0,
-): string | null {
-  if (depth > 16 || !isRecord(node)) return null;
-  if (node["type"] === "Literal" && typeof node["value"] === "string") {
-    return node["value"];
-  }
-  if (
-    node["type"] === "Identifier" &&
-    typeof node["name"] === "string" &&
-    env !== undefined
-  ) {
-    return env.get(node["name"]) ?? null;
-  }
-  if (node["type"] === "CallExpression") {
-    return resolveArrayJoinCall(node, env, depth);
-  }
-  if (node["type"] === "TemplateLiteral") {
-    return resolveTemplateLiteralExpr(node, env, depth);
-  }
-  if (node["type"] === "BinaryExpression" && node["operator"] === "+") {
-    const left = resolveStaticStringExpr(node["left"], env, depth + 1);
-    const right = resolveStaticStringExpr(node["right"], env, depth + 1);
-    if (left !== null && right !== null) return left + right;
-  }
-  return null;
 }
 
 function checkObjectPatternProps(
@@ -221,71 +123,6 @@ function checkMemberProperty(
   return null;
 }
 
-function recordVarBinding(
-  node: Record<string, unknown>,
-  env: Map<string, string>,
-  scopeUndo?: Map<string, string | undefined>,
-): void {
-  const declarations = node["declarations"];
-  const kind = node["kind"];
-  if (
-    (kind !== "const" && kind !== "let" && kind !== "var") ||
-    !Array.isArray(declarations)
-  ) {
-    return;
-  }
-  for (const decl of declarations) {
-    if (!isRecord(decl) || decl["type"] !== "VariableDeclarator") continue;
-    const id = decl["id"];
-    if (
-      !isRecord(id) ||
-      id["type"] !== "Identifier" ||
-      typeof id["name"] !== "string"
-    ) {
-      continue;
-    }
-    const name = id["name"];
-    // Function-scoped `var` mutations persist after block exit, so do not snapshot into block undo.
-    if (kind !== "var" && scopeUndo !== undefined && !scopeUndo.has(name)) {
-      scopeUndo.set(name, env.get(name));
-    }
-    const val = resolveStaticStringExpr(decl["init"], env);
-    if (val !== null) env.set(name, val);
-    else env.delete(name);
-  }
-}
-
-function invalidateAssignmentTarget(
-  target: unknown,
-  env: Map<string, string>,
-): void {
-  if (!isRecord(target)) return;
-  const type = target["type"];
-  if (type === "Identifier" && typeof target["name"] === "string") {
-    env.delete(target["name"]);
-  } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
-    for (const el of target["elements"]) invalidateAssignmentTarget(el, env);
-  } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
-    for (const prop of target["properties"]) {
-      if (isRecord(prop)) invalidateAssignmentTarget(prop["value"] ?? prop["argument"], env);
-    }
-  } else if (type === "AssignmentPattern") {
-    invalidateAssignmentTarget(target["left"], env);
-  } else if (type === "RestElement") {
-    invalidateAssignmentTarget(target["argument"], env);
-  }
-}
-
-function recordAssignmentBinding(
-  node: Record<string, unknown>,
-  env: Map<string, string>,
-): void {
-  const op = node["operator"];
-  if (op === "=" || op === "+=" || op === "||=" || op === "&&=" || op === "??=") {
-    invalidateAssignmentTarget(node["left"], env);
-  }
-}
-
 function checkNodeViolations(
   node: Record<string, unknown>,
   nodeType: string,
@@ -293,7 +130,7 @@ function checkNodeViolations(
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
-  scopeUndo?: Map<string, string | undefined>,
+  scopes: ScopeUndoContext = { fnScopeUndo: undefined, blockScopeUndo: undefined },
 ): string | null {
   if (
     nodeType === "WithStatement" ||
@@ -310,7 +147,7 @@ function checkNodeViolations(
   }
 
   if (nodeType === "VariableDeclaration") {
-    recordVarBinding(node, env, scopeUndo);
+    recordVarBinding(node, env, scopes);
   } else if (nodeType === "AssignmentExpression") {
     recordAssignmentBinding(node, env);
   } else if (nodeType === "MemberExpression") {
@@ -339,12 +176,14 @@ function checkNodeViolations(
 }
 
 const MAX_AST_DEPTH = 256;
-const LEXICAL_SCOPE_NODES = new Set([
-  "BlockStatement",
-  "SwitchStatement",
+const FUNCTION_SCOPE_NODES = new Set([
   "FunctionDeclaration",
   "FunctionExpression",
   "ArrowFunctionExpression",
+]);
+const BLOCK_SCOPE_NODES = new Set([
+  "BlockStatement",
+  "SwitchStatement",
   "ForStatement",
   "ForInStatement",
   "ForOfStatement",
@@ -356,7 +195,7 @@ function validateAstChildren(
   nodeType: string,
   env: Map<string, string>,
   depth: number,
-  scopeUndo: Map<string, string | undefined> | undefined,
+  scopes: ScopeUndoContext,
 ): string | null {
   const ownComputed = node["computed"] === true;
   for (const key in node) {
@@ -373,11 +212,11 @@ function validateAstChildren(
     if (Array.isArray(value)) {
       for (const item of value) {
         if (!isRecord(item)) continue;
-        const err = validateAstNode(item, env, nodeType, key, ownComputed, depth + 1, scopeUndo);
+        const err = validateAstNode(item, env, nodeType, key, ownComputed, depth + 1, scopes);
         if (err !== null) return err;
       }
     } else if (isRecord(value)) {
-      const err = validateAstNode(value, env, nodeType, key, ownComputed, depth + 1, scopeUndo);
+      const err = validateAstNode(value, env, nodeType, key, ownComputed, depth + 1, scopes);
       if (err !== null) return err;
     }
   }
@@ -391,16 +230,23 @@ function validateAstNode(
   parentKey?: string,
   parentComputed?: boolean,
   depth = 0,
-  activeScopeUndo?: Map<string, string | undefined>,
+  activeScopes: ScopeUndoContext = { fnScopeUndo: undefined, blockScopeUndo: undefined },
 ): string | null {
   if (depth > MAX_AST_DEPTH) {
     return `Code exceeds maximum AST nesting depth (${String(MAX_AST_DEPTH)}).`;
   }
   if (!isRecord(node)) return null;
   const nodeType = typeof node["type"] === "string" ? node["type"] : "";
-  // [INVARIANT]: Record only locally declared bindings on scope entry so inner shadowing restores outer values on exit without hiding non-shadowed AssignmentExpression invalidations.
-  const isScopeBoundary = LEXICAL_SCOPE_NODES.has(nodeType);
-  const scopeUndo = isScopeBoundary ? new Map<string, string | undefined>() : activeScopeUndo;
+  // [INVARIANT]: Separate fnScopeUndo from blockScopeUndo so nested function `var` declarations restore outer `const`/`let` bindings on function exit while persisting across inner block exits.
+  const isFnBoundary = FUNCTION_SCOPE_NODES.has(nodeType);
+  const isBlockBoundary = BLOCK_SCOPE_NODES.has(nodeType);
+  const newUndo: ScopeUndoMap | undefined =
+    isFnBoundary || isBlockBoundary ? new Map<string, string | undefined>() : undefined;
+  const scopes: ScopeUndoContext = isFnBoundary
+    ? { fnScopeUndo: newUndo, blockScopeUndo: newUndo }
+    : isBlockBoundary
+      ? { fnScopeUndo: activeScopes.fnScopeUndo, blockScopeUndo: newUndo }
+      : activeScopes;
   try {
     const violation = checkNodeViolations(
       node,
@@ -409,22 +255,12 @@ function validateAstNode(
       parentType,
       parentKey,
       parentComputed,
-      scopeUndo,
+      scopes,
     );
     if (violation !== null) return violation;
-    return validateAstChildren(node, nodeType, env, depth, scopeUndo);
+    return validateAstChildren(node, nodeType, env, depth, scopes);
   } finally {
-    if (isScopeBoundary && scopeUndo) restoreScopeUndo(env, scopeUndo);
-  }
-}
-
-function restoreScopeUndo(
-  env: Map<string, string>,
-  undo: Map<string, string | undefined>,
-): void {
-  for (const [name, prev] of undo) {
-    if (prev === undefined) env.delete(name);
-    else env.set(name, prev);
+    if (newUndo !== undefined) restoreScopeUndo(env, newUndo);
   }
 }
 

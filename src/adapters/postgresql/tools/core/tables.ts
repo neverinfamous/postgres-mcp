@@ -189,8 +189,8 @@ async function handleCreateTable(
 ): Promise<unknown> {
   const { name, schema, columns, primaryKey, constraints, ifNotExists } =
     CreateTableSchema.parse(params);
-  const schemaName = schema ?? "public";
-  const targetTable = sanitizeTableName(name, schema);
+  const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
+  const targetTable = sanitizeTableName(name, schemaName);
   const ifNotExistsClause = ifNotExists ? "IF NOT EXISTS " : "";
 
   if (ifNotExists === true) {
@@ -286,8 +286,8 @@ export function createDropTableTool(adapter: PostgresAdapter): ToolDefinition {
         const { table, schema, ifExists, cascade } =
           DropTableSchema.parse(params);
 
-        const schemaName = schema ?? "public";
-        const targetTable = sanitizeTableName(table, schema);
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
+        const targetTable = sanitizeTableName(table, schemaName);
         const ifExistsClause = ifExists ? "IF EXISTS " : "";
         const cascadeClause = cascade ? " CASCADE" : "";
 

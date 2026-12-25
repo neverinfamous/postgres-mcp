@@ -43,16 +43,20 @@ export function parseSchemaTable(
   identifier: string,
   defaultSchema?: string,
 ): { table: string; schema: string } {
+  const fallbackSchema =
+    defaultSchema !== undefined && defaultSchema.trim() !== ""
+      ? defaultSchema
+      : "public";
   if (identifier.includes(".")) {
     const parts = identifier.split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       return {
-        schema: parts[0] ?? defaultSchema ?? "public",
+        schema: parts[0] ?? fallbackSchema,
         table: parts[1] ?? identifier,
       };
     }
   }
-  return { table: identifier, schema: defaultSchema ?? "public" };
+  return { table: identifier, schema: fallbackSchema };
 }
 
 /**

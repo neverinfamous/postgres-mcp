@@ -79,6 +79,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedBadgeArgs {
   let e2eOnly = false;
   let allowPartial = false;
 
+  let endOfOptions = false;
   for (const arg of argv) {
     if (arg.trim() === "") {
       return {
@@ -87,11 +88,15 @@ export function parseCliArgs(argv: readonly string[]): ParsedBadgeArgs {
           'Blank argument is not allowed. Supported flags: "--strict", "--no-commit", "--coverage-only", "--e2e-only", "--allow-partial".',
       };
     }
-    if (arg === "--strict") strict = true;
-    else if (arg === "--no-commit") noCommit = true;
-    else if (arg === "--coverage-only") coverageOnly = true;
-    else if (arg === "--e2e-only") e2eOnly = true;
-    else if (arg === "--allow-partial") allowPartial = true;
+    if (!endOfOptions && arg === "--") {
+      endOfOptions = true;
+      continue;
+    }
+    if (!endOfOptions && arg === "--strict") strict = true;
+    else if (!endOfOptions && arg === "--no-commit") noCommit = true;
+    else if (!endOfOptions && arg === "--coverage-only") coverageOnly = true;
+    else if (!endOfOptions && arg === "--e2e-only") e2eOnly = true;
+    else if (!endOfOptions && arg === "--allow-partial") allowPartial = true;
     else {
       return {
         ok: false,
@@ -360,7 +365,14 @@ export function updateBadges(options: UpdateBadgesOptions = {}): number {
   const isStrict = Boolean(env["GITHUB_ACTIONS"]) || parsed.strict;
   let metrics: BadgeMetrics;
   try {
-    metrics = loadBadgeMetrics({ rootDir, argv, env });
+    metrics = loadBadgeMetrics({
+      rootDir,
+      argv,
+      env,
+      coverageOnly: parsed.coverageOnly,
+      e2eOnly: parsed.e2eOnly,
+      allowPartial: parsed.allowPartial,
+    });
   } catch (err: unknown) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exitCode = 1;

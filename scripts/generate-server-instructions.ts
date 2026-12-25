@@ -23,8 +23,13 @@ import { fileURLToPath } from "node:url";
 
 const args = process.argv.slice(2);
 let checkOnly = false;
+let endOfOptions = false;
 for (const arg of args) {
-  if (arg === "--check") {
+  if (!endOfOptions && arg === "--") {
+    endOfOptions = true;
+    continue;
+  }
+  if (!endOfOptions && arg === "--check") {
     checkOnly = true;
   } else {
     process.stderr.write(`Unknown argument: ${arg}\nUsage: generate-server-instructions.ts [--check]\n`);

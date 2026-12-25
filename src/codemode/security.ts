@@ -231,15 +231,17 @@ export class CodeModeSecurityManager {
       if (Array.isArray(result) && result.length > 500) {
         const previewText = serializePreviewBounded(
           result,
-          this.config.resultPreviewLength,
+          this.config.resultPreviewLength + 256,
         );
         return {
           truncated: true,
           originalSize: result.length,
           maxSize: 500,
           preview:
-            redactInlineSecrets(previewText) +
-            `... (and ${String(result.length - 500)} more rows)`,
+            redactInlineSecrets(previewText).slice(
+              0,
+              this.config.resultPreviewLength,
+            ) + `... (and ${String(result.length - 500)} more rows)`,
         };
       }
 

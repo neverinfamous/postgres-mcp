@@ -91,7 +91,7 @@ describe("pg_vacuum", () => {
       success: boolean;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('VACUUM "users"');
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('VACUUM "public"."users"');
     expect(result.success).toBe(true);
   });
 
@@ -248,7 +248,7 @@ describe("pg_vacuum_analyze", () => {
     await tool.handler({ table: "orders" }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'VACUUM (ANALYZE) "orders"',
+      'VACUUM (ANALYZE) "public"."orders"',
     );
   });
 
@@ -259,7 +259,7 @@ describe("pg_vacuum_analyze", () => {
     await tool.handler({ verbose: true, table: "users" }, mockContext);
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'VACUUM (VERBOSE, ANALYZE) "users"',
+      'VACUUM (VERBOSE, ANALYZE) "public"."users"',
     );
   });
 
@@ -324,7 +324,7 @@ describe("pg_analyze", () => {
     const tool = tools.find((t) => t.name === "pg_analyze")!;
     await tool.handler({ table: "products" }, mockContext);
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('ANALYZE "products"');
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('ANALYZE "public"."products"');
   });
 
   it("should analyze specific columns", async () => {
@@ -337,7 +337,7 @@ describe("pg_analyze", () => {
     );
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'ANALYZE "users"("email", "created_at")',
+      'ANALYZE "public"."users"("email", "created_at")',
     );
   });
 
@@ -766,7 +766,7 @@ describe("pg_cluster", () => {
     };
 
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CLUSTER "users" USING "idx_users_created"',
+      'CLUSTER "public"."users" USING "idx_users_created"',
     );
     expect(result.success).toBe(true);
     expect(result.message).toBe(
@@ -841,7 +841,7 @@ describe("pg_cluster", () => {
       table: string;
     };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('CLUSTER "users"');
+    expect(mockAdapter.executeQuery).toHaveBeenCalledWith('CLUSTER "public"."users"');
     expect(result.success).toBe(true);
     expect(result.message).toBe(
       "Re-clustered users using its existing clustered index",
@@ -1216,9 +1216,7 @@ describe("admin.ts uncovered branches", () => {
     );
   });
 
-  it("should not override explicit schema in cluster preprocessor", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-
+  it("should fail closed on conflicting embedded vs explicit schema in cluster preprocessor", async () => {
     const tool = tools.find((t) => t.name === "pg_cluster")!;
     const result = (await tool.handler(
       {
@@ -1229,12 +1227,13 @@ describe("admin.ts uncovered branches", () => {
       mockContext,
     )) as {
       success: boolean;
+      error?: string;
     };
 
-    expect(result.success).toBe(true);
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'CLUSTER "explicit"."users" USING "idx_users_email"',
-    );
+    // Conflicting embedded schema vs explicit schema must fail closed rather than silently dropping "other".
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/invalid identifier/i);
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 
   // admin.ts L471-476: reset_stats error path
