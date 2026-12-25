@@ -14,7 +14,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { join } from "node:path";
-import { rm, writeFile, mkdir, mkdtemp, symlink } from "node:fs/promises";
+import { rm, writeFile, mkdir, mkdtemp, symlink, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { BackupManager, type SnapshotQueryAdapter } from "./backup-manager.js";
 import {
@@ -145,6 +145,22 @@ describe("BackupManager", () => {
       );
 
       expect(adapter.describeTable).toHaveBeenCalledWith("users", "myschema");
+      await mgr.flush();
+    });
+
+    it("should normalize blank or whitespace schema to public", async () => {
+      const adapter = mockAdapter();
+      const mgr = new BackupManager(defaultConfig(), logPath);
+
+      const filename = await mgr.createSnapshot(
+        "pg_drop_table",
+        { table: "users", schema: "   " },
+        "req-003b",
+        adapter,
+      );
+
+      expect(filename).toBeDefined();
+      expect(adapter.describeTable).toHaveBeenCalledWith("users", "public");
       await mgr.flush();
     });
 
@@ -351,21 +367,26 @@ describe("BackupManager", () => {
     it("should list created snapshots sorted newest first", async () => {
       const adapter = mockAdapter();
       const mgr = new BackupManager(defaultConfig(), logPath);
-
-      await mgr.createSnapshot(
-        "pg_drop_table",
-        { table: "first" },
-        "req-a",
-        adapter,
-      );
-      // Small delay to ensure different timestamps
-      await new Promise((r) => setTimeout(r, 10));
-      await mgr.createSnapshot(
-        "pg_vacuum",
-        { table: "second" },
-        "req-b",
-        adapter,
-      );
+      const baseTime = new Date("2026-01-01T00:00:00.000Z").getTime();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(baseTime);
+        await mgr.createSnapshot(
+          "pg_drop_table",
+          { table: "first" },
+          "req-a",
+          adapter,
+        );
+        vi.setSystemTime(baseTime + 1000);
+        await mgr.createSnapshot(
+          "pg_vacuum",
+          { table: "second" },
+          "req-b",
+          adapter,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
 
       await mgr.flush();
       const snapshots = await mgr.listSnapshots();
@@ -375,10 +396,11 @@ describe("BackupManager", () => {
       expect(snapshots[1]!.target).toBe("first");
     });
 
-    it("should return empty array when no snapshots", async () => {
+    it("should return empty array when no snapshots without creating snapshot directory", async () => {
       const mgr = new BackupManager(defaultConfig(), logPath);
       const snapshots = await mgr.listSnapshots();
       expect(snapshots).toEqual([]);
+      await expect(access(join(dir, "snapshots"))).rejects.toThrow();
     });
   });
 
@@ -425,26 +447,33 @@ describe("BackupManager", () => {
       const setupMgr = new BackupManager(defaultConfig({ maxCount: 5 }), logPath);
 
       // Create 3 snapshots without hitting maxCount: 5
-      await setupMgr.createSnapshot(
-        "pg_drop_table",
-        { table: "a" },
-        "req-a",
-        adapter,
-      );
-      await new Promise((r) => setTimeout(r, 10));
-      await setupMgr.createSnapshot(
-        "pg_drop_table",
-        { table: "b" },
-        "req-b",
-        adapter,
-      );
-      await new Promise((r) => setTimeout(r, 10));
-      await setupMgr.createSnapshot(
-        "pg_drop_table",
-        { table: "c" },
-        "req-c",
-        adapter,
-      );
+      const baseTime = new Date("2026-01-01T00:00:00.000Z").getTime();
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        vi.setSystemTime(baseTime);
+        await setupMgr.createSnapshot(
+          "pg_drop_table",
+          { table: "a" },
+          "req-a",
+          adapter,
+        );
+        vi.setSystemTime(baseTime + 1000);
+        await setupMgr.createSnapshot(
+          "pg_drop_table",
+          { table: "b" },
+          "req-b",
+          adapter,
+        );
+        vi.setSystemTime(baseTime + 2000);
+        await setupMgr.createSnapshot(
+          "pg_drop_table",
+          { table: "c" },
+          "req-c",
+          adapter,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
 
       await setupMgr.flush();
       const mgr = new BackupManager(defaultConfig({ maxCount: 2 }), logPath);

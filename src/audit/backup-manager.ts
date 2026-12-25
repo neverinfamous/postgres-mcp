@@ -6,13 +6,14 @@
  */
 
 import { randomUUID } from "node:crypto";
-import { readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
   redactInlineSecrets,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../utils/pg-sql-redactor.js";
+import { assertSafeIoPath } from "../utils/security-utils.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 import {
   SNAPSHOT_TOOL_ARGS,
@@ -122,7 +123,10 @@ export class BackupManager {
         }
       }
       const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
-      const schema = typeof rawSchema === "string" ? rawSchema : "public";
+      const schema =
+        typeof rawSchema === "string" && rawSchema.trim().length > 0
+          ? rawSchema.trim()
+          : "public";
       let filename: string | undefined;
       if (
         toolName === "pg_migration_apply" ||
@@ -166,7 +170,22 @@ export class BackupManager {
    */
   async listSnapshots(): Promise<SnapshotMetadata[]> {
     try {
-      await this.ensureDirectory();
+      if (this.allowedIoRoots !== undefined) {
+        assertSafeIoPath(this.snapshotDir, this.allowedIoRoots, {
+          allowDirectory: true,
+        });
+      }
+      const existing = await lstat(this.snapshotDir).catch((err: unknown) => {
+        if (isEnoentError(err)) return null;
+        throw err;
+      });
+      if (
+        existing === null ||
+        existing.isSymbolicLink() ||
+        !existing.isDirectory()
+      ) {
+        return [];
+      }
       const files = await readdir(this.snapshotDir);
       const snapshotFiles = files.filter(isSnapshotFilename);
       const results = await mapWithConcurrency(

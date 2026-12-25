@@ -216,7 +216,7 @@
     },
     {
       "definition": {
-        "title": "pg_cron Active Jobs / 1h Failures",
+        "title": "pg_cron 1h Failed Runs",
         "type": "query_value",
         "autoscale": true,
         "precision": 0,

@@ -12,10 +12,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { EventEmitter } from "node:events";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../../utils/logger.js";
-import { MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
+import { metrics, MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
 import { ToolMetric } from "../models.js";
 import { JsonlDeltaLoader } from "../jsonl-loader.js";
+import { attachHttpMetricsListener } from "../../transports/http/metrics-endpoint.js";
 import { redactPgSqlLiterals, redactSensitiveValue } from "../../utils/log-sanitizer.js";
 import {
   estimateToolInputTokens,
@@ -76,6 +79,55 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       expect(text).toContain("postgres_mcp_http_errors_total{status_code=\"403\"} 1");
       expect(reg.getSummary().pool?.connectionErrors).toBe(2);
       expect(reg.getSummary().cache.hits).toBe(1);
+    });
+
+    it("ignores forged Content-Length on 4xx responses and prefers socketDelta in attachHttpMetricsListener", () => {
+      metrics.reset();
+      const makeMock = (
+        headers: Record<string, string>,
+        statusCode: number,
+        initialBytesRead: number,
+        finalBytesRead: number,
+        method = "POST",
+      ) => {
+        const socket = { bytesRead: initialBytesRead };
+        const req = Object.assign(new EventEmitter(), {
+          method,
+          headers,
+          socket,
+        }) as unknown as IncomingMessage;
+        const res = Object.assign(new EventEmitter(), {
+          statusCode,
+          write: () => true,
+          end: () => res,
+          getHeader: () => undefined,
+        }) as unknown as ServerResponse;
+        attachHttpMetricsListener(req, res);
+        socket.bytesRead = finalBytesRead;
+        res.emit("finish");
+      };
+
+      // Bodyless GET 200 with forged safe-integer Content-Length must be ignored
+      makeMock({ "content-length": String(Number.MAX_SAFE_INTEGER) }, 200, 0, 0, "GET");
+      expect(metrics.getSummary().httpTraffic.rxBytes).toBe(0);
+
+      // 413 with 308-digit forged Content-Length must not inflate/overflow rxBytes
+      makeMock({ "content-length": "9".repeat(308) }, 413, 0, 0);
+      expect(metrics.getSummary().httpTraffic.rxBytes).toBe(0);
+
+      // 401 with 309-digit forged Content-Length must not produce Infinity
+      makeMock({ "content-length": "9".repeat(309) }, 401, 0, 128);
+      expect(metrics.getSummary().httpTraffic.rxBytes).toBe(128);
+      expect(Number.isFinite(metrics.getSummary().httpTraffic.rxBytes)).toBe(true);
+
+      // 200 prefers actual socketDelta over Content-Length header
+      makeMock({ "content-length": "5000" }, 200, 100, 250);
+      expect(metrics.getSummary().httpTraffic.rxBytes).toBe(278);
+
+      // 200 falls back to bounded safe-integer Content-Length when socketDelta is 0
+      makeMock({ "content-length": "64" }, 200, 0, 0);
+      expect(metrics.getSummary().httpTraffic.rxBytes).toBe(342);
+      metrics.reset();
     });
 
     it("returns 0 prompt tokens for empty {} args and strips URI query/fragment", () => {
@@ -173,6 +225,49 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         expect(plan.some((row) => /TEMP B-TREE/i.test(row.detail))).toBe(false);
         expect(plan.some((row) => /audit_logs/i.test(row.detail))).toBe(true);
 
+        reg2.close();
+      } finally {
+        sysDb.close();
+      }
+    });
+
+    it("flushes watermark-only maxSeenAuditId advances after consuming local requestIds so restarts do not double-count", async () => {
+      const dbPath = join(tempDir, "watermark.sqlite");
+      const sysDb = new SystemDb({ dbPath, allowedIoRoots: [tempDir] });
+      await sysDb.init();
+      try {
+        const reg1 = new MetricsRegistry();
+        reg1.setSystemDb(sysDb);
+        reg1.trackLocalRequestId("req-wm-1", "pg_read_query");
+        reg1.recordToolCall("pg_read_query", 15, true, 5, 10);
+        // Flush BEFORE syncFromDb() polls the row
+        reg1.flushToDb();
+
+        sysDb.insertAuditBatch([
+          {
+            timestamp: new Date().toISOString(),
+            requestId: "req-wm-1",
+            tool: "pg_read_query",
+            category: "read",
+            scope: "read",
+            durationMs: 15,
+            success: true,
+            inputTokens: 5,
+            tokenEstimate: 10,
+          },
+        ]);
+
+        // Consumes local requestId -> advances maxSeenAuditId without bumping dirtyVersion
+        reg1.syncFromDb();
+        expect(reg1.getSummary().tools["pg_read_query"]?.calls).toBe(1);
+        reg1.flushToDb();
+        reg1.close();
+
+        // Hydrate fresh registry and sync — must NOT replay or double-count req-wm-1
+        const reg2 = new MetricsRegistry();
+        reg2.setSystemDb(sysDb);
+        reg2.syncFromDb();
+        expect(reg2.getSummary().tools["pg_read_query"]?.calls).toBe(1);
         reg2.close();
       } finally {
         sysDb.close();

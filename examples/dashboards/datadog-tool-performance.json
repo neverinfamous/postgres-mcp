@@ -151,7 +151,7 @@
                 "data_source": "metrics",
                 "name": "http_errs",
                 "aggregator": "sum",
-                "query": "sum:postgres_mcp.postgres_mcp_http_errors.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_http_errors.count{$scope}.as_count()"
               }
             ]
           }
@@ -387,13 +387,13 @@
                 "data_source": "metrics",
                 "name": "hits",
                 "aggregator": "sum",
-                "query": "sum:postgres_mcp.postgres_mcp_cache_hits.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_cache_hits.count{$scope}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "misses",
                 "aggregator": "sum",
-                "query": "sum:postgres_mcp.postgres_mcp_cache_misses.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_cache_misses.count{$scope}.as_count()"
               }
             ]
           }
@@ -421,17 +421,17 @@
               {
                 "data_source": "metrics",
                 "name": "hits",
-                "query": "sum:postgres_mcp.postgres_mcp_cache_hits.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_cache_hits.count{$scope}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "misses",
-                "query": "sum:postgres_mcp.postgres_mcp_cache_misses.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_cache_misses.count{$scope}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "evictions",
-                "query": "sum:postgres_mcp.postgres_mcp_cache_evictions.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_cache_evictions.count{$scope}.as_count()"
               }
             ]
           }
@@ -456,7 +456,7 @@
                 "data_source": "metrics",
                 "name": "items",
                 "aggregator": "last",
-                "query": "avg:postgres_mcp.postgres_mcp_cache_items{*}"
+                "query": "avg:postgres_mcp.postgres_mcp_cache_items{$scope}"
               }
             ]
           }
@@ -495,12 +495,12 @@
               {
                 "data_source": "metrics",
                 "name": "rx",
-                "query": "sum:postgres_mcp.postgres_mcp_http_rx_bytes.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_http_rx_bytes.count{$scope}.as_count()"
               },
               {
                 "data_source": "metrics",
                 "name": "tx",
-                "query": "sum:postgres_mcp.postgres_mcp_http_tx_bytes.count{*}.as_count()"
+                "query": "sum:postgres_mcp.postgres_mcp_http_tx_bytes.count{$scope}.as_count()"
               }
             ]
           }
@@ -528,17 +528,17 @@
               {
                 "data_source": "metrics",
                 "name": "heap_used",
-                "query": "avg:postgres_mcp.nodejs_heap_size_used_bytes{*}"
+                "query": "avg:postgres_mcp.nodejs_heap_size_used_bytes{$scope}"
               },
               {
                 "data_source": "metrics",
                 "name": "heap_total",
-                "query": "avg:postgres_mcp.nodejs_heap_size_total_bytes{*}"
+                "query": "avg:postgres_mcp.nodejs_heap_size_total_bytes{$scope}"
               },
               {
                 "data_source": "metrics",
                 "name": "rss",
-                "query": "avg:postgres_mcp.nodejs_rss_bytes{*}"
+                "query": "avg:postgres_mcp.nodejs_rss_bytes{$scope}"
               }
             ]
           }

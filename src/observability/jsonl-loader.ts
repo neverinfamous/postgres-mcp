@@ -101,7 +101,8 @@ export class JsonlDeltaLoader {
         throw err;
       }
     }
-    const openFlags = fsConstants.O_RDONLY | noFollow;
+    const nonBlock = fsConstants.O_NONBLOCK ?? 0;
+    const openFlags = fsConstants.O_RDONLY | noFollow | nonBlock;
     let fd: number;
     try {
       fd = openSync(this.filePath, openFlags);

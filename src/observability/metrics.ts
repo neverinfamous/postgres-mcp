@@ -61,6 +61,7 @@ export class MetricsRegistry {
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private syncTimer: ReturnType<typeof setInterval> | null = null;
   private maxSeenAuditId = 0;
+  private lastFlushedAuditId = 0;
   private readonly localRequestIds = new Map<string, number>();
 
   // [INVARIANT]: `preRegisterTools`/`preRegisterResources` bump only `prefixVersion`
@@ -128,7 +129,11 @@ export class MetricsRegistry {
   }
 
   flushToDb(): void {
-    if (!this.systemDb?.isReady() || this.dirtyVersion === this.lastFlushedVersion) {
+    if (
+      !this.systemDb?.isReady() ||
+      (this.dirtyVersion === this.lastFlushedVersion &&
+        this.maxSeenAuditId === this.lastFlushedAuditId)
+    ) {
       return;
     }
     try {
@@ -139,6 +144,7 @@ export class MetricsRegistry {
         this.maxSeenAuditId,
       );
       this.lastFlushedVersion = this.dirtyVersion;
+      this.lastFlushedAuditId = this.maxSeenAuditId;
     } catch (err: unknown) {
       logger.warn("Failed to flush metrics snapshot to SystemDb", {
         error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
@@ -212,6 +218,7 @@ export class MetricsRegistry {
     this.httpErrors.reset();
     this.localRequestIds.clear();
     this.maxSeenAuditId = 0;
+    this.lastFlushedAuditId = 0;
     this.dirtyVersion++;
     this.prefixVersion++;
     this.lastFlushedVersion = this.dirtyVersion;
@@ -418,6 +425,7 @@ export class MetricsRegistry {
       const { tools, resources, cache, maxAuditId } =
         this.systemDb.loadLatestMetricsSnapshot();
       this.maxSeenAuditId = maxAuditId;
+      this.lastFlushedAuditId = maxAuditId;
       for (const row of tools) {
         this.getOrCreateTool(row.tool).restoreFromSnapshot(row);
       }

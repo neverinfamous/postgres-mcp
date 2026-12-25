@@ -93,13 +93,24 @@ export function attachHttpMetricsListener(
   const recordOnce = (): void => {
     if (recorded) return;
     recorded = true;
-    const rxHeader = req.headers["content-length"];
-    const headerRx =
-      typeof rxHeader === "string" && /^\d+$/.test(rxHeader)
-        ? Number(rxHeader)
-        : 0;
     const socketDelta = Math.max(0, (req.socket?.bytesRead ?? 0) - startSocketRx);
-    const rxBytes = Math.max(headerRx, socketDelta);
+    const method = (req.method ?? "").toUpperCase();
+    const isBodylessMethod =
+      method === "GET" ||
+      method === "HEAD" ||
+      method === "DELETE" ||
+      method === "OPTIONS";
+    let safeHeaderRx = 0;
+    if (!isBodylessMethod && res.statusCode < 400) {
+      const rxHeader = req.headers["content-length"];
+      if (typeof rxHeader === "string" && /^\d{1,16}$/.test(rxHeader)) {
+        const parsed = Number(rxHeader);
+        if (Number.isSafeInteger(parsed)) {
+          safeHeaderRx = parsed;
+        }
+      }
+    }
+    const rxBytes = socketDelta > 0 ? socketDelta : safeHeaderRx;
 
     let finalTxBytes = 0;
     if (!isHead) {
