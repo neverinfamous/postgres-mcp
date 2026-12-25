@@ -28,7 +28,7 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step operations a
 | **25 Resources, 2 Templates & 3 Skills** | 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 25 prompts. |
 | **Introspection & Migrations** | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication. |
 | **12 PostgreSQL Extensions** | First-class typed API support for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, **HypoPG**, **pg_stat_statements**, **pg_trgm**, and **fuzzystrmatch**. |
-| **Smart Tool Filtering & Meta-Groups** | Choose from 13 workload meta-groups (all `<= 70` tools), `readonly` (192 read-scoped tools), or custom +/- rules across 29 tool groups to stay within IDE tool limits. |
+| **Smart Tool Filtering & Meta-Groups** | Choose from 13 workload meta-groups (all `<= 70` tools), `readonly` (190 read-scoped tools), or custom +/- rules across 29 tool groups to stay within IDE tool limits. |
 | **Enterprise Infrastructure & Telemetry** | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and OpenTelemetry. |
 
 ## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc.)
@@ -244,7 +244,7 @@ When `OAUTH_ENABLED=true`, tool calls, Code Mode `pg.*` RPCs, resources, and pro
 | `dba-schema` | 59 | `core, schema, introspection, migration, partman, codemode` |
 | `extensions` | 62 | `vector, postgis, kcache, citext, ltree, pgcrypto, codemode` |
 | `ecosystem` | 39 | `pgbouncer, patroni, pgbackrest, replication, codemode` |
-| `readonly` | 192 | Built-in preset: all read-scoped tools across every group |
+| `readonly` | 190 | Built-in preset: all read-scoped tools across every group |
 | `all` | 320 | Built-in preset: all 320 tools across all 29 groups |
 
 > **Syntax:** Pass presets, meta-groups, raw groups (`core,jsonb`), tool names (`pg_read_query`), or `+group`/`-tool` modifiers to `--tool-filter` — see the [Tool Filtering Wiki](https://github.com/neverinfamous/postgres-mcp/wiki/Tool-Filtering) for all 29 groups.

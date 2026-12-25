@@ -117,7 +117,7 @@ curl -s -X POST http://localhost:3000/mcp \
 
 Before deploying outside localhost:
 
-1. **Terminate TLS** in front of both Keycloak (`https://auth.example.com`) and `postgres-mcp` (`https://mcp.example.com`), and enable HSTS / `--trust-proxy` (plus `trustProxyHops` when behind internal reverse proxies) as appropriate. Replace the dev `redirectUris: ["http://localhost:3000/callback"]` in `realm-export.json` with your production HTTPS callback URI.
+1. **Terminate TLS** in front of both Keycloak (`https://auth.example.com`) and `postgres-mcp` (`https://mcp.example.com`), and enable HSTS / `--trust-proxy` (plus `--trust-proxy-hops` / `TRUST_PROXY_HOPS`, config key `trustProxyHops`, when behind internal reverse proxies) as appropriate. Replace the dev `redirectUris: ["http://localhost:3000/callback"]` in `realm-export.json` with your production HTTPS callback URI.
 2. **Use public/non-private HTTPS issuer URLs**: `postgres-mcp` v4.0.0 rejects non-loopback `http://` URLs and private/reserved IPs (SSRF protection) for RFC 8414 discovery and JWKS fetches.
 3. **Run Keycloak in production mode** (`kc.sh start` backed by PostgreSQL) instead of `start-dev`.
 4. **Rotate all credentials**: regenerate the `postgres-mcp-client` secret in Keycloak, change bootstrap admin and PostgreSQL credentials, and inject secrets via your secret manager.

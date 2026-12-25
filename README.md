@@ -30,7 +30,7 @@ Features **Code Mode** (`pg_execute_code`) — executing multi-step workflows ac
 | **25 Resources, 2 Templates & 3 Skills**   | Real-time database meta-awareness via 25 static `postgres://` resources (including `postgres://metrics`), 2 `ResourceTemplate`s (`postgres://help/{group}`, `postgres://table/{name}`), `resources/subscribe`, 3 `skill://` skills, and 25 prompts. |
 | **Introspection & Migrations**             | Simulate cascade impact of schema changes, topologically sort foreign-key DDL, assess migration risks, and track versioned schema migrations with SHA-256 deduplication.                                                                     |
 | **12 PostgreSQL Extensions**               | Strictly typed first-class tools for **pgvector**, **PostGIS**, **pg_cron**, **pg_partman**, **pg_stat_kcache**, **pgcrypto**, **citext**, **ltree**, **HypoPG**, **pg_stat_statements**, **pg_trgm**, and **fuzzystrmatch**. |
-| **Smart Tool Filtering & Meta-Groups**     | Select from 13 workload meta-groups (all `<= 70` tools), `readonly` (192 read-scoped tools), or custom +/- rules across 29 tool groups to stay cleanly within IDE tool limits. |
+| **Smart Tool Filtering & Meta-Groups**     | Select from 13 workload meta-groups (all `<= 70` tools), `readonly` (190 read-scoped tools), or custom +/- rules across 29 tool groups to stay cleanly within IDE tool limits. |
 | **Enterprise Infrastructure & Telemetry**  | Streamable HTTP (`MCP 2025-11-25`) with `StreamableSessionManager` quotas & `--stateless` mode, mandatory HTTP `ALLOWED_IO_ROOTS` confinement, YAML/JSON `--config` (`--dump-config`), Prometheus `/metrics`, and opt-in OpenTelemetry.      |
 
 ## Suggested Rule (Add to AGENTS.md, GEMINI.md, etc.)
@@ -238,7 +238,7 @@ Run `pnpm run bench` to execute the performance benchmark suite (12 files, 160 s
 | `dba-schema`        | 59    | `core, schema, introspection, migration, partman, codemode`            |
 | `extensions`        | 62    | `vector, postgis, kcache, citext, ltree, pgcrypto, codemode`           |
 | `ecosystem`         | 39    | `pgbouncer, patroni, pgbackrest, replication, codemode`                |
-| `readonly`          | 192   | Built-in preset: all read-scoped tools across every group              |
+| `readonly`          | 190   | Built-in preset: all read-scoped tools across every group              |
 | `all`               | 320   | Built-in preset: all 320 tools across all 29 groups                    |
 
 ### What Can You Filter?

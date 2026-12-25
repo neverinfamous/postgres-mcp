@@ -181,19 +181,19 @@ Every tool must return structured error responses — never raw exceptions:
   "success": false,
   "error": "Descriptive message with context",
   "code": "MODULE_ERROR_CODE",
-  "category": "VALIDATION_ERROR",
+  "category": "validation",
   "suggestion": "Actionable remediation hint",
   "recoverable": true
 }
 ```
 
-Error logic should leverage the `PostgresMcpError` hierarchy (e.g., `ValidationError`, `QueryError`, `ConnectionError`, `PoolError`, `AuthenticationError`, `AuthorizationError`, `TransactionError`, `ExtensionNotAvailableError`, `ConfigurationError`, `ResourceNotFoundError`, `TimeoutError`, `RateLimitError`, `ConflictError`, and `IoPathError`). Our auto-refinement system maps generic codes to specific ones (e.g., `QUERY_ERROR` → `TABLE_NOT_FOUND`) and populates suggestions. Catch at the handler boundary and return `formatHandlerError(error)` to ensure a compliant JSON payload. Always propagate stack traces — don't swallow errors.
+Error logic should leverage the `PostgresMcpError` hierarchy (e.g., `ValidationError`, `QueryError`, `ConnectionError`, `PoolError`, `AuthenticationError`, `AuthorizationError`, `TransactionError`, `ExtensionNotAvailableError`, `ConfigurationError`, `ResourceNotFoundError`, `TimeoutError`, `RateLimitError`, `ConflictError`, and `IoPathError`). Our auto-refinement system maps generic codes to specific ones (e.g., `QUERY_ERROR` → `TABLE_NOT_FOUND`) and populates suggestions. Catch at the handler boundary and return `formatHandlerErrorResponse(error)` to ensure a compliant JSON payload. Always propagate stack traces — don't swallow errors.
 
 ### Input Validation
 
 - All parameters are validated via **Zod schemas** with explicit coercion controls (e.g., `z.preprocess(coerceNumber, z.number().optional())` instead of aggressive `z.coerce.number()`)
 - Output schemas are strictly defined to guarantee AI agents receive deterministic P154-compliant structures (using `openWorldHint: false`)
-- Invalid inputs must return structured errors, automatically handled by `formatHandlerError()` without raw Zod validation messages
+- Invalid inputs must return structured errors, automatically handled by `formatHandlerErrorResponse()` without raw Zod validation messages
 - SQL injection is prevented via **parameter binding** — never interpolate user input into SQL strings
 
 ### Logging
@@ -213,7 +213,7 @@ postgres-mcp organizes 320 tools across 29 tool groups: `core`, `schema`, `intro
 
 1. **Define the tool input and output schemas** using Zod in the appropriate group under `src/adapters/postgresql/schemas/`
 2. **Implement the handler** in the corresponding adapter directory under `src/adapters/postgresql/tools/` and register the tool in `TOOL_GROUPS` (`src/filtering/tool-constants.ts`)
-3. **Add structured error handling** by letting the handler return `formatHandlerError()` when exceptions are caught
+3. **Add structured error handling** by letting the handler return `formatHandlerErrorResponse()` when exceptions are caught
 4. **Write meaningful Vitest tests** and update E2E spec files if making systemic changes
 5. **Add the tool to the group's help resource** (the markdown file under `src/constants/server-instructions/`), then run `pnpm run generate:instructions` and `pnpm run generate:code-map`
 6. **Verify OAuth Scope** — ensure the new tool aligns with its group's defined OAuth 2.1 scope (`read`, `write`, or `admin`)

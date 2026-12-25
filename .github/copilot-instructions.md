@@ -4,7 +4,7 @@
 
 postgres-mcp is a TypeScript MCP (Model Context Protocol) server for high-performance PostgreSQL database integration. It offers **320 tools** across **29 groups**, **25 static resources** (+ 2 `ResourceTemplate`s and 3 bundled SEP-2640 skills), and **25 prompts** — with `isolated-vm` Code Mode (sandboxed JS execution), stdio & Streamable HTTP transport (MCP 2025-11-25), OAuth 2.1, Tool Filtering, Audit/Token Logging, opt-in ecosystem integrations (PgBouncer, Patroni, pgBackRest), and extension support for pgvector, PostGIS, pg_cron, pgcrypto, and more.
 
-**Stack**: TypeScript, Vitest, Playwright (E2E), Zod schemas, pg (PostgreSQL driver), Commander (CLI).
+**Stack**: Node.js >= 24, pnpm, TypeScript (`tsgo`), Vitest, Playwright (E2E), Zod schemas, pg (PostgreSQL driver), Commander (CLI).
 
 ## Session Context
 

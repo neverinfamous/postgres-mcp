@@ -318,7 +318,7 @@ Each handler file registers tools with `group` labels.
 |                   | `core/workload-indexes.ts`           | 1     | `pg_analyze_workload_indexes`                                                                                                                                                                                                    |
 |                   | `core/utility.ts`                    | 3     | `pg_count`, `pg_exists`, `pg_truncate`                                                                                                                                                                                           |
 |                   | `core/versioning.ts`                 | 4     | `pg_enable_versioning`, `pg_disable_versioning`, `pg_check_version`, `pg_conditional_update`                                                                                                                                     |
-|                   | `core/error-helpers.ts`              | —     | Shared `formatHandlerError()` orchestrator (~4KB)                                                                                                                                                                                |
+|                   | `core/error-helpers.ts`              | —     | Shared `formatHandlerErrorResponse()` orchestrator (~4KB)                                                                                                                                                                                |
 |                   | `core/error-parser.ts`               | —     | PG error code→message parser (~3KB) + `core/error-parser-rules.ts` (~15KB)                                                                                                                                                       |
 |                   | `core/schemas/input.ts`              | —     | Zod input schemas for core tools                                                                                                                                                                                                 |
 |                   | `core/schemas/output.ts`             | —     | Zod output schemas for core tools                                                                                                                                                                                                |
@@ -645,10 +645,10 @@ throw new ExtensionNotAvailableError("pgvector");
 
 **Error helpers** — `tools/core/error-helpers.ts` (~4KB) + `tools/core/error-parser.ts` (~3KB) + `tools/core/error-parser-rules.ts`:
 
-- `formatHandlerError(error, context?)` — returns enriched `ErrorResponse` with `success`, `error`, `code`, `category`, `suggestion`, `recoverable`
+- `formatHandlerErrorResponse(error, context?)` — returns enriched `ErrorResponse` with `success`, `error`, `code`, `category`, `suggestion`, `recoverable`
 - `error-parser.ts` — PG error code→message mapping (extracted from error-helpers)
 - Handles pg-specific error codes (e.g., `42P01` undefined table, `42703` undefined column)
-- Used across all handler files — all catch blocks return `formatHandlerError()` (centralized ZodError handling, no per-file `instanceof ZodError` blocks)
+- Used across all handler files — all catch blocks return `formatHandlerErrorResponse()` (centralized ZodError handling, no per-file `instanceof ZodError` blocks)
 
 ---
 
@@ -673,7 +673,7 @@ throw new ExtensionNotAvailableError("pgvector");
 
 | Pattern               | Description                                                                                                                                                                                                                                                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Structured Errors** | Every tool returns enriched `ErrorResponse` (`{success, error, code, category, suggestion, recoverable}`) — never raw exceptions. Uses `formatHandlerError()`. Centralized ZodError handling — no per-handler catch blocks.                                                                                                             |
+| **Structured Errors** | Every tool returns enriched `ErrorResponse` (`{success, error, code, category, suggestion, recoverable}`) — never raw exceptions. Uses `formatHandlerErrorResponse()`. Centralized ZodError handling — no per-handler catch blocks.                                                                                                             |
 | **P154 Pattern**      | All tools verify object existence before operating. Returns structured error for missing tables/schemas.                                                                                                                                                                                                                                |
 | **Adapter Pattern**   | `DatabaseAdapter` (abstract) → `PostgresAdapter`. Single adapter (no WASM variant).                                                                                                                                                                                                                                                     |
 | **Schema Cache**      | Metadata caching via `schema-operations/` (describe + list).                                                                                                                                                                                                                                                                            |
