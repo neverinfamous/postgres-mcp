@@ -207,6 +207,7 @@ export interface StdioMetricsServerOptions {
   host?: string;
   allowedHosts?: string[];
   authToken?: string;
+  allowUnauthenticatedNetwork?: boolean;
 }
 
 function checkMetricsBearerAuth(
@@ -301,6 +302,9 @@ export function startStdioMetricsServer(
       ? { allowedHosts: options.allowedHosts }
       : {}),
     ...(options.authToken !== undefined ? { authToken: options.authToken } : {}),
+    ...(options.allowUnauthenticatedNetwork !== undefined
+      ? { allowUnauthenticatedNetwork: options.allowUnauthenticatedNetwork }
+      : {}),
   };
   assertHttpBindIsSafe(hostConfig);
 

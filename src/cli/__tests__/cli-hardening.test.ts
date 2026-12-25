@@ -49,6 +49,7 @@ import {
   validateStartupOptions,
 } from "../startup-helpers.js";
 import { assertHttpBindIsSafe } from "../../transports/http/body-and-bind.js";
+import { startStdioMetricsServer } from "../../transports/http/metrics-endpoint.js";
 import { parseArgs } from "../args.js";
 import {
   registerHttpSignalShutdown,
@@ -2065,5 +2066,63 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
       {},
     );
     expect(authedResult.transport).toBe("stdio");
+
+    const optedInResult = await validateStartupOptions(
+      {
+        transport: "stdio",
+        metricsExport: "prometheus",
+        serverHost: "0.0.0.0",
+        allowUnauthenticatedNetwork: true,
+      },
+      {},
+    );
+    expect(optedInResult.transport).toBe("stdio");
+
+    await expect(
+      validateStartupOptions(
+        {
+          transport: "stdio",
+          metricsExport: "prometheus",
+          serverHost: "0.0.0.0",
+          allowUnauthenticatedNetwork: false,
+        },
+        { MCP_ALLOW_UNAUTHENTICATED_NETWORK: "true" },
+      ),
+    ).rejects.toThrow(/Refusing to bind unauthenticated HTTP server/i);
+  });
+
+  it("forwards allowUnauthenticatedNetwork in startStdioMetricsServer and overrides env", async () => {
+    const prevUnauth = process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"];
+    process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] = "true";
+    try {
+      expect(() =>
+        startStdioMetricsServer({
+          port: 0,
+          host: "0.0.0.0",
+          allowUnauthenticatedNetwork: false,
+        }),
+      ).toThrow(/Refusing to bind unauthenticated HTTP server/i);
+    } finally {
+      if (prevUnauth === undefined) {
+        delete process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"];
+      } else {
+        process.env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"] = prevUnauth;
+      }
+    }
+
+    const server = startStdioMetricsServer({
+      port: 0,
+      host: "0.0.0.0",
+      allowUnauthenticatedNetwork: true,
+    });
+    try {
+      expect(server).toBeDefined();
+    } finally {
+      await new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    }
   });
 });

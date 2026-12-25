@@ -60,6 +60,8 @@ export interface ServerConfig {
   allowedHosts?: string[] | undefined;
   /** Optional bearer token protecting standalone `/metrics` */
   authToken?: string | undefined;
+  /** Explicitly permit binding standalone stdio `/metrics` to a non-loopback host without bearer auth */
+  allowUnauthenticatedNetwork?: boolean | undefined;
   /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
   bindGlobalLogger?: boolean | undefined;
   /** Shared audit logger for per-session HTTP McpServer instances */
@@ -94,6 +96,7 @@ export class PostgresMcpServer {
   private readonly metricsHost: string | undefined;
   private readonly metricsAllowedHosts: string[] | undefined;
   private readonly metricsAuthToken: string | undefined;
+  private readonly metricsAllowUnauthenticatedNetwork: boolean | undefined;
   private skillCatalog: SkillCatalog | null = null;
   private skillsAttached = false;
   private ownsAuditLifecycle = false;
@@ -112,6 +115,7 @@ export class PostgresMcpServer {
     this.metricsHost = config.metricsHost;
     this.metricsAllowedHosts = config.allowedHosts;
     this.metricsAuthToken = config.authToken;
+    this.metricsAllowUnauthenticatedNetwork = config.allowUnauthenticatedNetwork;
     if (config.precomputedFilter !== undefined) {
       this.filterConfig = config.precomputedFilter;
     } else {
@@ -131,15 +135,8 @@ export class PostgresMcpServer {
     const stateless = config.stateless === true;
 
     this.mcpServer = new McpServer(
-      {
-        name: config.name,
-        version: config.version,
-      },
-      buildSdkServerOptions({
-        instructions,
-        stateless,
-        openTelemetry: config.openTelemetry,
-      }),
+      { name: config.name, version: config.version },
+      buildSdkServerOptions({ instructions, stateless, openTelemetry: config.openTelemetry }),
     );
 
     if (config.sharedSkillCatalog !== undefined) {
@@ -282,6 +279,9 @@ export class PostgresMcpServer {
             : {}),
           ...(this.metricsAuthToken !== undefined
             ? { authToken: this.metricsAuthToken }
+            : {}),
+          ...(this.metricsAllowUnauthenticatedNetwork !== undefined
+            ? { allowUnauthenticatedNetwork: this.metricsAllowUnauthenticatedNetwork }
             : {}),
         });
       }

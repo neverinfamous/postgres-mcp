@@ -37,7 +37,7 @@ pnpm run build
 pnpm test
 
 # Run the full quality check
-pnpm run check   # Runs ESLint + TypeScript strict-mode type checking
+pnpm run check   # Runs ESLint, tsgo typecheck, and 500-line ceiling + path-containment checks (scripts/run-checks.ts)
 ```
 
 ### Running the Server Locally
@@ -109,7 +109,7 @@ pnpm run bench
 
 ```bash
 # Lint + type check (required before submitting)
-pnpm run check   # ESLint + TypeScript strict-mode
+pnpm run check   # ESLint + tsgo typecheck + 500-line ceiling & path-containment checks
 
 # Or individually
 pnpm run lint        # ESLint over src/ and scripts/
@@ -327,7 +327,7 @@ src/
 | -------------------------------- | ------------------------------------------------------------- |
 | `pnpm run build`                 | Production build via tsup + tsgo                              |
 | `pnpm run dev`                   | Watch mode (incremental builds)                               |
-| `pnpm run check`                 | **Quality gate** — lint + typecheck (run before PRs)          |
+| `pnpm run check`                 | **Quality gate** — lint + typecheck + 500-line ceiling & path-containment checks |
 | `pnpm run lint`                  | ESLint over `src/` and `scripts/`                             |
 | `pnpm run typecheck`             | TypeScript strict-mode type checking (`src/` + `scripts/`)    |
 | `pnpm test`                      | Run all unit tests (Vitest)                                   |

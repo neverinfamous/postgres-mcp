@@ -49,6 +49,7 @@ export async function startStdioServer(
     metricsHost?: string;
     allowedHosts?: string[];
     authToken?: string;
+    allowUnauthenticatedNetwork?: boolean;
   },
 ): Promise<void> {
   if (!allowedIoRoots || allowedIoRoots.length === 0) {
@@ -78,6 +79,9 @@ export async function startStdioServer(
       : {}),
     ...(metricsOptions?.authToken !== undefined
       ? { authToken: metricsOptions.authToken }
+      : {}),
+    ...(metricsOptions?.allowUnauthenticatedNetwork !== undefined
+      ? { allowUnauthenticatedNetwork: metricsOptions.allowUnauthenticatedNetwork }
       : {}),
   });
 

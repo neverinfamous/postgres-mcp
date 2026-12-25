@@ -140,6 +140,7 @@ function buildStdioMetricsOptions(
   metricsHost?: string;
   allowedHosts?: string[];
   authToken?: string;
+  allowUnauthenticatedNetwork?: boolean;
 } {
   const resolvedAuthToken =
     rejectBlankCliOption(options.authToken, "--auth-token") ??
@@ -150,6 +151,13 @@ function buildStdioMetricsOptions(
     options.allowedHosts,
     env,
   );
+  const allowUnauthenticatedNetwork =
+    options.allowUnauthenticatedNetwork ??
+    parseStrictEnvBoolean(
+      env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
+      "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
+    ) ??
+    false;
   return {
     ...(metricsExport !== undefined ? { metricsExport } : {}),
     ...(metricsPort !== undefined ? { metricsPort } : {}),
@@ -158,6 +166,7 @@ function buildStdioMetricsOptions(
       ? { allowedHosts: parsedAllowedHosts }
       : {}),
     ...(resolvedAuthToken !== undefined ? { authToken: resolvedAuthToken } : {}),
+    allowUnauthenticatedNetwork,
   };
 }
 
@@ -199,11 +208,7 @@ function assertStdioMetricsBindIsSafe(
   );
   assertHttpBindIsSafe({
     host: stdioMetrics.metricsHost ?? "127.0.0.1",
-    allowUnauthenticatedNetwork:
-      parseStrictEnvBoolean(
-        env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
-        "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
-      ) ?? false,
+    allowUnauthenticatedNetwork: stdioMetrics.allowUnauthenticatedNetwork ?? false,
     ...(stdioMetrics.authToken !== undefined
       ? { authToken: stdioMetrics.authToken }
       : {}),
@@ -362,6 +367,8 @@ export async function dispatchConfiguredTransport(params: {
     auditConfig,
     openTelemetry,
     allowedIoRoots,
-    buildStdioMetricsOptions(options, metricsExport, metricsPort, env),
+    metricsExport !== undefined
+      ? buildStdioMetricsOptions(options, metricsExport, metricsPort, env)
+      : undefined,
   );
 }
