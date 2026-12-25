@@ -217,7 +217,16 @@ async function handleUserPrivileges(
       UserPrivilegesSchema.parse(params);
     const resultLimit = limit ?? 50;
 
-    if (user) {
+    if (user !== undefined) {
+      if (user.trim() === "") {
+        return {
+          success: false,
+          error: "Validation error: user cannot be blank",
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          recoverable: false,
+        };
+      }
       const roleCheck = await adapter.executeQuery(
         `SELECT 1 FROM pg_roles WHERE rolname = $1`,
         [user],

@@ -222,6 +222,7 @@ async function executeMigrationApplyTx(
 ): Promise<Record<string, unknown>> {
   const progress = buildProgressContext(context);
   const transactionId = await adapter.beginTransaction();
+  let result: Awaited<ReturnType<typeof adapter.executeOnConnection>>;
   try {
     const client = adapter.getTransactionConnection(transactionId);
     if (!client) throw new Error("Could not acquire transaction connection");
@@ -230,7 +231,7 @@ async function executeMigrationApplyTx(
     await adapter.executeOnConnection(client, parsed.migrationSql);
 
     await sendProgress(progress, 2, 3, `Recording migration ${parsed.version}...`);
-    const result = await adapter.executeOnConnection(
+    result = await adapter.executeOnConnection(
       client,
       `INSERT INTO ${qualifiedTable}
        (version, description, applied_by, migration_hash, migration_sql, source_system, rollback_sql)
@@ -248,17 +249,6 @@ async function executeMigrationApplyTx(
     );
 
     await adapter.commitTransaction(transactionId);
-    await sendProgress(progress, 3, 3, `Migration ${parsed.version} applied`);
-    adapter.invalidateSchemaCache();
-
-    const resultRows = result.rows ?? [];
-    if (resultRows.length === 0) {
-      return formatHandlerErrorResponse(
-        new Error("Migration was applied but failed to insert tracking record."),
-        { tool: "pg_migration_apply" },
-      );
-    }
-    return { success: true, record: formatRecord(resultRows[0] ?? {}) };
   } catch (err: unknown) {
     try {
       await adapter.rollbackTransaction(transactionId);
@@ -271,6 +261,18 @@ async function executeMigrationApplyTx(
       `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.`,
     );
   }
+
+  await sendProgress(progress, 3, 3, `Migration ${parsed.version} applied`);
+  adapter.invalidateSchemaCache();
+
+  const resultRows = result.rows ?? [];
+  if (resultRows.length === 0) {
+    return formatHandlerErrorResponse(
+      new Error("Migration was applied but failed to insert tracking record."),
+      { tool: "pg_migration_apply" },
+    );
+  }
+  return { success: true, record: formatRecord(resultRows[0] ?? {}) };
 }
 
 export function createMigrationApplyTool(

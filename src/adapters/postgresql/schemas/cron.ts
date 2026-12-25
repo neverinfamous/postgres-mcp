@@ -457,7 +457,12 @@ export const CronCleanupHistorySchema = z.preprocess(
           z.number().int().min(1).max(36_500).refine(Number.isSafeInteger).optional(),
         )
         .optional(),
-      days: z.preprocess(coerceStrictNumber, z.number().optional()).optional(),
+      days: z
+        .preprocess(
+          coerceStrictNumber,
+          z.number().int().min(1).max(36_500).refine(Number.isSafeInteger).optional(),
+        )
+        .optional(),
       jobId: z.unknown().optional(),
     })
     .transform((data, ctx) => {

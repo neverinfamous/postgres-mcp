@@ -347,6 +347,18 @@ export const PgcryptoCryptSchema = PgcryptoCryptSchemaBase.transform(
   })
   .refine((data) => data.salt !== undefined, {
     error: "salt is required",
+  })
+  .superRefine((data, ctx) => {
+    if (data.salt !== undefined) {
+      const costError = assertBoundedCryptSaltCost(data.salt);
+      if (costError !== null) {
+        ctx.addIssue({
+          code: "custom",
+          message: costError,
+          path: ["salt"],
+        });
+      }
+    }
   });
 
 // =============================================================================

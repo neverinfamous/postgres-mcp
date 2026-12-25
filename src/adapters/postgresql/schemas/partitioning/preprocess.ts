@@ -43,6 +43,21 @@ function escapeSqlLiteral(value: string): string {
   return value.replace(/'/g, "''");
 }
 
+function stripMatchingAliasPrefix(
+  result: Record<string, unknown>,
+  keys: readonly string[],
+  schema: unknown,
+): void {
+  for (const key of keys) {
+    const val = result[key];
+    if (typeof val !== "string" || !val.includes(".")) continue;
+    const parsedAlias = parseSchemaFromIdentifier(val);
+    if (parsedAlias && parsedAlias.schema === schema && typeof parsedAlias.name === "string") {
+      result[key] = parsedAlias.name;
+    }
+  }
+}
+
 /**
  * Normalize schema.table identifiers for parent and partition alias fields.
  */
@@ -53,12 +68,7 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
   if (parsedParent?.schema && result["schema"] === undefined) {
     result["schema"] = parsedParent.schema;
     if (typeof parsedParent.name === "string") {
-      for (const key of ["parent", "parentTable", "table"] as const) {
-        const val = result[key];
-        if (typeof val === "string" && val.includes(".")) {
-          result[key] = parsedParent.name;
-        }
-      }
+      stripMatchingAliasPrefix(result, ["parent", "parentTable", "table"], result["schema"]);
     }
   }
 
@@ -73,16 +83,7 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
     typeof parsedPartition.name === "string" &&
     (parsedPartition.schema === undefined || result["schema"] === parsedPartition.schema)
   ) {
-    for (const key of [
-      "partition",
-      "partitionTable",
-      "partitionName",
-    ] as const) {
-      const val = result[key];
-      if (typeof val === "string" && val.includes(".")) {
-        result[key] = parsedPartition.name;
-      }
-    }
+    stripMatchingAliasPrefix(result, ["partition", "partitionTable", "partitionName"], result["schema"]);
   }
 }
 
@@ -149,8 +150,14 @@ function buildForValuesClause(result: Record<string, unknown>): void {
   }
 
   if (Array.isArray(result["values"])) {
-    const quotedValues = result["values"]
-      .filter((v): v is string => typeof v === "string")
+    const rawVals: unknown[] = result["values"];
+    const stringVals: string[] = [];
+    for (const v of rawVals) {
+      if (typeof v !== "string") return;
+      stringVals.push(v);
+    }
+    if (stringVals.length === 0) return;
+    const quotedValues = stringVals
       .map((v) => `'${escapeSqlLiteral(v)}'`)
       .join(", ");
     result["forValues"] = `IN (${quotedValues})`;

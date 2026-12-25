@@ -70,8 +70,8 @@ async function assertListTargetExists(
     table !== undefined
       ? adapter.executeQuery(
           schema !== undefined
-            ? `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2`
-            : `SELECT 1 FROM pg_catalog.pg_class WHERE relname = $1`,
+            ? `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'v', 'm', 'f', 'p')`
+            : `SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND c.relkind IN ('r', 'v', 'm', 'f', 'p')`,
           schema !== undefined ? [table, schema] : [table],
         )
       : Promise.resolve(null),

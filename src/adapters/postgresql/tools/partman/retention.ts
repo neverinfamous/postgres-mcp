@@ -124,14 +124,19 @@ async function handleSetRetention(
   }
 
   const result = await adapter.executeQuery(
-    `UPDATE ${partmanSchema}.part_config SET ${updates.join(", ")} WHERE parent_table = $1 RETURNING partition_type`,
+    `UPDATE ${partmanSchema}.part_config SET ${updates.join(", ")} WHERE parent_table = $1 RETURNING partition_type, retention_keep_table`,
     updateParams,
   );
   await assertRetentionRowUpdated(adapter, result.rowsAffected, parentTable);
 
-  const partitionTypeRaw = result.rows?.[0]?.["partition_type"];
+  const row = result.rows?.[0];
+  const partitionTypeRaw = row?.["partition_type"];
   const partitionType =
     typeof partitionTypeRaw === "string" ? partitionTypeRaw : "range";
+  const persistedKeepTable =
+    typeof row?.["retention_keep_table"] === "boolean"
+      ? row["retention_keep_table"]
+      : (retentionKeepTable ?? false);
   const isIntegerBased =
     VALID_NUMERIC_PATTERN.test(retention) ||
     partitionType.toLowerCase() === "native" ||
@@ -144,8 +149,8 @@ async function handleSetRetention(
     success: true,
     parentTable,
     retention,
-    retentionKeepTable: retentionKeepTable ?? false,
-    message: `Retention policy set: ${retentionPhrase} will be ${retentionKeepTable === true ? "detached" : "dropped"}`,
+    retentionKeepTable: persistedKeepTable,
+    message: `Retention policy set: ${retentionPhrase} will be ${persistedKeepTable ? "detached" : "dropped"}`,
   };
 }
 
@@ -215,7 +220,7 @@ async function handleUndoPartition(
     `p_parent_table := '${validatedParentTable}'`,
     `p_target_table := '${validatedTargetTable}'`,
   ];
-  if (batchSize !== undefined && !isNaN(batchSize)) {
+  if (batchSize !== undefined) {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) {
       throw new ValidationError("batchSize must be an integer between 1 and 10000");
     }

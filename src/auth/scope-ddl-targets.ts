@@ -228,13 +228,67 @@ export function extractCreateTableSecondaryTargets(
   return true;
 }
 
+function readQuotedIdentSegment(
+  s: string,
+  start: number,
+): { value: string; next: number } | null {
+  let out = "";
+  let i = start + 1;
+  while (i < s.length) {
+    if (s[i] !== '"') {
+      out += s[i] ?? "";
+      i++;
+      continue;
+    }
+    if (s[i + 1] === '"') {
+      out += '"';
+      i += 2;
+      continue;
+    }
+    return out === "" ? null : { value: out, next: i + 1 };
+  }
+  return null;
+}
+
+function parseDottedIdentifiers(raw: string): string[] | null {
+  const s = raw.trim();
+  if (s === "") return null;
+  const parts: string[] = [];
+  let i = 0;
+  while (i < s.length) {
+    while (i < s.length && /\s/.test(s[i] ?? "")) i++;
+    if (i >= s.length) return null;
+    if (s[i] === '"') {
+      const seg = readQuotedIdentSegment(s, i);
+      if (seg === null) return null;
+      parts.push(seg.value);
+      i = seg.next;
+    } else {
+      const start = i;
+      while (i < s.length && s[i] !== "." && !/\s/.test(s[i] ?? "")) {
+        if (s[i] === '"') return null;
+        i++;
+      }
+      if (i === start) return null;
+      parts.push(s.slice(start, i).replace(/[A-Z]/g, (c) => c.toLowerCase()));
+    }
+    while (i < s.length && /\s/.test(s[i] ?? "")) i++;
+    if (i === s.length) break;
+    if (s[i] !== ".") return null;
+    i++;
+    if (i >= s.length) return null;
+  }
+  return parts;
+}
+
 export function extractSequenceOwnedByTarget(
   ownedBy: unknown,
   defaultSchema: string,
   targets: ScopedTarget[],
 ): boolean {
   if (typeof ownedBy !== "string" || ownedBy.trim() === "") return true;
-  const parts = ownedBy.split(".").map((p) => p.replace(/"/g, "").trim());
+  const parts = parseDottedIdentifiers(ownedBy);
+  if (parts === null) return false;
   if (parts.length === 2 && parts[0] && parts[1]) {
     // [INVARIANT]: Unqualified 2-part `OWNED BY "table"."column"` emitted by
     // `tools/schema/objects.ts` is resolved by PostgreSQL via `search_path` (`public`),

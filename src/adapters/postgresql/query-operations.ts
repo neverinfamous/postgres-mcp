@@ -47,10 +47,12 @@ export async function executeReadOnlyPoolQuery(
   }
   const startTime = Date.now();
   try {
-    const result =
-      typeof pool.executeReadOnly === "function"
-        ? await pool.executeReadOnly(sql, params)
-        : await pool.query(sql, params);
+    if (typeof pool.executeReadOnly !== "function") {
+      throw new ConnectionError(
+        "Read-only query execution requires pool.executeReadOnly support",
+      );
+    }
+    const result = await pool.executeReadOnly(sql, params);
     return mapPgQueryResult(result, Date.now() - startTime);
   } catch (error: unknown) {
     throw wrapQueryError(sql, error);

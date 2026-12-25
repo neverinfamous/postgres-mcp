@@ -414,7 +414,7 @@ export class HttpTransport {
     if (limitCheck.enforce && this.checkRequestLimits(req, res)) {
       return;
     }
-    if (url.pathname === "/.well-known/oauth-protected-resource") {
+    if (url.pathname === "/.well-known/oauth-protected-resource" && (req.method === "GET" || req.method === "HEAD")) {
       handleProtectedResourceMetadata(res, this.config.resourceServer);
       return;
     }
@@ -492,7 +492,7 @@ export class HttpTransport {
  */
 export function createHttpTransport(
   config: HttpTransportConfig,
-  onConnect?: (transport: Transport) => void,
+  onConnect?: (transport: Transport) => void | Promise<void>,
 ): HttpTransport {
   return new HttpTransport(config, onConnect);
 }

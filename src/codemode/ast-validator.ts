@@ -245,7 +245,8 @@ function recordVarBinding(
       continue;
     }
     const name = id["name"];
-    if (scopeUndo !== undefined && !scopeUndo.has(name)) {
+    // Function-scoped `var` mutations persist after block exit, so do not snapshot into block undo.
+    if (kind !== "var" && scopeUndo !== undefined && !scopeUndo.has(name)) {
       scopeUndo.set(name, env.get(name));
     }
     const val = resolveStaticStringExpr(decl["init"], env);
@@ -254,21 +255,34 @@ function recordVarBinding(
   }
 }
 
+function invalidateAssignmentTarget(
+  target: unknown,
+  env: Map<string, string>,
+): void {
+  if (!isRecord(target)) return;
+  const type = target["type"];
+  if (type === "Identifier" && typeof target["name"] === "string") {
+    env.delete(target["name"]);
+  } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
+    for (const el of target["elements"]) invalidateAssignmentTarget(el, env);
+  } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
+    for (const prop of target["properties"]) {
+      if (isRecord(prop)) invalidateAssignmentTarget(prop["value"] ?? prop["argument"], env);
+    }
+  } else if (type === "AssignmentPattern") {
+    invalidateAssignmentTarget(target["left"], env);
+  } else if (type === "RestElement") {
+    invalidateAssignmentTarget(target["argument"], env);
+  }
+}
+
 function recordAssignmentBinding(
   node: Record<string, unknown>,
   env: Map<string, string>,
 ): void {
-  const left = node["left"];
-  if (
-    !isRecord(left) ||
-    left["type"] !== "Identifier" ||
-    typeof left["name"] !== "string"
-  ) {
-    return;
-  }
   const op = node["operator"];
-  if (op === "=" || op === "+=") {
-    env.delete(left["name"]);
+  if (op === "=" || op === "+=" || op === "||=" || op === "&&=" || op === "??=") {
+    invalidateAssignmentTarget(node["left"], env);
   }
 }
 
@@ -327,6 +341,7 @@ function checkNodeViolations(
 const MAX_AST_DEPTH = 256;
 const LEXICAL_SCOPE_NODES = new Set([
   "BlockStatement",
+  "SwitchStatement",
   "FunctionDeclaration",
   "FunctionExpression",
   "ArrowFunctionExpression",

@@ -100,6 +100,9 @@ export class CodeModeSandbox {
 
     if (execRes.logs.length > 0) {
       this.logBuffer.push(...execRes.logs);
+      if (this.logBuffer.length > 1000) {
+        this.logBuffer.splice(0, this.logBuffer.length - 1000);
+      }
     }
 
     if (!this.disposed && this.prewarmTimer === null) {

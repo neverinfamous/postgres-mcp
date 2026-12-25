@@ -109,6 +109,7 @@ async function handleTrigramSimilarity(
       typeof adapter.getPool === "function" ? adapter.getPool() : null;
     if (pool !== null) {
       const client = await pool.getConnection();
+      let destroyClient = false;
       try {
         // [INVARIANT]: Transaction-local set_config(..., true) + ROLLBACK prevents pg_trgm.similarity_threshold from leaking across pooled connections.
         await client.query("BEGIN TRANSACTION READ ONLY");
@@ -121,12 +122,14 @@ async function handleTrigramSimilarity(
         resultRows = queryResult.rows as Record<string, unknown>[] | undefined;
       } catch (txErr: unknown) {
         await client.query("ROLLBACK").catch((rbErr: unknown) => {
+          destroyClient = true;
           const msg = rbErr instanceof Error ? rbErr.message : String(rbErr);
           logger.warning(`Failed to roll back read-only trigram transaction: ${sanitizeLogText(msg)}`);
         });
         throw txErr;
       } finally {
-        pool.releaseConnection(client);
+        if (destroyClient) client.release(true);
+        else pool.releaseConnection(client);
       }
     } else {
       const result = await executeReadOnlyQuery(adapter, sql, [parsed.value]);

@@ -7,6 +7,7 @@
 
 import { isRecord } from "../utils/type-guards.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   normalizeMetricErrorCategory,
   type CacheMetricSummary,
@@ -59,7 +60,7 @@ function parsePersistedCategories(
   } catch (error: unknown) {
     logger.warn("Failed to parse persisted metric error categories JSON", {
       module: "SERVER",
-      error: error instanceof Error ? error.message : String(error),
+      error: sanitizeLogText(error instanceof Error ? error.message : String(error)),
     });
     return null;
   }

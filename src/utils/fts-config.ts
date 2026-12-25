@@ -20,7 +20,7 @@ const MAX_CONFIG_LENGTH = 63;
  */
 export function validateFtsConfig(config: string): void {
   if (!config || typeof config !== "string") {
-    throw new InvalidFtsConfigError(typeof config === "string" ? config : "undefined");
+    throw new InvalidFtsConfigError(typeof config === "string" ? config : typeof config);
   }
 
   if (config.length > MAX_CONFIG_LENGTH) {

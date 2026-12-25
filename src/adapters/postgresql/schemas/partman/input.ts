@@ -109,6 +109,7 @@ function preprocessPartmanParams(input: unknown): unknown {
   // Auto-prefix public. for parentTable when no schema specified
   if (
     typeof result["parentTable"] === "string" &&
+    result["parentTable"].trim() !== "" &&
     !result["parentTable"].includes(".")
   ) {
     result["parentTable"] = `public.${result["parentTable"]}`;

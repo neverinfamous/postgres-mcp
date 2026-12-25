@@ -126,22 +126,59 @@ const RELATION_NAME_ALIASES = [
 
 const SCHEMA_NAME_ALIASES = ["name", "schemaName", "schema"] as const;
 
+function readQuotedOrPlainSegment(
+  raw: string,
+  start: number,
+): { value: string; next: number } | null {
+  if (raw[start] === '"') {
+    let out = "";
+    for (let i = start + 1; i < raw.length; i++) {
+      if (raw[i] !== '"') {
+        out += raw[i] ?? "";
+        continue;
+      }
+      if (raw[i + 1] === '"') {
+        out += '"';
+        i++;
+        continue;
+      }
+      return out === "" ? null : { value: out, next: i + 1 };
+    }
+    return null;
+  }
+  let i = start;
+  while (i < raw.length && raw[i] !== "." && !/\s/.test(raw[i] ?? "")) {
+    if (raw[i] === '"') return null;
+    i++;
+  }
+  return i === start
+    ? null
+    : {
+        value: raw.slice(start, i).replace(/[A-Z]/g, (c) => c.toLowerCase()),
+        next: i,
+      };
+}
+
 function splitQualifiedRelation(
   rawTable: string,
   defaultSchema: string,
 ): { target: ScopedTarget; embeddedSchema?: string } | null {
-  const clean = rawTable.replace(/"/g, "").trim();
-  if (clean === "") return null;
-  const firstDot = clean.indexOf(".");
-  if (firstDot === -1) return { target: { schema: defaultSchema, table: clean } };
-  const secondDot = clean.indexOf(".", firstDot + 1);
-  if (secondDot !== -1 || firstDot === 0 || firstDot === clean.length - 1) {
-    return null;
-  }
-  const embeddedSchema = clean.slice(0, firstDot).trim();
-  const table = clean.slice(firstDot + 1).trim();
-  if (embeddedSchema === "" || table === "") return null;
-  return { target: { schema: embeddedSchema, table }, embeddedSchema };
+  const s = rawTable.trim();
+  if (s === "") return null;
+  const first = readQuotedOrPlainSegment(s, 0);
+  if (first === null) return null;
+  let pos = first.next;
+  while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
+  if (pos === s.length) return { target: { schema: defaultSchema, table: first.value } };
+  if (s[pos] !== ".") return null;
+  pos++;
+  while (pos < s.length && /\s/.test(s[pos] ?? "")) pos++;
+  const second = readQuotedOrPlainSegment(s, pos);
+  if (second?.next !== s.length) return null;
+  return {
+    target: { schema: first.value, table: second.value },
+    embeddedSchema: first.value,
+  };
 }
 
 function pushQualifiedRelation(

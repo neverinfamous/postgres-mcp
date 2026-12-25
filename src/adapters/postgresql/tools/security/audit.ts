@@ -262,10 +262,10 @@ async function handleSecurityAudit(
       success: true,
       findings: limitedFindings,
       summary: {
-        total: limitedFindings.length,
-        passed: limitedFindings.filter((f) => f.status === "pass").length,
-        warnings: limitedFindings.filter((f) => f.status === "warn").length,
-        critical: limitedFindings.filter((f) => f.status === "fail").length,
+        total: findings.length,
+        passed: findings.filter((f) => f.status === "pass").length,
+        warnings: findings.filter((f) => f.status === "warn").length,
+        critical: findings.filter((f) => f.status === "fail").length,
       },
     };
   } catch (err) {

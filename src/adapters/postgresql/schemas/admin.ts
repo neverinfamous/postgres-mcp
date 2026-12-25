@@ -36,11 +36,12 @@ function preprocessTableParams(input: unknown): unknown {
   if (typeof tableVal === "string" && tableVal.includes(".")) {
     const parts = tableVal.split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
-      // Only override schema if not explicitly provided
       if (result["schema"] === undefined) {
         result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
       }
-      result["table"] = parts[1];
     }
   }
 
@@ -342,8 +343,10 @@ function preprocessClusterParams(input: unknown): unknown {
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       if (result["schema"] === undefined) {
         result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
       }
-      result["table"] = parts[1];
     }
   }
 

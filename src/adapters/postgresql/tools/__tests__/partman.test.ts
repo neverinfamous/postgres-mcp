@@ -983,6 +983,10 @@ describe("pg_partman_show_config", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ table_schema: "partman" }],
     });
+    // Mock table exists check
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ "?column?": 1 }],
+    });
     // Mock column detection query
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [
@@ -994,10 +998,6 @@ describe("pg_partman_show_config", () => {
     // Mock main config query with COUNT(*) OVER ()
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ parent_table: "public.events", _total_count: 1 }],
-    });
-    // Mock table exists check
-    mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: [{ "?column?": 1 }],
     });
 
     const tool = tools.find((t) => t.name === "pg_partman_show_config")!;
@@ -1185,6 +1185,27 @@ describe("pg_partman_check_default", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("check default error");
+  });
+
+  it("qualifies unqualified parentTable with public. before pg_inherits lookup", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] })
+      .mockResolvedValueOnce({ rows: [{ default_partition: "events_default", schema: "public" }] })
+      .mockResolvedValueOnce({ rows: [{ count: 3 }] });
+
+    const tool = tools.find((t) => t.name === "pg_partman_check_default")!;
+    const result = (await tool.handler(
+      { parentTable: "events" },
+      mockContext,
+    )) as { success: boolean; hasDefault?: boolean };
+
+    expect(result.success).toBe(true);
+    expect(result.hasDefault).toBe(true);
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining("WHERE (pn.nspname || '.' || p.relname) = $1"),
+      ["public.events"],
+    );
   });
 });
 

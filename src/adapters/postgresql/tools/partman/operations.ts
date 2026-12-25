@@ -118,7 +118,11 @@ async function handleCheckDefault(
     );
   }
 
-  if (!(await checkTableExists(adapter, parentTable))) {
+  const qualifiedParent = parentTable.includes(".")
+    ? parentTable
+    : `public.${parentTable}`;
+
+  if (!(await checkTableExists(adapter, qualifiedParent))) {
     throw new ValidationError(
       `Table '${parentTable}' does not exist. Cannot check default partition for non-existent table.`,
       {
@@ -136,11 +140,11 @@ async function handleCheckDefault(
      JOIN pg_namespace pn ON pn.oid = p.relnamespace
      WHERE (pn.nspname || '.' || p.relname) = $1
        AND c.relname LIKE '%\\_default' ESCAPE '\\'`,
-    [parentTable],
+    [qualifiedParent],
   );
   const defaultInfo = result.rows?.[0];
   if (!defaultInfo) {
-    return buildNoDefaultResponse(adapter, parentTable);
+    return buildNoDefaultResponse(adapter, qualifiedParent);
   }
 
   const defSchema = String(defaultInfo["schema"]);
@@ -208,13 +212,13 @@ function buildPartitionDataProcArgs(
   lockWaitSeconds: number | undefined,
 ): string[] {
   const args: string[] = [`p_parent_table := '${safeParent}'`];
-  if (batchSize !== undefined && !isNaN(batchSize)) {
+  if (batchSize !== undefined) {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) {
       throw new ValidationError("batchSize must be an integer between 1 and 10000");
     }
     args.push(`p_loop_count := ${String(batchSize)}`);
   }
-  if (lockWaitSeconds !== undefined && !isNaN(lockWaitSeconds)) {
+  if (lockWaitSeconds !== undefined) {
     if (!Number.isFinite(lockWaitSeconds) || lockWaitSeconds < 0) {
       throw new ValidationError("lockWaitSeconds must be a non-negative number");
     }

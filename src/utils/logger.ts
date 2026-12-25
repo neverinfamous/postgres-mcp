@@ -194,7 +194,7 @@ export class Logger {
     }
 
     if (entry.code) {
-      parts.push(`[${entry.code}]`);
+      parts.push(`[${this.sanitizeMessage(entry.code)}]`);
     }
 
     parts.push(this.sanitizeMessage(entry.message));

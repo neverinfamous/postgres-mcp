@@ -80,7 +80,6 @@ function processCascadeEdge(
 ): void {
   const refQName = qualifiedName(ref.fromSchema, ref.fromTable);
   const isAlreadyVisited = visited.has(refQName);
-  visited.add(refQName);
 
   const action = operation === "DELETE" ? ref.onDelete : "CASCADE";
   const tableInfo = tableMap.get(refQName);
@@ -88,6 +87,7 @@ function processCascadeEdge(
   const nextDepth = current.depth + 1;
 
   if (action === "CASCADE") {
+    visited.add(refQName);
     stats.cascadeActions++;
     affected.push({
       table: ref.fromTable,
@@ -142,7 +142,7 @@ function buildCascadeResponse(
   const fencedAffected = affected.map((a) => ({
     ...a,
     schema: fenceMetadataIdentifier(a.schema, nonce),
-    table: fenceQName(a.table, nonce),
+    table: fenceMetadataIdentifier(a.table, nonce),
     path: a.path.map((p) => fenceQName(p, nonce)),
   }));
   return {

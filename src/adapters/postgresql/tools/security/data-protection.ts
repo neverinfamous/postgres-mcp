@@ -266,7 +266,16 @@ async function handleSensitiveTables(
   try {
     const { schema, patterns, limit } = SensitiveTablesSchema.parse(params);
 
-    if (schema) {
+    if (schema !== undefined) {
+      if (schema.trim() === "") {
+        return {
+          success: false,
+          error: "Validation error: schema cannot be blank",
+          code: "VALIDATION_ERROR",
+          category: "validation",
+          recoverable: false,
+        };
+      }
       const schemaCheck = await adapter.executeQuery(
         `SELECT 1 FROM information_schema.schemata WHERE schema_name = $1`,
         [schema],

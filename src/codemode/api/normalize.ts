@@ -174,7 +174,8 @@ export function normalizeParams(
   }
 
   if (typeof paramMapping === "string") {
-    return mergeTrailingOptions({ [paramMapping]: args[0] }, args);
+    const val = isRecord(args[0]) ? sanitizeInputRecord(args[0]) : args[0];
+    return mergeTrailingOptions({ [paramMapping]: val }, args);
   }
 
   const result: Record<string, unknown> = {};

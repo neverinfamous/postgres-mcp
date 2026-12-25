@@ -214,6 +214,7 @@ export function estimateToolResultTokens(result: unknown): number | undefined {
     }
     return estimatePayloadTokens(result);
   } catch {
+    // Best-effort token estimate: omit estimate on non-serializable payloads.
     return undefined;
   }
 }

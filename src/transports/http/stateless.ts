@@ -12,6 +12,19 @@ import { DEFAULTS, readBody } from "./security.js";
 import { BodyReadError, validatePostContentType } from "./body-and-bind.js";
 import { enforceHttpRpcScopeGuard } from "./rpc-scope-guard.js";
 import type { HttpTransportConfig } from "./types.js";
+import { logger } from "../../utils/logger.js";
+
+async function closeStatelessTransport(
+  transport: NodeStreamableHTTPServerTransport,
+): Promise<void> {
+  try {
+    await transport.close();
+  } catch (closeErr: unknown) {
+    logger.debug("Error closing stateless HTTP transport", {
+      error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+    });
+  }
+}
 
 /**
  * Handle stateless HTTP requests on `/mcp`.
@@ -106,6 +119,6 @@ export async function handleStatelessRequest(
     }
     await transport.handleRequest(req, res, body);
   } finally {
-    await transport.close();
+    await closeStatelessTransport(transport);
   }
 }

@@ -325,7 +325,7 @@ function registerPerformanceWrappers(
     registerLongRunningQueriesWrapper(api, statActivityFn);
   }
 
-  if (allowedTools != null && !allowedTools.has("pg_analyze")) {
+  if (allowedTools !== null && allowedTools !== undefined && !allowedTools.has("pg_analyze")) {
     return;
   }
 

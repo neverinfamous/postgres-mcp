@@ -165,7 +165,6 @@ async function fetchHealthConfigs(
   configs: Record<string, unknown>[];
   totalCount: number;
   limit: number;
-  applyLimit: boolean;
 }> {
   const effectiveRawLimit = rawLimit ?? DEFAULT_PARTMAN_LIMIT;
   if (
@@ -176,7 +175,6 @@ async function fetchHealthConfigs(
     throw new ValidationError("limit must be an integer between 1 and 10000");
   }
   const limit = effectiveRawLimit;
-  const applyLimit = true;
 
   const queryParams: unknown[] = [];
   let configSql = `
@@ -189,10 +187,7 @@ async function fetchHealthConfigs(
     configSql += " WHERE parent_table = $1";
     queryParams.push(parentTable);
   }
-  configSql += " ORDER BY parent_table";
-  if (applyLimit) {
-    configSql += ` LIMIT ${String(limit)}`;
-  }
+  configSql += ` ORDER BY parent_table LIMIT ${String(limit)}`;
 
   const configResult = await adapter.executeQuery(configSql, queryParams);
   const rawRows = configResult.rows ?? [];
@@ -205,7 +200,6 @@ async function fetchHealthConfigs(
     configs,
     totalCount,
     limit,
-    applyLimit,
   };
 }
 
@@ -227,7 +221,7 @@ async function handleAnalyzeHealth(
 ): Promise<Record<string, unknown>> {
   const parsed = PartmanAnalyzeHealthSchema.parse(params);
   const partmanSchema = await getPartmanSchema(adapter);
-  const { configs, totalCount, limit, applyLimit } = await fetchHealthConfigs(
+  const { configs, totalCount, limit } = await fetchHealthConfigs(
     adapter,
     partmanSchema,
     parsed.parentTable,
@@ -267,7 +261,7 @@ async function handleAnalyzeHealth(
     (sum, h) => sum + h.warnings.length,
     0,
   );
-  const truncated = applyLimit && totalCount > limit;
+  const truncated = totalCount > limit;
 
   return {
     success: true,
@@ -276,12 +270,15 @@ async function handleAnalyzeHealth(
     totalCount,
     summary: {
       totalPartitionSets: truncated ? totalCount : healthChecks.length,
+      analyzedPartitionSets: healthChecks.length,
       totalIssues,
       totalWarnings,
       overallHealth:
         totalIssues === 0
           ? totalWarnings === 0
-            ? "healthy"
+            ? truncated
+              ? "partial"
+              : "healthy"
             : "warnings"
           : "issues_found",
     },

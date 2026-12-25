@@ -262,6 +262,17 @@ function buildDocModifyExpr(
           ),
         };
       }
+      if (value === undefined) {
+        return {
+          ok: false,
+          error: formatHandlerErrorResponse(
+            new Error(
+              `Invalid value for field "${path}": undefined is not valid JSONB. Use unset to remove a field or pass null explicitly.`,
+            ),
+            { tool: "pg_doc_modify" },
+          ),
+        };
+      }
       const pgPath = path.split(".").join(",");
       docExpr = `jsonb_set(${docExpr}, '{${pgPath}}', $${String(paramIdx)}::jsonb, true)`;
       updateParams.push(JSON.stringify(value));

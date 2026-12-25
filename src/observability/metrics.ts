@@ -11,6 +11,7 @@
 
 import type { PoolStats } from "../types/index.js";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 import {
   CacheMetric,
@@ -140,7 +141,7 @@ export class MetricsRegistry {
       this.lastFlushedVersion = this.dirtyVersion;
     } catch (err: unknown) {
       logger.warn("Failed to flush metrics snapshot to SystemDb", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
     }
   }
@@ -163,7 +164,7 @@ export class MetricsRegistry {
       }
     } catch (err: unknown) {
       logger.warn("Failed to sync audit deltas from SystemDb", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
     }
   }
@@ -184,7 +185,7 @@ export class MetricsRegistry {
       }
     } catch (err: unknown) {
       logger.warn("Failed to sync Split-Path JSONL audit deltas", {
-        error: err instanceof Error ? err.message : String(err),
+        error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
       });
     }
   }

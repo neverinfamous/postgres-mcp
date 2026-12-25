@@ -55,9 +55,12 @@ function formatTableColumnsDdl(
     .map((col) => {
       let def = `    ${sanitizeIdentifier(col.name)} ${col.type}`;
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
-        const rawDefault = formatDefaultValue(col.defaultValue).slice(0, MAX_DUMP_DDL_CHARS);
-        // [INVARIANT]: Match log-sanitizer.ts canonical redaction order (SQL literals -> inline secrets -> control chars, preserving newlines).
-        def += ` DEFAULT ${stripUnsafeControlChars(redactInlineSecrets(redactPgSqlLiterals(rawDefault)), true)}`;
+        const rawDefault = formatDefaultValue(col.defaultValue).slice(
+          0,
+          MAX_DUMP_DDL_CHARS + 512,
+        );
+        // [INVARIANT]: Match log-sanitizer.ts canonical redaction order (SQL literals -> inline secrets -> control chars, preserving newlines) before slicing.
+        def += ` DEFAULT ${stripUnsafeControlChars(redactInlineSecrets(redactPgSqlLiterals(rawDefault)), true).slice(0, MAX_DUMP_DDL_CHARS)}`;
       }
       if (col.notNull ?? col.nullable === false) def += " NOT NULL";
       return def;
@@ -119,7 +122,7 @@ async function handleDumpTable(
         }
       : {}),
     ddl: fenceUntrustedContent(
-      stripUnsafeControlChars(redactInlineSecrets(`${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`.slice(0, MAX_DUMP_DDL_CHARS)), true),
+      stripUnsafeControlChars(redactInlineSecrets(`${sequenceDdls}CREATE TABLE ${sanitizeTableName(tableName, schemaName)} (\n${columns}\n)${partitionInfo.clause};`.slice(0, MAX_DUMP_DDL_CHARS + 512)), true).slice(0, MAX_DUMP_DDL_CHARS),
       MAX_DUMP_DDL_CHARS,
     ),
     type: isPartitionedTable ? "partitioned_table" : "table",

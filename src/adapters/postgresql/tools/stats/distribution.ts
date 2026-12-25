@@ -72,7 +72,7 @@ async function fetchUngroupedDistribution(
         SUM(CASE WHEN s.stddev > 0 AND s.n > 2 THEN POWER((t."${ctx.column}" - s.mean) / s.stddev, 3) ELSE 0 END) as sum_z3,
         SUM(CASE WHEN s.stddev > 0 AND s.n > 3 THEN POWER((t."${ctx.column}" - s.mean) / s.stddev, 4) ELSE 0 END) as sum_z4
       FROM ${ctx.schemaPrefix}"${ctx.table}" t, stats s
-      ${filterClause}
+      ${filterClause ? `${filterClause} AND` : "WHERE"} t."${ctx.column}" IS NOT NULL
       GROUP BY WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
     ),
     moments AS (
@@ -196,7 +196,7 @@ async function fetchGroupedDistributionData(
         SUM(CASE WHEN s.stddev_val > 0 AND s.n > 3 THEN POWER((t."${ctx.column}" - s.mean_val) / s.stddev_val, 4) ELSE 0 END) as sum_z4
       FROM ${ctx.schemaPrefix}"${ctx.table}" t
       JOIN stats s ON (CASE WHEN t."${groupBy}" IS NULL THEN 'N' ELSE 'V:' || t."${groupBy}"::text END) = s.group_join_key
-      ${ctx.whereClause}
+      ${ctx.whereClause ? `${ctx.whereClause} AND` : "WHERE"} t."${ctx.column}" IS NOT NULL
       GROUP BY s.group_key, s.group_join_key, WIDTH_BUCKET(t."${ctx.column}", s.min_val, s.max_val + GREATEST(ABS(s.max_val) * 1e-9, 0.0001), ${String(ctx.numBuckets)})
     ),
     moments AS (

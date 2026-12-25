@@ -8,6 +8,8 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
+import { MAX_IDENTIFIER_LENGTH, truncateUtf8Bytes } from "../../../utils/identifiers.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 import { safeUnknownRecordSchema } from "./prototype-guard.js";
 
@@ -163,23 +165,11 @@ export const FindSchema = z.object({
     return val;
   }, z.array(z.string()).optional()),
   limit: z.preprocess(
-    (val) => {
-      if (val === undefined) return undefined;
-      if (typeof val === "string" && /^\d+$/.test(val.trim())) {
-        return Number(val.trim());
-      }
-      return val;
-    },
-    z.number().int().min(1).max(1000).default(50),
+    coerceStrictNumber,
+    z.number().int().min(1).max(1000).refine(Number.isSafeInteger).default(50),
   ),
   offset: z.preprocess(
-    (val) => {
-      if (val === undefined) return undefined;
-      if (typeof val === "string" && /^\d+$/.test(val.trim())) {
-        return Number(val.trim());
-      }
-      return val;
-    },
+    coerceStrictNumber,
     z.number().int().min(0).max(100_000).refine(Number.isSafeInteger).default(0),
   ),
 });
@@ -306,8 +296,10 @@ export const CreateDocIndexSchema = z.preprocess(
           isRecord(firstField) && typeof firstField["path"] === "string"
             ? firstField["path"]
             : "unknown";
-        processed["name"] =
-          `idx_${processed["collection"]}_${pathStr.replace(/[^a-zA-Z0-9]/g, "_")}`;
+        processed["name"] = truncateUtf8Bytes(
+          `idx_${processed["collection"]}_${pathStr.replace(/[^a-zA-Z0-9]/g, "_")}`,
+          MAX_IDENTIFIER_LENGTH,
+        );
       }
       return processed;
     }

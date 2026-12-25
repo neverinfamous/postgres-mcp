@@ -142,7 +142,7 @@ async function runHealthQueries(adapter: PostgresAdapter): Promise<{
     adapter.executeQuery(`
       SELECT count(*) as active_connections,
              (SELECT setting::int FROM pg_settings WHERE name = 'max_connections') as max_connections
-      FROM pg_stat_activity WHERE state IS NOT NULL
+      FROM pg_stat_activity WHERE state IS NOT NULL AND datname = current_database()
     `),
     adapter.executeQuery(`
       SELECT sum(heap_blks_read) as heap_read, sum(heap_blks_hit) as heap_hit,

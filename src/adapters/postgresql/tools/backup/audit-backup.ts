@@ -99,7 +99,7 @@ async function handleAuditListBackups(
     );
   }
 
-  const count = snapshots.length;
+  const totalCount = snapshots.length;
   const requestedLimit = parsed.limit ?? 20;
   const limit = requestedLimit === 0 ? 500 : requestedLimit;
   const truncated = snapshots.length > limit;
@@ -115,7 +115,8 @@ async function handleAuditListBackups(
   return {
     success: true,
     snapshots: resultSnapshots,
-    count,
+    count: resultSnapshots.length,
+    totalCount,
     limit,
     ...(isCompact && { compact: true }),
     ...(truncated && { truncated: true }),
@@ -328,7 +329,9 @@ async function handleAuditRestoreBackup(
 
   if (parsed.dryRun === true) {
     const nonce = createResponseFenceNonce();
-    const redactedDdl = sanitizeLogText(redactPgSqlLiterals(ddl.slice(0, 200_000)));
+    const redactedDdl = sanitizeLogText(
+      redactPgSqlLiterals(ddl.slice(0, 100_000 + 512)),
+    );
     const safeDdl = fenceUntrustedContent(redactedDdl, 100_000, nonce);
     return {
       success: true,

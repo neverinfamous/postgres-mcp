@@ -213,8 +213,8 @@ export class CodeModeSecurityManager {
           maxSize: maxResSize,
           preview:
             redactInlineSecrets(
-              result.slice(0, this.config.resultPreviewLength),
-            ) + "...",
+              result.slice(0, this.config.resultPreviewLength + 256),
+            ).slice(0, this.config.resultPreviewLength) + "...",
         };
       }
       return result;
@@ -256,8 +256,8 @@ export class CodeModeSecurityManager {
           maxSize: this.config.maxResultSize,
           preview:
             redactInlineSecrets(
-              serialized.substring(0, this.config.resultPreviewLength),
-            ) + "...",
+              serialized.substring(0, this.config.resultPreviewLength + 256),
+            ).substring(0, this.config.resultPreviewLength) + "...",
         };
       }
       return result;
@@ -312,13 +312,16 @@ export class CodeModeSecurityManager {
     readonly: boolean,
     clientId?: string,
   ): ExecutionRecord {
-    const rawPreview =
-      code.length > 200 ? code.substring(0, 200) + "..." : code;
+    const redactedCode = redactInlineSecrets(code.slice(0, 512));
+    const codePreview =
+      redactedCode.length > 200
+        ? redactedCode.substring(0, 200) + "..."
+        : redactedCode;
     return {
       id: crypto.randomUUID(),
       clientId,
       timestamp: new Date(),
-      codePreview: redactInlineSecrets(rawPreview),
+      codePreview,
       result,
       readonly,
     };

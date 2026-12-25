@@ -204,7 +204,7 @@ export const ConditionalUpdateSchemaBase = z.object({
     .optional()
     .describe("Alias for data"),
   expectedVersion: z
-    .number()
+    .unknown()
     .optional()
     .describe("Expected current row version; update fails with ConflictError on mismatch"),
   column: z

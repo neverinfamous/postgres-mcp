@@ -286,8 +286,17 @@ export function parseAllowedIoRoots(
   }
 
   for (const p of paths) {
-    if (!statSync(p, { throwIfNoEntry: false })) {
-      logger.warn(`ALLOWED_IO_ROOTS path does not exist yet: ${p}`);
+    try {
+      if (!statSync(p, { throwIfNoEntry: false })) {
+        logger.warn(`ALLOWED_IO_ROOTS path does not exist yet: ${p}`);
+      }
+    } catch (e: unknown) {
+      const errMsg = e instanceof Error ? e.message : String(e);
+      throw new ConfigurationError(
+        `Invalid ALLOWED_IO_ROOTS path '${p}': ${errMsg}`,
+        undefined,
+        { code: "CONFIG_ERROR", ...(e instanceof Error ? { cause: e } : {}) },
+      );
     }
   }
 

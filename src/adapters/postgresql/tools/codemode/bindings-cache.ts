@@ -69,7 +69,9 @@ export function getOrBuildSandboxBindings(
   }
   const totalMethods = Object.values(bindings).reduce(
     (sum: number, group) =>
-      isRecord(group) ? sum + Object.keys(group).length : sum,
+      isRecord(group)
+        ? sum + Object.keys(group).filter((k) => k !== "help").length
+        : sum,
     0,
   );
   const entry: CachedSandboxBindings = {

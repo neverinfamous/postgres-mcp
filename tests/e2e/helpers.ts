@@ -220,7 +220,11 @@ export async function startServer(
     stopServer(port);
   }
 
-  const hasPostgres = extraArgs.includes("--postgres");
+  const stopIdx = extraArgs.indexOf("--");
+  const flagArgs = stopIdx === -1 ? extraArgs : extraArgs.slice(0, stopIdx);
+  const hasPostgres = flagArgs.some(
+    (arg) => arg === "--postgres" || arg.startsWith("--postgres="),
+  );
   const defaultIoRoots = [tmpdir(), process.cwd()].join(",");
   const proc = spawn(
     "node",

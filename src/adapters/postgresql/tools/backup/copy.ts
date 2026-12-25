@@ -102,19 +102,26 @@ async function buildDelimitedExport(
   }
 
   let charCount = lines.reduce((sum, l) => sum + l.length + 1, 0);
+  let exportedRowCount = 0;
+  let brokeEarly = false;
   for (const row of result.rows) {
     const formatted = headers
       .map((h) => options.formatCell(row[h], options.delim))
       .join(options.delim);
     lines.push(formatted);
+    exportedRowCount++;
     charCount += formatted.length + 1;
-    if (charCount > 50000) break;
+    if (charCount > 50000) {
+      brokeEarly = true;
+      break;
+    }
   }
 
   let dataStr = lines.join("\n");
   let isPayloadTruncated =
-    options.effectiveLimit !== undefined &&
-    result.rows.length === options.effectiveLimit;
+    brokeEarly ||
+    (options.effectiveLimit !== undefined &&
+      result.rows.length === options.effectiveLimit);
 
   if (dataStr.length > 50000) {
     dataStr =
@@ -128,7 +135,7 @@ async function buildDelimitedExport(
   return {
     success: true,
     data: stripUnsafeControlChars(dataStr, true),
-    rowCount: result.rows.length,
+    rowCount: exportedRowCount,
     ...(isPayloadTruncated
       ? { truncated: true, limit: options.effectiveLimit }
       : {}),

@@ -14,6 +14,7 @@ import {
   MAX_CLI_FILE_BYTES,
   readBoundedRegularFile,
 } from "./bounded-file-reader.js";
+import { getInvalidRawCliPathReason } from "./option-parsers.js";
 import {
   CONFIG_FILE_KEYS,
   ConfigFileSchema,
@@ -40,10 +41,11 @@ const SUPPORTED_CONFIG_EXTENSIONS = new Set([".json", ".yaml", ".yml"]);
  * billion-laughs guard.
  */
 export function loadConfigFile(configPath: string, sourceLabel = "--config"): ValidatedConfigFile {
-  const trimmed = configPath.trim();
-  if (trimmed === "" || trimmed.includes("\x00")) {
-    throw new ConfigurationError(`Invalid ${sourceLabel} file path: empty or null byte`);
+  const rawPathError = getInvalidRawCliPathReason(configPath);
+  if (rawPathError !== undefined) {
+    throw new ConfigurationError(`Invalid ${sourceLabel} file path: ${rawPathError}`);
   }
+  const trimmed = configPath.trim();
   const ext = extname(trimmed).toLowerCase();
   const safePath = sanitizeLogText(trimmed);
   if (!SUPPORTED_CONFIG_EXTENSIONS.has(ext)) {
@@ -52,7 +54,7 @@ export function loadConfigFile(configPath: string, sourceLabel = "--config"): Va
     );
   }
   const content = readBoundedRegularFile(
-    trimmed,
+    configPath,
     MAX_CLI_FILE_BYTES,
     "Config file",
   );

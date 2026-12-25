@@ -39,6 +39,16 @@ function getUnsafeWin32SegmentReason(pathStr: string): string | undefined {
   return undefined;
 }
 
+function checkWin32DeviceOrUnc(value: string): string | undefined {
+  if (/^[\\/]{2}[.?][\\/]/.test(value)) {
+    return "Security: Win32 device paths are not allowed.";
+  }
+  if (/^[\\/]{2}/.test(value)) {
+    return "Security: Win32 UNC paths are not allowed.";
+  }
+  return undefined;
+}
+
 /**
  * Inspect raw and up to 2 URI-decoding passes of `targetPath` for Win32
  * device/UNC/ADS hazards or encoded traversal segments.
@@ -46,6 +56,9 @@ function getUnsafeWin32SegmentReason(pathStr: string): string | undefined {
 export function getUnsafeWin32PathReason(
   targetPath: string,
 ): string | undefined {
+  if (targetPath.includes("\x00")) {
+    return "Security: Null bytes in path are not allowed.";
+  }
   if (/%(?:25)*(?:00|2f|5c|3a)/i.test(targetPath)) {
     return "Security: Percent-encoded path separators, colons, or null bytes are not allowed.";
   }
@@ -72,12 +85,8 @@ export function getUnsafeWin32PathReason(
     ) {
       return "Security: Path traversal (..) detected.";
     }
-    if (/^[\\/]{2}[.?][\\/]/.test(nextDecoded)) {
-      return "Security: Win32 device paths are not allowed.";
-    }
-    if (/^[\\/]{2}/.test(nextDecoded)) {
-      return "Security: Win32 UNC paths are not allowed.";
-    }
+    const unsafeDevOrUnc = checkWin32DeviceOrUnc(nextDecoded);
+    if (unsafeDevOrUnc !== undefined) return unsafeDevOrUnc;
     const unsafeDecoded = getUnsafeWin32SegmentReason(nextDecoded);
     if (unsafeDecoded !== undefined) {
       return unsafeDecoded;
@@ -85,11 +94,7 @@ export function getUnsafeWin32PathReason(
     decoded = nextDecoded;
   }
 
-  if (/^[\\/]{2}[.?][\\/]/.test(targetPath)) {
-    return "Security: Win32 device paths are not allowed.";
-  }
-  if (/^[\\/]{2}/.test(targetPath)) {
-    return "Security: Win32 UNC paths are not allowed.";
-  }
+  const unsafeRawDevOrUnc = checkWin32DeviceOrUnc(targetPath);
+  if (unsafeRawDevOrUnc !== undefined) return unsafeRawDevOrUnc;
   return getUnsafeWin32SegmentReason(targetPath);
 }

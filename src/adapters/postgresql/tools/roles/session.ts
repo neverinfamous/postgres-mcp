@@ -261,7 +261,7 @@ export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const parsed = RoleSetSchema.parse(params);
 
-        if (parsed.reset || !parsed.role) {
+        if (parsed.reset || parsed.role === undefined) {
           const { previousRole, currentRole } = await runIsolatedRoleSet(
             adapter,
             null,

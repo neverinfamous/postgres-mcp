@@ -112,7 +112,7 @@ async function handleRoleRlsEnable(
       table: parsed.table,
       schema,
       enabled: asBoolean(stateRow?.["rls_enabled"], enable),
-      forced: asBoolean(stateRow?.["rls_forced"], force),
+      forced: asBoolean(stateRow?.["rls_forced"], enable && force),
     };
   } catch (err) {
     return formatHandlerErrorResponse(err, { tool: "pg_role_rls_enable" });

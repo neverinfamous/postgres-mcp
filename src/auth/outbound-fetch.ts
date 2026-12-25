@@ -201,18 +201,18 @@ function createPinnedLookup(address: string, family: 4 | 6): LookupFunction {
 type PinnedHeadersInput = Headers | Record<string, string> | [string, string][];
 
 function toNodeHeaders(raw?: PinnedHeadersInput): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (raw === undefined) return out;
+  const out = new Map<string, string>();
+  if (raw === undefined) return Object.fromEntries(out);
   if (raw instanceof Headers) {
-    for (const [k, v] of raw.entries()) out[k] = v;
-    return out;
+    for (const [k, v] of raw.entries()) out.set(k, v);
+    return Object.fromEntries(out);
   }
   if (Array.isArray(raw)) {
-    for (const [k, v] of raw) out[k] = v;
-    return out;
+    for (const [k, v] of raw) out.set(k, v);
+    return Object.fromEntries(out);
   }
-  for (const [k, v] of Object.entries(raw)) out[k] = v;
-  return out;
+  for (const [k, v] of Object.entries(raw)) out.set(k, v);
+  return Object.fromEntries(out);
 }
 
 function toFetchHeaders(raw: http.IncomingHttpHeaders): Headers {
@@ -261,6 +261,11 @@ function attachBoundedResponseReader(
   });
   res.on("error", (err) => {
     finishErr(err);
+  });
+  res.on("close", () => {
+    if (!res.complete) {
+      finishErr(new Error("Outbound auth response closed prematurely"));
+    }
   });
   res.on("end", () => {
     try {

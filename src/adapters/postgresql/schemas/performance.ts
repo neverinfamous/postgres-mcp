@@ -6,6 +6,7 @@
 
 import { z } from "zod";
 import { isRecord } from "../../../utils/type-guards.js";
+import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 
 // Helper to handle undefined params (allows tools to be called without {})
 const defaultToEmpty = (val: unknown): unknown => val ?? {};
@@ -188,7 +189,7 @@ export const StatStatementsSchema = z.preprocess(
   z.object({
     limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
     orderBy: z.string().optional(),
-    truncateQuery: z.preprocess(coerceNumber, z.number().int().min(0).max(4096).optional()),
+    truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
   }),
 );
 
@@ -211,7 +212,7 @@ export const StatActivitySchema = z.preprocess(
   defaultToEmpty,
   z.object({
     includeIdle: z.boolean().optional(),
-    truncateQuery: z.preprocess(coerceNumber, z.number().int().min(0).max(4096).optional()),
+    truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
     limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
   }),
 );
@@ -233,7 +234,7 @@ export const QueryPlanStatsSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
-    truncateQuery: z.preprocess(coerceNumber, z.number().int().min(0).max(4096).optional()),
+    truncateQuery: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(4096).refine(Number.isSafeInteger).optional()),
   }),
 );
 
@@ -294,7 +295,7 @@ export const DiagnoseInputSchema = z.preprocess(
   defaultToEmpty,
   z.object({
     schema: z.string().optional(),
-    topN: z.preprocess(coerceNumber, z.number().int().min(1).max(1000).optional()),
+    topN: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(1000).refine(Number.isSafeInteger).optional()),
   }),
 );
 
@@ -313,7 +314,7 @@ export const SeqScanTablesSchemaBase = z.object({
 export const SeqScanTablesSchema = z.preprocess(
   defaultToEmpty,
   z.object({
-    minScans: z.preprocess(coerceNumber, z.number().int().min(0).max(1_000_000_000).optional()),
+    minScans: z.preprocess(coerceStrictNumber, z.number().int().min(0).max(1_000_000_000).refine(Number.isSafeInteger).optional()),
     schema: z.string().optional(),
     limit: z.preprocess(coerceNumber, z.number().int().min(0).max(10_000).optional()),
   }),

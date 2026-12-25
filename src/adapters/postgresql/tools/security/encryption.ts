@@ -345,7 +345,13 @@ function handlePasswordValidate(params: unknown): Promise<unknown> {
       success: true,
       strength,
       interpretation,
-      meetsPolicy: strength >= 50,
+      meetsPolicy:
+        Boolean(checks["minLength"]) &&
+        Boolean(checks["hasUppercase"]) &&
+        Boolean(checks["hasLowercase"]) &&
+        Boolean(checks["hasDigit"]) &&
+        Boolean(checks["hasSpecial"]) &&
+        Boolean(checks["notCommon"]),
       policy,
       checks,
     });

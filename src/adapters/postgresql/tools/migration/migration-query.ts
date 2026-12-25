@@ -80,21 +80,6 @@ async function executeRollbackTransaction(
       [rowId],
     );
     await adapter.commitTransaction(transactionId);
-    await sendProgress(
-      progress,
-      3,
-      3,
-      `Migration ${rowVersion} rolled back`,
-    );
-    adapter.invalidateSchemaCache();
-
-    const nonce = createResponseFenceNonce();
-    return {
-      success: true,
-      dryRun: false,
-      rollbackSql: fenceRollbackSql(rollbackSql, nonce),
-      record: { ...formatRecord(row, nonce), status: "rolled_back" },
-    };
   } catch (err: unknown) {
     try {
       await adapter.rollbackTransaction(transactionId);
@@ -106,6 +91,22 @@ async function executeRollbackTransaction(
       `Rollback failed for migration "${rowVersion}" (id: ${String(rowId)}): ${formatted}. Transaction was rolled back.`,
     );
   }
+
+  await sendProgress(
+    progress,
+    3,
+    3,
+    `Migration ${rowVersion} rolled back`,
+  );
+  adapter.invalidateSchemaCache();
+
+  const nonce = createResponseFenceNonce();
+  return {
+    success: true,
+    dryRun: false,
+    rollbackSql: fenceRollbackSql(rollbackSql, nonce),
+    record: { ...formatRecord(row, nonce), status: "rolled_back" },
+  };
 }
 
 async function findMigrationForRollback(

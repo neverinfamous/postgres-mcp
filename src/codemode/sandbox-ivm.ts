@@ -280,12 +280,12 @@ function createSanitizedLogReference(
       if (totalLen > MAX_LOG_LINE_LENGTH + 32) break;
     }
     const rawMsg = parts.join(" ");
-    const cappedMsg =
-      rawMsg.length > MAX_LOG_LINE_LENGTH
-        ? `${rawMsg.slice(0, MAX_LOG_LINE_LENGTH)}...[TRUNCATED]`
+    const boundedMsg =
+      rawMsg.length > MAX_LOG_LINE_LENGTH + 256
+        ? rawMsg.slice(0, MAX_LOG_LINE_LENGTH + 256)
         : rawMsg;
     const formatted =
-      safeLevel === "LOG" ? cappedMsg : `[${safeLevel}] ${cappedMsg}`;
+      safeLevel === "LOG" ? boundedMsg : `[${safeLevel}] ${boundedMsg}`;
     const sanitized = sanitizeLogText(formatted);
     logs.push(
       sanitized.length > MAX_LOG_LINE_LENGTH + 32

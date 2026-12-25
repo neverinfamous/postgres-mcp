@@ -119,7 +119,9 @@ function getReadonlyPresetTools(): readonly string[] {
     if (!isToolGroup(group)) continue;
     const groupScope = TOOL_GROUP_SCOPES[group];
     for (const toolName of tools) {
-      const effectiveScope = TOOL_SCOPE_OVERRIDES[toolName] ?? groupScope;
+      const effectiveScope = Object.hasOwn(TOOL_SCOPE_OVERRIDES, toolName)
+        ? TOOL_SCOPE_OVERRIDES[toolName]
+        : groupScope;
       if (effectiveScope === SCOPES.READ) {
         readonlyTools.push(toolName);
       }
@@ -294,14 +296,17 @@ export function filterTools(
   return tools.filter((tool) => config.enabledTools.has(tool.name));
 }
 
+function nonEmptyEnv(name: string): string | undefined {
+  const value = process.env[name];
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
 /**
- * Get the tool filter from env (`POSTGRES_TOOL_FILTER` > `MCP_TOOL_FILTER` > `TOOL_FILTER`).
+ * Get the tool filter from env (`POSTGRES_TOOL_FILTER` > `MCP_TOOL_FILTER`).
  */
 export function getToolFilterFromEnv(): ToolFilterConfig {
   const filterString =
-    process.env["POSTGRES_TOOL_FILTER"] ??
-    process.env["MCP_TOOL_FILTER"] ??
-    process.env["TOOL_FILTER"];
+    nonEmptyEnv("POSTGRES_TOOL_FILTER") ?? nonEmptyEnv("MCP_TOOL_FILTER");
   return parseToolFilter(filterString);
 }
 

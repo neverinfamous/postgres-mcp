@@ -11,6 +11,7 @@ import type { PoolConfig, PoolStats, HealthStatus } from "../types/index.js";
 import { PoolError, ConnectionError } from "../types/index.js";
 import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../utils/pg-sql-redactor.js";
 import { asOptionalString, isRecord } from "../utils/type-guards.js";
 import { runSequential } from "../utils/async-helpers.js";
 import { detectsSessionDirtyingSql } from "../utils/pg-sql-classifier.js";
@@ -240,7 +241,7 @@ export class ConnectionPool {
       const result = await client.query<T[number]>(sql, params);
 
       logger.debug("Read-only query executed", {
-        sql: sql.substring(0, 100),
+        sql: redactPgSqlLiterals(sql.slice(0, 2048)).substring(0, 100),
         rowCount: result.rowCount,
         durationMs: Date.now() - startTime,
       });
@@ -249,7 +250,7 @@ export class ConnectionPool {
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : "Unknown error";
       logger.error("Read-only query failed", {
-        sql: sql.substring(0, 100),
+        sql: redactPgSqlLiterals(sql.slice(0, 2048)).substring(0, 100),
         error: message,
       });
       throw error;
@@ -296,7 +297,7 @@ export class ConnectionPool {
       const result = await client.query<T[number]>(sql, params);
 
       logger.debug("Query executed", {
-        sql: sql.substring(0, 100),
+        sql: redactPgSqlLiterals(sql.slice(0, 2048)).substring(0, 100),
         rowCount: result.rowCount,
         durationMs: Date.now() - startTime,
       });
@@ -306,7 +307,7 @@ export class ConnectionPool {
       hadError = true;
       const message = error instanceof Error ? error.message : "Unknown error";
       logger.error("Query failed", {
-        sql: sql.substring(0, 100),
+        sql: redactPgSqlLiterals(sql.slice(0, 2048)).substring(0, 100),
         error: message,
       });
       throw error;

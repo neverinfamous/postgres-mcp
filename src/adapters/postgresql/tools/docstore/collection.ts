@@ -6,7 +6,7 @@
  */
 
 import { ZodError } from "zod";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -231,13 +231,8 @@ export function createCreateCollectionTool(
         adapter.invalidateSchemaCache();
         return { success: true, collection: name };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_create_collection",
-          });
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.toLowerCase().includes("already exists")) {
+        const sqlState = getPgSqlState(err);
+        if (sqlState === "42P07") {
           return formatHandlerErrorResponse(
             new Error(
               `Collection '${getFallbackCollectionName(params)}' already exists`,
@@ -314,13 +309,8 @@ export function createDropCollectionTool(
         adapter.invalidateSchemaCache();
         return { success: true, collection: name };
       } catch (err) {
-        if (err instanceof ZodError) {
-          return formatHandlerErrorResponse(err, {
-            tool: "pg_doc_drop_collection",
-          });
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        if (message.toLowerCase().includes("does not exist")) {
+        const sqlState = getPgSqlState(err);
+        if (sqlState === "42P01") {
           return formatHandlerErrorResponse(
             new Error(
               `Collection '${getFallbackCollectionName(params)}' does not exist`,

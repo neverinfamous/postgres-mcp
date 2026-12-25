@@ -252,7 +252,7 @@ export function createAuditInterceptor(
       const inputTokens = estimateToolInputTokens(args);
 
       const backupRef =
-        options?.skipSnapshot !== true && shouldAudit && backupManager && queryAdapter && backupManager.shouldSnapshot(toolName)
+        options?.skipSnapshot !== true
           ? await capturePreMutationSnapshotIfNeeded(shouldAudit, backupManager, queryAdapter, toolName, args, requestId, options?.logAs)
           : undefined;
 

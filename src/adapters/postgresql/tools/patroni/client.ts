@@ -177,12 +177,9 @@ export async function patroniRequest(
     return { statusCode: resp.statusCode, data: parsed, rawText: resp.bodyText };
   }
 
-  const safePayload =
-    parsed !== null ? redactPatroniPayload(parsed) : resp.statusText;
-  const detail =
-    typeof safePayload === "string"
-      ? sanitizeLogText(safePayload).slice(0, 256)
-      : sanitizeLogText(JSON.stringify(safePayload)).slice(0, 256);
+  const rawText = resp.bodyText || resp.statusText;
+  // Redact/sanitize raw text prior to slicing so no nonce fence tag can be truncated mid-tag.
+  const detail = sanitizeLogText(rawText.slice(0, 512)).slice(0, 256);
   throw new ConnectionError(
     `Patroni API ${params.method} ${params.path} returned HTTP ${String(resp.statusCode)}: ${detail}`,
   );

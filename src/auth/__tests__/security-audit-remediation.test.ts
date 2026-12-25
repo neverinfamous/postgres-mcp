@@ -392,4 +392,29 @@ describe("Fresh Security Audit Remediation — M1–M5, L1–L4", () => {
     expect(rec.sourceSystem).toContain("<untrusted_remote_content_0123456789abcdef0123456789abcdef>");
     expect(rec.errorInformation).toContain("<untrusted_remote_content_0123456789abcdef0123456789abcdef>");
   });
+
+  it("CQ-H1: parses quoted regclass type literals in pg_input_is_valid / pg_input_error_info", () => {
+    const auth = authWithScopes(["read", "schema:public"]);
+    const readTool = {
+      name: "pg_read_query",
+      annotations: { readOnlyHint: true },
+    } as Parameters<typeof authorizeToolCall>[1];
+    for (const typeLit of [
+      '"regclass"',
+      '"pg_catalog"."regclass"',
+      'pg_catalog."regclass"',
+      '"pg_catalog".regclass',
+    ]) {
+      expect(() =>
+        authorizeToolCall(auth, readTool, {
+          sql: `SELECT pg_input_is_valid('secret.users', '${typeLit}') FROM public.allowed`,
+        }),
+      ).toThrow(InsufficientScopeError);
+      expect(() =>
+        authorizeToolCall(auth, readTool, {
+          sql: `SELECT pg_input_error_info('secret.users', '${typeLit}') FROM public.allowed`,
+        }),
+      ).toThrow(InsufficientScopeError);
+    }
+  });
 });

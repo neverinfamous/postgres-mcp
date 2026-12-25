@@ -132,19 +132,18 @@ export function calculateMaxDepth(
   let maxDepth = 0;
   const depthMap = new Map<string, number>();
 
-  function dfs(node: string, depth: number, visited: Set<string>): void {
-    if (visited.has(node)) return;
-    visited.add(node);
-
+  function dfs(node: string, depth: number, inStack: Set<string>): void {
+    if (inStack.has(node)) return;
     const currentMax = depthMap.get(node) ?? -1;
-    if (depth > currentMax) {
-      depthMap.set(node, depth);
-      if (depth > maxDepth) maxDepth = depth;
-    }
+    if (depth <= currentMax) return;
+    depthMap.set(node, depth);
+    if (depth > maxDepth) maxDepth = depth;
 
+    inStack.add(node);
     for (const neighbor of adjacency.get(node) ?? []) {
-      dfs(neighbor, depth + 1, visited);
+      dfs(neighbor, depth + 1, inStack);
     }
+    inStack.delete(node);
   }
 
   for (const root of roots) {

@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { dirname, parse, resolve } from "node:path";
 import { ConfigurationError } from "../types/index.js";
+import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 import { getInvalidRawCliPathReason } from "./option-parsers.js";
@@ -165,7 +166,13 @@ export function readBoundedRegularFile(
     return mapReadError(err, label, safeDisplayPath);
   } finally {
     if (fd !== undefined) {
-      closeSync(fd);
+      try {
+        closeSync(fd);
+      } catch (closeErr: unknown) {
+        logger.debug(`Failed to close ${label} descriptor`, {
+          error: closeErr instanceof Error ? closeErr.message : String(closeErr),
+        });
+      }
     }
   }
 }

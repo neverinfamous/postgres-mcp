@@ -1467,7 +1467,9 @@ describe("pg_migration_record", () => {
 
     expect(result.success).toBe(true);
     expect(result.record).toBeDefined();
-    expect(result.record!.version).toBe("1.0.0");
+    expect(result.record!.version).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.record!.status).toBe("recorded");
 
     // Verify INSERT SQL uses 'recorded' status
@@ -1584,7 +1586,9 @@ describe("pg_migration_apply", () => {
 
     expect(result.success).toBe(true);
     expect(result.record).toBeDefined();
-    expect(result.record!.version).toBe("1.0.0");
+    expect(result.record!.version).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
 
     // Verify BEGIN was called
     expect(mockAdapter.beginTransaction).toHaveBeenCalled();
@@ -1772,7 +1776,9 @@ describe("pg_migration_rollback", () => {
     expect(result.rollbackSql).toMatch(
       /^<untrusted_remote_content_[0-9a-f]{32}>\nDROP TABLE users\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
     );
-    expect(result.record.version).toBe("1.0.0");
+    expect(result.record.version).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
   });
 
   it("should return error for nonexistent migration", async () => {
@@ -2173,11 +2179,19 @@ describe("pg_migration_status", () => {
     };
 
     expect(result.initialized).toBe(true);
-    expect(result.latestVersion).toBe("2.0.0");
+    expect(result.latestVersion).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n2\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.counts.total).toBe(5);
     expect(result.counts.applied).toBe(4);
     expect(result.counts.rolledBack).toBe(1);
-    expect(result.sourceSystems).toEqual(["agent", "manual"]);
+    expect(result.sourceSystems).toHaveLength(2);
+    expect(result.sourceSystems[0]).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nagent\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
+    expect(result.sourceSystems[1]).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\nmanual\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
   });
 });
 
@@ -2532,7 +2546,9 @@ describe("pg_migration_status — uncovered branches", () => {
     };
 
     expect(result.initialized).toBe(true);
-    expect(result.latestVersion).toBe("1.0.0");
+    expect(result.latestVersion).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n1\.0\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
     expect(result.latestAppliedAt).toBe("2026-01-15T12:00:00Z");
   });
 });

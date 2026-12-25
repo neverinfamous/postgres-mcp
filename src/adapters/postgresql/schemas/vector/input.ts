@@ -9,7 +9,6 @@ import { z } from "zod";
 import {
   coerceNumber,
   FiniteNumberArray,
-  POSITIVE_INT_RE,
 } from "./input-primitives.js";
 
 export { FiniteNumberArray };
@@ -45,34 +44,29 @@ export const VectorSearchSchema = VectorSearchSchemaBase.extend({
   queryVector: FiniteNumberArray.optional(),
 }).transform(
   (data, ctx) => {
-    // Parse schema.table format (embedded schema takes priority over explicit schema param)
     let resolvedTable = data.table ?? data.tableName ?? "";
     let resolvedSchema = data.schema;
     if (resolvedTable.includes(".")) {
       const parts = resolvedTable.split(".");
       if (parts.length === 2 && parts[0] && parts[1]) {
-        resolvedSchema = parts[0];
-        resolvedTable = parts[1];
+        if (resolvedSchema === undefined) {
+          resolvedSchema = parts[0];
+          resolvedTable = parts[1];
+        } else if (resolvedSchema === parts[0]) {
+          resolvedTable = parts[1];
+        }
       }
     }
 
-    let rawLimit: number | undefined;
-    if (data.limit !== undefined) {
-      if (typeof data.limit === "number") {
-        rawLimit = data.limit;
-      } else if (
-        typeof data.limit === "string" &&
-        POSITIVE_INT_RE.test(data.limit.trim())
-      ) {
-        rawLimit = Number(data.limit.trim());
-      } else {
-        rawLimit = Number.NaN;
-      }
-    }
+    const rawLimit =
+      data.limit !== undefined ? coerceNumber(data.limit) : undefined;
 
     if (
       rawLimit !== undefined &&
-      (!Number.isSafeInteger(rawLimit) || rawLimit <= 0 || rawLimit > 1000)
+      (typeof rawLimit !== "number" ||
+        !Number.isSafeInteger(rawLimit) ||
+        rawLimit <= 0 ||
+        rawLimit > 1000)
     ) {
       ctx.addIssue({
         code: "custom",

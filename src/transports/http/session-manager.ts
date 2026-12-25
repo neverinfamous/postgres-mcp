@@ -217,8 +217,11 @@ export class StreamableSessionManager {
       entries.map(async ([sessionId, transport]) => {
         try {
           await transport.close();
-        } catch {
-          logger.warn("Error closing transport during shutdown", { sessionId });
+        } catch (err: unknown) {
+          logger.warn("Error closing transport during shutdown", {
+            sessionId,
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       }),
     );

@@ -193,7 +193,7 @@ export class AuthorizationServerDiscovery {
         error: String(error),
       });
       throw new AuthServerDiscoveryError(
-        `Failed to discover auth server at ${this.config.authServerUrl}: ${String(error)}`,
+        `Failed to discover auth server at ${sanitizeLogText(this.config.authServerUrl).slice(0, 200)}: ${sanitizeLogText(String(error)).slice(0, 200)}`,
       );
     }
   }

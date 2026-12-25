@@ -161,12 +161,13 @@ export async function dumpViewDdl(
     ]);
     const definition = viewDefResult.rows?.[0]?.["definition"];
     if (typeof definition === "string") {
-      const cappedDef = definition.trim().slice(0, MAX_DUMP_DDL_CHARS);
-      // [INVARIANT]: Redact SQL literals -> inline secrets -> control chars (preserving newlines) prior to fencing.
+      // [INVARIANT]: Redact SQL literals -> inline secrets -> control chars (preserving newlines) with margin prior to slicing/fencing.
       const sanitizedDef = stripUnsafeControlChars(
-        redactInlineSecrets(redactPgSqlLiterals(cappedDef)),
+        redactInlineSecrets(
+          redactPgSqlLiterals(definition.trim().slice(0, MAX_DUMP_DDL_CHARS + 512)),
+        ),
         true,
-      );
+      ).slice(0, MAX_DUMP_DDL_CHARS);
       return {
         success: true,
         ddl: fenceUntrustedContent(

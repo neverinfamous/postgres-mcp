@@ -181,6 +181,11 @@ async function handleShowConfig(
 
   const rawSchemaName = partmanSchema.replace(/^"|"$/g, "");
   const columns = await detectPartConfigColumns(adapter, rawSchemaName);
+  if (columns.length === 0) {
+    throw new ValidationError(
+      `Unable to detect columns on ${partmanSchema}.part_config.`,
+    );
+  }
 
   const rawLimit = parsed.limit ?? DEFAULT_PARTMAN_LIMIT;
   if (!Number.isSafeInteger(rawLimit) || rawLimit < 1 || rawLimit > 10_000) {
@@ -189,7 +194,7 @@ async function handleShowConfig(
   const limit = rawLimit;
 
   const colList = columns.map((c) => `c.${c}`).join(", ");
-  let sql = `SELECT ${colList}, (to_regclass(c.parent_table) IS NULL) AS orphaned, COUNT(*) OVER () AS _total_count FROM ${partmanSchema}.part_config c`;
+  let sql = `SELECT ${colList}, (to_regclass(c.parent_table) IS NULL) AS orphaned, COUNT(*) OVER () AS _total_count, COUNT(*) FILTER (WHERE to_regclass(c.parent_table) IS NULL) OVER () AS _orphaned_count FROM ${partmanSchema}.part_config c`;
   const queryParams: unknown[] = [];
   if (parsed.parentTable !== undefined) {
     sql += " WHERE c.parent_table = $1";
@@ -203,12 +208,16 @@ async function handleShowConfig(
     rawRows.length > 0
       ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
       : 0;
-  const configsWithStatus = rawRows.map(({ _total_count, ...config }) => ({
-    ...config,
-    orphaned: Boolean(config["orphaned"]),
-  }));
-
-  const orphanedCount = configsWithStatus.filter((c) => c.orphaned).length;
+  const orphanedCount =
+    rawRows.length > 0
+      ? Number(rawRows[0]?.["_orphaned_count"] ?? 0)
+      : 0;
+  const configsWithStatus = rawRows.map(
+    ({ _total_count, _orphaned_count, ...config }) => ({
+      ...config,
+      orphaned: Boolean(config["orphaned"]),
+    }),
+  );
   if (parsed.parentTable !== undefined && configsWithStatus.length === 0) {
     return {
       success: false,

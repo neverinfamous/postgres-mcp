@@ -179,8 +179,8 @@ export function redactPgSqlLiterals(sql: string): string {
       continue;
     }
 
-    // Dollar-quoted string `$tag$...$tag$` (preserve positional params `$1`)
-    if (ch === "$") {
+    // Dollar-quoted string `$tag$...$tag$` (preserve positional params `$1` and identifiers like `foo$bar$`)
+    if (ch === "$" && (i === 0 || !isIdentPart(sql.charCodeAt(i - 1)))) {
       const tag = tryMatchDollarTag(sql, i);
       if (tag !== null) {
         out += sql.slice(lastClean, i);

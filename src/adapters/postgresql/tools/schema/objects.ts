@@ -18,7 +18,7 @@ import {
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
@@ -163,8 +163,9 @@ export function createDropSchemaTool(adapter: PostgresAdapter): ToolDefinition {
         try {
           await adapter.executeQuery(sql);
         } catch (error: unknown) {
+          const sqlState = getPgSqlState(error);
           const msg = error instanceof Error ? error.message : String(error);
-          if (msg.includes("because other objects depend on it")) {
+          if (sqlState === "2BP01" || msg.includes("because other objects depend on it")) {
             throw new ValidationError(
               `Cannot drop schema '${name}' because other objects depend on it. Use cascade: true to drop it and all its objects.`,
               { schema: name },

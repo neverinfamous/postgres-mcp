@@ -73,7 +73,8 @@ function isSessionOwnerAuthorized(
 ): boolean {
   const owner = sessionOwners.get(transport);
   if (owner === undefined) {
-    return true;
+    // Fail closed for authenticated callers; allow unauthenticated unit-test mocks injected via getTransports().
+    return currentSessionPrincipal() === null;
   }
   return owner === currentSessionPrincipal();
 }
@@ -346,6 +347,16 @@ export async function handleStreamableRequest(
     return;
   }
   const sessionId = asOptionalString(rawSessionId);
+
+  if (req.method !== "POST" && req.method !== "GET" && req.method !== "DELETE") {
+    writeJsonRpcError(
+      res,
+      405,
+      -32000,
+      "Method Not Allowed: Only GET, POST, and DELETE are supported",
+    );
+    return;
+  }
 
   if (req.method !== "POST") {
     await handleNonPostRequest(req, res, sessionId, transports, sessionManager);

@@ -309,8 +309,12 @@ function pushSingleStringArgTarget(
 }
 
 function isRegclassTypeLiteral(raw: string): boolean {
-  const norm = raw.trim().toLowerCase().replace(/\s+/g, "");
-  return norm === "regclass" || norm === "pg_catalog.regclass";
+  const parsed = parseRegclassTarget(raw);
+  return (
+    parsed !== null &&
+    (parsed.schema === "public" || parsed.schema === "pg_catalog") &&
+    parsed.table === "regclass"
+  );
 }
 
 function scanSiblingArgs(

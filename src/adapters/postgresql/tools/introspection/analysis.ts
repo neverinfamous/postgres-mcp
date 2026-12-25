@@ -204,9 +204,15 @@ async function checkRedundantIndexes(
      AND i1.indexrelid <> i2.indexrelid
      AND i1.indisprimary = false
      AND i1.indisunique = false
+     AND i1.indisvalid = true
+     AND i2.indisvalid = true
      AND i1.indpred IS NULL
      AND i2.indpred IS NULL
+     AND pg_get_expr(i1.indexprs, i1.indrelid) IS NOT DISTINCT FROM pg_get_expr(i2.indexprs, i2.indrelid)
      AND i1.indkey::int2[] = (i2.indkey::int2[])[1:array_length(i1.indkey::int2[], 1)]
+     AND i1.indclass::oid[] = (i2.indclass::oid[])[1:array_length(i1.indclass::oid[], 1)]
+     AND i1.indcollation::oid[] = (i2.indcollation::oid[])[1:array_length(i1.indcollation::oid[], 1)]
+     AND i1.indoption::int2[] = (i2.indoption::int2[])[1:array_length(i1.indoption::int2[], 1)]
      AND (array_length(i2.indkey::int2[], 1) > array_length(i1.indkey::int2[], 1) OR i1.indexrelid < i2.indexrelid)
     JOIN pg_class t ON t.oid = i1.indrelid
     JOIN pg_namespace n ON n.oid = t.relnamespace

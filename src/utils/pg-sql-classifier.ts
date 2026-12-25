@@ -384,7 +384,12 @@ export function classifyWhereClause(where: string): void {
     }
     if (
       parenDepth === 0 &&
-      (tok.upper === "LIMIT" || tok.upper === "OFFSET")
+      (tok.upper === "LIMIT" ||
+        tok.upper === "OFFSET" ||
+        tok.upper === "FETCH" ||
+        tok.upper === "HAVING" ||
+        tok.upper === "WINDOW" ||
+        tok.upper === "RETURNING")
     ) {
       throw new ValidationError(`contains top-level ${tok.upper} clause`);
     }

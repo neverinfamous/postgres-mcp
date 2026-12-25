@@ -20,7 +20,7 @@ const IDENTIFIER_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
 /**
  * Maximum identifier length in PostgreSQL (NAMEDATALEN - 1)
  */
-const MAX_IDENTIFIER_LENGTH = 63;
+export const MAX_IDENTIFIER_LENGTH = 63;
 
 /**
  * Reserved PostgreSQL keywords that require quoting
@@ -332,7 +332,7 @@ export function quoteCatalogIdentifier(name: string): string {
   return `"${name.replace(/"/g, '""')}"`;
 }
 
-function truncateUtf8Bytes(input: string, maxBytes: number): string {
+export function truncateUtf8Bytes(input: string, maxBytes: number): string {
   if (maxBytes <= 0) return "";
   if (Buffer.byteLength(input, "utf8") <= maxBytes) return input;
   let result = "";

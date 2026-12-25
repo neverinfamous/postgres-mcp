@@ -134,7 +134,8 @@ export const SensitiveTablesSchemaBase = z.object({
     .optional()
     .describe("Schema to scan (defaults to 'public')"),
   patterns: z
-    .array(z.string())
+    .array(z.string().max(128))
+    .max(100)
     .optional()
     .describe("Column name patterns to consider sensitive"),
   limit: z
@@ -407,6 +408,7 @@ export const SSLStatusOutputSchema = z
       .optional()
       .describe("Total active connections"),
     sslConnectionCount: z.number().optional().describe("Connections using SSL"),
+    message: z.string().optional().describe("Optional informational message"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message if failed"),
   })

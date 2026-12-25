@@ -98,7 +98,16 @@ async function handleLogicalReplication(
   );
   // [BOUNDARY]: Always redact credentials and fence pg_subscription.subconninfo.
   const subscriptions = (subRes.status === "fulfilled" ? subRes.value.rows ?? [] : []).map((row) => ({
-    ...fenceLogicalRow(row, ["subname"], nonce),
+    ...fenceLogicalRow(row, ["subname", "subslotname"], nonce),
+    ...(Array.isArray(row["subpublications"])
+      ? {
+          subpublications: row["subpublications"].map((pub: unknown) =>
+            typeof pub === "string"
+              ? fenceMetadataIdentifier(pub, nonce)
+              : pub,
+          ),
+        }
+      : {}),
     ...(typeof row["subconninfo"] === "string"
       ? { subconninfo: fenceUntrustedContent(sanitizeLogText(row["subconninfo"]), 1024, nonce) }
       : {}),

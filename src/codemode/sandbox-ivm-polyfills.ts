@@ -169,7 +169,8 @@ export const SANDBOX_POLYFILLS_JS = `
             const loCode = data.charCodeAt(i * 2 + 1);
             const hi = hiCode < 128 ? HEX_NIBBLE_LUT[hiCode] : -1;
             const lo = loCode < 128 ? HEX_NIBBLE_LUT[loCode] : -1;
-            buf[i] = hi >= 0 && lo >= 0 ? (hi << 4) | lo : 0;
+            if (hi < 0 || lo < 0) return buf.subarray(0, i);
+            buf[i] = (hi << 4) | lo;
           }
           return buf;
         } else if (encoding === "base64") {
@@ -193,7 +194,7 @@ export const SANDBOX_POLYFILLS_JS = `
       throw new TypeError("Unsupported Buffer.from arguments in sandbox");
     }
     static isBuffer(obj) {
-      return obj instanceof Buffer || (obj !== null && typeof obj === "object" && obj.type === "Buffer");
+      return obj instanceof Buffer || (obj !== null && typeof obj === "object" && obj.type === "Buffer" && Array.isArray(obj.data));
     }
     toString(encoding) {
       if (encoding === "hex") {

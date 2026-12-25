@@ -126,7 +126,7 @@ async function fetchLiveTableDdl(
       if (col.defaultValue !== undefined && col.defaultValue !== null) {
         const rawDefault = formatDefaultValue(col.defaultValue).slice(
           0,
-          MAX_DUMP_DDL_CHARS,
+          MAX_DUMP_DDL_CHARS + 512,
         );
         line += ` DEFAULT ${rawDefault}`;
       }

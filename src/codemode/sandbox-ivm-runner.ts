@@ -299,7 +299,7 @@ export function reviveBuffers(obj: unknown, depth = 0): unknown {
     const buf = Buffer.alloc(bufData.length);
     for (let i = 0; i < bufData.length; i++) {
       const b: unknown = bufData[i];
-      if (typeof b !== "number") return obj;
+      if (typeof b !== "number" || !Number.isInteger(b) || b < 0 || b > 255) return obj;
       buf[i] = b;
     }
     return buf;

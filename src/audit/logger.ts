@@ -332,9 +332,9 @@ export class AuditLogger {
     });
   }
 
-  private async assertNotSymlink(targetPath: string): Promise<Stats | null> {
+  private async assertNotSymlink(targetPath: string, allowDirectory = false): Promise<Stats | null> {
     if (this.allowedIoRoots !== undefined) {
-      assertSafeIoPath(targetPath, this.allowedIoRoots, { allowDirectory: targetPath !== this.config.logPath });
+      assertSafeIoPath(targetPath, this.allowedIoRoots, { allowDirectory });
     }
     const info = await lstat(targetPath).catch((err: unknown) => {
       if (isEnoentError(err)) return null;
@@ -352,7 +352,7 @@ export class AuditLogger {
   private async ensureDirectory(): Promise<void> {
     if (this.dirEnsured) return;
     const dirPath = dirname(resolve(this.config.logPath));
-    await this.assertNotSymlink(dirPath);
+    await this.assertNotSymlink(dirPath, true);
     try {
       await mkdir(dirPath, { recursive: true, mode: 0o700 });
       await safeChmod(dirPath, 0o700);

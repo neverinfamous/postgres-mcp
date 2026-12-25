@@ -107,7 +107,7 @@ export async function checkDuplicateHash(
   if (dupRows.length > 0) {
     const dup = dupRows[0] ?? {};
     const dupId = asNumber(dup["id"]);
-    const dupVersion = asString(dup["version"]);
+    const dupVersion = sanitizeLogText(asString(dup["version"]));
     return {
       migrationHash,
       duplicateError: {

@@ -25,21 +25,26 @@ import {
   QueryPlanCompareSchema,
 } from "../../schemas/index.js";
 
+const MAX_PLAN_DEPTH = 32;
+const FORBIDDEN_PLAN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
 /**
  * Recursively strip zero-value block stats, empty Triggers arrays,
  * and empty Planning objects from EXPLAIN plan output to reduce payload noise.
  */
-function stripZeroValuePlanFields(obj: unknown): unknown {
+function stripZeroValuePlanFields(obj: unknown, depth = 0): unknown {
+  if (depth > MAX_PLAN_DEPTH) return obj;
   if (obj === null || obj === undefined) return obj;
   if (Array.isArray(obj)) {
     const filtered = obj
-      .map(stripZeroValuePlanFields)
+      .map((item) => stripZeroValuePlanFields(item, depth + 1))
       .filter((v) => v !== undefined);
     return filtered.length > 0 ? filtered : undefined;
   }
   if (isRecord(obj)) {
     const result: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(obj)) {
+      if (FORBIDDEN_PLAN_KEYS.has(key)) continue;
       if (typeof value === "number" && value === 0 && key.includes("Blocks"))
         continue;
       if (key === "Triggers" && Array.isArray(value) && value.length === 0)
@@ -51,7 +56,7 @@ function stripZeroValuePlanFields(obj: unknown): unknown {
         Object.keys(value).length === 0
       )
         continue;
-      const cleaned = stripZeroValuePlanFields(value);
+      const cleaned = stripZeroValuePlanFields(value, depth + 1);
       if (cleaned !== undefined) {
         result[key] = cleaned;
       }
