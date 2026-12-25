@@ -303,9 +303,6 @@ async function handleJsonbDiff(
   }
 }
 
-/**
- * Diff two JSONB documents
- */
 export function createJsonbDiffTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_jsonb_diff",

@@ -98,7 +98,7 @@ function preprocessPartmanParams(input: unknown): unknown {
   setIfMissing("targetTable", ["target"]);
   setIfMissing("interval", ["partitionInterval"]);
 
-  // Alias: keepTable → retentionKeepTable
+  // Alias: keepTable → retentionKeepTable (retention only; undo uses keepTable directly)
   if (
     result["keepTable"] !== undefined &&
     result["retentionKeepTable"] === undefined

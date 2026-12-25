@@ -363,7 +363,7 @@ export function startStdioMetricsServer(
       return;
     }
     logger.error("Standalone Prometheus metrics server error", {
-      error: err.message,
+      error: sanitizeLogText(err.message),
     });
   });
 

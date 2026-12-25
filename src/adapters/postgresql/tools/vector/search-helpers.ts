@@ -1,7 +1,7 @@
 /**
  * PostgreSQL pgvector - Search & Index Helpers
  *
- * [INTENT]: Extracted config builder keeping `vector/search.ts` below the 500-line ceiling.
+ * [INTENT]: Pure pgvector index config builder (ops class, WITH clause, bounded index name).
  * [INVARIANT]: Enforces positive safe-integer bounds on `lists`/`m`/`efConstruction`
  * and truncates auto-generated index names to 63 UTF-8 bytes via `makeBoundedCatalogIndexName`.
  */

@@ -79,11 +79,10 @@ export async function resolveAndValidatePatroniTarget(
     throw new ConfigurationError("Patroni URL is missing a hostname");
   }
   const loopback = isLoopbackHost(host);
-  if (url.protocol === "https:") {
-    // Allowed
-  } else if (url.protocol === "http:" && (loopback || allowHttp)) {
-    // Allowed
-  } else {
+  const isAllowedProtocol =
+    url.protocol === "https:" ||
+    (url.protocol === "http:" && (loopback || allowHttp));
+  if (!isAllowedProtocol) {
     throw new ConfigurationError(
       `Disallowed Patroni protocol '${url.protocol}' for non-loopback host (enable --patroni-allow-http for internal plaintext HTTP)`,
     );

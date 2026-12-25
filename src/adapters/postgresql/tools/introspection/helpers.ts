@@ -176,9 +176,29 @@ export async function fetchTableNodes(
 export function parseArrayColumn(value: unknown): string[] {
   if (Array.isArray(value)) return asStringArray(value);
   if (typeof value === "string") {
-    const trimmed = value.replace(/^{|}$/g, "");
+    const trimmed = value.replace(/^\{|\}$/g, "");
     if (trimmed === "") return [];
-    return trimmed.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+    const items: string[] = [];
+    let current = "";
+    let inQuotes = false;
+    let escaped = false;
+    for (const ch of trimmed) {
+      if (escaped) {
+        current += ch;
+        escaped = false;
+      } else if (ch === "\\" && inQuotes) {
+        escaped = true;
+      } else if (ch === '"') {
+        inQuotes = !inQuotes;
+      } else if (ch === "," && !inQuotes) {
+        items.push(current.trim());
+        current = "";
+      } else {
+        current += ch;
+      }
+    }
+    items.push(current.trim());
+    return items;
   }
   return [];
 }

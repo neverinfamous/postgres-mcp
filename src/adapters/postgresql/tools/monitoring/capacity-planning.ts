@@ -17,10 +17,6 @@ import {
   CapacityPlanningOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_capacity_planning
-// =============================================================================
-
 function getEstimationQuality(daysOfData: number): string {
   if (daysOfData < 1) return "Low confidence - less than 1 day of data";
   if (daysOfData < 7) return "Moderate confidence - less than 1 week of data";
@@ -40,7 +36,7 @@ function buildCapacityRecommendations(
       "Consider archiving old data or implementing table partitioning",
     );
   }
-  if (currentConnections > maxConnections * 0.7) {
+  if (maxConnections > 0 && currentConnections > maxConnections * 0.7) {
     recommendations.push(
       "Connection usage is high, consider increasing max_connections",
     );
@@ -163,7 +159,7 @@ async function handleCapacityPlanning(
     recommendations: buildCapacityRecommendations(
       projectedTotalBytes,
       currentConns,
-      Number(connData?.["max_connections"] ?? 100),
+      maxConns,
       daysOfData,
     ),
   };

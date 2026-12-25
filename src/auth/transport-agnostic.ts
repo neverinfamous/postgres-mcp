@@ -17,10 +17,6 @@ import {
 import { hasScope as checkScope } from "./scopes.js";
 import { extractBearerToken } from "./helpers.js";
 
-// =============================================================================
-// Transport-Agnostic Auth Context
-// =============================================================================
-
 /**
  * Transport-agnostic authenticated request context.
  * Usable by Streamable HTTP or any future HTTP transport.
@@ -149,7 +145,6 @@ export function formatOAuthError(error: unknown): {
     };
   }
 
-  // Generic error
   return {
     status: 500,
     body: {

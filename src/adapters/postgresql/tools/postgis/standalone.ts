@@ -151,7 +151,6 @@ export function createGeometryIntersectionTool(
         const geom1 = parseGeometryWithSrid(geometry1);
         const geom2 = parseGeometryWithSrid(geometry2);
 
-        // geom1 uses $1 (first parameter), geom2 uses $2 (second parameter)
         const geom1Expr = geom1.sql;
         const geom2Expr = geom2.sql.replace("$1", "$2");
 

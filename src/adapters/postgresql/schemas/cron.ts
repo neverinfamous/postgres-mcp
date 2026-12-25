@@ -154,9 +154,9 @@ export const CronScheduleSchema = z.preprocess(
   })
     .refine(
       (data) =>
-        data.command !== undefined ||
-        data.sql !== undefined ||
-        data.query !== undefined,
+        (typeof data.command === "string" && data.command.trim() !== "") ||
+        (typeof data.sql === "string" && data.sql.trim() !== "") ||
+        (typeof data.query === "string" && data.query.trim() !== ""),
       {
         error: "Either command, sql, or query must be provided",
       },
@@ -218,16 +218,21 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
   )
     .refine(
       (data) =>
-        data.command !== undefined ||
-        data.sql !== undefined ||
-        data.query !== undefined,
+        (typeof data.command === "string" && data.command.trim() !== "") ||
+        (typeof data.sql === "string" && data.sql.trim() !== "") ||
+        (typeof data.query === "string" && data.query.trim() !== ""),
       {
         error: "Either command, sql, or query must be provided",
       },
     )
-    .refine((data) => data.database !== undefined || data.db !== undefined, {
-      error: "Either database or db must be provided",
-    })
+    .refine(
+      (data) =>
+        (typeof data.database === "string" && data.database.trim() !== "") ||
+        (typeof data.db === "string" && data.db.trim() !== ""),
+      {
+        error: "Either database or db must be provided",
+      },
+    )
     .refine(
       (data) => {
         const error = validateIntervalSchedule(String(data.schedule));

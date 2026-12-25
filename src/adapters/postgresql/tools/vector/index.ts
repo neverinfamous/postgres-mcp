@@ -32,13 +32,11 @@ import {
 
 import { createVectorClusterTool } from "./cluster.js";
 
-// Search & analysis operations
 import {
   createHybridSearchTool,
   createVectorPerformanceTool,
 } from "./search-advanced.js";
 
-// Index & utility management
 import {
   createVectorIndexOptimizeTool,
   createVectorDimensionReduceTool,

@@ -35,10 +35,6 @@ const TYPE_CAST_MAP: Record<string, string> = {
   BOOLEAN: "BOOLEAN",
 };
 
-// =============================================================================
-// pg_doc_create_index
-// =============================================================================
-
 function buildIndexExpression(field: { path: string; type: string }): string {
   const pathParts = field.path.split(".");
   let expr: string;

@@ -19,10 +19,6 @@ import {
   asString,
 } from "../../../../utils/type-guards.js";
 
-// =============================================================================
-// Migration tracking — shared helpers
-// =============================================================================
-
 export const TRACKING_TABLE = "_mcp_schema_versions";
 
 /**

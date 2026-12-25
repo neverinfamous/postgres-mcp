@@ -11,6 +11,7 @@ import type {
 } from "../../../../types/index.js";
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
@@ -420,10 +421,14 @@ async function handleVectorValidate(
 
     let columnDimensions: number | undefined;
     if (hasTableColumn) {
+      const { resolvedTable, resolvedSchema } = parseSchemaAndTable(
+        parsed.table,
+        parsed.schema,
+      );
       const lookup = await lookupColumnDimensions(
         adapter,
-        parsed.schema ?? "public",
-        parsed.table,
+        resolvedSchema ?? "public",
+        resolvedTable,
         parsed.column,
       );
       if (!lookup.ok) return lookup.error;

@@ -28,6 +28,7 @@ import {
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import type { BackupManager } from "../../../../audit/backup-manager.js";
 import type { SnapshotMetadata } from "../../../../audit/types.js";
@@ -270,8 +271,12 @@ async function executeRestoreTransaction(
   } catch (restoreErr: unknown) {
     try {
       await adapter.rollbackTransaction(txId);
-    } catch {
-      // Rollback failure is secondary
+    } catch (rollbackErr: unknown) {
+      logger.debug("Rollback failed during restore error recovery", {
+        error: sanitizeLogText(
+          rollbackErr instanceof Error ? rollbackErr.message : String(rollbackErr),
+        ),
+      });
     }
     const msg = formatPostgresError(restoreErr, {
       tool: "pg_audit_restore_backup",

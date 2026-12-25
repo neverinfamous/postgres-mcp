@@ -47,7 +47,7 @@ export const JsonbPrettySchemaBase = z.object({
   limit: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum rows to format (default: 10)"),
+    .describe("Maximum rows to format (default: 10, max: 1000)"),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 

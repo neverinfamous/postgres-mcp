@@ -23,8 +23,6 @@ function getDefaultPostgresUrl(): string {
   );
 }
 
-// ─── Client creation ────────────────────────────────────────────────────────
-
 /**
  * Resolve the baseURL from Playwright test info.
  * Falls back to `process.env.MCP_TEST_URL` or `http://127.0.0.1:3000` if not set.
@@ -71,8 +69,6 @@ export async function createClient(baseURL?: string): Promise<Client> {
 
   throw new Error("Unreachable");
 }
-
-// ─── Tool call helpers ──────────────────────────────────────────────────────
 
 /**
  * Call a tool and parse the JSON response payload.
@@ -127,8 +123,6 @@ export async function callToolRaw(
   };
 }
 
-// ─── Assertion helpers ──────────────────────────────────────────────────────
-
 /**
  * Assert that a payload does not contain an error.
  */
@@ -163,8 +157,6 @@ export function expectHandlerError(
     );
   }
 }
-
-// ─── Server process management ──────────────────────────────────────────────
 
 const serverProcesses = new Map<number, ChildProcess>();
 

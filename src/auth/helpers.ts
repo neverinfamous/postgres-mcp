@@ -2,7 +2,7 @@
  * postgres-mcp — Auth Helpers
  *
  * Shared authentication utilities used by both middleware.ts
- * (Express-style) and transport-agnostic.ts.
+ * (config-object wrappers) and transport-agnostic.ts.
  */
 
 /**

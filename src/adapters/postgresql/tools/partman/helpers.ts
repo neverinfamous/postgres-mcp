@@ -140,8 +140,6 @@ export async function callPartmanProcedure(
   partmanSchema: string,
   sql: string,
 ): Promise<void> {
-  // When pg_partman is installed in a schema other than 'partman', ensure the 'partman' schema alias
-  // exists for hardcoded partman.* references inside pg_partman's functions
   if (partmanSchema !== "partman") {
     await ensurePartmanSchemaAlias(adapter, partmanSchema);
   }

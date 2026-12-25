@@ -227,7 +227,6 @@ export function createCacheHitRatioTool(
 
         const result = await adapter.executeQuery(sql);
         const row = result.rows?.[0];
-        // Always return an object with nullable fields (never return null)
         return {
           success: true as const,
           heap_read: row ? toNum(row["heap_read"]) : null,

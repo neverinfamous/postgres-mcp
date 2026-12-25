@@ -47,7 +47,7 @@ export const KcacheQueryStatsSchema = z.object({
 });
 
 /**
- * Base schema for MCP visibility - pg_kcache_top_cpu parameters.
+ * Schema for pg_kcache_top_cpu parameters.
  */
 export const KcacheTopCpuSchema = z.object({
   limit: z
@@ -69,7 +69,7 @@ export const KcacheTopCpuSchema = z.object({
 });
 
 /**
- * Base schema for MCP visibility - pg_kcache_top_io parameters.
+ * Schema for pg_kcache_top_io parameters.
  */
 export const KcacheTopIoSchema = z.object({
   type: z.string().optional().describe("I/O type to rank by (default: both)"),
@@ -141,7 +141,7 @@ export const KcacheResourceAnalysisSchema = z.object({
 });
 
 /**
- * Base schema for MCP visibility - pg_kcache_create_extension parameters.
+ * Schema for pg_kcache_create_extension parameters.
  */
 export const KcacheCreateExtensionSchema = z.object({});
 

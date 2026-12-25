@@ -180,7 +180,7 @@ function countConfidence(candidates: readonly Record<string, unknown>[]): {
       colName.includes("email") ||
       colName.includes("username") ||
       colName.includes("user_name") ||
-      colName === "login"
+      colName.includes("login")
     ) {
       highConfidence++;
     } else {

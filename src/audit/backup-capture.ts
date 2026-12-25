@@ -154,10 +154,10 @@ export async function buildTableDdl(
     .executeQuery(
       `SELECT s.relname as seq_name
        FROM pg_class s
-       JOIN pg_depend d ON d.objid = s.oid
-       JOIN pg_class t ON d.refobjid = t.oid
+       JOIN pg_depend d ON d.objid = s.oid AND d.classid = 'pg_class'::regclass
+       JOIN pg_class t ON d.refobjid = t.oid AND d.refclassid = 'pg_class'::regclass
        JOIN pg_namespace n ON t.relnamespace = n.oid
-       WHERE s.relkind = 'S' AND t.relname = $1 AND n.nspname = $2`,
+       WHERE s.relkind = 'S' AND d.deptype IN ('a', 'i') AND s.relnamespace = n.oid AND t.relname = $1 AND n.nspname = $2`,
       [tableName, schemaName],
     )
     .then((seqResult) => {

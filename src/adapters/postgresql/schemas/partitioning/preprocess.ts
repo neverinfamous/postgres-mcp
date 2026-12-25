@@ -67,9 +67,13 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
   );
   if (parsedParent?.schema && result["schema"] === undefined) {
     result["schema"] = parsedParent.schema;
-    if (typeof parsedParent.name === "string") {
-      stripMatchingAliasPrefix(result, ["parent", "parentTable", "table"], result["schema"]);
-    }
+  }
+  if (
+    parsedParent &&
+    typeof parsedParent.name === "string" &&
+    (parsedParent.schema === undefined || result["schema"] === parsedParent.schema)
+  ) {
+    stripMatchingAliasPrefix(result, ["parent", "parentTable", "table"], result["schema"]);
   }
 
   const parsedPartition = parseSchemaFromIdentifier(

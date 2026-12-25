@@ -1,6 +1,6 @@
 /**
  * postgres-mcp - V8 Isolate Lifecycle & Result Parsing Helpers
- * [INVARIANT]: Fails closed on snapshot fallback and unconditionally disposes isolates/refs on teardown.
+ * [INVARIANT]: Falls back to full bootstrap on snapshot error and unconditionally disposes isolates/refs on teardown.
  */
 
 import type ivm from "isolated-vm";
@@ -262,7 +262,7 @@ export function rpcResultReplacer(_k: string, v: unknown): unknown {
   return v;
 }
 
-// [INVARIANT]: Depth cap (32) prevents stack exhaustion; must stay synced with sandbox-ivm-bootstrap.ts.
+// [INVARIANT]: Depth cap (32) prevents stack exhaustion; must stay synced with sandbox-ivm-revive.ts.
 const MAX_REVIVE_DEPTH = 32;
 
 function cloneRecordWithoutKey(

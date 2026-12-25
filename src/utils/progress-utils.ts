@@ -2,7 +2,7 @@
  * postgres-mcp - Progress Notification Utilities
  *
  * Utilities for sending MCP progress notifications during long-running operations.
- * Follows MCP 2025-11-25 specification for notifications/progress.
+ * Follows MCP 2026-07-28 specification for notifications/progress.
  */
 
 import type { RequestContext } from "../types/index.js";

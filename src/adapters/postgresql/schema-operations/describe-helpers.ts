@@ -12,10 +12,6 @@ import {
   isRecord,
 } from "../../../utils/type-guards.js";
 
-// ---------------------------------------------------------------------------
-// Table type narrowing helpers
-// ---------------------------------------------------------------------------
-
 const TABLE_TYPES = new Set<string>([
   "table",
   "view",
@@ -37,10 +33,6 @@ export function isTableInfo(val: unknown): val is TableInfo {
     isRecord(val) && typeof val["name"] === "string" && isTableType(val["type"])
   );
 }
-
-// ---------------------------------------------------------------------------
-// SQL queries for queryDescribeTable
-// ---------------------------------------------------------------------------
 
 // [INVARIANT]: Parameter order is [$1=schemaName, $2=tableName] (reversed from the other DESCRIBE_*_SQL constants).
 export const DESCRIBE_COLUMNS_SQL = `
@@ -161,10 +153,6 @@ export const DESCRIBE_FOREIGN_KEYS_SQL = `
               AND c.contype = 'f'
             ORDER BY c.conname
         `;
-
-// ---------------------------------------------------------------------------
-// Row-mapping helpers
-// ---------------------------------------------------------------------------
 
 function parseForeignKeyRef(
   val: unknown,

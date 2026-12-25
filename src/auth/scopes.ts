@@ -6,10 +6,6 @@
 
 import type { ToolGroup } from "../types/index.js";
 
-// =============================================================================
-// Scope Definitions
-// =============================================================================
-
 /**
  * Standard OAuth scopes for postgres-mcp
  */
@@ -38,7 +34,6 @@ export const ALL_SCOPES = [
   SCOPES.WRITE,
   SCOPES.ADMIN,
   SCOPES.FULL,
-  // Pattern scopes: db:{name}, schema:{name}, table:{schema}:{table}
 ] as const;
 
 /**
@@ -57,10 +52,6 @@ export const SCOPE_PATTERNS = {
   /** Table-specific access pattern: table:{schema}:{table} */
   TABLE: /^table:([a-zA-Z0-9_$-]+):([a-zA-Z0-9_$-]+)$/,
 } as const;
-
-// =============================================================================
-// Tool Group to Scope Mapping
-// =============================================================================
 
 /**
  * Map PostgreSQL tool groups to required minimum scopes
@@ -235,10 +226,6 @@ export const TOOL_SCOPE_OVERRIDES: Partial<Record<string, StandardScope>> = {
   pg_backrest_stanza_upgrade: SCOPES.ADMIN,
   pg_backrest_restore: SCOPES.ADMIN,
 };
-
-// =============================================================================
-// Scope Utilities
-// =============================================================================
 
 /**
  * Parse scope string into array

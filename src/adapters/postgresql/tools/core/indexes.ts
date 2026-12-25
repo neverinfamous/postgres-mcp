@@ -4,6 +4,7 @@
  * Index listing, creation, and deletion tools.
  */
 
+import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -282,8 +283,6 @@ export function createCreateIndexTool(
     },
   };
 }
-
-import { z } from "zod";
 
 /**
  * Preprocess index parameters for drop index

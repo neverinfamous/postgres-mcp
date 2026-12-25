@@ -47,10 +47,6 @@ function isTableInfoArray(val: unknown): val is TableInfo[] {
   return Array.isArray(val) && val.every(isTableInfo);
 }
 
-// ---------------------------------------------------------------------------
-// Schema query functions
-// ---------------------------------------------------------------------------
-
 /**
  * Get full schema info: tables, views, materialized views, and indexes.
  */

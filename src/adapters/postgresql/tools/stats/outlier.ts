@@ -254,7 +254,6 @@ async function detectIqrOutliers(
   const lowerBound = q1 - multiplier * iqr;
   const upperBound = q3 + multiplier * iqr;
 
-  // Find outliers — values outside IQR fences
   const outlierSql = `
     SELECT ${quotedColumn} AS value, ctid::text, COUNT(*) OVER () AS total_outliers
     FROM ${qualifiedTable}

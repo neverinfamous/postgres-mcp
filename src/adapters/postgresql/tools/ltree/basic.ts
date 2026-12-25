@@ -35,7 +35,6 @@ import {
   LtreeLcaSchema,
   LtreeListColumnsSchemaBase,
   LtreeListColumnsSchema,
-  // Output schemas
   LtreeCreateExtensionOutputSchema,
   LtreeQueryOutputSchema,
   LtreeSubpathOutputSchema,

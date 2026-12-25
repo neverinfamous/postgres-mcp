@@ -294,7 +294,9 @@ export const GeometryBufferSchema = GeometryBufferSchemaBase.extend({
   .refine(
     (data) =>
       !data.unit ||
-      ["meters", "m", "kilometers", "km", "miles", "mi"].includes(data.unit),
+      ["meters", "m", "kilometers", "km", "miles", "mi"].includes(
+        data.unit.toLowerCase(),
+      ),
     {
       error:
         "unit must be a valid distance unit (meters, m, kilometers, km, miles, mi)",

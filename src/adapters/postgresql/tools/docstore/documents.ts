@@ -36,10 +36,6 @@ import {
   RemoveDocOutputSchema,
 } from "../../schemas/index.js";
 
-// =============================================================================
-// pg_doc_find
-// =============================================================================
-
 function buildFindSelectClause(
   fields: string[] | undefined,
 ): { ok: true; selectClause: string } | { ok: false; error: Record<string, unknown> } {
@@ -159,10 +155,6 @@ export function createFindTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// =============================================================================
-// pg_doc_add
-// =============================================================================
-
 export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_doc_add",
@@ -226,10 +218,6 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
     },
   };
 }
-
-// =============================================================================
-// pg_doc_modify
-// =============================================================================
 
 function buildDocModifyExpr(
   set: Record<string, unknown> | undefined,
@@ -364,10 +352,6 @@ export function createModifyTool(adapter: PostgresAdapter): ToolDefinition {
       handleModify(adapter, params),
   };
 }
-
-// =============================================================================
-// pg_doc_remove
-// =============================================================================
 
 export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
   return {

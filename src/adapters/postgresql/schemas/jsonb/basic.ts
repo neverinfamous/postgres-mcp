@@ -170,7 +170,7 @@ export const JsonbContainsSchemaBase = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "Maximum number of rows to return (default: 100). Use 0 for all rows.",
+      "Maximum number of rows to return (default: 100, min: 0, max: 10000). Use 0 for no LIMIT.",
     ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
@@ -220,7 +220,7 @@ export const JsonbPathQuerySchemaBase = z.object({
     .union([z.number(), z.string()])
     .optional()
     .describe(
-      "Maximum number of results to return (default: 100). Use 0 for all results.",
+      "Maximum number of results to return (default: 100, min: 0, max: 10000). Use 0 for no LIMIT.",
     ),
   schema: z.string().optional().describe("Schema name (default: public)"),
 });

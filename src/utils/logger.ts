@@ -241,7 +241,6 @@ export class Logger {
    * @param sanitizedInput - A fully sanitized string safe for logging
    */
   private writeToStderr(sanitizedInput: string): void {
-    // slice(0) creates a fresh string reference, breaking taint tracking.
     const untaintedOutput: string = sanitizedInput.slice(0);
     console.error(untaintedOutput);
   }
@@ -281,10 +280,6 @@ export class Logger {
     }
   }
 
-  // =========================================================================
-  // Convenience methods for each log level
-  // =========================================================================
-
   debug(message: string, context?: LogContext): void {
     this.log("debug", message, context);
   }
@@ -320,10 +315,6 @@ export class Logger {
   emergency(message: string, context?: LogContext): void {
     this.log("emergency", message, context);
   }
-
-  // =========================================================================
-  // Module-scoped logging helpers
-  // =========================================================================
 
   /**
    * Create a child logger scoped to a specific module

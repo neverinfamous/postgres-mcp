@@ -13,6 +13,7 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -101,13 +102,17 @@ async function handleVectorIndexOptimize(
       };
     }
 
-    const schemaName = parsed.schema ?? "public";
-    const tableName = sanitizeTableName(parsed.table, schemaName);
+    const { resolvedTable, resolvedSchema } = parseSchemaAndTable(
+      parsed.table,
+      parsed.schema,
+    );
+    const schemaName = resolvedSchema ?? "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     const typeCheck = await checkVectorColumnType(
       adapter,
-      parsed.table,
+      resolvedTable,
       parsed.column,
       schemaName,
     );
@@ -116,14 +121,14 @@ async function handleVectorIndexOptimize(
     const [statsResult, dimResult, indexResult] = await Promise.all([
       adapter.executeQuery(
         `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_total_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
-        [parsed.table, schemaName],
+        [resolvedTable, schemaName],
       ),
       adapter.executeQuery(
         `SELECT vector_dims(${columnName}) as dimensions FROM ${tableName} WHERE ${columnName} IS NOT NULL LIMIT 1`,
       ),
       adapter.executeQuery(
         `SELECT i.indexname, i.indexdef FROM pg_indexes i WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%' ORDER BY i.indexname`,
-        [parsed.table, schemaName],
+        [resolvedTable, schemaName],
       ),
     ]);
     const statsRow = statsResult.rows?.[0] ?? {};
@@ -202,10 +207,11 @@ async function handleTableDimensionReduce(
       requiredParams: ["table", "column"],
     };
   }
-  const schemaName = schema ?? "public";
+  const { resolvedTable, resolvedSchema } = parseSchemaAndTable(table, schema);
+  const schemaName = resolvedSchema ?? "public";
   const typeCheck = await checkVectorColumnType(
     adapter,
-    table,
+    resolvedTable,
     column,
     schemaName,
   );
@@ -213,7 +219,7 @@ async function handleTableDimensionReduce(
 
   const quotedIdCol = sanitizeIdentifier(idColumn ?? "id");
   const quotedCol = sanitizeIdentifier(column);
-  const quotedTable = sanitizeTableName(table, schemaName);
+  const quotedTable = sanitizeTableName(resolvedTable, schemaName);
   const rawLimit = limit ?? 5;
   if (!Number.isSafeInteger(rawLimit) || rawLimit < 1) {
     throw new ValidationError("limit must be a positive integer");
@@ -380,11 +386,15 @@ export function createVectorEmbedTool(): ToolDefinition {
 
         const vector: number[] = [];
 
+        // [INVARIANT]: Linear identity (baseHash + i * geoSum) mod 2^32 matches per-dim iterative hash bit-for-bit in O(dims + text.length).
+        let baseHash = 0;
+        let geoSum = 0;
+        for (let j = 0; j < parsed.text.length; j++) {
+          baseHash = ((baseHash << 5) - baseHash + parsed.text.charCodeAt(j)) | 0;
+          geoSum = ((geoSum << 5) - geoSum + 1) | 0;
+        }
         for (let i = 0; i < dims; i++) {
-          let hash = 0;
-          for (let j = 0; j < parsed.text.length; j++) {
-            hash = ((hash << 5) - hash + parsed.text.charCodeAt(j) + i) | 0;
-          }
+          const hash = (baseHash + Math.imul(i, geoSum)) | 0;
           vector.push(Math.sin(hash) * 0.5);
         }
 

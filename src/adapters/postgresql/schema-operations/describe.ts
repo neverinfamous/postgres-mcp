@@ -22,10 +22,6 @@ import {
   mapForeignKeyRow,
 } from "./describe-helpers.js";
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
-
 /**
  * A function that executes SQL and returns rows.
  * Matches PostgresAdapter.executeQuery signature.
@@ -43,10 +39,6 @@ export interface CacheHelpers {
   setCache(key: string, data: unknown): void;
   getInvalidationEpoch?(): number;
 }
-
-// ---------------------------------------------------------------------------
-// Pure parsing helpers (no DB access)
-// ---------------------------------------------------------------------------
 
 /**
  * Parse columns from PostgreSQL array format.
@@ -259,10 +251,6 @@ export function parseIndexExpressions(columnList: string): string[] {
   return result;
 }
 
-// ---------------------------------------------------------------------------
-// Describe table query function
-// ---------------------------------------------------------------------------
-
 // Per-cache coalescing map preventing duplicate concurrent 5-query describe bursts
 const inFlightDescribes = new WeakMap<
   CacheHelpers,
@@ -277,7 +265,6 @@ async function fetchDescribeTable(
   schemaName: string,
   startEpoch: number,
 ): Promise<TableInfo> {
-  // Performance optimization: run all 5 independent queries in parallel.
   // DESCRIBE_COLUMNS_SQL binds [schemaName, tableName]; the other 4 bind [tableName, schemaName].
   const [
     columnsResult,

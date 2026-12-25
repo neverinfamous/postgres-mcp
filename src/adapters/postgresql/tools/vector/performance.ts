@@ -23,6 +23,7 @@ import { sanitizeAndFenceSqlField } from "../schema/catalog-helpers.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import { checkTableAndColumn } from "./data.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import {
   VectorPerformanceOutputSchema,
   PerformanceSchemaBase,
@@ -195,12 +196,16 @@ async function handleVectorPerformance(
       };
     }
 
-    const tableName = sanitizeTableName(parsed.table, parsed.schema);
+    const { resolvedTable, resolvedSchema } = parseSchemaAndTable(
+      parsed.table,
+      parsed.schema,
+    );
+    const schemaName = resolvedSchema ?? "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
-    const schemaName = parsed.schema ?? "public";
     const existenceCheck = await checkTableAndColumn(
       adapter,
-      parsed.table,
+      resolvedTable,
       parsed.column,
       schemaName,
     );
@@ -209,11 +214,11 @@ async function handleVectorPerformance(
     const [indexResult, statsResult, { testVector, source }] = await Promise.all([
       adapter.executeQuery(
         `SELECT i.indexname, i.indexdef, pg_size_pretty(pg_relation_size((quote_ident(i.schemaname) || '.' || quote_ident(i.indexname))::regclass)) as index_size, s.idx_scan, s.idx_tup_read FROM pg_indexes i LEFT JOIN pg_stat_user_indexes s ON s.indexrelname = i.indexname AND s.schemaname = i.schemaname WHERE i.tablename = $1 AND i.schemaname = $2 AND i.indexdef LIKE '%vector%'`,
-        [parsed.table, schemaName],
+        [resolvedTable, schemaName],
       ),
       adapter.executeQuery(
         `SELECT reltuples::bigint as estimated_rows, pg_size_pretty(pg_relation_size(c.oid)) as table_size FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,
-        [parsed.table, schemaName],
+        [resolvedTable, schemaName],
       ),
       resolveTestVector(adapter, tableName, columnName, parsed.testVector),
     ]);

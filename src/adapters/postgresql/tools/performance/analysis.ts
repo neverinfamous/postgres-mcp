@@ -271,6 +271,7 @@ async function testHypoPgCandidateOnClient(
   return buildRecommendation(candidate, baselineCost, extractCost(extractPlanRoot(asRecordArray(res.rows)?.[0])));
 }
 
+// [INVARIANT]: HypoPG indexes are session-scoped; callers must call `hypopg_reset()` and ROLLBACK (or destroy the client) before pool release.
 async function testHypoPgCandidate(
   adapter: PostgresAdapter,
   candidate: IndexCandidate,

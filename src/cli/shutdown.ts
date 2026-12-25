@@ -118,6 +118,12 @@ export function runSyncHttpTeardown(
 }
 
 // [INVARIANT]: Settle systemDbInitPromise and finish auditLogger.close() before systemDb.close() and adapter.disconnect() so buffered audit entries flush cleanly.
+function detachAdapterAuditHooks(adapter: PostgresAdapter): void {
+  if (typeof adapter.setAuditLogger === "function") adapter.setAuditLogger(null);
+  if (typeof adapter.setAuditInterceptor === "function") adapter.setAuditInterceptor(null);
+  if (typeof adapter.setBackupManager === "function") adapter.setBackupManager(null);
+}
+
 async function runHttpShutdownSequence(
   deps: HttpShutdownDeps,
 ): Promise<number> {
@@ -151,6 +157,8 @@ async function runHttpShutdownSequence(
   } catch (error: unknown) {
     recordTeardownFailure("activeSessionServers", error);
   }
+
+  detachAdapterAuditHooks(deps.adapter);
 
   if (deps.backupManager) {
     try {

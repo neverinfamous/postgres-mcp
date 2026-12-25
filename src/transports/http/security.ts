@@ -3,7 +3,7 @@
  *
  * Standalone HTTP transport security functions.
  * These handle security headers, CORS headers, rate limiting, DNS rebinding
- * protection, and body parsing.
+ * protection, and re-exports body parsing from ./body-and-bind.ts.
  */
 
 import { createHash, timingSafeEqual } from "node:crypto";

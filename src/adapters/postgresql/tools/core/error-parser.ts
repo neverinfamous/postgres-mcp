@@ -30,6 +30,7 @@ export type { ErrorContext } from "../../../../types/error-types.js";
  * Parse a raw PostgreSQL error and always throw a structured Error with
  * actionable guidance. Non-PG errors (connection refused, auth, etc.)
  * are re-thrown unchanged to preserve their original stack trace.
+ * Returns `Error` (rather than `never`) so `throw parsePostgresError(...)` call sites stay uniform.
  */
 export function parsePostgresError(
   error: unknown,

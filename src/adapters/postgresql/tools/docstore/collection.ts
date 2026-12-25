@@ -52,10 +52,6 @@ function getFallbackCollectionName(params: unknown): string {
   );
 }
 
-// =============================================================================
-// pg_doc_list_collections
-// =============================================================================
-
 export function createListCollectionsTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -132,10 +128,6 @@ export function createListCollectionsTool(
     },
   };
 }
-
-// =============================================================================
-// pg_doc_create_collection
-// =============================================================================
 
 // [INVARIANT]: Existing relations with `relkind` outside ('r', 'p') must fail closed instead of returning `skipped: true`.
 async function assertCollectionPrecheck(
@@ -241,10 +233,6 @@ export function createCreateCollectionTool(
   };
 }
 
-// =============================================================================
-// pg_doc_drop_collection
-// =============================================================================
-
 export function createDropCollectionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -318,10 +306,6 @@ export function createDropCollectionTool(
     },
   };
 }
-
-// =============================================================================
-// pg_doc_collection_info
-// =============================================================================
 
 async function fetchCollectionStats(
   adapter: PostgresAdapter,
