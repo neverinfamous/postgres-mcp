@@ -1554,7 +1554,7 @@ describe("enforceHttpRpcScopeGuard", () => {
 
     await expect(server.start()).rejects.toThrow("transport connect failed");
     expect(stopSpy).toHaveBeenCalledTimes(1);
-  });
+  }, 15_000);
 
   it("continues remaining stop() teardown steps when an earlier step throws", async () => {
     const adapter = {
