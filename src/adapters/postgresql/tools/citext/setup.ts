@@ -193,7 +193,7 @@ async function assertCitextAndColumn(
 }
 
 const ALLOWED_CITEXT_TARGET_TYPE_RE =
-  /^(?:citext|text|varchar|character varying|varchar\(\d{1,5}\)|character varying\(\d{1,5}\))$/i;
+  /^(?:citext|text|varchar|character varying|varchar\([1-9]\d{0,4}\)|character varying\([1-9]\d{0,4}\))$/i;
 
 async function handleCitextConvertColumn(
   adapter: PostgresAdapter,

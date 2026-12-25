@@ -180,6 +180,7 @@ const FUNCTION_SCOPE_NODES = new Set([
   "FunctionDeclaration",
   "FunctionExpression",
   "ArrowFunctionExpression",
+  "StaticBlock",
 ]);
 const BLOCK_SCOPE_NODES = new Set([
   "BlockStatement",

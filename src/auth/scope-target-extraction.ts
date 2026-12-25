@@ -293,13 +293,21 @@ function extractSqlTargets(
   return hasTargetlessStatement;
 }
 
+function parseBalancedSchemaIdentifier(raw: string): string | null {
+  const s = raw.trim();
+  if (s === "") return null;
+  const seg = readQuotedOrPlainSegment(s, 0);
+  if (seg?.next !== s.length || seg.value === "") return null;
+  return seg.value;
+}
+
 function extractExplicitSchema(args: Record<string, unknown>): string | null | undefined {
   let resolved: string | undefined;
   for (const key of ["schema", "schemaName"] as const) {
     const val = args[key];
     if (typeof val === "string" && val.trim() !== "") {
-      const clean = val.replace(/"/g, "").trim();
-      if (clean === "") return null;
+      const clean = parseBalancedSchemaIdentifier(val);
+      if (clean === null) return null;
       if (resolved !== undefined && resolved !== clean) return null;
       resolved = clean;
     }
@@ -336,8 +344,8 @@ function collectNamedRelationTargets(
     for (const key of SCHEMA_NAME_ALIASES) {
       const val = args[key];
       if (typeof val === "string" && val.trim() !== "") {
-        const clean = val.replace(/"/g, "").trim();
-        if (clean === "") return false;
+        const clean = parseBalancedSchemaIdentifier(val);
+        if (clean === null) return false;
         targets.push({ schema: clean });
       }
     }

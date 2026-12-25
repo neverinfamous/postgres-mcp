@@ -312,7 +312,7 @@ export class PostgresAdapter extends DatabaseAdapter {
 
   isTableCached(tableName: string, schemaName = "public"): boolean {
     const entry = this.metadataCache.get(describeCacheKey(schemaName, tableName));
-    return entry !== undefined && Date.now() - entry.timestamp < this.cacheTtlMs;
+    return entry !== undefined && Date.now() - entry.timestamp <= this.cacheTtlMs;
   }
 
   async getSchema(): Promise<SchemaInfo> {

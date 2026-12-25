@@ -61,6 +61,7 @@ vi.mock("../../../pool/connection-pool.js", () => {
       shutdown = mockPoolMethods.shutdown;
       checkHealth = mockPoolMethods.checkHealth;
       query = mockPoolMethods.query;
+      executeReadOnly = mockPoolMethods.query;
       getConnection = mockPoolMethods.getConnection;
       releaseConnection = mockPoolMethods.releaseConnection;
       getStats = mockPoolMethods.getStats;

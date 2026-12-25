@@ -102,7 +102,7 @@ async function handleCronListJobs(
     const { limitVal } = limitParsed;
 
     const countSelect = ", COUNT(*) OVER () as _total_count";
-    let sql = `SELECT jobid, jobname, schedule, LEFT(command, 4096) as command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
+    let sql = `SELECT jobid, jobname, schedule, LEFT(command, 8193) as command, nodename, nodeport, database, username, active${countSelect} FROM cron.job`;
     const queryParams: unknown[] = [];
     if (active !== undefined) {
       sql += " WHERE active = $1";
@@ -133,7 +133,7 @@ async function handleCronListJobs(
         ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
         command:
           cmdRaw !== undefined
-            ? redactAndFenceSqlPreview(cmdRaw, compact, nonce)
+            ? redactAndFenceSqlPreview(cmdRaw.slice(0, 8192), compact, nonce)
             : cmdRaw,
         jobid: row["jobid"] !== null && row["jobid"] !== undefined ? Number(row["jobid"]) : null,
       };
@@ -208,10 +208,10 @@ function normalizeRunRows(
       ...(database !== undefined && { database: fenceMetadataIdentifier(database, nonce) }),
       ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
       ...(status !== undefined && { status: fenceMetadataComment(status, nonce) }),
-      command: redactAndFenceSqlPreview(cmdRaw, compact, nonce),
+      command: redactAndFenceSqlPreview(cmdRaw.slice(0, 8192), compact, nonce),
       return_message:
         retMsgRaw !== null
-          ? redactAndFenceSqlPreview(retMsgRaw, compact, nonce)
+          ? redactAndFenceSqlPreview(retMsgRaw.slice(0, 8192), compact, nonce)
           : null,
       runid:
         r["runid"] !== null && r["runid"] !== undefined
@@ -288,7 +288,7 @@ async function handleCronJobRunDetails(
     const whereClause =
       conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
-    const sql = `SELECT runid, jobid, job_pid, database, username, LEFT(command, 4096) as command, status, LEFT(return_message, 4096) as return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC LIMIT ${String(limitVal)}`;
+    const sql = `SELECT runid, jobid, job_pid, database, username, LEFT(command, 8193) as command, status, LEFT(return_message, 8193) as return_message, start_time, end_time FROM cron.job_run_details ${whereClause} ORDER BY start_time DESC LIMIT ${String(limitVal)}`;
     const [counts, result] = await Promise.all([
       fetchRunSummaryCounts(adapter, whereClause, queryParams),
       adapter.executeQuery(sql, queryParams),

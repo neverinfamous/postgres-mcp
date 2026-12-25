@@ -36,25 +36,32 @@ import {
 export { createPartitionedTableTool } from "./create-table.js";
 
 /**
- * Parse schema.table format identifier
- * Returns { table, schema } with schema extracted from prefix if present
+ * Parse schema.table format identifier.
+ * [INVARIANT]: Falls back to `"public"` when `defaultSchema` is omitted/blank, and
+ * throws `ValidationError` on malformed/multi-dot identifiers or conflicting explicit vs. embedded schemas.
  */
 export function parseSchemaTable(
   identifier: string,
   defaultSchema?: string,
 ): { table: string; schema: string } {
-  const fallbackSchema =
-    defaultSchema !== undefined && defaultSchema.trim() !== ""
-      ? defaultSchema
-      : "public";
+  const hasExplicitDefault =
+    defaultSchema !== undefined && defaultSchema.trim() !== "";
+  const fallbackSchema = hasExplicitDefault ? defaultSchema : "public";
   if (identifier.includes(".")) {
     const parts = identifier.split(".");
-    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
-      return {
-        schema: parts[0] ?? fallbackSchema,
-        table: parts[1] ?? identifier,
-      };
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      throw new ValidationError(
+        `Invalid table identifier '${identifier}'. Expected 'table' or 'schema.table' with non-empty segments.`,
+      );
     }
+    const embeddedSchema = parts[0];
+    const table = parts[1];
+    if (hasExplicitDefault && embeddedSchema !== defaultSchema) {
+      throw new ValidationError(
+        `Conflicting schema '${defaultSchema}' and qualified table '${identifier}'.`,
+      );
+    }
+    return { schema: embeddedSchema, table };
   }
   return { table: identifier, schema: fallbackSchema };
 }

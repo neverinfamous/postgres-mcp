@@ -14,6 +14,10 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
+import {
+  sanitizeIdentifier,
+  sanitizeTableName,
+} from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { validateNumericColumn } from "./validators.js";
 import { ValidationError } from "../../../../types/errors.js";
@@ -73,15 +77,17 @@ export function createStatsOutliersTool(
         }
 
         const schemaName = schema ?? "public";
-        const schemaPrefix = `"${schemaName}".`;
         const whereClause = where ? `WHERE ${sanitizeWhereClause(where)}` : "";
 
         await validateNumericColumn(adapter, table, column, schemaName);
 
+        const qualifiedTable = sanitizeTableName(table, schemaName);
+        const quotedColumn = sanitizeIdentifier(column);
+
         if (method === "zscore") {
           return await detectZScoreOutliers(
             adapter,
-            { table, column, schemaPrefix, whereClause },
+            { qualifiedTable, quotedColumn, whereClause },
             typeof parsed.threshold === "number" ? parsed.threshold : 3,
             limit,
             maxOutliers,
@@ -90,7 +96,7 @@ export function createStatsOutliersTool(
 
         return await detectIqrOutliers(
           adapter,
-          { table, column, schemaPrefix, whereClause },
+          { qualifiedTable, quotedColumn, whereClause },
           typeof parsed.threshold === "number" ? parsed.threshold : 1.5,
           limit,
           maxOutliers,
@@ -109,9 +115,8 @@ export function createStatsOutliersTool(
 // =============================================================================
 
 interface QueryParts {
-  table: string;
-  column: string;
-  schemaPrefix: string;
+  qualifiedTable: string;
+  quotedColumn: string;
   whereClause: string;
 }
 
@@ -123,14 +128,14 @@ async function detectZScoreOutliers(
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
   const effectiveMax = Math.min(limit, maxOutliers);
-  const { table, column, schemaPrefix, whereClause } = parts;
+  const { qualifiedTable, quotedColumn, whereClause } = parts;
 
   const statsSql = `
     SELECT
-      AVG("${column}")::float8 AS mean,
-      STDDEV_SAMP("${column}")::float8 AS stddev,
-      COUNT("${column}") AS total_count
-    FROM ${schemaPrefix}"${table}"
+      AVG(${quotedColumn})::float8 AS mean,
+      STDDEV_SAMP(${quotedColumn})::float8 AS stddev,
+      COUNT(${quotedColumn}) AS total_count
+    FROM ${qualifiedTable}
     ${whereClause}
   `;
   const statsResult = await executeReadOnlyQuery(adapter, statsSql);
@@ -165,11 +170,11 @@ async function detectZScoreOutliers(
 
   // Find outliers — SARGable range predicate outside [lowerBound, upperBound]
   const outlierSql = `
-    SELECT "${column}" AS value, ctid::text, COUNT(*) OVER () AS total_outliers
-    FROM ${schemaPrefix}"${table}"
+    SELECT ${quotedColumn} AS value, ctid::text, COUNT(*) OVER () AS total_outliers
+    FROM ${qualifiedTable}
     ${whereClause ? `WHERE (${whereClause.replace(/^WHERE\s+/i, "")}) AND` : "WHERE"}
-      ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
-    ORDER BY ABS("${column}" - ${String(mean)}) DESC
+      (${quotedColumn} < ${String(lowerBound)} OR ${quotedColumn} > ${String(upperBound)})
+    ORDER BY ABS(${quotedColumn} - ${String(mean)}) DESC
     LIMIT ${String(effectiveMax)}
   `;
 
@@ -213,14 +218,14 @@ async function detectIqrOutliers(
   maxOutliers: number,
 ): Promise<Record<string, unknown>> {
   const effectiveMax = Math.min(limit, maxOutliers);
-  const { table, column, schemaPrefix, whereClause } = parts;
+  const { qualifiedTable, quotedColumn, whereClause } = parts;
 
   // Get Q1, Q3, and count in a single ordered-set sort
   const statsSql = `
     SELECT
-      PERCENTILE_CONT(ARRAY[0.25, 0.75]) WITHIN GROUP (ORDER BY "${column}") AS quartiles,
-      COUNT("${column}") AS total_count
-    FROM ${schemaPrefix}"${table}"
+      PERCENTILE_CONT(ARRAY[0.25, 0.75]) WITHIN GROUP (ORDER BY ${quotedColumn}) AS quartiles,
+      COUNT(${quotedColumn}) AS total_count
+    FROM ${qualifiedTable}
     ${whereClause}
   `;
   const statsResult = await executeReadOnlyQuery(adapter, statsSql);
@@ -251,11 +256,11 @@ async function detectIqrOutliers(
 
   // Find outliers — values outside IQR fences
   const outlierSql = `
-    SELECT "${column}" AS value, ctid::text, COUNT(*) OVER () AS total_outliers
-    FROM ${schemaPrefix}"${table}"
+    SELECT ${quotedColumn} AS value, ctid::text, COUNT(*) OVER () AS total_outliers
+    FROM ${qualifiedTable}
     ${whereClause ? `WHERE (${whereClause.replace(/^WHERE\s+/i, "")}) AND` : "WHERE"}
-      ("${column}" < ${String(lowerBound)} OR "${column}" > ${String(upperBound)})
-    ORDER BY ABS("${column}" - ${String((q1 + q3) / 2)}) DESC
+      (${quotedColumn} < ${String(lowerBound)} OR ${quotedColumn} > ${String(upperBound)})
+    ORDER BY ABS(${quotedColumn} - ${String((q1 + q3) / 2)}) DESC
     LIMIT ${String(effectiveMax)}
   `;
 

@@ -14,12 +14,13 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse, getPgSqlState } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
 import {
-  makeBoundedCatalogIndexName,
   sanitizeIdentifier,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { checkTableAndColumn, checkVectorColumnType, parseVector, truncateVector } from "./data.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
+import { buildVectorIndexConfig } from "./search-helpers.js";
 import {
   VectorSearchSchemaBase,
   VectorCreateIndexSchemaBase,
@@ -157,10 +158,11 @@ async function verifyVectorSearchTarget(
       "vector parameter is required and must be an array of numbers",
     );
   }
-  const schemaName = schema ?? "public";
+  const { resolvedTable, resolvedSchema } = parseSchemaAndTable(table, schema);
+  const schemaName = resolvedSchema ?? "public";
   const colCheck = await checkVectorColumnType(
     adapter,
-    table,
+    resolvedTable,
     column,
     schemaName,
   );
@@ -172,7 +174,7 @@ async function verifyVectorSearchTarget(
   }
   return {
     ok: true,
-    tableName: sanitizeTableName(table, schema),
+    tableName: sanitizeTableName(resolvedTable, schemaName),
     columnName: sanitizeIdentifier(column),
     vector,
   };
@@ -316,12 +318,6 @@ function mapCreateIndexError(
   return null;
 }
 
-const INDEX_OPS_MAP: Readonly<Record<string, string>> = {
-  l2: "vector_l2_ops",
-  cosine: "vector_cosine_ops",
-  inner_product: "vector_ip_ops",
-};
-
 function validateCreateIndexParams(
   table: string,
   column: string,
@@ -365,58 +361,6 @@ function validateCreateIndexParams(
   return null;
 }
 
-function buildVectorIndexConfig(
-  table: string,
-  column: string,
-  indexType: "ivfflat" | "hnsw",
-  metric: string,
-  customIndexName: string | undefined,
-  lists: number | undefined,
-  m: number | undefined,
-  efConstruction: number | undefined,
-): {
-  indexNameRaw: string;
-  indexName: string;
-  opsClass: string;
-  withClause: string;
-  appliedParams: Record<string, number>;
-} {
-  const metricSuffix = metric !== "l2" ? `_${metric}` : "";
-  const indexNameRaw =
-    customIndexName ??
-    makeBoundedCatalogIndexName(
-      `idx_${table}_${column}_${indexType}${metricSuffix}`,
-      new Set(),
-    );
-  const isIvfflat = indexType === "ivfflat";
-  const resolvedLists = lists ?? 100;
-  const resolvedM = m ?? 16;
-  const resolvedEf = efConstruction ?? 64;
-  if (
-    !Number.isSafeInteger(resolvedLists) ||
-    resolvedLists < 1 ||
-    !Number.isSafeInteger(resolvedM) ||
-    resolvedM < 1 ||
-    !Number.isSafeInteger(resolvedEf) ||
-    resolvedEf < 1
-  ) {
-    throw new ValidationError("Index parameters (lists, m, efConstruction) must be positive integers");
-  }
-  const appliedParams = isIvfflat
-    ? { lists: resolvedLists }
-    : { m: resolvedM, efConstruction: resolvedEf };
-  const withClause = isIvfflat
-    ? `WITH(lists = ${String(resolvedLists)})`
-    : `WITH(m = ${String(resolvedM)}, ef_construction = ${String(resolvedEf)})`;
-  return {
-    indexNameRaw,
-    indexName: sanitizeIdentifier(indexNameRaw),
-    opsClass: INDEX_OPS_MAP[metric] ?? "vector_l2_ops",
-    withClause,
-    appliedParams,
-  };
-}
-
 async function handleVectorCreateIndex(
   adapter: PostgresAdapter,
   params: unknown,
@@ -427,14 +371,16 @@ async function handleVectorCreateIndex(
       VectorCreateIndexSchema.parse(params);
     const paramErr = validateCreateIndexParams(table, column, type, metric);
     if (paramErr !== null) return paramErr;
+    const { resolvedTable, resolvedSchema } = parseSchemaAndTable(table, schema);
+    const schemaName = resolvedSchema ?? "public";
     const indexType = type === "hnsw" ? "hnsw" : "ivfflat";
-    const existenceError = await checkTableAndColumn(adapter, table, column, schema ?? "public");
+    const existenceError = await checkTableAndColumn(adapter, resolvedTable, column, schemaName);
     if (existenceError !== null) return { success: false, ...existenceError };
-    const cfg = buildVectorIndexConfig(table, column, indexType, metric, customIndexName, lists, m, efConstruction);
+    const cfg = buildVectorIndexConfig(resolvedTable, column, indexType, metric, customIndexName, lists, m, efConstruction);
     if (ifNotExists === true) {
       const checkResult = await adapter.executeQuery(
         `SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $2 AND c.relname = $1 LIMIT 1`,
-        [cfg.indexNameRaw, schema ?? "public"],
+        [cfg.indexNameRaw, schemaName],
       );
       const existingRow = checkResult.rows?.[0];
       if (existingRow !== undefined) {
@@ -443,7 +389,7 @@ async function handleVectorCreateIndex(
         if (relkind !== "i" && relkind !== "I") {
           return {
             success: false,
-            error: `Relation '${cfg.indexNameRaw}' already exists in schema '${schema ?? "public"}' and is not an index (relkind='${relkind}')`,
+            error: `Relation '${cfg.indexNameRaw}' already exists in schema '${schemaName}' and is not an index (relkind='${relkind}')`,
             code: "RELATION_CONFLICT",
             category: "validation",
             recoverable: false,
@@ -464,7 +410,7 @@ async function handleVectorCreateIndex(
     );
     try {
       await adapter.executeQuery(
-        `CREATE INDEX ${cfg.indexName} ON ${sanitizeTableName(table, schema)} USING ${indexType} (${sanitizeIdentifier(column)} ${cfg.opsClass}) ${cfg.withClause} `,
+        `CREATE INDEX ${cfg.indexName} ON ${sanitizeTableName(resolvedTable, schemaName)} USING ${indexType} (${sanitizeIdentifier(column)} ${cfg.opsClass}) ${cfg.withClause} `,
       );
       await sendProgress(progress, 2, 2, "Vector index created");
       return {

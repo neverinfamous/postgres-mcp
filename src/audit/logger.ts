@@ -364,6 +364,7 @@ export class AuditLogger {
           error instanceof Error ? error.message : String(error),
         ),
       });
+      throw error;
     }
   }
 

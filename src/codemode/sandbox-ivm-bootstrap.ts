@@ -11,6 +11,7 @@ import {
   SANDBOX_MANIFEST_BINDER_JS,
 } from "./sandbox-ivm-polyfills.js";
 import { SANDBOX_ESC_REDACT_JS } from "./sandbox-ivm-redact.js";
+import { SANDBOX_REVIVE_BUFFERS_JS } from "./sandbox-ivm-revive.js";
 
 const SANDBOX_BOOTSTRAP_BODY = `
 ${SANDBOX_POLYFILLS_JS}
@@ -58,6 +59,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeSetPrototypeOf = Object.setPrototypeOf;
   const nativeString = String;
   const nativeNumber = Number;
+  const nativeNumberIsInteger = Number.isInteger;
   const symReplace = Symbol.replace;
   const PIN_FLAG_PROPS = ["global", "unicode", "ignoreCase", "multiline", "dotAll", "sticky", "flags"];
 
@@ -280,7 +282,7 @@ ${SANDBOX_ESC_REDACT_JS}
       return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(rawStr.length, maxSize, previewSlice) });
     }
     if (rawStr.length * 3 > maxSize) {
-      const byteSize = utf8ByteLength(rawStr, maxSize);
+      const byteSize = utf8ByteLength(rawStr);
       if (byteSize > maxSize) {
         const previewSlice = strSlice(redactPreviewStr(strSlice(rawStr, 0, 1256)), 0, 1000) + "...";
         return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(byteSize, maxSize, previewSlice) });
@@ -314,56 +316,7 @@ ${SANDBOX_ESC_REDACT_JS}
     enumerable: false,
   });
 
-  const MAX_REVIVE_DEPTH = 32;
-  const reviveSandboxBuffers = function(obj, depth = 0) {
-    if (depth >= MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;
-    if (nativeArrayIsArray(obj)) {
-      let cloned = null;
-      for (let i = 0; i < obj.length; i++) {
-        const item = obj[i];
-        const next = reviveSandboxBuffers(item, depth + 1);
-        if (next !== item) {
-          if (cloned === null) cloned = nativeApply(nativeArraySlice, obj, []);
-          cloned[i] = next;
-        }
-      }
-      return cloned === null ? obj : cloned;
-    }
-    if (obj.type === "Buffer" && nativeArrayIsArray(obj.data) && nativeBufferFrom) {
-      let allNumbers = true;
-      for (let i = 0; i < obj.data.length; i++) {
-        if (typeof obj.data[i] !== "number") {
-          allNumbers = false;
-          break;
-        }
-      }
-      if (allNumbers) return nativeBufferFrom(obj.data);
-    }
-    let revived = null;
-    for (const k in obj) {
-      if (!nativeObjectHasOwn(obj, k) || k === "__proto__") continue;
-      const orig = obj[k];
-      const next = reviveSandboxBuffers(orig, depth + 1);
-      if (next !== orig) {
-        if (revived === null) {
-          revived = {};
-          for (const copyKey in obj) {
-            if (nativeObjectHasOwn(obj, copyKey) && copyKey !== "__proto__" && copyKey !== k) {
-              revived[copyKey] = obj[copyKey];
-            }
-          }
-        }
-        revived[k] = next;
-      }
-    }
-    return revived === null ? obj : revived;
-  };
-  nativeDefineProperty(globalThis, "__revive_sandbox_buffers", {
-    value: reviveSandboxBuffers,
-    writable: false,
-    configurable: false,
-    enumerable: false,
-  });
+${SANDBOX_REVIVE_BUFFERS_JS}
 
   const MAX_LOG_ENTRIES = 1000;
   const MAX_LOG_LINE_LENGTH = 4096;

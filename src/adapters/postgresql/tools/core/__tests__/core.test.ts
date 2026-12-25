@@ -689,7 +689,7 @@ describe("Handler Execution", () => {
 
       expect(mockAdapter.getTableIndexes).toHaveBeenCalledWith(
         "users",
-        undefined,
+        "public",
       );
     });
   });

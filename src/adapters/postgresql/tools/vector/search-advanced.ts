@@ -21,6 +21,7 @@ import {
 import { asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { checkTableAndColumn } from "./data.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import {
   HybridSearchOutputSchema,
   HybridSearchSchemaBase,
@@ -325,16 +326,11 @@ async function handleHybridSearch(
     const vector = parsed.vector ?? [];
     const textQuery = parsed.textQuery ?? "";
 
-    const rawParts = parsed.table.includes(".") ? parsed.table.split(".") : null;
-    const parts =
-      rawParts !== null &&
-      rawParts.length === 2 &&
-      rawParts[0] !== "" &&
-      rawParts[1] !== ""
-        ? rawParts
-        : null;
-    const schemaName = parts?.[0] ?? "public";
-    const resolvedTable = parts?.[1] ?? parsed.table;
+    const { resolvedTable, resolvedSchema } = parseSchemaAndTable(
+      parsed.table,
+      undefined,
+    );
+    const schemaName = resolvedSchema ?? "public";
     const tableName = sanitizeTableName(resolvedTable, schemaName);
 
     const allColsResult = await adapter.executeQuery(

@@ -38,12 +38,21 @@ export function parseSchemaAndTable(
     return { resolvedTable: table, resolvedSchema: schema };
   }
   const parts = table.split(".");
-  if (parts.length !== 2 || parts[0] === "" || parts[1] === "") {
-    return { resolvedTable: table, resolvedSchema: schema };
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new ValidationError(
+      `Invalid table identifier '${sanitizeLogText(table.slice(0, 128))}'. Expected 'table' or 'schema.table' with non-empty segments.`,
+    );
+  }
+  const embeddedSchema = parts[0];
+  const resolvedTable = parts[1];
+  if (schema !== undefined && schema.trim() !== "" && schema !== embeddedSchema) {
+    throw new ValidationError(
+      `Conflicting schema '${sanitizeLogText(schema.slice(0, 64))}' and qualified table '${sanitizeLogText(table.slice(0, 128))}'.`,
+    );
   }
   return {
-    resolvedSchema: parts[0],
-    resolvedTable: parts[1] ?? table,
+    resolvedSchema: embeddedSchema,
+    resolvedTable,
   };
 }
 

@@ -265,6 +265,7 @@ export async function createSavepoint(
 
   try {
     await record.client.query(`SAVEPOINT ${quoteIdentifier(savepointName)}`);
+    record.lastUsedAt = Date.now();
   } catch (error: unknown) {
     throw parsePostgresError(error, {
       tool: "pg_transaction_savepoint",
@@ -292,6 +293,7 @@ export async function releaseSavepoint(
     await record.client.query(
       `RELEASE SAVEPOINT ${quoteIdentifier(savepointName)}`,
     );
+    record.lastUsedAt = Date.now();
   } catch (error: unknown) {
     throw parsePostgresError(error, {
       tool: "pg_transaction_release",
@@ -319,6 +321,7 @@ export async function rollbackToSavepoint(
     await record.client.query(
       `ROLLBACK TO SAVEPOINT ${quoteIdentifier(savepointName)}`,
     );
+    record.lastUsedAt = Date.now();
   } catch (error: unknown) {
     throw parsePostgresError(error, {
       tool: "pg_transaction_rollback_to",

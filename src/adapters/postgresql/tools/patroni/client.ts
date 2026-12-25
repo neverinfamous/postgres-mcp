@@ -178,8 +178,8 @@ export async function patroniRequest(
   }
 
   const rawText = resp.bodyText || resp.statusText;
-  // Slice raw text before redaction to bound log-sanitizer work, then cap the error message.
-  const detail = sanitizeLogText(rawText.slice(0, 512)).slice(0, 256);
+  // Redact a bounded 4096-byte window before capping to 256 so tokens straddling byte 256 are not bypassed.
+  const detail = sanitizeLogText(rawText.slice(0, 4096)).slice(0, 256);
   throw new ConnectionError(
     `Patroni API ${params.method} ${params.path} returned HTTP ${String(resp.statusCode)}: ${detail}`,
   );

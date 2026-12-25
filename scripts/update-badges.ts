@@ -230,8 +230,8 @@ interface TargetUpdateResult {
 function updateBadgeTargetFileWithStatus(
   file: string,
   metrics: BadgeMetrics,
-  rootDir: string = DEFAULT_ROOT_DIR,
-  strictOverride?: boolean,
+  rootDir: string,
+  isStrict: boolean,
 ): TargetUpdateResult {
   const filePath = path.join(rootDir, file);
   const openFlags = fs.constants.O_RDWR | (fs.constants.O_NOFOLLOW ?? 0);
@@ -274,10 +274,6 @@ function updateBadgeTargetFileWithStatus(
       console.log(`Badges in ${file} are already up-to-date.`);
       return { updated: false, failed: false };
     }
-    const isStrict =
-      strictOverride ??
-      (Boolean(process.env["GITHUB_ACTIONS"]) ||
-        process.argv.includes("--strict"));
     const rawContent = fs.readFileSync(fd, "utf-8");
     const applied = applyBadgesToContent(rawContent, {
       coverageBadge: metrics.hasCoverage ? metrics.newCovBadge : undefined,
@@ -339,7 +335,7 @@ export function updateBadgeTargetFile(
   file: string,
   metrics: BadgeMetrics,
   rootDir: string = DEFAULT_ROOT_DIR,
-  strictOverride?: boolean,
+  strictOverride = false,
 ): boolean {
   return updateBadgeTargetFileWithStatus(file, metrics, rootDir, strictOverride)
     .updated;

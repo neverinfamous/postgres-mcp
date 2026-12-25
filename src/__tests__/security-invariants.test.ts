@@ -1256,7 +1256,7 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(String(actRes.connections[0]?.["usename"])).not.toContain("\u0000");
     expect(String(actRes.connections[0]?.["datname"])).not.toContain("\u202e");
     expect(String(actRes.connections[0]?.["query_preview"])).not.toContain("supersecret");
-    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(query, 4096)"))).toBe(true);
+    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(query, 8193)"))).toBe(true);
 
     mockAdapter.executeQuery.mockClear();
     const cron = createCronResource(mockAdapter as unknown as PostgresAdapter);
@@ -1266,7 +1266,7 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     mockAdapter.executeQuery.mockClear();
     const kcache = createKcacheResource(mockAdapter as unknown as PostgresAdapter);
     await kcache.handler("postgres://kcache", ctx);
-    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(s.query, 4096)"))).toBe(true);
+    expect(mockAdapter.executeQuery.mock.calls.some((c) => String(c[0]).includes("LEFT(s.query, 8193)"))).toBe(true);
   });
 
   it("caps, redacts, sanitizes, and fences pg_list_views definitions even with truncateDefinition=0 (M4/L4)", async () => {

@@ -113,6 +113,9 @@ function getReadonlyPresetTools(): readonly string[] {
   if (cachedReadonlyPresetTools !== null) {
     return cachedReadonlyPresetTools;
   }
+  // [INVARIANT]: Static preset runs before runtime tool registration (and avoids
+  // a circular import with `auth/scope-map.ts`); runtime OAuth enforcement always
+  // applies the monotonic annotation floor via `scope-map.ts`.
   const readonlyTools: string[] = [];
   for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
     if (!isToolGroup(group)) continue;

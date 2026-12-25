@@ -78,6 +78,7 @@ function registerTextWrappers(
 function parseTableAndSchema(arg0: unknown): {
   tableName: string;
   schemaName: string;
+  error?: string;
 } {
   let tableName = "";
   let schemaName = "public";
@@ -85,11 +86,15 @@ function parseTableAndSchema(arg0: unknown): {
   if (typeof arg0 === "string") {
     if (arg0.includes(".")) {
       const parts = arg0.split(".", 3);
-      if (parts.length !== 2) {
-        return { tableName: "", schemaName: "public" };
+      if (parts.length !== 2 || !parts[0] || !parts[1]) {
+        return {
+          tableName: "",
+          schemaName: "public",
+          error: `Invalid schema-qualified table name '${sanitizeLogText(arg0.slice(0, 128))}'. Expected 'schema.table' with non-empty segments.`,
+        };
       }
-      schemaName = parts[0] ?? "public";
-      tableName = parts[1] ?? "";
+      schemaName = parts[0];
+      tableName = parts[1];
     } else {
       tableName = arg0;
     }
@@ -101,11 +106,15 @@ function parseTableAndSchema(arg0: unknown): {
     if (typeof tableVal === "string") {
       if (tableVal.includes(".")) {
         const parts = tableVal.split(".", 3);
-        if (parts.length !== 2) {
-          return { tableName: "", schemaName: "public" };
+        if (parts.length !== 2 || !parts[0] || !parts[1]) {
+          return {
+            tableName: "",
+            schemaName: "public",
+            error: `Invalid schema-qualified table name '${sanitizeLogText(tableVal.slice(0, 128))}'. Expected 'schema.table' with non-empty segments.`,
+          };
         }
-        schemaName = parts[0] ?? "public";
-        tableName = parts[1] ?? "";
+        schemaName = parts[0];
+        tableName = parts[1];
       } else {
         tableName = tableVal;
       }
@@ -115,7 +124,11 @@ function parseTableAndSchema(arg0: unknown): {
       if (typeof tableVal === "string" && tableVal.includes(".")) {
         const parts = tableVal.split(".", 3);
         if (parts.length !== 2 || parts[0] !== schemaVal) {
-          return { tableName: "", schemaName: "" };
+          return {
+            tableName: "",
+            schemaName: "",
+            error: `Conflicting schema '${sanitizeLogText(schemaVal.slice(0, 64))}' and qualified table '${sanitizeLogText(tableVal.slice(0, 128))}'.`,
+          };
         }
       } else {
         schemaName = schemaVal;
@@ -258,7 +271,18 @@ function createAnalyzeTableMethod(
         `Tool input for analyzeTable exceeds maximum element count (${String(MAX_TOOL_INPUT_ELEMENTS)})`,
       );
     }
-    const { tableName, schemaName } = parseTableAndSchema(args[0]);
+    const { tableName, schemaName, error: parseError } = parseTableAndSchema(args[0]);
+    if (parseError !== undefined) {
+      return {
+        success: false,
+        error: parseError,
+        code: "VALIDATION_ERROR",
+        category: "validation",
+        suggestion:
+          'Call pg.performance.analyzeTable("table_name") or pg.performance.analyzeTable({ table: "name", schema: "public" })',
+        recoverable: false,
+      };
+    }
     const authCtx = getAuthContext();
     if (authCtx?.authenticated) {
       authorizeToolCall(

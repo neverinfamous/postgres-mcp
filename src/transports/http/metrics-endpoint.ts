@@ -50,6 +50,19 @@ function measureChunkBytes(chunk: unknown, encoding?: unknown): number {
   return 0;
 }
 
+function parseSafeContentLength(header: unknown): number {
+  if (typeof header === "number" && Number.isFinite(header) && header >= 0) {
+    return header;
+  }
+  if (typeof header === "string" && /^\d{1,16}$/.test(header)) {
+    const parsed = Number(header);
+    if (Number.isSafeInteger(parsed)) {
+      return parsed;
+    }
+  }
+  return 0;
+}
+
 /**
  * Attach non-destructive wire-byte and HTTP error telemetry hooks to a request/response pair.
  * [INVARIANT]: Wraps `res.write` and `res.end` + tracks `req.socket.bytesRead` delta so
@@ -100,27 +113,17 @@ export function attachHttpMetricsListener(
       method === "HEAD" ||
       method === "DELETE" ||
       method === "OPTIONS";
-    let safeHeaderRx = 0;
-    if (!isBodylessMethod && res.statusCode < 400) {
-      const rxHeader = req.headers["content-length"];
-      if (typeof rxHeader === "string" && /^\d{1,16}$/.test(rxHeader)) {
-        const parsed = Number(rxHeader);
-        if (Number.isSafeInteger(parsed)) {
-          safeHeaderRx = parsed;
-        }
-      }
-    }
+    const safeHeaderRx =
+      !isBodylessMethod && res.statusCode < 400
+        ? parseSafeContentLength(req.headers["content-length"])
+        : 0;
     const rxBytes = socketDelta > 0 ? socketDelta : safeHeaderRx;
 
     let finalTxBytes = 0;
     if (!isHead) {
-      const txHeader = res.getHeader?.("content-length");
-      const headerTx =
-        typeof txHeader === "number"
-          ? txHeader
-          : typeof txHeader === "string" && /^\d+$/.test(txHeader)
-            ? Number(txHeader)
-            : 0;
+      const headerTx = parseSafeContentLength(
+        res.getHeader?.("content-length"),
+      );
       finalTxBytes = Math.max(txBytes, headerTx);
     }
 

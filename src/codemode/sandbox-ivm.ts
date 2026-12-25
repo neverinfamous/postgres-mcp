@@ -139,15 +139,39 @@ function createHelpReference(
   });
 }
 
+function hasSpecialRpcValue(
+  value: unknown,
+  depth: number,
+  budget: { nodes: number },
+): boolean {
+  if (typeof value === "bigint" || value instanceof Error) return true;
+  if (value === null || typeof value !== "object" || depth >= 32) return false;
+  if (++budget.nodes > 50_000) return true;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (hasSpecialRpcValue(item, depth + 1, budget)) return true;
+    }
+    return false;
+  }
+  if (!isRecord(value)) return false;
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue;
+    if (hasSpecialRpcValue(value[key], depth + 1, budget)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function serializeRpcResponse(res: unknown): string {
-  if (res instanceof Error) {
-    return JSON.stringify(res, rpcResultReplacer) ?? "";
+  if (!hasSpecialRpcValue(res, 0, { nodes: 0 })) {
+    try {
+      return JSON.stringify(res) ?? "";
+    } catch {
+      return JSON.stringify(res, rpcResultReplacer) ?? "";
+    }
   }
-  try {
-    return JSON.stringify(res) ?? "";
-  } catch {
-    return JSON.stringify(res, rpcResultReplacer) ?? "";
-  }
+  return JSON.stringify(res, rpcResultReplacer) ?? "";
 }
 
 function formatHostError(message: string): string {
