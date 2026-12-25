@@ -296,9 +296,6 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 47. `pg_drop_table({table: "temp_lifecycle", ifExists: true})` → `{success: true, existed: false}` (already dropped)
 
 *(Code Mode `pg_execute_code` parity items live in `../test-tool-groups-codemode/test-tool-group-codemode-core-part1.md`.)*
-55. `pg_execute_code({code: "return await pg.exists('test_products', 'id = 1')"})` → verify positional args work
-56. `pg_execute_code({code: "return await pg.core.readQuery({sql: 'SELECT 1 AS n'})"})` → verify `{rows: [{n: 1}]}`
-57. `pg_execute_code({code: "return await pg.readQuery({sql: 'SELECT * FROM nonexistent_xyz'})"})` → verify error is returned (not thrown), contains `{success: false}` or error object
 
 **Optimistic Concurrency Control (OCC) tools:**
 

@@ -258,9 +258,9 @@ pgcrypto Tool Group (9 tools +1 for code mode)
 7. 🔴 `pg_pgcrypto_hash({})` → `{success: false, error: "..."}` (Zod validation — missing `data` and `algorithm`)
 8. 🔴 `pg_pgcrypto_decrypt({data: "invalid", password: "wrong"})` → `{success: false, error: "..."}` handler error
 
-9. `pg_pgcrypto_create_extension()` → verify happy path expected behavior
-10. 🔴 `pg_pgcrypto_create_extension({})` → verify structured P154 error response or valid defaults
-11. `pg_pgcrypto_hmac()` → verify happy path expected behavior
-12. 🔴 `pg_pgcrypto_hmac({})` → verify structured P154 error response or valid defaults
-13. `pg_pgcrypto_crypt()` → verify happy path expected behavior
-14. 🔴 `pg_pgcrypto_crypt({})` → verify structured P154 error response or valid defaults
+9. `pg_pgcrypto_create_extension({})` → verify `{success: true}` (or `alreadyExists: true`)
+10. 🔴 `pg_pgcrypto_create_extension({unexpected: true})` → verify valid defaults or structured `VALIDATION_ERROR`
+11. `pg_pgcrypto_hmac({data: "hello", key: "secret", algorithm: "sha256"})` → verify hex HMAC output
+12. 🔴 `pg_pgcrypto_hmac({})` → verify structured `VALIDATION_ERROR` (missing required `data`/`key`/`algorithm`)
+13. `pg_pgcrypto_crypt({password: "test-pw", salt: "$2a$06$abcdefghijklmnopqrstuu"})` → verify `{hash, algorithm}`
+14. 🔴 `pg_pgcrypto_crypt({})` → verify structured `VALIDATION_ERROR` (missing required `password`/`salt`)

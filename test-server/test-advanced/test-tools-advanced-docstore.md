@@ -299,4 +299,4 @@ Ensure sweeping reads cap context window exposure.
 
 ### Final Cleanup
 
-15. Verify no `stress_*` collections remain. Execute `pg.execute("SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'")` and assert zero rows.
+15. Verify no `stress_*` collections remain. Execute `pg.core.readQuery({ sql: "SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'" })` and assert zero rows.

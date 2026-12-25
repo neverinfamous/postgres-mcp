@@ -304,11 +304,11 @@ backup Tool Group (12 tools +1 for code mode)
 29. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
 30. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
 
-31. `pg_copy_import({table: "test_products"})` → verify happy path expected behavior
-32. 🔴 `pg_copy_import({})` → verify structured P154 error response or valid defaults
+31. `pg_copy_import({table: "test_products", filePath: "/tmp/test_products.csv"})` → verify generated `COPY FROM` command payload (`pg_copy_import` generates SQL without checking filesystem existence)
+32. 🔴 `pg_copy_import({})` → verify structured `VALIDATION_ERROR` (missing required `table`; `filePath` is optional and defaults to `/path/to/file.<ext>`)
 33. `pg_dump_schema()` → verify happy path expected behavior
 34. 🔴 `pg_dump_schema({})` → verify structured P154 error response or valid defaults
-35. `pg_restore_validate()` → verify happy path expected behavior
-36. 🔴 `pg_restore_validate({})` → verify structured P154 error response or valid defaults
+35. `pg_restore_validate({backupFile: "/tmp/test_backup.dump"})` → verify generated validation command payload (`pg_restore_validate` does not access the filesystem)
+36. 🔴 `pg_restore_validate({})` → verify structured `VALIDATION_ERROR` (missing required `backupFile`)
 37. `pg_backup_schedule_optimize()` → verify happy path expected behavior
 38. 🔴 `pg_backup_schedule_optimize({})` → verify structured P154 error response or valid defaults

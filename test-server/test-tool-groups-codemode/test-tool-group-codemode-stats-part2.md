@@ -274,9 +274,3 @@ stats Group (19 tools +1 for code mode)
 24. 🔴 `pg_stats_distinct({})` → `{success: false, error: "..."}` (Zod validation)
 25. 🔴 `pg_stats_frequency({})` → `{success: false, error: "..."}` (Zod validation)
 26. 🔴 `pg_stats_summary({})` → `{success: false, error: "..."}` (Zod validation)
-
-**Code mode parity:**
-
-27. `pg_execute_code({code: "return await pg.stats.help()"})` → verify lists all 19 stats methods including `rowNumber`, `rank`, `lagLead`, `runningTotal`, `movingAvg`, `ntile`, `outliers`, `topN`, `distinct`, `frequency`, `summary`
-28. `pg_execute_code({code: "return await pg.stats.outliers({table: 'test_measurements', column: 'temperature'})"})` → verify returns same structure as item 7
-29. `pg_execute_code({code: "return await pg.stats.distinct({table: 'test_measurements', column: 'sensor_id'})"})` → verify returns same structure as item 11

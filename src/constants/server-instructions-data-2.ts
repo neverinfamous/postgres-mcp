@@ -107,7 +107,7 @@ Core: \`createExtension()\`, \`hash()\`, \`hmac()\`, \`encrypt()\`, \`decrypt()\
 - \`pg_pgcrypto_decrypt\`: Decrypt PGP-encrypted data. \`data\`/\`encryptedData\` + \`password\`/\`key\` (aliases). Returns \`{decrypted, verified}\`. ⛔ Returns \`{success: false, error: ...}\` on wrong key/corrupt data
 - \`pg_pgcrypto_gen_random_uuid\`: Generate UUID v4. Optional \`count\` (1-100, default 1). Returns \`{uuid, uuids, count}\` (\`uuid\` convenience property for single requests)
 - \`pg_pgcrypto_gen_random_bytes\`: Generate random bytes. \`length\` (1-1024). \`encoding\`: 'hex' (default), 'base64', 'raw'. Returns \`{randomBytes, length, encoding}\`
-- \`pg_pgcrypto_gen_salt\`: Generate salt for crypt(). \`type\`: 'bf' (bcrypt, recommended), 'md5', 'xdes', 'des' (\`md5\`/\`xdes\`/\`des\` are legacy/weak — prefer \`'bf'\` and \`sha256\`+ for digests). Optional \`iterations\` for bf (4-31) or xdes. Returns \`{salt, type}\`
+- \`pg_pgcrypto_gen_salt\`: Generate salt for crypt(). \`type\`: 'bf' (bcrypt, recommended), 'md5', 'xdes', 'des' (\`md5\`/\`xdes\`/\`des\` are legacy/weak — prefer \`'bf'\` and \`sha256\`+ for digests). Optional \`iterations\` for bf (4-16) or xdes (1-100,000). Returns \`{salt, type}\`
 - \`pg_pgcrypto_crypt\`: Hash password with salt. Use stored hash as salt for verification. Returns \`{hash, algorithm}\`. Verification: \`crypt(password, storedHash).hash === storedHash\`
 
 **Password Workflow**: 1) \`genSalt({type:'bf', iterations:10})\` → 2) \`crypt({password, salt})\` → store hash → 3) Verify: \`crypt({password, salt: storedHash})\` and compare hashes
@@ -314,8 +314,8 @@ const strength = await pg.security.passwordValidate({
 
 ## Permissions
 
-- \`pg_security_audit\`, \`pg_security_encryption_status\`, \`pg_security_user_privileges\`, \`pg_security_firewall_rules\`: Require **admin** scope
-- \`pg_security_ssl_status\`, \`pg_security_firewall_status\`, \`pg_security_mask_data\`, \`pg_security_sensitive_tables\`, \`pg_security_password_validate\`: Require **read** scope
+- \`pg_security_audit\`, \`pg_security_encryption_status\`, \`pg_security_user_privileges\`, \`pg_security_firewall_rules\`, \`pg_security_firewall_status\`, \`pg_security_ssl_status\`: Require **admin** scope
+- \`pg_security_mask_data\`, \`pg_security_sensitive_tables\`, \`pg_security_password_validate\`: Require **read** scope
 - HBA tools gracefully degrade if the user lacks superuser or \`pg_read_all_settings\` role`],
   ["stats", `# Stats Tools
 

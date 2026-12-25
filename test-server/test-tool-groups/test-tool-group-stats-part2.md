@@ -247,8 +247,6 @@ stats Group (19 tools +1 for code mode)
 
 **Test data:** Uses `test_measurements` (640 rows, sensor_id 1-6, columns: temperature, humidity, pressure, measured_at).
 
-**Original 8 tools — Checklist:**
-
 **Window function tools:**
 
 13. `pg_stats_lag_lead({table: "test_measurements", column: "temperature", orderBy: "measured_at", direction: "lag", limit: 5})` → verify rows with `lag_value` field; first row's `lag_value` should be null
@@ -276,10 +274,6 @@ stats Group (19 tools +1 for code mode)
 
 **Wrong-type numeric param coercion (🔴):**
 
-34. 🔴 `pg_stats_top_n({table: "test_measurements", column: "temperature", n: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `n` (wrong-type numeric param)
+34. 🔴 `pg_stats_top_n({table: "test_measurements", column: "temperature", n: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 
-**Code mode parity:**
-
-35. `pg_execute_code({code: "return await pg.stats.help()"})` → verify lists all 19 stats methods including `rowNumber`, `rank`, `lagLead`, `runningTotal`, `movingAvg`, `ntile`, `outliers`, `topN`, `distinct`, `frequency`, `summary`
-36. `pg_execute_code({code: "return await pg.stats.outliers({table: 'test_measurements', column: 'temperature'})"})` → verify returns same structure as item 19
-37. `pg_execute_code({code: "return await pg.stats.distinct({table: 'test_measurements', column: 'sensor_id'})"})` → verify returns same structure as item 23
+*(Code Mode `pg.stats.*` checklists live in `../test-tool-groups-codemode/test-tool-group-codemode-stats-part2.md`.)*

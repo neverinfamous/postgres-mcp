@@ -253,13 +253,13 @@ schema Tool Group (12 tools +1 for code mode)
 7. 🔴 `pg_list_constraints({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
 8. 🔴 `pg_create_sequence({name: "temp_seq_test", start: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error (wrong-type numeric param)
 
-9. `pg_create_schema()` → verify happy path expected behavior
-10. 🔴 `pg_create_schema({})` → verify structured P154 error response or valid defaults
-11. `pg_drop_schema()` → verify happy path expected behavior
-12. 🔴 `pg_drop_schema({})` → verify structured P154 error response or valid defaults
-13. `pg_drop_sequence()` → verify happy path expected behavior
-14. 🔴 `pg_drop_sequence({})` → verify structured P154 error response or valid defaults
-15. `pg_create_view()` → verify happy path expected behavior
-16. 🔴 `pg_create_view({})` → verify structured P154 error response or valid defaults
-17. `pg_drop_view()` → verify happy path expected behavior
-18. 🔴 `pg_drop_view({})` → verify structured P154 error response or valid defaults
+9. `pg_create_schema({name: "temp_schema_cm_test"})` → verify `{success: true}`
+10. 🔴 `pg_create_schema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+11. `pg_drop_schema({name: "temp_schema_cm_test", cascade: true})` → verify `{success: true}`
+12. 🔴 `pg_drop_schema({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+13. `pg_drop_sequence({name: "temp_seq_cm_test", ifExists: true})` → verify `{success: true}`
+14. 🔴 `pg_drop_sequence({})` → verify structured `VALIDATION_ERROR` (missing required `name`)
+15. `pg_create_view({name: "temp_view_cm_test", query: "SELECT id, name FROM test_products"})` → verify `{success: true}`
+16. 🔴 `pg_create_view({})` → verify structured `VALIDATION_ERROR` (missing required `name`/`query`)
+17. `pg_drop_view({name: "temp_view_cm_test", ifExists: true})` → verify `{success: true}`
+18. 🔴 `pg_drop_view({})` → verify structured `VALIDATION_ERROR` (missing required `name`)

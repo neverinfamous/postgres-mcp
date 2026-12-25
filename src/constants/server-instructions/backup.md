@@ -13,7 +13,7 @@ Response Structures:
 - `physical`: `{command, notes, requirements}`
 - `scheduleOptimize`: `{analysis, recommendation, commands}`
 
-📦 **AI-Optimized Payloads**: `copyExport` limits results to 500 rows by default (hard `10,000`-row cap; `limit: 0` uses the `10,000`-row cap and `limit > 10000` is rejected), and implements a hard 50KB safe payload truncation ceiling to protect context window limits.
+📦 **AI-Optimized Payloads**: `copyExport` limits results to 500 rows by default (hard `10,000`-row cap; `limit: 0` uses the `10,000`-row cap and `limit > 10000` is rejected), and implements a hard 50,000-character safe payload truncation ceiling to protect context window limits.
 
 - `pg_copy_export`: Use `query`/`sql` OR `table`. ⚠️ If both provided, `query` takes precedence with warning. Supports `schema.table` format (auto-parsed, takes priority over `schema` param). Format: `csv` (default, comma-delimited), `text` (tab-delimited). Both formats support `header: true` (default). ⛔ `binary` not supported via MCP—use `pg_dump_schema` for binary exports. Default `limit: 500` (max: `10000`; `0` uses `10000`-row cap). Optional `delimiter` to customize
 - `pg_dump_table`: Returns `ddl` + `insertStatements` when `includeData: true` (`limit`: default `500`, max `10000`, `0` uses `10000`-row cap; 100KB egress cap on `ddl` and `insertStatements`, with `truncated?: true` set when `insertStatements` hits the cap). Supports sequences (`type: 'sequence'`), views (`type: 'view'`), materialized views (`type: 'materialized_view'`), and partitioned tables (`type: 'partitioned_table'` with `PARTITION BY` clause). **PRIMARY KEYS, INDEXES, CONSTRAINTS NOT included**—use `pg_get_indexes`/`pg_list_constraints`. Supports `schema.table` format

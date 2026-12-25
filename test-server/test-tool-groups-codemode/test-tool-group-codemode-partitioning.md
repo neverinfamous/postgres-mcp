@@ -248,11 +248,12 @@ partitioning Tool Group (6 tools +1 for code mode)
 4. 🔴 `pg_list_partitions({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
 5. 🔴 `pg_partition_info({})` → `{success: false, error: "..."}` (Zod validation)
 
-6. `pg_attach_partition()` → verify happy path expected behavior
-7. 🔴 `pg_attach_partition({})` → verify structured P154 error response or valid defaults
-8. `pg_detach_partition()` → verify happy path expected behavior
-9. 🔴 `pg_detach_partition({})` → verify structured P154 error response or valid defaults
-10. `pg_create_partitioned_table()` → verify happy path expected behavior
-11. 🔴 `pg_create_partitioned_table({})` → verify structured P154 error response or valid defaults
-12. `pg_create_partition()` → verify happy path expected behavior
-13. 🔴 `pg_create_partition({})` → verify structured P154 error response or valid defaults
+6. `pg_create_partitioned_table({name: "temp_part_parent", columns: [{name: "id", type: "INT"}, {name: "event_date", type: "DATE"}], partitionBy: "range", partitionKey: "event_date"})` → verify `{success: true}`
+7. 🔴 `pg_create_partitioned_table({})` → verify structured `VALIDATION_ERROR` (missing required `name`/`columns`/`partitionBy`/`partitionKey`)
+8. `pg_create_partition({parent: "temp_part_parent", name: "temp_part_2026_01", forValues: "FROM ('2026-01-01') TO ('2026-02-01')"})` → verify `{success: true}`
+9. 🔴 `pg_create_partition({})` → verify structured `VALIDATION_ERROR` (missing required `parent`/`name`/`forValues`)
+10. `pg_detach_partition({parent: "temp_part_parent", partition: "temp_part_2026_01"})` → verify `{success: true}`
+11. 🔴 `pg_detach_partition({})` → verify structured `VALIDATION_ERROR` (missing required `parent`/`partition`)
+12. `pg_attach_partition({parent: "temp_part_parent", partition: "temp_part_2026_01", forValues: "FROM ('2026-01-01') TO ('2026-02-01')"})` → verify `{success: true}`
+13. 🔴 `pg_attach_partition({})` → verify structured `VALIDATION_ERROR` (missing required `parent`/`partition`/`forValues`)
+14. Cleanup: `pg_drop_table({table: "temp_part_parent", cascade: true})` → verify `{success: true}`

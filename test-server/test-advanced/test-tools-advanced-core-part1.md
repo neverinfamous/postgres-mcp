@@ -301,7 +301,7 @@ Insert into `stress_empty_table`: `(name: 'max', value: 99999999.99)`, `(name: '
 22. `pg_create_table` with `ifNotExists: true` on `test_products` → expect success with indication it already exists
 23. `pg_create_index` with `ifNotExists: true` on `idx_orders_status` (on table `test_orders`) → expect `{alreadyExists: true}`
 24. `pg_create_schema` with `ifNotExists: true` on `public` → expect graceful handling
-25. `pg_create_view` with `orReplace: true` on `test_order_summary` using the same query (`SELECT o.status, o.total_price FROM test_orders o`) → expect success
+25. `pg_create_view` with `orReplace: true` on `test_order_summary` using the same query (`SELECT p.name, SUM(o.quantity) as total_sold, SUM(o.total_price) as revenue FROM test_products p JOIN test_orders o ON p.id = o.product_id GROUP BY p.name`) → expect success
 
 ### Category 3: Alias & Parameter Combinations
 

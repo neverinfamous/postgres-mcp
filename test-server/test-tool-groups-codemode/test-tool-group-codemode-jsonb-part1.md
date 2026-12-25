@@ -253,12 +253,12 @@ jsonb Tool Group (20 tools +1 for code mode):
 **Checklist:**
 
 1. `pg_jsonb_extract({table: "test_jsonb_docs", column: "metadata", path: "author", where: "id = 1"})` → result contains `"Alice"`
-2. `pg_jsonb_set({table: "test_jsonb_docs", column: "metadata", path: "author", value: "Alicia", where: "id = 1"})` → verify successful update
-3. `pg_jsonb_insert({table: "test_jsonb_docs", column: "metadata", path: "new_key", value: "new_val", where: "id = 1"})` → verify successful insert
-4. `pg_jsonb_delete({table: "test_jsonb_docs", column: "metadata", path: "new_key", where: "id = 1"})` → verify successful delete
+2. `pg_jsonb_set({table: "test_jsonb_docs", column: "metadata", path: "author", value: "Alicia", where: "id = 1"})` → verify successful update (then restore `author: "Alice"` via `pg_jsonb_set` or use a `temp_*` table copy)
+3. `pg_jsonb_insert({table: "test_jsonb_docs", column: "metadata", path: "new_key", value: "new_val", where: "id = 1"})` → verify successful insert (cleaned up in item 4)
+4. `pg_jsonb_delete({table: "test_jsonb_docs", column: "metadata", path: "new_key", where: "id = 1"})` → verify successful delete (and restore `author: "Alice"` if mutated in item 2)
 5. `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, where: "id = 1"})` → true
 6. `pg_jsonb_path_query({table: "test_jsonb_docs", column: "metadata", path: "$.author"})` → verify expected behavior
-7. `pg_jsonb_agg({table: "test_jsonb_docs", column: "metadata"})` → verify aggregated array
+7. `pg_jsonb_agg({table: "test_jsonb_docs", select: ["metadata"]})` → verify aggregated array
 8. `pg_jsonb_object({keys: ["a", "b"], values: ["1", "2"]})` → verify expected behavior
 9. `pg_jsonb_array({elements: ["a", "b", "c"]})` → verify expected behavior
 10. `pg_jsonb_keys({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → keys include `type`, `author`, `views`
@@ -266,7 +266,7 @@ jsonb Tool Group (20 tools +1 for code mode):
 **Domain and Zod error paths (🔴):**
 
 11. 🔴 `pg_jsonb_extract({table: "nonexistent_xyz", column: "data", path: "key"})` → `{success: false, error: "..."}` handler error
-12. 🔴 `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, limit: "abc"})` → must NOT return raw MCP `-32602` error — should silently default `limit` (wrong-type numeric param coercion)
+12. 🔴 `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, limit: "abc"})` → verify structured `VALIDATION_ERROR` (`JsonbBasicLimitSchema` uses `coerceStrictNumber` and rejects `"abc"`)
 13. 🔴 `pg_jsonb_extract({})` → `{success: false, error: "..."}` (Zod validation)
 14. 🔴 `pg_jsonb_set({})` → `{success: false, error: "..."}` (Zod validation)
 15. 🔴 `pg_jsonb_insert({})` → `{success: false, error: "..."}` (Zod validation)

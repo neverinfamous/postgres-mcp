@@ -247,13 +247,13 @@ cron Tool Group (8 tools +1 for code mode)
 - [ ] 5. `pg_cron_list_jobs()` → verify job removed
 - [ ] 6. 🔴 `pg_cron_unschedule({jobName: "nonexistent_job_xyz"})` → `{success: false, error: "..."}` handler error
 - [ ] 7. 🔴 `pg_cron_schedule({})` → `{success: false, error: "..."}` (Zod validation)
-- [ ] 8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `days` (wrong-type numeric param)
+- [ ] 8. 🔴 `pg_cron_cleanup_history({days: "abc"})` → verify structured `VALIDATION_ERROR` (wrong-type numeric param)
 
-13. [ ] `pg_cron_alter_job()` → verify happy path expected behavior
-14. [ ] 🔴 `pg_cron_alter_job({})` → verify structured P154 error response or valid defaults
-15. [ ] `pg_cron_job_run_details()` → verify happy path expected behavior
-16. [ ] 🔴 `pg_cron_job_run_details({})` → verify structured P154 error response or valid defaults
-17. [ ] `pg_cron_create_extension()` → verify happy path expected behavior
-18. [ ] 🔴 `pg_cron_create_extension({})` → verify structured P154 error response or valid defaults
-19. [ ] `pg_cron_schedule_in_database()` → verify happy path expected behavior
-20. [ ] 🔴 `pg_cron_schedule_in_database({})` → verify structured P154 error response or valid defaults
+- [ ] 9. `pg_cron_alter_job({jobId: 1, active: false})` → verify success or structured `VALIDATION_ERROR` if job does not exist
+- [ ] 10. 🔴 `pg_cron_alter_job({})` → verify structured `VALIDATION_ERROR` (missing required `jobId`)
+- [ ] 11. `pg_cron_job_run_details({limit: 5})` → verify structured run history array
+- [ ] 12. 🔴 `pg_cron_job_run_details({limit: -1})` → verify structured `VALIDATION_ERROR`
+- [ ] 13. `pg_cron_create_extension({})` → verify `{success: true}` (or `alreadyExists: true`)
+- [ ] 14. 🔴 `pg_cron_create_extension({unexpected: true})` → verify valid defaults or structured `VALIDATION_ERROR`
+- [ ] 15. `pg_cron_schedule_in_database({jobName: "checklist_db_job", schedule: "0 3 * * *", command: "SELECT 1", database: "postgres"})` → verify scheduled (then unschedule)
+- [ ] 16. 🔴 `pg_cron_schedule_in_database({})` → verify structured `VALIDATION_ERROR` (missing required params)

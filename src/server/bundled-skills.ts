@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { loadSkills } from "@modelcontextprotocol/server/ext/skills/node";
 import type { SkillCatalog } from "@modelcontextprotocol/server/ext/skills";
 import { logger } from "../utils/logger.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 
 /**
  * Resolves the bundled `skills/` directory relative to this module,
@@ -58,7 +59,7 @@ export async function loadBundledSkillCatalog(
     return await loadSkills(skillsDir, {
       onWarning: (warning) => {
         logger.warning(
-          `Bundled skill catalog warning (${warning.path}): ${warning.message}`,
+          `Bundled skill catalog warning (${sanitizeLogText(warning.path)}): ${sanitizeLogText(warning.message)}`,
           { module: "SERVER" },
         );
       },
@@ -66,8 +67,10 @@ export async function loadBundledSkillCatalog(
   } catch (error: unknown) {
     logger.warning("Failed to load bundled skill catalog", {
       module: "SERVER",
-      path: skillsDir,
-      error: error instanceof Error ? error.message : String(error),
+      path: sanitizeLogText(skillsDir),
+      error: sanitizeLogText(
+        error instanceof Error ? error.message : String(error),
+      ),
     });
     return undefined;
   }

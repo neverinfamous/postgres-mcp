@@ -265,7 +265,7 @@ Searchable terms: `PostgreSQL`, `database`, `full-text`, `search`, `performance`
 8. `pg_text_search_config()` → returns available configurations including `english`
 9. 🔴 `pg_text_search({table: "nonexistent_xyz", column: "body", query: "test"})` → `{success: false, error: "..."}` handler error
 10. 🔴 `pg_trigram_similarity({})` → `{success: false, error: "..."}` (Zod validation)
-11. 🔴 `pg_text_search({table: "test_articles", column: "body", query: "test", limit: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `limit` (wrong-type numeric param)
+11. 🔴 `pg_text_search({table: "test_articles", column: "body", query: "test", limit: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 
 12. `pg_text_rank()` → verify happy path expected behavior
 13. 🔴 `pg_text_rank({})` → verify structured P154 error response or valid defaults

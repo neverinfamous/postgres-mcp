@@ -300,4 +300,4 @@ Ensure sweeping reads cap context window exposure.
 
 ### Final Cleanup
 
-15. Verify no `stress_*` tables or `stress_test_role_*` roles remain. Execute `pg.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE 'stress_test_role_%'")` and assert zero rows. Execute `pg.execute("SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'")` and assert zero rows.
+15. Verify no `stress_*` tables or `stress_test_role_*` roles remain. Execute `pg.core.readQuery({ sql: "SELECT rolname FROM pg_roles WHERE rolname LIKE 'stress_test_role_%'" })` and assert zero rows. Execute `pg.core.readQuery({ sql: "SELECT tablename FROM pg_tables WHERE tablename LIKE 'stress_%' AND schemaname = 'public'" })` and assert zero rows.

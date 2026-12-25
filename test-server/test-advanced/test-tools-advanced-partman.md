@@ -254,7 +254,7 @@ Ensure tools execute safely when repeated identically multiple times.
 Test parametric fallback modes and configuration matrices.
 
 6. `pg_partman_run_maintenance` → Test parameter omission: execute immediately with no arguments versus executing strictly focused via `{parentTable: "stress_partman_parent"}`. Validate behavior parity.
-7. `pg_partman_show_partitions` → Validate query bounds mapping limits on `pg_partman_show_partitions({limit: 0})` versus `limit: 5`.
+7. `pg_partman_show_partitions` → Validate query bounds mapping limits: verify `pg_partman_show_partitions({limit: 0})` returns structured `VALIDATION_ERROR` (`PartmanLimitSchema` enforces `1..10000`) and compare `{limit: 1}` versus `{limit: 5}`.
 
 ### Category 4: Error Message Quality
 

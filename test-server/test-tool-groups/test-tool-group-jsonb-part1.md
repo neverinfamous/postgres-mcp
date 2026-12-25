@@ -261,23 +261,21 @@ jsonb Tool Group (20 tools +1 for code mode):
 3. `pg_jsonb_keys({table: "test_jsonb_docs", column: "metadata", where: "id = 1"})` → keys include `type`, `author`, `views`
 4. `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", contains: {"type": "article"}, where: "id = 1"})` → true
 
-**pg_jsonb_pretty:**
-
 **Domain error paths (🔴):**
 
-13. 🔴 `pg_jsonb_extract({table: "nonexistent_xyz", column: "data", path: "key"})` → `{success: false, error: "..."}` handler error
-14. 🔴 `pg_jsonb_keys({})` → `{success: false, error: "..."}` (Zod validation)
-15. 🔴 `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", value: {"type": "article"}, limit: "abc"})` → must NOT return raw MCP `-32602` error — should silently default `limit` to 100 and return valid results (wrong-type numeric param coercion)
+5. 🔴 `pg_jsonb_extract({table: "nonexistent_xyz", column: "data", path: "key"})` → `{success: false, error: "..."}` handler error
+6. 🔴 `pg_jsonb_keys({})` → `{success: false, error: "..."}` (Zod validation)
+7. 🔴 `pg_jsonb_contains({table: "test_jsonb_docs", column: "metadata", value: {"type": "article"}, limit: "abc"})` → verify structured `VALIDATION_ERROR` (`JsonbBasicLimitSchema` uses `coerceStrictNumber` and rejects `"abc"`)
 
-16. `pg_jsonb_agg()` → verify happy path expected behavior
-17. 🔴 `pg_jsonb_agg({})` → verify structured P154 error response or valid defaults
-18. `pg_jsonb_path_query()` → verify happy path expected behavior
-19. 🔴 `pg_jsonb_path_query({})` → verify structured P154 error response or valid defaults
-20. `pg_jsonb_array()` → verify happy path expected behavior
-21. 🔴 `pg_jsonb_array({})` → verify structured P154 error response or valid defaults
-22. `pg_jsonb_set()` → verify happy path expected behavior
-23. 🔴 `pg_jsonb_set({})` → verify structured P154 error response or valid defaults
-24. `pg_jsonb_insert()` → verify happy path expected behavior
-25. 🔴 `pg_jsonb_insert({})` → verify structured P154 error response or valid defaults
-26. `pg_jsonb_delete()` → verify happy path expected behavior
-27. 🔴 `pg_jsonb_delete({})` → verify structured P154 error response or valid defaults
+8. `pg_jsonb_agg()` → verify happy path expected behavior
+9. 🔴 `pg_jsonb_agg({})` → verify structured P154 error response or valid defaults
+10. `pg_jsonb_path_query()` → verify happy path expected behavior
+11. 🔴 `pg_jsonb_path_query({})` → verify structured P154 error response or valid defaults
+12. `pg_jsonb_array()` → verify happy path expected behavior
+13. 🔴 `pg_jsonb_array({})` → verify structured P154 error response or valid defaults
+14. `pg_jsonb_set()` → verify happy path expected behavior
+15. 🔴 `pg_jsonb_set({})` → verify structured P154 error response or valid defaults
+16. `pg_jsonb_insert()` → verify happy path expected behavior
+17. 🔴 `pg_jsonb_insert({})` → verify structured P154 error response or valid defaults
+18. `pg_jsonb_delete()` → verify happy path expected behavior
+19. 🔴 `pg_jsonb_delete({})` → verify structured P154 error response or valid defaults

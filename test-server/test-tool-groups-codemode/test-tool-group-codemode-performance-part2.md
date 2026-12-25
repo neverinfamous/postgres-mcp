@@ -307,13 +307,13 @@ performance Tool Group (24 tools +1 code mode)
 31. 🔴 `pg_index_recommendations({})` → verify structured P154 error response or valid defaults
 32. `pg_vacuum_stats()` → verify happy path expected behavior
 33. 🔴 `pg_vacuum_stats({})` → verify structured P154 error response or valid defaults
-34. `pg_query_plan_compare()` → verify happy path expected behavior
-35. 🔴 `pg_query_plan_compare({})` → verify structured P154 error response or valid defaults
+34. `pg_query_plan_compare({sql1: "SELECT * FROM test_products WHERE id = 1", sql2: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify plan comparison
+35. 🔴 `pg_query_plan_compare({})` → verify structured `VALIDATION_ERROR` (missing required `sql1`/`sql2`)
 36. `pg_performance_baseline()` → verify happy path expected behavior
 37. 🔴 `pg_performance_baseline({})` → verify structured P154 error response or valid defaults
 38. `pg_connection_pool_optimize()` → verify happy path expected behavior
 39. 🔴 `pg_connection_pool_optimize({})` → verify structured P154 error response or valid defaults
-40. `pg_partition_strategy_suggest()` → verify happy path expected behavior
-41. 🔴 `pg_partition_strategy_suggest({})` → verify structured P154 error response or valid defaults
+40. `pg_partition_strategy_suggest({table: "test_events"})` → verify partitioning suggestion
+41. 🔴 `pg_partition_strategy_suggest({})` → verify structured `VALIDATION_ERROR` (missing required `table`)
 42. `pg_query_plan_stats()` → verify happy path expected behavior
 43. 🔴 `pg_query_plan_stats({})` → verify structured P154 error response or valid defaults

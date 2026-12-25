@@ -39,8 +39,7 @@ The test database (`postgres`) contains these tables:
 | `test_projects`     | 2    | id, name, lead_id (FK SET NULL), department_id (FK RESTRICT)                       | —                        | Introspection         |
 | `test_assignments`  | 3    | id, employee_id (FK CASCADE), project_id (FK CASCADE), role — UNIQUE(emp,proj)     | —                        | Introspection         |
 | `test_audit_log`    | 3    | entry_id (no PK!), employee_id (FK, no index!), action, created_at                 | —                        | Introspection         |
-| `test_documents`    | 5    | id, doc_id, data (JSONB), created_at, updated_at                                   | data                     | Docstore (9 tools)    |
-| `test_documents`    | 5    | \_id (TEXT PK), doc (JSONB)                                                        | doc                      | Docstore (9 tools)    |
+| `test_documents`    | 5    | doc (JSONB NOT NULL), _id (TEXT GENERATED ALWAYS AS doc->>'_id' STORED PK)         | doc                      | Docstore (9 tools)    |
 
 Schema objects: `test_schema`, `test_schema.order_seq` (starts at 1000), `test_order_summary` (view), `test_get_order_count()` (function).
 
@@ -248,25 +247,34 @@ docstore Tool Group (9 tools +1 for code mode)
 
 **Test data:** Docstore tools operate on JSONB document collections — tables with a `_id` TEXT primary key and `doc` JSONB column. The `test_documents` collection provides 5 seed documents with `name`, `age`, `tags` (array), and `address` (nested object) fields. Create `temp_doc_test` for write operation testing via `pg_doc_create_collection`.
 
-**Certification Coverage Matrix:**
+**Checklist:**
 
-| Tool                       | Direct Call (Happy Path) | Domain Error (P154)         | Zod Empty Param `{}` | Alias Acceptance                     |
-| :------------------------- | :----------------------- | :-------------------------- | :------------------- | :----------------------------------- |
-| `pg_doc_list_collections`  | ✅                       | ✅ (Nonexistent schema)     | ✅                   | N/A                                  |
-| `pg_doc_create_collection` | ✅                       | ✅ (Duplicate collection)   | ✅                   | ✅ (`name`)                          |
-| `pg_doc_drop_collection`   | ✅                       | ✅ (Nonexistent collection) | ✅                   | ✅ (`name`)                          |
-| `pg_doc_collection_info`   | ✅                       | ✅ (Nonexistent collection) | ✅                   | N/A                                  |
-| `pg_doc_find`              | ✅                       | ✅ (Nonexistent collection) | ✅                   | ✅ (`fields` array/string)           |
-| `pg_doc_add`               | ✅                       | ✅ (Nonexistent collection) | ✅                   | N/A                                  |
-| `pg_doc_modify`            | ✅                       | ✅ (Nonexistent collection) | ✅                   | N/A                                  |
-| `pg_doc_remove`            | ✅                       | ✅ (Nonexistent collection) | ✅                   | N/A                                  |
-| `pg_doc_create_index`      | ✅                       | ✅ (Nonexistent collection) | ✅                   | ✅ (`field` / `fields` array/string) |
-| `pg_execute_code`          | ✅ (Docstore query)      | ✅ (Code evaluation error)  | ✅                   | ✅ (includes metrics)                |
+1. `pg_doc_list_collections()` → verify `test_documents` present in results
+2. `pg_doc_list_collections({schema: "public"})` → verify schema filter works
+3. `pg_doc_collection_info({collection: "test_documents"})` → verify `{success: true}` with rowCount (5)
+4. `pg_doc_find({collection: "test_documents"})` → verify returns 5 docs
+5. `pg_doc_find({collection: "test_documents", filter: {name: "Alice"}})` → verify returns 1 doc
+6. `pg_doc_find({collection: "test_documents", filter: {age: {$gt: 30}}})` → verify returns 2 docs (Charlie, Eve)
+7. `pg_doc_find({collection: "test_documents", limit: 2})` → verify returns exactly 2 docs
+8. `pg_doc_find({collection: "test_documents", fields: ["name", "age"]})` → verify projected fields only
+9. `pg_doc_create_collection({collection: "temp_doc_test"})` → verify created
+10. `pg_doc_add({collection: "temp_doc_test", documents: [{name: "T1", value: 100}, {name: "T2", value: 200}]})` → verify 2 added
+11. `pg_doc_find({collection: "temp_doc_test"})` → verify returns 2 docs with auto-generated `_id`
+12. `pg_doc_modify({collection: "temp_doc_test", filter: {name: "T1"}, set: {status: "done"}})` → verify modified
+13. `pg_doc_find({collection: "temp_doc_test", filter: {status: "done"}})` → verify 1 doc with `status: "done"`
+14. `pg_doc_remove({collection: "temp_doc_test", filter: {status: "done"}})` → verify 1 removed
+15. `pg_doc_find({collection: "temp_doc_test"})` → verify 1 doc remaining
+16. `pg_doc_create_index({collection: "temp_doc_test", field: "name"})` → verify index created
+17. `pg_doc_drop_collection({collection: "temp_doc_test"})` → verify dropped
 
-**Key Findings & Remediation:**
+**Domain error paths (🔴):**
 
-- ⚠️ **Issue**: The `fields` alias in `pg_doc_create_index` and `pg_doc_find` did not robustly map comma-separated strings or string arrays, leading to Zod validation exceptions when users provided shorthand projections.
-- 🔧 **Fix**: Updated `z.preprocess()` in `CreateDocIndexSchema` and `FindSchema` to natively split and map strings into the expected internal structures.
-- 📦 **Payload**: Token consumption is highly efficient. The largest call, `pg_doc_find`, used only ~130 tokens for a full 5-document dump.
-- ❌ **E2E Flake**: Fixed a test fragility in `codemode-worker.spec.ts` that intermittently failed because it strictly checked for `"timed out"` without accounting for the exact text `"Worker exited with code 1"`.
-- 📊 **Total Token Usage**: 2,866 tokens across 50 operations.
+18. 🔴 `pg_doc_find({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing collection)
+19. 🔴 `pg_doc_add({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing params)
+20. 🔴 `pg_doc_find({collection: "nonexistent_collection_xyz"})` → `{success: false, error, code, category, recoverable}`
+21. 🔴 `pg_doc_collection_info({collection: "nonexistent_collection_xyz"})` → `{success: false, error, code, category, recoverable}`
+22. 🔴 `pg_doc_modify({collection: "nonexistent_collection_xyz", filter: {}, set: {x: 1}})` → `{success: false, error, code, category, recoverable}`
+23. 🔴 `pg_doc_remove({collection: "nonexistent_collection_xyz", filter: {}})` → `{success: false, error, code, category, recoverable}`
+24. 🔴 `pg_doc_create_collection({collection: "test_documents"})` → `{success: false, error, code, category, recoverable}` (duplicate)
+25. 🔴 `pg_doc_create_index({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing params)
+26. 🔴 `pg_doc_list_collections({schema: "fake_schema_xyz"})` → `{success: false, error, code, category, recoverable}`

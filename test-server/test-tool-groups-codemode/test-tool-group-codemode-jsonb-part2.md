@@ -267,7 +267,7 @@ jsonb Tool Group (20 tools +1 for code mode):
 
 **Domain and Zod error paths (🔴):**
 
-13. 🔴 `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → must NOT return raw MCP `-32602` error — should silently default `sampleSize` to 1000 and return valid stats (wrong-type numeric param coercion)
+13. 🔴 `pg_jsonb_stats({table: "test_jsonb_docs", column: "metadata", sampleSize: "abc"})` → verify structured `VALIDATION_ERROR` rejecting non-numeric `sampleSize` (`coerceStrictNumber`)
 14. 🔴 `pg_jsonb_strip_nulls({})` → `{success: false, error: "..."}` (Zod validation)
 15. 🔴 `pg_jsonb_typeof({})` → `{success: false, error: "..."}` (Zod validation)
 16. 🔴 `pg_jsonb_validate_path({})` → `{success: false, error: "..."}` (Zod validation)

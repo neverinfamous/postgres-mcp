@@ -261,9 +261,9 @@ admin Tool Group (13 tools +1 code mode):
 
 9. 🔴 `pg_analyze({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error
 10. 🔴 `pg_reindex({})` → `{success: false, error: "..."}` (Zod validation)
-11. 🔴 `pg_cancel_backend({pid: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or `{success: false}` (wrong-type numeric param)
+11. 🔴 `pg_cancel_backend({pid: "abc"})` → SDK rejects invalid numeric type on typed `number` Base field (`pid`); handler-side `VALIDATION_ERROR` is verified via `{}`
 
-12. `pg_terminate_backend()` → verify happy path expected behavior
+12. `pg_terminate_backend({pid: 99999})` → verify structured `PROCESS_NOT_FOUND` (no active backend with PID 99999)
 13. 🔴 `pg_terminate_backend({})` → verify structured P154 error response or valid defaults
 14. `pg_reload_conf()` → verify happy path expected behavior
 15. 🔴 `pg_reload_conf({})` → verify structured P154 error response or valid defaults
@@ -273,5 +273,5 @@ admin Tool Group (13 tools +1 code mode):
 19. 🔴 `pg_cluster({})` → verify structured P154 error response or valid defaults
 20. `pg_vacuum_analyze()` → verify happy path expected behavior
 21. 🔴 `pg_vacuum_analyze({})` → verify structured P154 error response or valid defaults
-22. `pg.admin.serverConfig({category: "all"})` → verify structured config; 🔴 `pg.admin.serverConfig({category: "invalid"})` → `{success: false}`
+22. `pg.admin.serverConfig({action: "get"})` → verify structured config; 🔴 `pg.admin.serverConfig({action: "set", setting: "logLevel", value: "invalid_level"})` → `{success: false}`
 23. `pg.admin.auditSearch({limit: 10})` → verify audit search; 🔴 `pg.admin.auditSearch({limit: -1})` → `{success: false}`

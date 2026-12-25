@@ -2,7 +2,6 @@
  * PostgreSQL Performance Tools - Optimization
  */
 
-import { z } from "zod";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -24,6 +23,7 @@ import {
   PerformanceBaselineSchema,
   ConnectionPoolOptimizeOutputSchema,
   ConnectionPoolOptimizeInputSchemaBase,
+  ConnectionPoolOptimizeInputSchema,
   PartitionStrategySuggestOutputSchema,
   PartitionStrategySchemaBase,
   PartitionStrategySchema,
@@ -224,7 +224,7 @@ export function createConnectionPoolOptimizeTool(
     icons: getToolIcons("performance", readOnly("Connection Pool Optimize")),
     handler: (params: unknown, _context: RequestContext) => {
       try {
-        z.object({}).strict().parse(params ?? {});
+        ConnectionPoolOptimizeInputSchema.parse(params ?? {});
       } catch (err: unknown) {
         return Promise.resolve(
           formatHandlerErrorResponse(err, {

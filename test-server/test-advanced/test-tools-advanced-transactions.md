@@ -244,34 +244,34 @@ Test tools against extreme characters, non-applicable parameters, and zero-state
 
 Ensure tools execute safely when repeated identically multiple times.
 
-4. `pg_transaction_rollback` → Attempt cleanly explicit double-rollbacks safely targeting equivalent tracking configurations globally. Observe cleanly bounded mapping limitations directly smoothly cleanly bounding mapping limits flawlessly securely dynamically natively efficiently tracking logic exactly dynamically successfully.
-5. Create duplicate savepoints -> Execute `pg_transaction_savepoint` with completely identical names nested cleanly seamlessly securely inside perfectly seamlessly wrapping transaction mapping blocks. Does Postgres index mapping gracefully tracking exactly flawlessly inside correctly?
+4. `pg_transaction_rollback` → Attempt double-rollback on the same `transactionId` and verify a structured error (`VALIDATION_ERROR` / invalid transaction state) without crashing.
+5. `pg_transaction_savepoint` → Create duplicate savepoint names inside an active transaction and verify PostgreSQL handles or reports the collision cleanly.
 
 ### Category 3: Alias & Parameter Combinations
 
 Test parametric fallback modes and configuration matrices.
 
-6. `pg_transaction_begin` → Enforce strict blocks parsing logic mapping seamlessly boundaries using `read_only: true`. Explicitly attempt mutating writes tracking variables natively seamlessly tracking bounding exceptions flawlessly dynamically cleanly tracking blocks flawlessly seamlessly cleanly correctly bounds locally parsing gracefully mapped softly exactly neatly.
-7. `pg_transaction_execute` -> Combine `read_only` blocks explicitly checking cleanly tracking parameter properties smoothly parsing directly tracking bounds efficiently perfectly natively securely exactly natively cleanly efficiently.
+6. `pg_transaction_begin` → Start a transaction with `readOnly: true` (or `read_only: true` alias), attempt a write inside it, and verify PostgreSQL rejects the mutation with a structured error.
+7. `pg_transaction_execute` → Combine `readOnly: true` with a read query and verify it succeeds while write statements fail cleanly and roll back.
 
 ### Category 4: Error Message Quality
 
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
-8. `pg_transaction_status` → Map strictly impossible tracking logic correctly safely mapping natively parsing bounds correctly explicitly dynamically mapping `transactionId: "nonexistent-uuid"`. Check strictly structured mappings parsing safely accurately gracefully neatly mapping typed bindings `VALIDATION_ERROR` seamlessly natively accurately seamlessly efficiently correctly effectively properly exactly.
-9. Aborted State Maps -> Inject intentional schema mappings (e.g. `SELECT * FROM nonexistent`) gracefully generating bounds correctly dynamically mapping `status: "aborted"` efficiently mapping limits exactly safely wrapping cleanly effortlessly seamlessly accurately purely efficiently smoothly.
+8. `pg_transaction_status` → Pass `transactionId: "nonexistent-uuid"` and verify a structured `{success: false, error, code, category, recoverable}` error response.
+9. Aborted State Maps → Execute a failing query (e.g., `SELECT * FROM nonexistent_table_xyz`) inside an active transaction and verify `pg_transaction_status` reports an aborted state cleanly.
 
 ### Category 5: Complex Flow Architectures
 
-Verify that complex native functions execute logic correctly dynamically.
+Verify multi-step transaction execution behaves deterministically.
 
-10. Multi-Step Execution Bounds -> Execute tightly constrained parameters parsing seamlessly dynamically mapping logic gracefully across deep natively tracked boundaries seamlessly successfully cleanly tracking natively bounded parsing maps exactly tightly cleanly exactly correctly dynamically properly dynamically properly effectively tracking perfectly safely securely.
-    a) Run `pg_transaction_execute` accurately seamlessly executing exactly 3 identical seamless mapping logically tracking queries properly.
-    b) Intentionally fail query 2 perfectly dynamically cleanly directly wrapping parsing properly correctly smartly cleanly flawlessly natively safely cleanly efficiently natively efficiently accurately correctly effortlessly gracefully effortlessly logically bounded safely structurally correctly dynamically smartly smartly.
+10. Multi-Step Execution Bounds → Run `pg_transaction_execute` with 3 statements where statement 2 fails intentionally:
+    a) Verify the batch rolls back atomically (statement 1 changes are not persisted).
+    b) Verify the returned error identifies the failing statement cleanly.
 
 ### Category 6: Extended Cross-Schema Formatting
 
-11. `pg_transaction_savepoint` -> Parse explicit bounds mapped smoothly correctly seamlessly directly wrapping tightly perfectly logically natively mapping properties smartly cleanly perfectly flawlessly purely efficiently smartly exactly expertly safely expertly.
+11. `pg_transaction_savepoint` → Create, release, and roll back to named savepoints within a single transaction and verify structured confirmation fields on each response.
 
 ### Category 7: Large Payload & Truncation Verification
 

@@ -245,18 +245,18 @@ pgcrypto Tool Group (9 tools +1 for code mode)
 
 **Checklist:**
 
-1. `pg_pgcrypto_hash({data: "hello", algorithm: "sha256"})` → verify known SHA-256 hash of "hello" (hex: `2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824`)
-2. `pg_pgcrypto_gen_random_uuid()` → verify UUID v4 format (8-4-4-4-12 hex)
-3. `pg_pgcrypto_gen_random_uuid({count: 3})` → verify `{uuids: [...], count: 3}`
-4. `pg_pgcrypto_gen_random_bytes({length: 16, encoding: "hex"})` → verify 32-char hex string
-5. `pg_pgcrypto_gen_salt({type: "bf"})` → verify salt starts with `$2a$` or `$2b$`
-6. `pg_pgcrypto_encrypt({data: "test", password: "key"})` → capture encrypted; then `pg_pgcrypto_decrypt` → verify `"test"` returned
-7. 🔴 `pg_pgcrypto_hash({})` → `{success: false, error: "..."}` (Zod validation — missing `data` and `algorithm`)
-8. 🔴 `pg_pgcrypto_decrypt({data: "invalid", password: "wrong"})` → `{success: false, error: "..."}` handler error
+1. `pg.pgcrypto.hash({data: "hello", algorithm: "sha256"})` → verify known SHA-256 hash of "hello" (hex: `2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824`)
+2. `pg.pgcrypto.genRandomUuid()` → verify UUID v4 format (8-4-4-4-12 hex)
+3. `pg.pgcrypto.genRandomUuid({count: 3})` → verify `{uuids: [...], count: 3}`
+4. `pg.pgcrypto.genRandomBytes({length: 16, encoding: "hex"})` → verify 32-char hex string
+5. `pg.pgcrypto.genSalt({type: "bf"})` → verify salt starts with `$2a$` or `$2b$`
+6. `pg.pgcrypto.encrypt({data: "test", password: "key"})` → capture encrypted; then `pg.pgcrypto.decrypt` → verify `"test"` returned
+7. 🔴 `pg.pgcrypto.hash({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing `data`/`algorithm`)
+8. 🔴 `pg.pgcrypto.decrypt({data: "invalid", password: "wrong"})` → `{success: false, error, code, category, recoverable}`
 
-9. `pg_pgcrypto_create_extension()` → verify happy path expected behavior
-10. 🔴 `pg_pgcrypto_create_extension({})` → verify structured P154 error response or valid defaults
-11. `pg_pgcrypto_hmac()` → verify happy path expected behavior
-12. 🔴 `pg_pgcrypto_hmac({})` → verify structured P154 error response or valid defaults
-13. `pg_pgcrypto_crypt()` → verify happy path expected behavior
-14. 🔴 `pg_pgcrypto_crypt({})` → verify structured P154 error response or valid defaults
+9. `pg.pgcrypto.createExtension({})` → verify `{success: true}` (or `alreadyExists: true`)
+10. 🔴 `pg.pgcrypto.createExtension({unexpected: true})` → verify valid defaults or structured `VALIDATION_ERROR`
+11. `pg.pgcrypto.hmac({data: "hello", key: "secret", algorithm: "sha256"})` → verify hex HMAC output
+12. 🔴 `pg.pgcrypto.hmac({})` → verify structured `VALIDATION_ERROR` (missing required `data`/`key`/`algorithm`)
+13. `pg.pgcrypto.crypt({password: "test-pw", salt: "$2a$06$abcdefghijklmnopqrstuu"})` → verify `{hash, algorithm}`
+14. 🔴 `pg.pgcrypto.crypt({})` → verify structured `VALIDATION_ERROR` (missing required `password`/`salt`)

@@ -305,5 +305,5 @@ migration Tool Group (6 tools +1 for code mode)
 
 *(Code Mode `pg_execute_code` parity items live in `../test-tool-groups-codemode/test-tool-group-codemode-migration.md`.)*
 
-12. `pg_migration_record({version: "test-record-1.0", description: "Baseline checklist record", sourceSystem: "test"})` → verify `{success: true, record: {status: "recorded"}}`
-13. 🔴 `pg_migration_record({})` → `{success: false, error: "Validation error: ..."}` (missing required `version`)
+10. `pg_migration_record({version: "test-record-1.0", migrationSql: "SELECT 1", description: "Baseline checklist record", sourceSystem: "test"})` → verify `{success: true, record: {status: "recorded"}}`
+11. 🔴 `pg_migration_record({})` → `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `version`/`migrationSql`)

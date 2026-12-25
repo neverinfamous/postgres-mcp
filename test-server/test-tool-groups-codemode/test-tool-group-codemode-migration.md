@@ -304,5 +304,5 @@ migration Tool Group (6 tools +1 for code mode)
 10. `pg_execute_code({code: "return await pg.migration.help()"})` → verify lists 6 migration methods
 11. `pg_execute_code({code: "return await pg.migration.status()"})` → verify same structure as item 3
 
-12. `pg_migration_record()` → verify happy path expected behavior
-13. 🔴 `pg_migration_record({})` → verify structured P154 error response or valid defaults
+12. `pg.migration.record({version: "test-record-cm-1.0", migrationSql: "SELECT 1", description: "Baseline checklist record", sourceSystem: "test"})` → verify `{success: true, record: {status: "recorded"}}`
+13. 🔴 `pg.migration.record({})` → verify structured `{success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false}` (missing required `version`/`migrationSql`)

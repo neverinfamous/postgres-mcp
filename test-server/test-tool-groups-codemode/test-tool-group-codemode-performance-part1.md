@@ -20,7 +20,7 @@
 
 ## Test Database Schema
 
-The test database (`postgres`) contains these tables:Please examine
+The test database (`postgres`) contains these tables:
 
 | Table               | Rows | Key Columns                                                                        | JSONB Columns            | Tool Groups           |
 | ------------------- | ---- | ---------------------------------------------------------------------------------- | ------------------------ | --------------------- |
@@ -258,10 +258,10 @@ performance Tool Group (24 tools +1 code mode)
 
 **Remaining tools:**
 
-8. `pg_explain_analyze()` → verify happy path expected behavior
-9. 🔴 `pg_explain_analyze({})` → verify structured P154 error response or valid defaults
-10. `pg_explain_buffers()` → verify happy path expected behavior
-11. 🔴 `pg_explain_buffers({})` → verify structured P154 error response or valid defaults
+8. `pg_explain_analyze({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with actual timing
+9. 🔴 `pg_explain_analyze({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
+10. `pg_explain_buffers({sql: "SELECT * FROM test_products WHERE price > 50"})` → verify execution plan with buffer stats
+11. 🔴 `pg_explain_buffers({})` → verify structured `VALIDATION_ERROR` (missing required `sql`)
 12. `pg_locks()` → verify happy path expected behavior
 13. 🔴 `pg_locks({})` → verify structured P154 error response or valid defaults
 14. `pg_stat_statements()` → verify happy path expected behavior

@@ -266,10 +266,10 @@ docstore Tool Group (9 tools +1 for code mode)
 
 18. 🔴 `pg.docstore.find({})` → `{success: false, error: "..."}` (missing collection)
 19. 🔴 `pg.docstore.add({})` → `{success: false, error: "..."}` (missing params)
-20. 🔴 `pg.docstore.find({collection: "nonexistent_collection_xyz"})` → `{success: false, error: "..."}` (P154)
-21. 🔴 `pg.docstore.collectionInfo({collection: "nonexistent_collection_xyz"})` → `{success: false, error: "..."}` (P154)
-22. 🔴 `pg.docstore.modify({collection: "nonexistent_collection_xyz", filter: {}, set: {x: 1}})` → `{success: false, error: "..."}` (P154)
-23. 🔴 `pg.docstore.remove({collection: "nonexistent_collection_xyz", filter: {}})` → `{success: false, error: "..."}` (P154)
-24. 🔴 `pg.docstore.createCollection({collection: "test_documents"})` → `{success: false, error: "..."}` (duplicate)
-25. 🔴 `pg.docstore.createIndex({})` → `{success: false, error: "..."}` (missing params)
-26. 🔴 `pg.docstore.listCollections({schema: "fake_schema_xyz"})` → `{success: false, error: "..."}` (P154)
+20. 🔴 `pg.docstore.find({collection: "nonexistent_collection_xyz"})` → `{success: false, error, code, category, recoverable}`
+21. 🔴 `pg.docstore.collectionInfo({collection: "nonexistent_collection_xyz"})` → `{success: false, error, code, category, recoverable}`
+22. 🔴 `pg.docstore.modify({collection: "nonexistent_collection_xyz", filter: {}, set: {x: 1}})` → `{success: false, error, code, category, recoverable}`
+23. 🔴 `pg.docstore.remove({collection: "nonexistent_collection_xyz", filter: {}})` → `{success: false, error, code, category, recoverable}`
+24. 🔴 `pg.docstore.createCollection({collection: "test_documents"})` → `{success: false, error, code, category, recoverable}` (duplicate)
+25. 🔴 `pg.docstore.createIndex({})` → `{success: false, error, code, category, recoverable}` (missing params)
+26. 🔴 `pg.docstore.listCollections({schema: "fake_schema_xyz"})` → `{success: false, error, code, category, recoverable}`

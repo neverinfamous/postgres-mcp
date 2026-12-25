@@ -266,8 +266,6 @@ stats Group (19 tools +1 for code mode)
 11. `pg_stats_rank({table: "test_measurements", orderBy: "temperature", limit: 5})` → verify rows with `rank` field
 12. `pg_stats_rank({table: "test_measurements", orderBy: "temperature", method: "dense_rank", limit: 5})` → verify `dense_rank` — no gaps in ranking
 
-**Outlier detection and analysis tools:**
-
 **Domain error paths (🔴):**
 
 27. 🔴 `pg_stats_descriptive({table: "nonexistent_xyz", column: "x"})` → `{success: false, error: "..."}` handler error
@@ -276,14 +274,10 @@ stats Group (19 tools +1 for code mode)
 
 **Wrong-type numeric param coercion (🔴):**
 
-32. 🔴 `pg_stats_sampling({table: "test_measurements", sampleSize: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `sampleSize` (wrong-type numeric param)
-33. 🔴 `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: "abc"})` → must NOT return raw MCP `-32602` error — should return handler error or silently default `buckets` (wrong-type numeric param)
+32. 🔴 `pg_stats_sampling({table: "test_measurements", sampleSize: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
+33. 🔴 `pg_stats_distribution({table: "test_measurements", column: "temperature", buckets: "abc"})` → verify structured `VALIDATION_ERROR` (`coerceStrictNumber` rejects `"abc"`)
 
-**Code mode parity:**
-
-35. `pg_execute_code({code: "return await pg.stats.help()"})` → verify lists all 19 stats methods including `rowNumber`, `rank`, `lagLead`, `runningTotal`, `movingAvg`, `ntile`, `outliers`, `topN`, `distinct`, `frequency`, `summary`
-36. `pg_execute_code({code: "return await pg.stats.outliers({table: 'test_measurements', column: 'temperature'})"})` → verify returns same structure as item 19
-37. `pg_execute_code({code: "return await pg.stats.distinct({table: 'test_measurements', column: 'sensor_id'})"})` → verify returns same structure as item 23
+*(Code Mode `pg.stats.*` checklists live in `../test-tool-groups-codemode/test-tool-group-codemode-stats-part1.md` and `stats-part2.md`.)*
 
 38. `pg_stats_regression({table: "test_measurements", xColumn: "temperature", yColumn: "humidity"})` → verify happy path expected behavior
-39. 🔴 `pg_stats_regression({})` → verify structured P154 error response or valid defaults
+39. 🔴 `pg_stats_regression({})` → verify structured `VALIDATION_ERROR` (missing required `table`/`xColumn`/`yColumn`)

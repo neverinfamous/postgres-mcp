@@ -255,27 +255,27 @@ Ensure tools execute safely when repeated identically multiple times.
 
 Test parametric fallback modes and configuration matrices.
 
-5. `pg_fuzzy_match` → Swap internal method algorithms parametrically checking `levenshtein` natively mapping back dynamically to `damerau-levenshtein` directly querying matching sets. Confirm identical variables compute properly safely natively.
-6. `pg_text_headline` → Dynamically manipulate config mapping dictionaries locally pushing custom language mappings. Verify standard English configurations execute boundaries across parser mapping properties accurately smoothly natively.
+5. `pg_fuzzy_match` → Run with `method: "levenshtein"` and `method: "damerau-levenshtein"` (or `pg_trigram_similarity`) on `test_articles` and confirm valid similarity scores and deterministic ordering.
+6. `pg_text_headline` → Pass explicit `config: "english"` and verify highlighted fragments are returned with bounded length.
 
 ### Category 4: Error Message Quality
 
 Ensure tools predictably return typed `VALIDATION_ERROR`, etc.
 
-7. `pg_text_search` → Map text FTS queries natively pushing explicit targets against purely numeric structural columns (e.g., `BIGINT` ID mappings). Confirm typed exception driver map parsing traps strictly inside generic mapping types (`VALIDATION_ERROR`).
-8. `pg_regexp_match` → Inject intentionally invalid regex structures (`pattern: "[invalid]("`) securely into the mapping mapping logic directly natively natively natively safely gracefully wrapping parsing limits cleanly over engine syntax crash wrappers softly natively mapping exception codes natively.
+7. `pg_text_search` → Target a non-text column (e.g., `BIGINT` `id`) and verify a structured `{success: false, error, code, category, recoverable}` error is returned.
+8. `pg_regexp_match` → Pass an invalid regular expression (`pattern: "[invalid]("`) and verify PostgreSQL syntax errors are wrapped as structured error responses.
 
 ### Category 5: Complex Flow Architectures
 
-Verify that complex native functions execute logic correctly dynamically.
+Verify multi-step text search composition in Code Mode.
 
-9. Multi-Step Query Flow -> Use Javascript within Sandbox layer seamlessly natively safely gracefully wrapping mapping boundaries cleanly over execution layers:
-   a) Construct `pg_text_to_query` from a raw phrase dynamically mapping cleanly.
-   b) Pass that dynamically mapped variable perfectly cleanly directly into `pg_text_search` purely across internal Javascript layers securely natively tracking maps dynamically mapped safely efficiently wrapping variables limits perfectly tracking parsing variables securely locally smoothly securely gracefully safely efficiently securely perfectly dynamically natively natively purely securely natively safely boundaries directly parsing correctly inside memory purely seamlessly. Validate token sizes correctly safely natively cleanly mapping mappings internally.
+9. Multi-Step Query Flow → Execute inside `pg_execute_code`:
+   a) Call `pg.text.toQuery({ text: "postgresql full text" })` to build a `tsquery`.
+   b) Pass the returned query into `pg.text.search(...)` and assert bounded `metrics.tokenEstimate` and structured result rows.
 
 ### Category 6: Extended Cross-Schema Formatting
 
-10. `pg_text_search_config` → Trace execution mappings spanning non-default indexing dictionaries correctly seamlessly bounding mappings logically locally purely securely dynamically properly wrapped seamlessly logic correctly parsing natively.
+10. `pg_text_search_config` → Inspect available text search configurations and verify `english` and standard dictionaries are returned cleanly.
 
 ### Category 7: Large Payload & Truncation Verification
 

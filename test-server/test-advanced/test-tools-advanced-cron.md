@@ -282,7 +282,7 @@ Verify scheduling logic across DB boundaries.
 
 Ensure sweeping reads cap context window exposure.
 
-19. `pg_cron_list_jobs` → Assuming the scheduling topology is dense, ensure proper `limit` parsing. Compare token estimates of `{limit: 0}` versus `{limit: 10}`. Is the `jobs` manifest correctly constrained?
+19. `pg_cron_list_jobs` → Assuming the scheduling topology is dense, ensure proper `limit` parsing. Verify `{limit: 0}` returns structured `VALIDATION_ERROR` (since `parseCronLimit` enforces `1..10000`) and compare token estimates of `{limit: 1}` versus `{limit: 10}`. Is the `jobs` manifest correctly constrained?
 
 ### Category 8: Code Mode Parity
 
