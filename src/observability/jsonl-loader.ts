@@ -6,7 +6,7 @@
  * read-only WSL2 `9p` bind mount (`:ro`) without ever opening host SQLite WAL
  * `-shm` shared-memory files across OS kernels.
  * [BOUNDARY]: Enforces `assertSafeIoPath()`, `O_RDONLY | O_NOFOLLOW`, regular-file
- * `fstat.isFile()`, and bounded 64 KB chunks, 256 KB lines, and 1 MiB per-poll read caps so oversized or rotated
+ * `fstat.isFile()`, and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
  * files never stall scrapes or leak symlinks.
  */
 

@@ -98,7 +98,7 @@ function checkSingleRpcMessage(
   if (method === "resources/read" || method === "resources/directory/read") {
     const params = isRecord(msg["params"]) ? msg["params"] : undefined;
     const uri = typeof params?.["uri"] === "string" ? params["uri"] : "";
-    // [BOUNDARY]: Table resources enforce `SCOPES.READ` here (skipping `authorizeResourceRead` / `db:{name}`).
+    // [BOUNDARY]: Pre-SDK checks `SCOPES.READ`; `readDynamicTablePayload` enforces `pg_describe_table` (`db:{name}` & granular scopes).
     if (uri.startsWith("postgres://table/")) {
       if (!hasScope(authCtx.scopes, SCOPES.READ)) {
         writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));

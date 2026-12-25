@@ -341,7 +341,7 @@ export function createSecurityPasswordValidateTool(
   return {
     name: "pg_security_password_validate",
     description:
-      "Validate password strength against configurable policy. Uses local analysis (no database query).",
+      "Validate password strength against built-in policy. Uses local analysis (no database query).",
     group: "security",
     inputSchema: PasswordValidateSchemaBase,
     outputSchema: PasswordValidateOutputSchema,

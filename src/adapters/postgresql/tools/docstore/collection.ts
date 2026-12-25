@@ -208,7 +208,6 @@ export function createCreateCollectionTool(
           });
         }
 
-        // Pre-check existence
         if (ifNotExists) {
           const precheckResult = await assertCollectionPrecheck(
             adapter,
@@ -284,7 +283,6 @@ export function createDropCollectionTool(
           });
         }
 
-        // Schema existence check
         if (schema) {
           const schemaCheck = await adapter.executeQuery(
             "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
@@ -298,7 +296,6 @@ export function createDropCollectionTool(
           }
         }
 
-        // Pre-check existence when ifExists is true
         if (ifExists) {
           const check = await checkCollectionExists(adapter, name, schema);
           if (!check.exists) {

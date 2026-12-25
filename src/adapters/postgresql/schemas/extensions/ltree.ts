@@ -56,7 +56,7 @@ function preprocessLtreeTableParams(input: unknown): unknown {
 // =============================================================================
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeCreateExtensionSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
@@ -67,7 +67,7 @@ export const LtreeCreateExtensionSchema = z.object({
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeQuerySchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -100,7 +100,7 @@ export const LtreeQuerySchemaBase = z.object({
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeSubpathSchemaBase = z.object({
   path: z
@@ -134,7 +134,7 @@ export const LtreeSubpathSchemaBase = z.object({
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeMatchSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -160,7 +160,7 @@ export const LtreeMatchSchemaBase = z.object({
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeConvertColumnSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -172,7 +172,7 @@ export const LtreeConvertColumnSchemaBase = z.object({
 });
 
 /**
- * Base schema for MCP visibility - shows all parameters including aliases.
+ * Base schema for MCP visibility.
  */
 export const LtreeIndexSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
@@ -245,7 +245,7 @@ export const LtreeQuerySchema = z.preprocess(
 
 /**
  * Schema for extracting subpath from ltree.
- * Accepts 'start'/'from' as alias for 'offset', 'len'/'end' as alias for 'length'.
+ * Accepts 'start'/'from' as alias for 'offset', 'len' for 'length', and 'end' (computes length = end - offset).
  */
 export const LtreeSubpathSchema = z.preprocess(
   (input) => {

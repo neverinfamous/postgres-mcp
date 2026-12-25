@@ -37,7 +37,7 @@ export function createGeocodeTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Create a point geometry from latitude/longitude coordinates. The SRID parameter sets output metadata only; input coordinates are always WGS84 lat/lng.",
     group: "postgis",
-    inputSchema: GeocodeSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeocodeSchemaBase,
     outputSchema: GeocodeOutputSchema,
     annotations: readOnly("Geocode"),
     icons: getToolIcons("postgis", readOnly("Geocode")),
@@ -251,7 +251,7 @@ export function createGeoTransformTool(
     description:
       "Transform geometry from one spatial reference system (SRID) to another.",
     group: "postgis",
-    inputSchema: GeoTransformSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeoTransformSchemaBase,
     outputSchema: GeoTransformOutputSchema,
     annotations: readOnly("Transform Geometry"),
     icons: getToolIcons("postgis", readOnly("Transform Geometry")),

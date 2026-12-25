@@ -75,10 +75,7 @@ export const DEPRECATED_INTERVALS: Record<string, string> = {
 };
 
 /**
- * Preprocess partman parameters to normalize common input patterns:
- * - table → parentTable (most common agent mistake)
- * - column → controlColumn (for createParent)
- * - Auto-prefix public. for parentTable when no schema specified
+ * Preprocess partman aliases (`table`/`parent`/`name` -> `parentTable`, `column`/`control`/`partitionColumn` -> `controlColumn`, `target` -> `parentTable`, `partitionInterval`, `keepTable`) and auto-prefix `public.` on unqualified `parentTable`.
  */
 function preprocessPartmanParams(input: unknown): unknown {
   if (!isRecord(input)) {

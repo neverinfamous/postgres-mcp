@@ -32,20 +32,17 @@ function preprocessListInfoParams(input: unknown): unknown {
     result["table"] = resolvedTable;
   }
 
-  // Parse schema.table format
+  // Parse schema.table format; leave conflicting explicit schema intact for downstream rejection
   if (typeof result["table"] === "string" && result["table"].includes(".")) {
     const parts = result["table"].split(".");
     if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
       if (result["schema"] === undefined) {
         result["schema"] = parts[0];
+        result["table"] = parts[1];
+      } else if (result["schema"] === parts[0]) {
+        result["table"] = parts[1];
       }
-      result["table"] = parts[1];
     }
-  }
-
-  // Forward limit unchanged to PartitionLimitSchema for strict validation/rejection
-  if (input["limit"] !== undefined) {
-    result["limit"] = input["limit"];
   }
 
   return result;

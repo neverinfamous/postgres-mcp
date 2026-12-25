@@ -244,7 +244,7 @@ function parsePathExistenceFilter(
  * Parse filter string into a WHERE clause with parameterized queries.
  * Supports:
  * - _id match: 32-char hex string → WHERE _id = $1
- * - JSON object: {"name":"Alice"} → WHERE doc->>'name' = $1
+ * - JSON object: single-key equality, multi-key `@>` containment, `$gt`/`$gte`/`$lt`/`$lte`/`$ne`/`$in`/`$nin` operators, and array `jsonb_path_exists`
  * - Field equality: name=Alice → WHERE doc->>'name' = $1
  * - JSON path existence: $.name → WHERE doc ? $1
  */

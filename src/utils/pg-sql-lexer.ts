@@ -6,7 +6,7 @@
  *   2. `validateWhereClause()` / `sanitizeWhereClause()`
  *   3. `isReadOnlyPostgresStatement()` (Code Mode AsyncLocalStorage barrier)
  *   4. `extractSqlRelations()` (execution-time `schema:*` & `table:*:*` OAuth scopes)
- *   5. `detectsSessionDirtyingSql()` (ConnectionPool `DISCARD ALL` hygiene)
+ *   5. `detectsSessionDirtyingSql()` (ConnectionPool dirty-client destruction)
  */
 
 import { ValidationError } from "../types/index.js";

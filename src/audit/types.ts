@@ -12,8 +12,8 @@ export type AuditCategory = "read" | "write" | "admin" | "auth" | "error";
 /**
  * Single audit log entry — serialised as one line of JSONL.
  *
- * The `backup` field holds the relative path to the pre-mutation snapshot
- * file when audit backup is enabled, or `undefined` when disabled.
+ * The `backup` field holds the snapshot filename within the snapshots
+ * directory when audit backup is enabled, or `undefined` when disabled.
  */
 export interface AuditEntry {
   /** ISO 8601 timestamp */
@@ -55,13 +55,13 @@ export interface AuditEntry {
   /** Tool input arguments (omitted in redact mode) */
   args?: Record<string, unknown> | undefined;
 
-  /** Relative path to the pre-mutation snapshot file; undefined when audit backup is disabled. */
+  /** Snapshot filename within the snapshots directory; undefined when audit backup is disabled. */
   backup?: string | undefined;
 
   /** Estimated prompt/input token count of tool arguments */
   inputTokens?: number | undefined;
 
-  /** Estimated token count of the tool response (~3-4 bytes per token) */
+  /** Estimated token count of the tool response (~3 bytes per token for JSON payloads) */
   tokenEstimate?: number | undefined;
 }
 

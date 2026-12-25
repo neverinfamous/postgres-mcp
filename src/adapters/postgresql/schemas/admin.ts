@@ -422,7 +422,7 @@ export const ReindexOutputSchema = z
     target: z
       .string()
       .optional()
-      .describe("What was reindexed (table/index/schema/database)"),
+      .describe("What was reindexed (table/index/schema/database/system)"),
     name: z.string().optional().describe("Name of the reindexed object"),
     concurrently: z
       .boolean()

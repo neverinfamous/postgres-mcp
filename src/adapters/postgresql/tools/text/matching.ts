@@ -162,7 +162,7 @@ export function createTrigramSimilarityTool(
     description:
       "Find similar strings using pg_trgm trigram matching. Returns similarity score (0-1). Default threshold 0.3; use lower (e.g., 0.1) for partial matches.",
     group: "text",
-    inputSchema: TrigramSimilaritySchemaBase, // Base schema for MCP visibility
+    inputSchema: TrigramSimilaritySchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Trigram Similarity"),
     icons: getToolIcons("text", readOnly("Trigram Similarity")),
@@ -232,6 +232,7 @@ async function handleFuzzyMatch(
     } else if (method === "metaphone") {
       sql = `SELECT ${selectCols}, metaphone(${columnName}, 10) as code FROM ${tableName} WHERE metaphone(${columnName}, 10) = metaphone($1, 10)${additionalWhere}${limitClause}`;
     } else if (method === "damerau-levenshtein") {
+      // [INVARIANT]: PostgreSQL fuzzystrmatch lacks true Damerau-Levenshtein; falls back to bounded levenshtein_less_equal (no transposition handling).
       sql = `SELECT ${selectCols}, d.distance FROM ${tableName} CROSS JOIN LATERAL (SELECT levenshtein_less_equal(${columnName}, $1, ${String(maxDist)}) as distance) d WHERE d.distance <= ${String(maxDist)}${additionalWhere} ORDER BY d.distance${limitClause}`;
     } else {
       sql = `SELECT ${selectCols}, d.distance FROM ${tableName} CROSS JOIN LATERAL (SELECT levenshtein(${columnName}, $1) as distance) d WHERE d.distance <= ${String(maxDist)}${additionalWhere} ORDER BY d.distance${limitClause}`;
@@ -265,7 +266,7 @@ export function createFuzzyMatchTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Fuzzy string matching using fuzzystrmatch extension. Levenshtein (default): returns distance; use maxDistance=5+ for longer strings. Soundex/metaphone: returns phonetic code for exact matches only.",
     group: "text",
-    inputSchema: FuzzyMatchSchemaBase, // Base schema for MCP visibility
+    inputSchema: FuzzyMatchSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Fuzzy Match"),
     icons: getToolIcons("text", readOnly("Fuzzy Match")),
@@ -343,7 +344,7 @@ export function createRegexpMatchTool(
     name: "pg_regexp_match",
     description: "Match text using POSIX regular expressions.",
     group: "text",
-    inputSchema: RegexpMatchSchemaBase, // Base schema for MCP visibility
+    inputSchema: RegexpMatchSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("Regexp Match"),
     icons: getToolIcons("text", readOnly("Regexp Match")),

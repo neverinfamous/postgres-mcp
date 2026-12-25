@@ -51,7 +51,6 @@ export function createPostgisExtensionTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         EMPTY_STRICT_SCHEMA.parse(params ?? {});
-        // Check if PostGIS is already installed before attempting CREATE EXTENSION
         const checkResult = await adapter.executeQuery(
           "SELECT 1 FROM pg_extension WHERE extname = 'postgis'",
         );
@@ -88,7 +87,7 @@ export function createGeometryColumnTool(
     description:
       "Add a geometry column to a table. Returns alreadyExists: true if column exists.",
     group: "postgis",
-    inputSchema: GeometryColumnSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeometryColumnSchemaBase,
     outputSchema: GeometryColumnOutputSchema,
     annotations: write("Add Geometry Column"),
     icons: getToolIcons("postgis", write("Add Geometry Column")),
@@ -182,7 +181,7 @@ export function createSpatialIndexTool(
     description:
       "Create a GiST spatial index for geometry column. Uses IF NOT EXISTS to avoid errors on duplicate names.",
     group: "postgis",
-    inputSchema: SpatialIndexSchemaBase, // Base schema for MCP visibility
+    inputSchema: SpatialIndexSchemaBase,
     outputSchema: SpatialIndexOutputSchema,
     annotations: write("Create Spatial Index"),
     icons: getToolIcons("postgis", write("Create Spatial Index")),

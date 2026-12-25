@@ -71,7 +71,7 @@ function skipParenGroup(
 type PendingQueue = (RelationRange | undefined)[];
 const MAX_PENDING_FRAMES = 4096;
 const MAX_CTE_COPY_ENTRIES = 250_000;
-let cteCopyCount = 0;
+let cteCopyCount = 0; // [INVARIANT]: sync per-call budget, reset on entry
 
 function cloneCtesWithBudget(src: ReadonlySet<string>): Set<string> {
   cteCopyCount += src.size;

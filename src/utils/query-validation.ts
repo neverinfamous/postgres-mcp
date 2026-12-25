@@ -22,6 +22,7 @@ import {
  *
  * @param sql        SQL query to validate
  * @param isReadOnly Whether to enforce read-only restrictions
+ * @param options    Optional `{ restrictToDml?: boolean }` enforcement when `isReadOnly` is `false`
  * @throws {ValidationError} on dangerous or disallowed patterns
  */
 export function validateQuery(

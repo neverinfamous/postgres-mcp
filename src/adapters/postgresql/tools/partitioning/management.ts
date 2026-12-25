@@ -233,7 +233,7 @@ export function createListPartitionsTool(
   return {
     name: "pg_list_partitions",
     description:
-      "List all partitions of a partitioned table. Returns warning if table is not partitioned.",
+      "List all partitions of a partitioned table. Returns a validation error if table is not partitioned.",
     group: "partitioning",
     inputSchema: ListPartitionsSchemaBase,
     outputSchema: ListPartitionsOutputSchema,

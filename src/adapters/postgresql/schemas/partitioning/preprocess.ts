@@ -68,7 +68,11 @@ function normalizeIdentifierAliases(result: Record<string, unknown>): void {
   if (parsedPartition?.schema && result["schema"] === undefined) {
     result["schema"] = parsedPartition.schema;
   }
-  if (parsedPartition && typeof parsedPartition.name === "string") {
+  if (
+    parsedPartition &&
+    typeof parsedPartition.name === "string" &&
+    (parsedPartition.schema === undefined || result["schema"] === parsedPartition.schema)
+  ) {
     for (const key of [
       "partition",
       "partitionTable",
@@ -175,14 +179,7 @@ function buildForValuesClause(result: Record<string, unknown>): void {
 }
 
 /**
- * Preprocess partition parameters to normalize common input patterns:
- * - parentTable → parent (common alias)
- * - table → parent (common alias)
- * - partitionName → name OR partition (common alias)
- * - partitionTable → partition (common alias)
- * - from/to → forValues (build RANGE bounds)
- * - values → forValues (build LIST bounds)
- * - modulus/remainder → forValues (build HASH bounds)
+ * Preprocess partition aliases (`parentTable`/`table` -> `parent`, `partitionName` <-> `name`/`partition`, `partitionTable` -> `partition`), build `forValues` (`rangeFrom`/`rangeTo`/`from`/`to`, `listValues`/`values`, `hashModulus`/`hashRemainder`/`modulus`/`remainder`, `default` -> `isDefault`), and lowercase `subpartitionBy`.
  */
 export function preprocessPartitionParams(input: unknown): unknown {
   if (!isRecord(input)) {

@@ -195,8 +195,8 @@ export class PgApi {
   }
 
   /**
-   * Create a serializable API binding for the sandbox
-   * This creates references that can be called from isolated-vm
+   * Build host-side grouped method closures, `help()` callbacks, and top-level
+   * aliases wrapped behind `dispatchRef`/`helpRef` in `sandbox-ivm.ts`.
    */
   createSandboxBindings(): Record<string, unknown> {
     const bindings: Record<string, unknown> = {};

@@ -405,7 +405,7 @@ export function createCitextSchemaAdvisorTool(
   return {
     name: "pg_citext_schema_advisor",
     description: `Analyze a specific table and recommend which columns should use citext.
-Provides schema design recommendations based on column names and existing data patterns.
+Provides schema design recommendations based on column names and types.
 Requires the 'table' parameter to specify which table to analyze.`,
     group: "citext",
     inputSchema: CitextSchemaAdvisorSchemaBase,

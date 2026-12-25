@@ -31,7 +31,6 @@ import {
   MigrationHistorySchema,
   MigrationStatusSchemaBase,
   MigrationStatusSchema,
-  // Output schemas
   MigrationRollbackOutputSchema,
   MigrationHistoryOutputSchema,
   MigrationStatusOutputSchema,

@@ -30,7 +30,6 @@ import {
   CronScheduleInDatabaseSchemaBase,
   CronUnscheduleSchemaBase,
   CronUnscheduleSchema,
-  // Output schemas
   CronCreateExtensionOutputSchema,
   CronScheduleOutputSchema,
   CronScheduleInDatabaseOutputSchema,
@@ -216,7 +215,6 @@ export function createCronUnscheduleTool(
       try {
         const parsed = CronUnscheduleSchema.parse(params);
 
-        // Prefer jobName over jobId when both provided
         const useJobName = parsed.jobName !== undefined;
         const warning =
           parsed.jobId !== undefined && parsed.jobName !== undefined
@@ -268,7 +266,6 @@ export function createCronUnscheduleTool(
         const result = await adapter.executeQuery(sql, queryParams);
         const removed = asBoolean(result.rows?.[0]?.["removed"]);
 
-        // Return complete job info from lookup
         const resolvedJobId = jobInfo?.jobid ?? parsed.jobId ?? null;
         const resolvedJobName = jobInfo?.jobname ?? parsed.jobName ?? null;
 

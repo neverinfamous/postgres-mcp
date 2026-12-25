@@ -105,8 +105,8 @@ export async function readDecompressedSnapshotFile(
 }
 
 /**
- * [SIDE-EFFECT]: Queues a fire-and-forget gzip write to disk and returns once
- * the write promise is registered in `pendingWrites`. Async write failures are
+ * [SIDE-EFFECT]: Awaits `gzipAsync()`, then queues a fire-and-forget disk write
+ * and returns once the promise is registered in `pendingWrites`. Async write failures are
  * logged to stderr; callers that return `filename` before awaiting `pendingWrites`
  * must tolerate `getSnapshot(filename)` returning `null`.
  */

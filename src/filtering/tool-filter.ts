@@ -329,7 +329,6 @@ export function getFilterSummary(config: ToolFilterConfig): string {
     }
   }
 
-  // Show per-group breakdown
   lines.push(`  By group:`);
   for (const [group, tools] of Object.entries(TOOL_GROUPS)) {
     const enabled = tools.filter((t) => config.enabledTools.has(t)).length;

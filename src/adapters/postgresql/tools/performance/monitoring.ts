@@ -187,7 +187,7 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
           tables,
           count: tables.length,
         };
-        if (limit !== null && tables.length === limit) {
+        if (tables.length === limit) {
           const totalCount = await resolveTotalCount(adapter, rowTotal, `SELECT COUNT(*) as total FROM pg_stat_user_tables WHERE ${whereClause}`, queryParams);
           response["totalCount"] = totalCount;
           response["truncated"] = (totalCount ?? 0) > limit;

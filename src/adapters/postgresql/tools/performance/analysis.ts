@@ -62,7 +62,6 @@ export function createSeqScanTablesTool(
           whereClause += ` AND schemaname = $${String(queryParams.length)}`;
         }
 
-        // Validate schema existence when filtering by schema (throws ValidationError on failure)
         if (parsed.schema !== undefined) {
           await validatePerformanceTableExists(
             adapter,
@@ -184,6 +183,7 @@ function extractSeqScanCandidates(
   const candidates: IndexCandidate[] = [];
   const nodeType = asOptionalString(node["Node Type"]);
   const relationName = asOptionalString(node["Relation Name"]);
+  const schemaName = asOptionalString(node["Schema"]);
   const filter = asOptionalString(node["Filter"]);
 
   if (
@@ -194,10 +194,14 @@ function extractSeqScanCandidates(
     const colMatch = /\((?:"([^"]+)"|(\w+))\s*[=<>!]/.exec(filter);
     const colName = colMatch?.[1] ?? colMatch?.[2];
     if (colName !== undefined) {
+      const targetTable =
+        schemaName !== undefined && schemaName !== "public"
+          ? `${quoteCatalogIdentifier(schemaName)}.${quoteCatalogIdentifier(relationName)}`
+          : quoteCatalogIdentifier(relationName);
       candidates.push({
         table: relationName,
         column: colName,
-        indexDDL: `CREATE INDEX ON ${quoteCatalogIdentifier(relationName)} (${quoteCatalogIdentifier(colName)})`,
+        indexDDL: `CREATE INDEX ON ${targetTable} (${quoteCatalogIdentifier(colName)})`,
       });
     }
   }

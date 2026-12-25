@@ -136,10 +136,6 @@ export function extractIndexColumns(
   });
 }
 
-/**
- * Extract the column expression part from an index definition, handling nested parentheses.
- * E.g., "CREATE INDEX idx ON tbl USING btree (lower(name))" → "lower(name)"
- */
 const USING_OPEN_PAREN_RE = /USING\s+\w+\s*\(/iy;
 
 function findUnquotedUsingOpenParen(definition: string): number {
@@ -169,6 +165,10 @@ function findUnquotedUsingOpenParen(definition: string): number {
   return -1;
 }
 
+/**
+ * Extract the column expression part from an index definition, handling nested parentheses.
+ * E.g., "CREATE INDEX idx ON tbl USING btree (lower(name))" → "lower(name)"
+ */
 export function extractIndexExpressionPart(definition: string): string | null {
   // Find the opening "(" of the unquoted USING <method> (...) column list
   const startIdx = findUnquotedUsingOpenParen(definition);

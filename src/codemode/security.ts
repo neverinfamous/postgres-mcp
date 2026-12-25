@@ -71,9 +71,6 @@ function serializePreviewBounded(value: unknown, maxChars: number): string {
   return out.length > maxChars ? out.slice(0, maxChars) : out;
 }
 
-/**
- * Security manager for Code Mode executions
- */
 export class CodeModeSecurityManager {
   private readonly config: SecurityConfig;
   private readonly rateLimitMap = new Map<

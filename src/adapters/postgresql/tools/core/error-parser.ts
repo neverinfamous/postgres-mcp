@@ -24,7 +24,6 @@ import {
   checkUndefinedObjectErrors,
 } from "./error-parser-rules.js";
 
-// Re-export ErrorContext for consumers that previously imported from error-helpers
 export type { ErrorContext } from "../../../../types/error-types.js";
 
 /**

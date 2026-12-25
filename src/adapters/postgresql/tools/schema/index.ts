@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Schema Management Tools
  *
- * Schema DDL operations: schemas, sequences, views, functions, triggers.
+ * Schema management tools: 6 DDL operations (schemas, sequences, views, functions, triggers, constraints) and 6 read-only catalog listing tools.
  * 12 tools total.
  */
 

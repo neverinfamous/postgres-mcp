@@ -404,7 +404,6 @@ export function enforceReadonly(
     }
   }
 
-  // Build top-level write set from TOP_LEVEL_ALIASES as well
   const writableTopLevel = new Set<string>();
   for (const { group, bindingName, methodName } of TOP_LEVEL_ALIASES) {
     const canonicalTarget = METHOD_ALIASES[group]?.[methodName] ?? methodName;
@@ -416,7 +415,6 @@ export function enforceReadonly(
     }
   }
 
-  // 1. Replace group-level canonical + alias write methods
   for (const [groupKey, groupVal] of Object.entries(bindings)) {
     if (!isRecord(groupVal)) continue;
     const groupAliases = METHOD_ALIASES[groupKey] ?? {};

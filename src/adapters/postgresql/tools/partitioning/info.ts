@@ -452,7 +452,7 @@ export function createPartitionInfoTool(
   return {
     name: "pg_partition_info",
     description:
-      "Get detailed information about a partitioned table. Returns warning if table is not partitioned.",
+      "Get detailed information about a partitioned table. Returns a validation error if table is not partitioned.",
     group: "partitioning",
     inputSchema: PartitionInfoSchemaBase,
     outputSchema: PartitionInfoOutputSchema,

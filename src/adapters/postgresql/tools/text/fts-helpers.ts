@@ -106,7 +106,7 @@ function stripLeadingParens(token: string): { prefix: string; core: string; suff
  * Sanitize user FTS query text:
  * - Strips null bytes and control characters
  * - Balances unclosed quotes and parentheses
- * - Removes leading/trailing/consecutive dangling boolean operators (`AND`, `OR`, `NOT`, `&`, `|`, `!`)
+ * - Removes leading/trailing/consecutive dangling boolean operators (`AND`, `OR`, `NOT`, `&`, `|`, `!`, `&&`, `||`, `<->`)
  */
 export function sanitizePgFtsQuery(rawQuery: string): string {
   const dequoted = stripControlCharsAndQuotes(rawQuery);

@@ -128,7 +128,7 @@ export const SERVER_IO_FUNCTIONS = new Set([
   "database_to_xml_and_xmlschema",
 ]);
 
-/** State-mutating, locking, signaling, and DoS functions blocked in read and where. */
+/** State-mutating, locking, signaling, and DoS functions blocked in read, where, non-admin write, and DDL fragments. */
 export const MUTATING_OR_DOS_FUNCTIONS = new Set([
   ...SERVER_IO_FUNCTIONS,
   "setval",

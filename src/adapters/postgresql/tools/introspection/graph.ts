@@ -247,7 +247,7 @@ export function createDependencyGraphTool(
   return {
     name: "pg_dependency_graph",
     description:
-      "Get the full foreign key dependency graph with cascade paths, row counts, circular dependency detection, and severity assessment. Agent-optimized structured output.",
+      "Get the full foreign key dependency graph with row counts and circular dependency detection. Agent-optimized structured output.",
     group: "introspection",
     inputSchema: DependencyGraphSchemaBase,
     outputSchema: DependencyGraphOutputSchema,

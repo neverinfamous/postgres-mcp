@@ -59,7 +59,7 @@ export function formatPartmanSchemaIdent(schema: string): string {
 
 /**
  * Validate and return an unquoted string value for caller-quoted `'...'` pg_partman arguments
- * (rejecting control characters, single quotes, and semicolons).
+ * (rejecting control characters, single quotes, semicolons, and backslashes).
  */
 export function sanitizePartmanStringArg(value: string, label: string): string {
   for (let i = 0; i < value.length; i++) {

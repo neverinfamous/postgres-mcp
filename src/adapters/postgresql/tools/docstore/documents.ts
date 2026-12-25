@@ -216,9 +216,6 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const tableRef = escapeTableRef(collection, schema);
-        if (documents.length === 0) {
-          return { success: true, inserted: 0 };
-        }
         const jsonDocs = documents.map((doc) => {
           doc["_id"] ??= crypto.randomUUID().replace(/-/g, "");
           return JSON.stringify(doc);

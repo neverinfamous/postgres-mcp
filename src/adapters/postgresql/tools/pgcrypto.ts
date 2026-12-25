@@ -265,7 +265,6 @@ function createPgcryptoGenRandomUuidTool(
           [generateCount],
         );
         const uuids = (result.rows ?? []).map((r) => asString(r["uuid"]));
-        // Add convenience 'uuid' property for single UUID requests
         const response: Record<string, unknown> = {
           success: true,
           uuids,

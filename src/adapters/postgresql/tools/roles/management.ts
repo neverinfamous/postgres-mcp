@@ -38,7 +38,7 @@ import {
 // Helpers
 // =============================================================================
 
-/** Narrow a database timestamp (Date or string) to ISO string or null */
+/** Narrow a database timestamp (Date or string) to ISO string, verbatim special/unparseable string, or null */
 function toIsoOrNull(val: unknown): string | null {
   if (val instanceof Date) {
     return Number.isNaN(val.getTime()) ? null : val.toISOString();

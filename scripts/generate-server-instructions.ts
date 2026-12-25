@@ -48,7 +48,6 @@ function escapeForTemplateLiteral(content: string): string {
     .replace(/\$\{/g, "\\${");
 }
 
-// Read overview (slim instructions field content)
 const overviewMd = readFileSync(
   resolve(helpDir, "overview.md"),
   "utf-8",
@@ -71,7 +70,6 @@ for (const file of helpFiles) {
   helpEntries.push({ key, content });
 }
 
-// Identify group-specific help entries (everything except gotchas)
 const groupHelpKeys = helpEntries
   .filter((e) => e.key !== "gotchas")
   .map((e) => e.key);

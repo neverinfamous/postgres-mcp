@@ -76,7 +76,7 @@ const BeginTransactionValidationSchema = z.object({
     .describe("Set to true for read-only transaction"),
 });
 
-// [INVARIANT] Conflicting read_only/readOnly aliases fail closed to true; non-booleans forward to read_only for Zod rejection.
+// [INVARIANT]: Conflicting read_only/readOnly aliases fail closed to true; non-booleans forward to read_only for Zod rejection.
 function resolveFailSafeReadOnly(
   normalized: Record<string, unknown>,
 ): Record<string, unknown> {
@@ -190,7 +190,7 @@ export const TransactionExecuteSchemaBase = z.object({
   limit: z
     .number()
     .optional()
-    .describe("Maximum number of rows to return per statement (default: 1000)"),
+    .describe("Maximum number of rows to return per statement (default: 1000, range: 1-10000)"),
 });
 
 // Internal schema with strict validation (used inside handler try/catch)

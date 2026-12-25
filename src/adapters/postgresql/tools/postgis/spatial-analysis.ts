@@ -463,7 +463,7 @@ export function createGeoClusterTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Perform spatial clustering using DBSCAN or K-Means. DBSCAN defaults: eps=100m, minPoints=3. K-Means default: numClusters=5 (provide explicit value for best results).",
     group: "postgis",
-    inputSchema: GeoClusterSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeoClusterSchemaBase,
     outputSchema: GeoClusterOutputSchema,
     annotations: readOnly("Geo Cluster"),
     icons: getToolIcons("postgis", readOnly("Geo Cluster")),

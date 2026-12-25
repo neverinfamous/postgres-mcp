@@ -4,7 +4,7 @@
  * Validates WHERE clause parameters using the PostgreSQL lexical scanner
  * (`classifyWhereClause`) to block multi-statement injection, comments,
  * unbalanced parentheses, set operations (`UNION`/`INTERSECT`/`EXCEPT`),
- * trailing clauses (`ORDER BY`/`LIMIT`/`OFFSET`), and dangerous functions
+ * trailing clauses (`GROUP BY`/`ORDER BY`/`LIMIT`/`OFFSET`/`FOR UPDATE`/`FOR SHARE`), and dangerous functions
  * (including double-quoted and Unicode-escaped function identifiers).
  */
 

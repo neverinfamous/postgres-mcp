@@ -109,10 +109,10 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
         }
       }
     },
-    { scope: "worker", auto: true, timeout: 120_000 }, // Auto true ensures it starts eagerly when worker spawns
+    { scope: "worker", auto: true, timeout: 120_000 },
   ],
   baseURL: async ({ workerServer }, use) => {
-    // Magically override Playwright's base URL for tests so it connects to the isolated server
+    // Override Playwright baseURL to target the isolated worker server
     await use(`http://127.0.0.1:${workerServer.port}`);
   },
 });

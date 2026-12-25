@@ -312,7 +312,7 @@ Read-only schema analysis — dependency graphs, cascade simulation, snapshots, 
 
 | Tool                     | Description                                                                                                                                                |
 | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `pg_dependency_graph`    | Get the full foreign key dependency graph with cascade paths, row counts, circular dependency detection, and severity assessment.                          |
+| `pg_dependency_graph`    | Get the full foreign key dependency graph with row counts and circular dependency detection.                                                             |
 | `pg_topological_sort`    | Get tables in safe DDL execution order. `create` direction: dependencies first. `drop` direction: dependents first.                                        |
 | `pg_cascade_simulator`   | Simulate the impact of DELETE, DROP, or TRUNCATE on a table. Returns affected tables, estimated row counts, cascade paths, and severity.                   |
 | `pg_schema_snapshot`     | Get a complete schema snapshot in a single agent-optimized JSON structure (tables, columns, types, constraints, indexes, triggers, sequences, extensions). |
@@ -342,12 +342,12 @@ Native PostgreSQL partition management (RANGE, LIST, HASH).
 
 | Tool                          | Description                                                                                                                        |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `pg_list_partitions`          | List all partitions of a partitioned table. Returns warning if table is not partitioned.                                           |
+| `pg_list_partitions`          | List all partitions of a partitioned table. Returns a validation error if table is not partitioned.                                |
 | `pg_create_partitioned_table` | Create a partitioned table. `primaryKey`/`unique` must include the partition key column.                                           |
 | `pg_create_partition`         | Create a partition. Use `subpartitionBy`/`subpartitionKey` for multi-level partitioning.                                           |
 | `pg_attach_partition`         | Attach an existing table as a partition.                                                                                           |
 | `pg_detach_partition`         | Detach a partition. Use `concurrently: true` for non-blocking. Use `finalize: true` only after an interrupted CONCURRENTLY detach. |
-| `pg_partition_info`           | Get detailed information about a partitioned table. Returns warning if table is not partitioned.                                   |
+| `pg_partition_info`           | Get detailed information about a partitioned table. Returns a validation error if table is not partitioned.                        |
 
 ---
 
@@ -491,7 +491,7 @@ citext extension — case-insensitive text data type helpers.
 | `pg_citext_list_columns`       | List all columns using the citext type in the database.                                                                                              |
 | `pg_citext_analyze_candidates` | Find TEXT columns that may benefit from case-insensitive comparisons (email, username, name, slug patterns).                                         |
 | `pg_citext_compare`            | Compare two values using case-insensitive semantics. Useful for testing behavior before converting columns.                                          |
-| `pg_citext_schema_advisor`     | Analyze a specific table and recommend which columns should use citext based on column names and data patterns.                                      |
+| `pg_citext_schema_advisor`     | Analyze a specific table and recommend which columns should use citext based on column names and types.                                              |
 
 ---
 
@@ -541,7 +541,7 @@ Security auditing, SSL/TLS monitoring, HBA firewall management, data masking, pr
 | `pg_security_firewall_rules`    | List detailed pg_hba.conf rules with optional filtering by type, database, or auth method. Requires superuser.                                          |
 | `pg_security_ssl_status`        | Check SSL/TLS connection status for active sessions including cipher, protocol version, and certificate details.                                        |
 | `pg_security_encryption_status` | Analyze encryption-related PostgreSQL settings (ssl, password_encryption) and installed security extensions.                                            |
-| `pg_security_password_validate` | Validate password strength using configurable rules (length, complexity, common patterns). Pure JS — no database query.                                 |
+| `pg_security_password_validate` | Validate password strength against built-in policy (length, complexity, common patterns). Pure JS — no database query.                                |
 | `pg_security_mask_data`         | Mask sensitive data values (email, credit card, phone, SSN, custom patterns). Pure JS — no database query.                                              |
 | `pg_security_user_privileges`   | Analyze role privileges including superuser status, login capability, role memberships, and table-level grants.                                         |
 | `pg_security_sensitive_tables`  | Detect tables with potentially sensitive columns by matching column names against PII/credential patterns.                                              |
@@ -563,7 +563,7 @@ Role management, privilege control, membership assignment, session role switchin
 | `pg_role_assign`       | Grant role membership to a user/role. Supports WITH ADMIN OPTION for delegation and SET option control.                                  |
 | `pg_role_revoke`       | Revoke role membership or object privileges from a user/role. Supports CASCADE for dependent privilege removal.                          |
 | `pg_user_roles`        | List all roles assigned to a user including admin option and SET option status.                                                          |
-| `pg_role_set`          | Set the session's active role (SET ROLE) or reset to the original authenticated role. Useful for privilege testing.                      |
+| `pg_role_set`          | Set the active role using `SET LOCAL ROLE` (transaction-scoped with `transactionId`, or immediately rolled back on pooled connections) or reset with `RESET ROLE`. |
 | `pg_role_rls_enable`   | Enable or disable row-level security on a table. Supports FORCE option to apply RLS even to the table owner.                             |
 | `pg_role_rls_policies` | List RLS policies for a table including policy name, command type (SELECT/INSERT/UPDATE/DELETE/ALL), USING and WITH CHECK expressions.   |
 

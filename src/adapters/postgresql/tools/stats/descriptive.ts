@@ -257,7 +257,7 @@ export function createStatsDescriptiveTool(
     description:
       "Calculate descriptive statistics (count, min, max, avg, stddev, variance, sum) for a numeric column. With groupBy, returns statistics per category bounded by limit (default: 100, max: 1000; sets truncated: true when capped).",
     group: "stats",
-    inputSchema: StatsDescriptiveSchemaBase.partial(), // Base schema for MCP visibility
+    inputSchema: StatsDescriptiveSchemaBase.partial(),
     outputSchema: DescriptiveOutputSchema,
     annotations: readOnly("Descriptive Statistics"),
     icons: getToolIcons("stats", readOnly("Descriptive Statistics")),
@@ -410,7 +410,7 @@ export function createStatsPercentilesTool(
     description:
       "Calculate percentiles (quartiles, custom percentiles) for a numeric column. Use groupBy to get percentiles per category.",
     group: "stats",
-    inputSchema: StatsPercentilesSchemaBase.partial(), // Base schema for MCP visibility
+    inputSchema: StatsPercentilesSchemaBase.partial(),
     outputSchema: PercentilesOutputSchema,
     annotations: readOnly("Percentiles"),
     icons: getToolIcons("stats", readOnly("Percentiles")),

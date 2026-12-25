@@ -245,13 +245,13 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
 // =============================================================================
 
 /**
- * Set the session's active role
+ * Set or reset the active role (SET LOCAL ROLE, transaction-scoped or rolled back on pooled connections)
  */
 export function createRoleSetTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_role_set",
     description:
-      "Set the session's active role using SET ROLE, or reset to the original session role with RESET ROLE. Session-scoped and reversible.",
+      "Set the active role using SET LOCAL ROLE (transaction-scoped with transactionId, or immediately rolled back on pooled connections), or reset with RESET ROLE.",
     group: "roles",
     inputSchema: RoleSetSchemaBase.partial(),
     outputSchema: RoleSetOutputSchema,

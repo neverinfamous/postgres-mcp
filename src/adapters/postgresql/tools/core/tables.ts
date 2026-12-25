@@ -153,7 +153,6 @@ export function createDescribeTableTool(
 
         const relkind = asString(typeCheck.rows[0]?.["relkind"]);
 
-        // Sequences have relkind 'S'
         if (relkind === "S") {
           throw new Error(
             `'${schemaName}.${table}' is a sequence, not a table. Use pg_read_query with "SELECT * FROM ${schemaName}.${table}" to see sequence state, or pg_list_objects to discover objects.`,

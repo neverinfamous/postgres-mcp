@@ -123,7 +123,6 @@ export function createGetIndexesTool(adapter: PostgresAdapter): ToolDefinition {
           }
         }
 
-        // Apply limit (default 1000)
         const totalCount = indexes.length;
         const limited = indexes.slice(0, effectiveLimit);
 

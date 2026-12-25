@@ -151,10 +151,7 @@ async function handleLtreeQuery(
   const { table, column, path, mode, schema, limit } =
     LtreeQuerySchema.parse(params);
 
-  if (
-    limit !== undefined &&
-    (!Number.isInteger(limit) || limit < 1)
-  ) {
+  if (!Number.isInteger(limit) || limit < 1) {
     throw new ValidationError(
       `Limit must be at least 1, received: ${String(limit)}`,
       { limit },
@@ -184,20 +181,15 @@ async function handleLtreeQuery(
   const operator = isLqueryPattern ? "~" : getLtreeOperator(queryMode);
   const castType = isLqueryPattern ? "lquery" : "ltree";
 
-  const countSelect = limit !== undefined ? ", COUNT(*) OVER () as _total_count" : "";
+  const countSelect = ", COUNT(*) OVER () as _total_count";
   const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ${operator} $1::${castType} ORDER BY ${quotedCol} ${limitClause}`;
   const result = await adapter.executeQuery(sql, [path]);
   const rawRows = result.rows ?? [];
   const totalCount =
-    limit !== undefined && rawRows.length > 0
+    rawRows.length > 0
       ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
-      : limit !== undefined
-        ? 0
-        : undefined;
-  const rows =
-    limit !== undefined
-      ? rawRows.map(({ _total_count, ...rest }) => rest)
-      : rawRows;
+      : 0;
+  const rows = rawRows.map(({ _total_count, ...rest }) => rest);
   const resultCount = rows.length;
   const response: Record<string, unknown> = {
     success: true,
@@ -211,10 +203,8 @@ async function handleLtreeQuery(
     response["rows"] = rows;
   }
 
-  if (limit !== undefined && totalCount !== undefined) {
-    response["truncated"] = resultCount < totalCount;
-    response["totalCount"] = totalCount;
-  }
+  response["truncated"] = resultCount < totalCount;
+  response["totalCount"] = totalCount;
 
   return response;
 }
@@ -225,7 +215,7 @@ function createLtreeQueryTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Query hierarchical relationships in ltree columns. Supports exact paths (descendants/ancestors) and lquery patterns with wildcards.",
     group: "ltree",
-    inputSchema: LtreeQuerySchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeQuerySchemaBase,
     outputSchema: LtreeQueryOutputSchema,
     annotations: readOnly("Query Ltree"),
     icons: getToolIcons("ltree", readOnly("Query Ltree")),
@@ -246,7 +236,7 @@ function createLtreeSubpathTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_ltree_subpath",
     description: "Extract a portion of an ltree path.",
     group: "ltree",
-    inputSchema: LtreeSubpathSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeSubpathSchemaBase,
     outputSchema: LtreeSubpathOutputSchema,
     annotations: readOnly("Ltree Subpath"),
     icons: getToolIcons("ltree", readOnly("Ltree Subpath")),
@@ -305,7 +295,7 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_ltree_lca",
     description: "Find the longest common ancestor of multiple ltree paths.",
     group: "ltree",
-    inputSchema: LtreeLcaSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeLcaSchemaBase,
     outputSchema: LtreeLcaOutputSchema,
     annotations: readOnly("Ltree LCA"),
     icons: getToolIcons("ltree", readOnly("Ltree LCA")),
@@ -323,7 +313,6 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
         // (Postgres lca() natively returns the parent if given identical paths)
         const allIdentical = paths.every((p) => p === paths[0]);
         if (allIdentical) {
-          // Validate syntax by casting to ltree
           await adapter.executeQuery(`SELECT $1::ltree`, [paths[0]]);
 
           return {

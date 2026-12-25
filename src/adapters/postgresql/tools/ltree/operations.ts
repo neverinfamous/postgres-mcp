@@ -104,7 +104,7 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
     name: "pg_ltree_match",
     description: "Match ltree paths using lquery pattern syntax.",
     group: "ltree",
-    inputSchema: LtreeMatchSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeMatchSchemaBase,
     outputSchema: LtreeMatchOutputSchema,
     annotations: readOnly("Ltree Match"),
     icons: getToolIcons("ltree", readOnly("Ltree Match")),
@@ -126,20 +126,15 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
           qualifiedTable,
         );
 
-        const countSelect = limit !== undefined ? ", COUNT(*) OVER () as _total_count" : "";
+        const countSelect = ", COUNT(*) OVER () as _total_count";
         const sql = `SELECT *, nlevel(${quotedCol}) as depth${countSelect} FROM ${qualifiedTable} WHERE ${quotedCol} ~ $1::lquery ORDER BY ${quotedCol} ${limitClause}`;
         const result = await adapter.executeQuery(sql, [pattern]);
         const rawRows = result.rows ?? [];
         const totalCount =
-          limit !== undefined && rawRows.length > 0
+          rawRows.length > 0
             ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length)
-            : limit !== undefined
-              ? 0
-              : undefined;
-        const rows =
-          limit !== undefined
-            ? rawRows.map(({ _total_count, ...rest }) => rest)
-            : rawRows;
+            : 0;
+        const rows = rawRows.map(({ _total_count, ...rest }) => rest);
         const resultCount = rows.length;
         const response: Record<string, unknown> = {
           success: true,
@@ -151,10 +146,8 @@ function createLtreeMatchTool(adapter: PostgresAdapter): ToolDefinition {
           response["rows"] = rows;
         }
 
-        if (limit !== undefined && totalCount !== undefined) {
-          response["truncated"] = resultCount < totalCount;
-          response["totalCount"] = totalCount;
-        }
+        response["truncated"] = resultCount < totalCount;
+        response["totalCount"] = totalCount;
 
         return response;
       } catch (error: unknown) {
@@ -282,7 +275,7 @@ function createLtreeConvertColumnTool(
     description:
       "Convert an existing TEXT column to LTREE type. Note: If views depend on this column, you must drop and recreate them manually before conversion.",
     group: "ltree",
-    inputSchema: LtreeConvertColumnSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeConvertColumnSchemaBase,
     outputSchema: LtreeConvertColumnOutputSchema,
     annotations: write("Convert to Ltree"),
     icons: getToolIcons("ltree", write("Convert to Ltree")),
@@ -378,7 +371,7 @@ function createLtreeCreateIndexTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Create a GiST index on an ltree column for efficient tree queries.",
     group: "ltree",
-    inputSchema: LtreeIndexSchemaBase, // Base schema for MCP visibility
+    inputSchema: LtreeIndexSchemaBase,
     outputSchema: LtreeCreateIndexOutputSchema,
     annotations: write("Create Ltree Index"),
     icons: getToolIcons("ltree", write("Create Ltree Index")),

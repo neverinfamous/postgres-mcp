@@ -252,7 +252,7 @@ export const FuzzyMatchSchemaBase = z.object({
     .string()
     .optional()
     .describe(
-      "Fuzzy match method (default: levenshtein). Valid: soundex, levenshtein, damerau-levenshtein, metaphone",
+      "Fuzzy match method (default: levenshtein). Valid: soundex, levenshtein, damerau-levenshtein (uses levenshtein_less_equal; no transposition handling), metaphone",
     ),
   maxDistance: z
     .union([z.number(), z.string()])

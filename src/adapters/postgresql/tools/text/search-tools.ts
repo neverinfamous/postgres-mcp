@@ -69,7 +69,7 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
     description:
       "Search text using LIKE patterns. Case-insensitive (ILIKE) by default.",
     group: "text",
-    inputSchema: LikeSearchSchemaBase, // Base schema for MCP visibility
+    inputSchema: LikeSearchSchemaBase,
     outputSchema: TextRowsOutputSchema,
     annotations: readOnly("LIKE Search"),
     icons: getToolIcons("text", readOnly("LIKE Search")),

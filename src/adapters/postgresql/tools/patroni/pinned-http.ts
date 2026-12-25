@@ -82,7 +82,7 @@ export async function resolveAndValidatePatroniTarget(
   if (url.protocol === "https:") {
     // Allowed
   } else if (url.protocol === "http:" && (loopback || allowHttp)) {
-    // Plaintext HTTP permitted on loopback or when explicitly opted in
+    // Allowed
   } else {
     throw new ConfigurationError(
       `Disallowed Patroni protocol '${url.protocol}' for non-loopback host (enable --patroni-allow-http for internal plaintext HTTP)`,

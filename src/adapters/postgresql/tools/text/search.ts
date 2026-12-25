@@ -21,7 +21,6 @@ import {
 } from "../../metadata-fencing.js";
 import { ValidationError } from "../../../../types/errors.js";
 import {
-  // Output schemas
   TextNormalizeOutputSchema,
   TextToVectorOutputSchema,
   TextToQueryOutputSchema,

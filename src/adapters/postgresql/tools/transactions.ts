@@ -332,7 +332,7 @@ async function executeTransactionStatements(
     );
   }
 
-  // [INVARIANT] Joined read-only transactions remain read-only even if caller omits read_only; authenticated non-admin callers are restricted to DML via classifySqlForWrite.
+  // [INVARIANT]: Joined read-only transactions remain read-only even if caller omits read_only; authenticated non-admin callers are restricted to DML via classifySqlForWrite.
   const effectiveReadOnly = isReadOnlyTx || txRecord?.readOnly === true;
   const authCtx = getAuthContext();
   const restrictToDml = Boolean(

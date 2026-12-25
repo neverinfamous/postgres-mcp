@@ -67,7 +67,7 @@ export function createGeometryBufferTool(
     description:
       "Create a buffer zone around a WKT or GeoJSON geometry. Returns the buffered geometry as GeoJSON.",
     group: "postgis",
-    inputSchema: GeometryBufferSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeometryBufferSchemaBase,
     outputSchema: GeometryBufferOutputSchema,
     annotations: readOnly("Geometry Buffer"),
     icons: getToolIcons("postgis", readOnly("Geometry Buffer")),
@@ -139,7 +139,7 @@ export function createGeometryIntersectionTool(
     description:
       "Compute the intersection of two WKT or GeoJSON geometries. Returns the intersection geometry and whether they intersect.",
     group: "postgis",
-    inputSchema: GeometryIntersectionSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeometryIntersectionSchemaBase,
     outputSchema: GeometryIntersectionOutputSchema,
     annotations: readOnly("Geometry Intersection"),
     icons: getToolIcons("postgis", readOnly("Geometry Intersection")),
@@ -206,7 +206,7 @@ export function createGeometryTransformTool(
     description:
       "Transform a WKT or GeoJSON geometry from one SRID to another. Common SRIDs: 4326 (WGS84/GPS), 3857 (Web Mercator).",
     group: "postgis",
-    inputSchema: GeometryTransformSchemaBase, // Base schema for MCP visibility
+    inputSchema: GeometryTransformSchemaBase,
     outputSchema: GeometryTransformOutputSchema,
     annotations: readOnly("Geometry Transform"),
     icons: getToolIcons("postgis", readOnly("Geometry Transform")),

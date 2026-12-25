@@ -70,7 +70,7 @@ function collectTopLevelWords(tokens: readonly PgToken[]): string[] {
 
 /**
  * Returns true when `sql` is a top-level `SELECT`/`WITH ... SELECT`/`TABLE`/`VALUES`
- * query without an existing top-level `LIMIT`, `FETCH`, `OFFSET`, or `FOR UPDATE` clause.
+ * query without an existing top-level `LIMIT`, `FETCH`, `OFFSET`, or `FOR` (e.g. `FOR UPDATE`/`FOR SHARE`) clause.
  */
 export function canInjectSqlPagination(
   sql: string,

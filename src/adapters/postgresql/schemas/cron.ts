@@ -390,7 +390,7 @@ export const CronJobRunDetailsSchemaBase = z.object({
   limit: z
     .union([z.number(), z.string()])
     .optional()
-    .describe("Maximum records to return (default: 10)"),
+    .describe("Maximum records to return (default: 10, max: 10000)"),
   compact: z
     .boolean()
     .optional()
