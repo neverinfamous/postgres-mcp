@@ -19,7 +19,11 @@ import { ErrorCategory } from "../types/error-types.js";
 import { InsufficientScopeError, isOAuthError } from "../auth/errors.js";
 import { findSuggestion } from "../utils/error-suggestions.js";
 import { isRecord } from "../utils/type-guards.js";
-import { estimateJsonTokens, estimatePayloadTokens } from "../utils/tokens.js";
+import {
+  estimateJsonTokens,
+  estimateToolErrorTokens,
+  estimateToolResultTokens,
+} from "../utils/tokens.js";
 import { metrics } from "../observability/index.js";
 
 const BUILT_IN_SERVER_RESOURCE_URIS = [
@@ -132,17 +136,18 @@ export async function executeWithToolMetrics(
       Math.round(performance.now() - start),
       !failed,
       inputTokens,
-      estimatePayloadTokens(result),
+      estimateToolResultTokens(result) ?? 0,
       errCat,
     );
     return result;
   } catch (err: unknown) {
+    const errMsg = err instanceof Error ? err.message : String(err);
     metrics.recordToolCall(
       toolName,
       Math.round(performance.now() - start),
       false,
       inputTokens,
-      0,
+      estimateToolErrorTokens(errMsg),
       inferToolErrorCategory(err),
     );
     throw err;

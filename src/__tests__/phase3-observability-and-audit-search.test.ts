@@ -17,7 +17,12 @@ import {
   estimateJsonTokens,
   estimatePayloadTokens,
   estimateTokens,
+  estimateToolErrorTokens,
+  estimateToolResultTokens,
 } from "../utils/tokens.js";
+import { serializeWithTokenEstimate } from "../adapters/mcp-registry.js";
+import { executeWithToolMetrics } from "../adapters/mcp-metrics-helpers.js";
+import { metrics } from "../observability/index.js";
 
 function httpGet(
   port: number,
@@ -84,6 +89,49 @@ describe("Phase 3: Observability, SystemDb Sidecar, Token Estimator & pg_audit_s
       );
       expect(estimatePayloadTokens("plain prose message")).toBe(
         estimateTokens("plain prose message", "text"),
+      );
+    });
+
+    it("aligns estimateToolResultTokens with serializeWithTokenEstimate across all mod-3 lengths and aligns unaudited executeWithToolMetrics", async () => {
+      for (const payload of [
+        {},
+        { ok: true, pad: "a" },
+        { ok: true, pad: "ab" },
+        { ok: true, pad: "abc" },
+        { ok: true, _meta: { tokenEstimate: 999 } },
+      ]) {
+        const serialized = JSON.parse(serializeWithTokenEstimate(payload)) as {
+          _meta: { tokenEstimate: number };
+        };
+        expect(estimateToolResultTokens(payload)).toBe(
+          serialized._meta.tokenEstimate,
+        );
+      }
+      expect(estimateToolResultTokens(undefined)).toBeUndefined();
+      expect(estimateToolResultTokens(Buffer.from("hello"))).toBeGreaterThan(0);
+      expect(estimateToolResultTokens(new Date("2026-01-01T00:00:00Z"))).toBeGreaterThan(0);
+      expect(estimateToolErrorTokens("boom")).toBeGreaterThan(40);
+
+      const toolName = `test_unaudited_${randomUUID().slice(0, 8)}`;
+      const samplePayload = { rows: [{ id: 1 }], count: 1 };
+      const expectedTokens = (
+        JSON.parse(serializeWithTokenEstimate(samplePayload)) as {
+          _meta: { tokenEstimate: number };
+        }
+      )._meta.tokenEstimate;
+
+      await executeWithToolMetrics(toolName, {}, async () => samplePayload);
+      const afterOk = metrics.getSummary().tools[toolName];
+      expect(afterOk?.outputTokens).toBe(expectedTokens);
+
+      await expect(
+        executeWithToolMetrics(toolName, {}, async () => {
+          throw new Error("simulated failure");
+        }),
+      ).rejects.toThrow("simulated failure");
+      const afterErr = metrics.getSummary().tools[toolName];
+      expect(afterErr?.outputTokens).toBe(
+        expectedTokens + estimateToolErrorTokens("simulated failure"),
       );
     });
   });

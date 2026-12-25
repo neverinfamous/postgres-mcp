@@ -183,6 +183,62 @@ export function estimatePayloadTokens(value: unknown): number {
   return estimateJsonTokens(value);
 }
 
+const PLACEHOLDER_META = Object.freeze({ tokenEstimate: 0 });
+// Compact JSON byte overhead of `,"_meta":{"tokenEstimate":0}` (28B non-empty, 27B empty `{}`).
+const META_ENVELOPE_BYTES_NON_EMPTY = 28;
+const META_ENVELOPE_BYTES_EMPTY = 27;
+// Overhead bytes of `<untrusted_remote_content_<32-hex>>\n...\n</untrusted_remote_content_<32-hex>>`.
+const ERROR_FENCE_OVERHEAD_BYTES = 119;
+const MAX_ERROR_FENCE_CHARS = 4096;
+
+/**
+ * Estimate compact JSON output tokens for a tool result including the `_meta` envelope.
+ * [INVARIANT]: Folds the 27/28-byte `_meta` envelope before dividing by 3 to match
+ * `serializeWithTokenEstimate()` and avoid +1 `Math.ceil` drift when `bytes % 3 !== 0`.
+ */
+export function estimateToolResultTokens(result: unknown): number | undefined {
+  if (result === undefined) return undefined;
+  try {
+    if (
+      isRecord(result) &&
+      !ArrayBuffer.isView(result) &&
+      !(result instanceof Date)
+    ) {
+      if (!Object.hasOwn(result, "_meta")) {
+        const bytes = estimateJsonBytes(result);
+        const overhead =
+          bytes > 2 ? META_ENVELOPE_BYTES_NON_EMPTY : META_ENVELOPE_BYTES_EMPTY;
+        return Math.ceil((bytes + overhead) / 3);
+      }
+      return estimateJsonTokens({ ...result, _meta: PLACEHOLDER_META });
+    }
+    return estimatePayloadTokens(result);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Estimate compact JSON output tokens for a thrown tool error envelope,
+ * accounting for 4096-char truncation and per-response nonce fencing.
+ */
+export function estimateToolErrorTokens(error: string): number {
+  const boundedError =
+    error.length > MAX_ERROR_FENCE_CHARS
+      ? error.slice(0, MAX_ERROR_FENCE_CHARS)
+      : error;
+  const bytes =
+    estimateJsonBytes({
+      success: false,
+      error: boundedError,
+      code: "INTERNAL_ERROR",
+      category: "internal",
+      recoverable: false,
+      _meta: PLACEHOLDER_META,
+    }) + ERROR_FENCE_OVERHEAD_BYTES;
+  return Math.ceil(bytes / 3);
+}
+
 /**
  * Serialize a JSON object payload with an inline `_meta.tokenEstimate` field.
  */
