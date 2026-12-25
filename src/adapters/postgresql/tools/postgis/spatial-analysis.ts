@@ -390,7 +390,7 @@ async function handleGeoCluster(
     const parsed = GeoClusterSchema.parse(params ?? {});
     const method = (parsed.method ?? "dbscan").toLowerCase();
     const schemaName = parsed.schema ?? "public";
-    const qualifiedTable = sanitizeTableName(parsed.table, schemaName !== "public" ? schemaName : undefined);
+    const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const whereClause = parsed.where !== undefined ? `WHERE ${sanitizeWhereClause(parsed.where)}` : "";
     const quotedCol = sanitizeIdentifier(parsed.column);
     const rawLimit = parsed.limit ?? 50;

@@ -195,7 +195,7 @@ async function handleVectorCluster(
     const boundsErr = validateClusterBounds(maxIter, sample);
     if (boundsErr !== null) return boundsErr;
     const schemaName = parsed.schema ?? "public";
-    const tableName = sanitizeTableName(parsed.table, parsed.schema);
+    const tableName = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     const typeCheck = await checkVectorColumnType(

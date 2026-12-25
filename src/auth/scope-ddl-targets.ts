@@ -66,10 +66,12 @@ function extractColumnTypeTargets(
         ) {
           return false;
         }
-        const schemaName = schemaTok.raw.replace(/"/g, "").trim();
-        const typeName = typeTok.raw.replace(/"/g, "").trim();
+        const schemaName =
+          schemaTok.kind === "ident" ? schemaTok.raw : schemaTok.lower;
+        const typeName =
+          typeTok.kind === "ident" ? typeTok.raw : typeTok.lower;
         if (schemaName === "" || typeName === "") return false;
-        if (!UNQUALIFIED_BUILTIN_SCHEMAS.has(schemaName.toLowerCase())) {
+        if (!UNQUALIFIED_BUILTIN_SCHEMAS.has(schemaName)) {
           targets.push({ schema: schemaName, table: typeName });
         }
         i += 2;

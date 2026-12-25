@@ -159,10 +159,7 @@ async function handleGeoTransform(
   try {
     const parsed = GeoTransformSchema.parse(params ?? {});
     const schemaName = parsed.schema ?? "public";
-    const qualifiedTable = sanitizeTableName(
-      parsed.table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     const [sridRes, colResult] = await Promise.all([

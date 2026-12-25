@@ -160,7 +160,7 @@ export async function patroniRequest(
     try {
       parsed = JSON.parse(resp.bodyText) as unknown;
     } catch {
-      parsed = sanitizeLogText(resp.bodyText.slice(0, 512));
+      parsed = sanitizeLogText(resp.bodyText.slice(0, 4096)).slice(0, 512);
     }
   }
 

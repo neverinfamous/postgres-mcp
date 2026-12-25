@@ -25,6 +25,7 @@ import {
   KcacheTopIoOutputSchema,
 } from "../../schemas/index.js";
 import {
+  compactZeroRows,
   fenceKcacheQueryPreviewRows,
   getKcacheColumnNames,
 } from "./helpers.js";
@@ -43,22 +44,6 @@ const VALID_IO_TYPES: readonly string[] = [
   "writes",
   "both",
 ];
-
-function compactZeroRows(
-  rows: Record<string, unknown>[],
-  compact: boolean,
-): Record<string, unknown>[] {
-  if (!compact) return rows;
-  return rows.map((row) => {
-    const obj: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row)) {
-      if (value !== 0 && value !== "0" && value !== "0 bytes") {
-        obj[key] = value;
-      }
-    }
-    return obj;
-  });
-}
 
 function resolvePreviewLength(raw: number | undefined): number {
   return raw === 0 ? 10000 : Math.min(raw ?? 100, 500);
@@ -172,7 +157,7 @@ async function handleKcacheQueryStats(
       buildQueryStatsFilters(parsed);
 
     const sql = `
-      SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
              s.calls, s.total_exec_time as total_time_ms, s.mean_exec_time as mean_time_ms,
              k.${cols.userTime} as user_time, k.${cols.systemTime} as system_time,
              (k.${cols.userTime} + k.${cols.systemTime}) as total_cpu_time,
@@ -192,6 +177,7 @@ async function handleKcacheQueryStats(
         : 0;
     const rawQueries = fenceKcacheQueryPreviewRows(
       rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+      previewLen,
     );
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
@@ -251,7 +237,7 @@ async function handleKcacheTopCpu(
     const previewLen = resolvePreviewLength(parsed.queryPreviewLength);
     const cols = await getKcacheColumnNames(adapter);
     const sql = `
-      SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
              s.calls, k.${cols.userTime} as user_time, k.${cols.systemTime} as system_time,
              (k.${cols.userTime} + k.${cols.systemTime}) as total_cpu_time,
              CASE WHEN (k.${cols.userTime} + k.${cols.systemTime}) > 0
@@ -275,6 +261,7 @@ async function handleKcacheTopCpu(
         : 0;
     const rawQueries = fenceKcacheQueryPreviewRows(
       rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+      previewLen,
     );
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {
@@ -347,7 +334,7 @@ async function handleKcacheTopIo(
           : `(k.${cols.reads} + k.${cols.writes}) > 0`;
 
     const sql = `
-      SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
              s.calls, k.${cols.reads}::float8 as read_bytes, k.${cols.writes}::float8 as write_bytes,
              (k.${cols.reads} + k.${cols.writes})::float8 as total_io_bytes,
              pg_size_pretty(k.${cols.reads}::bigint) as reads_pretty,
@@ -367,6 +354,7 @@ async function handleKcacheTopIo(
         : 0;
     const rawQueries = fenceKcacheQueryPreviewRows(
       rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+      previewLen,
     );
     const effectiveTotalCount = Math.max(totalCount, rawQueries.length);
     return {

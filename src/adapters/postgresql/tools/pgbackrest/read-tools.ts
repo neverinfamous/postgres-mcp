@@ -19,6 +19,7 @@ import {
   redactSensitiveValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -68,27 +69,6 @@ function parsePgBackRestJson(raw: string, action: string): unknown {
   } catch {
     throw new QueryError(
       `pgBackRest ${action} returned malformed JSON: ${sanitizeLogText(raw.trim()).slice(0, 256)}`,
-    );
-  }
-}
-
-function fenceCliOutput(
-  raw: string,
-  maxLen: number,
-  nonce: string,
-): string {
-  const clean = sanitizeLogText(raw.trim());
-  return clean === "" ? "" : fenceUntrustedContent(clean, maxLen, nonce);
-}
-
-function assertZeroExit(
-  res: { stdout: string; stderr: string; exitCode: number },
-  action: string,
-): void {
-  if (res.exitCode !== 0) {
-    const detail = sanitizeLogText((res.stderr || res.stdout).trim()).slice(0, 512);
-    throw new QueryError(
-      `pgBackRest ${action} exited with code ${String(res.exitCode)}${detail ? `: ${detail}` : ""}`,
     );
   }
 }

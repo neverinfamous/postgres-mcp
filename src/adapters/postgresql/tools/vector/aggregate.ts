@@ -201,7 +201,7 @@ async function verifyAggregateTarget(
   }
   return {
     ok: true,
-    tableName: sanitizeTableName(resolvedTable, resolvedSchema),
+    tableName: sanitizeTableName(resolvedTable, schemaName),
     columnName: sanitizeIdentifier(column),
   };
 }

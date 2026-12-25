@@ -17,6 +17,7 @@ import {
   sanitizeLogText,
 } from "../../../utils/log-sanitizer.js";
 import { fenceMetadataComment } from "../metadata-fencing.js";
+import { getKcacheColumnNames, type KcacheColumns } from "../tools/kcache/helpers.js";
 
 interface KcacheResourceData {
   extensionInstalled: boolean;
@@ -63,42 +64,6 @@ interface KcacheResourceData {
  *
  * The pg_stat_kcache() FUNCTION returns columns like exec_reads (bytes).
  */
-interface KcacheColumns {
-  userTime: string;
-  systemTime: string;
-  reads: string;
-  writes: string;
-}
-
-async function getKcacheColumnNames(
-  adapter: PostgresAdapter,
-): Promise<KcacheColumns> {
-  const result = await adapter.executeQuery(`
-        SELECT c.column_name FROM information_schema.columns c
-        JOIN pg_catalog.pg_extension e ON e.extname = 'pg_stat_kcache'
-        JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
-        WHERE c.table_schema = n.nspname
-          AND c.table_name = 'pg_stat_kcache'
-          AND c.column_name = 'exec_user_time'
-    `);
-  const isNewVersion = (result.rows?.length ?? 0) > 0;
-
-  if (isNewVersion) {
-    return {
-      userTime: "exec_user_time",
-      systemTime: "exec_system_time",
-      reads: "exec_reads",
-      writes: "exec_writes",
-    };
-  }
-  return {
-    userTime: "user_time",
-    systemTime: "system_time",
-    reads: "reads",
-    writes: "writes",
-  };
-}
-
 const CLASSIFICATION_THRESHOLDS = {
   formula:
     "Compares (user_time + system_time) vs (reads + writes in MB). cpu_time > io_MB * 2 = CPU-bound; io_MB > cpu_time * 2 = I/O-bound; else balanced.",

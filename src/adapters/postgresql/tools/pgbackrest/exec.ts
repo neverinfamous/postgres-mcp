@@ -18,7 +18,10 @@ import {
   TimeoutError,
   ValidationError,
 } from "../../../../types/index.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
 
 const MAX_PGBACKREST_OUTPUT_BYTES = 5 * 1024 * 1024; // 5 MiB
@@ -254,4 +257,25 @@ export async function runPgBackRest(
   }
   const { cmd, finalArgs } = buildSpawnSpec(cfg, args);
   return spawnBoundedProcess(cmd, finalArgs, buildMinimalEnv(cfg), cfg);
+}
+
+export function fenceCliOutput(
+  raw: string,
+  maxLen: number,
+  nonce: string,
+): string {
+  const clean = sanitizeLogText(raw.trim());
+  return clean === "" ? "" : fenceUntrustedContent(clean, maxLen, nonce);
+}
+
+export function assertZeroExit(
+  res: { stdout: string; stderr: string; exitCode: number },
+  action: string,
+): void {
+  if (res.exitCode !== 0) {
+    const detail = sanitizeLogText((res.stderr || res.stdout).trim()).slice(0, 512);
+    throw new QueryError(
+      `pgBackRest ${action} exited with code ${String(res.exitCode)}${detail ? `: ${detail}` : ""}`,
+    );
+  }
 }

@@ -367,7 +367,7 @@ export const SANDBOX_MANIFEST_BINDER_JS = `
           ? nativeJsonStringify(args, fastRpcArgReplacer)
           : nativeJsonStringify(args);
       } catch {
-        safeStr = globalThis.__safe_stringify(args, false);
+        safeStr = globalThis.__safe_stringify(args);
       }
       return safeStr === undefined ? "[]" : safeStr;
     };

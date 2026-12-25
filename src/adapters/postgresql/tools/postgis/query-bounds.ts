@@ -89,10 +89,7 @@ async function handleIntersection(
   try {
     const parsed = IntersectionSchema.parse(params ?? {});
     const schemaName = parsed.schema ?? "public";
-    const qualifiedTable = sanitizeTableName(
-      parsed.table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     const hasExplicitSelect =
@@ -211,10 +208,7 @@ async function handleBoundingBox(
   try {
     const parsed = BoundingBoxSchema.parse(params ?? {});
     const schemaName = parsed.schema ?? "public";
-    const qualifiedTable = sanitizeTableName(
-      parsed.table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     let selectCols: string;

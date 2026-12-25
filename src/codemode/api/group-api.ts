@@ -119,6 +119,9 @@ function parseTableAndSchema(arg0: unknown): {
         tableName = tableVal;
       }
     }
+    if (arg0["schema"] !== undefined && typeof arg0["schema"] !== "string") {
+      return { tableName: "", schemaName: "", error: "Validation error: schema must be a string." };
+    }
     const schemaVal = asOptionalString(arg0["schema"]);
     if (schemaVal !== undefined) {
       if (typeof tableVal === "string" && tableVal.includes(".")) {

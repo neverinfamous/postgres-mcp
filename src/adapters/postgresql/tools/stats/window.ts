@@ -50,7 +50,9 @@ const ALLOWED_RANK_METHODS = new Set(["rank", "dense_rank", "percent_rank"]);
 const ALLOWED_LAG_DIRECTIONS = new Set(["lag", "lead"]);
 
 function qualifiedTable(table: string, schema?: string): string {
-  return sanitizeTableName(table, schema);
+  const schemaName =
+    schema !== undefined && schema.trim() !== "" ? schema : "public";
+  return sanitizeTableName(table, schemaName);
 }
 
 function selectList(

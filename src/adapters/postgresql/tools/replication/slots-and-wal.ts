@@ -23,7 +23,11 @@ import {
   asNumber,
   asString,
 } from "../../../../utils/type-guards.js";
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import { logger } from "../../../../utils/logger.js";
+import {
+  formatHandlerErrorResponse,
+  formatPostgresError,
+} from "../core/error-helpers.js";
 import {
   ReplicationSlotsSchemaBase,
   ReplicationSlotsSchema,
@@ -170,6 +174,23 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
           throw lsnRes.reason;
         }
         const lsnRow = lsnRes.value.rows?.[0];
+        const warnings: string[] = [];
+        const logSectionError = (section: string, reason: unknown): void => {
+          const msg = sanitizeLogText(
+            formatPostgresError(reason, { tool: "pg_wal_status" }),
+          );
+          logger.warning(`pg_wal_status section "${section}" failed`, {
+            code: "WAL_STATUS_SECTION_FAILED",
+            error: msg,
+          });
+          warnings.push(`${section}: ${msg}`);
+        };
+        if (walRes.status === "rejected") {
+          logSectionError("walStats", walRes.reason);
+        }
+        if (archiverRes.status === "rejected") {
+          logSectionError("archiverStats", archiverRes.reason);
+        }
         const walRow =
           walRes.status === "fulfilled" ? walRes.value.rows?.[0] ?? null : null;
         const archiverRow =
@@ -188,6 +209,7 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
               : null,
           walStats: walRow,
           archiverStats: archiverRow,
+          ...(warnings.length > 0 ? { warnings } : {}),
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_wal_status" });

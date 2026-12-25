@@ -86,7 +86,8 @@ async function handleTrigramSimilarity(
     if (!resolvedTable) {
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
-    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     if (!parsed.column || !parsed.value) {
       throw new ValidationError("column and value are required");
     }
@@ -216,7 +217,8 @@ async function handleFuzzyMatch(
     if (!resolvedTable) {
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
-    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     if (!parsed.column || !parsed.value) {
       throw new ValidationError("column and value are required");
     }
@@ -292,7 +294,8 @@ async function handleRegexpMatch(
     if (!resolvedTable) {
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
-    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     if (!parsed.column || !parsed.pattern) {
       throw new ValidationError("column and pattern are required");
     }

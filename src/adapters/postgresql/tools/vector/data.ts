@@ -431,7 +431,7 @@ async function handleVectorAddColumn(
     if (inputErr !== null) return inputErr;
 
     const schemaName = parsed.schema ?? "public";
-    const tableName = sanitizeTableName(parsed.table, parsed.schema);
+    const tableName = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     const targetErr = await checkVectorAddColumnTarget(adapter, schemaName, parsed);

@@ -297,13 +297,16 @@ export function reviveBuffers(obj: unknown, depth = 0): unknown {
   if (!isRecord(obj)) return obj;
   const bufData = obj["data"];
   if (obj["type"] === "Buffer" && Array.isArray(bufData)) {
-    const buf = Buffer.alloc(bufData.length);
-    for (let i = 0; i < bufData.length; i++) {
-      const b: unknown = bufData[i];
-      if (typeof b !== "number" || !Number.isInteger(b) || b < 0 || b > 255) return obj;
-      buf[i] = b;
+    const bytes: number[] = [];
+    let allBytes = true;
+    for (const b of bufData as unknown[]) {
+      if (typeof b !== "number" || !Number.isInteger(b) || b < 0 || b > 255) {
+        allBytes = false;
+        break;
+      }
+      bytes.push(b);
     }
-    return buf;
+    if (allBytes) return Buffer.from(bytes);
   }
   let revived: Record<string, unknown> | null = null;
   for (const k in obj) {

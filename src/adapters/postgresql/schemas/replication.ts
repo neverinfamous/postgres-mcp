@@ -138,6 +138,7 @@ export const WalStatusOutputSchema = z
     currentWalFile: z.string().nullable().optional(),
     walStats: z.record(z.string(), z.unknown()).nullable().optional(),
     archiverStats: z.record(z.string(), z.unknown()).nullable().optional(),
+    warnings: z.array(z.string()).optional(),
   })
   .extend(ErrorResponseFields.shape);
 

@@ -101,10 +101,16 @@ async function buildDelimitedExport(
     };
   }
 
+  const hasMoreRows =
+    options.effectiveLimit !== undefined &&
+    result.rows.length > options.effectiveLimit;
+  const rowsToExport = hasMoreRows
+    ? result.rows.slice(0, options.effectiveLimit)
+    : result.rows;
   let charCount = lines.reduce((sum, l) => sum + l.length + 1, 0);
   let exportedRowCount = 0;
   let brokeEarly = false;
-  for (const row of result.rows) {
+  for (const row of rowsToExport) {
     const formatted = headers
       .map((h) => options.formatCell(row[h], options.delim))
       .join(options.delim);
@@ -118,10 +124,7 @@ async function buildDelimitedExport(
   }
 
   let dataStr = lines.join("\n");
-  let isPayloadTruncated =
-    brokeEarly ||
-    (options.effectiveLimit !== undefined &&
-      result.rows.length === options.effectiveLimit);
+  let isPayloadTruncated = brokeEarly || hasMoreRows;
 
   if (dataStr.length > 50000) {
     dataStr =

@@ -288,10 +288,7 @@ async function handleSpatialIndex(
       };
     }
 
-    const qualifiedTable = sanitizeTableName(
-      table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const qualifiedTable = sanitizeTableName(table, schemaName);
     const columnName = sanitizeIdentifier(column);
     const indexName = sanitizeIdentifier(indexNameRaw);
 

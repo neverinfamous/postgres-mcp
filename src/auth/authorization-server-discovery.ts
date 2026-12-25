@@ -143,7 +143,7 @@ export class AuthorizationServerDiscovery {
 
       if (!response.ok) {
         await response.body?.cancel();
-        const safeStatusText = sanitizeLogText(response.statusText.slice(0, 200));
+        const safeStatusText = sanitizeLogText(response.statusText.slice(0, 456)).slice(0, 200);
         throw new Error(
           `HTTP ${response.status.toString()}: ${safeStatusText}`,
         );
@@ -173,7 +173,7 @@ export class AuthorizationServerDiscovery {
       );
       const normalizedActualIssuer = metadata.issuer.replace(/\/+$/, "");
       if (normalizedActualIssuer !== normalizedExpectedIssuer) {
-        const safeActual = sanitizeLogText(normalizedActualIssuer.slice(0, 200));
+        const safeActual = sanitizeLogText(normalizedActualIssuer.slice(0, 456)).slice(0, 200);
         throw new Error(
           `Issuer mismatch: expected ${normalizedExpectedIssuer}, got ${safeActual}`,
         );

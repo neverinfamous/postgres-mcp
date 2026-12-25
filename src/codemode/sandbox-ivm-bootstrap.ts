@@ -111,17 +111,14 @@ ${SANDBOX_POLYFILLS_JS}
 ${SANDBOX_ESC_REDACT_JS}
   const redactPreviewStr = (s) => strReplace(redactEscapedByPrefix(redactEscapedByPrefix(strReplace(strReplace(strReplace(s, CRED_URI_RE, credUriReplacer), AUTH_HDR_RE, "$1 [REDACTED]"), JSON_KEY_RE, jsonKeyReplacer), JSON_ESC_PREFIX_RE, skipSafeEscKey), KV_ESC_PREFIX_RE, null), KV_SECRET_RE, "$1$2[REDACTED]");
 
-  const safeStringify = function(value, redactSensitive) {
+  const safeStringify = function(value) {
     const ancestors = [];
     const ancestorSet = new NativeSet();
     let convertedToOrig = null;
     return nativeJsonStringify(value, function(k, v) {
-      if (redactSensitive && k && regexTest(SENSITIVE_KEY_RE, k) && !regexTest(SAFE_TOKEN_KEYS_RE, k) && v !== undefined && v !== null) {
-        return "[REDACTED]";
-      }
       if (typeof v !== "object" || v === null) {
         if (typeof v === "bigint") return nativeString(v);
-        return typeof v === "string" && redactSensitive ? redactPreviewStr(v) : v;
+        return v;
       }
       while (ancestors.length > 0 && ancestors[ancestors.length - 1] !== this) {
         const popped = callArrayPop(ancestors);
@@ -136,7 +133,7 @@ ${SANDBOX_ESC_REDACT_JS}
       if (callSetHas(ancestorSet, v)) return "[Circular]";
       const proto = nativeGetPrototypeOf(v);
       if (proto !== NativeObjectPrototype && proto !== null && !nativeArrayIsArray(v)) {
-        if (v instanceof NativeError) return { name: v.name, message: redactSensitive ? redactPreviewStr(nativeString(v.message)) : v.message };
+        if (v instanceof NativeError) return { name: v.name, message: v.message };
         if (v instanceof NativeUint8Array && !(NativeBuffer && v instanceof NativeBuffer)) return { type: "Buffer", data: nativeArrayFrom(v) };
         if (v instanceof NativeMap) {
           const obj = nativeObjectFromEntries(nativeApply(nativeMapEntries, v, []));
@@ -272,13 +269,14 @@ ${SANDBOX_ESC_REDACT_JS}
       // Fallback to safeStringify on BigInt/circular/proxy/getter errors
     }
     if (rawStr === undefined) {
-      rawStr = safeStringify(unwrapped, false);
+      rawStr = safeStringify(unwrapped);
     }
     if (rawStr === undefined) {
       return nullProto({ __isIsolateSuccess: true });
     }
     if (rawStr.length > maxSize) {
       const previewSlice = strSlice(redactPreviewStr(strSlice(rawStr, 0, 1256)), 0, 1000) + "...";
+      // [INVARIANT]: Keep O(1) UTF-16 lower bound here to avoid scanning arbitrarily large strings solely for originalSize.
       return nullProto({ __isIsolateSuccess: true, dataJson: buildTruncatedJson(rawStr.length, maxSize, previewSlice) });
     }
     if (rawStr.length * 3 > maxSize) {

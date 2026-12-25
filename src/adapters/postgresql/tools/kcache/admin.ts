@@ -28,25 +28,10 @@ import {
   KcacheResetOutputSchema,
 } from "../../schemas/index.js";
 import {
+  compactZeroRows as compactZeroFields,
   fenceKcacheQueryPreviewRows,
   getKcacheColumnNames,
 } from "./helpers.js";
-
-function compactZeroFields(
-  rows: Record<string, unknown>[],
-  compact: boolean,
-): Record<string, unknown>[] {
-  if (!compact) return rows;
-  return rows.map((row) => {
-    const obj: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(row)) {
-      if (value !== 0 && value !== "0" && value !== "0 bytes") {
-        obj[key] = value;
-      }
-    }
-    return obj;
-  });
-}
 
 /**
  * Enable the pg_stat_kcache extension
@@ -196,7 +181,7 @@ function buildResourceAnalysisSql(
   const ratio = String(1 / thresholdVal);
   return `
     WITH query_metrics AS (
-      SELECT s.queryid, LEFT(s.query, ${String(previewLen)}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
              s.calls, s.total_exec_time as total_time_ms,
              (k.${cols.userTime} + k.${cols.systemTime}) as cpu_time,
              (k.${cols.reads} + k.${cols.writes}) as io_bytes,
@@ -341,6 +326,7 @@ async function handleKcacheResourceAnalysis(
         : 0;
     const rawRows = fenceKcacheQueryPreviewRows(
       rowsWithTotal.map(({ _total_count, ...rest }) => rest),
+      previewLen,
     );
     const effectiveTotalCount = Math.max(totalCount, rawRows.length);
     const rows = compactZeroFields(rawRows, parsed.compact ?? true);

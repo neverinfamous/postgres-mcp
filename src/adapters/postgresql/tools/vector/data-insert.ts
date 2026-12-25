@@ -160,14 +160,18 @@ async function handleVectorInsert(
       parsed.table,
       parsed.schema,
     );
-    const tableName = sanitizeTableName(resolvedTable, resolvedSchema);
+    const schemaName =
+      resolvedSchema !== undefined && resolvedSchema.trim() !== ""
+        ? resolvedSchema
+        : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
     const vectorStr = `[${(parsed.vector ?? []).join(",")}]`;
     const txId = parsed.transactionId ?? getOptionalTxId(params);
 
     // [INVARIANT]: Pre-check inside active txId to avoid aborting the transaction (25P02); defer to catch on auto-commit fast path.
     if (txId !== undefined) {
-      const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+      const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, schemaName, txId);
       if (missing) return { success: false, ...missing };
     }
     const { conflictColumn, conflictValue } = parsed;
@@ -243,7 +247,11 @@ async function handleVectorBatchInsert(
       parsed.table,
       parsed.schema,
     );
-    const tableName = sanitizeTableName(resolvedTable, resolvedSchema);
+    const schemaName =
+      resolvedSchema !== undefined && resolvedSchema.trim() !== ""
+        ? resolvedSchema
+        : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
     const txId = parsed.transactionId ?? getOptionalTxId(params);
 
@@ -255,7 +263,7 @@ async function handleVectorBatchInsert(
 
     // [INVARIANT]: Pre-check inside active txId to avoid aborting the transaction (25P02); defer to catch on auto-commit fast path.
     if (txId !== undefined) {
-      const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+      const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, schemaName, txId);
       if (existenceError !== null) {
         return { success: false, ...existenceError };
       }

@@ -61,8 +61,6 @@ export const defaultToEmpty = (val: unknown): unknown => val ?? {};
 export const toNum = (val: unknown): number | null =>
   val === null || val === undefined ? null : Number(val);
 
-export { coerceNumber } from "../../../../utils/query-helpers.js";
-
 /**
  * Validate that a table/schema exists before executing performance queries.
  * Throws a ValidationError so the handler's catch block routes through

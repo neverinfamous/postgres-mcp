@@ -271,6 +271,24 @@ describe("update-badges script helpers", () => {
       expect(allowed.e2eSkipped).toBe(1);
     });
 
+    it("honors programmatic allowPartial: true even when playwright config has a filter", () => {
+      writeJson(
+        path.join(tempDir, ".test-output", "playwright-results.json"),
+        {
+          config: { grep: "smoke" },
+          suites: [{}],
+          stats: { expected: 12, skipped: 0, unexpected: 0 },
+        },
+      );
+      const allowed = loadBadgeMetrics({
+        rootDir: tempDir,
+        argv: [],
+        allowPartial: true,
+      });
+      expect(allowed.hasE2e).toBe(true);
+      expect(allowed.e2ePassing).toBe(12);
+    });
+
     it("throws in strict mode when neither coverage nor E2E results exist", () => {
       const emptyDir = path.join(parentDir, "empty-repo");
       fs.mkdirSync(emptyDir, { recursive: true });

@@ -116,14 +116,18 @@ async function handleTextSearch(
     if (!resolvedTable) {
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
-    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const txId = getOptionalTxId(params);
 
     const missing = await validateFtsColumns(
       adapter,
       resolvedTable,
       cols,
-      parsed.schema ?? "public",
+      schemaName,
       txId,
     );
     if (missing !== null) {
@@ -213,7 +217,11 @@ async function handleTextRank(
     if (!resolvedTable) {
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
-    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const sanitizedCols = sanitizeIdentifiers(cols);
     const selectCols =
       parsed.select !== undefined && parsed.select.length > 0
@@ -309,7 +317,11 @@ async function handleTextHeadline(
     if (!resolvedTable) {
       throw new ValidationError("Either 'table' or 'tableName' is required");
     }
-    const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     if (!parsed.column || !parsed.query) {
       throw new ValidationError("column and query are required");
     }

@@ -65,12 +65,13 @@ export async function getKcacheColumnNames(
 }
 
 /**
- * [INVARIANT]: Redact SQL literals, strip C0/C1/BiDi control characters, and wrap
- * non-empty `query_preview` values in a single per-response 128-bit nonce XML fence
- * to match `postgres://kcache` parity across all `pg_kcache_*` query tools.
+ * [INVARIANT]: Redact SQL literals, strip C0/C1/BiDi control characters, slice to
+ * `maxLength` (when provided) after redaction, and wrap non-empty `query_preview`
+ * values in a single per-response 128-bit nonce XML fence to match `postgres://kcache`.
  */
 export function fenceKcacheQueryPreviewRows(
   rows: Record<string, unknown>[],
+  maxLength?: number,
 ): Record<string, unknown>[] {
   const nonce = createResponseFenceNonce();
   return rows.map((row) => {
@@ -78,13 +79,30 @@ export function fenceKcacheQueryPreviewRows(
     if (typeof preview !== "string" || preview === "") {
       return row;
     }
+    const redacted = sanitizeLogText(redactPgSqlLiterals(preview));
+    const bounded =
+      maxLength !== undefined && redacted.length > maxLength
+        ? redacted.slice(0, maxLength)
+        : redacted;
     return {
       ...row,
-      query_preview: fenceUntrustedContent(
-        sanitizeLogText(redactPgSqlLiterals(preview)),
-        undefined,
-        nonce,
-      ),
+      query_preview: fenceUntrustedContent(bounded, undefined, nonce),
     };
+  });
+}
+
+export function compactZeroRows(
+  rows: Record<string, unknown>[],
+  compact: boolean,
+): Record<string, unknown>[] {
+  if (!compact) return rows;
+  return rows.map((row) => {
+    const obj: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (value !== 0 && value !== "0" && value !== "0 bytes") {
+        obj[key] = value;
+      }
+    }
+    return obj;
   });
 }

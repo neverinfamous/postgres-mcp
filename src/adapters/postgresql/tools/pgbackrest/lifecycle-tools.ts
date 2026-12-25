@@ -13,7 +13,6 @@ import type {
 } from "../../../../types/index.js";
 import {
   AuthorizationError,
-  QueryError,
   ValidationError,
 } from "../../../../types/index.js";
 import {
@@ -24,9 +23,9 @@ import {
 import { getToolIcons } from "../../../../utils/icons.js";
 import {
   createResponseFenceNonce,
-  fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { assertSafeIoPath } from "../../../../utils/security-utils.js";
 import { assertWriteAllowedInContext } from "../../../../codemode/readonly-context.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
@@ -58,27 +57,6 @@ const PITR_PATTERNS: Record<string, RegExp> = {
   lsn: PITR_LSN_RE,
   name: PITR_NAME_RE,
 };
-
-function fenceCliOutput(
-  raw: string,
-  maxLen: number,
-  nonce: string,
-): string {
-  const clean = sanitizeLogText(raw.trim());
-  return clean === "" ? "" : fenceUntrustedContent(clean, maxLen, nonce);
-}
-
-function assertZeroExit(
-  res: { stdout: string; stderr: string; exitCode: number },
-  action: string,
-): void {
-  if (res.exitCode !== 0) {
-    const detail = sanitizeLogText((res.stderr || res.stdout).trim()).slice(0, 512);
-    throw new QueryError(
-      `pgBackRest ${action} exited with code ${String(res.exitCode)}${detail ? `: ${detail}` : ""}`,
-    );
-  }
-}
 
 function validatePitrTarget(
   targetType: string | undefined,

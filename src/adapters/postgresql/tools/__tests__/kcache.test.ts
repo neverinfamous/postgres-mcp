@@ -238,7 +238,7 @@ describe("Kcache Tools", () => {
       );
 
       expect(mockAdapter.executeQuery).toHaveBeenLastCalledWith(
-        expect.stringContaining("LEFT(s.query, 200)"),
+        expect.stringContaining("LEFT(s.query, 456)"),
       );
     });
   });
@@ -335,7 +335,7 @@ describe("Kcache Tools", () => {
       );
 
       expect(mockAdapter.executeQuery).toHaveBeenLastCalledWith(
-        expect.stringContaining("LEFT(s.query, 300)"),
+        expect.stringContaining("LEFT(s.query, 556)"),
       );
     });
   });

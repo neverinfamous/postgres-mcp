@@ -83,7 +83,11 @@ export function createLikeSearchTool(adapter: PostgresAdapter): ToolDefinition {
             "Either 'table' or 'tableName' is required",
           );
         }
-        const tableName = sanitizeTableName(resolvedTable, parsed.schema);
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
+        const tableName = sanitizeTableName(resolvedTable, schemaName);
         if (!parsed.column || !parsed.pattern) {
           throw new ValidationError("column and pattern are required");
         }

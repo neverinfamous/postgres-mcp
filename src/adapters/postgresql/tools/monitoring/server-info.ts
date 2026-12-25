@@ -12,7 +12,7 @@ import type {
 } from "../../../../types/index.js";
 import { z } from "zod";
 import { readOnly } from "../../../../utils/annotations.js";
-import { asNumber, asString } from "../../../../utils/type-guards.js";
+import { asNumber, asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { redactPgSettingValue } from "../../../../utils/log-sanitizer.js";
@@ -112,8 +112,8 @@ export function createShowSettingsTool(
         const rowTotal = result.rows?.[0]?.["total_count"];
         const rows = (result.rows ?? []).map((row) => {
           const { total_count: _tc, ...rest } = row;
-          const name = asString(row["name"]) ?? "";
-          const setting = asString(row["setting"]);
+          const name = asString(row["name"]);
+          const setting = asOptionalString(row["setting"]);
           return setting === undefined
             ? rest
             : { ...rest, setting: redactPgSettingValue(name, setting) };

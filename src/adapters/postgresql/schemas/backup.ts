@@ -43,7 +43,7 @@ function resolveCopyExportTableQuery(
   }
 
   try {
-    return `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
+    return `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit + 1)}`;
   } catch (err: unknown) {
     ctx.addIssue({
       code: "custom",
@@ -165,7 +165,7 @@ function enforceQueryExportLimit(query: string, effectiveLimit: number): string 
     }
   }
   const inner = hasTrailingSemi ? stripTrailingSemicolonAndComments(trimmed) : trimmed;
-  return `SELECT * FROM (\n${inner}\n) AS _mcp_export LIMIT ${String(effectiveLimit)}`;
+  return `SELECT * FROM (\n${inner}\n) AS _mcp_export LIMIT ${String(effectiveLimit + 1)}`;
 }
 
 /**

@@ -104,7 +104,10 @@ function writeAuditEntry(p: LogInvocationParams): void {
   const authCtx = getAuthContext();
   const safeError =
     p.error !== undefined
-      ? sanitizeLogText(redactPgSqlLiterals(p.error.slice(0, 8192)))
+      ? sanitizeLogText(redactPgSqlLiterals(p.error.slice(0, 8192 + 512))).slice(
+          0,
+          8192,
+        )
       : undefined;
   const subClaim = authCtx?.claims?.sub;
   const clientIdClaim = authCtx?.claims?.client_id;

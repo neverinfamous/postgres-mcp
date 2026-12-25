@@ -239,6 +239,32 @@ describe("getReplicationTools", () => {
       expect(result.walStats.wal_records).toBe(500);
       expect(result.archiverStats.archived_count).toBe(12);
     });
+
+    it("should surface warnings when pg_stat_wal or pg_stat_archiver rejects", async () => {
+      mockAdapter.executeQuery
+        .mockResolvedValueOnce({ rows: [{ is_replica: false }] })
+        .mockResolvedValueOnce({
+          rows: [{ current_lsn: "0/6000000", current_wal_file: "000000010000000000000006" }],
+        })
+        .mockRejectedValueOnce(new Error("permission denied for view pg_stat_wal"))
+        .mockRejectedValueOnce(new Error("relation pg_stat_archiver does not exist"));
+
+      const result = (await findTool("pg_wal_status").handler(
+        {},
+        mockContext,
+      )) as {
+        success: boolean;
+        walStats: null;
+        archiverStats: null;
+        warnings?: string[];
+      };
+      expect(result.success).toBe(true);
+      expect(result.walStats).toBeNull();
+      expect(result.archiverStats).toBeNull();
+      expect(result.warnings).toHaveLength(2);
+      expect(result.warnings?.[0]).toContain("walStats:");
+      expect(result.warnings?.[1]).toContain("archiverStats:");
+    });
   });
 
   describe("pg_wal_receiver", () => {

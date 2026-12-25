@@ -178,14 +178,14 @@ async function computeHealthFingerprint(
   return `${String(health.connected)}|${health.error ?? ""}|${health.version ?? ""}|${dbName}`;
 }
 
-// [BOUNDARY]: Pre-cap at 8192 chars and redact SQL literals before log sanitization.
+// [BOUNDARY]: Redact SQL literals over a +512 lookahead window before capping to 8192 chars.
 function logHealthPollFailure(error: unknown): void {
   const rawError = (
     error instanceof Error ? error.message : String(error)
-  ).slice(0, 8192);
+  ).slice(0, 8192 + 512);
   logger.warn("Health subscription poll failed", {
     module: "RESOURCES",
-    error: sanitizeLogText(redactPgSqlLiterals(rawError)),
+    error: sanitizeLogText(redactPgSqlLiterals(rawError)).slice(0, 8192),
   });
 }
 

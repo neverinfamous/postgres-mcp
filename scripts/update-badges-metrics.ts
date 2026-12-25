@@ -326,7 +326,7 @@ export function loadBadgeMetrics(
                 pw.config?.projects,
               )
             : 0;
-        if (isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
+        if (!allowPartial && isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
           const executedSpecs = pw.suites?.length ?? 0;
           console.warn(
             `Skipping E2E badge update: partial Playwright run (${String(executedSpecs)}/${String(totalSpecs)} specs). Pass --allow-partial to override.`,

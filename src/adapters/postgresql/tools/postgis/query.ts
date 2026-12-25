@@ -51,10 +51,7 @@ async function handlePointInPolygon(
       params ?? {},
     );
     const schemaName = schema ?? "public";
-    const tableName = sanitizeTableName(
-      table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const tableName = sanitizeTableName(table, schemaName);
     const columnName = sanitizeIdentifier(column);
 
     const [typeResult, nonGeomCols] = await Promise.all([
@@ -211,10 +208,7 @@ async function handleDistance(
     const { table, column, point, limit, maxDistance, schema } =
       GeometryDistanceSchema.parse(params);
     const schemaName = schema ?? "public";
-    const tableName = sanitizeTableName(
-      table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const tableName = sanitizeTableName(table, schemaName);
     const limitVal = limit ?? 10;
     if (!Number.isSafeInteger(limitVal) || limitVal <= 0 || limitVal > 1_000) {
       throw new ValidationError("limit must be an integer between 1 and 1000");
@@ -306,10 +300,7 @@ async function handleBuffer(
         ? ` WHERE ${sanitizeWhereClause(parsed.where)}`
         : "";
     const schemaName = parsed.schema ?? "public";
-    const qualifiedTable = sanitizeTableName(
-      parsed.table,
-      schemaName !== "public" ? schemaName : undefined,
-    );
+    const qualifiedTable = sanitizeTableName(parsed.table, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
     const rawLimit = parsed.limit ?? 10;
     if (

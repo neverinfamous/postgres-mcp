@@ -454,7 +454,7 @@ export function tryConsumeQualifiedCompositeCast(
       isWordOrIdent(schemaTok) &&
       dotTok?.kind === "dot" &&
       isWordOrIdent(typeTok) &&
-      schemaTok.lower !== "pg_catalog"
+      tokenIdentValue(schemaTok) !== "pg_catalog"
     ) {
       targets.push({ schema: tokenIdentValue(schemaTok), table: tokenIdentValue(typeTok) });
       return { matched: true, ok: true, endIdx: i + 4 };
@@ -477,7 +477,7 @@ export function tryConsumeQualifiedCompositeCast(
       isWordOrIdent(schemaTok) &&
       dotTok?.kind === "dot" &&
       isWordOrIdent(typeTok) &&
-      schemaTok.lower !== "pg_catalog"
+      tokenIdentValue(schemaTok) !== "pg_catalog"
     ) {
       const inner = scanNested(tokens, targets, i + 2, typeEnd - 4, rparenMap);
       if (!inner.ok) return { matched: true, ok: false, endIdx: rparenIdx };
@@ -487,7 +487,7 @@ export function tryConsumeQualifiedCompositeCast(
   }
 
   const typeTok = tokens[i + 2];
-  if (isWordOrIdent(tok) && tokens[i + 1]?.kind === "dot" && isWordOrIdent(typeTok) && tok.lower !== "pg_catalog") {
+  if (isWordOrIdent(tok) && tokens[i + 1]?.kind === "dot" && isWordOrIdent(typeTok) && tokenIdentValue(tok) !== "pg_catalog") {
     const arr = consumeTrailingTypeArrayTokens(tokens, i + 3, tokens.length);
     if (tokens[arr.endIdx]?.kind === "string") {
       targets.push({ schema: tokenIdentValue(tok), table: tokenIdentValue(typeTok) });

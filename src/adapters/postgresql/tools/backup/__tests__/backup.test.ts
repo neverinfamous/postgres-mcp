@@ -722,19 +722,35 @@ describe("pg_copy_export — text format edge cases", () => {
     expect(result.rowCount).toBe(1);
   });
 
-  it("should mark text format results as truncated when limit matches", async () => {
+  it("should mark text format results as truncated when limit+1 rows returned", async () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
-      rows: Array.from({ length: 500 }, (_, i) => ({ id: i + 1 })),
+      rows: Array.from({ length: 501 }, (_, i) => ({ id: i + 1 })),
     });
 
     const tool = tools.find((t) => t.name === "pg_copy_export")!;
     const result = (await tool.handler(
       { table: "big_table", format: "text" },
       mockContext,
-    )) as { truncated?: boolean; limit?: number };
+    )) as { truncated?: boolean; limit?: number; rowCount?: number };
 
     expect(result.truncated).toBe(true);
     expect(result.limit).toBe(500);
+    expect(result.rowCount).toBe(500);
+  });
+
+  it("should not mark text format results as truncated when row count equals limit exactly", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: Array.from({ length: 500 }, (_, i) => ({ id: i + 1 })),
+    });
+
+    const tool = tools.find((t) => t.name === "pg_copy_export")!;
+    const result = (await tool.handler(
+      { table: "exact_table", format: "text" },
+      mockContext,
+    )) as { truncated?: boolean; rowCount?: number };
+
+    expect(result.truncated).toBeUndefined();
+    expect(result.rowCount).toBe(500);
   });
 
   it("should exclude header when header=false in text format", async () => {
@@ -1128,7 +1144,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'SELECT * FROM "public"."users" LIMIT 500',
+      'SELECT * FROM "public"."users" LIMIT 501',
     );
   });
 
@@ -1149,7 +1165,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      'SELECT * FROM "inventory"."products" LIMIT 500',
+      'SELECT * FROM "inventory"."products" LIMIT 501',
     );
   });
 
@@ -1169,7 +1185,7 @@ describe("pg_copy_export", () => {
     expect(result.rowCount).toBe(1);
     // Default limit of 500 is applied to custom queries too
     expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      "SELECT * FROM (\nSELECT 1 as id\n) AS _mcp_export LIMIT 500",
+      "SELECT * FROM (\nSELECT 1 as id\n) AS _mcp_export LIMIT 501",
     );
   });
 
