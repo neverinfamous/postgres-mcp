@@ -52,7 +52,6 @@ export function getAdminTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators
 export {
   createVacuumTool,
   createVacuumAnalyzeTool,

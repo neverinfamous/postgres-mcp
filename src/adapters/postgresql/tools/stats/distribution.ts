@@ -362,9 +362,6 @@ async function handleStatsDistribution(
   }
 }
 
-/**
- * Distribution analysis with histogram
- */
 export function createStatsDistributionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

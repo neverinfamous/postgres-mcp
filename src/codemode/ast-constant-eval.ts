@@ -1,9 +1,8 @@
 /**
  * postgres-mcp - Code Mode AST Static String & Scope Binding Evaluator
  *
- * [INTENT]: Extracted from `ast-validator.ts` to keep the AST security validator
- * comfortably under the 500-line ceiling while preserving constant propagation
- * and separate function-vs-block lexical undo tracking for `var`/`let`/`const`.
+ * [INTENT]: Static string expression evaluation and constant propagation with
+ * separate function-vs-block lexical undo tracking for `var`/`let`/`const`.
  */
 
 import { isRecord } from "../utils/type-guards.js";

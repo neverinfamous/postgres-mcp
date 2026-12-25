@@ -235,9 +235,6 @@ async function handleStatsSampling(
   }
 }
 
-/**
- * Random sampling
- */
 export function createStatsSamplingTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

@@ -99,16 +99,17 @@ export async function getPartmanSchema(
 }
 
 /**
- * Ensure the 'partman' schema alias exists when pg_partman is installed in 'public'.
+ * Ensure the 'partman' schema alias exists when pg_partman is installed outside 'partman'.
  *
  * pg_partman's partition_data_time function contains a hardcoded fully-qualified
  * call to 'partman.check_control_type(...)'. When pg_partman is installed in
- * the 'public' schema (the default for newer versions), this fails with
- * 'schema "partman" does not exist'. Since the reference is fully-qualified,
- * SET search_path cannot resolve it.
+ * another schema (e.g. 'public'), this fails with 'schema "partman" does not exist'.
+ * Since the reference is fully-qualified, SET search_path cannot resolve it.
  *
- * This function creates the 'partman' schema if needed and adds a thin wrapper
- * function that delegates to `${partmanSchema}.check_control_type()` for any non-`partman` installation schema.
+ * [SIDE-EFFECT]: Executes `CREATE SCHEMA IF NOT EXISTS partman` and
+ * `CREATE OR REPLACE FUNCTION partman.check_control_type(...)` delegating to
+ * `${partmanSchema}.check_control_type()`; swallows permission errors so the
+ * caller's `CALL` surfaces the failure directly.
  */
 export async function ensurePartmanSchemaAlias(
   adapter: PostgresAdapter,

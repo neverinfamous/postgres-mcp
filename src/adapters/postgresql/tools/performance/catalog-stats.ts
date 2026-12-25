@@ -56,6 +56,7 @@ function parseStatsTarget(parsed: {
     schema = parts[0];
     table = parts[1];
   }
+  // [BOUNDARY]: `limit: 0` is a sentinel capped at 100 (matching resolveIndexLimit/resolveCatalogLimit).
   const rawLimit = Number(parsed.limit);
   const userLimit =
     parsed.limit === undefined || Number.isNaN(rawLimit)

@@ -140,6 +140,7 @@ export class TokenValidator {
       } catch {
         customFetchSym = undefined;
       }
+      // [INVARIANT]: Fail closed when jose.customFetch is unavailable so unguarded fetch cannot bypass DNS-pinned JWKS SSRF checks.
       if (typeof customFetchSym !== "symbol") {
         throw new JwksFetchError(
           "jose.customFetch symbol is unavailable; refusing unguarded JWKS fetch",

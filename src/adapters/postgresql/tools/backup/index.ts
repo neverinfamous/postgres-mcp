@@ -54,7 +54,6 @@ export function getBackupTools(
   ];
 }
 
-// Re-export individual tool creators
 export {
   createDumpTableTool,
   createDumpSchemaTool,

@@ -106,7 +106,7 @@ function preprocessPartmanParams(input: unknown): unknown {
     result["retentionKeepTable"] = result["keepTable"];
   }
 
-  // Auto-prefix public. for parentTable when no schema specified
+  // [INVARIANT]: Unqualified `parentTable` defaults to `public.` so OAuth `schema:public` authorization and `pg_inherits` lookups stay aligned.
   if (
     typeof result["parentTable"] === "string" &&
     result["parentTable"].trim() !== "" &&

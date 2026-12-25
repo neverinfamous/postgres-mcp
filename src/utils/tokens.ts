@@ -193,8 +193,9 @@ const MAX_ERROR_FENCE_CHARS = 4096;
 
 /**
  * Estimate compact JSON output tokens for a tool result including the `_meta` envelope.
- * [INVARIANT]: Folds the 27/28-byte `_meta` envelope before dividing by 3 to match
- * `stringifyWithTokenEstimate()` and avoid +1 `Math.ceil` drift when `bytes % 3 !== 0`.
+ * [INVARIANT]: Folds the compact 27/28-byte `_meta` envelope before dividing by 3
+ * (same envelope-folding pattern as `stringifyWithTokenEstimate()`, without its pretty-print whitespace)
+ * to avoid +1 `Math.ceil` drift when `bytes % 3 !== 0`.
  */
 export function estimateToolResultTokens(result: unknown): number | undefined {
   if (result === undefined) return undefined;

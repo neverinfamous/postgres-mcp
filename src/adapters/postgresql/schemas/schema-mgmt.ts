@@ -97,7 +97,7 @@ export const CreateSequenceSchemaBase = z.object({
 
 /**
  * Extract schema from dotted name format (e.g., "myschema.myname" → schema="myschema", name="myname").
- * Shared across all schema-mgmt preprocessing functions.
+ * Shared by the sequence/view create and drop preprocessors.
  */
 function extractSchemaFromDottedName(
   result: Record<string, unknown>,

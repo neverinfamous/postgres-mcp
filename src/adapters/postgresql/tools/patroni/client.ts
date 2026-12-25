@@ -178,7 +178,7 @@ export async function patroniRequest(
   }
 
   const rawText = resp.bodyText || resp.statusText;
-  // Redact/sanitize raw text prior to slicing so no nonce fence tag can be truncated mid-tag.
+  // Slice raw text before redaction to bound log-sanitizer work, then cap the error message.
   const detail = sanitizeLogText(rawText.slice(0, 512)).slice(0, 256);
   throw new ConnectionError(
     `Patroni API ${params.method} ${params.path} returned HTTP ${String(resp.statusCode)}: ${detail}`,

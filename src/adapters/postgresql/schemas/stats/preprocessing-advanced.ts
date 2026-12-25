@@ -41,8 +41,8 @@ function normalizeTimeSeriesInterval(raw: string): string {
  * - Extract interval unit from PostgreSQL-style intervals ('1 day' → 'day', '2 hours' → 'hour')
  * - Normalize to lowercase
  * - Handle shorthands: daily→day, hourly→hour, weekly→week, monthly→month
- * - Alias: column → valueColumn, time → timeColumn
- * - Alias: tableName → table
+ * - Aliases: column/value → valueColumn, time → timeColumn, bucket → interval, filter → where, tableName → table
+ * - Strict numeric coercion for limit/groupLimit
  * - Default interval to 'day' if not provided
  */
 export function preprocessTimeSeriesParams(input: unknown): unknown {

@@ -1,3 +1,7 @@
+/**
+ * [INTENT]: Runs Vitest benchmark suites sequentially and appends JSONL records to `docs/benchmarks.jsonl`.
+ * [SIDE-EFFECT]: Spawns Vitest, writes benchmark history, and auto-commits unless `--no-commit` is passed.
+ */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';

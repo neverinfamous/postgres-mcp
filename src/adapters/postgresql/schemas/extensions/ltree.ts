@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - ltree Extension Schemas
  *
- * Input validation and output schemas for ltree tools.
+ * Input validation schemas for ltree tools (output schemas re-exported from `./ltree-output.ts`).
  */
 
 import { z } from "zod";

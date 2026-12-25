@@ -109,6 +109,7 @@ export function buildPostgresToolDefinitions(
     ...getPgBackRestTools(adapter),
     ...getCodeModeTools(adapter),
   ];
+  // [INVARIANT]: Populate monotonic OAuth scope metadata before returning definitions.
   registerToolScopeMetadata(tools);
   return tools;
 }

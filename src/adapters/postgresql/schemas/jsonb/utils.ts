@@ -4,7 +4,7 @@
  * Path normalization, preprocessing, and helper functions for JSONB operations.
  *
  * PATH FORMAT NORMALIZATION:
- * All tools now accept BOTH formats for paths:
+ * All tools accept BOTH formats for paths:
  * - STRING: 'a.b[0]' or 'a.b.0' (dot notation)
  * - ARRAY: ['a', 'b', '0']
  */
@@ -163,19 +163,19 @@ export function exceedsJsonBracketDepth(raw: string, maxDepth: number): boolean 
     if (inString) {
       if (escaped) {
         escaped = false;
-      } else if (ch === 92) {
+      } else if (ch === 92) { // '\\'
         escaped = true;
-      } else if (ch === 34) {
+      } else if (ch === 34) { // '"'
         inString = false;
       }
       continue;
     }
-    if (ch === 34) {
+    if (ch === 34) { // '"'
       inString = true;
-    } else if (ch === 123 || ch === 91) {
+    } else if (ch === 123 || ch === 91) { // '{' or '['
       depth++;
       if (depth > maxDepth) return true;
-    } else if (ch === 125 || ch === 93) {
+    } else if (ch === 125 || ch === 93) { // '}' or ']'
       if (depth > 0) depth--;
     }
   }
@@ -232,7 +232,7 @@ export function parseJsonbValue(value: unknown): unknown {
 /**
  * Preprocess JSONB tool parameters to normalize common input patterns.
  * Handles aliases and schema.table format parsing.
- * Exported so tools can apply it in their handlers.
+ * Exported for `jsonb/{basic,basic-extra,advanced,pretty}.ts` `z.preprocess(...)` wrappers.
  *
  * SPLIT SCHEMA PATTERN:
  * - Schema modules (`jsonb/{basic,basic-extra,advanced,pretty}.ts`) wrap refined handler schemas with `z.preprocess(preprocessJsonbParams, ...)` and export `Jsonb*Schema` for handlers, while plain `z.object()` `*SchemaBase` exports remain un-preprocessed for MCP inputSchema visibility.

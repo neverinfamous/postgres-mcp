@@ -312,7 +312,7 @@ const GeocodeSchemaStrict = GeocodeSchemaBase.extend({
 });
 
 /**
- * Preprocess geocode point to support aliases
+ * Preprocess geocode parameters (`latitude`, `lon`, `longitude`) to support `lat`/`lng` aliases
  */
 function preprocessGeocodeParams(input: unknown): unknown {
   if (!isRecord(input)) {

@@ -25,7 +25,6 @@ import {
   RoleGrantSchema,
   RoleAssignSchemaBase,
   RoleAssignSchema,
-  // Output schemas
   RoleGrantsOutputSchema,
   RoleGrantOutputSchema,
   RoleAssignOutputSchema,

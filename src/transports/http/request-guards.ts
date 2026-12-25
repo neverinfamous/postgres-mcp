@@ -1,9 +1,8 @@
 /**
  * postgres-mcp - HTTP Transport Request Guards
  *
- * [INTENT]: Standalone auth, rate-limit, and body-length guard helpers extracted
- * from HttpTransport (`./server.ts`) to keep the transport class concise and
- * maintain shallow control-flow nesting.
+ * [INTENT]: Standalone auth, rate-limit, and Content-Length guard helpers for
+ * HttpTransport (`./server.ts`).
  */
 
 import type { IncomingMessage, ServerResponse } from "node:http";

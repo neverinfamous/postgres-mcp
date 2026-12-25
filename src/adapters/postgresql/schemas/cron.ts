@@ -35,7 +35,7 @@ function validateIntervalSchedule(schedule: string): string | undefined {
     return `Invalid interval schedule: "${schedule}". pg_cron interval syntax only supports 1-59 seconds. For ${minuteEquivalent}, use standard cron syntax instead (e.g., "* * * * *" for every minute, "*/5 * * * *" for every 5 minutes).`;
   }
 
-  return undefined; // Valid interval
+  return undefined;
 }
 
 /**

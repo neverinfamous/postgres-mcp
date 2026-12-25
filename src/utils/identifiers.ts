@@ -5,7 +5,7 @@
  * to prevent SQL injection attacks via identifier interpolation.
  *
  * PostgreSQL identifier rules:
- * - Must start with a letter (a-z) or underscore (_)
+ * - Must start with a letter (a-z, A-Z) or underscore (_)
  * - Can contain letters, digits (0-9), underscores, and dollar signs ($)
  * - Maximum length: 63 bytes (NAMEDATALEN - 1)
  * - Case-insensitive unless quoted

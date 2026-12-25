@@ -52,7 +52,7 @@ export async function createAuthContext(
 
 /**
  * Validate authentication and authorization (middleware variant).
- * Uses config object for Express middleware chaining.
+ * Uses middleware-style config objects (native Node HTTP, not Express).
  * For transport-agnostic usage, see validateAuth in transport-agnostic.ts.
  */
 export async function validateAuth(

@@ -27,7 +27,6 @@ import {
   RoleDropSchema,
   RoleAttributesSchemaBase,
   RoleAttributesSchema,
-  // Output schemas
   RoleListOutputSchema,
   RoleCreateOutputSchema,
   RoleDropOutputSchema,

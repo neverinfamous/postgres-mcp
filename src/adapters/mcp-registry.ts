@@ -1,3 +1,7 @@
+/**
+ * [INTENT]: MCP tool/resource registration with pre-dispatch input bounds,
+ * OAuth scope enforcement, nonce fencing, and private cache defaults.
+ */
 import {
   ProtocolError,
   ProtocolErrorCode,

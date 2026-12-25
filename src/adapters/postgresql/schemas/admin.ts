@@ -171,7 +171,7 @@ export const ReindexSchemaBase = z.object({
   concurrently: z.boolean().optional().describe("Reindex concurrently"),
 });
 
-// Preprocess schema for handlers (resolves aliases, name is now optional for database target)
+// Preprocess schema for handlers (resolves aliases; name is optional for database target)
 export const ReindexSchema = z
   .preprocess(
     preprocessReindexParams,

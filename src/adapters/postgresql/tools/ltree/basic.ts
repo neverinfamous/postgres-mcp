@@ -309,8 +309,7 @@ function createLtreeLcaTool(adapter: PostgresAdapter): ToolDefinition {
           );
         }
 
-        // If all paths are identical, the LCA is the path itself
-        // (Postgres lca() natively returns the parent if given identical paths)
+        // [INVARIANT]: If all paths are identical, return the path itself (Postgres lca() returns the parent for identical paths).
         const allIdentical = paths.every((p) => p === paths[0]);
         if (allIdentical) {
           await adapter.executeQuery(`SELECT $1::ltree`, [paths[0]]);

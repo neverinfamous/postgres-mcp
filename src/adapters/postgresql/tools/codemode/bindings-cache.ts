@@ -3,8 +3,8 @@
  *
  * [INTENT]: Memoizes `createPgApi(adapter).createSandboxBindings()` and
  * `enforceReadonly()` per `(adapter, isReadonlyExec)` in a `WeakMap` keyed by
- * enabled tool names and `auditInterceptor` identity, avoiding ~320-closure
- * rebuilds on every `pg_execute_code` call.
+ * `adapter` (invalidated when tool names, enabled tool names, or `auditInterceptor`
+ * identity change), avoiding ~320-closure rebuilds on every `pg_execute_code` call.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

@@ -58,7 +58,8 @@ export function parseVector(vecStr: unknown): number[] | null {
 }
 
 /**
- * Truncate a vector for display, showing first/last N values.
+ * Truncate a vector for display, showing up to `maxDisplay` total elements
+ * (`floor(maxDisplay / 2)` from each end, or the first element when `maxDisplay === 1`).
  * For vectors <= maxDisplay, returns the full vector.
  */
 export function truncateVector(
@@ -87,7 +88,7 @@ export function truncateVector(
 
 /**
  * Two-step existence check: column first (fast path), then table to disambiguate missing table vs column.
- * Returns null if both exist, or {error, suggestion} if either is missing.
+ * Returns null if both exist, or `{ error, code, category, suggestion, recoverable }` if either is missing.
  */
 export async function checkTableAndColumn(
   adapter: PostgresAdapter,

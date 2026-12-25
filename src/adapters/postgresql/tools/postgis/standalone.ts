@@ -20,7 +20,6 @@ import {
   GeometryIntersectionSchema,
   GeometryTransformSchemaBase,
   GeometryTransformSchema,
-  // Output schemas
   GeometryBufferOutputSchema,
   GeometryIntersectionOutputSchema,
   GeometryTransformOutputSchema,

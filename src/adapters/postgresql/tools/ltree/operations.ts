@@ -31,7 +31,6 @@ import {
   LtreeConvertColumnSchemaBase,
   LtreeIndexSchema,
   LtreeIndexSchemaBase,
-  // Output schemas
   LtreeMatchOutputSchema,
   LtreeConvertColumnOutputSchema,
   LtreeCreateIndexOutputSchema,

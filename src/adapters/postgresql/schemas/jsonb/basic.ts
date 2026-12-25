@@ -5,7 +5,7 @@
  *
  * DUAL-SCHEMA PATTERN:
  * Base schemas are exported for MCP (visible parameters).
- * Preprocessed handler schemas (`Jsonb*Schema`) wrap `preprocessJsonbParams` from `./utils.ts` to normalize inputs.
+ * Preprocessed handler schemas (`Jsonb*Schema`) wrap `preprocessJsonbParams` from `./utils.js` to normalize inputs.
  * This ensures MCP clients see parameters while handlers get normalized data.
  */
 

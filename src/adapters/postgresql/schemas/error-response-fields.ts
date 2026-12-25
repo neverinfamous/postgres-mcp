@@ -11,7 +11,10 @@ import { z } from "zod";
 /**
  * Standard error response fields returned by formatHandlerErrorResponse().
  * Merge this into every output schema:
- *   export const MyOutputSchema = z.object({ ... }).extend(ErrorResponseFields.shape);
+ * @example
+ * ```ts
+ * export const MyOutputSchema = z.object({ ... }).extend(ErrorResponseFields.shape);
+ * ```
  */
 export const ErrorResponseFields = z.object({
   success: z

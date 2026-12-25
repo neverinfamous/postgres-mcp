@@ -35,7 +35,6 @@ import {
   PgcryptoCryptSchemaBase,
   PgcryptoCryptSchema,
   assertBoundedCryptSaltCost,
-  // Output schemas
   PgcryptoCreateExtensionOutputSchema,
   PgcryptoHashOutputSchema,
   PgcryptoHmacOutputSchema,
@@ -360,6 +359,7 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
         if (typeof salt !== "string") {
           throw new ValidationError("Salt is required");
         }
+        // [BOUNDARY]: Enforce CPU work-factor caps on bcrypt/xdes/SHA salts before calling PostgreSQL crypt().
         const costError = assertBoundedCryptSaltCost(salt);
         if (costError !== null) {
           throw new ValidationError(costError);

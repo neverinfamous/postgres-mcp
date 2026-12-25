@@ -8,9 +8,6 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../../../schemas/error-response-fields.js";
 
-// ============== OUTPUT SCHEMAS (MCP 2025-11-25 structuredContent) ==============
-
-// Field schema for query results
 const FieldSchema = z.object({
   name: z.string().describe("Column name"),
   dataTypeID: z.number().optional().describe("PostgreSQL data type OID"),

@@ -252,7 +252,7 @@ function parsePathExistenceFilter(
  * - _id match: 32-char hex string → WHERE _id = $1
  * - JSON object: single-key equality, multi-key `@>` containment, `$gt`/`$gte`/`$lt`/`$lte`/`$ne`/`$in`/`$nin` operators
  * - Field equality: name=Alice → WHERE doc->>'name' = $1
- * - JSON path existence: $.name → WHERE doc ? $1, array paths (`$.items[0]`, `$.items[*]`) → `jsonb_path_exists`
+ * - JSON path existence: $.name → WHERE doc ? $1, nested dot paths (`$.a.b`) → `jsonb_extract_path_text(doc, ...) IS NOT NULL`, array paths (`$.items[0]`, `$.items[*]`) → `jsonb_path_exists`
  */
 export function parseDocFilter(filter: string, paramOffset = 0): FilterClause {
   if (/^[a-f0-9]{32}$/i.test(filter)) {

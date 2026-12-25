@@ -37,8 +37,7 @@ let cachedAllToolNames: string[] | null = null;
 let toolToGroupMap: Map<string, ToolGroup> | null = null;
 
 /**
- * Default tool groups and their member tools.
- * This serves as the canonical mapping of tools to groups.
+ * Canonical tool groups (`TOOL_GROUPS`) and meta-groups (`META_GROUPS`) re-exported from `tool-constants.ts`.
  */
 export { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";
 import { TOOL_GROUPS, META_GROUPS } from "./tool-constants.js";

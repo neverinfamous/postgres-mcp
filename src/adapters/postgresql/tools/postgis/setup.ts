@@ -28,7 +28,6 @@ import {
   GeometryColumnSchema,
   SpatialIndexSchemaBase,
   SpatialIndexSchema,
-  // Output schemas
   PostgisCreateExtensionOutputSchema,
   GeometryColumnOutputSchema,
   SpatialIndexOutputSchema,

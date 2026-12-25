@@ -18,13 +18,10 @@ import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
-  // Base schemas for MCP visibility
   StatsDescriptiveSchemaBase,
   StatsPercentilesSchemaBase,
-  // Preprocessed schemas for handler parsing
   StatsDescriptiveSchema,
   StatsPercentilesSchema,
-  // Output schemas for MCP structured content
   DescriptiveOutputSchema,
   PercentilesOutputSchema,
 } from "../../schemas/index.js";
@@ -199,7 +196,7 @@ export function createStatsDescriptiveTool(
   return {
     name: "pg_stats_descriptive",
     description:
-      "Calculate descriptive statistics (count, min, max, avg, stddev, variance, sum) for a numeric column. With groupBy, returns statistics per category bounded by limit (default: 100, max: 1000; sets truncated: true when capped).",
+      "Calculate descriptive statistics (count, min, max, avg, stddev, variance, sum, mode) for a numeric column. With groupBy, returns statistics per category bounded by limit (default: 100, max: 1000; sets truncated: true when capped).",
     group: "stats",
     inputSchema: StatsDescriptiveSchemaBase.partial(),
     outputSchema: DescriptiveOutputSchema,
@@ -343,9 +340,6 @@ async function handleStatsPercentiles(
   }
 }
 
-/**
- * Calculate percentiles
- */
 export function createStatsPercentilesTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

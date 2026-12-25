@@ -256,9 +256,6 @@ function handleTextSentiment(params: unknown): Promise<unknown> {
   }
 }
 
-/**
- * Basic sentiment analysis using word matching
- */
 export function createTextSentimentTool(
   _adapter: PostgresAdapter,
 ): ToolDefinition {

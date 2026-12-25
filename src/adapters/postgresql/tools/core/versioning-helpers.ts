@@ -72,6 +72,10 @@ export function buildParameterizedFilter(
   };
 }
 
+/**
+ * [INVARIANT]: Excludes `versionColumn` from `data` assignments and increments it
+ * via `COALESCE(..., 0) + 1` to stay aligned with the `OLD`-based trigger in `versioning.ts`.
+ */
 export function buildParameterizedSetClause(
   data: Record<string, unknown>,
   versionColumn: string,

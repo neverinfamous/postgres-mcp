@@ -281,7 +281,7 @@ function preprocessCountParams(input: unknown): unknown {
   return result;
 }
 
-// Internal parsing schema — narrows params to unknown[] (base schema uses z.unknown() for MCP JSON Schema compatibility)
+// Internal parsing schema — narrows params to unknown[] and omits the `name` alias folded into `table` by preprocessTableParams
 const CountParseSchema = z.object({
   table: z
     .string()
@@ -345,7 +345,7 @@ export const ExistsSchemaBase = z.object({
   filter: z.string().optional().describe("Alias for where"),
 });
 
-// Internal parsing schema — narrows params to unknown[] (base schema uses z.unknown() for MCP JSON Schema compatibility)
+// Internal parsing schema — narrows params to unknown[] and omits the `name` alias folded into `table` by preprocessTableParams
 const ExistsParseSchema = z.object({
   table: z
     .string()

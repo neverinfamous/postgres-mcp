@@ -180,6 +180,11 @@ async function verifyAggregateTarget(
         `Invalid qualified table name "${table}". Expected "schema.table".`,
       );
     }
+    if (schema !== undefined && schema !== parts[0]) {
+      throw new ValidationError(
+        `Conflicting schema "${schema}" and qualified table "${table}".`,
+      );
+    }
     resolvedSchema = parts[0];
     resolvedTable = parts[1];
   }

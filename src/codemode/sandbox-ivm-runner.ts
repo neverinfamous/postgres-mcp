@@ -1,5 +1,6 @@
 /**
  * postgres-mcp - V8 Isolate Lifecycle & Result Parsing Helpers
+ * [INVARIANT]: Fails closed on snapshot fallback and unconditionally disposes isolates/refs on teardown.
  */
 
 import type ivm from "isolated-vm";

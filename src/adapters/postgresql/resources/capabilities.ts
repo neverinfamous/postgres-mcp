@@ -318,7 +318,7 @@ export function createCapabilitiesResource(
         (sum, list) => sum + list.length,
         0,
       );
-      // 3 server-level static resources (help, audit, metrics) + 2 templates (help/{group}, table/{name}),
+      // [INVARIANT]: 3 server-level static resources (help, audit, metrics) + 2 templates (help/{group}, table/{name}),
       // matching src/cli/commands.ts.
       const SERVER_RESOURCE_OVERHEAD = 5;
       const nonce = createResponseFenceNonce();

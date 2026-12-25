@@ -1,7 +1,7 @@
 /**
  * PostgreSQL Core Tools - Utility Operations
  *
- * Lightweight table utilities: count, exists, truncate.
+ * Lightweight table utilities: count, exists, truncate (plus pg_upsert/pg_batch_insert bundled via `./convenience.js`).
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

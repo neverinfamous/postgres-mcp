@@ -18,11 +18,8 @@ import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
-  // Base schemas for MCP visibility
   StatsTimeSeriesSchemaBase,
-  // Preprocessed schemas for handler parsing
   StatsTimeSeriesSchema,
-  // Output schemas for MCP structured content
   TimeSeriesOutputSchema,
 } from "../../schemas/index.js";
 

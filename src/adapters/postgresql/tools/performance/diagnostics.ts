@@ -72,6 +72,7 @@ async function handleDiagnose(
     ) {
       await assertDiagnoseSchemaExists(adapter, schema);
     }
+    // [INTENT]: Exclude `diskUsage` (always "healthy") so it does not skew the overallScore average.
     const sections = [
       slowQueries,
       blockingLocks,

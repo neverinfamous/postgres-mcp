@@ -241,7 +241,7 @@ export function createCronUnscheduleTool(
           });
         }
 
-        // Use explicit type casting to ensure correct pg_cron function overload:
+        // [INVARIANT]: Use explicit type casting to ensure correct pg_cron function overload:
         // - cron.unschedule(bigint) works for both active and inactive jobs
         // - cron.unschedule(text) only finds active jobs by name
         let sql: string;

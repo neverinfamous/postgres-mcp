@@ -48,8 +48,8 @@ export async function getKcacheColumnNames(
     return {
       userTime: "exec_user_time",
       systemTime: "exec_system_time",
-      reads: "exec_reads", // function returns bytes, not blocks
-      writes: "exec_writes", // function returns bytes, not blocks
+      reads: "exec_reads",
+      writes: "exec_writes",
       minflts: "exec_minflts",
       majflts: "exec_majflts",
     };

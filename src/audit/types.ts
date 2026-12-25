@@ -34,7 +34,7 @@ export interface AuditEntry {
   /** OAuth scope required for this tool */
   scope: string;
 
-  /** OAuth subject claim — null when OAuth is not configured, omitted for compact read entries */
+  /** OAuth subject claim (falls back to client_id when sub is absent/blank) — null when OAuth is not configured, omitted for compact read entries */
   user?: string | null | undefined;
 
   /** All scopes present on the calling token — omitted for compact read entries */

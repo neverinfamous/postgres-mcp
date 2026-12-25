@@ -59,9 +59,6 @@ import {
   StatsSamplingSchema,
 } from "../../schemas/index.js";
 
-/**
- * Get all statistics tools
- */
 export function getStatsTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createStatsDescriptiveTool(adapter),

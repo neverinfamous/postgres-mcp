@@ -86,6 +86,7 @@ function processCascadeEdge(
   const nextPath = [...current.path, refQName];
   const nextDepth = current.depth + 1;
 
+  // [INVARIANT]: Already-visited CASCADE targets are still pushed and counted for multi-path visibility while skipping re-enqueue to prevent cycles.
   if (action === "CASCADE") {
     visited.add(refQName);
     stats.cascadeActions++;

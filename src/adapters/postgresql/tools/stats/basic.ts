@@ -18,13 +18,10 @@ import { ValidationError } from "../../../../types/errors.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { sanitizeWhereClause } from "../../../../utils/where-clause.js";
 import {
-  // Base schemas for MCP visibility
   StatsCorrelationSchemaBase,
   StatsRegressionSchemaBase,
-  // Preprocessed schemas for handler parsing
   StatsCorrelationSchema,
   StatsRegressionSchema,
-  // Output schemas for MCP structured content
   CorrelationOutputSchema,
   RegressionOutputSchema,
 } from "../../schemas/index.js";
@@ -192,9 +189,6 @@ async function handleStatsCorrelation(
   }
 }
 
-/**
- * Correlation analysis
- */
 export function createStatsCorrelationTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -372,9 +366,6 @@ async function handleStatsRegression(
   }
 }
 
-/**
- * Linear regression
- */
 export function createStatsRegressionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

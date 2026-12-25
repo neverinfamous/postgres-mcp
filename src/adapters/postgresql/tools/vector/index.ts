@@ -30,7 +30,6 @@ import {
   createVectorValidateTool,
 } from "./aggregate.js";
 
-// Cluster analysis
 import { createVectorClusterTool } from "./cluster.js";
 
 // Search & analysis operations

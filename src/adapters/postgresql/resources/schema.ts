@@ -65,7 +65,7 @@ export function createSchemaResource(
 
       const schema = fenceSchemaInfo(rawSchema);
       const rawTables = rawSchema.tables ?? [];
-      // Enhance already-cloned tables in place with statsStale (keyed on raw names pre-fencing)
+      // [INVARIANT]: Enhance already-cloned tables in place with statsStale (keyed on raw names pre-fencing)
       for (let i = 0; i < schema.tables.length; i++) {
         const table = schema.tables[i];
         if (!table) continue;

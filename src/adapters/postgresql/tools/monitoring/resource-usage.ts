@@ -46,6 +46,7 @@ async function fetchSystemHealthQueries(
 }> {
   const [bgWriter, checkpoints, connections, buffers, activity] =
     await Promise.all([
+      // [BOUNDARY]: PG 17+ (`server_version_num >= 170000`) moved checkpoint counters from `pg_stat_bgwriter` to `pg_stat_checkpointer`.
       isPg17Plus
         ? adapter.executeQuery(`
             SELECT buffers_clean, maxwritten_clean, buffers_alloc

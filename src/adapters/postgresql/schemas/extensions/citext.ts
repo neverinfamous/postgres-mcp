@@ -112,7 +112,7 @@ export const CitextConvertColumnSchemaBase = z.object({
 });
 
 /**
- * Transformed schema for converting a text column to citext.
+ * Transformed schema for converting a text column from/to citext.
  * Resolves aliases, parses schema.table format, and validates required fields.
  */
 export const CitextConvertColumnSchema = z

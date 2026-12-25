@@ -204,7 +204,7 @@ async function handleCitextConvertColumn(
   const trimmedToType = toType.trim();
   if (!ALLOWED_CITEXT_TARGET_TYPE_RE.test(trimmedToType)) {
     throw new ValidationError(
-      `Invalid target type "${toType}". Allowed types: citext, text, varchar, character varying`,
+      `Invalid target type "${toType}". Allowed types: citext, text, varchar, varchar(N), character varying, character varying(N)`,
       { code: "INVALID_TARGET_TYPE" },
     );
   }

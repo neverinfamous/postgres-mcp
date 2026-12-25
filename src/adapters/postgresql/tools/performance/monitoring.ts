@@ -59,6 +59,7 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
 
         const showBlocked = parsed.showBlocked === true;
         const rawLimit = parsed.limit;
+        // [BOUNDARY]: `limit: 0` is a sentinel capped at 100.
         const userLimit =
           rawLimit === undefined ? 100 : rawLimit === 0 ? null : rawLimit;
         const limit = userLimit === null ? 100 : Math.min(userLimit, 100);

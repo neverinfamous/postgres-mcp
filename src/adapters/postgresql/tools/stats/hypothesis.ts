@@ -250,9 +250,6 @@ async function handleStatsHypothesis(
   }
 }
 
-/**
- * Hypothesis testing (t-test or z-test)
- */
 export function createStatsHypothesisTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

@@ -53,6 +53,7 @@ export function createSeqScanTablesTool(
         const minScans = Math.max(0, rawMinScans);
 
         const rawLimit = parsed.limit ?? 20;
+        // [BOUNDARY]: Non-positive `limit` values cap at 100 rather than returning 0 or unbounded rows.
         const limit = rawLimit <= 0 ? 100 : Math.min(rawLimit, 100);
 
         let whereClause = `seq_scan > ${String(minScans)}`;
