@@ -185,7 +185,32 @@ function resolveValidatedMetricsPort(
   return metricsPort;
 }
 
-/** [BOUNDARY]: Validates CLI/env options and enforces fail-closed HTTP bind safety (`assertHttpBindIsSafe` when OAuth is off) before DB connect. */
+function assertStdioMetricsBindIsSafe(
+  options: CliOptions,
+  metricsExport: boolean | "prometheus",
+  metricsPort: number | undefined,
+  env: NodeJS.ProcessEnv,
+): void {
+  const stdioMetrics = buildStdioMetricsOptions(
+    options,
+    metricsExport,
+    metricsPort,
+    env,
+  );
+  assertHttpBindIsSafe({
+    host: stdioMetrics.metricsHost ?? "127.0.0.1",
+    allowUnauthenticatedNetwork:
+      parseStrictEnvBoolean(
+        env["MCP_ALLOW_UNAUTHENTICATED_NETWORK"],
+        "MCP_ALLOW_UNAUTHENTICATED_NETWORK",
+      ) ?? false,
+    ...(stdioMetrics.authToken !== undefined
+      ? { authToken: stdioMetrics.authToken }
+      : {}),
+  });
+}
+
+/** [BOUNDARY]: Validates CLI/env options and enforces `assertHttpBindIsSafe` before DB connect for both HTTP transport (when OAuth is off) and the stdio metrics listener (whenever `metricsExport` is defined). */
 export async function validateStartupOptions(
   options: CliOptions,
   env: NodeJS.ProcessEnv = process.env,
@@ -248,6 +273,8 @@ export async function validateStartupOptions(
     if (!oauthEnabled) {
       assertHttpBindIsSafe(transportConfig);
     }
+  } else if (metricsExport !== undefined) {
+    assertStdioMetricsBindIsSafe(options, metricsExport, metricsPort, env);
   }
 
   return {

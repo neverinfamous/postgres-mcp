@@ -19,6 +19,7 @@ import { lstatSync, statSync } from "node:fs";
 import { ErrorCategory } from "../types/error-types.js";
 import { ConfigurationError, PostgresMcpError } from "../types/errors.js";
 import { logger } from "./logger.js";
+import { stripUnsafeControlChars } from "./log-sanitizer.js";
 import { getUnsafeWin32PathReason, resolveRealpath } from "./validate-path.js";
 
 /**
@@ -254,21 +255,32 @@ export function parseAllowedIoRoots(
       }
       const normalized: string[] = [];
       for (const item of parsed) {
-        if (
-          typeof item !== "string" ||
-          item.trim() === "" ||
-          !isAbsolute(item.trim())
-        ) {
+        if (typeof item !== "string") {
+          throw new ConfigurationError("Must be a JSON array of absolute paths");
+        }
+        if (item.length > 4096) {
+          throw new ConfigurationError("Path exceeds 4096 character limit");
+        }
+        if (stripUnsafeControlChars(item) !== item) {
+          throw new ConfigurationError("Path contains control characters");
+        }
+        if (item.trim() === "" || !isAbsolute(item.trim())) {
           throw new ConfigurationError("Must be a JSON array of absolute paths");
         }
         normalized.push(item.trim());
       }
       paths = normalized;
     } else {
-      paths = raw
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const segments = raw.split(",");
+      for (const segment of segments) {
+        if (segment.length > 4096) {
+          throw new ConfigurationError("Path exceeds 4096 character limit");
+        }
+        if (stripUnsafeControlChars(segment) !== segment) {
+          throw new ConfigurationError("Path contains control characters");
+        }
+      }
+      paths = segments.map((s) => s.trim()).filter(Boolean);
       if (paths.length === 0 || paths.some((p) => !isAbsolute(p))) {
         throw new ConfigurationError("All paths must be absolute");
       }

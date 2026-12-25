@@ -95,6 +95,22 @@ function hasValue(nextArg: string | undefined): nextArg is string {
   return nextArg !== undefined && !nextArg.startsWith("-");
 }
 
+const RAW_STRING_RESULT_KEYS: ReadonlySet<string> = new Set([
+  "auditLogPath",
+  "auditReadPath",
+  "configPath",
+]);
+
+const RAW_STRING_ACC_KEYS: ReadonlySet<string> = new Set([
+  "oauthResourceUri",
+  "patroniTlsCa",
+  "patroniTlsCert",
+  "patroniTlsKey",
+  "pgbackrestPath",
+  "pgbackrestConfig",
+  "pgbackrestRepoPath",
+]);
+
 function applyMappedFlag(
   arg: string,
   nextArg: string | undefined,
@@ -110,7 +126,12 @@ function applyMappedFlag(
       return 1;
     }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
-    result[srKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
+    if (RAW_STRING_RESULT_KEYS.has(srKey)) {
+      rejectBlankCliOption(nextArg, arg);
+      result[srKey] = nextArg;
+    } else {
+      result[srKey] = rejectBlankCliOption(nextArg, arg) ?? nextArg;
+    }
     return 1;
   }
   const irSpec = INT_RESULT_FLAGS.get(arg);
@@ -136,8 +157,8 @@ function applyMappedFlag(
       return 1;
     }
     if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
-    if (saKey === "oauthResourceUri") {
-      // [INVARIANT]: Preserve raw leading/trailing CTLs/whitespace/Unicode separators so buildOAuthFromEnv delegates exact input to validateOAuthResourceUri (oauth-options.ts, re-exported by config.ts).
+    if (RAW_STRING_ACC_KEYS.has(saKey)) {
+      // [INVARIANT]: Preserve raw leading/trailing CTLs/whitespace/Unicode separators so downstream raw-path and URI validators reject them consistently with Commander.
       rejectBlankCliOption(nextArg, arg);
       acc[saKey] = nextArg;
     } else {
@@ -251,8 +272,8 @@ function processArg(
     }
     case "--allowed-io-roots": {
       if (!hasValue(nextArg)) throw new ValidationError(`Missing value for ${arg}`);
-      const nonBlank = rejectBlankCliOption(nextArg, arg) ?? nextArg;
-      const parsedRoots = parseAllowedIoRoots(nonBlank);
+      rejectBlankCliOption(nextArg, arg);
+      const parsedRoots = parseAllowedIoRoots(nextArg);
       if (parsedRoots !== undefined) result.allowedIoRoots = parsedRoots;
       return { consumed: 1, exit: false };
     }

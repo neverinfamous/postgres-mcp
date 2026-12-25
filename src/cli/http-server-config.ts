@@ -38,6 +38,7 @@ import {
   rejectBlankCliOption,
   resolveTrustProxyHopsOption,
 } from "./config.js";
+import { getInvalidRawCliPathReason } from "./option-parsers.js";
 import type { ServerCliOptions } from "./server.js";
 import { resolveAllowedHostsOption } from "./startup-helpers.js";
 
@@ -72,6 +73,12 @@ export function resolveHttpBindAndIoConfig(
   rejectBlankCliOption(options.authToken, "--auth-token");
 
   const validIoRoots = (options.allowedIoRoots ?? []).map((root) => {
+    const invalidReason = getInvalidRawCliPathReason(root);
+    if (invalidReason !== undefined) {
+      throw new ConfigurationError(
+        `CRITICAL SECURITY ERROR: ALLOWED_IO_ROOTS (--allowed-io-roots) entry ${invalidReason}.`,
+      );
+    }
     const trimmed = root.trim();
     if (trimmed === "" || !isAbsolute(trimmed)) {
       throw new ConfigurationError(

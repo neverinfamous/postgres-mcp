@@ -34,6 +34,7 @@ import {
   buildPgBouncerConfig,
 } from "../ecosystem-options.js";
 import { buildPgBackRestConfig } from "../pgbackrest-options.js";
+import { parseAllowedIoRoots } from "../../utils/security-utils.js";
 import { readBoundedRegularFile } from "../bounded-file-reader.js";
 import {
   buildHttpTransportConfig,
@@ -1957,5 +1958,112 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
         {},
       ),
     ).toThrow(ValidationError);
+  });
+
+  it("preserves raw path flags in parseArgs so downstream validators reject control chars (L1)", () => {
+    expect(() =>
+      parseArgs([
+        "--patroni-url",
+        "https://patroni.internal:8008",
+        "--patroni-tls-ca",
+        "\n/etc/ca.pem",
+      ]),
+    ).toThrow(ValidationError);
+
+    const parsedAudit = parseArgs(["--audit-log", "\n/tmp/audit.jsonl"]);
+    expect(parsedAudit.auditLogPath).toBe("\n/tmp/audit.jsonl");
+    expect(() =>
+      buildAuditConfigFromOptions({ auditLog: parsedAudit.auditLogPath }, {}),
+    ).toThrow(ValidationError);
+  });
+
+  it("preserves raw allowedIoRoots in ConfigFileSchema and rejects CTLs in parseAllowedIoRoots (L2/L3)", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-io-raw-${randomUUID()}-`));
+    const cfgPath = join(dir, "config.json");
+    try {
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ allowedIoRoots: ["\u2028/tmp/safe\n"] }),
+        "utf8",
+      );
+      const loaded = loadConfigFile(cfgPath);
+      expect(loaded.allowedIoRoots).toEqual(["\u2028/tmp/safe\n"]);
+      expect(() =>
+        parseAllowedIoRoots(JSON.stringify(loaded.allowedIoRoots)),
+      ).toThrow(ConfigurationError);
+
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({ allowedIoRoots: "\n/tmp/safe\r" }),
+        "utf8",
+      );
+      const loadedStr = loadConfigFile(cfgPath);
+      expect(loadedStr.allowedIoRoots).toBe("\n/tmp/safe\r");
+      expect(() =>
+        parseAllowedIoRoots(loadedStr.allowedIoRoots as string),
+      ).toThrow(ConfigurationError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    expect(() => parseAllowedIoRoots("\n/tmp/root\r")).toThrow(ConfigurationError);
+    expect(() => parseArgs(["--allowed-io-roots", "\n/tmp/root\r"])).toThrow(
+      ConfigurationError,
+    );
+    expect(() => parseAllowedIoRoots("/tmp/root\x1b[31m")).toThrow(
+      ConfigurationError,
+    );
+    expect(() => parseAllowedIoRoots("/tmp/root\u202e")).toThrow(
+      ConfigurationError,
+    );
+    expect(() => parseAllowedIoRoots(`/${"a".repeat(4097)}`)).toThrow(
+      ConfigurationError,
+    );
+    expect(() =>
+      parseAllowedIoRoots(JSON.stringify(["/tmp/root\x1b[31m"])),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      parseAllowedIoRoots(JSON.stringify([`/${"a".repeat(4097)}`])),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      resolveHttpBindAndIoConfig({ allowedIoRoots: ["/tmp/root\x1b[31m"] }, {}),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      resolveHttpBindAndIoConfig({ allowedIoRoots: [`/${"a".repeat(4097)}`] }, {}),
+    ).toThrow(ConfigurationError);
+  });
+
+  it("rejects unauthenticated non-loopback stdio metrics bind in validateStartupOptions (L4)", async () => {
+    await expect(
+      validateStartupOptions(
+        {
+          transport: "stdio",
+          metricsExport: "prometheus",
+          serverHost: "0.0.0.0",
+        },
+        {},
+      ),
+    ).rejects.toThrow(/Refusing to bind unauthenticated HTTP server/i);
+
+    const loopbackResult = await validateStartupOptions(
+      {
+        transport: "stdio",
+        metricsExport: "prometheus",
+        serverHost: "127.0.0.1",
+      },
+      {},
+    );
+    expect(loopbackResult.transport).toBe("stdio");
+
+    const authedResult = await validateStartupOptions(
+      {
+        transport: "stdio",
+        metricsExport: "prometheus",
+        serverHost: "0.0.0.0",
+        authToken: "secret-metrics-token",
+      },
+      {},
+    );
+    expect(authedResult.transport).toBe("stdio");
   });
 });

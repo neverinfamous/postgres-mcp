@@ -48,7 +48,7 @@ export const ConfigFileSchema = z
       .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
       .optional(),
     allowedIoRoots: z
-      .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
+      .union([rawNonEmptyPathSchema, z.array(rawNonEmptyPathSchema).min(1)])
       .optional(),
     allowUnauthenticatedNetwork: z.boolean().optional(),
     allowCopyProgram: z.boolean().optional(),
