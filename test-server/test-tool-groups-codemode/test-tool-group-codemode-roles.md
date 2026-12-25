@@ -113,7 +113,7 @@ Calling a tool with wrong parameter types or missing required fields triggers a 
 - `z.array().min(1)` + empty `[]` → SDK rejects with raw MCP `-32602`
 - `z.number().min(-90).max(90)` + value `91` → SDK rejects with raw MCP `-32602`
 
-**Fix:** Remove ALL `.min(N)` / `.max(N)` refinements from the schema and validate inside the handler instead. Optional fields with `.default()` are safe because the default satisfies the constraint.
+**Fix:** Remove `.min(N)` / `.max(N)` refinements from general Base schemas and validate inside the handler instead. Exception (`AGENTS.md` Rule 3): scalar numeric loop/allocation/`LIMIT` parameters keep explicit `.int().min(1).max(...)` + `Number.isSafeInteger` caps on Base schemas. Optional fields with `.default()` are safe because the default satisfies the constraint.
 
 **Required enum coercion pattern:** For **optional** enum params with defaults, `z.preprocess(coercer, z.enum([...]).optional().default(...))` works — the coercer returns `undefined` for invalid values → the `.default()` kicks in. For **required** enum params (no `.optional().default(...)`), this pattern **fails**: the SDK's `.partial()` wraps the preprocess in `.optional()`, but the inner `z.enum()` still rejects `undefined` → raw MCP `-32602`. **Fix:** Use `z.string()` in the schema and validate the enum inside the handler's `try/catch`, returning a structured error.
 
@@ -162,7 +162,7 @@ During testing, check for these inconsistencies across tool groups:
 2. **Error field name**: All `{ success: false }` error responses should use `error` as the field name. If a tool uses a different field name for error context in a failure response, report as ⚠️.
 3. **Zod validation leaks**: If calling a tool with an invalid enum value or missing required field produces a raw MCP `-32602` Zod validation error instead of a structured response, report as ❌. This indicates the Zod schema is rejecting the input at the MCP framework level before the handler's `try/catch` can intercept.
 4. **Missing `formatHandlerErrorResponse` wrapping**: postgres-mcp has a centralized `formatHandlerErrorResponse` helper. If a handler catches errors but returns ad-hoc messages instead of using the centralized formatter, report which handler and the ad-hoc message pattern.
-5. **Orphaned output schemas**: If a schema is exported from `src/adapters/postgresql/schemas/` but the corresponding tool definition does not reference it via `outputSchema`, report as ⚠️. Use `grep_search` to check whether the schema name appears in any tool file. Defined-but-unwired schemas provide zero enforcement.
+5. **Orphaned output schemas**: If a schema is exported from `src/adapters/postgresql/schemas/` but the corresponding tool definition does not reference it via `outputSchema`, report as ⚠️. Use `rg` to check whether the schema name appears in any tool file. Defined-but-unwired schemas provide zero enforcement.
 6. **Inline output schemas**: If any tool defines `outputSchema: z.object({...})` inline in the handler file instead of importing a named schema from the `schemas/` directory, report as ⚠️. All output schemas must live in the appropriate `schemas/` directory with named exports.
 
 ## Error Path Testing Checklist
@@ -223,7 +223,7 @@ DROP ROLE IF EXISTS temp_test_role_writer;
    - Test database (`test-database.sql`)
    - This checklist
 4. Update the changelog with any changes made (being careful not to create duplicate headers), and commit without pushing.
-5. **Token Audit**: Before concluding, call `read_resource` on `postgres://audit` to retrieve the `sessionTokenEstimate` (total token usage) for your testing session. Include this "Total Token Usage" in your final test report and session summary. Highlight the single most expensive Code Mode execution block.
+5. **Token Audit**: Before concluding, call `read_resource` on `postgres://audit` to retrieve the `summary.totalTokenEstimate` (total token usage) for your testing session. Include this "Total Token Usage" in your final test report and session summary. Highlight the single most expensive Code Mode execution block.
 6. Stop and briefly summarize the testing results and fixes, ensuring the total token count is prominently displayed.
 
 ---
@@ -250,42 +250,42 @@ roles Tool Group (12 tools +1 for code mode)
 
 > **Instructions**: Construct a single `pg_execute_code` script to execute the numbered checklist items below. Use the `pg.*` namespace to call the corresponding methods with the exact inputs shown. Compare responses against the expected results within your script, and push any deviations or errors to a `failures` array. Return the `failures` array at the end of the script. Report any issues logged.
 
-**Test data:** Roles tools operate on PostgreSQL catalog views (`pg_roles`, `pg_auth_members`, `pg_policies`) and DDL statements (`CREATE ROLE`, `GRANT`, `SET ROLE`, etc.). No user-created test tables are required for most tools. Create `temp_rls_demo` for RLS testing via `pg.core.writeQuery()`. Create `temp_test_role_*` roles for role CRUD and privilege testing.
+**Test data:** Roles tools operate on PostgreSQL catalog views (`pg_roles`, `pg_auth_members`, `pg_policies`) and DDL statements (`CREATE ROLE`, `GRANT`, `SET LOCAL ROLE`, etc.). No user-created test tables are required for most tools. Create `temp_rls_demo` for RLS testing via `pg.core.writeQuery()`. Create `temp_test_role_*` roles for role CRUD and privilege testing.
 
 > **Superuser note:** Most roles tools (`pg_role_create`, `pg_role_drop`, `pg_role_grant`, `pg_role_assign`, `pg_role_revoke`, `pg_role_set`, `pg_role_rls_enable`) require superuser access or appropriate role management privileges. The test server runs as `postgres` (superuser). If running against a non-superuser connection, these tools should return a structured error — not a raw MCP error.
 
 **Checklist:**
 
-✅ 1. `pg.core.writeQuery("CREATE TABLE IF NOT EXISTS temp_rls_demo (id SERIAL PRIMARY KEY, user_id TEXT, data TEXT)")` → setup temp table for RLS tests
-✅ 2. `pg.roles.list()` → verify `{success: true, roles: [...]}` with `postgres` present
-✅ 3. `pg.roles.list({pattern: "postgres"})` → verify filtered result
-✅ 4. `pg.roles.create({name: "temp_test_role_analyst"})` → verify `{success: true}`
-✅ 5. `pg.roles.create({name: "temp_test_role_writer", login: true, password: "testpass123"})` → verify with LOGIN attribute
-✅ 6. `pg.roles.attributes({role: "temp_test_role_analyst"})` → verify OID, inherit, login=false
-✅ 7. `pg.roles.attributes({role: "postgres"})` → verify `superuser: true`
-✅ 8. `pg.roles.grants({role: "temp_test_role_analyst"})` → verify empty grants
-✅ 9. `pg.roles.grant({role: "temp_test_role_analyst", privileges: ["SELECT"], table: "test_products"})` → verify success
-✅ 10. `pg.roles.grants({role: "temp_test_role_analyst"})` → verify SELECT on test_products appears
-✅ 11. `pg.roles.assign({role: "temp_test_role_analyst", member: "temp_test_role_writer"})` → verify membership
-✅ 12. `pg.roles.userRoles({role: "temp_test_role_writer"})` → verify `temp_test_role_analyst` in memberships
-✅ 13. `pg.roles.revoke({role: "temp_test_role_analyst", member: "temp_test_role_writer"})` → verify revoked
-✅ 14. `pg.roles.userRoles({role: "temp_test_role_writer"})` → verify membership removed
-✅ 15. `pg.roles.set({role: "temp_test_role_analyst"})` → verify SET ROLE
-✅ 16. `pg.roles.set({reset: true})` → verify RESET ROLE
-✅ 17. `pg.roles.rlsEnable({table: "temp_rls_demo", enable: true})` → verify RLS enabled
-✅ 18. `pg.roles.rlsPolicies({table: "temp_rls_demo"})` → verify empty policies array
-✅ 19. `pg.roles.rlsEnable({table: "temp_rls_demo", enable: false})` → verify RLS disabled
-✅ 20. `pg.roles.drop({name: "temp_test_role_writer"})` → verify dropped
+1. `pg.core.writeQuery("CREATE TABLE IF NOT EXISTS temp_rls_demo (id SERIAL PRIMARY KEY, user_id TEXT, data TEXT)")` → setup temp table for RLS tests
+2. `pg.roles.list()` → verify `{success: true, roles: [...]}` with `postgres` present
+3. `pg.roles.list({pattern: "postgres"})` → verify filtered result
+4. `pg.roles.create({name: "temp_test_role_analyst"})` → verify `{success: true}`
+5. `pg.roles.create({name: "temp_test_role_writer", login: true, password: "testpass123"})` → verify with LOGIN attribute
+6. `pg.roles.attributes({role: "temp_test_role_analyst"})` → verify OID, inherit, login=false
+7. `pg.roles.attributes({role: "postgres"})` → verify `superuser: true`
+8. `pg.roles.grants({role: "temp_test_role_analyst"})` → verify empty grants
+9. `pg.roles.grant({role: "temp_test_role_analyst", privileges: ["SELECT"], table: "test_products"})` → verify success
+10. `pg.roles.grants({role: "temp_test_role_analyst"})` → verify SELECT on test_products appears
+11. `pg.roles.assign({role: "temp_test_role_analyst", member: "temp_test_role_writer"})` → verify membership
+12. `pg.roles.userRoles({role: "temp_test_role_writer"})` → verify `temp_test_role_analyst` in memberships
+13. `pg.roles.revoke({role: "temp_test_role_analyst", member: "temp_test_role_writer"})` → verify revoked
+14. `pg.roles.userRoles({role: "temp_test_role_writer"})` → verify membership removed
+15. `pg.roles.set({role: "temp_test_role_analyst"})` → verify SET LOCAL ROLE
+16. `pg.roles.set({reset: true})` → verify RESET ROLE
+17. `pg.roles.rlsEnable({table: "temp_rls_demo", enable: true})` → verify RLS enabled
+18. `pg.roles.rlsPolicies({table: "temp_rls_demo"})` → verify empty policies array
+19. `pg.roles.rlsEnable({table: "temp_rls_demo", enable: false})` → verify RLS disabled
+20. `pg.roles.drop({name: "temp_test_role_writer"})` → verify dropped
 
-✅ 21. 🔴 `pg.roles.create({})` → `{success: false, error: "..."}` (missing name)
-✅ 22. 🔴 `pg.roles.drop({})` → `{success: false, error: "..."}` (missing name)
-✅ 23. 🔴 `pg.roles.attributes({role: "nonexistent_role_xyz"})` → `{success: false}` (P154)
-✅ 24. 🔴 `pg.roles.grants({role: "nonexistent_role_xyz"})` → `{success: false}` (P154)
-✅ 25. 🔴 `pg.roles.grant({role: "temp_test_role_analyst", privileges: ["SELECT"], table: "nonexistent_xyz"})` → `{success: false}` (P154 table)
-✅ 26. 🔴 `pg.roles.rlsEnable({table: "nonexistent_xyz"})` → `{success: false}` (P154 table)
-✅ 27. 🔴 `pg.roles.rlsPolicies({table: "nonexistent_xyz"})` → `{success: false}` (P154 table)
+21. 🔴 `pg.roles.create({})` → `{success: false, error: "..."}` (missing name)
+22. 🔴 `pg.roles.drop({})` → `{success: false, error: "..."}` (missing name)
+23. 🔴 `pg.roles.attributes({role: "nonexistent_role_xyz"})` → `{success: false}` (P154)
+24. 🔴 `pg.roles.grants({role: "nonexistent_role_xyz"})` → `{success: false}` (P154)
+25. 🔴 `pg.roles.grant({role: "temp_test_role_analyst", privileges: ["SELECT"], table: "nonexistent_xyz"})` → `{success: false}` (P154 table)
+26. 🔴 `pg.roles.rlsEnable({table: "nonexistent_xyz"})` → `{success: false}` (P154 table)
+27. 🔴 `pg.roles.rlsPolicies({table: "nonexistent_xyz"})` → `{success: false}` (P154 table)
 
 **Cleanup (inside the script):**
 
-✅ 28. `pg.roles.drop({name: "temp_test_role_analyst"})` (revoke grants first if needed)
-✅ 29. `pg.core.writeQuery("DROP TABLE IF EXISTS temp_rls_demo")`
+28. `pg.roles.drop({name: "temp_test_role_analyst"})` (revoke grants first if needed)
+29. `pg.core.writeQuery("DROP TABLE IF EXISTS temp_rls_demo")`
