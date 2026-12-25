@@ -7,6 +7,23 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import {
+  MAX_BF_ITERATIONS,
+  MAX_XDES_ITERATIONS,
+  MAX_SHA_CRYPT_ROUNDS,
+  MAX_PGP_S2K_COUNT,
+  assertBoundedCryptSaltCost,
+  assertSafePgpEncryptOptions,
+} from "./pgcrypto-bounds.js";
+
+export {
+  MAX_BF_ITERATIONS,
+  MAX_XDES_ITERATIONS,
+  MAX_SHA_CRYPT_ROUNDS,
+  MAX_PGP_S2K_COUNT,
+  assertBoundedCryptSaltCost,
+  assertSafePgpEncryptOptions,
+};
 
 // =============================================================================
 // Input Schemas
@@ -118,6 +135,17 @@ export const PgcryptoEncryptSchema = PgcryptoEncryptSchemaBase.transform(
   })
   .refine((data) => data.password !== undefined, {
     error: "password (or key alias) is required",
+  })
+  .superRefine((data, ctx) => {
+    if (data.options === undefined) return;
+    const err = assertSafePgpEncryptOptions(data.options);
+    if (err !== null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["options"],
+        message: err,
+      });
+    }
   });
 
 /**
@@ -225,41 +253,6 @@ export const PgcryptoRandomBytesSchema = z
     error: "length is required",
     path: ["length"],
   });
-
-// [BOUNDARY]: Cap bcrypt/xdes work factors so read-scoped callers cannot pin a backend CPU core.
-export const MAX_BF_ITERATIONS = 16;
-export const MAX_XDES_ITERATIONS = 100_000;
-const BCRYPT_SALT_RE = /^\$2[aby]\$(\d{2})\$/;
-const CRYPT_BASE64_CHARS =
-  "./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-
-/**
- * Reject bcrypt/xdes salts whose encoded work factor exceeds safe CPU bounds.
- */
-export function assertBoundedCryptSaltCost(salt: string): string | null {
-  const bfMatch = BCRYPT_SALT_RE.exec(salt);
-  if (bfMatch?.[1] !== undefined) {
-    const cost = Number.parseInt(bfMatch[1], 10);
-    if (cost < 4 || cost > MAX_BF_ITERATIONS) {
-      return `Blowfish (bf) salt cost must be between 4 and ${String(MAX_BF_ITERATIONS)}`;
-    }
-    return null;
-  }
-  if (salt.startsWith("_") && salt.length >= 5) {
-    let count = 0;
-    for (let i = 0; i < 4; i++) {
-      const idx = CRYPT_BASE64_CHARS.indexOf(salt[i + 1] ?? "");
-      if (idx === -1) {
-        return "Invalid Extended DES (xdes) salt iteration encoding";
-      }
-      count |= idx << (i * 6);
-    }
-    if (count > MAX_XDES_ITERATIONS) {
-      return `Extended DES (xdes) salt iterations must not exceed ${String(MAX_XDES_ITERATIONS)}`;
-    }
-  }
-  return null;
-}
 
 /**
  * Base schema for MCP visibility — shows all parameters with relaxed validation.

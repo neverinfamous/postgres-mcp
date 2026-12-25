@@ -17,7 +17,12 @@ import type {
 } from "../../../../types/index.js";
 import { readOnly, readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { asString } from "../../../../utils/type-guards.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { asNullableString, asString } from "../../../../utils/type-guards.js";
 import {
   SSLStatusSchemaBase,
   SSLStatusSchema,
@@ -34,6 +39,27 @@ import {
 // =============================================================================
 // pg_security_ssl_status
 // =============================================================================
+
+function fenceSslConnections(
+  rows: Record<string, unknown>[],
+): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rows.map((r) => {
+    const clientDn = asNullableString(r["client_dn"]);
+    return {
+      ...r,
+      ...(clientDn !== null
+        ? {
+            client_dn: fenceUntrustedContent(
+              sanitizeLogText(clientDn),
+              512,
+              nonce,
+            ),
+          }
+        : {}),
+    };
+  });
+}
 
 async function handleSslStatus(
   adapter: PostgresAdapter,
@@ -69,7 +95,7 @@ async function handleSslStatus(
         `),
       ]);
 
-      const connections = sslResult.rows ?? [];
+      const connections = fenceSslConnections(sslResult.rows ?? []);
       const sslCount = connections.filter(
         (r: Record<string, unknown>) => r["ssl"] === true,
       ).length;

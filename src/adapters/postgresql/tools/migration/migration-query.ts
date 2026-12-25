@@ -17,9 +17,7 @@ import {
   formatHandlerErrorResponse,
   formatPostgresError,
 } from "../core/error-helpers.js";
-import { createResponseFenceNonce, fenceUntrustedContent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
-import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
-const fenceRollbackSql = (sql: string): string => fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(sql.slice(0, 16_384))), 8192, createResponseFenceNonce());
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -44,6 +42,8 @@ import {
 } from "../../../../utils/type-guards.js";
 import {
   TRACKING_TABLE,
+  fenceMigrationField,
+  fenceRollbackSql,
   formatRecord,
 } from "./helpers.js";
 
@@ -88,14 +88,12 @@ async function executeRollbackTransaction(
     );
     adapter.invalidateSchemaCache();
 
+    const nonce = createResponseFenceNonce();
     return {
       success: true,
       dryRun: false,
-      rollbackSql: fenceRollbackSql(rollbackSql),
-      record: {
-        ...formatRecord(row),
-        status: "rolled_back",
-      },
+      rollbackSql: fenceRollbackSql(rollbackSql, nonce),
+      record: { ...formatRecord(row, nonce), status: "rolled_back" },
     };
   } catch (err: unknown) {
     try {
@@ -212,11 +210,12 @@ async function handleMigrationRollback(
 
   const { row, rowId, rowVersion, rollbackSql } = lookup;
   if (parsed.dryRun === true) {
+    const nonce = createResponseFenceNonce();
     return {
       success: true,
       dryRun: true,
-      rollbackSql: fenceRollbackSql(rollbackSql),
-      record: formatRecord(row),
+      rollbackSql: fenceRollbackSql(rollbackSql, nonce),
+      record: formatRecord(row, nonce),
     };
   }
 
@@ -325,7 +324,8 @@ async function handleMigrationHistory(
   const countRow = (countResult.rows ?? [])[0];
   const total = asNullableNumber(countRow?.["count"]) ?? 0;
 
-  const records = (dataResult.rows ?? []).map(formatRecord);
+  const nonce = createResponseFenceNonce();
+  const records = (dataResult.rows ?? []).map((row) => formatRecord(row, nonce));
   return { success: true, records, total, limit, offset };
 }
 
@@ -386,24 +386,25 @@ async function fetchMigrationStatusSummary(
   ]);
   const statsRow = (statsResult.rows ?? [])[0] ?? {};
   const latestRow = (latestResult.rows ?? [])[0];
+  const nonce = createResponseFenceNonce();
   const sourceSystems = (systemsResult.rows ?? []).map((r) =>
-    asString(r["source_system"]),
+    fenceMigrationField(asString(r["source_system"]), 128, nonce),
   );
 
-  let latestAppliedAt: string | null = null;
-  if (latestRow != null) {
-    const appliedAt = latestRow["applied_at"];
-    latestAppliedAt =
-      appliedAt instanceof Date
-        ? appliedAt.toISOString()
-        : (asNullableString(appliedAt) ?? "");
-  }
+  const latestAppliedAt =
+    latestRow == null
+      ? null
+      : latestRow["applied_at"] instanceof Date
+        ? latestRow["applied_at"].toISOString()
+        : (asNullableString(latestRow["applied_at"]) ?? "");
 
   return {
     success: true,
     initialized: true,
     latestVersion:
-      latestRow != null ? asString(latestRow["version"]) : null,
+      latestRow != null
+        ? fenceMigrationField(asString(latestRow["version"]), 128, nonce)
+        : null,
     latestAppliedAt,
     counts: {
       total: asNumber(statsRow["total"]),

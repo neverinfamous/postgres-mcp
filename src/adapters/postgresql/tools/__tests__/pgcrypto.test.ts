@@ -267,6 +267,22 @@ describe("Pgcrypto Tools", () => {
       expect(result.error).toBeDefined();
     });
 
+    it("should reject unknown encryption options at validation boundary", async () => {
+      const tool = findTool("pg_pgcrypto_encrypt");
+      const result = (await tool!.handler(
+        {
+          data: "test",
+          password: "key",
+          options: "invalid-option=1",
+        },
+        mockContext,
+      )) as { success: boolean; error: string };
+
+      expect(result.success).toBe(false);
+      expect(result.error).toContain("Unsupported PGP option");
+      expect(result.error).not.toContain("Password must not be empty");
+    });
+
     it("should not misreport invalid encryption options as empty password", async () => {
       mockAdapter.executeQuery.mockRejectedValueOnce(
         new Error("Illegal argument to function"),
@@ -277,7 +293,7 @@ describe("Pgcrypto Tools", () => {
         {
           data: "test",
           password: "key",
-          options: "invalid-option=1",
+          options: "cipher-algo=aes256",
         },
         mockContext,
       )) as { success: boolean; error: string };

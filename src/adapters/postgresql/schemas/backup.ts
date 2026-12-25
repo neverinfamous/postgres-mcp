@@ -8,7 +8,51 @@ import { z } from "zod";
 import { coerceStrictNumber } from "../../../utils/query-helpers.js";
 import { sanitizeTableName } from "../../../utils/identifiers.js";
 import { tokenizePgSql } from "../../../utils/pg-sql-lexer.js";
-import { splitSqlStatements } from "../../../utils/pg-sql-splitter.js";
+
+function resolveCopyExportTableQuery(
+  table: string,
+  explicitSchema: string | undefined,
+  effectiveLimit: number,
+  ctx: z.RefinementCtx,
+): string | typeof z.NEVER {
+  // Split as schema.table only when there are exactly two non-empty dot-separated parts;
+  // reject malformed dot-separated names or conflicting explicit schemas immediately.
+  let tableName = table;
+  let schemaName = explicitSchema ?? "public";
+
+  if (table.includes(".")) {
+    const parts = table.split(".");
+    if (parts.length !== 2 || !parts[0] || !parts[1]) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Invalid qualified table name "${table}". Use "schema.table" or separate schema and table parameters.`,
+        path: ["table"],
+      });
+      return z.NEVER;
+    }
+    if (explicitSchema !== undefined && explicitSchema !== parts[0]) {
+      ctx.addIssue({
+        code: "custom",
+        message: `Conflicting schema "${explicitSchema}" and qualified table "${table}"`,
+        path: ["schema"],
+      });
+      return z.NEVER;
+    }
+    schemaName = parts[0];
+    tableName = parts[1];
+  }
+
+  try {
+    return `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
+  } catch (err: unknown) {
+    ctx.addIssue({
+      code: "custom",
+      message: err instanceof Error ? err.message : String(err),
+      path: ["table"],
+    });
+    return z.NEVER;
+  }
+}
 
 function enforceQueryExportLimit(query: string, effectiveLimit: number): string {
   const trimmed = query.trim();
@@ -27,16 +71,17 @@ function enforceQueryExportLimit(query: string, effectiveLimit: number): string 
   }
   // If the statement already ends with a top-level `LIMIT <digits>` <= effectiveLimit, keep it.
   let digitEnd = body.length - 1;
-  let digits = "";
+  const digitChars: string[] = [];
   while (digitEnd >= 0) {
     const t = body[digitEnd];
     if (t?.kind === "op" && t.raw.length === 1 && t.raw >= "0" && t.raw <= "9") {
-      digits = t.raw + digits;
+      digitChars.push(t.raw);
       digitEnd--;
     } else {
       break;
     }
   }
+  const digits = digitChars.length > 0 ? digitChars.reverse().join("") : "";
   if (digits !== "" && digitEnd >= 0) {
     const limitKw = body[digitEnd];
     if (limitKw?.kind === "word" && limitKw.upper === "LIMIT") {
@@ -46,9 +91,7 @@ function enforceQueryExportLimit(query: string, effectiveLimit: number): string 
       }
     }
   }
-  const inner = hasTrailingSemi
-    ? (splitSqlStatements(trimmed)[0] ?? trimmed).replace(/;\s*$/, "")
-    : trimmed;
+  const inner = hasTrailingSemi ? trimmed.replace(/;\s*$/, "") : trimmed;
   return `SELECT * FROM (\n${inner}\n) AS _mcp_export LIMIT ${String(effectiveLimit)}`;
 }
 
@@ -131,30 +174,14 @@ export const CopyExportSchema = CopyExportSchemaParser.transform((input, ctx) =>
   let usedDefaultLimit = false;
 
   if (!hasQuery && input.table !== undefined) {
-    // Parse schema.table format (e.g., 'public.users' -> schema='public', table='users')
-    // Split as schema.table only when there are exactly two non-empty dot-separated parts;
-    // otherwise leave tableName unsplit for sanitizeTableName to reject.
-    let tableName = input.table;
-    let schemaName = input.schema ?? "public";
-
-    if (input.table.includes(".")) {
-      const parts = input.table.split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        schemaName = parts[0];
-        tableName = parts[1];
-      }
-    }
-
-    try {
-      query = `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit)}`;
-    } catch (err: unknown) {
-      ctx.addIssue({
-        code: "custom",
-        message: err instanceof Error ? err.message : String(err),
-        path: ["table"],
-      });
-      return z.NEVER;
-    }
+    const resolved = resolveCopyExportTableQuery(
+      input.table,
+      input.schema,
+      effectiveLimit,
+      ctx,
+    );
+    if (resolved === z.NEVER) return z.NEVER;
+    query = resolved;
     if (input.limit === undefined) {
       usedDefaultLimit = true;
     }

@@ -8,6 +8,12 @@ import { createHash } from "node:crypto";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
 import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import {
   asNullableString,
   asNumber,
   asString,
@@ -131,27 +137,52 @@ export interface FormattedRecord {
   errorInformation?: string | null;
 }
 
-export function formatRecord(row: Record<string, unknown>): FormattedRecord {
+export function fenceMigrationField(
+  value: string,
+  maxLen: number,
+  nonce: string,
+): string {
+  return fenceUntrustedContent(sanitizeLogText(value), maxLen, nonce);
+}
+
+export function fenceRollbackSql(sql: string, nonce: string): string {
+  return fenceMigrationField(redactPgSqlLiterals(sql.slice(0, 16_384)), 8192, nonce);
+}
+
+export function formatRecord(
+  row: Record<string, unknown>,
+  nonce: string = createResponseFenceNonce(),
+): FormattedRecord {
   const appliedAt = row["applied_at"];
   const appliedAtStr =
     appliedAt instanceof Date
       ? appliedAt.toISOString()
       : (asNullableString(appliedAt) ?? "");
+  const description = asNullableString(row["description"]);
+  const appliedBy = asNullableString(row["applied_by"]);
+  const sourceSystem = asNullableString(row["source_system"]);
+  const errorInformation = asNullableString(row["error_information"]);
   return {
     id: asNumber(row["id"]),
-    version: asString(row["version"]),
-    description: asNullableString(row["description"]),
+    version: fenceMigrationField(asString(row["version"]), 128, nonce),
+    description:
+      description !== null ? fenceMigrationField(description, 2048, nonce) : null,
     appliedAt: appliedAtStr,
-    appliedBy: asNullableString(row["applied_by"]),
+    appliedBy:
+      appliedBy !== null ? fenceMigrationField(appliedBy, 256, nonce) : null,
     migrationHash: asString(row["migration_hash"]),
-    sourceSystem: asNullableString(row["source_system"]),
+    sourceSystem:
+      sourceSystem !== null ? fenceMigrationField(sourceSystem, 128, nonce) : null,
     status: asString(row["status"]),
     ...(row["has_rollback"] !== undefined
       ? { hasRollback: Boolean(row["has_rollback"]) }
       : {}),
     ...(row["error_information"] !== undefined
       ? {
-          errorInformation: asNullableString(row["error_information"]),
+          errorInformation:
+            errorInformation !== null
+              ? fenceMigrationField(errorInformation, 4096, nonce)
+              : null,
         }
       : {}),
   };

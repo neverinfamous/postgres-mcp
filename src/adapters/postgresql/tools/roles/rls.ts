@@ -14,7 +14,10 @@ import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataSqlExpr } from "../../metadata-fencing.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import {
   asBoolean,
   asNullableString,
@@ -144,12 +147,14 @@ function mapRlsPolicyRows(
     const usingExpr = asNullableString(row["usingExpr"]);
     const withCheckExpr = asNullableString(row["withCheckExpr"]);
     return {
-      policyName: asString(row["policyName"]),
-      tableName: asString(row["tableName"]),
-      schemaName: asString(row["schemaName"]),
+      policyName: fenceMetadataIdentifier(asString(row["policyName"]), nonce),
+      tableName: fenceMetadataIdentifier(asString(row["tableName"]), nonce),
+      schemaName: fenceMetadataIdentifier(asString(row["schemaName"]), nonce),
       command: asString(row["command"]),
       permissive: asString(row["permissive"]),
-      roles: asStringArray(row["roles"]),
+      roles: asStringArray(row["roles"]).map((role) =>
+        fenceMetadataIdentifier(role, nonce),
+      ),
       usingExpr:
         usingExpr !== null ? fenceMetadataSqlExpr(usingExpr, nonce) : null,
       withCheckExpr:

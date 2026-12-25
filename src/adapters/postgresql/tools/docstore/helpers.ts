@@ -9,6 +9,7 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { sanitizeTableName } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
+import { exceedsJsonBracketDepth } from "../../schemas/jsonb/utils.js";
 
 /** Dotted JSON document field path identifier (e.g., `address.city`). */
 export const IDENTIFIER_RE =
@@ -126,7 +127,7 @@ function parseOperatorFilter(
   };
 }
 
-function parseJsonObjectFilter(
+export function parseJsonObjectFilter(
   filter: string,
   paramOffset: number,
 ): FilterClause | null {
@@ -137,6 +138,11 @@ function parseJsonObjectFilter(
   if (Buffer.byteLength(trimmed, "utf8") > MAX_DOCSTORE_FILTER_BYTES) {
     throw new ValidationError(
       `Document filter exceeds maximum size of ${String(MAX_DOCSTORE_FILTER_BYTES)} bytes`,
+    );
+  }
+  if (exceedsJsonBracketDepth(trimmed, MAX_FILTER_DEPTH)) {
+    throw new ValidationError(
+      `Document filter exceeds maximum nesting depth of ${String(MAX_FILTER_DEPTH)}`,
     );
   }
 
@@ -244,9 +250,9 @@ function parsePathExistenceFilter(
  * Parse filter string into a WHERE clause with parameterized queries.
  * Supports:
  * - _id match: 32-char hex string → WHERE _id = $1
- * - JSON object: single-key equality, multi-key `@>` containment, `$gt`/`$gte`/`$lt`/`$lte`/`$ne`/`$in`/`$nin` operators, and array `jsonb_path_exists`
+ * - JSON object: single-key equality, multi-key `@>` containment, `$gt`/`$gte`/`$lt`/`$lte`/`$ne`/`$in`/`$nin` operators
  * - Field equality: name=Alice → WHERE doc->>'name' = $1
- * - JSON path existence: $.name → WHERE doc ? $1
+ * - JSON path existence: $.name → WHERE doc ? $1, array paths (`$.items[0]`, `$.items[*]`) → `jsonb_path_exists`
  */
 export function parseDocFilter(filter: string, paramOffset = 0): FilterClause {
   if (/^[a-f0-9]{32}$/i.test(filter)) {
