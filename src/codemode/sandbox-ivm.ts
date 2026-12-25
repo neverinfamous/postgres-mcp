@@ -442,7 +442,7 @@ export async function executePgIsolate(
     return formatIsolateExecutionResult(true, parsed.value, parsed.resultBytes, undefined, logs, startTime, metricsSnapshot);
   } catch (error: unknown) {
     abortController.abort();
-    const errorMsg = redactInlineSecrets(error instanceof Error ? error.message : String(error));
+    const errorMsg = sanitizeLogText(error instanceof Error ? error.message : String(error));
     if (isolate !== undefined && !isolate.isDisposed) {
       metricsSnapshot = await readIsolateMetricsSafely(isolate);
     }

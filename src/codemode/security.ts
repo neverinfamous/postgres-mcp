@@ -6,7 +6,10 @@
  */
 
 import { logger } from "../utils/logger.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import {
+  redactInlineSecrets,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 import { validateAstOrError } from "./ast-validator.js";
 import {
   DEFAULT_SECURITY_CONFIG,
@@ -291,7 +294,7 @@ export class CodeModeSecurityManager {
     } else {
       const safeErr =
         result.error !== undefined
-          ? redactInlineSecrets(result.error)
+          ? sanitizeLogText(result.error)
           : undefined;
       logger.warning(
         `Code execution failed: ${safeErr ?? "unknown error"}`,
@@ -312,7 +315,7 @@ export class CodeModeSecurityManager {
     readonly: boolean,
     clientId?: string,
   ): ExecutionRecord {
-    const redactedCode = redactInlineSecrets(code.slice(0, 512));
+    const redactedCode = sanitizeLogText(code.slice(0, 512));
     const codePreview =
       redactedCode.length > 200
         ? redactedCode.substring(0, 200) + "..."

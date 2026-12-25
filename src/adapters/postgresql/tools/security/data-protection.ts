@@ -14,7 +14,10 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataSqlExpr } from "../../metadata-fencing.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
   MaskDataSchemaBase,
@@ -203,23 +206,34 @@ function groupSensitiveColumnsByTable(
   const nonce = createResponseFenceNonce();
   const tableMap = new Map<string, Record<string, unknown>[]>();
   for (const row of rows) {
-    const tableName = asString(row["table_name"]);
-    let cols = tableMap.get(tableName);
+    const rawTableName = asString(row["table_name"]);
+    let cols = tableMap.get(rawTableName);
     if (!cols) {
       cols = [];
-      tableMap.set(tableName, cols);
+      tableMap.set(rawTableName, cols);
     }
-    cols.push(
-      typeof row["column_default"] === "string"
-        ? {
-            ...row,
-            column_default: fenceMetadataSqlExpr(row["column_default"], nonce),
-          }
-        : row,
-    );
+    const nextRow: Record<string, unknown> = {
+      ...row,
+      ...(typeof row["table_name"] === "string"
+        ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+        : {}),
+      ...(typeof row["column_name"] === "string"
+        ? { column_name: fenceMetadataIdentifier(row["column_name"], nonce) }
+        : {}),
+      ...(typeof row["data_type"] === "string"
+        ? { data_type: fenceMetadataIdentifier(row["data_type"], nonce) }
+        : {}),
+      ...(typeof row["udt_name"] === "string"
+        ? { udt_name: fenceMetadataIdentifier(row["udt_name"], nonce) }
+        : {}),
+      ...(typeof row["column_default"] === "string"
+        ? { column_default: fenceMetadataSqlExpr(row["column_default"], nonce) }
+        : {}),
+    };
+    cols.push(nextRow);
   }
   const allItems = Array.from(tableMap.entries()).map(([table, columns]) => ({
-    table,
+    table: fenceMetadataIdentifier(table, nonce),
     sensitiveColumns: columns,
     columnCount: columns.length,
   }));

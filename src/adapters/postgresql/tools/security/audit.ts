@@ -17,6 +17,7 @@ import type {
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce, fenceUntrustedContent, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   SecurityAuditSchemaBase,
   SecurityAuditSchema,
@@ -287,6 +288,7 @@ export function createSecurityAuditTool(
     outputSchema: SecurityAuditOutputSchema,
     annotations: readOnlySensitive("Security Audit"),
     icons: getToolIcons("security", readOnlySensitive("Security Audit")),
+    requiredScopes: ["admin"],
     handler: async (params: unknown, _context: RequestContext) =>
       handleSecurityAudit(adapter, params),
   };
@@ -437,7 +439,7 @@ async function handleFirewallRules(
 
       return {
         success: true,
-        rules: result.rows ?? [],
+        rules: sanitizeFirewallRulesRows(result.rows ?? []),
         count: result.rows?.length ?? 0,
       };
     } catch (err: unknown) {
@@ -456,6 +458,21 @@ async function handleFirewallRules(
   }
 }
 
+const HBA_STR_FIELDS = ["type", "address", "netmask", "auth_method"] as const;
+const HBA_ARR_FIELDS = ["database", "user_name", "options"] as const;
+function fenceRuleStr(val: unknown, nonce: string): unknown {
+  return typeof val === "string" ? fenceUntrustedContent(sanitizeLogText(val), undefined, nonce) : val;
+}
+function sanitizeFirewallRulesRows(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  const nonce = createResponseFenceNonce();
+  return rows.map((row) => {
+    const out: Record<string, unknown> = { ...row };
+    for (const k of HBA_STR_FIELDS) if (out[k] !== undefined) out[k] = fenceRuleStr(out[k], nonce);
+    for (const k of HBA_ARR_FIELDS) if (Array.isArray(out[k])) out[k] = out[k].map((item: unknown) => fenceRuleStr(item, nonce));
+    return out;
+  });
+}
+
 /**
  * List pg_hba.conf rules (detailed)
  */
@@ -471,6 +488,7 @@ export function createSecurityFirewallRulesTool(
     outputSchema: FirewallRulesOutputSchema,
     annotations: readOnlySensitive("HBA/Firewall Rules"),
     icons: getToolIcons("security", readOnlySensitive("HBA/Firewall Rules")),
+    requiredScopes: ["admin"],
     handler: async (params: unknown, _context: RequestContext) =>
       handleFirewallRules(adapter, params),
   };

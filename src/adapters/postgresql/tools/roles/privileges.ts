@@ -16,6 +16,8 @@ import type {
 import { readOnly, adminIdempotent } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   RoleGrantsSchemaBase,
   RoleGrantsSchema,
@@ -43,6 +45,89 @@ export { createRoleRevokeTool };
 // pg_role_grants
 // =============================================================================
 
+function fenceTableGrantRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  return {
+    ...row,
+    ...(typeof row["table_schema"] === "string"
+      ? { table_schema: fenceMetadataIdentifier(row["table_schema"], nonce) }
+      : {}),
+    ...(typeof row["table_name"] === "string"
+      ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
+      : {}),
+  };
+}
+
+async function handleRoleGrants(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown> | ErrorResponse> {
+  try {
+    const parsed = RoleGrantsSchema.parse(params);
+    const includeTableGrants = parsed.includeTableGrants ?? true;
+
+    const exists = await roleExists(adapter, parsed.role);
+    if (!exists) {
+      return {
+        ...formatHandlerErrorResponse(
+          new QueryError(`Role '${parsed.role}' does not exist`),
+          { tool: "pg_role_grants" },
+        ),
+        exists: false,
+        role: parsed.role,
+      };
+    }
+
+    const [memberResult, grantsResult] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT r.rolname AS role, m.admin_option AS "adminOption"
+        FROM pg_auth_members m
+        JOIN pg_roles r ON r.oid = m.roleid
+        JOIN pg_roles u ON u.oid = m.member
+        WHERE u.rolname = $1
+        ORDER BY r.rolname`,
+        [parsed.role],
+      ),
+      includeTableGrants
+        ? adapter.executeQuery(
+            `SELECT table_schema, table_name, privilege_type, is_grantable
+            FROM information_schema.role_table_grants
+            WHERE grantee = $1
+            ORDER BY table_schema, table_name, privilege_type`,
+            [parsed.role],
+          )
+        : Promise.resolve(null),
+    ]);
+
+    const nonce = createResponseFenceNonce();
+    const memberOf = (memberResult.rows ?? []).map(
+      (row: Record<string, unknown>) => ({
+        role: fenceMetadataIdentifier(asString(row["role"]), nonce),
+        adminOption: asBoolean(row["adminOption"]),
+      }),
+    );
+
+    const tableGrants =
+      grantsResult !== null
+        ? (grantsResult.rows ?? []).map((row: Record<string, unknown>) =>
+            fenceTableGrantRow(row, nonce),
+          )
+        : undefined;
+
+    return {
+      success: true,
+      exists: true,
+      role: fenceMetadataIdentifier(parsed.role, nonce),
+      memberOf,
+      tableGrants,
+    };
+  } catch (err) {
+    return formatHandlerErrorResponse(err, { tool: "pg_role_grants" });
+  }
+}
+
 /**
  * Show privileges granted to a role
  */
@@ -56,71 +141,8 @@ export function createRoleGrantsTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: RoleGrantsOutputSchema,
     annotations: readOnly("Role Grants"),
     icons: getToolIcons("roles", readOnly("Role Grants")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = RoleGrantsSchema.parse(params);
-        const includeTableGrants = parsed.includeTableGrants ?? true;
-
-        const exists = await roleExists(adapter, parsed.role);
-        if (!exists) {
-          return {
-            ...formatHandlerErrorResponse(
-              new QueryError(`Role '${parsed.role}' does not exist`),
-              { tool: "pg_role_grants" },
-            ),
-            exists: false,
-            role: parsed.role,
-          };
-        }
-
-        const [memberResult, grantsResult] = await Promise.all([
-          adapter.executeQuery(
-            `SELECT
-              r.rolname AS role,
-              m.admin_option AS "adminOption"
-            FROM pg_auth_members m
-            JOIN pg_roles r ON r.oid = m.roleid
-            JOIN pg_roles u ON u.oid = m.member
-            WHERE u.rolname = $1
-            ORDER BY r.rolname`,
-            [parsed.role],
-          ),
-          includeTableGrants
-            ? adapter.executeQuery(
-                `SELECT
-                  table_schema,
-                  table_name,
-                  privilege_type,
-                  is_grantable
-                FROM information_schema.role_table_grants
-                WHERE grantee = $1
-                ORDER BY table_schema, table_name, privilege_type`,
-                [parsed.role],
-              )
-            : Promise.resolve(null),
-        ]);
-
-        const memberOf = (memberResult.rows ?? []).map(
-          (row: Record<string, unknown>) => ({
-            role: asString(row["role"]),
-            adminOption: asBoolean(row["adminOption"]),
-          }),
-        );
-
-        const tableGrants =
-          grantsResult !== null ? (grantsResult.rows ?? []) : undefined;
-
-        return {
-          success: true,
-          exists: true,
-          role: parsed.role,
-          memberOf,
-          tableGrants,
-        };
-      } catch (err) {
-        return formatHandlerErrorResponse(err, { tool: "pg_role_grants" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleRoleGrants(adapter, params),
   };
 }
 

@@ -20,6 +20,7 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  redactPgSettingValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
 import { asNullableString, asString } from "../../../../utils/type-guards.js";
@@ -100,10 +101,10 @@ async function handleSslStatus(
       ).length;
 
       const configuration: Record<string, unknown> = Object.fromEntries(
-        (configResult.rows ?? []).map((r: Record<string, unknown>) => [
-          asString(r["name"]),
-          r["setting"],
-        ]),
+        (configResult.rows ?? []).map((r: Record<string, unknown>) => {
+          const name = asString(r["name"]);
+          return [name, redactPgSettingValue(name, asString(r["setting"]))];
+        }),
       );
       const sslEnabled = configuration["ssl"] === "on";
 
@@ -197,10 +198,10 @@ async function handleEncryptionStatus(
     ]);
 
     const settings: Record<string, unknown> = Object.fromEntries(
-      (settingsResult.rows ?? []).map((r: Record<string, unknown>) => [
-        asString(r["name"]),
-        r["setting"],
-      ]),
+      (settingsResult.rows ?? []).map((r: Record<string, unknown>) => {
+        const name = asString(r["name"]);
+        return [name, redactPgSettingValue(name, asString(r["setting"]))];
+      }),
     );
 
     const sslEnabled = settings["ssl"] === "on";
@@ -253,6 +254,7 @@ export function createSecurityEncryptionStatusTool(
     outputSchema: EncryptionStatusOutputSchema,
     annotations: readOnlySensitive("Encryption Status"),
     icons: getToolIcons("security", readOnlySensitive("Encryption Status")),
+    requiredScopes: ["admin"],
     handler: async (params: unknown, _context: RequestContext) =>
       handleEncryptionStatus(adapter, params),
   };

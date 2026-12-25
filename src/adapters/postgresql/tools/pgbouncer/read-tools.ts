@@ -235,15 +235,24 @@ export function createPgBouncerListsTool(adapter: PostgresAdapter): ToolDefiniti
       try {
         // [INVARIANT]: `SHOW LISTS` rejection fails closed; `SHOW MEM` and `SHOW VERSION` degrade to `[]`/`null`.
         const [listsRes, memRes, verRes] = await Promise.allSettled([
-          executePgBouncerCommand(adapter, "SHOW LISTS"),
-          executePgBouncerCommand(adapter, "SHOW MEM"),
-          executePgBouncerCommand(adapter, "SHOW VERSION"),
+          executePgBouncerCommand(adapter, "SHOW LISTS", undefined, {
+            fence: false,
+          }),
+          executePgBouncerCommand(adapter, "SHOW MEM", undefined, {
+            fence: false,
+          }),
+          executePgBouncerCommand(adapter, "SHOW VERSION", undefined, {
+            fence: false,
+          }),
         ]);
         if (listsRes.status === "rejected") {
           throw listsRes.reason;
         }
+        const nonce = createResponseFenceNonce();
         const versionRow =
-          verRes.status === "fulfilled" ? verRes.value[0] : undefined;
+          verRes.status === "fulfilled" && verRes.value[0] !== undefined
+            ? sanitizePgBouncerRow(verRes.value[0], nonce)
+            : undefined;
         const versionVal =
           versionRow !== undefined
             ? Object.values(versionRow).find((v) => typeof v === "string") ?? null
@@ -251,8 +260,11 @@ export function createPgBouncerListsTool(adapter: PostgresAdapter): ToolDefiniti
         return {
           success: true,
           version: versionVal,
-          lists: listsRes.value,
-          memory: memRes.status === "fulfilled" ? memRes.value : [],
+          lists: listsRes.value.map((r) => sanitizePgBouncerRow(r, nonce)),
+          memory:
+            memRes.status === "fulfilled"
+              ? memRes.value.map((r) => sanitizePgBouncerRow(r, nonce))
+              : [],
         };
       } catch (err) {
         return formatHandlerErrorResponse(err, { tool: "pg_bouncer_lists" });

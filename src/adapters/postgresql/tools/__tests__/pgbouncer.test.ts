@@ -230,4 +230,20 @@ describe("PgBouncer tools", () => {
     expect(readonlyBlocked.success).toBe(false);
     expect(readonlyBlocked.error).toMatch(/readonly/i);
   });
+
+  it("uses one shared 128-bit fence nonce across pg_bouncer_lists responses (L4)", async () => {
+    mockPoolQuery.mockImplementation(async (arg: { text: string }) => {
+      if (arg.text === "SHOW LISTS") return { rows: [{ list: "databases", items: "1" }] };
+      if (arg.text === "SHOW MEM") return { rows: [{ name: "pool_cache", size: "64" }] };
+      return { rows: [{ version: "PgBouncer 1.24.0" }] };
+    });
+    const res = await findTool("pg_bouncer_lists").handler({}, ctx);
+    const serialized = JSON.stringify(res);
+    const nonces = new Set(
+      [...serialized.matchAll(/<untrusted_remote_content_([0-9a-f]{32})>/g)].map(
+        (m) => m[1],
+      ),
+    );
+    expect(nonces.size).toBe(1);
+  });
 });

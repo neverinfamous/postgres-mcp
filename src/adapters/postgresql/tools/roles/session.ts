@@ -20,6 +20,8 @@ import {
   asString,
   isRecord,
 } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   UserRolesSchemaBase,
   UserRolesSchema,
@@ -147,6 +149,81 @@ async function roleExists(
 // pg_user_roles
 // =============================================================================
 
+async function handleUserRoles(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  try {
+    const parsed = UserRolesSchema.parse(params);
+
+    const exists = await roleExists(adapter, parsed.user);
+    if (!exists) {
+      return {
+        ...formatHandlerErrorResponse(
+          new QueryError(`User/role '${parsed.user}' does not exist`),
+          { tool: "pg_user_roles" },
+        ),
+        exists: false,
+        user: parsed.user,
+      };
+    }
+
+    const nonce = createResponseFenceNonce();
+    // set_option is PG 16+, so we use a try/catch to handle older versions
+    let roles: {
+      role: string;
+      adminOption: boolean;
+      setOption?: boolean;
+    }[];
+
+    try {
+      const result = await adapter.executeQuery(
+        `SELECT r.rolname AS role, m.admin_option AS "adminOption", m.set_option AS "setOption"
+        FROM pg_auth_members m
+        JOIN pg_roles r ON r.oid = m.roleid
+        JOIN pg_roles u ON u.oid = m.member
+        WHERE u.rolname = $1
+        ORDER BY r.rolname`,
+        [parsed.user],
+      );
+
+      roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+        role: fenceMetadataIdentifier(asString(row["role"]), nonce),
+        adminOption: asBoolean(row["adminOption"]),
+        setOption: asBoolean(row["setOption"]),
+      }));
+    } catch (innerErr: unknown) {
+      if (getPgSqlState(innerErr) !== "42703") {
+        throw innerErr;
+      }
+      const result = await adapter.executeQuery(
+        `SELECT r.rolname AS role, m.admin_option AS "adminOption"
+        FROM pg_auth_members m
+        JOIN pg_roles r ON r.oid = m.roleid
+        JOIN pg_roles u ON u.oid = m.member
+        WHERE u.rolname = $1
+        ORDER BY r.rolname`,
+        [parsed.user],
+      );
+
+      roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
+        role: fenceMetadataIdentifier(asString(row["role"]), nonce),
+        adminOption: asBoolean(row["adminOption"]),
+      }));
+    }
+
+    return {
+      success: true,
+      exists: true,
+      user: fenceMetadataIdentifier(parsed.user, nonce),
+      roles,
+      count: roles.length,
+    };
+  } catch (err) {
+    return formatHandlerErrorResponse(err, { tool: "pg_user_roles" });
+  }
+}
+
 /**
  * List roles assigned to a user/role
  */
@@ -160,83 +237,8 @@ export function createUserRolesTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: UserRolesOutputSchema,
     annotations: readOnly("User Roles"),
     icons: getToolIcons("roles", readOnly("User Roles")),
-    handler: async (params: unknown, _context: RequestContext) => {
-      try {
-        const parsed = UserRolesSchema.parse(params);
-
-        const exists = await roleExists(adapter, parsed.user);
-        if (!exists) {
-          return {
-            ...formatHandlerErrorResponse(
-              new QueryError(`User/role '${parsed.user}' does not exist`),
-              { tool: "pg_user_roles" },
-            ),
-            exists: false,
-            user: parsed.user,
-          };
-        }
-
-        // Query role membership with admin_option
-        // set_option is PG 16+, so we use a try/catch to handle older versions
-        let roles: {
-          role: string;
-          adminOption: boolean;
-          setOption?: boolean;
-        }[];
-
-        try {
-          const result = await adapter.executeQuery(
-            `SELECT
-              r.rolname AS role,
-              m.admin_option AS "adminOption",
-              m.set_option AS "setOption"
-            FROM pg_auth_members m
-            JOIN pg_roles r ON r.oid = m.roleid
-            JOIN pg_roles u ON u.oid = m.member
-            WHERE u.rolname = $1
-            ORDER BY r.rolname`,
-            [parsed.user],
-          );
-
-          roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-            role: asString(row["role"]),
-            adminOption: asBoolean(row["adminOption"]),
-            setOption: asBoolean(row["setOption"]),
-          }));
-        } catch (innerErr: unknown) {
-          if (getPgSqlState(innerErr) !== "42703") {
-            throw innerErr;
-          }
-          // Fallback for PG < 16 (no set_option column)
-          const result = await adapter.executeQuery(
-            `SELECT
-              r.rolname AS role,
-              m.admin_option AS "adminOption"
-            FROM pg_auth_members m
-            JOIN pg_roles r ON r.oid = m.roleid
-            JOIN pg_roles u ON u.oid = m.member
-            WHERE u.rolname = $1
-            ORDER BY r.rolname`,
-            [parsed.user],
-          );
-
-          roles = (result.rows ?? []).map((row: Record<string, unknown>) => ({
-            role: asString(row["role"]),
-            adminOption: asBoolean(row["adminOption"]),
-          }));
-        }
-
-        return {
-          success: true,
-          exists: true,
-          user: parsed.user,
-          roles,
-          count: roles.length,
-        };
-      } catch (err) {
-        return formatHandlerErrorResponse(err, { tool: "pg_user_roles" });
-      }
-    },
+    handler: (params: unknown, _context: RequestContext) =>
+      handleUserRoles(adapter, params),
   };
 }
 

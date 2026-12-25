@@ -4,7 +4,10 @@
  * Comprehensive privilege reporting for PostgreSQL roles.
  */
 
-import { formatHandlerErrorResponse } from "../core/error-helpers.js";
+import {
+  formatHandlerErrorResponse,
+  getPgSqlState,
+} from "../core/error-helpers.js";
 import type { PostgresAdapter } from "../../postgres-adapter.js";
 import type {
   ToolDefinition,
@@ -13,6 +16,8 @@ import type {
 import { readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asNullableIsoString, asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { logger } from "../../../../utils/logger.js";
 import {
   UserPrivilegesSchemaBase,
@@ -49,6 +54,7 @@ async function fetchRoleMembershipsBatch(
       list.push(granted);
     }
   } catch (error: unknown) {
+    if (getPgSqlState(error) !== "42501") throw error;
     logger.warn("Failed to fetch role memberships", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -76,6 +82,7 @@ async function fetchRoleGrantCountsBatch(
       map.set(asString(row["grantee"]), Number(row["cnt"] ?? 0));
     }
   } catch (error: unknown) {
+    if (getPgSqlState(error) !== "42501") throw error;
     logger.warn("Failed to fetch role grant counts", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -125,6 +132,7 @@ async function fetchRoleTableGrantsBatch(
       });
     }
   } catch (error: unknown) {
+    if (getPgSqlState(error) !== "42501") throw error;
     logger.warn("Failed to fetch role table grants", {
       error: error instanceof Error ? error.message : String(error),
     });
@@ -138,13 +146,19 @@ function buildRolePrivilegeEntryFromBatch(
   membershipsMap: ReadonlyMap<string, string[]>,
   grantCountsMap: ReadonlyMap<string, number>,
   tableGrantsMap: ReadonlyMap<string, Record<string, unknown>[]>,
+  nonce: string,
 ): Record<string, unknown> {
   const roleName = asString(roleRow["role_name"]);
-  const memberOf = options.includeRoles ? (membershipsMap.get(roleName) ?? []) : [];
+  const fencedRole = fenceMetadataIdentifier(roleName, nonce);
+  const memberOf = options.includeRoles
+    ? (membershipsMap.get(roleName) ?? []).map((m) =>
+        fenceMetadataIdentifier(m, nonce),
+      )
+    : [];
 
   if (options.summary) {
     return {
-      role: roleName,
+      role: fencedRole,
       isSuperuser: roleRow["is_superuser"],
       canLogin: roleRow["can_login"],
       canCreateDb: roleRow["can_create_db"],
@@ -157,7 +171,7 @@ function buildRolePrivilegeEntryFromBatch(
   }
 
   return {
-    role: roleName,
+    role: fencedRole,
     attributes: {
       isSuperuser: roleRow["is_superuser"],
       canLogin: roleRow["can_login"],
@@ -171,7 +185,17 @@ function buildRolePrivilegeEntryFromBatch(
     },
     memberOf,
     ...(options.includeGrants
-      ? { tableGrants: tableGrantsMap.get(roleName) ?? [] }
+      ? {
+          tableGrants: (tableGrantsMap.get(roleName) ?? []).map((g) => ({
+            ...g,
+            ...(typeof g["schema"] === "string"
+              ? { schema: fenceMetadataIdentifier(g["schema"], nonce) }
+              : {}),
+            ...(typeof g["table_name"] === "string"
+              ? { table_name: fenceMetadataIdentifier(g["table_name"], nonce) }
+              : {}),
+          })),
+        }
       : {}),
   };
 }
@@ -262,6 +286,7 @@ async function handleUserPrivileges(
           : Promise.resolve(null),
       ]);
 
+    const nonce = createResponseFenceNonce();
     const userPrivileges = roleRows.map((roleRow) =>
       buildRolePrivilegeEntryFromBatch(
         roleRow,
@@ -269,6 +294,7 @@ async function handleUserPrivileges(
         membershipsMap,
         grantCountsMap,
         tableGrantsMap,
+        nonce,
       ),
     );
 
@@ -306,6 +332,7 @@ export function createSecurityUserPrivilegesTool(
     outputSchema: UserPrivilegesOutputSchema,
     annotations: readOnlySensitive("User Privileges"),
     icons: getToolIcons("security", readOnlySensitive("User Privileges")),
+    requiredScopes: ["admin"],
     handler: async (params: unknown, _context: RequestContext) =>
       handleUserPrivileges(adapter, params),
   };

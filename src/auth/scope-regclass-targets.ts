@@ -12,6 +12,17 @@
 
 import type { PgToken } from "../utils/pg-sql-lexer.js";
 import type { ScopedTarget } from "./scope-target-extraction.js";
+import {
+  REGTYPE_TARGET_FUNCTIONS,
+  buildMatchingRparenMap,
+  isMetadataProbeTypeLiteral,
+  isStandaloneLiteralBeforeCast,
+  pushMetadataProbeTarget,
+  splitTopLevelArgs,
+  tryConsumeQualifiedCompositeCast,
+  tryConsumeRegtypeCoercion,
+  tryConsumeRegtypeFunction,
+} from "./scope-regtype-targets.js";
 
 export const SEQUENCE_TARGET_FUNCTIONS = new Set([
   "nextval",
@@ -171,35 +182,6 @@ function isRegclassCastAt(tokens: readonly PgToken[], castStart: number): boolea
   return consumeRegclassCast(tokens, castStart) > castStart;
 }
 
-const COMPOUND_EXPR_OPS = new Set(["|", "+", "-", "*", "/", "%", "^", "<", ">"]);
-
-function isStandaloneLiteralBeforeCast(
-  tokens: readonly PgToken[],
-  castStart: number,
-): boolean {
-  const prev = tokens[castStart - 1];
-  if (prev?.kind !== "string" || prev.raw.trim() === "") return false;
-  const before = tokens[castStart - 2];
-  // Fail closed on PostgreSQL newline-separated adjacent string continuation ('a.'\n'b'::regclass).
-  if (before?.kind === "string") return false;
-  if (before?.kind === "op" && COMPOUND_EXPR_OPS.has(before.raw)) return false;
-  return true;
-}
-
-function buildMatchingRparenMap(tokens: readonly PgToken[]): Int32Array {
-  const match = new Int32Array(tokens.length).fill(-1);
-  const stack: number[] = [];
-  for (let j = 0; j < tokens.length; j++) {
-    const t = tokens[j];
-    if (t?.kind === "lparen") {
-      stack.push(j);
-    } else if (t?.kind === "rparen" && stack.length > 0) {
-      const openIdx = stack.pop();
-      if (openIdx !== undefined) match[openIdx] = j;
-    }
-  }
-  return match;
-}
 
 function pushLiteralRegclassTarget(
   raw: string,
@@ -269,34 +251,6 @@ function tryConsumeTypedRegclass(
   return { matched: false, ok: true, endIdx: typeStart };
 }
 
-function splitTopLevelArgs(
-  tokens: readonly PgToken[],
-  lparenIdx: number,
-  rparenIdx: number,
-): readonly (readonly PgToken[])[] {
-  const args: PgToken[][] = [];
-  let current: PgToken[] = [];
-  let depth = 0;
-  for (let i = lparenIdx + 1; i < rparenIdx; i++) {
-    const t = tokens[i];
-    if (t === undefined) continue;
-    if (t.kind === "lparen") {
-      depth++;
-      current.push(t);
-    } else if (t.kind === "rparen") {
-      depth--;
-      current.push(t);
-    } else if (t.kind === "comma" && depth === 0) {
-      args.push(current);
-      current = [];
-    } else {
-      current.push(t);
-    }
-  }
-  if (current.length > 0 || args.length > 0) args.push(current);
-  return args;
-}
-
 function pushSingleStringArgTarget(
   argTokens: readonly PgToken[],
   targets: ScopedTarget[],
@@ -306,15 +260,6 @@ function pushSingleStringArgTarget(
   const after = consumeRegclassCast(argTokens, 1);
   if (after !== argTokens.length) return false;
   return pushLiteralRegclassTarget(first.raw, targets);
-}
-
-function isRegclassTypeLiteral(raw: string): boolean {
-  const parsed = parseRegclassTarget(raw);
-  return (
-    parsed !== null &&
-    (parsed.schema === "public" || parsed.schema === "pg_catalog") &&
-    parsed.table === "regclass"
-  );
 }
 
 function scanSiblingArgs(
@@ -385,11 +330,17 @@ function tryConsumeSpecialTargetFunction(
   if (typeArg?.length !== 1 || typeArg[0]?.kind !== "string") {
     return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
   }
-  if (!isRegclassTypeLiteral(typeArg[0].raw)) {
+  const probeKind = isMetadataProbeTypeLiteral(typeArg[0].raw);
+  if (probeKind === null) {
     const siblings = scanSiblingArgs(args, 1, targets);
     return { matched: true, ok: siblings.ok, endIdx: rparenIdx, counted: siblings.counted };
   }
-  const ok = valArg !== undefined && pushSingleStringArgTarget(valArg, targets);
+  const first = valArg?.[0];
+  const after = valArg !== undefined ? consumeRegclassCast(valArg, 1) : -1;
+  const ok =
+    first?.kind === "string" &&
+    after === valArg?.length &&
+    pushMetadataProbeTarget(first.raw, probeKind, targets);
   return { matched: true, ok, endIdx: rparenIdx, counted: ok ? 1 : 0 };
 }
 
@@ -426,22 +377,31 @@ function tryConsumeRegclassFunction(
 export function extractSequenceFunctionTargets(
   tokens: readonly PgToken[],
   targets: ScopedTarget[],
+  startIdx = 0,
+  endIdx = tokens.length,
 ): { ok: boolean; count: number } {
   let count = 0;
   let rparenMap: Int32Array | null = null;
+  const getRparenMap = (): Int32Array => (rparenMap ??= buildMatchingRparenMap(tokens));
   // [INVARIANT]: Scan sequence/regclass/privilege/input-probe functions and all regclass
   // coercions lexically so E-strings, dollar-quoted literals, adjacent string continuations,
   // numeric OIDs, and parenthesized/CAST expressions cannot bypass scope extraction.
-  for (let i = 0; i < tokens.length; i++) {
+  for (let i = startIdx; i < endIdx; i++) {
     const tok = tokens[i];
     const isWordOrIdent = tok?.kind === "word" || tok?.kind === "ident";
     if (isWordOrIdent && tokens[i + 1]?.kind === "lparen") {
       if (PRIVILEGE_TARGET_FUNCTIONS.has(tok.lower) || INPUT_TYPE_PROBE_FUNCTIONS.has(tok.lower)) {
-        rparenMap ??= buildMatchingRparenMap(tokens);
-        const special = tryConsumeSpecialTargetFunction(tokens, i, tok.lower, targets, rparenMap);
+        const special = tryConsumeSpecialTargetFunction(tokens, i, tok.lower, targets, getRparenMap());
         if (!special.ok) return { ok: false, count };
         count += special.counted;
         i = special.endIdx;
+        continue;
+      }
+      if (REGTYPE_TARGET_FUNCTIONS.has(tok.lower)) {
+        const res = tryConsumeRegtypeFunction(tokens, i, tok.lower, targets);
+        if (!res.ok) return { ok: false, count };
+        count++;
+        i = res.endIdx;
         continue;
       }
       if (SEQUENCE_TARGET_FUNCTIONS.has(tok.lower) || REGCLASS_TARGET_FUNCTIONS.has(tok.lower)) {
@@ -454,8 +414,7 @@ export function extractSequenceFunctionTargets(
     }
 
     if (isWordOrIdent && tok.lower === "cast") {
-      rparenMap ??= buildMatchingRparenMap(tokens);
-      const res = tryConsumeCastRegclass(tokens, i, targets, rparenMap);
+      const res = tryConsumeCastRegclass(tokens, i, targets, getRparenMap());
       if (res.matched) {
         if (!res.ok) return { ok: false, count };
         count++;
@@ -467,15 +426,28 @@ export function extractSequenceFunctionTargets(
     if (isRegclassCastAt(tokens, i)) {
       const castEnd = consumeRegclassCast(tokens, i);
       const prev = tokens[i - 1];
-      if (
-        !isStandaloneLiteralBeforeCast(tokens, i) ||
-        prev?.kind !== "string" ||
-        !pushLiteralRegclassTarget(prev.raw, targets)
-      ) {
+      if (!isStandaloneLiteralBeforeCast(tokens, i) || prev?.kind !== "string" || !pushLiteralRegclassTarget(prev.raw, targets)) {
         return { ok: false, count };
       }
       count++;
       i = castEnd - 1;
+      continue;
+    }
+
+    const lazyMap = isWordOrIdent && tok.lower === "cast" && tokens[i + 1]?.kind === "lparen" ? getRparenMap() : rparenMap;
+    const regtype = tryConsumeRegtypeCoercion(tokens, i, targets, lazyMap);
+    if (regtype.matched) {
+      if (!regtype.ok) return { ok: false, count };
+      count++;
+      i = regtype.endIdx;
+      continue;
+    }
+
+    const composite = tryConsumeQualifiedCompositeCast(tokens, i, targets, lazyMap, extractSequenceFunctionTargets);
+    if (composite.matched) {
+      if (!composite.ok) return { ok: false, count };
+      count++;
+      i = composite.endIdx;
       continue;
     }
 
