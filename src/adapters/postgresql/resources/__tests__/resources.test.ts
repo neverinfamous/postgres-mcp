@@ -1733,7 +1733,7 @@ describe("Cron Resource", () => {
     );
     const runDetailsSql = mockAdapter.executeQuery.mock.calls[2]?.[0] as string;
     expect(runDetailsSql).toContain(
-      "WHERE EXISTS (SELECT 1 FROM cron.job j WHERE j.jobid = r.jobid)",
+      "AND EXISTS (SELECT 1 FROM cron.job j WHERE j.jobid = r.jobid)",
     );
     expect(runDetailsSql).toContain("LIMIT 6");
   });
@@ -4720,7 +4720,7 @@ describe("Locks Resource (Branch Coverage)", () => {
 
     const locksSql = mockAdapter.executeQuery.mock.calls[0]?.[0] as string;
     expect(locksSql).toContain(
-      "l.database = 0 OR l.database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+      "tl.database = 0 OR tl.database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     );
     expect(result.totalLocks).toBe(120);
     expect(result.truncated).toBe(true);
@@ -8880,7 +8880,7 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     expect(
       adapter.executeQuery.mock.calls.some((c) =>
         String(c[0]).includes(
-          "ORDER BY failure_count DESC, r.jobid, r.return_message",
+          "ORDER BY failure_count DESC, r.jobid, MIN(LEFT(r.return_message, 8193))",
         ),
       ),
     ).toBe(true);

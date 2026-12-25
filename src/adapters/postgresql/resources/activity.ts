@@ -55,7 +55,7 @@ const ACTIVITY_QUERY = `
                    EXTRACT(EPOCH FROM (now() - query_start))::int / 3600 || 'h ' ||
                    (EXTRACT(EPOCH FROM (now() - query_start))::int % 3600) / 60 || 'm'
            END as duration_formatted,
-           LEFT(query, 4096) as query_preview,
+           LEFT(query, 8193) as query_preview,
            wait_event_type,
            wait_event
     FROM pg_stat_activity
@@ -74,9 +74,9 @@ const STATE_COUNTS_QUERY = `
 const BLOCKING_QUERY = `
     SELECT 
         blocker.pid as blocker_pid,
-        LEFT(blocker.query, 4096) as blocker_query,
+        LEFT(blocker.query, 8193) as blocker_query,
         blocked.pid as blocked_pid,
-        LEFT(blocked.query, 4096) as blocked_query,
+        LEFT(blocked.query, 8193) as blocked_query,
         CASE 
             WHEN now() - blocked.query_start < interval '1 second' THEN '<1s'
             WHEN now() - blocked.query_start < interval '1 minute' THEN 

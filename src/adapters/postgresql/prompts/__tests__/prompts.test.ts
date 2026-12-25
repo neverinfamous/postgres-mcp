@@ -1265,9 +1265,12 @@ describe("pg_index_tuning focus branches", () => {
     const result = (await prompt.handler({}, mockContext)) as string;
 
     expect(result).toContain("All");
-    expect(result).toContain("Unused Indexes");
-    expect(result).toContain("Missing Indexes");
-    expect(result).toContain("Duplicate/Redundant Indexes");
+    expect(result).toContain("### 1. Current Index Usage");
+    expect(result).toContain("### 2. Unused Indexes");
+    expect(result).toContain("### 3. Missing Indexes");
+    expect(result).toContain("### 4. Duplicate/Redundant Indexes");
+    expect(result).toContain("### 5. Action Plan");
+    expect(result).toContain("### 6. Safe Implementation");
   });
 
   it("should handle unused focus", async () => {
@@ -1277,7 +1280,10 @@ describe("pg_index_tuning focus branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Unused Indexes");
+    expect(result).toContain("### 1. Current Index Usage");
+    expect(result).toContain("### 2. Unused Indexes");
+    expect(result).toContain("### 3. Action Plan");
+    expect(result).toContain("### 4. Safe Implementation");
     expect(result).toContain("idx_scan = 0");
     expect(result).not.toContain("Missing Indexes");
   });
@@ -1289,7 +1295,10 @@ describe("pg_index_tuning focus branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Missing Indexes");
+    expect(result).toContain("### 1. Current Index Usage");
+    expect(result).toContain("### 2. Missing Indexes");
+    expect(result).toContain("### 3. Action Plan");
+    expect(result).toContain("### 4. Safe Implementation");
     expect(result).toContain("pg_analyze_workload");
     expect(result).not.toContain("Unused Indexes");
   });
@@ -1301,7 +1310,10 @@ describe("pg_index_tuning focus branches", () => {
       mockContext,
     )) as string;
 
-    expect(result).toContain("Duplicate/Redundant Indexes");
+    expect(result).toContain("### 1. Current Index Usage");
+    expect(result).toContain("### 2. Duplicate/Redundant Indexes");
+    expect(result).toContain("### 3. Action Plan");
+    expect(result).toContain("### 4. Safe Implementation");
     expect(result).toContain("Redundant patterns");
     expect(result).not.toContain("Unused Indexes");
   });

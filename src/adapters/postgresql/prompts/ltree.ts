@@ -175,6 +175,65 @@ const LTREE_STATIC_FOOTER = `## Available Tools
 
 Inspect installed extensions with \`postgres://extensions\`.`;
 
+const LTREE_INTRO = `## ltree Overview
+
+ltree provides **hierarchical label tree** storage for PostgreSQL:
+- Efficient ancestor/descendant queries
+- Pattern matching with lquery
+- Full-text search with ltxtquery
+- GiST index support
+
+**Perfect for:** Categories, org charts, threaded comments, file systems, taxonomies
+
+## Setup Steps
+
+### 1. Install ltree
+
+\`\`\`sql
+CREATE EXTENSION IF NOT EXISTS ltree;
+SELECT * FROM pg_extension WHERE extname = 'ltree';
+\`\`\``;
+
+const LTREE_PATH_SYNTAX = `### 4. Path Syntax
+
+ltree labels:
+- Use \`.\` as separator (up to 65,535 labels; 1,000 chars/label in PG 16+, 255/256 bytes older)
+- Labels contain letters, numbers, underscores (case-sensitive)
+
+\`\`\`
+electronics.computers.laptops.gaming
+  level 1   level 2  level 3  level 4
+\`\`\``;
+
+const DEFAULT_LTREE_EXAMPLE: LtreeExample = {
+  table: "",
+  data: "",
+  tableName: "species",
+  columnName: "taxonomy",
+  rootLabel: "animalia",
+  parentPath: "animalia.mammalia",
+  leafPath: "animalia.mammalia.primates.homo_sapiens",
+  leafLabel: "homo_sapiens",
+  siblingLeafPath: "animalia.mammalia.carnivora.canis_familiaris",
+  exampleLcaResult: "animalia.mammalia",
+  exampleSubpathResult: "mammalia.primates",
+  exampleNlevel: 4,
+};
+
+function resolveLtreeExample(rawUseCase: string): {
+  useCase: string;
+  example: LtreeExample;
+} {
+  const useCase = Object.hasOwn(LTREE_EXAMPLES, rawUseCase)
+    ? rawUseCase
+    : "categories";
+  const example =
+    LTREE_EXAMPLES[useCase] ??
+    LTREE_EXAMPLES["taxonomy"] ??
+    DEFAULT_LTREE_EXAMPLE;
+  return { useCase, example };
+}
+
 function buildLtreeBody(example: LtreeExample): string {
   const {
     tableName,
@@ -188,16 +247,7 @@ function buildLtreeBody(example: LtreeExample): string {
     exampleSubpathResult,
     exampleNlevel,
   } = example;
-  return `### 4. Path Syntax
-
-ltree labels:
-- Use \`.\` as separator (up to 65,535 labels; 1,000 chars/label in PG 16+, 255/256 bytes older)
-- Labels contain letters, numbers, underscores (case-sensitive)
-
-\`\`\`
-electronics.computers.laptops.gaming
-  level 1   level 2  level 3  level 4
-\`\`\`
+  return `${LTREE_PATH_SYNTAX}
 
 ### 5. Hierarchical Queries
 
@@ -278,25 +328,9 @@ export function createSetupLtreePrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const rawUseCase = args["useCase"] ?? "categories";
-      const useCase = Object.hasOwn(LTREE_EXAMPLES, rawUseCase)
-        ? rawUseCase
-        : "categories";
-      const example = LTREE_EXAMPLES[useCase] ??
-        LTREE_EXAMPLES["taxonomy"] ?? {
-          table: "",
-          data: "",
-          tableName: "species",
-          columnName: "taxonomy",
-          rootLabel: "animalia",
-          parentPath: "animalia.mammalia",
-          leafPath: "animalia.mammalia.primates.homo_sapiens",
-          leafLabel: "homo_sapiens",
-          siblingLeafPath: "animalia.mammalia.carnivora.canis_familiaris",
-          exampleLcaResult: "animalia.mammalia",
-          exampleSubpathResult: "mammalia.primates",
-          exampleNlevel: 4,
-        };
+      const { useCase, example } = resolveLtreeExample(
+        args["useCase"] ?? "categories",
+      );
       const title = useCase
         .split("_")
         .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
@@ -304,24 +338,7 @@ export function createSetupLtreePrompt(): PromptDefinition {
 
       return Promise.resolve(`# ltree Setup Guide - ${title}
 
-## ltree Overview
-
-ltree provides **hierarchical label tree** storage for PostgreSQL:
-- Efficient ancestor/descendant queries
-- Pattern matching with lquery
-- Full-text search with ltxtquery
-- GiST index support
-
-**Perfect for:** Categories, org charts, threaded comments, file systems, taxonomies
-
-## Setup Steps
-
-### 1. Install ltree
-
-\`\`\`sql
-CREATE EXTENSION IF NOT EXISTS ltree;
-SELECT * FROM pg_extension WHERE extname = 'ltree';
-\`\`\`
+${LTREE_INTRO}
 
 ### 2. Create Table with ltree
 

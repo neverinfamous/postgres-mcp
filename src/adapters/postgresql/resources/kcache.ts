@@ -171,28 +171,30 @@ function buildKcacheSnapshotSql(cols: KcacheColumns): string {
        FROM pg_stat_kcache()
      ),
      kjoined AS MATERIALIZED (
-       SELECT k.queryid, k.dbid, k.userid, LEFT(s.query, 4096) as query, s.calls as calls,
+       SELECT k.queryid, k.dbid, k.userid, s.calls as calls,
               (k.user_time + k.system_time) as raw_cpu, k.reads_bytes, k.writes_bytes
        FROM kbase k JOIN pg_stat_statements s ON k.queryid = s.queryid AND k.dbid = s.dbid AND k.userid = s.userid
        WHERE s.calls > 0
      ),
      top_cpu AS (
-       SELECT query, calls, cpu_time, cpu_per_call,
-              ROW_NUMBER() OVER (ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid) as rn
+       SELECT LEFT(s.query, 8193) as query, sub.calls, sub.cpu_time, sub.cpu_per_call,
+              ROW_NUMBER() OVER (ORDER BY sub.raw_cpu DESC, sub.calls DESC, sub.queryid, sub.dbid, sub.userid) as rn
        FROM (
-         SELECT query, calls, raw_cpu, queryid, dbid, userid,
+         SELECT queryid, dbid, userid, calls, raw_cpu,
                 round(raw_cpu::numeric, 3) as cpu_time, round((raw_cpu / NULLIF(calls, 0))::numeric, 6) as cpu_per_call
          FROM kjoined ORDER BY raw_cpu DESC, calls DESC, queryid, dbid, userid LIMIT 5
        ) sub
+       LEFT JOIN pg_stat_statements s ON sub.queryid = s.queryid AND sub.dbid = s.dbid AND sub.userid = s.userid
      ),
      top_io AS (
-       SELECT query, calls, reads, writes,
-              ROW_NUMBER() OVER (ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid) as rn
+       SELECT LEFT(s.query, 8193) as query, sub.calls, sub.reads, sub.writes,
+              ROW_NUMBER() OVER (ORDER BY sub.reads_bytes DESC, sub.calls DESC, sub.queryid, sub.dbid, sub.userid) as rn
        FROM (
-         SELECT query, calls, reads_bytes, queryid, dbid, userid,
+         SELECT queryid, dbid, userid, calls, reads_bytes,
                 reads_bytes::bigint as reads, writes_bytes::bigint as writes
          FROM kjoined ORDER BY reads_bytes DESC, calls DESC, queryid, dbid, userid LIMIT 5
        ) sub
+       LEFT JOIN pg_stat_statements s ON sub.queryid = s.queryid AND sub.dbid = s.dbid AND sub.userid = s.userid
      ),
      cls AS (
        SELECT CASE WHEN (user_time + system_time) > (reads_bytes + writes_bytes) / 1000000.0 * 2 THEN 'cpu_bound'

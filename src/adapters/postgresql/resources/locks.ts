@@ -129,29 +129,56 @@ function buildLockWarnings(
 
 // [INVARIANT]: ORDER BY l.granted (false < true) prioritizes blocking locks before LIMIT 50; pg_class filter (database = 0 or current DB) matches shared catalogs without cross-DB OID misresolution.
 const LOCKS_QUERY = `
+                WITH lock_counts AS (
+                    SELECT
+                        COUNT(*) as total_count,
+                        COUNT(*) FILTER (WHERE NOT granted) as total_blocking,
+                        COUNT(*) FILTER (WHERE granted) as total_active
+                    FROM pg_locks
+                    WHERE pid != pg_backend_pid()
+                ),
+                top_locks AS (
+                    SELECT
+                        l.locktype,
+                        l.mode,
+                        l.granted,
+                        l.pid,
+                        l.relation,
+                        l.database,
+                        l.classid,
+                        l.objid,
+                        l.page,
+                        l.tuple,
+                        l.virtualtransaction,
+                        a.query_start
+                    FROM pg_locks l
+                    LEFT JOIN pg_stat_activity a ON l.pid = a.pid
+                    WHERE l.pid != pg_backend_pid()
+                    ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST, l.database NULLS LAST, l.classid NULLS LAST, l.objid NULLS LAST, l.page NULLS LAST, l.tuple NULLS LAST, l.virtualtransaction NULLS LAST
+                    LIMIT 50
+                )
                 SELECT
-                    l.locktype,
-                    l.mode,
-                    l.granted,
-                    l.pid,
+                    tl.locktype,
+                    tl.mode,
+                    tl.granted,
+                    tl.pid,
                     a.usename,
                     LEFT(a.application_name, 256) as application_name,
                     a.client_addr::text as client_addr,
                     a.state,
                     a.wait_event_type,
                     a.wait_event,
-                    COALESCE(r.relname, l.relation::text) as relation,
-                    LEFT(a.query, 4096) as query_preview,
+                    COALESCE(r.relname, tl.relation::text) as relation,
+                    LEFT(a.query, 8193) as query_preview,
                     EXTRACT(EPOCH FROM (now() - a.query_start)) as query_duration_seconds,
-                    COUNT(*) OVER () as total_count,
-                    COUNT(*) FILTER (WHERE NOT l.granted) OVER () as total_blocking,
-                    COUNT(*) FILTER (WHERE l.granted) OVER () as total_active
-                FROM pg_locks l
-                LEFT JOIN pg_stat_activity a ON l.pid = a.pid
-                LEFT JOIN pg_class r ON l.relation = r.oid AND (l.database = 0 OR l.database = (SELECT oid FROM pg_database WHERE datname = current_database()))
-                WHERE l.pid != pg_backend_pid()
-                ORDER BY l.granted, a.query_start NULLS LAST, l.pid, l.locktype, l.mode, l.relation NULLS LAST, l.database NULLS LAST, l.classid NULLS LAST, l.objid NULLS LAST, l.page NULLS LAST, l.tuple NULLS LAST, l.virtualtransaction NULLS LAST
-                LIMIT 50
+                    lc.total_count,
+                    lc.total_blocking,
+                    lc.total_active
+                FROM top_locks tl
+                CROSS JOIN lock_counts lc
+                LEFT JOIN pg_stat_activity a ON tl.pid = a.pid
+                LEFT JOIN pg_class r ON tl.relation = r.oid AND (tl.database = 0 OR tl.database = (SELECT oid FROM pg_database WHERE datname = current_database()))
+                ORDER BY tl.granted, tl.query_start NULLS LAST, tl.pid, tl.locktype, tl.mode, tl.relation NULLS LAST, tl.database NULLS LAST, tl.classid NULLS LAST, tl.objid NULLS LAST, tl.page NULLS LAST, tl.tuple NULLS LAST, tl.virtualtransaction NULLS LAST
             `;
 
 const ACTIVE_SESSIONS_QUERY = `

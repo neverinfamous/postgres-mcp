@@ -120,7 +120,7 @@ export function createExtensionsResource(
             `),
         // [INVARIANT]: Keep this SQL IN (...) list synchronized with CRITICAL_EXTENSIONS and OPTIONAL_EXTENSIONS.
         adapter.executeQuery(`
-                SELECT name, default_version, comment
+                SELECT name, default_version, LEFT(comment, 8193) as comment
                 FROM pg_available_extensions
                 WHERE name NOT IN (SELECT extname FROM pg_extension)
                 AND name IN ('hypopg', 'pg_stat_statements', 'vector', 'postgis', 'pg_trgm', 'fuzzystrmatch')

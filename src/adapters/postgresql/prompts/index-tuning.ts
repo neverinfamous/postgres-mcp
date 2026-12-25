@@ -6,8 +6,9 @@
 
 import type { PromptDefinition, RequestContext } from "../../../types/index.js";
 
-const INDEX_TUNING_FOOTER = `
-### 5. Action Plan
+function buildIndexTuningFooter(nextStep: number): string {
+  return `
+### ${String(nextStep)}. Action Plan
 
 **High Priority:**
 - Drop unused indexes (immediate space savings)
@@ -17,7 +18,7 @@ const INDEX_TUNING_FOOTER = `
 - Replace redundant indexes
 - Rebuild bloated indexes
 
-### 6. Safe Implementation
+### ${String(nextStep + 1)}. Safe Implementation
 
 \`\`\`sql
 -- Safe index creation (doesn't block table)
@@ -28,13 +29,18 @@ DROP INDEX CONCURRENTLY IF EXISTS idx_old_unused;
 \`\`\`
 
 **Pro Tip:** Use CONCURRENTLY when creating indexes on production databases!`;
+}
 
-function buildIndexTuningFocusSections(schema: string, focus: string): string {
+function buildIndexTuningFocusSections(
+  schema: string,
+  focus: string,
+): { content: string; nextStep: number } {
   const parts: string[] = [];
+  let step = 2;
 
   if (focus === "unused" || focus === "all") {
     parts.push(`
-### 2. Unused Indexes
+### ${String(step++)}. Unused Indexes
 
 \`\`\`sql
 SELECT indexrelname as indexname, pg_size_pretty(pg_relation_size(indexrelid)) as size
@@ -51,7 +57,7 @@ WHERE idx_scan = 0 AND schemaname = '${schema}';
 
   if (focus === "missing" || focus === "all") {
     parts.push(`
-### 3. Missing Indexes
+### ${String(step++)}. Missing Indexes
 
 Use \`pg_analyze_workload_indexes\` to find:
 - Queries with sequential scans on large tables
@@ -64,7 +70,7 @@ Test recommendations with \`pg_explain_analyze\` and hypothetical indexes.
 
   if (focus === "duplicate" || focus === "all") {
     parts.push(`
-### 4. Duplicate/Redundant Indexes
+### ${String(step++)}. Duplicate/Redundant Indexes
 
 Use \`pg_duplicate_indexes\` or run:
 
@@ -88,7 +94,7 @@ HAVING COUNT(*) > 1;
 `);
   }
 
-  return parts.join("");
+  return { content: parts.join(""), nextStep: step };
 }
 
 export function createIndexTuningPrompt(): PromptDefinition {
@@ -121,7 +127,8 @@ export function createIndexTuningPrompt(): PromptDefinition {
         ? rawFocus
         : "all";
       const title = focus.charAt(0).toUpperCase() + focus.slice(1);
-      const focusSections = buildIndexTuningFocusSections(schema, focus);
+      const { content: focusSections, nextStep } =
+        buildIndexTuningFocusSections(schema, focus);
 
       return Promise.resolve(`# Index Tuning Workflow - Schema: ${schema}
 
@@ -148,7 +155,7 @@ Use \`pg_index_stats\` for detailed analysis.
 **What to look for:**
 - idx_scan = 0 → Never used (candidates for removal)
 - Large indexes with low scan counts → Expensive but rarely useful
-${focusSections}${INDEX_TUNING_FOOTER}`);
+${focusSections}${buildIndexTuningFooter(nextStep)}`);
     },
   };
 }

@@ -92,7 +92,7 @@ async function fetchCronJobs(
   activeJobs: number | null;
 }> {
   const jobsResult = await adapter.executeQuery(
-    `SELECT jobid, LEFT(jobname, 256) as jobname, LEFT(schedule, 128) as schedule, LEFT(command, 4096) as command, LEFT(nodename, 256) as nodename, nodeport, database, username, active,
+    `SELECT jobid, LEFT(jobname, 256) as jobname, LEFT(schedule, 128) as schedule, LEFT(command, 8193) as command, LEFT(nodename, 256) as nodename, nodeport, database, username, active,
             COUNT(*) OVER ()::int as total_jobs,
             COUNT(*) FILTER (WHERE active) OVER ()::int as active_jobs
      FROM cron.job ORDER BY jobid LIMIT ${String(MAX_CRON_JOBS + 1)}`,
@@ -165,25 +165,24 @@ const CRON_RUN_DETAILS_SQL = `WITH counts AS (
        JOIN top_jobs tj ON tj.jobid = r.jobid
        ORDER BY r.jobid, r.start_time DESC NULLS LAST, r.runid DESC
      ),
-     failed_recent AS (
-       SELECT jobid, LEFT(return_message, 4096) as return_message
-       FROM cron.job_run_details
-       WHERE status = 'failed' AND start_time > NOW() - INTERVAL '7 days'
-     ),
      failed_top AS (
        SELECT jobid, return_message, failure_count,
               ROW_NUMBER() OVER (ORDER BY failure_count DESC, jobid, return_message) as rn
        FROM (
-         SELECT r.jobid, r.return_message, COUNT(*)::int as failure_count
-         FROM failed_recent r
-         WHERE EXISTS (SELECT 1 FROM cron.job j WHERE j.jobid = r.jobid)
-         GROUP BY r.jobid, r.return_message
-         ORDER BY failure_count DESC, r.jobid, r.return_message
+         SELECT r.jobid,
+                MIN(LEFT(r.return_message, 8193)) as return_message,
+                COUNT(*)::int as failure_count
+         FROM cron.job_run_details r
+         WHERE r.status = 'failed'
+           AND r.start_time > NOW() - INTERVAL '7 days'
+           AND EXISTS (SELECT 1 FROM cron.job j WHERE j.jobid = r.jobid)
+         GROUP BY r.jobid, md5(COALESCE(r.return_message, ''))
+         ORDER BY failure_count DESC, r.jobid, MIN(LEFT(r.return_message, 8193))
          LIMIT 6
        ) sub
      ),
      failed AS (
-       SELECT f.jobid, LEFT(j.command, 4096) as command, f.return_message, f.failure_count, f.rn
+       SELECT f.jobid, LEFT(j.command, 8193) as command, f.return_message, f.failure_count, f.rn
        FROM failed_top f
        JOIN cron.job j ON j.jobid = f.jobid
      )
