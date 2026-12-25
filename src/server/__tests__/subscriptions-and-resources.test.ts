@@ -610,6 +610,25 @@ describe("SubscriptionManager Optimization & Hardening", () => {
       ).rejects.toThrow(/Forbidden/);
 
       await expect(
+        runWithAuthContext(
+          {
+            authenticated: true,
+            scopes: ["table:public:allowed_only"],
+            claims: { sub: "u1" },
+          },
+          () => client.subscribeResource({ uri: "postgres://table/secret_tbl" }),
+        ),
+      ).rejects.toThrow(/Forbidden/);
+
+      await expect(
+        client.subscribeResource({ uri: " postgres://health " }),
+      ).rejects.toThrow(/not subscribable/);
+
+      await expect(
+        client.subscribeResource({ uri: "postgres://table/ users" }),
+      ).rejects.toThrow(/not subscribable/);
+
+      await expect(
         client.subscribeResource({ uri: "postgres://health" }),
       ).rejects.toThrow(/Session ID required/);
     } finally {

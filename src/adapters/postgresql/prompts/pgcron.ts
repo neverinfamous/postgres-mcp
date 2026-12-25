@@ -209,6 +209,14 @@ SELECT cron.schedule_in_database(
 
 Inspect scheduled jobs and run history with \`postgres://cron\`.`;
 
+const PGCRON_TITLES: Record<string, string> = {
+  maintenance: "Maintenance",
+  cleanup: "Cleanup",
+  reporting: "Reporting",
+  etl: "ETL",
+  backup: "Backup",
+};
+
 export function createSetupPgcronPrompt(): PromptDefinition {
   return {
     name: "pg_setup_pgcron",
@@ -229,7 +237,7 @@ export function createSetupPgcronPrompt(): PromptDefinition {
       const useCase = Object.hasOwn(PGCRON_USE_CASES, rawUseCase)
         ? rawUseCase
         : "maintenance";
-      const title = useCase.charAt(0).toUpperCase() + useCase.slice(1);
+      const title = PGCRON_TITLES[useCase] ?? "Maintenance";
       const section = PGCRON_USE_CASES[useCase] ?? "";
 
       return Promise.resolve(

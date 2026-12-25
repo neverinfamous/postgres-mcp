@@ -35,7 +35,7 @@ pg_audit_diff_backup { filename: "<snapshot_filename>" }
 Review:
 - **Schema or volume drift** (\`hasDrift\`): Did schema or row volume change (when schema drifted, inspect \`diff.additions\` / \`diff.removals\`)?
 - **Volume drift** (\`volumeDrift\`): Did row count or table size change significantly?
-- If the object was **dropped** (\`objectExists: false\`), a direct restore may be appropriate.
+- If the object was **dropped** (\`objectExists: false\`), a direct restore may be appropriate (pass \`confirm: true\` for direct restores without \`restoreAs\`).
 
 ## Step 3: Dry Run
 

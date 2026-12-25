@@ -73,7 +73,46 @@ const BACKUP_SCHEDULES: Record<string, string> = {
 `,
 };
 
-const BACKUP_FOOTER = `
+const BACKUP_RECOVERY_PROCEDURES: Record<string, string> = {
+  logical: `### 5. Recovery Procedures
+
+**Full Database Restore (Logical):**
+\`\`\`bash
+dropdb dbname
+createdb dbname
+pg_restore -d dbname /backup/latest.dump
+\`\`\`
+`,
+  physical: `### 5. Recovery Procedures
+
+**Full Cluster Restore (Physical):**
+\`\`\`bash
+# Stop PostgreSQL before replacing PGDATA
+pg_ctl -D "$PGDATA" stop -m fast
+rm -rf "$PGDATA"/*
+tar -xf /backup/base.tar.gz -C "$PGDATA"
+chmod 0700 "$PGDATA"
+pg_ctl -D "$PGDATA" start
+\`\`\`
+`,
+  continuous: `### 5. Recovery Procedures
+
+**Point-in-Time Recovery (Continuous / PITR):**
+\`\`\`bash
+pg_ctl -D "$PGDATA" stop -m fast
+rm -rf "$PGDATA"/*
+tar -xf /backup/base.tar.gz -C "$PGDATA"
+touch "$PGDATA/recovery.signal"
+# Set restore_command and target in postgresql.auto.conf:
+# restore_command = 'cp /backup/wal/%f %p'
+# recovery_target_time = '2026-01-01 12:00:00 UTC'
+chmod 0700 "$PGDATA"
+pg_ctl -D "$PGDATA" start
+\`\`\`
+`,
+};
+
+const BACKUP_IMPLEMENT_AND_VALIDATE = `
 ### 3. Implement Backup
 
 Use \`pg_dump_schema\` / \`pg_dump_table\` (logical) or \`pg_backup_physical\` (physical) tool.
@@ -85,15 +124,9 @@ Use \`pg_restore_validate\` to verify backup integrity:
 - Check connections
 - Verify constraints
 
-### 5. Recovery Procedures
+`;
 
-**Full Database Restore:**
-\`\`\`bash
-dropdb dbname
-createdb dbname
-pg_restore -d dbname /backup/latest.dump
-\`\`\`
-
+const BACKUP_DISASTER_RECOVERY = `
 ## Disaster Recovery Plan
 
 1. **RTO (Recovery Time Objective):** How quickly must database be restored?
@@ -133,6 +166,7 @@ export function createBackupStrategyPrompt(): PromptDefinition {
         ? rawRetention
         : "30";
       const schedule = BACKUP_SCHEDULES[backupType] ?? "";
+      const recovery = BACKUP_RECOVERY_PROCEDURES[backupType] ?? "";
       const title = backupType.charAt(0).toUpperCase() + backupType.slice(1);
 
       return Promise.resolve(
@@ -140,7 +174,7 @@ export function createBackupStrategyPrompt(): PromptDefinition {
 
 Retention Period: **${retentionDays} days**
 
-${BACKUP_HEADER_AND_OVERVIEW}${schedule}${BACKUP_FOOTER}`,
+${BACKUP_HEADER_AND_OVERVIEW}${schedule}${BACKUP_IMPLEMENT_AND_VALIDATE}${recovery}${BACKUP_DISASTER_RECOVERY}`,
       );
     },
   };

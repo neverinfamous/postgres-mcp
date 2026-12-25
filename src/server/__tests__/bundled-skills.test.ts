@@ -55,27 +55,27 @@ describe("SEP-2640 Bundled Agent Skills", () => {
       const listing = await skillsClient.list();
       const uris = listing.skills.map((s) => s.uri);
 
-      for (const name of EXPECTED_SKILLS) {
-        expect(uris).toContain(`skill://${name}/SKILL.md`);
-      }
-
-      const pgSkillMeta = listing.skills.find(
-        (s) => s.uri === "skill://postgres/SKILL.md",
-      );
-      expect(pgSkillMeta).toBeDefined();
-      if (pgSkillMeta === undefined) return;
-
-      const fetched = await skillsClient.get("skill://postgres/SKILL.md");
-      expect(fetched.skill.frontmatter.name).toBe("postgres");
-
-      const file = await skillsClient.read(pgSkillMeta);
-      expect(file.verified).toBe(true);
-      expect(file.body).toContain("PostgreSQL");
-
       const resources = await client.listResources();
-      expect(resources.resources.map((r) => r.uri)).toContain(
-        "skill://postgres/SKILL.md",
-      );
+      const resourceUris = resources.resources.map((r) => r.uri);
+      const localPathRe = /(?:[A-Za-z]:\\Users\\|\/Users\/|\/home\/|\/mnt\/[a-z]\/)/;
+
+      for (const name of EXPECTED_SKILLS) {
+        const uri = `skill://${name}/SKILL.md`;
+        expect(uris).toContain(uri);
+        expect(resourceUris).toContain(uri);
+
+        const skillMeta = listing.skills.find((s) => s.uri === uri);
+        expect(skillMeta).toBeDefined();
+        if (skillMeta === undefined) continue;
+
+        const fetched = await skillsClient.get(uri);
+        expect(fetched.skill.frontmatter.name).toBe(name);
+
+        const file = await skillsClient.read(skillMeta);
+        expect(file.verified).toBe(true);
+        expect(file.body.length).toBeGreaterThan(0);
+        expect(file.body).not.toMatch(localPathRe);
+      }
     } finally {
       await client.close();
       await server.close();
