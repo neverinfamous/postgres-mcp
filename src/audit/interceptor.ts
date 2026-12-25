@@ -23,6 +23,7 @@ import { getAuthContext } from "../auth/auth-context.js";
 import { getRequiredScope } from "../auth/scope-map.js";
 import { isRecord } from "../utils/type-guards.js";
 import {
+  redactPgSqlLiterals,
   redactSensitiveValue,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
@@ -101,7 +102,10 @@ function sanitizeAuditArgs(
 
 function writeAuditEntry(p: LogInvocationParams): void {
   const authCtx = getAuthContext();
-  const safeError = p.error !== undefined ? sanitizeLogText(p.error) : undefined;
+  const safeError =
+    p.error !== undefined
+      ? sanitizeLogText(redactPgSqlLiterals(p.error.slice(0, 8192)))
+      : undefined;
   const subClaim = authCtx?.claims?.sub;
   const clientIdClaim = authCtx?.claims?.client_id;
   const rawUser =

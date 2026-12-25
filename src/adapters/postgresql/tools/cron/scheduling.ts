@@ -18,6 +18,7 @@ import {
 import { adminIdempotent, write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import { assertNoCopyProgram } from "../../../../utils/pg-sql-classifier.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { logger } from "../../../../utils/logger.js";
 import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
@@ -83,6 +84,7 @@ or interval syntax (e.g., "30 seconds"). Note: pg_cron allows duplicate job name
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { schedule, command, jobName } = CronScheduleSchema.parse(params);
+        assertNoCopyProgram(command);
 
         if (jobName !== undefined) {
           const lookupSql =
@@ -146,6 +148,7 @@ maintenance tasks. Returns the job ID.`,
       try {
         const { jobName, schedule, command, database, username, active } =
           CronScheduleInDatabaseSchema.parse(params);
+        assertNoCopyProgram(command);
 
         if (jobName !== undefined) {
           const lookupSql =

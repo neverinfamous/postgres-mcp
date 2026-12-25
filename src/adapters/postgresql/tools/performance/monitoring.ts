@@ -13,7 +13,8 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { fenceSqlField } from "./helpers.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   LocksSchemaBase,
@@ -33,14 +34,25 @@ import {
 
 // ─── pg_locks ────────────────────────────────────────────────────────────────
 
-function formatLockRow(row: Record<string, unknown>): Record<string, unknown> {
+function formatLockRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
   return {
     ...row,
-    ...(typeof row["usename"] === "string" ? { usename: sanitizeLogText(row["usename"]) } : {}),
-    ...(typeof row["relation"] === "string" ? { relation: sanitizeLogText(row["relation"]) } : {}),
-    ...("query" in row ? { query: fenceSqlField(row["query"]) } : {}),
-    ...("blocked_query" in row ? { blocked_query: fenceSqlField(row["blocked_query"]) } : {}),
-    ...("blocking_query" in row ? { blocking_query: fenceSqlField(row["blocking_query"]) } : {}),
+    ...(typeof row["usename"] === "string"
+      ? { usename: fenceMetadataIdentifier(row["usename"], nonce) }
+      : {}),
+    ...(typeof row["relation"] === "string"
+      ? { relation: fenceMetadataIdentifier(row["relation"], nonce) }
+      : {}),
+    ...("query" in row ? { query: fenceSqlField(row["query"], nonce) } : {}),
+    ...("blocked_query" in row
+      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce) }
+      : {}),
+    ...("blocking_query" in row
+      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce) }
+      : {}),
   };
 }
 
@@ -93,7 +105,8 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
         const allRows = result.rows ?? [];
         const truncated = allRows.length > limit;
         const rawLocks = truncated ? allRows.slice(0, limit) : allRows;
-        const locks = rawLocks.map(formatLockRow);
+        const nonce = createResponseFenceNonce();
+        const locks = rawLocks.map((row) => formatLockRow(row, nonce));
         return {
           success: true as const,
           locks,
@@ -174,10 +187,16 @@ export function createBloatCheckTool(adapter: PostgresAdapter): ToolDefinition {
 
         const result = await adapter.executeQuery(sql, queryParams);
         const rowTotal = result.rows?.[0]?.["total_count"];
+        const nonce = createResponseFenceNonce();
         const tables = (result.rows ?? []).map(
           ({ total_count: _tc, ...rest }: Record<string, unknown>) => ({
             ...rest,
-            ...(typeof rest["schemaname"] === "string" ? { schemaname: sanitizeLogText(rest["schemaname"]) } : {}), ...(typeof rest["table_name"] === "string" ? { table_name: sanitizeLogText(rest["table_name"]) } : {}),
+            ...(typeof rest["schemaname"] === "string"
+              ? { schemaname: fenceMetadataIdentifier(rest["schemaname"], nonce) }
+              : {}),
+            ...(typeof rest["table_name"] === "string"
+              ? { table_name: fenceMetadataIdentifier(rest["table_name"], nonce) }
+              : {}),
             live_tuples: toNum(rest["live_tuples"]),
             dead_tuples: toNum(rest["dead_tuples"]),
             dead_pct: toNum(rest["dead_pct"]),

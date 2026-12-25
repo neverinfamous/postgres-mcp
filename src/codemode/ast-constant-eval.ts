@@ -141,18 +141,16 @@ export function recordVarBinding(
   for (const decl of declarations) {
     if (!isRecord(decl) || decl["type"] !== "VariableDeclarator") continue;
     const id = decl["id"];
-    if (
-      !isRecord(id) ||
-      id["type"] !== "Identifier" ||
-      typeof id["name"] !== "string"
-    ) {
-      continue;
-    }
-    const name = id["name"];
     const targetUndo =
       kind === "var"
         ? scopes.fnScopeUndo
         : (scopes.blockScopeUndo ?? scopes.fnScopeUndo);
+    if (!isRecord(id)) continue;
+    if (id["type"] !== "Identifier" || typeof id["name"] !== "string") {
+      invalidatePatternBindings(id, env, targetUndo);
+      continue;
+    }
+    const name = id["name"];
     if (targetUndo !== undefined && !targetUndo.has(name)) {
       targetUndo.set(name, env.get(name));
     }
@@ -162,26 +160,36 @@ export function recordVarBinding(
   }
 }
 
-function invalidateAssignmentTarget(
+/**
+ * Invalidate constant-folded string bindings for any identifier introduced or
+ * overwritten by a pattern (`Identifier`, `ArrayPattern`, `ObjectPattern`,
+ * `AssignmentPattern`, or `RestElement`), optionally recording prior values in `undo`.
+ */
+export function invalidatePatternBindings(
   target: unknown,
   env: Map<string, string>,
+  undo?: ScopeUndoMap,
 ): void {
   if (!isRecord(target)) return;
   const type = target["type"];
   if (type === "Identifier" && typeof target["name"] === "string") {
-    env.delete(target["name"]);
+    const name = target["name"];
+    if (undo !== undefined && !undo.has(name)) {
+      undo.set(name, env.get(name));
+    }
+    env.delete(name);
   } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
-    for (const el of target["elements"]) invalidateAssignmentTarget(el, env);
+    for (const el of target["elements"]) invalidatePatternBindings(el, env, undo);
   } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
     for (const prop of target["properties"]) {
       if (isRecord(prop)) {
-        invalidateAssignmentTarget(prop["value"] ?? prop["argument"], env);
+        invalidatePatternBindings(prop["value"] ?? prop["argument"], env, undo);
       }
     }
   } else if (type === "AssignmentPattern") {
-    invalidateAssignmentTarget(target["left"], env);
+    invalidatePatternBindings(target["left"], env, undo);
   } else if (type === "RestElement") {
-    invalidateAssignmentTarget(target["argument"], env);
+    invalidatePatternBindings(target["argument"], env, undo);
   }
 }
 
@@ -197,7 +205,7 @@ export function recordAssignmentBinding(
     op === "&&=" ||
     op === "??="
   ) {
-    invalidateAssignmentTarget(node["left"], env);
+    invalidatePatternBindings(node["left"], env);
   }
 }
 

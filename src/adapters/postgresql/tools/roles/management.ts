@@ -17,7 +17,11 @@ import { readOnly, admin, destructive } from "../../../../utils/annotations.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean, asString } from "../../../../utils/type-guards.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   RoleListSchemaBase,
   RoleListSchema,
@@ -127,9 +131,10 @@ export function createRoleListTool(adapter: PostgresAdapter): ToolDefinition {
         query += ` LIMIT ${String(limit)}`;
 
         const result = await adapter.executeQuery(query, queryParams);
+        const nonce = createResponseFenceNonce();
         const roles = (result.rows ?? []).map(
           (row: Record<string, unknown>) => ({
-            name: sanitizeLogText(asString(row["name"])),
+            name: fenceMetadataIdentifier(asString(row["name"]), nonce),
             login: asBoolean(row["login"]),
             superuser: asBoolean(row["superuser"]),
             createdb: asBoolean(row["createdb"]),
@@ -391,11 +396,12 @@ export function createRoleAttributesTool(
           );
         }
 
+        const nonce = createResponseFenceNonce();
         return {
           success: true,
           exists: true,
           role: {
-            name: sanitizeLogText(asString(row["name"])),
+            name: fenceMetadataIdentifier(asString(row["name"]), nonce),
             login: asBoolean(row["login"]),
             superuser: asBoolean(row["superuser"]),
             createdb: asBoolean(row["createdb"]),

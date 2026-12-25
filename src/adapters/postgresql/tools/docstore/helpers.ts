@@ -293,22 +293,21 @@ export async function checkCollectionExists(
   | { exists: true; relkind?: string }
   | { exists: false; reason: "schema" | "collection"; name: string }
 > {
+  const schemaName = normalizeDocSchema(schema);
   const [schemaCheck, result] = await Promise.all([
-    schema
-      ? adapter.executeQuery(
-          "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-          [schema],
-        )
-      : Promise.resolve(null),
+    adapter.executeQuery(
+      "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
+      [schemaName],
+    ),
     adapter.executeQuery(
       `SELECT c.relkind FROM pg_catalog.pg_class c
        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = COALESCE($1, current_schema()) AND c.relname = $2`,
-      [schema ?? null, collection],
+       WHERE n.nspname = $1 AND c.relname = $2`,
+      [schemaName, collection],
     ),
   ]);
-  if (schema && (!schemaCheck?.rows || schemaCheck.rows.length === 0)) {
-    return { exists: false, reason: "schema", name: schema };
+  if (!schemaCheck?.rows || schemaCheck.rows.length === 0) {
+    return { exists: false, reason: "schema", name: schemaName };
   }
   const firstRow = result.rows?.[0];
   if (firstRow !== undefined) {
@@ -323,8 +322,15 @@ export async function checkCollectionExists(
 }
 
 /**
+ * Normalize omitted or blank document-store schema names to `"public"`.
+ */
+export function normalizeDocSchema(schema?: string): string {
+  return schema === undefined || schema.trim() === "" ? "public" : schema;
+}
+
+/**
  * Build a validated, double-quoted PostgreSQL table reference.
  */
 export function escapeTableRef(name: string, schema?: string): string {
-  return sanitizeTableName(name, schema);
+  return sanitizeTableName(name, normalizeDocSchema(schema));
 }

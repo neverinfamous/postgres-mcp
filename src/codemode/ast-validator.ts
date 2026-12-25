@@ -15,6 +15,7 @@ import {
   WRAPPER_PREFIX,
 } from "./auto-return.js";
 import {
+  invalidatePatternBindings,
   recordAssignmentBinding,
   recordVarBinding,
   resolveStaticStringExpr,
@@ -249,6 +250,20 @@ function validateAstNode(
       ? { fnScopeUndo: activeScopes.fnScopeUndo, blockScopeUndo: newUndo }
       : activeScopes;
   try {
+    if (isFnBoundary && Array.isArray(node["params"])) {
+      for (const param of node["params"]) {
+        invalidatePatternBindings(param, env, scopes.fnScopeUndo);
+      }
+    } else if (nodeType === "CatchClause" && node["param"] !== undefined) {
+      invalidatePatternBindings(node["param"], env, scopes.blockScopeUndo);
+    } else if (
+      (nodeType === "ForInStatement" || nodeType === "ForOfStatement") &&
+      isRecord(node["left"]) &&
+      node["left"]["type"] !== "VariableDeclaration"
+    ) {
+      // [INVARIANT]: Omit undo map so outer constant-folded bindings stay invalidated after the loop exits.
+      invalidatePatternBindings(node["left"], env);
+    }
     const violation = checkNodeViolations(
       node,
       nodeType,

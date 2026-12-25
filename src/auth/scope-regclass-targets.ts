@@ -16,16 +16,18 @@ import {
   REGTYPE_TARGET_FUNCTIONS,
   buildMatchingRparenMap,
   consumeTrailingTypeArrayTokens,
-  extractQualifiedInputProbeTypeTarget,
-  isMetadataProbeTypeLiteral,
   isStandaloneLiteralBeforeCast,
-  pushMetadataProbeTarget,
-  splitTopLevelArgs,
   stripTrailingTypeArrayBefore,
   tryConsumeQualifiedCompositeCast,
   tryConsumeRegtypeCoercion,
   tryConsumeRegtypeFunction,
 } from "./scope-regtype-targets.js";
+import {
+  INPUT_TYPE_PROBE_FUNCTIONS,
+  PRIVILEGE_TARGET_FUNCTIONS,
+  tryConsumeSpecialTargetFunction,
+  type SpecialTargetCallbacks,
+} from "./scope-privilege-targets.js";
 
 export const SEQUENCE_TARGET_FUNCTIONS = new Set([
   "nextval",
@@ -67,17 +69,6 @@ const MULTI_ARG_REGCLASS_FUNCTIONS = new Set([
   "pg_column_is_updatable",
   "obj_description",
   "col_description",
-]);
-
-const PRIVILEGE_TARGET_FUNCTIONS = new Set([
-  "has_table_privilege",
-  "has_column_privilege",
-  "has_sequence_privilege",
-]);
-
-const INPUT_TYPE_PROBE_FUNCTIONS = new Set([
-  "pg_input_is_valid",
-  "pg_input_error_info",
 ]);
 
 function readRegclassSegment(
@@ -267,110 +258,12 @@ function tryConsumeTypedRegclass(
   return { matched: false, ok: true, endIdx: typeStart };
 }
 
-function pushSingleStringArgTarget(
-  argTokens: readonly PgToken[],
-  targets: ScopedTarget[],
-): boolean {
-  const first = argTokens[0];
-  if (first?.kind !== "string" || first.raw.trim() === "") return false;
-  const after = consumeRegclassCast(argTokens, 1);
-  if (after !== argTokens.length) return false;
-  return pushLiteralRegclassTarget(first.raw, targets);
-}
-
-function scanSiblingArgs(
-  args: readonly (readonly PgToken[])[],
-  skipIndex: number,
-  targets: ScopedTarget[],
-): { ok: boolean; counted: number } {
-  let counted = 0;
-  for (let idx = 0; idx < args.length; idx++) {
-    if (idx === skipIndex) continue;
-    const slice = args[idx];
-    if (slice === undefined || slice.length === 0) continue;
-    const nested = extractSequenceFunctionTargets(slice, targets);
-    if (!nested.ok) return { ok: false, counted };
-    counted += nested.count;
-  }
-  return { ok: true, counted };
-}
-
-function tryConsumeSpecialTargetFunction(
-  tokens: readonly PgToken[],
-  fnIdx: number,
-  fnLower: string,
-  targets: ScopedTarget[],
-  rparenMap: Int32Array,
-): { matched: boolean; ok: boolean; endIdx: number; counted: number } {
-  const isPriv = PRIVILEGE_TARGET_FUNCTIONS.has(fnLower);
-  const isProbe = INPUT_TYPE_PROBE_FUNCTIONS.has(fnLower);
-  if (!isPriv && !isProbe) {
-    return { matched: false, ok: true, endIdx: fnIdx, counted: 0 };
-  }
-  const lparenIdx = fnIdx + 1;
-  const rparenIdx = rparenMap[lparenIdx] ?? -1;
-  if (rparenIdx === -1) {
-    return { matched: true, ok: false, endIdx: lparenIdx, counted: 0 };
-  }
-  const args = splitTopLevelArgs(tokens, lparenIdx, rparenIdx);
-  if (isPriv) {
-    const relIdx =
-      fnLower === "has_column_privilege"
-        ? args.length === 3
-          ? 0
-          : args.length === 4
-            ? 1
-            : -1
-        : args.length === 2
-          ? 0
-          : args.length === 3
-            ? 1
-            : -1;
-    const relArg = relIdx >= 0 ? args[relIdx] : undefined;
-    if (relArg === undefined || !pushSingleStringArgTarget(relArg, targets)) {
-      return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
-    }
-    const siblings = scanSiblingArgs(args, relIdx, targets);
-    return {
-      matched: true,
-      ok: siblings.ok,
-      endIdx: rparenIdx,
-      counted: 1 + siblings.counted,
-    };
-  }
-  if (args.length !== 2) {
-    return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
-  }
-  const typeArg = args[1];
-  const valArg = args[0];
-  if (typeArg?.length !== 1 || typeArg[0]?.kind !== "string") {
-    return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
-  }
-  const probeKind = isMetadataProbeTypeLiteral(typeArg[0].raw);
-  if (probeKind === "regfail") {
-    return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
-  }
-  if (probeKind === null) {
-    const qualType = extractQualifiedInputProbeTypeTarget(typeArg[0].raw, targets);
-    if (!qualType.ok) {
-      return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
-    }
-    const siblings = scanSiblingArgs(args, 1, targets);
-    return {
-      matched: true,
-      ok: siblings.ok,
-      endIdx: rparenIdx,
-      counted: qualType.added + siblings.counted,
-    };
-  }
-  const first = valArg?.[0];
-  const after = valArg !== undefined ? consumeRegclassCast(valArg, 1) : -1;
-  const ok =
-    first?.kind === "string" &&
-    after === valArg?.length &&
-    pushMetadataProbeTarget(first.raw, probeKind, targets);
-  return { matched: true, ok, endIdx: rparenIdx, counted: ok ? 1 : 0 };
-}
+const SPECIAL_TARGET_CALLBACKS: SpecialTargetCallbacks = {
+  consumeRegclassCast,
+  pushLiteralRegclassTarget,
+  scanNested: (slice, nestedTargets) =>
+    extractSequenceFunctionTargets(slice, nestedTargets),
+};
 
 function tryConsumeRegclassFunction(
   tokens: readonly PgToken[],
@@ -420,7 +313,7 @@ export function extractSequenceFunctionTargets(
     const isWordOrIdent = tok?.kind === "word" || tok?.kind === "ident";
     if (isWordOrIdent && tokens[i + 1]?.kind === "lparen") {
       if (PRIVILEGE_TARGET_FUNCTIONS.has(tok.lower) || INPUT_TYPE_PROBE_FUNCTIONS.has(tok.lower)) {
-        const special = tryConsumeSpecialTargetFunction(tokens, i, tok.lower, targets, getRparenMap());
+        const special = tryConsumeSpecialTargetFunction(tokens, i, tok.lower, targets, getRparenMap(), SPECIAL_TARGET_CALLBACKS);
         if (!special.ok) return { ok: false, count };
         count += special.counted;
         i = special.endIdx;

@@ -20,6 +20,7 @@ import {
   type RequestContext,
 } from "../../../../types/index.js";
 import {
+  createResponseFenceNonce,
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
@@ -59,7 +60,10 @@ export function riskFromScore(score: number): RiskLevel {
 // 1. pg_detect_query_anomalies
 // =============================================================================
 
-function formatAnomalyRow(row: Record<string, unknown>): {
+function formatAnomalyRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): {
   queryPreview: string;
   calls: number;
   meanExecTimeMs: number;
@@ -72,7 +76,9 @@ function formatAnomalyRow(row: Record<string, unknown>): {
   const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
   return {
     queryPreview:
-      cleanPreview === "" ? "" : fenceUntrustedContent(cleanPreview),
+      cleanPreview === ""
+        ? ""
+        : fenceUntrustedContent(cleanPreview, undefined, nonce),
     calls: toNum(row["calls"]),
     meanExecTimeMs: toNum(row["mean_exec_time_ms"]),
     stddevExecTimeMs: toNum(row["stddev_exec_time_ms"]),
@@ -141,8 +147,9 @@ async function handleDetectQueryAnomalies(
     const totalAnalyzed = toNum(allRows[0]?.["total_analyzed"]);
     const rawRows = allRows.filter((r) => r["query_preview"] !== null && r["query_preview"] !== undefined);
     const truncated = rawRows.length > limit;
+    const nonce = createResponseFenceNonce();
     const anomalies = (truncated ? rawRows.slice(0, limit) : rawRows).map(
-      formatAnomalyRow,
+      (row) => formatAnomalyRow(row, nonce),
     );
     const anomalyCount = anomalies.length;
     const maxZScore = anomalyCount > 0 ? (anomalies[0]?.zScore ?? 0) : 0;
@@ -193,11 +200,12 @@ function buildBloatRecommendations(
   neverVacuumed: boolean,
   hoursSinceVacuum: number,
   autovacuumCount: number,
+  nonce: string,
 ): string[] {
   const recommendations: string[] = [];
   if (deadPct >= 10)
     recommendations.push(
-      `Run VACUUM ANALYZE on ${fenceUntrustedContent(`${schema}.${tableName}`)}`,
+      `Run VACUUM ANALYZE on ${fenceUntrustedContent(`${schema}.${tableName}`, undefined, nonce)}`,
     );
   if (neverVacuumed && deadTuples > 0) recommendations.push("Table has never been vacuumed — run VACUUM");
   if (autovacuumCount === 0 && deadTuples > 1000) recommendations.push("Autovacuum has never run — check autovacuum settings");
@@ -205,7 +213,7 @@ function buildBloatRecommendations(
   return recommendations;
 }
 
-function scoreBloatRiskRow(row: Record<string, unknown>): {
+function scoreBloatRiskRow(row: Record<string, unknown>, nonce: string): {
   schema: string; tableName: string; liveTuples: number; deadTuples: number;
   deadPct: number; totalSize: string; lastVacuum: unknown; lastAutovacuum: unknown;
   hoursSinceVacuum: number; autovacuumCount: number; riskScore: number; riskLevel: RiskLevel;
@@ -247,7 +255,7 @@ function scoreBloatRiskRow(row: Record<string, unknown>): {
       tableSizeImpact: Math.round(sizeScore * 0.15),
       autovacuumEffectiveness: Math.round(autovacuumScore * 0.25),
     },
-    recommendations: buildBloatRecommendations(schema, tableName, deadPct, deadTuples, neverVacuumed, hoursSinceVacuum, autovacuumCount),
+    recommendations: buildBloatRecommendations(schema, tableName, deadPct, deadTuples, neverVacuumed, hoursSinceVacuum, autovacuumCount, nonce),
   };
 }
 
@@ -318,8 +326,9 @@ async function handleDetectBloatRisk(
 
     const rawBloatRows = result.rows ?? [];
     const truncated = rawBloatRows.length > 50;
+    const nonce = createResponseFenceNonce();
     const tables = (truncated ? rawBloatRows.slice(0, 50) : rawBloatRows)
-      .map(scoreBloatRiskRow)
+      .map((row) => scoreBloatRiskRow(row, nonce))
       .sort((a, b) => b.riskScore - a.riskScore);
     const highRiskCount = tables.filter((t) => t.riskScore >= 60).length;
     return {

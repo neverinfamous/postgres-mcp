@@ -32,7 +32,7 @@ export const ListCollectionsSchemaBase = z.object({
   schema: z
     .string()
     .optional()
-    .describe("Schema name (defaults to current_schema())"),
+    .describe("Schema name (defaults to 'public')"),
 });
 
 export const ListCollectionsSchema = z.preprocess(
@@ -49,7 +49,7 @@ export const CreateCollectionSchemaBase = z.object({
   schema: z
     .unknown()
     .optional()
-    .describe("Schema to create in (defaults to current_schema())"),
+    .describe("Schema to create in (defaults to 'public')"),
   ifNotExists: z
     .unknown()
     .optional()

@@ -14,9 +14,9 @@ import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 
 /** Redact SQL literals, strip control/BiDi chars, and nonce-fence untrusted query text. */
-export const fenceSqlField = (val: unknown): unknown =>
+export const fenceSqlField = (val: unknown, nonce?: string): unknown =>
   typeof val === "string" && val !== ""
-    ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)))
+    ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)), 8192, nonce)
     : val;
 
 const MAX_PLAN_FENCE_DEPTH = 32;

@@ -20,6 +20,7 @@ import {
   parseDocFilter,
   checkCollectionExists,
   escapeTableRef,
+  normalizeDocSchema,
 } from "./helpers.js";
 import {
   FindSchema,
@@ -101,7 +102,8 @@ async function handleFind(
       });
     }
 
-    const findCheck = await checkCollectionExists(adapter, collection, schema);
+    const schemaName = normalizeDocSchema(schema);
+    const findCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!findCheck.exists) {
       return findCheck.reason === "schema"
         ? formatHandlerErrorResponse(
@@ -117,7 +119,7 @@ async function handleFind(
     const projection = buildFindSelectClause(fields);
     if (!projection.ok) return projection.error;
 
-    const tableRef = escapeTableRef(collection, schema);
+    const tableRef = escapeTableRef(collection, schemaName);
     let query = `SELECT ${projection.selectClause} FROM ${tableRef}`;
     let queryParams: unknown[] = [];
 
@@ -185,10 +187,11 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
           });
         }
 
+        const schemaName = normalizeDocSchema(schema);
         const addCheck = await checkCollectionExists(
           adapter,
           collection,
-          schema,
+          schemaName,
         );
         if (!addCheck.exists) {
           return addCheck.reason === "schema"
@@ -202,7 +205,7 @@ export function createAddTool(adapter: PostgresAdapter): ToolDefinition {
               );
         }
 
-        const tableRef = escapeTableRef(collection, schema);
+        const tableRef = escapeTableRef(collection, schemaName);
         const jsonDocs = documents.map((doc) => {
           doc["_id"] ??= crypto.randomUUID().replace(/-/g, "");
           return JSON.stringify(doc);
@@ -308,7 +311,8 @@ async function handleModify(
       });
     }
 
-    const modCheck = await checkCollectionExists(adapter, collection, schema);
+    const schemaName = normalizeDocSchema(schema);
+    const modCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!modCheck.exists) {
       return modCheck.reason === "schema"
         ? formatHandlerErrorResponse(
@@ -329,7 +333,7 @@ async function handleModify(
       expr.updateParams.length,
     );
     const allParams = [...expr.updateParams, ...whereParams];
-    const tableRef = escapeTableRef(collection, schema);
+    const tableRef = escapeTableRef(collection, schemaName);
     const query = `UPDATE ${tableRef} SET doc = ${expr.docExpr} WHERE ${where}`;
     const result = await adapter.executeQuery(query, allParams);
     return { success: true, modified: result.rowsAffected ?? 0 };
@@ -377,10 +381,11 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
           });
         }
 
+        const schemaName = normalizeDocSchema(schema);
         const rmCheck = await checkCollectionExists(
           adapter,
           collection,
-          schema,
+          schemaName,
         );
         if (!rmCheck.exists) {
           return rmCheck.reason === "schema"
@@ -395,7 +400,7 @@ export function createRemoveTool(adapter: PostgresAdapter): ToolDefinition {
         }
 
         const { where, params: whereParams } = parseDocFilter(filter);
-        const tableRef = escapeTableRef(collection, schema);
+        const tableRef = escapeTableRef(collection, schemaName);
         const query = `DELETE FROM ${tableRef} WHERE ${where}`;
         const result = await adapter.executeQuery(query, whereParams);
         return { success: true, removed: result.rowsAffected ?? 0 };

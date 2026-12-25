@@ -268,8 +268,12 @@ export function createConnectionStatsTool(
           adapter.executeQuery(totalQuery, queryParams),
         ]);
         const maxConnections = maxResult.rows?.[0]?.["max_connections"];
+        const nonce = createResponseFenceNonce();
         const byDatabaseAndState = (result.rows ?? []).map((row) => ({
           ...row,
+          ...(typeof row["datname"] === "string"
+            ? { datname: fenceMetadataIdentifier(row["datname"], nonce) }
+            : {}),
           connections: asNumber(row["connections"]),
         }));
 

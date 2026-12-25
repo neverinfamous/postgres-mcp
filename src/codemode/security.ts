@@ -7,6 +7,7 @@
 
 import { logger } from "../utils/logger.js";
 import {
+  isSensitiveKey,
   redactInlineSecrets,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
@@ -18,6 +19,40 @@ import {
   type ExecutionRecord,
   type SandboxResult,
 } from "./types.js";
+
+const JSON_KV_STR_RE = /"([^"\\]{1,128})"\s*:\s*"/g;
+
+function redactPreviewSecrets(text: string): string {
+  const inline = redactInlineSecrets(text);
+  if (!inline.includes('"') || !inline.includes(":")) {
+    return inline;
+  }
+  let out = "";
+  let last = 0;
+  JSON_KV_STR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = JSON_KV_STR_RE.exec(inline)) !== null) {
+    if (match.index < last) continue;
+    const key = match[1] ?? "";
+    if (!isSensitiveKey(key)) continue;
+    const valStart = match.index + match[0].length;
+    let i = valStart;
+    while (i < inline.length) {
+      const ch = inline.charCodeAt(i);
+      if (ch === 92) {
+        i += 2;
+        continue;
+      }
+      if (ch === 34) break;
+      i++;
+    }
+    const closed = i < inline.length && inline.charCodeAt(i) === 34;
+    out += inline.slice(last, valStart) + "[REDACTED]" + (closed ? '"' : "");
+    last = closed ? i + 1 : inline.length;
+    JSON_KV_STR_RE.lastIndex = last;
+  }
+  return last === 0 ? inline : out + inline.slice(last);
+}
 
 const MAX_RATE_LIMIT_ENTRIES = 10_000;
 const RATE_LIMIT_SWEEP_COOLDOWN_MS = 1_000;
@@ -215,7 +250,7 @@ export class CodeModeSecurityManager {
           originalSize: exactBytes,
           maxSize: maxResSize,
           preview:
-            redactInlineSecrets(
+            redactPreviewSecrets(
               result.slice(0, this.config.resultPreviewLength + 256),
             ).slice(0, this.config.resultPreviewLength) + "...",
         };
@@ -238,7 +273,7 @@ export class CodeModeSecurityManager {
           originalSize: result.length,
           maxSize: 500,
           preview:
-            redactInlineSecrets(previewText).slice(
+            redactPreviewSecrets(previewText).slice(
               0,
               this.config.resultPreviewLength,
             ) + `... (and ${String(result.length - 500)} more rows)`,
@@ -260,7 +295,7 @@ export class CodeModeSecurityManager {
           originalSize: byteSize,
           maxSize: this.config.maxResultSize,
           preview:
-            redactInlineSecrets(
+            redactPreviewSecrets(
               serialized.substring(0, this.config.resultPreviewLength + 256),
             ).substring(0, this.config.resultPreviewLength) + "...",
         };

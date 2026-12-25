@@ -16,6 +16,7 @@ import {
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { resolveTotalCount } from "./helpers.js";
@@ -162,10 +163,10 @@ function formatActivityConnectionRow(
   return {
     ...rest,
     ...(typeof row["usename"] === "string"
-      ? { usename: sanitizeLogText(row["usename"]) }
+      ? { usename: fenceMetadataIdentifier(row["usename"], nonce) }
       : {}),
     ...(typeof row["datname"] === "string"
-      ? { datname: sanitizeLogText(row["datname"]) }
+      ? { datname: fenceMetadataIdentifier(row["datname"], nonce) }
       : {}),
     query,
     queryTruncated,

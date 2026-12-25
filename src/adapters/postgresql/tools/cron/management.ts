@@ -13,6 +13,7 @@ import type {
 import { write, destructive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
+import { assertNoCopyProgram } from "../../../../utils/pg-sql-classifier.js";
 import {
   isRecord,
   asOptionalString,
@@ -45,6 +46,9 @@ async function handleCronAlterJob(
     const parsed = isRecord(raw) ? raw : {};
     const schedule = asOptionalString(parsed["schedule"]);
     const command = asOptionalString(parsed["command"]);
+    if (command !== undefined) {
+      assertNoCopyProgram(command);
+    }
     const database = asOptionalString(parsed["database"]);
     const username = asOptionalString(parsed["username"]);
     const active = asOptionalBoolean(parsed["active"]);

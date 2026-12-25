@@ -18,6 +18,7 @@ import {
   isValidSqlIdentifier,
   checkCollectionExists,
   escapeTableRef,
+  normalizeDocSchema,
 } from "./helpers.js";
 import {
   CreateDocIndexSchema,
@@ -97,7 +98,8 @@ async function handleCreateDocIndex(
       });
     }
 
-    const idxCheck = await checkCollectionExists(adapter, collection, schema);
+    const schemaName = normalizeDocSchema(schema);
+    const idxCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!idxCheck.exists) {
       return idxCheck.reason === "schema"
         ? formatHandlerErrorResponse(
@@ -117,7 +119,7 @@ async function handleCreateDocIndex(
       });
     }
 
-    const tableRef = escapeTableRef(collection, schema);
+    const tableRef = escapeTableRef(collection, schemaName);
     const uniqueClause = unique ? "UNIQUE " : "";
     const cols = fields.map(buildIndexExpression).join(", ");
 

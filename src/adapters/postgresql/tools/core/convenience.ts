@@ -223,6 +223,8 @@ export function createUpsertTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
+const MAX_DEFAULT_VALUES_ROWS = 1_000;
+
 async function insertDefaultValuesBatch(
   adapter: PostgresAdapter,
   qualifiedTable: string,
@@ -231,6 +233,11 @@ async function insertDefaultValuesBatch(
   txId: string | undefined,
   progress: ProgressContext | undefined,
 ): Promise<Record<string, unknown>> {
+  if (rowCount > MAX_DEFAULT_VALUES_ROWS) {
+    throw new ValidationError(
+      `Batch insert with DEFAULT VALUES is limited to ${String(MAX_DEFAULT_VALUES_ROWS)} rows per call (received ${String(rowCount)}).`,
+    );
+  }
   // [INVARIANT]: PostgreSQL INSERT ... DEFAULT VALUES only accepts one row per statement, so sequential execution is required when no columns are specified.
   const sql = `INSERT INTO ${qualifiedTable} DEFAULT VALUES${returningClause}`;
   const throttle =

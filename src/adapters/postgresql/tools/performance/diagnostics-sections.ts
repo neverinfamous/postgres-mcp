@@ -84,7 +84,7 @@ export async function diagnoseSlowQueries(
   const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
     ...sanitizeRowStrings(row, ["usename", "datname"], nonce),
     ...("query_preview" in row
-      ? { query_preview: fenceSqlField(row["query_preview"]) }
+      ? { query_preview: fenceSqlField(row["query_preview"], nonce) }
       : {}),
   }));
   const count = queries.length;
@@ -135,10 +135,10 @@ export async function diagnoseBlockingLocks(
   const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
     ...sanitizeRowStrings(row, ["blocked_user", "blocking_user"], nonce),
     ...("blocked_query" in row
-      ? { blocked_query: fenceSqlField(row["blocked_query"]) }
+      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce) }
       : {}),
     ...("blocking_query" in row
-      ? { blocking_query: fenceSqlField(row["blocking_query"]) }
+      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce) }
       : {}),
   }));
   const count = blocked.length;
@@ -342,7 +342,7 @@ export async function diagnoseTopTables(
     const inserts = toNum(row["inserts"]);
     if (deadTuples > 10000 && inserts > 0 && deadTuples / inserts > 0.5) {
       recommendations.push(
-        `Table ${fenceUntrustedContent(sanitizeLogText(`${String(row["schema"])}.${String(row["table"])}`))} has high dead tuples (${String(deadTuples)}) — run pg_vacuum_analyze`,
+        `Table ${fenceUntrustedContent(sanitizeLogText(`${String(row["schema"])}.${String(row["table"])}`), undefined, nonce)} has high dead tuples (${String(deadTuples)}) — run pg_vacuum_analyze`,
       );
       break;
     }
@@ -353,7 +353,7 @@ export async function diagnoseTopTables(
     const idxScan = toNum(row["idx_scan"]);
     if (seqScan > 1000 && idxScan === 0) {
       recommendations.push(
-        `Table ${fenceUntrustedContent(sanitizeLogText(`${String(row["schema"])}.${String(row["table"])}`))} has ${String(seqScan)} seq scans and 0 index scans — add indexes`,
+        `Table ${fenceUntrustedContent(sanitizeLogText(`${String(row["schema"])}.${String(row["table"])}`), undefined, nonce)} has ${String(seqScan)} seq scans and 0 index scans — add indexes`,
       );
       break;
     }

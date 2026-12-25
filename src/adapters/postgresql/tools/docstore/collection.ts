@@ -27,6 +27,7 @@ import {
   isValidSqlIdentifier,
   checkCollectionExists,
   escapeTableRef,
+  normalizeDocSchema,
 } from "./helpers.js";
 import {
   ListCollectionsSchema,
@@ -67,21 +68,19 @@ export function createListCollectionsTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const raw: unknown = ListCollectionsSchema.parse(params);
-        const schema = isRecord(raw)
-          ? asOptionalString(raw["schema"])
-          : undefined;
+        const schema = normalizeDocSchema(
+          isRecord(raw) ? asOptionalString(raw["schema"]) : undefined,
+        );
 
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-            [schema],
+        const schemaCheck = await adapter.executeQuery(
+          "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
+          [schema],
+        );
+        if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+          return formatHandlerErrorResponse(
+            new Error(`Schema '${schema}' does not exist`),
+            { tool: "pg_doc_list_collections" },
           );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${schema}' does not exist`),
-              { tool: "pg_doc_list_collections" },
-            );
-          }
         }
 
         const query = `
@@ -193,16 +192,17 @@ export function createCreateCollectionTool(
           });
         }
 
+        const schemaName = normalizeDocSchema(schema);
         if (ifNotExists) {
           const precheckResult = await assertCollectionPrecheck(
             adapter,
             name,
-            schema,
+            schemaName,
           );
           if (precheckResult !== null) return precheckResult;
         }
 
-        const tableRef = escapeTableRef(name, schema);
+        const tableRef = escapeTableRef(name, schemaName);
         const createClause = ifNotExists
           ? "CREATE TABLE IF NOT EXISTS"
           : "CREATE TABLE";
@@ -259,31 +259,36 @@ export function createDropCollectionTool(
           });
         }
 
-        if (schema) {
-          const schemaCheck = await adapter.executeQuery(
-            "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
-            [schema],
-          );
-          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
-            return formatHandlerErrorResponse(
-              new Error(`Schema '${schema}' does not exist`),
-              { tool: "pg_doc_drop_collection" },
-            );
-          }
-        }
-
+        const schemaName = normalizeDocSchema(schema);
         if (ifExists) {
-          const check = await checkCollectionExists(adapter, name, schema);
+          const check = await checkCollectionExists(adapter, name, schemaName);
           if (!check.exists) {
+            if (check.reason === "schema") {
+              return formatHandlerErrorResponse(
+                new Error(`Schema '${check.name}' does not exist`),
+                { tool: "pg_doc_drop_collection" },
+              );
+            }
             return {
               success: true,
               collection: name,
               message: "Collection did not exist",
             };
           }
+        } else {
+          const schemaCheck = await adapter.executeQuery(
+            "SELECT schema_name FROM information_schema.schemata WHERE schema_name = $1",
+            [schemaName],
+          );
+          if (!schemaCheck.rows || schemaCheck.rows.length === 0) {
+            return formatHandlerErrorResponse(
+              new Error(`Schema '${schemaName}' does not exist`),
+              { tool: "pg_doc_drop_collection" },
+            );
+          }
         }
 
-        const tableRef = escapeTableRef(name, schema);
+        const tableRef = escapeTableRef(name, schemaName);
         await adapter.executeQuery(
           `DROP TABLE ${ifExists ? "IF EXISTS " : ""}${tableRef}`,
         );
@@ -385,7 +390,8 @@ async function handleCollectionInfo(
       });
     }
 
-    const infoCheck = await checkCollectionExists(adapter, collection, schema);
+    const schemaName = normalizeDocSchema(schema);
+    const infoCheck = await checkCollectionExists(adapter, collection, schemaName);
     if (!infoCheck.exists) {
       return infoCheck.reason === "schema"
         ? formatHandlerErrorResponse(
@@ -398,7 +404,7 @@ async function handleCollectionInfo(
           );
     }
 
-    return await fetchCollectionStats(adapter, collection, schema);
+    return await fetchCollectionStats(adapter, collection, schemaName);
   } catch (err) {
     return formatHandlerErrorResponse(err, {
       tool: "pg_doc_collection_info",
