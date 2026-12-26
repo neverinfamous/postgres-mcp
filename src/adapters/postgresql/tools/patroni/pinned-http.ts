@@ -257,6 +257,7 @@ export async function executePatroniPinnedRequest(
     opts.allowPrivateIps,
     opts.lookupFn,
   ).catch((err: unknown) => {
+    // [INTENT]: Swallow late DNS rejections after timeout wins the race to prevent unhandled promise rejections.
     if (raceSettled) {
       return new Promise<never>(() => undefined);
     }

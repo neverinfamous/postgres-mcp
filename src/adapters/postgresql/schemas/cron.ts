@@ -19,7 +19,6 @@ import { coerceStrictNumber } from "../../../utils/query-helpers.js";
  * @returns Error message if invalid, undefined if valid
  */
 function validateIntervalSchedule(schedule: string): string | undefined {
-  // Match interval patterns like "N second", "N seconds"
   const intervalRegex = /^(\d+)\s+seconds?$/i;
   const intervalMatch = intervalRegex.exec(schedule);
   if (!intervalMatch?.[1]) {
@@ -49,7 +48,7 @@ function preprocessCronParams(input: unknown): unknown {
   const result: Record<string, unknown> = { ...input };
 
   // Alias: sql/query → command
-  if (result["command"] === undefined || result["command"] === "") {
+  if (typeof result["command"] !== "string" || result["command"].trim() === "") {
     if (input["sql"] !== undefined) {
       result["command"] = input["sql"];
     } else if (input["query"] !== undefined) {
@@ -60,7 +59,7 @@ function preprocessCronParams(input: unknown): unknown {
   // Alias: db → database
   if (
     input["db"] !== undefined &&
-    (result["database"] === undefined || result["database"] === "")
+    (typeof result["database"] !== "string" || result["database"].trim() === "")
   ) {
     result["database"] = input["db"];
   }
@@ -172,7 +171,6 @@ export const CronScheduleSchema = z.preprocess(
       },
     )
     .transform((data) => {
-      // Handle alias: name -> jobName
       const resolvedJobName = data.jobName ?? data.name;
       return {
         schedule: String(data.schedule),
@@ -244,7 +242,6 @@ export const CronScheduleInDatabaseSchema = z.preprocess(
       },
     )
     .transform((data) => {
-      // Handle alias: name -> jobName
       const resolvedJobName = data.jobName ?? data.name;
       return {
         jobName: resolvedJobName,

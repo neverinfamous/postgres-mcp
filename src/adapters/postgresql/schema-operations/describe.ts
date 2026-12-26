@@ -162,7 +162,6 @@ function findUnquotedUsingOpenParen(definition: string): number {
  * E.g., "CREATE INDEX idx ON tbl USING btree (lower(name))" → "lower(name)"
  */
 export function extractIndexExpressionPart(definition: string): string | null {
-  // Find the opening "(" of the unquoted USING <method> (...) column list
   const startIdx = findUnquotedUsingOpenParen(definition);
   if (startIdx === -1) {
     return null;
@@ -360,6 +359,7 @@ export async function queryDescribeTable(
     schemaName,
     currentEpoch,
   ).finally(() => {
+    // [INVARIANT]: Identity-check ref.entry so a settling stale-epoch promise never evicts a newer entry.
     if (ref.entry !== undefined && cacheMap.get(cacheKey) === ref.entry) {
       cacheMap.delete(cacheKey);
     }

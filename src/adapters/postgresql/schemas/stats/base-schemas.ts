@@ -250,9 +250,6 @@ export const StatsSamplingSchemaBase = z.object({
 // Output Schemas (for MCP structured content)
 // =============================================================================
 
-/**
- * Statistics object schema for descriptive stats
- */
 export const StatisticsObjectSchema = z.object({
   count: z.number().describe("Number of non-null values"),
   min: z.number().nullable().describe("Minimum value"),

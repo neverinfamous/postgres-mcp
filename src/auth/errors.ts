@@ -85,12 +85,13 @@ export class InsufficientScopeError extends OAuthError {
   public readonly requiredScopes: string[];
 
   constructor(requiredScopes: string[], message?: string) {
+    // [BOUNDARY]: Strip non-printable US-ASCII, quotes, and backslashes to prevent RFC 6750 §3 quoted-string/CRLF header injection in WWW-Authenticate.
     const sanitizedScopes = requiredScopes
       .map((s) => {
         let out = "";
         for (let i = 0; i < s.length; i++) {
           const code = s.charCodeAt(i);
-          if (code > 0x1f && code !== 0x7f && code !== 0x22 && code !== 0x5c) {
+          if (code >= 0x20 && code <= 0x7e && code !== 0x22 && code !== 0x5c) {
             out += s[i] ?? "";
           }
         }

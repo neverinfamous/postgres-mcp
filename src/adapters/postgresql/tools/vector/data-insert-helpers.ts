@@ -290,10 +290,11 @@ export async function executeBatchChunks(
       await adapter.rollbackTransaction(ownTxId).catch((rollbackErr: unknown) => {
         logger.warn("Failed to roll back internal batch insert transaction", {
           transactionId: ownTxId,
-          error:
+          error: sanitizeLogText(
             rollbackErr instanceof Error
               ? rollbackErr.message
               : String(rollbackErr),
+          ),
         });
       });
     }

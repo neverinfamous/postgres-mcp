@@ -161,7 +161,7 @@ export function expectHandlerError(
 const serverProcesses = new Map<number, ChildProcess>();
 
 /**
- * Forcefully terminate a child process and its descendant tree.
+ * Forcefully terminate a child process (including its descendant tree on Windows via taskkill /T /F; direct child only on POSIX via SIGKILL).
  */
 export function killProcessTreeSync(proc: ChildProcess): void {
   if (proc.exitCode !== null) return;

@@ -245,6 +245,7 @@ function resolveHybridSelectColsFromCols(
     : "t.*";
 }
 
+// [INVARIANT]: Joins on system column ctid within a single statement snapshot and over-fetches limitVal * 3 per branch before weighted FULL OUTER JOIN fusion.
 function buildHybridSearchSql(
   tableName: string,
   vectorColumn: string,

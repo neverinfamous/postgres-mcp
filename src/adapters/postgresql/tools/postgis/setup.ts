@@ -85,7 +85,7 @@ export function createGeometryColumnTool(
   return {
     name: "pg_geometry_column",
     description:
-      "Add a geometry column to a table. Returns alreadyExists: true if column exists.",
+      "Add a geometry column to a table. Returns alreadyExists: true when ifNotExists is true and the column exists.",
     group: "postgis",
     inputSchema: GeometryColumnSchemaBase,
     outputSchema: GeometryColumnOutputSchema,
@@ -276,7 +276,10 @@ async function handleSpatialIndex(
       makeBoundedCatalogIndexName(`idx_${table}_${column}_gist`, new Set());
 
     const tableCheckResult = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
+      `SELECT 1
+       FROM pg_catalog.pg_class c
+       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relname = $2 AND c.relkind IN ('r', 'p')`,
       [schemaName, table],
     );
     if ((tableCheckResult.rows?.length ?? 0) === 0) {

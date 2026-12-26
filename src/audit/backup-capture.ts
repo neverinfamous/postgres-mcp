@@ -287,9 +287,7 @@ function formatSqlValue(v: unknown): string {
   return `'${JSON.stringify(v).replace(/'/g, "''")}'`;
 }
 
-/**
- * Capture row data as INSERT statements, subject to size bounds.
- */
+/** Capture up to MAX_SAMPLE_ROWS (100) rows as INSERT statements, subject to size bounds. */
 export async function captureTableData(
   tableName: string,
   schemaName: string,

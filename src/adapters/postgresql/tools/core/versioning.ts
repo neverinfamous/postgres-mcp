@@ -26,6 +26,8 @@ import {
   sanitizeIdentifiers,
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   CheckVersionOutputSchema,
   CheckVersionSchema,
@@ -88,7 +90,11 @@ ${occTag}`,
     );
     await adapter.commitTransaction(txId);
   } catch (ddlErr: unknown) {
-    await adapter.rollbackTransaction(txId).catch(() => undefined);
+    await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
+      logger.debug("Failed to roll back enable_versioning transaction", {
+        error: sanitizeLogText(rbErr instanceof Error ? rbErr.message : String(rbErr)),
+      });
+    });
     throw ddlErr;
   }
 }
@@ -200,7 +206,11 @@ export function createDisableVersioningTool(
           }
           await adapter.commitTransaction(txId);
         } catch (ddlErr: unknown) {
-          await adapter.rollbackTransaction(txId).catch(() => undefined);
+          await adapter.rollbackTransaction(txId).catch((rbErr: unknown) => {
+            logger.debug("Failed to roll back disable_versioning transaction", {
+              error: sanitizeLogText(rbErr instanceof Error ? rbErr.message : String(rbErr)),
+            });
+          });
           throw ddlErr;
         }
 

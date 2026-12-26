@@ -135,9 +135,6 @@ export const CorrelationOutputSchema = z
   .extend(ErrorResponseFields.shape)
   .describe("Correlation analysis output");
 
-/**
- * Regression result schema
- */
 const RegressionResultSchema = z.object({
   slope: z.number().nullable().describe("Regression slope (m)"),
   intercept: z.number().nullable().describe("Y-intercept (b)"),
@@ -181,9 +178,6 @@ export const RegressionOutputSchema = z
   .extend(ErrorResponseFields.shape)
   .describe("Linear regression output");
 
-/**
- * Time bucket schema
- */
 const TimeBucketSchema = z.object({
   timeBucket: z.string().describe("Time bucket start (ISO 8601 string)"),
   value: z.number().nullable().describe("Aggregated value"),
@@ -233,9 +227,6 @@ export const TimeSeriesOutputSchema = z
   .extend(ErrorResponseFields.shape)
   .describe("Time series analysis output");
 
-/**
- * Histogram bucket schema
- */
 const HistogramBucketSchema = z.object({
   bucket: z.number().describe("Bucket number"),
   frequency: z.number().describe("Number of values in bucket"),
@@ -306,9 +297,6 @@ export const DistributionOutputSchema = z
   .extend(ErrorResponseFields.shape)
   .describe("Distribution analysis output");
 
-/**
- * Hypothesis test result schema
- */
 const HypothesisResultSchema = z.object({
   sampleSize: z.number().describe("Number of samples"),
   sampleMean: z.number().optional().describe("Sample mean"),

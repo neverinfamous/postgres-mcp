@@ -145,7 +145,6 @@ export class Logger {
   }
 
   private shouldLog(level: LogLevel): boolean {
-    // Lower priority number = higher severity, so we log if level priority <= minLevel priority
     return this.levelPriority[level] <= this.levelPriority[this.minLevel];
   }
 

@@ -62,7 +62,7 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
           `CREATE DATABASE ${dbName};`,
         ]);
 
-        // Seed it from the container's /tmp/ artifacts
+        // [INVARIANT]: Requires /tmp/test-database.sql and /tmp/test-resources.sql copied by global-setup.ts (warns instead of throwing on failure).
         runPsql(password, dbName, [
           "-f",
           "/tmp/test-database.sql",

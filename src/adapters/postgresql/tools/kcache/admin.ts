@@ -33,11 +33,9 @@ import {
   compactZeroRows as compactZeroFields,
   fenceKcacheQueryPreviewRows,
   getKcacheColumnNames,
+  resolveKcacheSqlPreviewLength,
 } from "./helpers.js";
 
-/**
- * Enable the pg_stat_kcache extension
- */
 export function createKcacheExtensionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -90,9 +88,6 @@ const KcacheDatabaseStatsInputSchema = z.object({
   compact: z.boolean().optional(),
 });
 
-/**
- * Database-level aggregated stats
- */
 async function handleKcacheDatabaseStats(
   adapter: PostgresAdapter,
   params: unknown,
@@ -189,7 +184,7 @@ function buildResourceAnalysisSql(
   const ratio = String(1 / thresholdVal);
   return `
     WITH query_metrics AS (
-      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(resolveKcacheSqlPreviewLength(previewLen))}) as query_preview,
              s.calls, s.total_exec_time as total_time_ms,
              (k.${cols.userTime} + k.${cols.systemTime}) as cpu_time,
              (k.${cols.reads} + k.${cols.writes}) as io_bytes,
@@ -365,9 +360,6 @@ Helps identify the root cause of performance issues - is the query computation-h
   };
 }
 
-/**
- * Reset kcache statistics
- */
 export function createKcacheResetTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

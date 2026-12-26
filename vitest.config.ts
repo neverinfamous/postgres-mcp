@@ -3,6 +3,7 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 import swc from "unplugin-swc";
 
+// [INVARIANT]: `unit` uses isolate:false; stateful tests not matched by FORK/THREAD_ISOLATION_RE must be listed here (both isolated projects use pool:"forks").
 const EXTRA_ISOLATED_THREAD_TESTS: readonly string[] = [
   "src/auth/__tests__/scope-map.test.ts",
 ];

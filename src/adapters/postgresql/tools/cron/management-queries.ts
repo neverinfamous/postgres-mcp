@@ -265,6 +265,7 @@ function validateRunDetailsLimitAndStatus(parsed: Record<string, unknown>):
         code: "VALIDATION_ERROR",
         category: "validation",
         recoverable: false,
+        count: 0,
       },
     };
   }

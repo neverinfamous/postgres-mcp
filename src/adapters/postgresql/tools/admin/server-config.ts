@@ -47,6 +47,7 @@ const SERVER_CONFIG_ANNOTATIONS: ToolAnnotations = {
 
 function handleServerConfig(params: unknown): Record<string, unknown> {
   const authCtx = getAuthContext();
+  // [INVARIANT]: Enforce admin scope before parsing params so both action "get" and "set" reject non-admin callers.
   if (authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
     return formatHandlerErrorResponse(
       new InsufficientScopeError([SCOPES.ADMIN]),

@@ -76,7 +76,7 @@ export class ConnectionPool {
     });
     pool.on("error", (err) => {
       this.stats.connectionErrors = (this.stats.connectionErrors ?? 0) + 1;
-      logger.error("Pool error", { error: err.message });
+      logger.error("Pool error", { error: sanitizeLogText(err.message) });
     });
   }
 
@@ -142,7 +142,6 @@ export class ConnectionPool {
       });
     } catch (error: unknown) {
       this.stats.connectionErrors = (this.stats.connectionErrors ?? 0) + 1;
-      // Clean up pool on initialization failure
       if (this.pool !== null) {
         try {
           await this.pool.end();
@@ -245,7 +244,7 @@ export class ConnectionPool {
       const message = error instanceof Error ? error.message : "Unknown error";
       logger.error("Read-only query failed", {
         sql: redactPgSqlLiterals(sql.slice(0, 2048)).substring(0, 100),
-        error: message,
+        error: sanitizeLogText(message),
       });
       throw error;
     } finally {
@@ -302,7 +301,7 @@ export class ConnectionPool {
       const message = error instanceof Error ? error.message : "Unknown error";
       logger.error("Query failed", {
         sql: redactPgSqlLiterals(sql.slice(0, 2048)).substring(0, 100),
-        error: message,
+        error: sanitizeLogText(message),
       });
       throw error;
     } finally {
@@ -381,7 +380,9 @@ export class ConnectionPool {
       logger.info("Connection pool shut down successfully");
     } catch (error: unknown) {
       logger.error("Error during pool shutdown", {
-        error: error instanceof Error ? error.message : "Unknown error",
+        error: sanitizeLogText(
+          error instanceof Error ? error.message : "Unknown error",
+        ),
       });
       throw error;
     }

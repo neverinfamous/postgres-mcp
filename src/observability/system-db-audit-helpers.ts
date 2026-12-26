@@ -21,6 +21,7 @@ function assertAllowedPruneTable(table: string): asserts table is PruneTargetTab
 }
 
 export const PRUNE_BATCH_SIZE = 1500;
+// [INVARIANT]: 1500 * 67 = 100_500 bounds a single background prune cycle to roughly the audit_logs retention limit (100_000).
 export const MAX_PRUNE_BATCHES_PER_TABLE = 67;
 
 export interface AuditSearchFilters {

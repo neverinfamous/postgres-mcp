@@ -96,7 +96,7 @@ export const TOOL_GROUP_SCOPES: Record<ToolGroup, StandardScope> = {
   // Role management (admin-level DBA operations)
   roles: SCOPES.ADMIN,
 
-  // Document Store (read base, write overrides for mutations)
+  // Document Store (read base, write/admin overrides for mutations)
   docstore: SCOPES.READ,
 
   // Replication & Ecosystem integrations (read base, admin overrides for mutations)

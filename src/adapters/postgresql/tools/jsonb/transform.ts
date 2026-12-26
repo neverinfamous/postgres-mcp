@@ -152,6 +152,7 @@ function deepMergeObjects(
   return result;
 }
 
+// [INVARIANT]: Re-throw depth/size/limit errors so bounds cannot be bypassed; fall back to raw string on syntax errors for caller type checks.
 function parseJsonIfString(val: unknown): unknown {
   if (typeof val !== "string") return val;
   try {

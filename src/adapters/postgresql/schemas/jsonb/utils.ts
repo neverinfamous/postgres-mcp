@@ -20,7 +20,6 @@ import { isRecord } from "../../../../utils/type-guards.js";
 export function stringPathToArray(path: string): string[] {
   // Handle JSONPath format ($.a.b) - strip leading $. if present
   let normalized = path.startsWith("$.") ? path.slice(2) : path;
-  // Remove leading $ if present
   if (normalized.startsWith("$")) normalized = normalized.slice(1);
   if (normalized.startsWith(".")) normalized = normalized.slice(1);
 
@@ -51,7 +50,6 @@ export function normalizePathToArray(
   if (typeof path === "string") {
     return stringPathToArray(path);
   }
-  // Convert all elements to strings
   return path.map((p) => String(p));
 }
 
@@ -68,6 +66,7 @@ export function normalizePathForInsert(
   if (typeof path === "number") {
     return [path];
   }
+  // [INVARIANT]: Bound numeric segments to signed 32-bit int4 so BIGINT keys stay object keys in jsonb_insert.
   const toBoundedSegment = (p: string): string | number => {
     if (!/^-?\d+$/.test(p)) return p;
     const n = Number(p);

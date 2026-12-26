@@ -183,7 +183,6 @@ export const TruncateOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Index info schema
 const IndexInfoSchema = z.object({
   name: z.string().describe("Index name"),
   table: z.string().optional().describe("Table name"),
@@ -243,7 +242,6 @@ export const IndexOperationOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Database object schema
 const DatabaseObjectSchema = z.object({
   name: z.string().describe("Object name"),
   schema: z.string().describe("Schema name"),
@@ -323,7 +321,6 @@ export const ObjectDetailsOutputSchema = z
   .extend(ErrorResponseFields.shape)
   .loose();
 
-// Extension info schema
 const ExtensionInfoSchema = z.object({
   name: z.string().describe("Extension name"),
   version: z.string().optional().describe("Installed version"),

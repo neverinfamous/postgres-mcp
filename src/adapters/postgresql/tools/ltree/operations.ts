@@ -246,7 +246,7 @@ async function handleLtreeConvertColumn(
       `Cannot convert column "${column}" of type "${currentType}" to ltree. Only text-based columns can be converted.`,
       {
         currentType,
-        allowedTypes: ["text", "varchar", "character varying"],
+        allowedTypes,
         suggestion:
           "Create a new TEXT column with ltree-formatted paths, then convert that column.",
       },
@@ -320,6 +320,8 @@ async function handleLtreeCreateIndex(
        JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = ix.indkey[0]
        WHERE ns.nspname = $1 AND tc.relname = $2
          AND am.amname = 'gist'
+         AND ix.indnkeyatts = 1
+         AND ix.indnatts = 1
          AND ix.indpred IS NULL
          AND ix.indexprs IS NULL
          AND a.attname = $3`,

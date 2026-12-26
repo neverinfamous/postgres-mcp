@@ -428,7 +428,6 @@ export const ClusterOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Output schema for backend operations (terminate/cancel)
 export const BackendOutputSchema = z
   .object({
     success: z.boolean().describe("Whether the operation succeeded"),

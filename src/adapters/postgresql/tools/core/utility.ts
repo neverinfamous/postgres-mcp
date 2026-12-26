@@ -35,7 +35,6 @@ import {
   createBatchInsertTool,
 } from "./convenience.js";
 
-// Re-export schemas for barrel file
 export {
   CountSchema,
   CountSchemaBase,

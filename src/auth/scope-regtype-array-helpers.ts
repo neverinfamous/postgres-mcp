@@ -1,8 +1,7 @@
 /**
  * postgres-mcp - Lexical Array-Type Suffix Helpers for `reg*` & Composite Cast Scanning
  *
- * [INTENT]: Extracts trailing `ARRAY` / `[]` / `[N]` type-modifier scanning out of
- * `scope-regtype-targets.ts` while matching `tokenizePgSql()` digit emission.
+ * [INTENT]: Scans and strips trailing `ARRAY` / `[]` / `[N]` type modifiers while matching `tokenizePgSql()` digit emission.
  * [INVARIANT]: `tokenizePgSql()` emits ASCII digits as individual single-char `{ kind: "op" }`
  * tokens, never `{ kind: "word" }` — array-bound checks must inspect contiguous digit `op` tokens.
  */

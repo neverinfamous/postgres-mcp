@@ -28,6 +28,7 @@ import {
   compactZeroRows,
   fenceKcacheQueryPreviewRows,
   getKcacheColumnNames,
+  resolveKcacheSqlPreviewLength,
 } from "./helpers.js";
 
 const VALID_ORDER_BY: readonly string[] = [
@@ -157,7 +158,7 @@ async function handleKcacheQueryStats(
       buildQueryStatsFilters(parsed);
 
     const sql = `
-      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(resolveKcacheSqlPreviewLength(previewLen))}) as query_preview,
              s.calls, s.total_exec_time as total_time_ms, s.mean_exec_time as mean_time_ms,
              k.${cols.userTime} as user_time, k.${cols.systemTime} as system_time,
              (k.${cols.userTime} + k.${cols.systemTime}) as total_cpu_time,
@@ -237,7 +238,7 @@ async function handleKcacheTopCpu(
     const previewLen = resolvePreviewLength(parsed.queryPreviewLength);
     const cols = await getKcacheColumnNames(adapter);
     const sql = `
-      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(resolveKcacheSqlPreviewLength(previewLen))}) as query_preview,
              s.calls, k.${cols.userTime} as user_time, k.${cols.systemTime} as system_time,
              (k.${cols.userTime} + k.${cols.systemTime}) as total_cpu_time,
              CASE WHEN (k.${cols.userTime} + k.${cols.systemTime}) > 0
@@ -334,7 +335,7 @@ async function handleKcacheTopIo(
           : `(k.${cols.reads} + k.${cols.writes}) > 0`;
 
     const sql = `
-      SELECT s.queryid, LEFT(s.query, ${String(Math.min(previewLen + 256, 8193))}) as query_preview,
+      SELECT s.queryid, LEFT(s.query, ${String(resolveKcacheSqlPreviewLength(previewLen))}) as query_preview,
              s.calls, k.${cols.reads}::float8 as read_bytes, k.${cols.writes}::float8 as write_bytes,
              (k.${cols.reads} + k.${cols.writes})::float8 as total_io_bytes,
              pg_size_pretty(k.${cols.reads}::bigint) as reads_pretty,

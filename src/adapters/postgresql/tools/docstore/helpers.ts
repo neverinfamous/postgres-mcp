@@ -163,7 +163,11 @@ export function parseJsonObjectFilter(
     const firstKey = keys[0];
     if (keys.length === 1 && firstKey !== undefined) {
       const firstVal = parsed[firstKey];
-      if (!isRecord(firstVal)) {
+      if (
+        typeof firstVal === "string" ||
+        typeof firstVal === "number" ||
+        typeof firstVal === "boolean"
+      ) {
         return {
           where: `${buildJsonPath(firstKey)} = $${String(paramOffset + 1)}`,
           params: [String(firstVal)],
@@ -224,6 +228,9 @@ function parsePathExistenceFilter(
       where: `jsonb_path_exists(doc, $${String(paramOffset + 1)}::jsonpath)`,
       params: [filter],
     };
+  }
+  if (filter === "$") {
+    return { where: "doc IS NOT NULL", params: [] };
   }
   const pathParts = filter.substring(2).split(".");
   if (

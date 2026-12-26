@@ -75,7 +75,7 @@ citext is ideal for emails, usernames, and other identifiers where case shouldn'
           success: true,
           message:
             "citext extension enabled" +
-            (schema !== undefined ? ` in schema ${schema}` : ""),
+            (schema !== undefined && schema.length > 0 ? ` in schema ${schema}` : ""),
           usage:
             "Create columns with type CITEXT instead of TEXT for case-insensitive comparisons",
         };
@@ -261,14 +261,14 @@ async function handleCitextConvertColumn(
 }
 
 /**
- * Convert an existing text column to citext
+ * Convert an existing text-based column to citext, or citext back to text/varchar.
  */
 export function createCitextConvertColumnTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
   return {
     name: "pg_citext_convert_column",
-    description: `Convert an existing TEXT column to CITEXT for case-insensitive comparisons.
+    description: `Convert an existing text-based column to CITEXT for case-insensitive comparisons, or convert a CITEXT column back to text/varchar/character varying.
 This is useful for retrofitting case-insensitivity to existing columns like email or username.
 Note: If views depend on this column, you must drop and recreate them manually before conversion.`,
     group: "citext",

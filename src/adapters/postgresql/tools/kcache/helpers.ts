@@ -30,6 +30,11 @@ export interface KcacheColumns {
   majflts: string;
 }
 
+/** [INVARIANT]: Fetch +256 chars headroom (capped at 8193) so redaction markers fit before post-redaction slicing to previewLen. */
+export function resolveKcacheSqlPreviewLength(previewLen: number): number {
+  return Math.min(previewLen + 256, 8193);
+}
+
 export async function getKcacheColumnNames(
   adapter: PostgresAdapter,
 ): Promise<KcacheColumns> {

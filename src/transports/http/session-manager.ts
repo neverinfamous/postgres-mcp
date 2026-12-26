@@ -74,6 +74,7 @@ export class StreamableSessionManager {
     return this.getPrincipalCount(ownerPrincipal) >= MAX_SESSIONS_PER_PRINCIPAL;
   }
 
+  // [INVARIANT]: Inserts unconditionally without checking isFull()/isPrincipalFull(); callers must enforce both caps first.
   register(
     sessionId: string,
     transport: NodeStreamableHTTPServerTransport,

@@ -19,9 +19,6 @@ import {
   createKcacheResetTool,
 } from "./admin.js";
 
-/**
- * Get all pg_stat_kcache tools
- */
 export function getKcacheTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createKcacheExtensionTool(adapter),

@@ -98,6 +98,13 @@ export async function getPartmanSchema(
   return formatPartmanSchemaIdent(schema);
 }
 
+/** Unquote a PostgreSQL identifier, unescaping doubled internal `""` quotes. */
+export function unquotePgIdentifier(ident: string): string {
+  return ident.length >= 2 && ident.startsWith('"') && ident.endsWith('"')
+    ? ident.slice(1, -1).replace(/""/g, '"')
+    : ident;
+}
+
 /**
  * Ensure the 'partman' schema alias exists when pg_partman is installed outside 'partman'.
  *
@@ -116,7 +123,7 @@ export async function ensurePartmanSchemaAlias(
   partmanSchema: string,
 ): Promise<void> {
   try {
-    const safeSchema = formatPartmanSchemaIdent(partmanSchema.replace(/^"|"$/g, ""));
+    const safeSchema = formatPartmanSchemaIdent(unquotePgIdentifier(partmanSchema));
     await adapter.executeQuery("CREATE SCHEMA IF NOT EXISTS partman");
     await adapter.executeQuery(`
       CREATE OR REPLACE FUNCTION partman.check_control_type(

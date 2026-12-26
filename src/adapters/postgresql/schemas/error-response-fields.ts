@@ -11,6 +11,10 @@ import { z } from "zod";
 /**
  * Standard error response fields returned by formatHandlerErrorResponse().
  * Merge this into every output schema:
+ * [INVARIANT]: `.extend(ErrorResponseFields.shape)` overwrites same-named keys
+ * (e.g., turning required `success: z.boolean()` into `.optional()` and replacing
+ * custom `.describe()` text); use `ErrorResponseFields.extend({ ... })` when
+ * keeping `success` required or preserving custom descriptions.
  * @example
  * ```ts
  * export const MyOutputSchema = z.object({ ... }).extend(ErrorResponseFields.shape);

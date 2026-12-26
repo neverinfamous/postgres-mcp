@@ -251,6 +251,9 @@ export function finalizeFtsRows(
   };
 }
 
+/**
+ * [BOUNDARY]: Callers must pass pre-validated/sanitized SQL fragments for tableName, cfg, sanitizedCols, and tsvectorExpr; only sanitizedQuery is bound as $1. rawCols must align with sanitizedCols by index.
+ */
 export async function collectPgFtsFacets(
   adapter: PostgresAdapter,
   tableName: string,

@@ -9,6 +9,7 @@
  */
 
 export const SANDBOX_REVIVE_BUFFERS_JS = `
+  // [INVARIANT]: Keep synced with MAX_REVIVE_DEPTH in sandbox-ivm-runner.ts.
   const MAX_REVIVE_DEPTH = 32;
   const reviveSandboxBuffers = function(obj, depth = 0) {
     if (depth >= MAX_REVIVE_DEPTH || obj === null || typeof obj !== "object") return obj;

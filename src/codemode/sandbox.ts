@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Code Mode Sandbox (`isolated-vm`)
  *
- * [BOUNDARY]: Hardware/process-grade V8 isolate sandbox via `isolated-vm`.
+ * [BOUNDARY]: In-process V8 isolate sandbox via `isolated-vm`.
  * Every `execute()` runs in a fresh, single-use V8 C++ isolate with zero shared
  * JS heap, zero host realm constructors, pre-execution `acorn` AST validation,
  * and unconditional isolate disposal in `finally`.

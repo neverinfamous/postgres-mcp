@@ -49,6 +49,7 @@ export function resolveCopyExportTableQuery(
   }
 
   try {
+    // [INTENT]: Fetch effectiveLimit + 1 sentinel row so the handler detects truncation without COUNT(*).
     return `SELECT * FROM ${sanitizeTableName(tableName, schemaName)} LIMIT ${String(effectiveLimit + 1)}`;
   } catch (err: unknown) {
     ctx.addIssue({
@@ -157,6 +158,7 @@ export function enforceQueryExportLimit(
   const digitChars: string[] = [];
   while (digitEnd >= 0) {
     const t = body[digitEnd];
+    // [INVARIANT]: tokenizePgSql emits ASCII digits as single-char { kind: "op" } tokens.
     if (t?.kind === "op" && t.raw.length === 1 && t.raw >= "0" && t.raw <= "9") {
       digitChars.push(t.raw);
       digitEnd--;

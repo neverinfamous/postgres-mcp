@@ -263,6 +263,7 @@ async function executeMigrationApplyTx(
       // Best-effort rollback — transaction may already be committed or broken
     }
     const message = formatPostgresError(err, { tool: "pg_migration_apply" });
+    // [INVARIANT]: Must run after rollbackTransaction so the 'failed' audit row persists outside the aborted tx.
     const recorded = await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
     const recordNote = recorded
       ? ""

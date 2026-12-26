@@ -35,7 +35,6 @@ function preprocessListObjectsParams(input: unknown): unknown {
     }
   }
 
-  // If types is a single string, wrap in array
   if (typeof result["types"] === "string") {
     result["types"] = [result["types"]];
   }
@@ -112,7 +111,6 @@ const ObjectDetailsInnerSchema = z.object({
   objectType: z.string().optional().describe("Alias for type"),
 });
 
-// Preprocess function for ObjectDetails
 function preprocessObjectDetailsParams(val: unknown): unknown {
   if (val !== undefined && val !== null && !isRecord(val)) return val;
   const obj: Record<string, unknown> = isRecord(val) ? { ...val } : {};
@@ -134,7 +132,6 @@ function preprocessObjectDetailsParams(val: unknown): unknown {
       obj["name"] = parts[1];
     }
   }
-  // Normalize 'type' and 'objectType' to lowercase for case-insensitivity
   if (typeof obj["type"] === "string") {
     obj["type"] = obj["type"].toLowerCase();
   }

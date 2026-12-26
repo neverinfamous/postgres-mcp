@@ -219,7 +219,7 @@ Server Options:
   --allowed-hosts <hosts>   Comma-separated allowed Host headers for HTTP (env: MCP_ALLOWED_HOSTS)
   --allowed-io-roots <str>  Comma-separated or JSON array of allowed filesystem roots (env: ALLOWED_IO_ROOTS)
   --allow-unauthenticated-network
-                            Permit non-loopback HTTP bind without OAuth or --auth-token
+                            Permit non-loopback HTTP or stdio /metrics bind without OAuth or --auth-token
   --allow-copy-program      Permit PostgreSQL COPY ... TO/FROM PROGRAM statements (default: off)
   --tool-filter <str>       Tool filter string (e.g., "readonly", "starter", "-vector,-postgis")
   --log-level <level>       Log level: debug, info, notice, warning, error, critical, alert, emergency

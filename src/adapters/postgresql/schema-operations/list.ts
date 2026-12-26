@@ -137,6 +137,7 @@ export async function queryAllIndexes(
     };
   });
 
+  // [INVARIANT]: Skip caching if a DDL invalidation raced with this in-flight query.
   if ((cache.getInvalidationEpoch?.() ?? 0) === startEpoch) {
     cache.setCache(cacheKey, indexes);
   }

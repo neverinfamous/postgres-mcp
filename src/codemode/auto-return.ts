@@ -17,6 +17,7 @@ export function extractAutoReturnOffsetFromAst(
   codeLength: number,
 ): number | null {
   if (!isRecord(ast) || !Array.isArray(ast["body"])) return null;
+  // [INVARIANT]: Index 1 assumes WRAPPER_PREFIX starts with exactly one prologue statement ("use strict";) before async function __pg_auto().
   const fnDecl: unknown = ast["body"][1];
   if (!isRecord(fnDecl) || fnDecl["type"] !== "FunctionDeclaration") return null;
   const block: unknown = fnDecl["body"];

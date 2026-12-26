@@ -331,10 +331,7 @@ async function handleStatsRegression(
         REGR_R2("${yCol}", "${xCol}")::numeric(10,6) as r_squared,
         REGR_AVGX("${yCol}", "${xCol}")::numeric(20,6) as avg_x,
         REGR_AVGY("${yCol}", "${xCol}")::numeric(20,6) as avg_y,
-        REGR_COUNT("${yCol}", "${xCol}") as sample_size,
-        REGR_SXX("${yCol}", "${xCol}")::numeric(20,6) as sum_squares_x,
-        REGR_SYY("${yCol}", "${xCol}")::numeric(20,6) as sum_squares_y,
-        REGR_SXY("${yCol}", "${xCol}")::numeric(20,6) as sum_products
+        REGR_COUNT("${yCol}", "${xCol}") as sample_size
       FROM ${schemaPrefix}"${table}"
       ${whereClause}
     `;

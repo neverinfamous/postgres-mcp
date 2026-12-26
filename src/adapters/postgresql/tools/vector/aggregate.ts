@@ -15,7 +15,6 @@ import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { executeReadOnlyQuery } from "../core/read-only-query.js";
-import { ValidationError } from "../../../../types/errors.js";
 import {
   sanitizeIdentifier,
   sanitizeTableName,
@@ -172,24 +171,14 @@ async function verifyAggregateTarget(
       },
     };
   }
-  let resolvedTable = table;
-  let resolvedSchema = schema;
-  if (table.includes(".")) {
-    const parts = table.split(".");
-    if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      throw new ValidationError(
-        `Invalid qualified table name "${table}". Expected "schema.table".`,
-      );
-    }
-    if (schema !== undefined && schema !== parts[0]) {
-      throw new ValidationError(
-        `Conflicting schema "${schema}" and qualified table "${table}".`,
-      );
-    }
-    resolvedSchema = parts[0];
-    resolvedTable = parts[1];
-  }
-  const schemaName = resolvedSchema ?? "public";
+  const { resolvedSchema, resolvedTable } = parseSchemaAndTable(
+    table,
+    schema,
+  );
+  const schemaName =
+    resolvedSchema !== undefined && resolvedSchema.trim() !== ""
+      ? resolvedSchema
+      : "public";
   const colCheck = await checkVectorColumnType(
     adapter,
     resolvedTable,

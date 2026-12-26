@@ -127,7 +127,6 @@ function tryRedactQuotedLiteral(
     };
   }
 
-  // Standard single-quoted string literal `'...'`
   if (ch === "'") {
     return {
       replacement: "'***'",

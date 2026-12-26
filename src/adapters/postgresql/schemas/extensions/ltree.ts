@@ -200,11 +200,9 @@ export const LtreeQuerySchema = z.preprocess(
     if (result["pattern"] !== undefined && result["path"] === undefined) {
       result["path"] = result["pattern"];
     }
-    // Alias: type -> mode
     if (result["type"] !== undefined && result["mode"] === undefined) {
       result["mode"] = result["type"];
     }
-    // Alias: maxResults -> limit
     if (result["maxResults"] !== undefined && result["limit"] === undefined) {
       result["limit"] = result["maxResults"];
     }
@@ -252,13 +250,11 @@ export const LtreeSubpathSchema = z.preprocess(
     if (result["len"] !== undefined && result["length"] === undefined) {
       result["length"] = result["len"];
     }
-    // Alias: start/from -> offset
     if (result["start"] !== undefined && result["offset"] === undefined) {
       result["offset"] = result["start"];
     } else if (result["from"] !== undefined && result["offset"] === undefined) {
       result["offset"] = result["from"];
     }
-    // Default offset to 0 if not provided
     if (result["offset"] === undefined) {
       result["offset"] = 0;
     }
@@ -349,13 +345,11 @@ export const LtreeMatchSchema = z.preprocess(
     const obj = preprocessLtreeTableParams(input);
     if (!isRecord(obj)) return obj;
     const result: Record<string, unknown> = { ...obj };
-    // Alias: query/lquery -> pattern
     if (result["pattern"] === undefined) {
       if (result["query"] !== undefined) result["pattern"] = result["query"];
       else if (result["lquery"] !== undefined)
         result["pattern"] = result["lquery"];
     }
-    // Alias: maxResults -> limit
     if (result["maxResults"] !== undefined && result["limit"] === undefined) {
       result["limit"] = result["maxResults"];
     }

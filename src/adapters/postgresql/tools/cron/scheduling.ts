@@ -75,7 +75,7 @@ export function createCronScheduleTool(
   return {
     name: "pg_cron_schedule",
     description: `Schedule a new cron job. Supports standard cron syntax (e.g., "0 2 * * *" for 2 AM daily)
-or interval syntax (e.g., "30 seconds"). Note: pg_cron allows duplicate job names; use unique names to avoid confusion. Returns the job ID.`,
+or interval syntax (e.g., "30 seconds"). Job names must be unique; duplicate names are rejected with ValidationError. Returns the job ID.`,
     group: "cron",
     inputSchema: CronScheduleSchemaBase,
     outputSchema: CronScheduleOutputSchema,

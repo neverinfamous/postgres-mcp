@@ -153,7 +153,7 @@ export const MigrationHistorySchemaBase = z.object({
     .describe("Offset for pagination (default: 0)"),
 });
 
-// Internal parse schema — coerces limit/offset types to prevent Zod leaks
+// Handler parse schema — strictly coerces stringified limit/offset and restricts status enum (paired with MigrationHistorySchemaBase)
 export const MigrationHistorySchema = z
   .object({
     schema: z.string().optional(),

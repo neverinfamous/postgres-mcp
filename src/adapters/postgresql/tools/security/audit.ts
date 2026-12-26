@@ -214,7 +214,7 @@ async function checkHbaTrustFinding(
         status: "fail",
         message: `${String(trustCount)} pg_hba.conf rule(s) use 'trust' authentication (no password required)`,
         recommendation:
-          "Replace 'trust' with 'scram-sha-256' or 'md5' in pg_hba.conf",
+          "Replace 'trust' with 'scram-sha-256' in pg_hba.conf",
       };
     }
     return {

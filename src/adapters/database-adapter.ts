@@ -45,7 +45,7 @@ export abstract class DatabaseAdapter {
   /** Connection state */
   protected connected = false;
 
-  /** Optional audit interceptor for write/admin tools */
+  /** Optional audit interceptor for tool invocations (write/admin always; read with --audit-reads) */
   private auditInterceptor: AuditInterceptor | null = null;
 
   /** Optional audit logger instance for admin audit search tool */
@@ -80,7 +80,7 @@ export abstract class DatabaseAdapter {
   }
 
   /**
-   * Set the audit interceptor for write/admin tool logging.
+   * Set the audit interceptor for tool invocation logging (write/admin always; read with --audit-reads).
    * Called by PostgresMcpServer when audit is enabled.
    */
   setAuditInterceptor(interceptor: AuditInterceptor | null): void {

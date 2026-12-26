@@ -60,7 +60,6 @@ export const DropSchemaSchema = z
     error: "name (or schema alias) is required",
   });
 
-// Base schema for MCP visibility (shows name, sequenceName, and sequence aliases)
 export const CreateSequenceSchemaBase = z.object({
   name: z.string().optional().describe("Sequence name"),
   sequenceName: z.string().optional().describe("Alias for name"),
@@ -97,7 +96,7 @@ export const CreateSequenceSchemaBase = z.object({
 
 /**
  * Extract schema from dotted name format (e.g., "myschema.myname" → schema="myschema", name="myname").
- * Shared by the sequence/view create and drop preprocessors.
+ * Shared by sequence/view preprocessors. [INVARIANT]: Skips splitting when explicit schema is already set (unlike stats parseSchemaTable, where embedded schema wins).
  */
 function extractSchemaFromDottedName(
   result: Record<string, unknown>,
@@ -119,7 +118,7 @@ function extractSchemaFromDottedName(
 }
 
 /**
- * Preprocess sequence create params to handle schema.name format
+ * Resolve sequenceName/sequence and lowercase minvalue/maxvalue aliases before schema.name extraction.
  */
 function preprocessCreateSequenceParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
@@ -200,7 +199,6 @@ export const CreateSequenceSchema = z.preprocess(
     }),
 );
 
-// Base schema for MCP visibility (shows name, viewName, view, query, sql, and definition)
 export const CreateViewSchemaBase = z.object({
   name: z
     .string()

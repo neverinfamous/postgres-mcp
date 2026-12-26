@@ -240,6 +240,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     return txId;
   }
 
+  // [INVARIANT]: Snapshot hadDdl/ddlTargets before txCommit removes the transaction record; notify only after commit succeeds.
   async commitTransaction(transactionId: string): Promise<void> {
     const rec = this.getTransactionRecord(transactionId);
     const hadDdl = rec?.hasDdl === true;
@@ -394,6 +395,7 @@ export class PostgresAdapter extends DatabaseAdapter {
     this.cachedPromptDefinitions = null;
   }
 
+  // [INVARIANT]: Invalidate cachedPromptDefinitions because pg_tool_index snapshots filtered tool definitions.
   override setToolFilterPolicy(
     enabledTools: ReadonlySet<string>,
     forceReadonly = false,

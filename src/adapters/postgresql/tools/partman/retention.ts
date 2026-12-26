@@ -154,9 +154,6 @@ async function handleSetRetention(
   };
 }
 
-/**
- * Configure retention policies
- */
 export function createPartmanSetRetentionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -262,9 +259,6 @@ async function handleUndoPartition(
   };
 }
 
-/**
- * Undo partitioning - convert back to regular table
- */
 export function createPartmanUndoPartitionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -275,7 +269,7 @@ export function createPartmanUndoPartitionTool(
 IMPORTANT: The targetTable parameter is REQUIRED. pg_partman does not consolidate data back to the parent table directly.
 You must first create an empty table with the same structure as the parent, then specify it as targetTable.
 
-Example: undoPartition({ parentTable: "public.events", targetTable: "public.events_consolidated" })`,
+Example: pg_partman_undo_partition({ parentTable: "public.events", targetTable: "public.events_consolidated" })`,
     group: "partman",
     inputSchema: PartmanUndoPartitionSchemaBase,
     outputSchema: PartmanUndoPartitionOutputSchema,

@@ -39,6 +39,7 @@ export function createAuditSearchTool(adapter: PostgresAdapter): ToolDefinition 
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const authCtx = getAuthContext();
+        // [BOUNDARY]: Enforce admin scope in-handler despite readOnly() annotations so read-scoped callers cannot query the audit trail.
         if (authCtx?.authenticated && !hasScope(authCtx.scopes, SCOPES.ADMIN)) {
           throw new InsufficientScopeError([SCOPES.ADMIN]);
         }

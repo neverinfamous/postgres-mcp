@@ -67,9 +67,6 @@ export async function reapExpiredTransactions(
   return expiredIds.length;
 }
 
-/**
- * Begin a transaction
- */
 export async function beginTransaction(
   pool: ConnectionPool | null,
   activeTransactions: Map<string, TransactionRecord>,
@@ -151,9 +148,6 @@ export async function beginTransaction(
   }
 }
 
-/**
- * Commit a transaction
- */
 export async function commitTransaction(
   activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
@@ -218,9 +212,6 @@ export async function commitTransaction(
   }
 }
 
-/**
- * Rollback a transaction
- */
 export async function rollbackTransaction(
   activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
@@ -247,9 +238,6 @@ export async function rollbackTransaction(
   }
 }
 
-/**
- * Create a savepoint
- */
 export async function createSavepoint(
   activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
@@ -273,9 +261,6 @@ export async function createSavepoint(
   }
 }
 
-/**
- * Release a savepoint
- */
 export async function releaseSavepoint(
   activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,
@@ -301,9 +286,6 @@ export async function releaseSavepoint(
   }
 }
 
-/**
- * Rollback to a savepoint
- */
 export async function rollbackToSavepoint(
   activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,

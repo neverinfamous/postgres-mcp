@@ -85,6 +85,7 @@ function buildColumnDefinition(
     if (col.default === null) {
       def += " DEFAULT NULL";
     } else if (typeof col.default === "string") {
+      // [INTENT]: String defaults are always coerced to single-quoted SQL literals (expressions like now() are not evaluated).
       let defaultVal = col.default;
       if (
         defaultVal.length >= 2 &&
@@ -149,8 +150,32 @@ function buildCreatePartitionedTableSql(
   return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy} (${resolvedPartitionKey})`;
 }
 
+function stripBalancedOuterParens(raw: string): string {
+  const s = raw.trim();
+  if (!s.startsWith("(") || !s.endsWith(")")) return s;
+  let depth = 0;
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (quote !== null) {
+      if (ch === quote) {
+        if (s[i + 1] === quote) i++;
+        else quote = null;
+      }
+      continue;
+    }
+    if (ch === "'" || ch === '"') quote = ch;
+    else if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0 && i < s.length - 1) return s;
+    }
+  }
+  return depth === 0 ? s.slice(1, -1) : s;
+}
+
 function splitPartitionKeyColumns(rawKey: string): string[] {
-  const inner = rawKey.trim().replace(/^\(([\s\S]*)\)$/, "$1");
+  const inner = stripBalancedOuterParens(rawKey);
   const parts: string[] = [];
   let depth = 0;
   let quote: "'" | '"' | null = null;

@@ -241,6 +241,7 @@ async function handlePgBackRestArchiveStatus(
   const cfg = getPgBackRestConfigOrThrow(adapter);
   const parsed = PgBackRestStanzaSchema.parse(params);
   const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
+  // [INVARIANT]: `pgbackrest info` rejection fails closed; `pg_stat_archiver` failure degrades to `pgArchiver: null` with a fenced `warnings` entry.
   const [infoRes, archiverRes] = await Promise.allSettled([
     runPgBackRest(adapter, ["info", "--output=json", `--stanza=${stanza}`]),
     adapter.executeQuery(`SELECT * FROM pg_stat_archiver`),

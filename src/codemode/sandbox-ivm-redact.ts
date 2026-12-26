@@ -4,7 +4,7 @@
  * [INVARIANT]: Single-pass O(N) scanner for JSON-escaped (`\"...\"`) secrets
  * inside `JSON.stringify()` isolate previews. Eliminates exponential ReDoS
  * and backslash-run delimiter ambiguity; uses only pinned intrinsics captured
- * before user code runs (`callRegexExec`, `callCharCodeAt`, `strSlice`).
+ * before user code runs (`callRegexExec`, `callCharCodeAt`, `callStrIndexOf`, `strSlice`).
  */
 
 export const SANDBOX_ESC_REDACT_JS = `

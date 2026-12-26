@@ -22,12 +22,10 @@ export function preprocessPostgisParams(input: unknown): unknown {
   }
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName -> table
   if (result["tableName"] !== undefined && result["table"] === undefined) {
     result["table"] = result["tableName"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&

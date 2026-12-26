@@ -189,8 +189,8 @@ export class AuthorizationServerDiscovery {
       return metadata;
     } catch (error: unknown) {
       logger.error("Auth server discovery failed", {
-        url: this.config.authServerUrl,
-        error: String(error),
+        url: sanitizeLogText(this.config.authServerUrl).slice(0, 200),
+        error: sanitizeLogText(String(error)).slice(0, 200),
       });
       throw new AuthServerDiscoveryError(
         `Failed to discover auth server at ${sanitizeLogText(this.config.authServerUrl).slice(0, 200)}: ${sanitizeLogText(String(error)).slice(0, 200)}`,

@@ -216,6 +216,7 @@ function buildPartitionDataProcArgs(
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 10_000) {
       throw new ValidationError("batchSize must be an integer between 1 and 10000");
     }
+    // [AGENT-HINT]: MCP parameter `batchSize` maps to pg_partman's `p_loop_count` (max loop iterations), not row batch size.
     args.push(`p_loop_count := ${String(batchSize)}`);
   }
   if (lockWaitSeconds !== undefined) {
@@ -227,6 +228,7 @@ function buildPartitionDataProcArgs(
   return args;
 }
 
+// [INVARIANT]: Assumes pg_partman's `<parent>_default` naming convention (bounded by PG identifier length) rather than querying `pg_inherits`.
 function resolveDefaultPartitionName(safeParent: string): string {
   const [partSchema, partTableName] = safeParent.includes(".")
     ? [

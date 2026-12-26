@@ -85,6 +85,7 @@ async function fetchPrimaryWalStatus(
       `)
     .catch((err: unknown) => {
       const state = getPgSqlState(err);
+      // [INTENT]: Suppress warn logs for expected SQLSTATEs 25006 (read-only/standby) and 42501 (insufficient privilege).
       if (state !== "25006" && state !== "42501") {
         const msg = err instanceof Error ? err.message : String(err);
         logger.warn("Primary WAL position lookup failed", {

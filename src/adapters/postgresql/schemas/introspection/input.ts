@@ -117,7 +117,6 @@ const CascadeSimulatorInnerSchema = z.object({
 export const CascadeSimulatorSchema = z.preprocess((input: unknown) => {
   const normalized = typeof input === "string" ? { table: input } : input;
   if (isRecord(normalized)) {
-    // Parse schema.table format
     if (
       typeof normalized["table"] === "string" &&
       normalized["table"].includes(".") &&
@@ -271,7 +270,6 @@ export const MigrationRisksSchemaBase = z.object({
 export const MigrationRisksSchema = z.preprocess(
   (input: unknown) => {
     if (isRecord(input)) {
-      // Accept statement/sql aliases
       if (
         input["statement"] !== undefined &&
         input["statements"] === undefined

@@ -52,7 +52,6 @@ export function getSchemaTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createListSchemasTool,
   createCreateSchemaTool,

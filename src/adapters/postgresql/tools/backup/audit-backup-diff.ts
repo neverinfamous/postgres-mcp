@@ -436,9 +436,6 @@ async function handleAuditDiffBackup(
   };
 }
 
-/**
- * Create pg_audit_diff_backup tool — compares snapshot DDL against live schema.
- */
 export function createAuditDiffBackupTool(
   adapter: PostgresAdapter,
   backupManager: BackupManager | null,

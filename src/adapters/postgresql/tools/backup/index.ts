@@ -31,9 +31,6 @@ import {
   createAuditDiffBackupTool,
 } from "./audit-backup.js";
 
-/**
- * Get all backup tools
- */
 export function getBackupTools(
   adapter: PostgresAdapter,
   backupManager?: BackupManager | null,

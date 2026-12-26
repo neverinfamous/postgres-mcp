@@ -61,7 +61,8 @@ export function createReindexTool(adapter: PostgresAdapter): ToolDefinition {
             "SELECT current_database()",
           );
           const dbName = dbResult.rows?.[0]?.["current_database"];
-          effectiveName = typeof dbName === "string" ? dbName : "";
+          effectiveName =
+            typeof dbName === "string" && dbName !== "" ? dbName : undefined;
         }
 
         await sendProgress(progress, 2, 3, `Reindexing ${parsed.target}...`);

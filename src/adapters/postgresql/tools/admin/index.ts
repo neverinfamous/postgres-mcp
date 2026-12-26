@@ -31,9 +31,6 @@ import { createAppendInsightTool } from "./insights.js";
 import { createServerConfigTool } from "./server-config.js";
 import { createAuditSearchTool } from "./audit-search.js";
 
-/**
- * Get all admin tools
- */
 export function getAdminTools(adapter: PostgresAdapter): ToolDefinition[] {
   return [
     createVacuumTool(adapter),

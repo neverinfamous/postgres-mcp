@@ -120,7 +120,6 @@ export async function handleStatelessRequest(
     return;
   }
 
-  // Create a fresh transport for each request (no session persistence)
   // Omitting sessionIdGenerator tells the SDK to run in stateless mode
   const transport = new NodeStreamableHTTPServerTransport({});
 

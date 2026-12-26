@@ -173,6 +173,7 @@ function buildRedactedOAuthDump(
   const resourceUriSource = hasExplicitResourceUri
     ? "--oauth-resource-uri"
     : "OAUTH_RESOURCE_URI";
+  // [INVARIANT]: Discard trimmed returns so leading/trailing CTLs and Unicode separators reach validateOAuthResourceUri untrimmed and fail closed.
   const rawResourceUri = hasExplicitResourceUri
     ? (options.oauthResourceUri ?? null)
     : nonEmptyEnv(env["OAUTH_RESOURCE_URI"]) !== undefined

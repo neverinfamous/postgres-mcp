@@ -65,6 +65,7 @@ function buildAggSelectExpr(select: string[] | undefined): string {
   return `jsonb_build_object(${selectParts.join(", ")})`;
 }
 
+// [INTENT]: Rewrite outer table alias `t.` to `sub.` outside quotes so ungrouped select expressions resolve against the inner LIMIT subquery.
 function rewriteTableAliasToSub(selectExpr: string): string {
   const chunks: string[] = [];
   let segStart = 0;

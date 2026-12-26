@@ -63,7 +63,6 @@ function incompleteBeta(a: number, b: number, x: number): number {
     return 1 - incompleteBeta(b, a, 1 - x);
   }
 
-  // Compute the prefactor
   const lnBeta = logGamma(a) + logGamma(b) - logGamma(a + b);
   const front = Math.exp(
     Math.log(x) * a + Math.log(1 - x) * b - lnBeta - Math.log(a),
@@ -148,7 +147,6 @@ export function calculateTTestPValue(t: number, df: number): number {
  * @returns Probability P(Z <= z) for a standard normal random variable
  */
 function normalCDF(z: number): number {
-  // Approximation using the error function
   const a1 = 0.254829592;
   const a2 = -0.284496736;
   const a3 = 1.421413741;

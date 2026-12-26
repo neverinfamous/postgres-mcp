@@ -36,6 +36,7 @@ import {
   DEFAULT_PARTMAN_LIMIT,
   checkTableExists,
   sanitizePartmanTableName,
+  unquotePgIdentifier,
 } from "./helpers.js";
 
 function fencePartmanPartitionRow(
@@ -240,7 +241,7 @@ async function handleShowConfig(
     );
   }
 
-  const rawSchemaName = partmanSchema.replace(/^"|"$/g, "");
+  const rawSchemaName = unquotePgIdentifier(partmanSchema);
   const columns = await detectPartConfigColumns(adapter, rawSchemaName);
   if (columns.length === 0) {
     throw new ValidationError(

@@ -9,10 +9,8 @@ import { CodeModeSandbox, SandboxPool } from "./sandbox.js";
 import type { SandboxOptions, PoolOptions, SandboxResult } from "./types.js";
 import { ValidationError } from "../types/index.js";
 
-/** Available sandbox modes */
 export type SandboxMode = "isolate";
 
-/** Common sandbox interface */
 export interface ISandbox {
   execute(
     code: string,

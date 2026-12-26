@@ -40,7 +40,6 @@ export function getMonitoringTools(adapter: PostgresAdapter): ToolDefinition[] {
   ];
 }
 
-// Re-export individual tool creators for direct imports
 export {
   createDatabaseSizeTool,
   createTableSizesTool,

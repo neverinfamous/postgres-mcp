@@ -91,6 +91,8 @@ const SQL_KEYWORD_DEFAULT_RE =
 
 /**
  * Normalize a column default value (handling SQL functions vs string literals).
+ * [BOUNDARY]: Classification only (not a security sanitizer); callers interpolating
+ * the result into DDL must still pass it through `assertSafeColumnDefault`.
  */
 export function resolveColumnDefault(
   rawDefault: string | number | boolean | null | undefined,

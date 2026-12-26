@@ -211,9 +211,6 @@ export const PasswordValidateSchema = z.preprocess(
 // Output Schemas
 // =============================================================================
 
-/**
- * pg_security_audit output
- */
 export const SecurityAuditOutputSchema = z
   .object({
     findings: z
@@ -247,9 +244,6 @@ export const SecurityAuditOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_firewall_status output
- */
 export const FirewallStatusOutputSchema = z
   .object({
     available: z
@@ -275,9 +269,6 @@ export const FirewallStatusOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_firewall_rules output
- */
 export const FirewallRulesOutputSchema = z
   .object({
     rules: z
@@ -307,9 +298,6 @@ export const FirewallRulesOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_mask_data output
- */
 export const MaskDataOutputSchema = z
   .object({
     original: z.string().optional().describe("Original value"),
@@ -324,9 +312,6 @@ export const MaskDataOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_user_privileges output
- */
 export const UserPrivilegesOutputSchema = z
   .object({
     users: z
@@ -341,9 +326,6 @@ export const UserPrivilegesOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_sensitive_tables output
- */
 export const SensitiveTablesOutputSchema = z
   .object({
     sensitiveTables: z
@@ -377,9 +359,6 @@ export const SensitiveTablesOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_ssl_status output
- */
 export const SSLStatusOutputSchema = z
   .object({
     sslEnabled: z.boolean().optional().describe("Whether SSL is enabled"),
@@ -414,9 +393,6 @@ export const SSLStatusOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_encryption_status output
- */
 export const EncryptionStatusOutputSchema = z
   .object({
     sslEnabled: z.boolean().optional().describe("Whether SSL is enabled"),
@@ -452,9 +428,6 @@ export const EncryptionStatusOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-/**
- * pg_security_password_validate output
- */
 export const PasswordValidateOutputSchema = z
   .object({
     strength: z.number().optional().describe("Password strength score (0-100)"),

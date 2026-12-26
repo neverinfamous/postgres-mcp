@@ -1108,9 +1108,8 @@ describe("admin.ts uncovered branches", () => {
       error: string;
     };
 
-    // effectiveName becomes "" → sanitizeIdentifier("") throws
     expect(result.success).toBe(false);
-    expect(result.error).toContain("Invalid identifier");
+    expect(result.error).toContain("name is required");
   });
 
   // admin.ts L390,394: set_config "param" and "setting" aliases

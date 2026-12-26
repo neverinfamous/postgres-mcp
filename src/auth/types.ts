@@ -126,7 +126,7 @@ export interface ClientRegistrationResponse {
   /** Client ID issued at timestamp */
   client_id_issued_at?: number;
 
-  /** All other fields from the request */
+  /** Additional registered client metadata fields */
   [key: string]: unknown;
 }
 

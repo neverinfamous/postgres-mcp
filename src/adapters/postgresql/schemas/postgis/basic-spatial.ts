@@ -165,7 +165,8 @@ function preprocessIntersectionParams(input: unknown): unknown {
       try {
         result["geometry"] = JSON.stringify(check.data);
       } catch {
-        // Leave non-serializable value for Zod validation to reject cleanly
+        // [INVARIANT]: Replace non-serializable objects (circular/BigInt) with null so Zod rejects cleanly rather than throwing in .transform().
+        return { ...result, geometry: null };
       }
     }
   }
