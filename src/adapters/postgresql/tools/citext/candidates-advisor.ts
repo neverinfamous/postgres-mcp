@@ -20,6 +20,8 @@ import {
   asStringArray,
   isRecord,
 } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   CitextAnalyzeCandidatesSchema,
@@ -223,7 +225,19 @@ async function handleCitextAnalyzeCandidates(
     rowsWithTotal.length > 0
       ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
       : 0;
-  const candidates = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
+  const nonce = createResponseFenceNonce();
+  const candidates = rowsWithTotal.map(({ _total_count, ...rest }) => ({
+    ...rest,
+    ...(typeof rest["schema"] === "string"
+      ? { schema: fenceMetadataIdentifier(rest["schema"], nonce) }
+      : {}),
+    ...(typeof rest["tableName"] === "string"
+      ? { tableName: fenceMetadataIdentifier(rest["tableName"], nonce) }
+      : {}),
+    ...(typeof rest["columnName"] === "string"
+      ? { columnName: fenceMetadataIdentifier(rest["columnName"], nonce) }
+      : {}),
+  }));
   return {
     success: true,
     candidates,
@@ -284,9 +298,11 @@ interface ColumnRecommendation {
 function classifyAdvisorColumn(
   col: Record<string, unknown>,
   compact: boolean,
+  nonce: string,
 ): ColumnRecommendation | undefined {
-  const column = asString(col["columnName"]);
-  const colName = column.toLowerCase();
+  const rawColumn = asString(col["columnName"]);
+  const column = fenceMetadataIdentifier(rawColumn, nonce);
+  const colName = rawColumn.toLowerCase();
   const dataType = asString(col["dataType"]);
   const udtName = asString(col["udtName"]);
 
@@ -306,7 +322,7 @@ function classifyAdvisorColumn(
       currentType: dataType,
       recommendation: "convert",
       confidence: "high",
-      reason: `Column name suggests case-insensitive data (${colName} matches common identifier patterns)`,
+      reason: `Column name suggests case-insensitive data (${column} matches common identifier patterns)`,
     };
   }
   if (MEDIUM_CONFIDENCE_PATTERNS.some((p) => colName.includes(p))) {
@@ -315,7 +331,7 @@ function classifyAdvisorColumn(
       currentType: dataType,
       recommendation: "convert",
       confidence: "medium",
-      reason: `Column name may benefit from case-insensitivity (${colName})`,
+      reason: `Column name may benefit from case-insensitivity (${column})`,
     };
   }
   if (!compact) {
@@ -357,10 +373,11 @@ async function handleCitextSchemaAdvisor(
     [schemaName, table],
   );
 
+  const nonce = createResponseFenceNonce();
   const columns = colResult.rows ?? [];
   const recommendations: ColumnRecommendation[] = [];
   for (const col of columns) {
-    const rec = classifyAdvisorColumn(col, compact);
+    const rec = classifyAdvisorColumn(col, compact, nonce);
     if (rec !== undefined) {
       recommendations.push(rec);
     }
@@ -375,7 +392,7 @@ async function handleCitextSchemaAdvisor(
 
   return {
     success: true,
-    table: `${schemaName}.${table}`,
+    table: `${fenceMetadataIdentifier(schemaName, nonce)}.${fenceMetadataIdentifier(table, nonce)}`,
     recommendations,
     summary: {
       totalTextColumns: columns.length,

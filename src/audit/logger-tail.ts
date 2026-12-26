@@ -6,7 +6,7 @@
  * diagnostics to stderr rather than failing silently.
  */
 
-import { constants as fsConstants, type Stats } from "node:fs";
+import { type BigIntStats, constants as fsConstants } from "node:fs";
 import { open, rename } from "node:fs/promises";
 import { runSequential } from "../utils/async-helpers.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
@@ -74,7 +74,7 @@ export async function readRecentAuditJsonlWithMeta(opts: {
   count: number;
   tailReadBytes: number;
   allowedIoRoots: readonly string[] | undefined;
-  assertNotSymlink: (targetPath: string) => Promise<Stats | null>;
+  assertNotSymlink: (targetPath: string) => Promise<BigIntStats | null>;
   parseAuditEntry: (raw: unknown) => AuditEntry | null;
 }): Promise<AuditTailReadResult> {
   const count = Math.trunc(opts.count);
@@ -101,20 +101,21 @@ export async function readRecentAuditJsonlWithMeta(opts: {
 
     try {
       // fstat on open descriptor — avoids path-based TOCTOU race
-      const info = await fh.stat();
+      const info = await fh.stat({ bigint: true });
       if (!info.isFile()) return { entries: [], tailTruncated: false };
       if (
         preStat !== null &&
-        preStat.ino !== 0 &&
+        preStat.ino !== 0n &&
         (info.dev !== preStat.dev || info.ino !== preStat.ino)
       ) {
         return { entries: [], tailTruncated: false };
       }
-      if (info.size === 0) return { entries: [], tailTruncated: false };
+      const size = Number(info.size);
+      if (size === 0) return { entries: [], tailTruncated: false };
 
       // Read only the tail of the file — avoids loading entire log into memory
-      const readSize = Math.min(info.size, opts.tailReadBytes);
-      const startOffset = info.size - readSize;
+      const readSize = Math.min(size, opts.tailReadBytes);
+      const startOffset = size - readSize;
       const buf = Buffer.alloc(readSize);
       const totalRead = await readExactTail(fh, buf, readSize, startOffset);
       const chunk = buf.subarray(0, totalRead).toString("utf-8");
@@ -196,14 +197,14 @@ export function filterAndPaginateAuditEntries(
 export async function rotateAuditLogFiles(opts: {
   logPath: string;
   maxSizeBytes: number;
-  assertNotSymlink: (targetPath: string) => Promise<Stats | null>;
-}): Promise<{ checked: boolean; stat: Stats | null }> {
+  assertNotSymlink: (targetPath: string) => Promise<BigIntStats | null>;
+}): Promise<{ checked: boolean; stat: BigIntStats | null }> {
   if (!Number.isFinite(opts.maxSizeBytes) || opts.maxSizeBytes <= 0) {
     return { checked: false, stat: null };
   }
   try {
     const info = await opts.assertNotSymlink(opts.logPath);
-    if (!info || info.isSymbolicLink() || info.size < opts.maxSizeBytes) {
+    if (!info || info.isSymbolicLink() || info.size < BigInt(Math.floor(opts.maxSizeBytes))) {
       return { checked: true, stat: info };
     }
 

@@ -260,7 +260,7 @@ export function redactPgSettingValue(name: string, value: string): string {
 }
 
 const HEX_32_RE = /^[0-9a-f]{32}$/;
-const UNTRUSTED_TAG_RE = /<\s*(\/?)\s*untrusted_remote_content/gi;
+const UNTRUSTED_TAG_RE = /<\s*(?:(\/)\s*)?untrusted_remote_content/gi;
 
 /**
  * Generate a fresh 128-bit hex nonce for per-response `<untrusted_remote_content_<32-hex>>` fencing.
@@ -287,7 +287,8 @@ export function fenceUntrustedContent(
       : rawText;
   const cleaned = stripUnsafeControlChars(truncated, true).replace(
     UNTRUSTED_TAG_RE,
-    "&lt;$1untrusted_remote_content",
+    (_match: string, slash: string | undefined) =>
+      `&lt;${slash ?? ""}untrusted_remote_content`,
   );
   const effectiveNonce =
     nonce !== undefined && HEX_32_RE.test(nonce)

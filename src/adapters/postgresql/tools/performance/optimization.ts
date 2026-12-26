@@ -353,22 +353,12 @@ async function handlePartitionStrategySuggest(
     }
 
     const nonce = createResponseFenceNonce();
-    const fencedSuggestions = suggestions.slice(0, 5).map((s) => ({
-      ...s,
-      column: fenceMetadataIdentifier(s.column, nonce),
-    }));
+    const fencedSuggestions = suggestions.slice(0, 5).map((s) => ({ ...s, column: fenceMetadataIdentifier(s.column, nonce) }));
+    const fencedRelname = typeof table?.["relname"] === "string" ? { relname: fenceMetadataIdentifier(table["relname"], nonce) } : {};
     return {
       success: true as const,
       table: `${fenceMetadataIdentifier(schemaName, nonce)}.${fenceMetadataIdentifier(tableName, nonce)}`,
-      tableStats: table
-        ? {
-            ...table,
-            n_live_tup: toNum(table["n_live_tup"]),
-            n_dead_tup: toNum(table["n_dead_tup"]),
-            seq_scan: toNum(table["seq_scan"]),
-            idx_scan: toNum(table["idx_scan"]),
-          }
-        : null,
+      tableStats: table ? { ...table, ...fencedRelname, n_live_tup: toNum(table["n_live_tup"]), n_dead_tup: toNum(table["n_dead_tup"]), seq_scan: toNum(table["seq_scan"]), idx_scan: toNum(table["idx_scan"]) } : null,
       tableSize: size ? { ...size, size_bytes: toNum(size["size_bytes"]) } : null,
       partitioningRecommended,
       reason,

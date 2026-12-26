@@ -19,6 +19,11 @@ import {
   asString,
   isRecord,
 } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   CitextListColumnsSchema,
@@ -140,7 +145,22 @@ async function handleCitextListColumns(
     rowsWithTotal.length > 0
       ? Number(rowsWithTotal[0]?.["_total_count"] ?? rowsWithTotal.length)
       : 0;
-  const columns = rowsWithTotal.map(({ _total_count, ...rest }) => rest);
+  const nonce = createResponseFenceNonce();
+  const columns = rowsWithTotal.map(({ _total_count, ...rest }) => ({
+    ...rest,
+    ...(typeof rest["schema"] === "string"
+      ? { schema: fenceMetadataIdentifier(rest["schema"], nonce) }
+      : {}),
+    ...(typeof rest["tableName"] === "string"
+      ? { tableName: fenceMetadataIdentifier(rest["tableName"], nonce) }
+      : {}),
+    ...(typeof rest["columnName"] === "string"
+      ? { columnName: fenceMetadataIdentifier(rest["columnName"], nonce) }
+      : {}),
+    ...(typeof rest["columnDefault"] === "string"
+      ? { columnDefault: fenceMetadataSqlExpr(rest["columnDefault"], nonce) }
+      : {}),
+  }));
 
   return {
     success: true,

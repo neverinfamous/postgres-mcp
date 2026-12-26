@@ -19,6 +19,11 @@ import {
   asNumber,
   asString,
 } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataIdentifier,
+  fenceMetadataSqlExpr,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   sanitizeIdentifier,
@@ -350,7 +355,7 @@ function createLtreeListColumnsTool(adapter: PostgresAdapter): ToolDefinition {
     icons: getToolIcons("ltree", readOnly("List Ltree Columns")),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const { schema } = LtreeListColumnsSchema.parse(params);
+        const { schema, limit } = LtreeListColumnsSchema.parse(params);
 
         if (schema !== undefined) {
           const schemaCheck = await adapter.executeQuery(
@@ -373,17 +378,39 @@ function createLtreeListColumnsTool(adapter: PostgresAdapter): ToolDefinition {
           conditions.push(`table_schema = $1`);
           queryParams.push(schema);
         }
-        const sql = `SELECT table_schema, table_name, column_name, is_nullable, column_default FROM information_schema.columns WHERE ${conditions.join(" AND ")} ORDER BY table_schema, table_name, ordinal_position`;
+        const sql = `SELECT table_schema, table_name, column_name, is_nullable, column_default, COUNT(*) OVER () AS _total_count FROM information_schema.columns WHERE ${conditions.join(" AND ")} ORDER BY table_schema, table_name, ordinal_position LIMIT ${String(limit)}`;
         const result = await adapter.executeQuery(sql, queryParams);
-        const count = result.rows?.length ?? 0;
-        const response: Record<string, unknown> = { success: true, count };
-        if (count > 0 && result.rows) {
-          response["columns"] = result.rows.map((row) => ({
-            schema: row["table_schema"],
-            table: row["table_name"],
-            column: row["column_name"],
+        const rows = result.rows ?? [];
+        const count = rows.length;
+        const totalCount =
+          count > 0 ? Number(rows[0]?.["_total_count"] ?? count) : 0;
+        const nonce = createResponseFenceNonce();
+        const response: Record<string, unknown> = {
+          success: true,
+          count,
+          totalCount,
+          truncated: count < totalCount,
+          limit,
+        };
+        if (count > 0) {
+          response["columns"] = rows.map((row) => ({
+            schema:
+              typeof row["table_schema"] === "string"
+                ? fenceMetadataIdentifier(row["table_schema"], nonce)
+                : row["table_schema"],
+            table:
+              typeof row["table_name"] === "string"
+                ? fenceMetadataIdentifier(row["table_name"], nonce)
+                : row["table_name"],
+            column:
+              typeof row["column_name"] === "string"
+                ? fenceMetadataIdentifier(row["column_name"], nonce)
+                : row["column_name"],
             isNullable: row["is_nullable"],
-            columnDefault: row["column_default"],
+            columnDefault:
+              typeof row["column_default"] === "string"
+                ? fenceMetadataSqlExpr(row["column_default"], nonce)
+                : row["column_default"],
           }));
         }
         return response;

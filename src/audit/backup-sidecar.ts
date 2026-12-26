@@ -88,7 +88,7 @@ export async function readBoundedNoFollowFile(
   const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
   const linkStat =
     noFollowFlag === 0
-      ? await lstat(filePath).catch((err: unknown) => {
+      ? await lstat(filePath, { bigint: true }).catch((err: unknown) => {
           if (allowEnoent && isEnoentError(err)) return null;
           throw err;
         })
@@ -107,16 +107,16 @@ export async function readBoundedNoFollowFile(
     throw err;
   }
   try {
-    const fileStat = await fh.stat();
-    if (!fileStat.isFile() || fileStat.size > maxBytes) return null;
+    const fileStat = await fh.stat({ bigint: true });
+    if (!fileStat.isFile() || fileStat.size > BigInt(maxBytes)) return null;
     if (
       linkStat !== null &&
-      linkStat.ino !== 0 &&
+      linkStat.ino !== 0n &&
       (fileStat.dev !== linkStat.dev || fileStat.ino !== linkStat.ino)
     ) {
       return null;
     }
-    const expectedSize = fileStat.size;
+    const expectedSize = Number(fileStat.size);
     if (expectedSize === 0) {
       const probe = Buffer.allocUnsafe(1);
       const { bytesRead } = await fh.read(probe, 0, 1, null);

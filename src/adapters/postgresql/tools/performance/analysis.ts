@@ -15,7 +15,7 @@ import { toNum } from "../../../../utils/query-helpers.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { logger } from "../../../../utils/logger.js";
 import { createResponseFenceNonce, sanitizeLogText } from "../../../../utils/log-sanitizer.js";
-import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
+import { fenceMetadataIdentifier, fenceMetadataSqlExpr } from "../../metadata-fencing.js";
 import {
   asOptionalString,
   asRecordArray,
@@ -247,13 +247,14 @@ function buildRecommendation(
   candidate: IndexCandidate,
   baselineCost: number,
   improvedCost: number | null,
+  nonce: string,
 ): HypoPgRecommendation | null {
   if (improvedCost === null || improvedCost >= baselineCost) return null;
   const improvementPct = ((baselineCost - improvedCost) / baselineCost) * 100;
   return {
-    table: sanitizeLogText(candidate.table),
-    column: sanitizeLogText(candidate.column),
-    suggestedIndex: sanitizeLogText(candidate.indexDDL),
+    table: fenceMetadataIdentifier(candidate.table, nonce),
+    column: fenceMetadataIdentifier(candidate.column, nonce),
+    suggestedIndex: fenceMetadataSqlExpr(candidate.indexDDL, nonce),
     baselineCost,
     improvedCost,
     improvement: `${improvementPct.toFixed(1)}% cost reduction`,
@@ -266,11 +267,12 @@ async function testHypoPgCandidateOnClient(
   sqlStr: string,
   queryParams: readonly unknown[],
   baselineCost: number,
+  nonce: string,
 ): Promise<HypoPgRecommendation | null> {
   await client.query("SELECT hypopg_reset()");
   await client.query("SELECT hypopg_create_index($1)", [candidate.indexDDL]);
   const res = await client.query(`EXPLAIN (FORMAT JSON) ${sqlStr}`, [...queryParams]);
-  return buildRecommendation(candidate, baselineCost, extractCost(extractPlanRoot(asRecordArray(res.rows)?.[0])));
+  return buildRecommendation(candidate, baselineCost, extractCost(extractPlanRoot(asRecordArray(res.rows)?.[0])), nonce);
 }
 
 async function testHypoPgCandidate(
@@ -279,6 +281,7 @@ async function testHypoPgCandidate(
   sqlStr: string,
   queryParams: readonly unknown[],
   baselineCost: number,
+  nonce: string,
 ): Promise<HypoPgRecommendation | null> {
   try {
     await adapter.executeQuery("SELECT hypopg_create_index($1)", [candidate.indexDDL]);
@@ -286,7 +289,7 @@ async function testHypoPgCandidate(
     const res = await adapter.executeQuery(`EXPLAIN (FORMAT JSON) ${sqlStr}`, [...queryParams]);
     const improvedCost = extractCost(extractPlanRoot(res.rows?.[0]));
     await adapter.executeQuery("SELECT hypopg_reset()");
-    return buildRecommendation(candidate, baselineCost, improvedCost);
+    return buildRecommendation(candidate, baselineCost, improvedCost, nonce);
   } catch (error: unknown) {
     logHypoPgDebug("HypoPG candidate evaluation failed", error);
     await adapter.executeQuery("SELECT hypopg_reset()").catch(() => undefined);
@@ -300,6 +303,7 @@ async function evaluateHypoPgCandidates(
   sqlStr: string,
   queryParams: readonly unknown[],
   baselineCost: number,
+  nonce: string,
 ): Promise<(HypoPgRecommendation | null)[]> {
   const pool =
     typeof adapter.getPool === "function" ? adapter.getPool() : null;
@@ -307,7 +311,7 @@ async function evaluateHypoPgCandidates(
     try {
       await adapter.executeQuery("SELECT hypopg_reset()");
       return await runSequential(candidates, (c) =>
-        testHypoPgCandidate(adapter, c, sqlStr, queryParams, baselineCost),
+        testHypoPgCandidate(adapter, c, sqlStr, queryParams, baselineCost, nonce),
       );
     } finally {
       await adapter.executeQuery("SELECT hypopg_reset()").catch(() => undefined);
@@ -321,7 +325,7 @@ async function evaluateHypoPgCandidates(
       if (destroyClient) return null;
       try {
         await client.query("SAVEPOINT sp_hypopg");
-        const rec = await testHypoPgCandidateOnClient(client, c, sqlStr, queryParams, baselineCost);
+        const rec = await testHypoPgCandidateOnClient(client, c, sqlStr, queryParams, baselineCost, nonce);
         await client.query("RELEASE SAVEPOINT sp_hypopg");
         return rec;
       } catch (err: unknown) {
@@ -365,6 +369,7 @@ async function analyzeQueryIndexRecommendations(
     };
   }
 
+  const nonce = createResponseFenceNonce();
   if (!hypopgAvailable) {
     return {
       success: true as const,
@@ -372,23 +377,15 @@ async function analyzeQueryIndexRecommendations(
       hypopgAvailable: false,
       baselineCost,
       recommendations: candidates.map((c) => ({
-        table: sanitizeLogText(c.table),
-        column: sanitizeLogText(c.column),
-        suggestedIndex: sanitizeLogText(c.indexDDL),
-        recommendation:
-          "Sequential scan detected - consider adding this index",
+        table: fenceMetadataIdentifier(c.table, nonce),
+        column: fenceMetadataIdentifier(c.column, nonce),
+        suggestedIndex: fenceMetadataSqlExpr(c.indexDDL, nonce),
+        recommendation: "Sequential scan detected - consider adding this index",
       })),
       hint: "Install HypoPG extension for precise cost improvement analysis. Basic recommendations provided based on EXPLAIN output.",
     };
   }
-
-  const results = await evaluateHypoPgCandidates(
-    adapter,
-    candidates,
-    sqlStr,
-    queryParams,
-    baselineCost,
-  );
+  const results = await evaluateHypoPgCandidates(adapter, candidates, sqlStr, queryParams, baselineCost, nonce);
 
   const recommendations = results
     .filter((r): r is HypoPgRecommendation => r !== null)

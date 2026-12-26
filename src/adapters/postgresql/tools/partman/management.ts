@@ -16,6 +16,11 @@ import {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  fenceMetadataComment,
+  fenceMetadataIdentifier,
+} from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   PartmanShowPartitionsSchema,
@@ -160,6 +165,34 @@ async function detectPartConfigColumns(
   return columns;
 }
 
+function fencePartConfigRow(
+  config: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  return {
+    ...config,
+    ...(typeof config["parent_table"] === "string"
+      ? { parent_table: fenceMetadataIdentifier(config["parent_table"], nonce) }
+      : {}),
+    ...(typeof config["control"] === "string"
+      ? { control: fenceMetadataIdentifier(config["control"], nonce) }
+      : {}),
+    ...(typeof config["template_table"] === "string"
+      ? { template_table: fenceMetadataIdentifier(config["template_table"], nonce) }
+      : {}),
+    ...(typeof config["partition_interval"] === "string"
+      ? { partition_interval: fenceMetadataComment(config["partition_interval"], nonce) }
+      : {}),
+    ...(typeof config["retention"] === "string"
+      ? { retention: fenceMetadataComment(config["retention"], nonce) }
+      : {}),
+    ...(typeof config["datetime_string"] === "string"
+      ? { datetime_string: fenceMetadataComment(config["datetime_string"], nonce) }
+      : {}),
+    orphaned: Boolean(config["orphaned"]),
+  };
+}
+
 async function handleShowConfig(
   adapter: PostgresAdapter,
   params: unknown,
@@ -212,11 +245,9 @@ async function handleShowConfig(
     rawRows.length > 0
       ? Number(rawRows[0]?.["_orphaned_count"] ?? 0)
       : 0;
-  const configsWithStatus = rawRows.map(
-    ({ _total_count, _orphaned_count, ...config }) => ({
-      ...config,
-      orphaned: Boolean(config["orphaned"]),
-    }),
+  const nonce = createResponseFenceNonce();
+  const configsWithStatus = rawRows.map(({ _total_count, _orphaned_count, ...config }) =>
+    fencePartConfigRow(config, nonce),
   );
   if (parsed.parentTable !== undefined && configsWithStatus.length === 0) {
     return {

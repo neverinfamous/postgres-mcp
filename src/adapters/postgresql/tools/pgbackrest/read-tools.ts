@@ -61,11 +61,15 @@ function fencePgBackRestStrings(val: unknown, nonce: string, depth = 0): unknown
   return val;
 }
 
-function parsePgBackRestJson(raw: string, action: string): unknown {
+function parsePgBackRestJson(
+  raw: string,
+  action: string,
+  nonce = createResponseFenceNonce(),
+): unknown {
   try {
     const parsed: unknown = JSON.parse(raw || "[]");
     const redacted = redactSensitiveValue(parsed);
-    return fencePgBackRestStrings(redacted, createResponseFenceNonce());
+    return fencePgBackRestStrings(redacted, nonce);
   } catch {
     throw new QueryError(
       `pgBackRest ${action} returned malformed JSON: ${sanitizeLogText(raw.trim()).slice(0, 256)}`,
@@ -254,7 +258,12 @@ export function createPgBackRestArchiveStatusTool(
           throw infoRes.reason;
         }
         assertZeroExit(infoRes.value, "info");
-        const parsedInfo = parsePgBackRestJson(infoRes.value.stdout, "info");
+        const nonce = createResponseFenceNonce();
+        const parsedInfo = parsePgBackRestJson(
+          infoRes.value.stdout,
+          "info",
+          nonce,
+        );
         const stanzaEntry = Array.isArray(parsedInfo)
           ? parsedInfo.find(isRecord)
           : undefined;
@@ -268,9 +277,13 @@ export function createPgBackRestArchiveStatusTool(
             : [];
         const latestBackup =
           backups.length > 0 ? backups[backups.length - 1] ?? null : null;
-        const pgArchiver =
+        const rawPgArchiver =
           archiverRes.status === "fulfilled"
             ? archiverRes.value.rows?.[0] ?? null
+            : null;
+        const pgArchiver =
+          rawPgArchiver !== null
+            ? fencePgBackRestStrings(rawPgArchiver, nonce)
             : null;
         return {
           success: true,

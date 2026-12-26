@@ -103,6 +103,12 @@ export const LtreeListColumnsOutputSchema = z
       .optional()
       .describe("ltree columns"),
     count: z.number().optional().describe("Number of columns"),
+    totalCount: z.number().optional().describe("Total matching columns"),
+    truncated: z
+      .boolean()
+      .optional()
+      .describe("Whether results were truncated by limit"),
+    limit: z.number().optional().describe("Applied result limit"),
     success: z.boolean().optional().describe("Whether operation succeeded"),
     error: z.string().optional().describe("Error message"),
   })

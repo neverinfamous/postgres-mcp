@@ -9,7 +9,7 @@
  * propagate to tool callers.
  */
 
-import { constants as fsConstants, type Stats } from "node:fs";
+import { type BigIntStats, constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isEnoentError, safeChmod } from "./backup-io.js";
@@ -181,7 +181,7 @@ export class AuditLogger {
 
   private async writeLinesToFile(
     lines: readonly string[],
-    rotation: { checked: boolean; stat: Stats | null },
+    rotation: { checked: boolean; stat: BigIntStats | null },
   ): Promise<void> {
     await this.ensureDirectory();
     const hasNoFollow = (fsConstants.O_NOFOLLOW ?? 0) !== 0;
@@ -202,20 +202,20 @@ export class AuditLogger {
       0o600,
     );
     try {
-      const fileStat = await fh.stat();
+      const fileStat = await fh.stat({ bigint: true });
       if (!fileStat.isFile()) {
         throw new Error("Refusing to write to non-regular audit log file");
       }
       if (
         preStat !== null &&
-        preStat.ino !== 0 &&
+        preStat.ino !== 0n &&
         (fileStat.dev !== preStat.dev || fileStat.ino !== preStat.ino)
       ) {
         throw new Error(
           "Refusing to write to audit log file replaced between lstat and open",
         );
       }
-      await ensurePrivateFileMode(fh, fileStat.mode);
+      await ensurePrivateFileMode(fh, Number(fileStat.mode));
       await fh.writeFile(lines.join("\n") + "\n", { encoding: "utf-8" });
     } finally {
       await fh.close();
@@ -333,11 +333,11 @@ export class AuditLogger {
     });
   }
 
-  private async assertNotSymlink(targetPath: string, allowDirectory = false): Promise<Stats | null> {
+  private async assertNotSymlink(targetPath: string, allowDirectory = false): Promise<BigIntStats | null> {
     if (this.allowedIoRoots !== undefined) {
       assertSafeIoPath(targetPath, this.allowedIoRoots, { allowDirectory });
     }
-    const info = await lstat(targetPath).catch((err: unknown) => {
+    const info = await lstat(targetPath, { bigint: true }).catch((err: unknown) => {
       if (isEnoentError(err)) return null;
       throw err;
     });
@@ -376,7 +376,7 @@ export class AuditLogger {
    */
   private async rotateIfNeeded(): Promise<{
     checked: boolean;
-    stat: Stats | null;
+    stat: BigIntStats | null;
   }> {
     if (this.stderrMode) {
       return { checked: false, stat: null };

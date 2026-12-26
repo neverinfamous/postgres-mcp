@@ -393,11 +393,31 @@ export const LtreeListColumnsSchemaBase = z.object({
     .string()
     .optional()
     .describe("Schema name to filter (all schemas if omitted)"),
+  limit: z
+    .union([z.number(), z.string()])
+    .optional()
+    .describe("Maximum columns to return (default: 100, max: 100)"),
 });
 
 export const LtreeListColumnsSchema = z.preprocess(
   normalizeOptionalParams,
-  LtreeListColumnsSchemaBase,
+  z.object({
+    schema: z.string().optional(),
+    limit: z
+      .preprocess(
+        coerceStrictNumber,
+        z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .refine(Number.isSafeInteger, {
+            error: "limit must be a safe integer between 1 and 100",
+          })
+          .default(100),
+      )
+      .describe("Maximum columns to return (default: 100, max: 100)"),
+  }),
 );
 
 /**

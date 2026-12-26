@@ -72,9 +72,9 @@ ${SANDBOX_POLYFILLS_JS}
     }
     return re;
   };
-  const SAFE_TOKEN_KEYS_RE = pinRegex(/^(?:token_?estimate|tokens|tokenizer)$/i);
+  const SAFE_TOKEN_KEYS_RE = pinRegex(/^(?:token_?estimate|tokens|tokenizer|primary_?key|partition_?key|subpartition_?key|foreign_?key|foreign_?keys|target_?key|schema_?key|conflict_?key|group_?key)$/i);
   const SENSITIVE_KEY_RE = pinRegex(
-    /password|passwd|pwd|secret|token|authorization|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]key|signingkey|master[_-]key|masterkey|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i,
+    /password|passwd|pwd|secret|token|authorization|^key$|[_-]key$|apikey|api[_-]key|accesstoken|access[_-]?token|access[_-]?key|accesskey|refreshtoken|refresh[_-]?token|credential|credentials|issuer|audience|jwksuri|jwks_uri|authorization_?server_?url|bearer_?format|oauth_?config|^oauth$|scopes_?supported|client_secret|clientsecret|private[_-]key|privatekey|signing[_-]key|signingkey|master[_-]key|masterkey|secret[_-]?key|dsn|connectionstring|connection_string|ssl[_-]key|sslkey|passphrase/i,
   );
   const CRED_URI_RE = pinRegex(
     /(\\b(?:postgresql|postgres|mysql|mysqlx|redis|rediss|mongodb|amqp|https?|ftp):\\/\\/[^:\\s/@"']{0,64}:)([^\\s/"']{1,256})(@[^\\s/"'@]{1,256}|\\.\\.\\.$|$)/gi,

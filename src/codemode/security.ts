@@ -21,6 +21,49 @@ import {
 } from "./types.js";
 
 const JSON_KV_STR_RE = /"([^"\\]{1,128})"\s*:\s*"/g;
+const JSON_ESC_KV_STR_RE = /\\"([^"\\]{1,128})\\"\s*:\s*\\"/g;
+
+function scanEscapedQuoteEnd(
+  s: string,
+  start: number,
+): { end: number; closed: boolean } {
+  let i = start;
+  const len = s.length;
+  while (i < len) {
+    if (s.charCodeAt(i) === 92) {
+      let j = i;
+      while (j < len && s.charCodeAt(j) === 92) j++;
+      if (j < len && s.charCodeAt(j) === 34) {
+        if (((j - i) & 3) === 1) return { end: j + 1, closed: true };
+        i = j + 1;
+        continue;
+      }
+      i = j;
+      continue;
+    }
+    i++;
+  }
+  return { end: len, closed: false };
+}
+
+function redactEscapedJsonKvSecrets(text: string): string {
+  if (!text.includes('\\"') || !text.includes(":")) return text;
+  let out = "";
+  let last = 0;
+  JSON_ESC_KV_STR_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = JSON_ESC_KV_STR_RE.exec(text)) !== null) {
+    if (match.index < last) continue;
+    const key = match[1] ?? "";
+    if (!isSensitiveKey(key)) continue;
+    const valStart = match.index + match[0].length;
+    const { end, closed } = scanEscapedQuoteEnd(text, valStart);
+    out += text.slice(last, valStart) + "[REDACTED]" + (closed ? '\\"' : "");
+    last = end;
+    JSON_ESC_KV_STR_RE.lastIndex = last;
+  }
+  return last === 0 ? text : out + text.slice(last);
+}
 
 function redactPreviewSecrets(text: string): string {
   const inline = redactInlineSecrets(text);
@@ -51,7 +94,8 @@ function redactPreviewSecrets(text: string): string {
     last = closed ? i + 1 : inline.length;
     JSON_KV_STR_RE.lastIndex = last;
   }
-  return last === 0 ? inline : out + inline.slice(last);
+  const plainRedacted = last === 0 ? inline : out + inline.slice(last);
+  return redactEscapedJsonKvSecrets(plainRedacted);
 }
 
 const MAX_RATE_LIMIT_ENTRIES = 10_000;
