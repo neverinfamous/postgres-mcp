@@ -120,12 +120,78 @@ describe("scripts/verify-ssot.ts", () => {
 
         const report = verifySsot(tmpRoot);
         expect(report.ok).toBe(false);
+        expect(report.docs["test-server/Tool-Reference.md"]?.missingFile).toBe(true);
         expect(report.suites["test-server/test-advanced"]?.missingTools).toEqual(
           ["pg_read_query (core)"],
         );
         expect(report.suites["test-server/test-advanced"]?.staleCounts).toEqual([
           { file: "all.md", line: 319, match: "284 tools" },
         ]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+
+    it("fails closed on missing required DOC_FILES and catches prefix-colliding tool deletions", () => {
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-boundary-${crypto.randomUUID()}`,
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(
+          tmpRoot,
+          "test-server/test-tool-groups-codemode",
+        );
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode")
+          .flatMap(([, tools]) => tools);
+        const allTools = Object.values(TOOL_GROUPS).flat();
+
+        // Omit `pg_explain` while keeping `pg_explain_analyze` present.
+        const withoutExplain = allNonCodemode
+          .filter((t) => t !== "pg_explain")
+          .join("\n");
+        const docWithoutExplain = allTools
+          .filter((t) => t !== "pg_explain")
+          .join("\n");
+
+        fs.writeFileSync(path.join(tgDir, "all.md"), withoutExplain, "utf8");
+        fs.writeFileSync(
+          path.join(cmDir, "all.md"),
+          allNonCodemode.join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(advDir, "all.md"),
+          allNonCodemode.join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(tmpRoot, "test-server/Tool-Reference.md"),
+          docWithoutExplain,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.ok).toBe(false);
+        expect(report.suites["test-server/test-tool-groups"]?.missingTools).toEqual([
+          "pg_explain (performance)",
+        ]);
+        expect(report.docs["test-server/Tool-Reference.md"]?.missingFile).toBe(false);
+        expect(report.docs["test-server/Tool-Reference.md"]?.missingTools).toEqual([
+          "pg_explain",
+        ]);
+        expect(report.docs["test-server/code-map.md"]?.missingFile).toBe(true);
+        expect(report.missingSourcePaths).toContain("src/adapters/postgresql/prompts");
+        expect(report.missingSourcePaths).toContain("src/adapters/postgresql/resources");
+        const md = formatSsotMarkdown(report);
+        expect(md).toContain("`test-server/code-map.md`: missingFile=true");
       } finally {
         fs.rmSync(tmpRoot, { recursive: true, force: true });
       }

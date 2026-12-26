@@ -270,8 +270,6 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 19. `pg_analyze_workload_indexes()` → verify response structure with `recommendations` or `queries` array
 20. `pg_analyze_query_indexes({sql: "SELECT * FROM test_products WHERE name = 'Widget'"})` → verify `plan` and `recommendations` fields present
 
-**Domain error paths (🔴):**
-
 **Zod validation error paths (🔴 — verify `"Validation error: ..."` format, NOT raw JSON array):**
 
 36. 🔴 `pg_count({params: ["not_a_number"]})` → `{success: false, error: "..."}` structured error for bad param type
@@ -285,10 +283,12 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 
 **Create → Use → Drop lifecycle (temp tables):**
 
+43. `pg_create_table({name: "temp_lifecycle", columns: [{name: "id", type: "SERIAL", primaryKey: true}, {name: "name", type: "TEXT"}]})` → create temp table
 44. `pg_batch_insert({table: "temp_lifecycle", rows: [{name: "Alice"}, {name: "Bob"}], returning: ["id", "name"]})` → verify returned rows with auto-generated IDs
 45. `pg_upsert({table: "temp_lifecycle", data: {id: 1, name: "Alice Updated"}, conflictColumns: ["id"]})` → verify update
 46. `pg_count({table: "temp_lifecycle"})` → `{count: 2}`
 47. `pg_truncate({table: "temp_lifecycle", restartIdentity: true})` → `{success: true}`
 48. `pg_count({table: "temp_lifecycle"})` → `{count: 0}`
+49. `pg_drop_table({table: "temp_lifecycle", ifExists: true})` → clean up `temp_lifecycle`
 
 *(Code Mode `pg_execute_code` parity items live in `../test-tool-groups-codemode/test-tool-group-codemode-core-part2.md`.)*

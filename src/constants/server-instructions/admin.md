@@ -2,7 +2,7 @@
 
 Core: `vacuum()`, `vacuumAnalyze()`, `analyze()`, `reindex()`, `cluster()`, `setConfig()`, `reloadConf()`, `resetStats()`, `cancelBackend()`, `terminateBackend()`, `appendInsight()`, `serverConfig()`, `auditSearch()`
 
-- All admin tools support `schema.table` format (auto-parsed, embedded schema takes priority over explicit `schema` param)
+- All admin tools support `schema.table` format (auto-parsed when `schema` is omitted or matches; conflicting explicit `schema` and qualified `schema.table` values are rejected)
 - `vacuum({ table?, full?, analyze?, verbose? })`: Without `table`, vacuums ALL tables. `verbose` output goes to logs. Note: Vacuum timing logic triggers log progress feedback _after_ validation execution correctly.
 - `reindex({ target, name?, concurrently? })`: Targets: 'table', 'index', 'schema', 'database'. `database` target defaults to current db when `name` omitted
 - `cluster()`: Without args, re-clusters all previously-clustered tables. If `index` is specified, `table` is also required.

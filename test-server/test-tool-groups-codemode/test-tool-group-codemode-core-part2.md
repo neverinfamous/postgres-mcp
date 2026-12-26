@@ -290,6 +290,7 @@ All tools implement P154 structured error handling for nonexistent tables/schema
 31. `pg_count({table: "temp_lifecycle"})` → `{count: 2}`
 32. `pg_truncate({table: "temp_lifecycle", restartIdentity: true})` → `{success: true}`
 33. `pg_count({table: "temp_lifecycle"})` → `{count: 0}`
+33a. `pg_execute_code({code: "return await pg.core.dropTable({table: 'temp_lifecycle', ifExists: true})"})` → drop `temp_lifecycle` cleanup
 
 **Code mode (`pg_execute_code`) deterministic items:**
 

@@ -251,14 +251,6 @@ performance Tool Group (24 tools +1 code mode)
 3. `pg_table_stats({limit: 3})` → verify `{tables: [...], count: 3, truncated: true, totalCount: N}`
 4. `pg_index_stats({limit: 3})` → verify `{indexes: [...], count: 3, truncated: true, totalCount: N}`
 
-**Diagnostics tool:**
-
-**Anomaly detection tools — pg_detect_query_anomalies:**
-
-**Anomaly detection tools — pg_detect_bloat_risk:**
-
-**Anomaly detection tools — pg_detect_connection_spike:**
-
 **Domain error paths (🔴):**
 
 21. 🔴 `pg_table_stats({})` → verify returns handler error (not MCP error) for empty params or returns valid results
@@ -275,8 +267,8 @@ performance Tool Group (24 tools +1 code mode)
 33. `pg_explain_buffers({sql: "SELECT * FROM test_products"})` → verify `{plan: ...}` with buffer statistics
 34. 🔴 `pg_explain_buffers({})` → `{success: false, error: "..."}` (missing required `sql`)
 35. `pg_locks()` → verify `{locks: [...], count: N}`
-36. 🔴 `pg_locks({limit: -1})` → structured error or SDK bound rejection (no crash)
+36. 🔴 `pg_locks({limit: -1})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 37. `pg_stat_statements({limit: 5})` → verify `{statements: [...]}` (or structured extension-missing error)
-38. 🔴 `pg_stat_statements({limit: -1})` → structured error or SDK bound rejection (no crash)
+38. 🔴 `pg_stat_statements({limit: -1})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
 39. `pg_stat_activity()` → verify `{connections: [...], count: N}`
-40. 🔴 `pg_stat_activity({limit: -1})` → structured error or SDK bound rejection (no crash)
+40. 🔴 `pg_stat_activity({limit: -1})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`

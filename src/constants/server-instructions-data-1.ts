@@ -11,7 +11,7 @@ export const HELP_CONTENT_PART_1: readonly (readonly [string, string])[] = [
 
 Core: \`vacuum()\`, \`vacuumAnalyze()\`, \`analyze()\`, \`reindex()\`, \`cluster()\`, \`setConfig()\`, \`reloadConf()\`, \`resetStats()\`, \`cancelBackend()\`, \`terminateBackend()\`, \`appendInsight()\`, \`serverConfig()\`, \`auditSearch()\`
 
-- All admin tools support \`schema.table\` format (auto-parsed, embedded schema takes priority over explicit \`schema\` param)
+- All admin tools support \`schema.table\` format (auto-parsed when \`schema\` is omitted or matches; conflicting explicit \`schema\` and qualified \`schema.table\` values are rejected)
 - \`vacuum({ table?, full?, analyze?, verbose? })\`: Without \`table\`, vacuums ALL tables. \`verbose\` output goes to logs. Note: Vacuum timing logic triggers log progress feedback _after_ validation execution correctly.
 - \`reindex({ target, name?, concurrently? })\`: Targets: 'table', 'index', 'schema', 'database'. \`database\` target defaults to current db when \`name\` omitted
 - \`cluster()\`: Without args, re-clusters all previously-clustered tables. If \`index\` is specified, \`table\` is also required.
@@ -56,10 +56,10 @@ Response Structures:
 
 📦 **AI-Optimized Payloads**: \`copyExport\` limits results to 500 rows by default (hard \`10,000\`-row cap; \`limit: 0\` uses the \`10,000\`-row cap and \`limit > 10000\` is rejected), and implements a hard 50,000-character safe payload truncation ceiling to protect context window limits.
 
-- \`pg_copy_export\`: Use \`query\`/\`sql\` OR \`table\`. ⚠️ If both provided, \`query\` takes precedence with warning. Supports \`schema.table\` format (auto-parsed, takes priority over \`schema\` param). Format: \`csv\` (default, comma-delimited), \`text\` (tab-delimited). Both formats support \`header: true\` (default). ⛔ \`binary\` not supported via MCP—use \`pg_dump_schema\` for binary exports. Default \`limit: 500\` (max: \`10000\`; \`0\` uses \`10000\`-row cap). Optional \`delimiter\` to customize
+- \`pg_copy_export\`: Use \`query\`/\`sql\` OR \`table\`. ⚠️ If both provided, \`query\` takes precedence with warning. Supports \`schema.table\` format (auto-parsed when \`schema\` is unset; conflicting explicit \`schema\` and qualified \`schema.table\` values are rejected). Format: \`csv\` (default, comma-delimited), \`text\` (tab-delimited). Both formats support \`header: true\` (default). ⛔ \`binary\` not supported via MCP—use \`pg_dump_schema\` for binary exports. Default \`limit: 500\` (max: \`10000\`; \`0\` uses \`10000\`-row cap). Optional \`delimiter\` to customize
 - \`pg_dump_table\`: Returns \`ddl\` + \`insertStatements\` when \`includeData: true\` (\`limit\`: default \`500\`, max \`10000\`, \`0\` uses \`10000\`-row cap; 100KB egress cap on \`ddl\` and \`insertStatements\`, with \`truncated?: true\` set when \`insertStatements\` hits the cap). Supports sequences (\`type: 'sequence'\`), views (\`type: 'view'\`), materialized views (\`type: 'materialized_view'\`), and partitioned tables (\`type: 'partitioned_table'\` with \`PARTITION BY\` clause). **PRIMARY KEYS, INDEXES, CONSTRAINTS NOT included**—use \`pg_get_indexes\`/\`pg_list_constraints\`. Supports \`schema.table\` format
 - \`pg_dump_schema\`: Generates pg_dump command. Optional \`schema\`, \`table\`, \`filename\`
-- \`pg_copy_import\`: Generates COPY FROM command. Supports \`schema.table\` format (auto-parsed, takes priority over \`schema\` param). \`columns\` array, \`filePath\`, \`format\`, \`header\`, \`delimiter\`
+- \`pg_copy_import\`: Generates COPY FROM command. Supports \`schema.table\` format (auto-parsed when \`schema\` is unset; conflicting explicit \`schema\` and qualified \`schema.table\` values are rejected). \`columns\` array, \`filePath\`, \`format\`, \`header\`, \`delimiter\`
 - \`pg_restore_command\`: Use \`filename\` (alias for \`backupFile\`). Include \`database\` parameter for complete command. Optional \`schemaOnly\`, \`dataOnly\`
 - \`pg_create_backup_plan\`: Generates backup strategy with cron schedule. \`frequency\`: 'hourly'|'daily'|'weekly', \`retention\` count
 - \`pg_backup_physical\`: Generates pg_basebackup command. Required \`targetDir\`. \`format\`: 'plain'|'tar' (default: 'tar'), \`checkpoint\`: 'fast'|'spread', \`compress\`: 0-9

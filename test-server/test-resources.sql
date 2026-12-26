@@ -1,6 +1,6 @@
 -- Resource Testing Seed Data
 -- This seed creates data patterns that will populate resource outputs meaningfully
--- Run after test-seed.sql to build on existing structures
+-- Run after test-database.sql to build on existing structures
 
 -- ============================================================================
 -- PERFORMANCE RESOURCE: Create enough queries to populate pg_stat_statements

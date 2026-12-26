@@ -283,8 +283,6 @@ performance Tool Group (24 tools +1 code mode)
 19. `pg_detect_connection_spike({warningPercent: 10})` → lower threshold may produce more warnings; verify `warnings` is an array
 20. `pg_detect_connection_spike({warningPercent: 100})` → maximum threshold should produce fewer warnings; verify response structure
 
-**Domain error paths (🔴):**
-
 **Wrong-type numeric param validation (🔴):**
 
 24. 🔴 `pg_detect_query_anomalies({threshold: "abc"})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }` (strict numeric parsing rejects non-numeric strings; must NOT silently coerce or return a raw MCP error)
@@ -307,4 +305,4 @@ performance Tool Group (24 tools +1 code mode)
 41. `pg_partition_strategy_suggest({table: "test_orders"})` → verify partitioning suggestions
 42. 🔴 `pg_partition_strategy_suggest({table: "nonexistent_table_xyz"})` → `{success: false, error: "..."}` handler error (P154)
 43. `pg_query_plan_stats()` → verify plan cache / stats output
-44. 🔴 `pg_query_plan_stats({limit: -1})` → structured error or SDK bound rejection
+44. 🔴 `pg_query_plan_stats({limit: -1})` → structured `{ success: false, error, code: "VALIDATION_ERROR", category: "validation", recoverable: false }`
