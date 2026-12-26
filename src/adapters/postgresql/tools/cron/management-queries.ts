@@ -83,7 +83,7 @@ function redactAndFenceSqlPreview(
   compact: boolean,
   nonce: string,
 ): string {
-  const redacted = sanitizeLogText(redactPgSqlLiterals(raw));
+  const redacted = sanitizeLogText(redactPgSqlLiterals(raw)).slice(0, 8192);
   const preview = compact ? truncateText(redacted) : redacted;
   return fenceUntrustedContent(preview, 4096, nonce);
 }
@@ -133,7 +133,7 @@ async function handleCronListJobs(
         ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
         command:
           cmdRaw !== undefined
-            ? redactAndFenceSqlPreview(cmdRaw.slice(0, 8192), compact, nonce)
+            ? redactAndFenceSqlPreview(cmdRaw, compact, nonce)
             : cmdRaw,
         jobid: row["jobid"] !== null && row["jobid"] !== undefined ? Number(row["jobid"]) : null,
       };
@@ -208,10 +208,10 @@ function normalizeRunRows(
       ...(database !== undefined && { database: fenceMetadataIdentifier(database, nonce) }),
       ...(username !== undefined && { username: fenceMetadataIdentifier(username, nonce) }),
       ...(status !== undefined && { status: fenceMetadataComment(status, nonce) }),
-      command: redactAndFenceSqlPreview(cmdRaw.slice(0, 8192), compact, nonce),
+      command: redactAndFenceSqlPreview(cmdRaw, compact, nonce),
       return_message:
         retMsgRaw !== null
-          ? redactAndFenceSqlPreview(retMsgRaw.slice(0, 8192), compact, nonce)
+          ? redactAndFenceSqlPreview(retMsgRaw, compact, nonce)
           : null,
       runid:
         r["runid"] !== null && r["runid"] !== undefined

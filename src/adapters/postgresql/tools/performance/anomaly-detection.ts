@@ -66,7 +66,10 @@ function formatAnomalyRow(
   rows: number;
 } {
   const rawPreview = toStr(row["query_preview"]);
-  const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview));
+  const cleanPreview = sanitizeLogText(redactPgSqlLiterals(rawPreview)).slice(
+    0,
+    200,
+  );
   return {
     queryPreview:
       cleanPreview === ""
@@ -113,7 +116,7 @@ async function handleDetectQueryAnomalies(
 
     const result = await adapter.executeQuery(`
       WITH base AS (
-        SELECT LEFT(query, 200) AS query_preview, calls,
+        SELECT LEFT(query, 456) AS query_preview, calls,
                mean_exec_time, stddev_exec_time, total_exec_time, rows
         FROM pg_stat_statements
         WHERE calls >= ${String(minCalls)}

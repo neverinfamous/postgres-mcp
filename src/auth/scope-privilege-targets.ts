@@ -213,7 +213,12 @@ export function tryConsumeSpecialTargetFunction(
     };
   }
   const first = valArg?.[0];
-  const after = valArg !== undefined ? callbacks.consumeRegclassCast(valArg, 1) : -1;
+  const after =
+    valArg !== undefined
+      ? probeKind === "regnamespace" || probeKind === "regtype"
+        ? consumeExpectedOidCast(valArg, 1, probeKind)
+        : callbacks.consumeRegclassCast(valArg, 1)
+      : -1;
   const ok =
     first?.kind === "string" &&
     after === valArg?.length &&

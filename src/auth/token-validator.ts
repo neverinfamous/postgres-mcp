@@ -15,12 +15,24 @@ import { JwksFetchError } from "./errors.js";
 import { parseScopes } from "./scopes.js";
 import { logger } from "../utils/logger.js";
 import { asOptionalString } from "../utils/type-guards.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import {
   ALLOWED_JWT_TYPS,
   createGuardedFetch,
   isLoopbackHost,
   validateOutboundUrlSyntax,
 } from "./outbound-fetch.js";
+
+function sanitizeJwksUri(uri: string): string {
+  try {
+    const parsed = new URL(uri);
+    parsed.username = "";
+    parsed.password = "";
+    return sanitizeLogText(parsed.toString());
+  } catch {
+    return sanitizeLogText(uri);
+  }
+}
 
 /**
  * JWT Token Validator with JWKS support
@@ -150,17 +162,16 @@ export class TokenValidator {
       this.jwksCache = jose.createRemoteJWKSet(parsedJwksUrl, jwksOpts);
       this.jwksCacheTime = now;
 
-      logger.debug("JWKS cache refreshed", { uri: this.config.jwksUri });
+      logger.debug("JWKS cache refreshed", { uri: sanitizeJwksUri(this.config.jwksUri) });
 
       return this.jwksCache;
     } catch (error: unknown) {
+      const safeUri = sanitizeJwksUri(this.config.jwksUri);
       logger.error("Failed to fetch JWKS", {
-        uri: this.config.jwksUri,
+        uri: safeUri,
         error: String(error),
       });
-      throw new JwksFetchError(
-        `Failed to fetch JWKS from ${this.config.jwksUri}`,
-      );
+      throw new JwksFetchError(`Failed to fetch JWKS from ${safeUri}`);
     }
   }
 

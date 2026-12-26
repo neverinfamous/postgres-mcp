@@ -375,7 +375,13 @@ async function handleCreatePartition(
       );
     }
     const resolvedSchema = parsedParent.schema;
-    const partitionName = sanitizeTableName(resolvedName, resolvedSchema);
+    const parsedPartition = parseSchemaTable(resolvedName, resolvedSchema);
+    const partitionTableName = parsedPartition.table;
+    const partitionSchemaName = parsedPartition.schema;
+    const partitionName = sanitizeTableName(
+      partitionTableName,
+      partitionSchemaName,
+    );
     const parentName = sanitizeTableName(parsedParent.table, parsedParent.schema);
     const { sql, boundsDescription } = buildCreatePartitionSql(
       parentName, partitionName, forValues ?? "", subpartitionBy, subpartitionKey, ifNotExists,
@@ -384,8 +390,8 @@ async function handleCreatePartition(
       ifNotExists === true
         ? await checkPartitionIfNotExists(
             adapter,
-            resolvedName,
-            resolvedSchema,
+            partitionTableName,
+            partitionSchemaName,
             parsedParent.table,
             parsedParent.schema,
             subpartitionBy,
@@ -394,7 +400,7 @@ async function handleCreatePartition(
     await adapter.executeQuery(sql);
     const result: Record<string, unknown> = {
       success: true,
-      partition: `${resolvedSchema}.${resolvedName}`,
+      partition: `${partitionSchemaName}.${partitionTableName}`,
       parent: parsedParent.table,
       bounds: boundsDescription,
       ...(ifNotExists === true && { alreadyExists: partAlreadyExisted }),

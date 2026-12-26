@@ -18,6 +18,8 @@ import {
   formatPostgresError,
 } from "../core/error-helpers.js";
 import { sanitizeIdentifier } from "../../../../utils/identifiers.js";
+import { logger } from "../../../../utils/logger.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { asNullableNumber } from "../../../../utils/type-guards.js";
 import {
   buildProgressContext,
@@ -189,7 +191,7 @@ async function recordMigrationFailure(
   parsed: ReturnType<typeof MigrationApplySchema.parse>,
   migrationHash: string,
   message: string,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await adapter.executeQuery(
       `INSERT INTO ${qualifiedTable}
@@ -206,8 +208,15 @@ async function recordMigrationFailure(
         message,
       ],
     );
-  } catch {
-    // Best-effort: if we can't record the failure, still return the error
+    return true;
+  } catch (recordErr: unknown) {
+    logger.warn("Failed to persist migration failure record", {
+      version: parsed.version,
+      error: sanitizeLogText(
+        recordErr instanceof Error ? recordErr.message : String(recordErr),
+      ),
+    });
+    return false;
   }
 }
 
@@ -254,9 +263,12 @@ async function executeMigrationApplyTx(
       // Best-effort rollback — transaction may already be committed or broken
     }
     const message = formatPostgresError(err, { tool: "pg_migration_apply" });
-    await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
+    const recorded = await recordMigrationFailure(adapter, qualifiedTable, parsed, migrationHash, message);
+    const recordNote = recorded
+      ? ""
+      : " Failed to persist the 'failed' migration tracking record.";
     throw new QueryError(
-      `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.`,
+      `Migration "${parsed.version}" failed: ${message}. Transaction was rolled back.${recordNote}`,
     );
   }
 

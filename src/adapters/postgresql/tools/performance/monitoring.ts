@@ -46,12 +46,12 @@ function formatLockRow(
     ...(typeof row["relation"] === "string"
       ? { relation: fenceMetadataIdentifier(row["relation"], nonce) }
       : {}),
-    ...("query" in row ? { query: fenceSqlField(row["query"], nonce) } : {}),
+    ...("query" in row ? { query: fenceSqlField(row["query"], nonce, 500) } : {}),
     ...("blocked_query" in row
-      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce) }
+      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce, 500) }
       : {}),
     ...("blocking_query" in row
-      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce) }
+      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce, 500) }
       : {}),
   };
 }
@@ -78,8 +78,8 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
 
         let sql: string;
         if (showBlocked) {
-          sql = `SELECT blocked.pid as blocked_pid, LEFT(blocked.query, 500) as blocked_query,
-                        blocking.pid as blocking_pid, LEFT(blocking.query, 500) as blocking_query
+          sql = `SELECT blocked.pid as blocked_pid, LEFT(blocked.query, 756) as blocked_query,
+                        blocking.pid as blocking_pid, LEFT(blocking.query, 756) as blocking_query
                         FROM pg_stat_activity blocked
                         CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS blocker(pid)
                         JOIN pg_stat_activity blocking ON blocking.pid = blocker.pid
@@ -93,7 +93,7 @@ export function createLocksTool(adapter: PostgresAdapter): ToolDefinition {
                           ELSE NULL
                         END as relation,
                         l.mode, l.granted,
-                        a.pid, a.usename, LEFT(a.query, 500) as query, a.state
+                        a.pid, a.usename, LEFT(a.query, 756) as query, a.state
                         FROM pg_locks l
                         JOIN pg_stat_activity a ON l.pid = a.pid
                         WHERE l.pid != pg_backend_pid()

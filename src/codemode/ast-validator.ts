@@ -150,7 +150,7 @@ function checkNodeViolations(
   if (nodeType === "VariableDeclaration") {
     recordVarBinding(node, env, scopes);
   } else if (nodeType === "AssignmentExpression") {
-    recordAssignmentBinding(node, env);
+    recordAssignmentBinding(node, env, scopes.fnScopeUndo);
   } else if (nodeType === "MemberExpression") {
     const err = checkMemberProperty(node, env);
     if (err !== null) return err;
@@ -261,8 +261,8 @@ function validateAstNode(
       isRecord(node["left"]) &&
       node["left"]["type"] !== "VariableDeclaration"
     ) {
-      // [INVARIANT]: Omit undo map so outer constant-folded bindings stay invalidated after the loop exits.
-      invalidatePatternBindings(node["left"], env);
+      // [INVARIANT]: Scope invalidation to enclosing function so nested uncalled functions cannot erase outer constant-folded bindings.
+      invalidatePatternBindings(node["left"], env, scopes.fnScopeUndo);
     }
     const violation = checkNodeViolations(
       node,

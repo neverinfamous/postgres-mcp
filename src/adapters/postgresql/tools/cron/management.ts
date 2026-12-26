@@ -155,16 +155,6 @@ from growing too large. By default, removes records older than 7 days.`,
 
         const days = olderThanDays ?? 7;
 
-        if (days < 0) {
-          return {
-            success: false,
-            error: `olderThanDays must be non-negative, got ${String(days)}`,
-            code: "VALIDATION_ERROR",
-            category: "validation",
-            recoverable: false,
-          };
-        }
-
         const conditions: string[] = [
           `end_time < now() - ($1 || ' days')::interval`,
         ];

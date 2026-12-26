@@ -13,11 +13,20 @@ import {
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { isRecord } from "../../../../utils/type-guards.js";
 
-/** Redact SQL literals, strip control/BiDi chars, and nonce-fence untrusted query text. */
-export const fenceSqlField = (val: unknown, nonce?: string): unknown =>
-  typeof val === "string" && val !== ""
-    ? fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(val)), 8192, nonce)
-    : val;
+/** Redact SQL literals, strip control/BiDi chars, optionally slice post-redaction, and nonce-fence untrusted query text. */
+export const fenceSqlField = (
+  val: unknown,
+  nonce?: string,
+  maxPreviewLen?: number,
+): unknown => {
+  if (typeof val !== "string" || val === "") return val;
+  const sanitized = sanitizeLogText(redactPgSqlLiterals(val));
+  const preview =
+    maxPreviewLen !== undefined && sanitized.length > maxPreviewLen
+      ? sanitized.slice(0, maxPreviewLen)
+      : sanitized;
+  return fenceUntrustedContent(preview, 8192, nonce);
+};
 
 const MAX_PLAN_FENCE_DEPTH = 32;
 const FORBIDDEN_PLAN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -33,12 +42,11 @@ export function fenceJsonPlanValue(
 ): unknown {
   if (depth > MAX_PLAN_FENCE_DEPTH) return "[MAX_DEPTH]";
   if (typeof val === "string") {
-    const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
-    return fenceUntrustedContent(
-      sanitizeLogText(redactPgSqlLiterals(bounded)),
-      8192,
-      nonce,
-    );
+    // [INVARIANT]: Keep +256 lookahead before redacting so literals/comments crossing 8192 chars redact cleanly before slicing.
+    const bounded = val.length > 8448 ? val.slice(0, 8448) : val;
+    const redacted = sanitizeLogText(redactPgSqlLiterals(bounded));
+    const capped = redacted.length > 8192 ? redacted.slice(0, 8192) : redacted;
+    return fenceUntrustedContent(capped, 8192, nonce);
   }
   if (Array.isArray(val)) {
     return val.map((item) => fenceJsonPlanValue(item, nonce, depth + 1));

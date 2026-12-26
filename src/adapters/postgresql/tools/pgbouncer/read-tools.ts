@@ -12,7 +12,11 @@ import type {
 import { readOnly, readOnlySensitive } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 import {
   PgBouncerEmptySchemaBase,
   PgBouncerStatsSchemaBase,
@@ -247,6 +251,24 @@ export function createPgBouncerListsTool(adapter: PostgresAdapter): ToolDefiniti
         ]);
         if (listsRes.status === "rejected") {
           throw listsRes.reason;
+        }
+        if (memRes.status === "rejected") {
+          logger.debug("PgBouncer SHOW MEM unavailable during pg_bouncer_lists", {
+            error: sanitizeLogText(
+              memRes.reason instanceof Error
+                ? memRes.reason.message
+                : String(memRes.reason),
+            ),
+          });
+        }
+        if (verRes.status === "rejected") {
+          logger.debug("PgBouncer SHOW VERSION unavailable during pg_bouncer_lists", {
+            error: sanitizeLogText(
+              verRes.reason instanceof Error
+                ? verRes.reason.message
+                : String(verRes.reason),
+            ),
+          });
         }
         const nonce = createResponseFenceNonce();
         const versionRow =

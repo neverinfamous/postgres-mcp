@@ -232,6 +232,39 @@ export function assertSafeIoPath(
   return finalTargetPath;
 }
 
+function assertSafeAllowedIoRoot(p: string): void {
+  const win32Reason = getUnsafeWin32PathReason(p);
+  if (win32Reason !== undefined) {
+    throw new ConfigurationError(`Unsafe root path: ${win32Reason}`);
+  }
+}
+
+function parseJsonAllowedIoRoots(raw: string): string[] {
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    throw new ConfigurationError("Must be a JSON array of absolute paths");
+  }
+  const normalized: string[] = [];
+  for (const item of parsed) {
+    if (typeof item !== "string") {
+      throw new ConfigurationError("Must be a JSON array of absolute paths");
+    }
+    if (item.length > 4096) {
+      throw new ConfigurationError("Path exceeds 4096 character limit");
+    }
+    if (stripUnsafeControlChars(item) !== item) {
+      throw new ConfigurationError("Path contains control characters");
+    }
+    const trimmed = item.trim();
+    if (trimmed === "" || !isAbsolute(trimmed)) {
+      throw new ConfigurationError("Must be a JSON array of absolute paths");
+    }
+    assertSafeAllowedIoRoot(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
+}
+
 /**
  * Parse and validate `ALLOWED_IO_ROOTS` / `--allowed-io-roots` (JSON array or comma-separated absolute paths).
  */
@@ -249,27 +282,7 @@ export function parseAllowedIoRoots(
   let paths: string[];
   try {
     if (raw.trim().startsWith("[")) {
-      const parsed: unknown = JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        throw new ConfigurationError("Must be a JSON array of absolute paths");
-      }
-      const normalized: string[] = [];
-      for (const item of parsed) {
-        if (typeof item !== "string") {
-          throw new ConfigurationError("Must be a JSON array of absolute paths");
-        }
-        if (item.length > 4096) {
-          throw new ConfigurationError("Path exceeds 4096 character limit");
-        }
-        if (stripUnsafeControlChars(item) !== item) {
-          throw new ConfigurationError("Path contains control characters");
-        }
-        if (item.trim() === "" || !isAbsolute(item.trim())) {
-          throw new ConfigurationError("Must be a JSON array of absolute paths");
-        }
-        normalized.push(item.trim());
-      }
-      paths = normalized;
+      paths = parseJsonAllowedIoRoots(raw);
     } else {
       const segments = raw.split(",");
       for (const segment of segments) {
@@ -284,6 +297,7 @@ export function parseAllowedIoRoots(
       if (paths.length === 0 || paths.some((p) => !isAbsolute(p))) {
         throw new ConfigurationError("All paths must be absolute");
       }
+      for (const p of paths) assertSafeAllowedIoRoot(p);
     }
   } catch (e: unknown) {
     const errMsg = e instanceof Error ? e.message : String(e);

@@ -300,14 +300,17 @@ function preprocessDropIndexParams(input: unknown): unknown {
       result["name"] = result["indexName"];
   }
 
-  // Parse schema.name format
-  if (
-    typeof result["name"] === "string" &&
-    result["name"].includes(".") &&
-    result["schema"] === undefined
-  ) {
+  // Parse schema.name format only when unambiguous and non-conflicting (invalid/conflicting cases fail in handler)
+  if (typeof result["name"] === "string" && result["name"].includes(".")) {
     const parts = result["name"].split(".");
-    if (parts.length === 2 && parts[0] !== "" && parts[1] !== "") {
+    if (
+      parts.length === 2 &&
+      parts[0] !== "" &&
+      parts[1] !== "" &&
+      (result["schema"] === undefined ||
+        result["schema"] === "" ||
+        result["schema"] === parts[0])
+    ) {
       result["schema"] = parts[0];
       result["name"] = parts[1];
     }
@@ -367,6 +370,20 @@ export function createDropIndexTool(adapter: PostgresAdapter): ToolDefinition {
       try {
         const { name, schema, ifExists, cascade, concurrently } =
           DropIndexSchema.parse(params);
+
+        if (name.includes(".")) {
+          const parts = name.split(".");
+          if (parts.length !== 2 || parts[0] === "" || parts[1] === "") {
+            throw new ValidationError(
+              `Invalid index name "${name}": expected "name" or "schema.name"`,
+            );
+          }
+          if (schema !== undefined && schema !== "" && schema !== parts[0]) {
+            throw new ValidationError(
+              `Conflicting schema "${schema}" and qualified index name "${name}"`,
+            );
+          }
+        }
 
         const schemaName =
     schema !== undefined && schema.trim() !== "" ? schema : "public";

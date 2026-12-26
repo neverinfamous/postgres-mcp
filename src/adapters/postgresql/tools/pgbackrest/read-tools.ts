@@ -19,6 +19,7 @@ import {
   redactSensitiveValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { logger } from "../../../../utils/logger.js";
 import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
 import { isRecord } from "../../../../utils/type-guards.js";
@@ -232,6 +233,66 @@ export function createPgBackRestVerifyTool(
   };
 }
 
+async function handlePgBackRestArchiveStatus(
+  adapter: PostgresAdapter,
+  params: unknown,
+): Promise<Record<string, unknown>> {
+  const cfg = getPgBackRestConfigOrThrow(adapter);
+  const parsed = PgBackRestStanzaSchema.parse(params);
+  const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
+  const [infoRes, archiverRes] = await Promise.allSettled([
+    runPgBackRest(adapter, ["info", "--output=json", `--stanza=${stanza}`]),
+    adapter.executeQuery(`SELECT * FROM pg_stat_archiver`),
+  ]);
+  if (infoRes.status === "rejected") {
+    throw infoRes.reason;
+  }
+  assertZeroExit(infoRes.value, "info");
+  const nonce = createResponseFenceNonce();
+  const parsedInfo = parsePgBackRestJson(infoRes.value.stdout, "info", nonce);
+  const stanzaEntry = Array.isArray(parsedInfo)
+    ? parsedInfo.find(isRecord)
+    : undefined;
+  const archiveRange =
+    stanzaEntry && Array.isArray(stanzaEntry["archive"])
+      ? stanzaEntry["archive"].filter(isRecord)
+      : [];
+  const backups =
+    stanzaEntry && Array.isArray(stanzaEntry["backup"])
+      ? stanzaEntry["backup"].filter(isRecord)
+      : [];
+  const latestBackup =
+    backups.length > 0 ? backups[backups.length - 1] ?? null : null;
+  let warnings: string[] | undefined;
+  let pgArchiver: unknown = null;
+  if (archiverRes.status === "fulfilled") {
+    const rawPgArchiver = archiverRes.value.rows?.[0] ?? null;
+    pgArchiver =
+      rawPgArchiver !== null
+        ? fencePgBackRestStrings(rawPgArchiver, nonce)
+        : null;
+  } else {
+    const reason = sanitizeLogText(
+      archiverRes.reason instanceof Error
+        ? archiverRes.reason.message
+        : String(archiverRes.reason),
+    );
+    logger.warn("pg_stat_archiver query failed during pg_backrest_archive_status", {
+      stanza,
+      error: reason,
+    });
+    warnings = [`pg_stat_archiver unavailable: ${reason}`];
+  }
+  return {
+    success: true,
+    stanza,
+    archiveRange,
+    latestBackup,
+    pgArchiver,
+    ...(warnings !== undefined ? { warnings } : {}),
+  };
+}
+
 export function createPgBackRestArchiveStatusTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -247,51 +308,7 @@ export function createPgBackRestArchiveStatusTool(
     icons: getToolIcons("pgbackrest", annotations),
     handler: async (params: unknown, _context: RequestContext) => {
       try {
-        const cfg = getPgBackRestConfigOrThrow(adapter);
-        const parsed = PgBackRestStanzaSchema.parse(params);
-        const stanza = resolveStanzaOrThrow(cfg, parsed.stanza);
-        const [infoRes, archiverRes] = await Promise.allSettled([
-          runPgBackRest(adapter, ["info", "--output=json", `--stanza=${stanza}`]),
-          adapter.executeQuery(`SELECT * FROM pg_stat_archiver`),
-        ]);
-        if (infoRes.status === "rejected") {
-          throw infoRes.reason;
-        }
-        assertZeroExit(infoRes.value, "info");
-        const nonce = createResponseFenceNonce();
-        const parsedInfo = parsePgBackRestJson(
-          infoRes.value.stdout,
-          "info",
-          nonce,
-        );
-        const stanzaEntry = Array.isArray(parsedInfo)
-          ? parsedInfo.find(isRecord)
-          : undefined;
-        const archiveRange =
-          stanzaEntry && Array.isArray(stanzaEntry["archive"])
-            ? stanzaEntry["archive"].filter(isRecord)
-            : [];
-        const backups =
-          stanzaEntry && Array.isArray(stanzaEntry["backup"])
-            ? stanzaEntry["backup"].filter(isRecord)
-            : [];
-        const latestBackup =
-          backups.length > 0 ? backups[backups.length - 1] ?? null : null;
-        const rawPgArchiver =
-          archiverRes.status === "fulfilled"
-            ? archiverRes.value.rows?.[0] ?? null
-            : null;
-        const pgArchiver =
-          rawPgArchiver !== null
-            ? fencePgBackRestStrings(rawPgArchiver, nonce)
-            : null;
-        return {
-          success: true,
-          stanza,
-          archiveRange,
-          latestBackup,
-          pgArchiver,
-        };
+        return await handlePgBackRestArchiveStatus(adapter, params);
       } catch (err) {
         return formatHandlerErrorResponse(err, {
           tool: "pg_backrest_archive_status",

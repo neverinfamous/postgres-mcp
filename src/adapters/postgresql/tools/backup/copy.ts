@@ -275,7 +275,7 @@ async function handleCopyImport(
     throw new Error(`relation "${tableNamePart}" does not exist`);
   }
 
-  const tableName = sanitizeTableName(tableNamePart, schemaNamePart);
+  const tableName = sanitizeTableName(tableNamePart, checkSchema);
   const columnClause =
     rawParams.columns !== undefined && rawParams.columns.length > 0
       ? ` (${sanitizeIdentifiers(rawParams.columns).join(", ")})`

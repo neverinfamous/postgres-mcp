@@ -208,5 +208,6 @@ export const PgBackRestArchiveStatusOutputSchema = z
     archiveRange: z.array(z.record(z.string(), z.unknown())).optional(),
     latestBackup: z.record(z.string(), z.unknown()).nullable().optional(),
     pgArchiver: z.record(z.string(), z.unknown()).nullable().optional(),
+    warnings: z.array(z.string()).optional(),
   })
   .extend(ErrorResponseFields.shape);

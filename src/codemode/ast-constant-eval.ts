@@ -196,6 +196,7 @@ export function invalidatePatternBindings(
 export function recordAssignmentBinding(
   node: Record<string, unknown>,
   env: Map<string, string>,
+  undo?: ScopeUndoMap,
 ): void {
   const op = node["operator"];
   if (
@@ -205,7 +206,7 @@ export function recordAssignmentBinding(
     op === "&&=" ||
     op === "??="
   ) {
-    invalidatePatternBindings(node["left"], env);
+    invalidatePatternBindings(node["left"], env, undo);
   }
 }
 

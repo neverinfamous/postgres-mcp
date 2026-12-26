@@ -108,7 +108,7 @@ async function handleAnalyzeWorkloadIndexes(
 
   const result = await adapter.executeQuery(
     `SELECT
-        LEFT(query, 4096) as query,
+        LEFT(query, 4352) as query,
         calls,
         mean_exec_time::numeric(10,2) as avg_time_ms,
         (total_exec_time / 1000)::numeric(10,2) as total_time_sec,

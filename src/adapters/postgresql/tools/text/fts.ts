@@ -414,7 +414,10 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
         const indexName = sanitizeIdentifier(resolvedIndexName);
         const useIfNotExists = parsed.ifNotExists !== false;
         const ifNotExists = useIfNotExists ? "IF NOT EXISTS " : "";
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const tableName = sanitizeTableName(resolvedTable, schemaName);
         const columnName = sanitizeIdentifier(parsed.column);
 

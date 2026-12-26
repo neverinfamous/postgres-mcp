@@ -250,13 +250,20 @@ export async function executePatroniPinnedRequest(
 ): Promise<PatroniHttpResponse> {
   const fullUrl = `${opts.baseUrl.replace(/\/+$/, "")}${opts.path}`;
   let dnsTimer: NodeJS.Timeout | undefined;
+  let raceSettled = false;
+  const dnsPromise = resolveAndValidatePatroniTarget(
+    fullUrl,
+    opts.allowHttp,
+    opts.allowPrivateIps,
+    opts.lookupFn,
+  ).catch((err: unknown) => {
+    if (raceSettled) {
+      return new Promise<never>(() => undefined);
+    }
+    throw err;
+  });
   const { url, address, family } = await Promise.race([
-    resolveAndValidatePatroniTarget(
-      fullUrl,
-      opts.allowHttp,
-      opts.allowPrivateIps,
-      opts.lookupFn,
-    ),
+    dnsPromise,
     new Promise<never>((_resolve, reject) => {
       dnsTimer = setTimeout(() => {
         reject(
@@ -268,6 +275,7 @@ export async function executePatroniPinnedRequest(
       dnsTimer.unref();
     }),
   ]).finally(() => {
+    raceSettled = true;
     if (dnsTimer !== undefined) clearTimeout(dnsTimer);
   });
   const signal = AbortSignal.timeout(opts.timeoutMs);

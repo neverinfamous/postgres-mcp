@@ -70,7 +70,7 @@ export async function diagnoseSlowQueries(
   const result = await adapter.executeQuery(`
     SELECT pid, usename, datname, state,
            now() - query_start AS duration,
-           LEFT(query, 200) AS query_preview,
+           LEFT(query, 456) AS query_preview,
            wait_event_type, wait_event
     FROM pg_stat_activity
     WHERE state = 'active'
@@ -85,7 +85,7 @@ export async function diagnoseSlowQueries(
   const queries = (result.rows ?? []).map((row: Record<string, unknown>) => ({
     ...sanitizeRowStrings(row, ["usename", "datname"], nonce),
     ...("query_preview" in row
-      ? { query_preview: fenceSqlField(row["query_preview"], nonce) }
+      ? { query_preview: fenceSqlField(row["query_preview"], nonce, 200) }
       : {}),
   }));
   const count = queries.length;
@@ -118,10 +118,10 @@ export async function diagnoseBlockingLocks(
     SELECT
       blocked.pid AS blocked_pid,
       blocked.usename AS blocked_user,
-      LEFT(blocked.query, 200) AS blocked_query,
+      LEFT(blocked.query, 456) AS blocked_query,
       blocking.pid AS blocking_pid,
       blocking.usename AS blocking_user,
-      LEFT(blocking.query, 200) AS blocking_query,
+      LEFT(blocking.query, 456) AS blocking_query,
       blocked.wait_event_type
     FROM pg_stat_activity blocked
     CROSS JOIN LATERAL unnest(pg_blocking_pids(blocked.pid)) AS blocker_pid
@@ -136,10 +136,10 @@ export async function diagnoseBlockingLocks(
   const blocked = (result.rows ?? []).map((row: Record<string, unknown>) => ({
     ...sanitizeRowStrings(row, ["blocked_user", "blocking_user"], nonce),
     ...("blocked_query" in row
-      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce) }
+      ? { blocked_query: fenceSqlField(row["blocked_query"], nonce, 200) }
       : {}),
     ...("blocking_query" in row
-      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce) }
+      ? { blocking_query: fenceSqlField(row["blocking_query"], nonce, 200) }
       : {}),
   }));
   const count = blocked.length;

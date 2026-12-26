@@ -206,17 +206,19 @@ function registerLongRunningQueriesWrapper(
       const duration = conn["duration"];
       if (typeof duration !== "string") return false;
       const trimmed = duration.trim();
-      const dayMatch = DAY_DURATION_RE.exec(trimmed);
+      const isNeg = trimmed.startsWith("-");
+      const unsigned = isNeg ? trimmed.slice(1) : trimmed;
+      const dayMatch = DAY_DURATION_RE.exec(unsigned);
       const days = dayMatch ? Number.parseInt(dayMatch[1] ?? "0", 10) : 0;
-      const timePart = dayMatch ? (dayMatch[2] ?? "") : trimmed;
+      const timePart = dayMatch ? (dayMatch[2] ?? "") : unsigned;
       const parts = timePart.split(":");
       if (parts.length < 3) return false;
-      const totalSeconds =
+      const absSeconds =
         days * 86400 +
         Number.parseInt(parts[0] ?? "0", 10) * 3600 +
         Number.parseInt(parts[1] ?? "0", 10) * 60 +
         Number.parseFloat(parts[2] ?? "0");
-      return totalSeconds >= threshold;
+      return (isNeg ? -absSeconds : absSeconds) >= threshold;
     });
     return {
       longRunningQueries: longRunning,

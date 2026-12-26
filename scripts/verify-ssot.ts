@@ -439,6 +439,22 @@ export function main(argv: readonly string[] = process.argv.slice(2)): number {
 
   if (parsed.outputPath !== undefined) {
     const resolvedOut = path.resolve(parsed.outputPath);
+    try {
+      const existing = fs.lstatSync(resolvedOut);
+      if (existing.isSymbolicLink() || !existing.isFile()) {
+        console.error(`❌ Refusing to write --output to symlink or non-regular file: ${resolvedOut}`);
+        return 1;
+      }
+    } catch (err: unknown) {
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? (err as { code?: unknown }).code
+          : undefined;
+      if (code !== "ENOENT") {
+        console.error(`❌ Failed to inspect --output path: ${String(err)}`);
+        return 1;
+      }
+    }
     fs.mkdirSync(path.dirname(resolvedOut), { recursive: true });
     fs.writeFileSync(resolvedOut, formatSsotMarkdown(report), "utf8");
   }

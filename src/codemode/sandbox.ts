@@ -76,8 +76,12 @@ export class CodeModeSandbox {
       return astError;
     }
 
+    const rawTimeout =
+      timeoutMs !== undefined && Number.isFinite(timeoutMs)
+        ? timeoutMs
+        : this.options.timeoutMs;
     const effectiveTimeout = Math.min(
-      Math.max(1, timeoutMs ?? this.options.timeoutMs),
+      Math.max(1, rawTimeout),
       DEFAULT_SANDBOX_OPTIONS.timeoutMs,
     );
     if (this.prewarmTimer !== null) {

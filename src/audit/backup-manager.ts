@@ -23,6 +23,42 @@ import {
   captureVolumeMetadata,
   resolveSnapshotTarget,
 } from "./backup-capture.js";
+
+/**
+ * Split a `schema.table` identifier respecting double-quoted segments and `""` escapes.
+ * Returns `null` when the input is unqualified or malformed (multiple dots / empty segment).
+ */
+function splitBalancedSchemaTable(
+  raw: string,
+): { schema: string; table: string } | null {
+  const trimmed = raw.trim();
+  let inQuotes = false;
+  let dotIdx = -1;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '"') {
+      if (inQuotes && trimmed[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "." && !inQuotes) {
+      if (dotIdx !== -1) return null;
+      dotIdx = i;
+    }
+  }
+  if (inQuotes || dotIdx <= 0 || dotIdx >= trimmed.length - 1) return null;
+  const unquote = (part: string): string => {
+    const p = part.trim();
+    if (p.length >= 2 && p.startsWith('"') && p.endsWith('"')) {
+      return p.slice(1, -1).replace(/""/g, '"');
+    }
+    return p;
+  };
+  const schema = unquote(trimmed.slice(0, dotIdx));
+  const table = unquote(trimmed.slice(dotIdx + 1));
+  return schema !== "" && table !== "" ? { schema, table } : null;
+}
 import {
   SNAPSHOT_EXT,
   collectSnapshotStats,
@@ -301,12 +337,10 @@ export class BackupManager {
   ): Promise<string | undefined> {
     let tableName = target;
     let schemaName = schema;
-    if (target.includes(".") && !target.includes('"')) {
-      const parts = target.split(".");
-      if (parts.length === 2 && parts[0] && parts[1]) {
-        schemaName = parts[0];
-        tableName = parts[1];
-      }
+    const splitTarget = splitBalancedSchemaTable(target);
+    if (splitTarget !== null) {
+      schemaName = splitTarget.schema;
+      tableName = splitTarget.table;
     }
 
     const [ddl, { rowCount, totalSizeBytes }] = await Promise.all([
