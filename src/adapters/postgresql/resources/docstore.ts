@@ -86,11 +86,12 @@ export function createDocstoreResource(
         logger.warn("Document store resource query failed", {
           error: sanitized.slice(0, 1024),
         });
+        const nonce = createResponseFenceNonce();
         return {
           collectionCount: 0,
           truncated: false,
           collections: [],
-          error: fenceUntrustedContent(sanitized, 4096),
+          error: fenceUntrustedContent(sanitized, 4096, nonce),
         };
       }
     },

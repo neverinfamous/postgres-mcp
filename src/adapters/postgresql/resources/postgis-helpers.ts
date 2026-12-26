@@ -169,7 +169,7 @@ export function populatePostgisRecommendations(
       .join(", ");
     const ellipsis = result.unindexedColumns.length > 3 ? "..." : "";
     result.recommendations.push(
-      `${String(result.unindexedColumns.length)} spatial column(s) on larger tables without GiST indexes: ${columnNames}${ellipsis}. See unindexedColumns for ready-to-use CREATE INDEX SQL.`,
+      `${String(result.unindexedColumns.length)} spatial column(s) on larger tables without GiST/SP-GiST/BRIN indexes: ${columnNames}${ellipsis}. See unindexedColumns for ready-to-use CREATE INDEX SQL.`,
     );
   }
   if (smallTableCount > 0 && result.unindexedColumns.length === 0) {

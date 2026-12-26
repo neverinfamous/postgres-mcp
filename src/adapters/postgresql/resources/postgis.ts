@@ -212,6 +212,7 @@ export function createPostgisResource(
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyPostgisData();
+      const nonce = createResponseFenceNonce();
       const extCheck = await adapter.executeQuery(
         `SELECT extversion FROM pg_extension WHERE extname = 'postgis'`,
       );
@@ -220,7 +221,7 @@ export function createPostgisResource(
           "PostGIS extension is not installed. Use pg_postgis_create_extension to enable geospatial operations.",
         );
         return stringifyWithTokenEstimate(
-          fencePostgisResult(result, createResponseFenceNonce()),
+          fencePostgisResult(result, nonce),
         );
       }
 
@@ -247,7 +248,7 @@ export function createPostgisResource(
       }
 
       return stringifyWithTokenEstimate(
-        fencePostgisResult(result, createResponseFenceNonce()),
+        fencePostgisResult(result, nonce),
       );
     },
   };
