@@ -215,7 +215,6 @@ export default tseslint.config(
         "error",
         { argsIgnorePattern: "^_" },
       ],
-      // Relax type-safety rules for test patterns (mocks, any casts, assertions)
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unsafe-assignment": "off",
       "@typescript-eslint/no-unsafe-member-access": "off",

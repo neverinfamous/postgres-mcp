@@ -1,8 +1,7 @@
 /**
  * PostgreSQL Introspection Tools - Schema Analysis
  *
- * Constraint analysis and migration risk assessment tools.
- * 2 tools total.
+ * Constraint analysis tool. Re-exports createMigrationRisksTool from ./migration-risks.js.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

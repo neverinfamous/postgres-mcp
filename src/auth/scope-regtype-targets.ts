@@ -254,7 +254,7 @@ export function extractQualifiedInputProbeTypeTarget(
 }
 
 /**
- * Parse and push a literal target for `regtype` / `to_regtype` (stripping trailing `[]`).
+ * Parse and push a literal target for `regtype` / `to_regtype` (stripping trailing array suffixes such as `[]`, `[N]`, or `ARRAY`).
  */
 export function pushLiteralRegtypeTarget(
   raw: string,

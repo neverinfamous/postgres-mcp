@@ -47,9 +47,7 @@ import {
   formatRecord,
 } from "./helpers.js";
 
-// =============================================================================
 // pg_migration_rollback
-// =============================================================================
 
 async function executeRollbackTransaction(
   adapter: PostgresAdapter,
@@ -258,9 +256,7 @@ export function createMigrationRollbackTool(
   };
 }
 
-// =============================================================================
 // pg_migration_history
-// =============================================================================
 
 async function handleMigrationHistory(
   adapter: PostgresAdapter,
@@ -356,9 +352,7 @@ export function createMigrationHistoryTool(
   };
 }
 
-// =============================================================================
 // pg_migration_status
-// =============================================================================
 
 async function fetchMigrationStatusSummary(
   adapter: PostgresAdapter,

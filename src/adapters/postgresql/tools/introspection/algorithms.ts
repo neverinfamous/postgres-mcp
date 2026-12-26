@@ -16,7 +16,6 @@ export function detectCycles(adjacency: Map<string, string[]>): string[][] {
 
   function dfs(node: string): void {
     if (inStack.has(node)) {
-      // Found a cycle - extract it from the stack
       const cycleStart = stack.indexOf(node);
       if (cycleStart !== -1) {
         cycles.push([...stack.slice(cycleStart), node]);

@@ -22,7 +22,7 @@ const FUNCTION_CONVERSIONS = new Map<string, string>([
 ]);
 
 const STRING_REFERENCE_RE =
-  /^([a-zA-Z_][a-zA-Z0-9_.]*)\(([a-zA-Z_][a-zA-Z0-9_]*)\)$/;
+  /^([a-zA-Z_][a-zA-Z0-9_]*(?:\.[a-zA-Z_][a-zA-Z0-9_]*)?)\(([a-zA-Z_][a-zA-Z0-9_]*)\)$/;
 
 /**
  * Parse string foreign key reference syntax: "table(column)" or "schema.table(column)"

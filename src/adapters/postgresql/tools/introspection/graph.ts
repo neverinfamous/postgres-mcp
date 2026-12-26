@@ -1,8 +1,7 @@
 /**
  * PostgreSQL Introspection Tools - Graph Analysis
  *
- * Dependency graph, topological sort, and cascade simulation tools.
- * 3 tools total.
+ * Dependency graph and topological sort tools. Re-exports createCascadeSimulatorTool from ./cascade-simulator.js.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

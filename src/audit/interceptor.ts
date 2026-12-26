@@ -49,7 +49,7 @@ export interface AuditInterceptor {
    * @param args      Tool input arguments
    * @param requestId Request ID from RequestContext
    * @param fn        The actual tool handler to execute
-   * @param options   Optional configuration: `logAs` records Code Mode provenance in `AuditEntry.caller` without overriding `tool`/metrics, and `skipSnapshot` suppresses pre-mutation snapshot capture
+   * @param options   Optional configuration: `logAs` records Code Mode provenance in `AuditEntry.caller` (and overrides snapshot `metadata.tool`/filename when `skipSnapshot !== true`) without overriding `AuditEntry.tool`/metrics, and `skipSnapshot` suppresses pre-mutation snapshot capture
    */
   around<T>(
     toolName: string,
@@ -281,7 +281,7 @@ export function createAuditInterceptor(
       } finally {
         try {
           const durationMs = Math.round(performance.now() - start);
-          // [INVARIANT]: Attribute metrics to canonical `toolName`; `options?.logAs` records Code Mode provenance in `AuditEntry.caller` only.
+          // [INVARIANT]: Attribute metrics and `AuditEntry.tool` to canonical `toolName`; `options?.logAs` records Code Mode provenance in `AuditEntry.caller` (and snapshot `metadata.tool`/filename).
           metrics.recordToolCall(toolName, durationMs, success, inputTokens, tokenEstimate ?? 0, errorCategory);
           if (shouldAudit) {
             emitAuditRecord(

@@ -21,7 +21,7 @@ import {
   MigrationRisksOutputSchema,
 } from "../../schemas/index.js";
 
-/** Linear O(N) token-sequence matcher for a single DDL statement. */
+/** Rule definition evaluated via O(N) token-sequence matchers for a single DDL statement. */
 interface DdlRiskRule {
   match: (words: readonly string[]) => boolean;
   category: string;

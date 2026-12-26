@@ -308,6 +308,7 @@ export const SetConfigSchema = z.preprocess(
  * Preprocess cluster parameters:
  * - Alias: tableName → table
  * - Alias: indexName → index
+ * - Parse schema.table format (e.g., 'public.users' → { schema: 'public', table: 'users' })
  * - Handle undefined input for database-wide CLUSTER
  */
 function preprocessClusterParams(input: unknown): unknown {

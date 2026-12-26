@@ -125,7 +125,7 @@ function handleRestoreValidate(params: unknown): Record<string, unknown> {
 }
 
 /**
- * Validate backup restorability
+ * Generate commands to validate backup integrity and restorability
  */
 export function createRestoreValidateTool(
   _adapter: PostgresAdapter,
@@ -250,7 +250,7 @@ async function handleBackupScheduleOptimize(
 }
 
 /**
- * Optimize backup schedule
+ * Analyze database activity and recommend an optimal backup schedule
  */
 export function createBackupScheduleOptimizeTool(
   adapter: PostgresAdapter,

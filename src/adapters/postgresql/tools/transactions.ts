@@ -45,9 +45,6 @@ import {
   TransactionExecuteOutputSchema,
 } from "../schemas/index.js";
 
-/**
- * Get all transaction tools
- */
 export function getTransactionTools(
   adapter: PostgresAdapter,
 ): ToolDefinition[] {

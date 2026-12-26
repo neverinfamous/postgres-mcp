@@ -2,7 +2,7 @@
  * postgres-mcp — Code Mode Auto-Return Transform (AST-Based)
  *
  * [INTENT]: Transforms user code so the final top-level `ExpressionStatement` is
- * implicitly returned from the async IIFE wrapper using `acorn` AST span positions,
+ * implicitly returned from the `async function __pg_auto()` wrapper using `acorn` AST span positions,
  * eliminating trailing-comment `;` and string-literal parenthesis mis-splits.
  */
 

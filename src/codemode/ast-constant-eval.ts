@@ -181,7 +181,7 @@ export function recordVarBinding(
 /**
  * Invalidate constant-folded string bindings for any identifier introduced or
  * overwritten by a pattern (`Identifier`, `ArrayPattern`, `ObjectPattern`,
- * `AssignmentPattern`, or `RestElement`), optionally recording prior values in `undo`.
+ * `AssignmentPattern`, or `RestElement`), optionally recording prior values in `undo` and `fnUndo`.
  */
 export function invalidatePatternBindings(
   target: unknown,

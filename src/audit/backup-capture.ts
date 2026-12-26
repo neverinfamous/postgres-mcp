@@ -248,8 +248,10 @@ export async function captureVolumeMetadata(
         );
         const cVal = countResult.rows?.[0]?.["_c"];
         rowCount = asNullableNumber(cVal) ?? -1;
-      } catch {
-        // Count fallback is best-effort
+      } catch (error: unknown) {
+        // Count fallback is best-effort; log redacted diagnostic to stderr.
+        const msg = error instanceof Error ? error.message : String(error);
+        process.stderr.write(`[audit] backup count fallback failed for ${qualifiedTable}: ${sanitizeLogText(msg)}\n`);
       }
     }
 

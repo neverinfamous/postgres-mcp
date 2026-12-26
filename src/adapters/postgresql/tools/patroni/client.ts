@@ -178,7 +178,7 @@ export async function patroniRequest(
   }
 
   const rawText = resp.bodyText || resp.statusText;
-  // Redact a bounded 4096-byte window before capping to 256 so tokens straddling byte 256 are not bypassed.
+  // Redact a bounded 4096-char window before capping to 256 so tokens straddling index 256 are not bypassed.
   const detail = sanitizeLogText(rawText.slice(0, 4096)).slice(0, 256);
   throw new ConnectionError(
     `Patroni API ${params.method} ${params.path} returned HTTP ${String(resp.statusCode)}: ${detail}`,

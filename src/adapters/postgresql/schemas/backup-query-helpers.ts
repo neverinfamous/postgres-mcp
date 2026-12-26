@@ -1,8 +1,7 @@
 /**
  * postgres-mcp - Backup Copy-Export Query Helpers
  *
- * [INTENT]: Isolated SQL query resolution and LIMIT enforcement helpers for
- * `CopyExportSchema` so `backup.ts` stays well below the 500-line ceiling.
+ * [INTENT]: Isolated SQL query resolution and LIMIT enforcement helpers for `CopyExportSchema`.
  */
 
 import { z } from "zod";
