@@ -483,7 +483,7 @@ For non-loopback HTTP deployments (`0.0.0.0`), always pair the server with `--oa
 
 | Variable                     | Default      | Description                                                                        | CLI Flag                         |
 | ---------------------------- | ------------ | ---------------------------------------------------------------------------------- | -------------------------------- |
-| `PGBOUNCER_URL`              | —            | PgBouncer admin connection URL (virtual `pgbouncer` DB)                            | `--pgbouncer`                    |
+| `PGBOUNCER_URL`              | —            | PgBouncer admin connection URL (virtual `pgbouncer` DB; explicit `--pgbouncer` / connection flags override) | `--pgbouncer`                    |
 | `PGBOUNCER_HOST`             | —            | PgBouncer admin host (enables `pgbouncer` group when set)                          | `--pgbouncer-host`               |
 | `PGBOUNCER_PORT`             | `6432`       | PgBouncer port                                                                     | `--pgbouncer-port`               |
 | `PGBOUNCER_USER`             | `pgbouncer`  | PgBouncer admin username                                                           | `--pgbouncer-user`               |

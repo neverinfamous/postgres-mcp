@@ -52,6 +52,7 @@ postgres-mcp/
 │   ├── update-badges-metrics.ts                  # Zod-validated coverage and Playwright metrics loader
 │   ├── update-badges.ts                          # Updates README test and coverage badges after test runs
 │   ├── update-code-map.ts                        # Regenerates tool-group, prompt, and resource tables in test-server/code-map.md
+│   ├── verify-pg18-exporter-queries.ts           # Verifies PG 18 postgres_exporter queries.yaml against live PostgreSQL
 │   └── verify-ssot.ts                            # Verifies tool, alias, prompt, resource, and test-suite SSoT parity
 ├── skills/                                       # SEP-2640 bundled agent skills (postgres, opentelemetry, datadog)
 │   ├── datadog/ (63 files)                       # Bundled Datadog agent skill & sub-skills
@@ -59,7 +60,7 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (38 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (39 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (382 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (14 files)                         # JSONL audit logging and snapshot/diff tracking
 │   ├── auth/ (29 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
@@ -76,7 +77,7 @@ postgres-mcp/
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
-│   ├── infrastructure/ (10 files)                # Test database container & environment setup
+│   ├── infrastructure/ (11 files)                # Test database container & environment setup
 │   ├── test-advanced/ (35 files)                 # Second-pass stress and edge-case test prompts
 │   ├── test-tool-groups/ (35 files)              # Direct tool-group deterministic checklists
 │   ├── test-tool-groups-codemode/ (35 files)     # Code Mode deterministic tool-group checklists
