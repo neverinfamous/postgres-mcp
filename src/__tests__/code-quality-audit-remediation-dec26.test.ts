@@ -125,7 +125,7 @@ describe("code-quality audit remediation (Dec 26)", () => {
       }),
     };
     const api = createGroupApi(
-      {} as PostgresAdapter,
+      { createContext: vi.fn().mockReturnValue(mockCtx) } as unknown as PostgresAdapter,
       "performance",
       [statActivityTool as never],
       null,
