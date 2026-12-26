@@ -7,10 +7,6 @@
 import { z } from "zod";
 import { ErrorResponseFields } from "../error-response-fields.js";
 
-// =============================================================================
-// Migration Tracking Output Schemas
-// =============================================================================
-
 const MigrationRecordOutputEntry = z.object({
   id: z.number(),
   version: z.string(),

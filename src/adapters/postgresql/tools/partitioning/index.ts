@@ -35,7 +35,6 @@ export function getPartitioningTools(
   ];
 }
 
-// Re-export individual tool creators
 export {
   createListPartitionsTool,
   createPartitionedTableTool,

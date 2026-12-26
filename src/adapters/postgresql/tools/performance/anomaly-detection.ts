@@ -37,9 +37,6 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { validateIdentifier } from "../../../../utils/identifiers.js";
-// =============================================================================
-// Shared Helpers (exported for connection-analysis.ts)
-// =============================================================================
 
 export type RiskLevel = "low" | "moderate" | "high" | "critical";
 
@@ -55,10 +52,6 @@ export function riskFromScore(score: number): RiskLevel {
   if (score >= 40) return "moderate";
   return "low";
 }
-
-// =============================================================================
-// 1. pg_detect_query_anomalies
-// =============================================================================
 
 function formatAnomalyRow(
   row: Record<string, unknown>,
@@ -187,10 +180,6 @@ export function createDetectQueryAnomaliesTool(
       handleDetectQueryAnomalies(adapter, params),
   };
 }
-
-// =============================================================================
-// 2. pg_detect_bloat_risk
-// =============================================================================
 
 function buildBloatRecommendations(
   schema: string,

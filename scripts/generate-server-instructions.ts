@@ -150,8 +150,7 @@ lines.push(" * Help content keyed by group name.");
 lines.push(" * 'gotchas' is served at postgres://help/gotchas.");
 lines.push(" * Tool groups are served at postgres://help/{group}.");
 lines.push(" */");
-// [INVARIANT]: Chunk help entries into data modules each <= 400 lines so every generated
-// file stays well under the 500-line max-lines limit.
+// [INVARIANT]: Chunk help entries into data modules of at most MAX_DATA_FILE_LINES lines to keep generated files compact.
 const MAX_DATA_FILE_LINES = 400;
 const dataChunks: { index: number; entries: { key: string; escaped: string; lineCount: number }[] }[] = [];
 let currentChunk: { key: string; escaped: string; lineCount: number }[] = [];

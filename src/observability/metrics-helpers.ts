@@ -1,9 +1,8 @@
 /**
  * postgres-mcp — MetricsRegistry Pure Helpers
  *
- * Extracted summary assembly, pool snapshot normalization, and ref-counted
- * local request-ID deduplication helpers to keep `MetricsRegistry` focused and
- * well below the 470-line proactive split threshold.
+ * Summary assembly, pool snapshot normalization, and ref-counted local request-ID
+ * deduplication helpers for `MetricsRegistry`.
  */
 
 import type { PoolStats } from "../types/index.js";

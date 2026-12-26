@@ -88,14 +88,12 @@ export function preprocessTableParams(input: unknown): unknown {
   if (!isRecord(input)) return input;
   const result: Record<string, unknown> = { ...input };
 
-  // Alias: tableName/name → table
   if (result["table"] === undefined) {
     if (result["tableName"] !== undefined)
       result["table"] = result["tableName"];
     else if (result["name"] !== undefined) result["table"] = result["name"];
   }
 
-  // Parse schema.table format
   if (
     typeof result["table"] === "string" &&
     result["table"].includes(".") &&
@@ -120,7 +118,6 @@ function preprocessUpsertParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
   if (!isRecord(result)) return result;
 
-  // Alias: values → data
   if (result["data"] === undefined && result["values"] !== undefined) {
     result["data"] = result["values"];
   }
@@ -272,7 +269,6 @@ function preprocessCountParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
   if (!isRecord(result)) return result;
 
-  // Alias: condition/filter → where
   if (result["where"] === undefined) {
     if (result["condition"] !== undefined) result["where"] = result["condition"];
     else if (result["filter"] !== undefined) result["where"] = result["filter"];
@@ -374,7 +370,6 @@ function preprocessExistsParams(input: unknown): unknown {
   const result = preprocessTableParams(input);
   if (!isRecord(result)) return result;
 
-  // Alias: condition/filter → where
   if (result["where"] === undefined) {
     if (result["condition"] !== undefined) result["where"] = result["condition"];
     else if (result["filter"] !== undefined) result["where"] = result["filter"];

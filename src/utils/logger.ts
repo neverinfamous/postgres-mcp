@@ -4,8 +4,8 @@
  * Centralized logging utility with RFC 5424 severity levels and structured output.
  * Emits structured logs exclusively to `stderr`.
  *
- * Format: [timestamp] [LEVEL] [MODULE] [CODE] message {context}
- * Example: [2025-12-18T01:30:00Z] [ERROR] [ADAPTER] [PG_CONNECT_FAILED] Failed to connect {"host":"localhost"}
+ * Format: `[timestamp] [LEVEL] [MODULE] [CODE]` message {context}
+ * Example: `[2025-12-18T01:30:00Z] [ERROR] [ADAPTER] [PG_CONNECT_FAILED]` Failed to connect {"host":"localhost"}
  */
 
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -86,7 +86,7 @@ interface LogEntry {
  * - Include: module, operation, entityId, context, stack traces
  * - Module-prefixed codes (e.g., PG_CONNECT_FAILED, AUTH_TOKEN_INVALID)
  * - Severity: RFC 5424 levels
- * - Format: [timestamp] [LEVEL] [MODULE] [CODE] message {context}
+ * - Format: `[timestamp] [LEVEL] [MODULE] [CODE]` message {context}
  */
 export class Logger {
   private minLevel: LogLevel = "info";
@@ -181,7 +181,7 @@ export class Logger {
 
   /**
    * Format log entry according to MCP logging standard
-   * Format: [timestamp] [LEVEL] [MODULE] [CODE] message {context}
+   * Format: `[timestamp] [LEVEL] [MODULE] [CODE]` message {context}
    */
   private formatEntry(entry: LogEntry): string {
     const parts: string[] = [

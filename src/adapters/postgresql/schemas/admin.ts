@@ -49,7 +49,6 @@ function preprocessTableParams(input: unknown): unknown {
 }
 
 // ============== VACUUM SCHEMA ==============
-// Base schema for MCP visibility
 export const VacuumSchemaBase = z.object({
   table: z.string().optional().describe("Table name (all tables if omitted)"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -64,7 +63,6 @@ export const VacuumSchemaBase = z.object({
     .describe("Truncate empty pages at the end of the table"),
 });
 
-// Preprocess schema for handlers (resolves aliases and parses schema.table)
 export const VacuumSchema = z.preprocess(
   preprocessTableParams,
   z.object({
@@ -94,7 +92,6 @@ export const VacuumOutputSchema = z
   .extend(ErrorResponseFields.shape);
 
 // ============== ANALYZE SCHEMA ==============
-// Base schema for MCP visibility
 export const AnalyzeSchemaBase = z.object({
   table: z.string().optional().describe("Table name (all tables if omitted)"),
   tableName: z.string().optional().describe("Alias for table"),
@@ -107,7 +104,6 @@ export const AnalyzeSchemaBase = z.object({
   skipLocked: z.boolean().optional().describe("Skip locked relations"),
 });
 
-// Preprocess schema for handlers (resolves aliases and parses schema.table)
 export const AnalyzeSchema = z.preprocess(
   preprocessTableParams,
   z.object({
@@ -132,22 +128,18 @@ function preprocessReindexParams(input: unknown): unknown {
     return input;
   }
   const result: Record<string, unknown> = { ...input };
-  // Alias: tableName → name
   if (result["tableName"] !== undefined && result["name"] === undefined) {
     result["name"] = result["tableName"];
   }
-  // Alias: table → name (when target is 'table')
   if (result["table"] !== undefined && result["name"] === undefined) {
     result["name"] = result["table"];
   }
-  // Alias: indexName → name (when target is 'index')
   if (result["indexName"] !== undefined && result["name"] === undefined) {
     result["name"] = result["indexName"];
   }
   return result;
 }
 
-// Base schema for MCP visibility (shows all parameters including aliases)
 export const ReindexSchemaBase = z.object({
   target: z
     .string()
@@ -171,7 +163,6 @@ export const ReindexSchemaBase = z.object({
   concurrently: z.boolean().optional().describe("Reindex concurrently"),
 });
 
-// Preprocess schema for handlers (resolves aliases; name is optional for database target)
 export const ReindexSchema = z
   .preprocess(
     preprocessReindexParams,
@@ -234,13 +225,11 @@ function preprocessPidParams(input: unknown): unknown {
   return result;
 }
 
-// Base schema for MCP visibility (shows pid and alias)
 export const TerminateBackendSchemaBase = z.object({
   pid: z.number().optional().describe("Process ID to terminate"),
   processId: z.number().optional().describe("Alias for pid"),
 });
 
-// Preprocess schema for handlers
 export const TerminateBackendSchema = z.preprocess(
   preprocessPidParams,
   z.object({
@@ -254,13 +243,11 @@ export const TerminateBackendSchema = z.preprocess(
   }),
 );
 
-// Base schema for MCP visibility (shows pid and alias)
 export const CancelBackendSchemaBase = z.object({
   pid: z.number().optional().describe("Process ID to cancel"),
   processId: z.number().optional().describe("Alias for pid"),
 });
 
-// Preprocess schema for handlers
 export const CancelBackendSchema = z.preprocess(
   preprocessPidParams,
   z.object({
@@ -296,7 +283,6 @@ function preprocessSetConfigParams(input: unknown): unknown {
   return result;
 }
 
-// Base schema for MCP visibility (shows all parameters and aliases)
 export const SetConfigSchemaBase = z.object({
   name: z.string().optional().describe("Configuration parameter name"),
   param: z.string().optional().describe("Alias for name"),
@@ -305,7 +291,6 @@ export const SetConfigSchemaBase = z.object({
   isLocal: z.boolean().optional().describe("Apply only to current transaction"),
 });
 
-// Preprocess schema for handlers
 export const SetConfigSchema = z.preprocess(
   preprocessSetConfigParams,
   z.object({
@@ -353,7 +338,6 @@ function preprocessClusterParams(input: unknown): unknown {
   return result;
 }
 
-// Base schema for MCP visibility (shows all parameters and aliases)
 export const ClusterSchemaBase = z.object({
   table: z
     .string()
@@ -368,7 +352,6 @@ export const ClusterSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name"),
 });
 
-// Preprocess schema for handlers (table/index are optional for database-wide CLUSTER)
 export const ClusterSchema = z
   .preprocess(
     preprocessClusterParams,
@@ -404,7 +387,6 @@ export const ClusterSchema = z
 
 // ============== OUTPUT SCHEMAS (MCP 2025-11-25 structuredContent) ==============
 
-// Output schema for ANALYZE operations
 export const AnalyzeOutputSchema = z
   .object({
     success: z.boolean().describe("Whether the analyze operation succeeded"),
@@ -416,7 +398,6 @@ export const AnalyzeOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Output schema for REINDEX operations
 export const ReindexOutputSchema = z
   .object({
     success: z.boolean().describe("Whether the reindex operation succeeded"),
@@ -435,7 +416,6 @@ export const ReindexOutputSchema = z
   })
   .extend(ErrorResponseFields.shape);
 
-// Output schema for CLUSTER operations
 export const ClusterOutputSchema = z
   .object({
     success: z.boolean().describe("Whether the cluster operation succeeded"),

@@ -194,7 +194,7 @@ async function handleVectorInsert(
       return { success: true, rowsAffected: result.rowsAffected };
     } catch (error: unknown) {
       if (txId === undefined && isMissingObjectError(error)) {
-        const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+        const missing = await checkTableAndColumn(adapter, resolvedTable, parsed.column, schemaName, txId);
         if (missing) return { success: false, ...missing };
       }
       const mapped = mapVectorInsertError(error, parsed.column, true, "pg_vector_insert", isUpdate);
@@ -275,7 +275,7 @@ async function handleVectorBatchInsert(
       return { success: true, rowsInserted: vectors.length, rowsAffected };
     } catch (error: unknown) {
       if (txId === undefined && isMissingObjectError(error)) {
-        const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, resolvedSchema ?? "public", txId);
+        const existenceError = await checkTableAndColumn(adapter, resolvedTable, parsed.column, schemaName, txId);
         if (existenceError !== null) {
           return { success: false, ...existenceError };
         }

@@ -67,6 +67,7 @@ export async function closeOwnedAuditResources(
       });
     }
   }
+  // [INVARIANT]: Await SystemDb init before closing auditLogger/systemDb so async initPromise.then() cannot race or attach a closed handle.
   if (refs.systemDbInitPromise !== null) {
     try {
       await refs.systemDbInitPromise;

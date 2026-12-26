@@ -62,7 +62,7 @@ export interface ServerConfig {
   authToken?: string | undefined;
   /** Explicitly permit binding standalone stdio `/metrics` to a non-loopback host without bearer auth */
   allowUnauthenticatedNetwork?: boolean | undefined;
-  /** Bind global MCP protocol logger (`true` for stdio, `false` for multi-client HTTP sessions) */
+  /** Emit startup/registration/stop info logs and invoke legacy logger bindings (`true` for stdio, `false` for multi-client HTTP sessions) */
   bindGlobalLogger?: boolean | undefined;
   /** Shared audit logger for per-session HTTP McpServer instances */
   sharedAuditLogger?: AuditLogger | null | undefined;

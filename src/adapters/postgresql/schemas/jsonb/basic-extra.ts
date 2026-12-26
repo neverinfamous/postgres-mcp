@@ -23,7 +23,6 @@ const JsonbLimitSchema = z
   .optional();
 
 // ============== TYPEOF SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbTypeofSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string"),
   table: z.string().optional().describe("Table name"),
@@ -40,7 +39,6 @@ export const JsonbTypeofSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbTypeofSchemaRefined = JsonbTypeofSchemaBase.refine(
   (data) =>
     data.json !== undefined ||
@@ -61,14 +59,12 @@ const JsonbTypeofSchemaRefined = JsonbTypeofSchemaBase.refine(
   },
 );
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbTypeofSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbTypeofSchemaRefined,
 );
 
 // ============== KEYS SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbKeysSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string"),
   table: z.string().optional().describe("Table name"),
@@ -81,7 +77,6 @@ export const JsonbKeysSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbKeysSchemaRefined = JsonbKeysSchemaBase.refine(
   (data) =>
     data.json !== undefined ||
@@ -102,7 +97,6 @@ const JsonbKeysSchemaRefined = JsonbKeysSchemaBase.refine(
   },
 );
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbKeysSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbKeysSchemaRefined,
@@ -128,7 +122,6 @@ export const JsonbStripNullsSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbStripNullsSchemaRefined = JsonbStripNullsSchemaBase.refine(
   (data) =>
     data.json !== undefined ||
@@ -149,14 +142,12 @@ const JsonbStripNullsSchemaRefined = JsonbStripNullsSchemaBase.refine(
   },
 );
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbStripNullsSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbStripNullsSchemaRefined,
 );
 
 // ============== AGG SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbAggSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -186,14 +177,12 @@ export const JsonbAggSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbAggSchemaRefined = JsonbAggSchemaBase.extend({
   limit: JsonbLimitSchema,
 }).refine((data) => data.table !== undefined || data.tableName !== undefined, {
   error: "Either 'table' or 'tableName' is required",
 });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbAggSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbAggSchemaRefined,

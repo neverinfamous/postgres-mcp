@@ -57,13 +57,6 @@ interface KcacheResourceData {
   recommendations: string[];
 }
 
-/**
- * Column naming in pg_stat_kcache changed in version 2.2:
- * - Old (< 2.2): user_time, system_time, reads, writes
- * - New (>= 2.2): exec_user_time, exec_system_time, exec_reads, exec_writes
- *
- * The pg_stat_kcache() FUNCTION returns columns like exec_reads (bytes).
- */
 const CLASSIFICATION_THRESHOLDS = {
   formula:
     "Compares (user_time + system_time) vs (reads + writes in MB). cpu_time > io_MB * 2 = CPU-bound; io_MB > cpu_time * 2 = I/O-bound; else balanced.",

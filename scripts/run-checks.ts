@@ -46,7 +46,7 @@ const SKIP_DIRS = new Set([
 ]);
 
 // skills/datadog contains synced upstream MIT-licensed Datadog sub-skills
-// and is intentionally excluded from the repo's 500-line ceiling enforcement.
+// and is intentionally excluded from the repo's line-limit enforcement.
 const WALK_TARGETS: readonly {
   dir: string;
   includeMarkdown: boolean;

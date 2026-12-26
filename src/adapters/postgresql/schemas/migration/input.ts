@@ -8,10 +8,6 @@ import { z } from "zod";
 import { isRecord } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 
-// =============================================================================
-// Migration Tracking Input Schemas
-// =============================================================================
-
 /**
  * pg_migration_init input
  */
@@ -95,7 +91,6 @@ export const MigrationRecordSchema = z.preprocess((input: unknown) => {
  */
 export const MigrationApplySchemaBase = MigrationRecordSchemaBase;
 
-// Internal parse schema — version and migrationSql are required
 export const MigrationApplySchema = MigrationRecordSchema;
 
 /**

@@ -361,6 +361,7 @@ export async function rollbackAllTransactions(
 
 /**
  * Rollback and cleanup a specific transaction by ID.
+ * [BOUNDARY]: Intentionally bypasses principal ownership checks (unlike getAuthorizedTransactionRecord) for internal idle-reaper and teardown paths; never expose directly to user-supplied transaction IDs.
  */
 export async function cleanupTransaction(
   activeTransactions: Map<string, TransactionRecord>,

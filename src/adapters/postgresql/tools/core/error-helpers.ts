@@ -109,7 +109,6 @@ function sanitizeErrorResponse(resp: ErrorResponse): ErrorResponse {
   };
 }
 
-// Re-export for consumers
 export { parsePostgresError } from "./error-parser.js";
 export type { ErrorContext } from "./error-parser.js";
 
@@ -238,7 +237,7 @@ export function formatHandlerErrorResponse(
     return sanitizeErrorResponse(queryError.toResponse());
   }
 
-  // Fallback for non-PG errors
+  // Defensive fallback if parsePostgresError ever returns without throwing
   const message = error instanceof Error ? error.message : String(error);
   return sanitizeErrorResponse({
     success: false,

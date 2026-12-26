@@ -2,7 +2,7 @@
  * postgres-mcp - V8 Isolate Buffer Reviver Template
  *
  * [BOUNDARY]: Pure JS fragment embedded into `sandbox-ivm-bootstrap.ts`.
- * Relies on host-captured intrinsics (`nativeArrayIsArray`, `nativeApply`,
+ * Relies on bootstrap-captured isolate intrinsics (`nativeArrayIsArray`, `nativeApply`,
  * `nativeArraySlice`, `nativeBufferFrom`, `nativeObjectHasOwn`,
  * `nativeNumberIsInteger`, `nativeDefineProperty`) so user code cannot tamper
  * with prototype methods during buffer revival.

@@ -9,10 +9,6 @@ import type { PostgresAdapter } from "../../postgres-adapter.js";
 import { ValidationError } from "../../../../types/index.js";
 import { asString, asStringArray } from "../../../../utils/type-guards.js";
 
-// =============================================================================
-// Internal types
-// =============================================================================
-
 export interface FkEdge {
   constraintName: string;
   fromSchema: string;

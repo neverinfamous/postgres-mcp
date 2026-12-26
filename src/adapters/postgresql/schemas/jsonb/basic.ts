@@ -29,7 +29,6 @@ const JsonbBasicLimitSchema = z
   .optional();
 
 // ============== EXTRACT SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbExtractSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -63,7 +62,6 @@ export const JsonbExtractSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbExtractSchemaRefined = JsonbExtractSchemaBase.extend({
   limit: JsonbBasicLimitSchema,
 })
@@ -77,14 +75,12 @@ const JsonbExtractSchemaRefined = JsonbExtractSchemaBase.extend({
     error: "path is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbExtractSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbExtractSchemaRefined,
 );
 
 // ============== SET SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbSetSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -121,7 +117,6 @@ export const JsonbSetSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbSetSchemaRefined = JsonbSetSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
   { error: "Either 'table' or 'tableName' is required" },
@@ -136,14 +131,12 @@ const JsonbSetSchemaRefined = JsonbSetSchemaBase.refine(
     error: "Either 'where' or 'filter' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbSetSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbSetSchemaRefined,
 );
 
 // ============== CONTAINS SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbContainsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -175,7 +168,6 @@ export const JsonbContainsSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbContainsSchemaRefined = JsonbContainsSchemaBase.extend({
   limit: JsonbBasicLimitSchema,
 })
@@ -189,14 +181,12 @@ const JsonbContainsSchemaRefined = JsonbContainsSchemaBase.extend({
     error: "Either 'value' or 'contains' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbContainsSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbContainsSchemaRefined,
 );
 
 // ============== PATH QUERY SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbPathQuerySchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string to query against"),
   table: z.string().optional().describe("Table name"),
@@ -225,7 +215,6 @@ export const JsonbPathQuerySchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
   vars: safeUnknownRecordSchema().optional(),
   limit: JsonbBasicLimitSchema,
@@ -254,14 +243,12 @@ const JsonbPathQuerySchemaRefined = JsonbPathQuerySchemaBase.extend({
     error: "path is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbPathQuerySchema = z.preprocess(
   preprocessJsonbParams,
   JsonbPathQuerySchemaRefined,
 );
 
 // ============== INSERT SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbInsertSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -290,7 +277,6 @@ export const JsonbInsertSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbInsertSchemaRefined = JsonbInsertSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
   { error: "Either 'table' or 'tableName' is required" },
@@ -308,14 +294,12 @@ const JsonbInsertSchemaRefined = JsonbInsertSchemaBase.refine(
     error: "value is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbInsertSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbInsertSchemaRefined,
 );
 
 // ============== DELETE SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbDeleteSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -337,7 +321,6 @@ export const JsonbDeleteSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbDeleteSchemaRefined = JsonbDeleteSchemaBase.refine(
   (data) => data.table !== undefined || data.tableName !== undefined,
   { error: "Either 'table' or 'tableName' is required" },
@@ -352,7 +335,6 @@ const JsonbDeleteSchemaRefined = JsonbDeleteSchemaBase.refine(
     error: "Either 'where' or 'filter' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbDeleteSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbDeleteSchemaRefined,

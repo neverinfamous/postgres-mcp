@@ -50,7 +50,6 @@ const JsonbTopKeysLimitSchema = z
   .optional();
 
 // ============== NORMALIZE SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbNormalizeSchemaBase = z.object({
   json: z.string().optional().describe("Raw JSON string to normalize"),
   table: z.string().optional().describe("Table name"),
@@ -81,7 +80,6 @@ export const JsonbNormalizeSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
   limit: JsonbNormalizeLimitSchema,
 })
@@ -106,14 +104,12 @@ const JsonbNormalizeSchemaRefined = JsonbNormalizeSchemaBase.extend({
     },
   );
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbNormalizeSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbNormalizeSchemaRefined,
 );
 
 // ============== STATS SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbStatsSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -136,7 +132,6 @@ export const JsonbStatsSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbStatsSchemaRefined = JsonbStatsSchemaBase.extend({
   sampleSize: JsonbSampleSizeSchema,
   topKeysLimit: JsonbTopKeysLimitSchema,
@@ -148,14 +143,12 @@ const JsonbStatsSchemaRefined = JsonbStatsSchemaBase.extend({
     error: "Either 'column' or 'col' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbStatsSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbStatsSchemaRefined,
 );
 
 // ============== INDEX SUGGEST SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbIndexSuggestSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -174,7 +167,6 @@ export const JsonbIndexSuggestSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbIndexSuggestSchemaRefined = JsonbIndexSuggestSchemaBase.extend({
   sampleSize: JsonbSampleSizeSchema,
 })
@@ -185,14 +177,12 @@ const JsonbIndexSuggestSchemaRefined = JsonbIndexSuggestSchemaBase.extend({
     error: "Either 'column' or 'col' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbIndexSuggestSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbIndexSuggestSchemaRefined,
 );
 
 // ============== SECURITY SCAN SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbSecurityScanSchemaBase = z.object({
   table: z.string().optional().describe("Table name"),
   tableName: z.string().optional().describe("Table name (alias for table)"),
@@ -211,7 +201,6 @@ export const JsonbSecurityScanSchemaBase = z.object({
   schema: z.string().optional().describe("Schema name (default: public)"),
 });
 
-// Internal schema with refine (for handler validation)
 const JsonbSecurityScanSchemaRefined = JsonbSecurityScanSchemaBase.extend({
   sampleSize: JsonbSampleSizeSchema,
 })
@@ -222,14 +211,12 @@ const JsonbSecurityScanSchemaRefined = JsonbSecurityScanSchemaBase.extend({
     error: "Either 'column' or 'col' is required",
   });
 
-// Full schema with preprocess (for handler parsing)
 export const JsonbSecurityScanSchema = z.preprocess(
   preprocessJsonbParams,
   JsonbSecurityScanSchemaRefined,
 );
 
 // ============== MERGE SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbMergeSchemaBase = z.object({
   base: z.unknown().optional().describe("Base JSONB document"),
   json1: z.unknown().optional().describe("Alias for base document"),
@@ -248,7 +235,6 @@ export const JsonbMergeSchemaBase = z.object({
 export const JsonbMergeSchema = JsonbMergeSchemaBase;
 
 // ============== DIFF SCHEMA ==============
-// Base schema (for MCP inputSchema visibility - no preprocess)
 export const JsonbDiffSchemaBase = z.object({
   doc1: z.unknown().optional().describe("First JSONB object to compare"),
   doc2: z.unknown().optional().describe("Second JSONB object to compare"),

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Core Transaction Schemas
  *
- * Input validation schemas for transaction operations.
+ * Input validation and output schemas for transaction operations.
  */
 
 import { z } from "zod";

@@ -94,7 +94,6 @@ export const ShowSettingsSchema = z.preprocess(
     name: z.string().optional(),
     limit: z.preprocess(coerceStrictNumber, z.number().int().min(1).max(10_000).optional()).optional(),
   }).transform((data) => {
-    // Resolve alias: like, setting or name → pattern
     const pattern = data.pattern ?? data.like ?? data.setting ?? data.name;
     // Default limit to 15 only when NO filter is specified (to avoid payload explosion)
     const limit =

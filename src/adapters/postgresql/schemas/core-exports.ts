@@ -151,6 +151,8 @@ export {
   AlertThresholdSetSchema,
   CapacityPlanningSchemaBase,
   CapacityPlanningSchema,
+  SystemHealthSchemaBase,
+  SystemHealthSchema,
   // Output schemas
   DatabaseSizeOutputSchema,
   TableSizesOutputSchema,
@@ -161,8 +163,6 @@ export {
   UptimeOutputSchema,
   RecoveryStatusOutputSchema,
   CapacityPlanningOutputSchema,
-  SystemHealthSchemaBase,
-  SystemHealthSchema,
   SystemHealthOutputSchema,
   AlertThresholdOutputSchema,
 } from "./monitoring.js";

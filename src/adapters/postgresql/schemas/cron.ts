@@ -14,7 +14,7 @@ import { coerceStrictNumber } from "../../../utils/query-helpers.js";
  * For 60+ seconds, standard cron syntax must be used.
  *
  * Valid interval examples: "1 second", "5 seconds", "30 seconds", "59 seconds"
- * Invalid: "60 seconds", "1 minute", "2 hours"
+ * Invalid: "0 seconds", "60 seconds" (non-second formats pass through to pg_cron)
  *
  * @returns Error message if invalid, undefined if valid
  */

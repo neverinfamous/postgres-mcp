@@ -31,7 +31,7 @@ export function stringPathToArray(path: string): string[] {
 }
 
 /**
- * Convert array path to string format for extract
+ * Convert array path to dot-delimited string format
  * ['a', 'b', '0'] → 'a.b.0'
  */
 export function arrayPathToString(path: string[]): string {
@@ -39,7 +39,7 @@ export function arrayPathToString(path: string[]): string {
 }
 
 /**
- * Normalize path to array format (for set/insert handlers)
+ * Normalize path to string-array format (for extract/set/delete/typeof handlers)
  * Accepts both string paths and arrays with mixed string/number elements
  */
 export function normalizePathToArray(
@@ -81,7 +81,7 @@ export function normalizePathForInsert(
 }
 
 /**
- * Normalize path to string format (for extract handler)
+ * Normalize path to dot-delimited string format
  * Accepts both string paths and arrays with mixed string/number elements
  */
 export function normalizePathToString(

@@ -98,6 +98,7 @@ export function createPatroniClusterTool(
           memberIndex,
         });
         const nonce = createResponseFenceNonce();
+        // [INVARIANT]: Extract raw leader before redactPatroniPayload fences string fields (m["role"] will not match "leader" after fencing); reuse nonce across response.
         const rawDataMembers =
           isRecord(res.data) && Array.isArray(res.data["members"])
             ? res.data["members"].filter(isRecord)

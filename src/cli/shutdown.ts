@@ -117,7 +117,6 @@ export function runSyncHttpTeardown(
   }
 }
 
-// [INVARIANT]: Settle systemDbInitPromise and finish auditLogger.close() before systemDb.close() and adapter.disconnect() so buffered audit entries flush cleanly.
 function detachAdapterAuditHooks(adapter: PostgresAdapter): void {
   if (typeof adapter.setAuditLogger === "function") adapter.setAuditLogger(null);
   if (typeof adapter.setAuditInterceptor === "function") adapter.setAuditInterceptor(null);
@@ -168,6 +167,7 @@ async function runHttpShutdownSequence(
     }
   }
 
+  // [INVARIANT]: Settle systemDbInitPromise and finish auditLogger.close() before systemDb.close() and adapter.disconnect() so buffered audit entries flush cleanly.
   if (deps.systemDbInitPromise) {
     try {
       await deps.systemDbInitPromise;

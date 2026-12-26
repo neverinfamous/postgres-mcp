@@ -1,8 +1,9 @@
 /**
  * PostgreSQL Performance Tools - Database Diagnostics Section Runners
  *
- * [INVARIANT]: `diagnoseSlowQueries` and `diagnoseBlockingLocks` filter by
- * `datname = current_database()` so diagnostics do not leak cross-database activity.
+ * [INVARIANT]: `diagnoseSlowQueries`, `diagnoseBlockingLocks`, and
+ * `diagnoseConnectionPressure` filter by `datname = current_database()` so
+ * diagnostics do not leak cross-database activity.
  */
 
 import type { PostgresAdapter } from "../../postgres-adapter.js";

@@ -291,9 +291,9 @@ function tryConsumeRegclassFunction(
 }
 
 /**
- * Extract targets from sequence functions, `regclass` relation-metadata functions,
- * privilege/input-type probe functions, and all `regclass` coercion forms (`::regclass`,
- * `CAST(... AS regclass)`, `[pg_catalog.]regclass '...'`, and `[pg_catalog.]regclass(...)`).
+ * Extract targets from sequence, `regclass`, `regtype`/`regnamespace`/extended-OID, and
+ * privilege/input-type probe functions, plus `regclass`/`regtype`/composite-type coercions
+ * (`tryConsumeRegtypeFunction`, `tryConsumeRegtypeCoercion`, `tryConsumeQualifiedCompositeCast`).
  */
 export function extractSequenceFunctionTargets(
   tokens: readonly PgToken[],
