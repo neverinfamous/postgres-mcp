@@ -2852,7 +2852,7 @@ describe("PostGIS Resource", () => {
       ),
     );
     expect(result.recommendations).toContainEqual(
-      expect.stringContaining("without GiST indexes"),
+      expect.stringContaining("without GiST/SP-GiST/BRIN indexes"),
     );
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("Large unindexed spatial column"),
