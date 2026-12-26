@@ -152,42 +152,10 @@ export function detachAdapterAuditHooks(
   }
 }
 
-async function runHttpShutdownSequence(
+async function flushHttpAuditAndMetrics(
   deps: HttpShutdownDeps,
-): Promise<number> {
-  let exitCode = 0;
-  const recordTeardownFailure = (step: string, error: unknown): void => {
-    exitCode = 1;
-    const rawMsg = error instanceof Error ? error.message : String(error);
-    logger.error(`Error during HTTP server shutdown (${step})`, {
-      error: sanitizeLogText(rawMsg),
-    });
-  };
-
-  runSyncHttpTeardown(deps, recordTeardownFailure);
-
-  try {
-    await deps.httpTransport.stop();
-  } catch (error: unknown) {
-    recordTeardownFailure("httpTransport.stop", error);
-  }
-
-  try {
-    const sessionResults = await Promise.allSettled(
-      [...deps.activeSessionServers].map((s) => s.stop()),
-    );
-    for (const res of sessionResults) {
-      if (res.status === "rejected") {
-        recordTeardownFailure("sessionServer.stop", res.reason);
-      }
-    }
-    deps.activeSessionServers.clear();
-  } catch (error: unknown) {
-    recordTeardownFailure("activeSessionServers", error);
-  }
-
-  detachAdapterAuditHooks(deps.adapter, recordTeardownFailure);
-
+  recordTeardownFailure: (step: string, error: unknown) => void,
+): Promise<void> {
   if (deps.backupManager) {
     try {
       await deps.backupManager.flush();
@@ -225,6 +193,44 @@ async function runHttpShutdownSequence(
       recordTeardownFailure("systemDb.close", error);
     }
   }
+}
+
+async function runHttpShutdownSequence(
+  deps: HttpShutdownDeps,
+): Promise<number> {
+  let exitCode = 0;
+  const recordTeardownFailure = (step: string, error: unknown): void => {
+    exitCode = 1;
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    logger.error(`Error during HTTP server shutdown (${step})`, {
+      error: sanitizeLogText(rawMsg),
+    });
+  };
+
+  runSyncHttpTeardown(deps, recordTeardownFailure);
+
+  try {
+    await deps.httpTransport.stop();
+  } catch (error: unknown) {
+    recordTeardownFailure("httpTransport.stop", error);
+  }
+
+  try {
+    const sessionResults = await Promise.allSettled(
+      [...deps.activeSessionServers].map((s) => s.stop()),
+    );
+    for (const res of sessionResults) {
+      if (res.status === "rejected") {
+        recordTeardownFailure("sessionServer.stop", res.reason);
+      }
+    }
+    deps.activeSessionServers.clear();
+  } catch (error: unknown) {
+    recordTeardownFailure("activeSessionServers", error);
+  }
+
+  detachAdapterAuditHooks(deps.adapter, recordTeardownFailure);
+  await flushHttpAuditAndMetrics(deps, recordTeardownFailure);
 
   await runCodeModeCleanup((error) => {
     recordTeardownFailure("cleanupCodeMode", error);

@@ -13,6 +13,7 @@ import { sanitizeLogText } from "./utils/log-sanitizer.js";
 import { buildOAuthConfig, type IntBounds } from "./cli/config.js";
 import {
   TRUST_PROXY_HOPS_BOUNDS,
+  getInvalidRawCliPathReason,
   nonEmptyEnv,
   parseStrictCliInt,
 } from "./cli/option-parsers.js";
@@ -49,9 +50,16 @@ async function resolveStartupOptionsOrExit(
 ): Promise<CliOptions | null> {
   try {
     let options = rawOptions;
+    const rawEnvConfigPath = process.env["MCP_CONFIG_FILE"];
+    if (rawOptions.config === undefined && rawEnvConfigPath !== undefined) {
+      const invalidReason = getInvalidRawCliPathReason(rawEnvConfigPath);
+      if (invalidReason !== undefined) {
+        throw new Error(`Invalid MCP_CONFIG_FILE file path: ${invalidReason}`);
+      }
+    }
     if (
       rawOptions.config !== undefined ||
-      nonEmptyEnv(process.env["MCP_CONFIG_FILE"]) !== undefined
+      nonEmptyEnv(rawEnvConfigPath) !== undefined
     ) {
       // [INVARIANT]: Keep config-file.js dynamically imported so --help/--version/info skip loading yaml/Zod unless a config file is configured.
       const { resolveCliOptionsWithConfigFile } = await import(

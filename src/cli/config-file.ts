@@ -276,6 +276,43 @@ function hasUrlShadowedByFieldOverride(
   return false;
 }
 
+/** Validate raw `--config` / `MCP_CONFIG_FILE` paths before trimming and select the active source. */
+function resolveValidatedConfigPath(
+  cliConfig: string | undefined,
+  envConfig: string | undefined,
+  isExplicitCliConfig: boolean,
+): { configPath: string; configSource: "--config" | "MCP_CONFIG_FILE" } | undefined {
+  if (isExplicitCliConfig && cliConfig !== undefined) {
+    const invalidReason = getInvalidRawCliPathReason(cliConfig);
+    if (invalidReason !== undefined) {
+      throw new ConfigurationError(
+        `Invalid --config file path: ${invalidReason}`,
+      );
+    }
+  }
+  if (isExplicitCliConfig && (cliConfig === undefined || cliConfig.trim() === "")) {
+    throw new ConfigurationError(
+      "Invalid --config file path: empty or whitespace",
+    );
+  }
+  if (cliConfig === undefined && envConfig !== undefined) {
+    const invalidReason = getInvalidRawCliPathReason(envConfig);
+    if (invalidReason !== undefined) {
+      throw new ConfigurationError(
+        `Invalid MCP_CONFIG_FILE file path: ${invalidReason}`,
+      );
+    }
+  }
+  const configPath = cliConfig ?? envConfig;
+  if (!configPath || configPath.trim() === "") {
+    return undefined;
+  }
+  return {
+    configPath,
+    configSource: isExplicitCliConfig ? "--config" : "MCP_CONFIG_FILE",
+  };
+}
+
 /**
  * Merge config-file settings into parsed CLI options honoring:
  *   explicit CLI flags > environment variables > config file > defaults.
@@ -285,24 +322,15 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
   isExplicitCliOption: (optionName: string) => boolean,
   env: NodeJS.ProcessEnv = process.env,
 ): T {
-  if (
-    isExplicitCliOption("config") &&
-    (cliOptions.config === undefined || cliOptions.config.trim() === "")
-  ) {
-    throw new ConfigurationError(
-      "Invalid --config file path: empty or whitespace",
-    );
-  }
-  const configPath = cliOptions.config ?? env["MCP_CONFIG_FILE"];
-  if (!configPath || configPath.trim() === "") {
+  const resolved = resolveValidatedConfigPath(
+    cliOptions.config,
+    env["MCP_CONFIG_FILE"],
+    isExplicitCliOption("config"),
+  );
+  if (resolved === undefined) {
     return cliOptions;
   }
-
-  const configSource: "--config" | "MCP_CONFIG_FILE" = isExplicitCliOption(
-    "config",
-  )
-    ? "--config"
-    : "MCP_CONFIG_FILE";
+  const { configPath, configSource } = resolved;
   const fileConfig = loadConfigFile(configPath, configSource);
   const rawEnvTransport = (env["MCP_TRANSPORT"] ?? "").trim();
   const effectiveTransport = (

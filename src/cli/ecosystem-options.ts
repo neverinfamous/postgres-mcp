@@ -361,32 +361,14 @@ export function buildPatroniConfig(
   rejectBlankCliOption(options.patroniTlsKey, "--patroni-tls-key");
 
   const urls = resolvePatroniUrls(options, env);
-  if (urls === undefined) {
-    resolveIntOption(
-      options.patroniTimeout,
-      env["PATRONI_TIMEOUT_MS"],
-      "--patroni-timeout",
-      "PATRONI_TIMEOUT_MS",
-      { min: 1000, max: 60000 },
-      10000,
-    );
-    if (options.patroniAllowHttp === undefined) {
-      parseStrictEnvBoolean(env["PATRONI_ALLOW_HTTP"], "PATRONI_ALLOW_HTTP");
-    }
-    if (options.patroniAllowPrivateIps === undefined) {
-      parseStrictEnvBoolean(
-        env["PATRONI_ALLOW_PRIVATE_IPS"],
-        "PATRONI_ALLOW_PRIVATE_IPS",
-      );
-    }
-    return undefined;
-  }
-
-  const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
-
-  const authToken = explicitAuthToken ?? nonEmptyEnv(env["PATRONI_AUTH_TOKEN"]);
-  const username = explicitUsername ?? nonEmptyEnv(env["PATRONI_USERNAME"]);
-  const password = options.patroniPassword ?? env["PATRONI_PASSWORD"];
+  const timeoutMs = resolveIntOption(
+    options.patroniTimeout,
+    env["PATRONI_TIMEOUT_MS"],
+    "--patroni-timeout",
+    "PATRONI_TIMEOUT_MS",
+    { min: 1000, max: 60000 },
+    10000,
+  );
   const allowHttp =
     options.patroniAllowHttp ??
     (parseStrictEnvBoolean(env["PATRONI_ALLOW_HTTP"], "PATRONI_ALLOW_HTTP") ?? false);
@@ -396,14 +378,15 @@ export function buildPatroniConfig(
       env["PATRONI_ALLOW_PRIVATE_IPS"],
       "PATRONI_ALLOW_PRIVATE_IPS",
     ) ?? false);
-  const timeoutMs = resolveIntOption(
-    options.patroniTimeout,
-    env["PATRONI_TIMEOUT_MS"],
-    "--patroni-timeout",
-    "PATRONI_TIMEOUT_MS",
-    { min: 1000, max: 60000 },
-    10000,
-  );
+  if (urls === undefined) {
+    return undefined;
+  }
+
+  const tlsMaterial = loadPatroniTlsMaterial(options, env, loadTlsFiles);
+
+  const authToken = explicitAuthToken ?? nonEmptyEnv(env["PATRONI_AUTH_TOKEN"]);
+  const username = explicitUsername ?? nonEmptyEnv(env["PATRONI_USERNAME"]);
+  const password = options.patroniPassword ?? env["PATRONI_PASSWORD"];
 
   return {
     urls,

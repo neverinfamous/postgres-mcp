@@ -6,6 +6,7 @@
  * rejection, dump-config parity, idempotent shutdown, and subcommand --json output.
  */
 
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -2293,5 +2294,61 @@ describe("CLI Hardening: Env URL Deactivation & Shutdown Hook Teardown", () => {
     expect(flush).toHaveBeenCalledTimes(1);
     expect(closeAudit).toHaveBeenCalledTimes(1);
     expect(systemDbClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects control-char-only and oversized whitespace MCP_CONFIG_FILE and --config before trimming", () => {
+    for (const badEnvValue of ["\n", "\u2028", " ".repeat(4097)]) {
+      expect(() =>
+        resolveCliOptionsWithConfigFile({}, () => false, {
+          MCP_CONFIG_FILE: badEnvValue,
+        }),
+      ).toThrow(ConfigurationError);
+      expect(() =>
+        resolveCliOptionsWithConfigFile({}, () => false, {
+          MCP_CONFIG_FILE: badEnvValue,
+        }),
+      ).toThrow(/Invalid MCP_CONFIG_FILE file path/);
+    }
+
+    const baseOptions = { port: 3000 };
+    expect(
+      resolveCliOptionsWithConfigFile(baseOptions, () => false, {
+        MCP_CONFIG_FILE: "   ",
+      }),
+    ).toBe(baseOptions);
+
+    expect(() =>
+      resolveCliOptionsWithConfigFile(
+        { config: "\n" },
+        (name) => name === "config",
+        {},
+      ),
+    ).toThrow(ConfigurationError);
+    expect(() =>
+      resolveCliOptionsWithConfigFile(
+        { config: "\n" },
+        (name) => name === "config",
+        {},
+      ),
+    ).toThrow(/contains control characters/);
+  });
+
+  it("fails closed in dist/cli.js subprocess for control-char-only and oversized whitespace MCP_CONFIG_FILE", () => {
+    const cliPath = join(process.cwd(), "dist", "cli.js");
+    for (const badEnvValue of ["\n", " ".repeat(4097)]) {
+      const result = spawnSync(process.execPath, [cliPath, "--dump-config"], {
+        env: {
+          PATH: process.env["PATH"],
+          SystemRoot: process.env["SystemRoot"],
+          MCP_CONFIG_FILE: badEnvValue,
+        },
+        encoding: "utf8",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toBe("");
+      expect(result.stderr).toContain(
+        "Configuration error: Invalid MCP_CONFIG_FILE file path:",
+      );
+    }
   });
 });
