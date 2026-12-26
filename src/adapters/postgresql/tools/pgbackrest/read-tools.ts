@@ -23,6 +23,7 @@ import { logger } from "../../../../utils/logger.js";
 import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
 import { isRecord } from "../../../../utils/type-guards.js";
+import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   PgBackRestEmptySchemaBase,
@@ -272,16 +273,24 @@ async function handlePgBackRestArchiveStatus(
         ? fencePgBackRestStrings(rawPgArchiver, nonce)
         : null;
   } else {
-    const reason = sanitizeLogText(
+    const rawReason =
       archiverRes.reason instanceof Error
         ? archiverRes.reason.message
-        : String(archiverRes.reason),
+        : String(archiverRes.reason);
+    const reason = sanitizeLogText(
+      redactPgSqlLiterals(rawReason.slice(0, 8192)),
     );
     logger.warn("pg_stat_archiver query failed during pg_backrest_archive_status", {
       stanza,
       error: reason,
     });
-    warnings = [`pg_stat_archiver unavailable: ${reason}`];
+    warnings = [
+      fenceUntrustedContent(
+        `pg_stat_archiver unavailable: ${reason}`,
+        4096,
+        nonce,
+      ),
+    ];
   }
   return {
     success: true,

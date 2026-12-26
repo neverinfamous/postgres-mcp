@@ -14,7 +14,11 @@ import { getToolIcons } from "../../../../utils/icons.js";
 import { asNumber, asString } from "../../../../utils/type-guards.js";
 import { ValidationError } from "../../../../types/index.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
-import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataQualifiedIdentifier } from "../../metadata-fencing.js";
 import {
   PartmanAnalyzeHealthOutputSchema,
   PartmanAnalyzeHealthSchemaBase,
@@ -97,8 +101,10 @@ async function fetchBatchedPartitionMeta(
 function buildPartitionHealthFromMeta(
   config: Record<string, unknown>,
   meta: BatchedPartitionMeta | undefined,
+  nonce: string,
 ): PartitionHealthCheck {
-  const parentTable = asString(config["parent_table"]);
+  const rawParentTable = asString(config["parent_table"]);
+  const parentTable = fenceMetadataQualifiedIdentifier(rawParentTable, nonce);
   if (meta?.exists !== true) {
     return {
       parentTable,
@@ -206,11 +212,13 @@ async function fetchHealthConfigs(
 function evaluatePartitionHealthBatched(
   configs: readonly Record<string, unknown>[],
   metaMap: Map<string, BatchedPartitionMeta>,
+  nonce: string,
 ): PartitionHealthCheck[] {
   return configs.map((config) =>
     buildPartitionHealthFromMeta(
       config,
       metaMap.get(asString(config["parent_table"])),
+      nonce,
     ),
   );
 }
@@ -255,7 +263,8 @@ async function handleAnalyzeHealth(
 
   const parentTables = configs.map((c) => asString(c["parent_table"]));
   const metaMap = await fetchBatchedPartitionMeta(adapter, parentTables);
-  const healthChecks = evaluatePartitionHealthBatched(configs, metaMap);
+  const nonce = createResponseFenceNonce();
+  const healthChecks = evaluatePartitionHealthBatched(configs, metaMap, nonce);
   const totalIssues = healthChecks.reduce((sum, h) => sum + h.issues.length, 0);
   const totalWarnings = healthChecks.reduce(
     (sum, h) => sum + h.warnings.length,

@@ -23,6 +23,7 @@ import {
   fenceUntrustedContent,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataQualifiedIdentifier } from "../../metadata-fencing.js";
 import {
   buildProgressContext,
   sendProgress,
@@ -138,9 +139,10 @@ async function maintainPartitionConfig(
   },
   nonce: string,
 ): Promise<string> {
+  const fencedTable = fenceMetadataQualifiedIdentifier(table, nonce);
   if (!tableExists) {
-    state.orphanedTables.push(table);
-    return `Checked ${table} (orphaned)`;
+    state.orphanedTables.push(fencedTable);
+    return `Checked ${sanitizeLogText(table)} (orphaned)`;
   }
   try {
     const safeTable = sanitizePartmanTableName(table);
@@ -149,19 +151,19 @@ async function maintainPartitionConfig(
       args.push(`p_analyze := ${analyze ? "true" : "false"}`);
     }
     await adapter.executeQuery(`SELECT ${partmanSchema}.run_maintenance(${args.join(", ")})`);
-    state.maintained.push(table);
+    state.maintained.push(fencedTable);
   } catch (error: unknown) {
     const reason = cleanPgErrorMessage(error);
     if (isNoChildTablesError(reason)) {
-      state.maintained.push(table);
+      state.maintained.push(fencedTable);
     } else {
       state.errors.push({
-        table,
+        table: fencedTable,
         reason: fenceUntrustedContent(sanitizeLogText(reason), 1024, nonce),
       });
     }
   }
-  return `Maintained ${table}`;
+  return `Maintained ${sanitizeLogText(table)}`;
 }
 
 async function runAllMaintenance(

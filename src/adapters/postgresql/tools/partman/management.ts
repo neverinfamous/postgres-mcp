@@ -20,6 +20,7 @@ import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
 } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -36,6 +37,32 @@ import {
   checkTableExists,
   sanitizePartmanTableName,
 } from "./helpers.js";
+
+function fencePartmanPartitionRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  const { _total_count: _tc, ...rest } = row;
+  return {
+    ...rest,
+    ...(typeof rest["partition_tablename"] === "string"
+      ? {
+          partition_tablename: fenceMetadataQualifiedIdentifier(
+            rest["partition_tablename"],
+            nonce,
+          ),
+        }
+      : {}),
+    ...(typeof rest["partition_schemaname"] === "string"
+      ? {
+          partition_schemaname: fenceMetadataIdentifier(
+            rest["partition_schemaname"],
+            nonce,
+          ),
+        }
+      : {}),
+  };
+}
 
 async function handleShowPartitions(
   adapter: PostgresAdapter,
@@ -95,7 +122,8 @@ async function handleShowPartitions(
   const rawRows = result.rows ?? [];
   const totalCount =
     rawRows.length > 0 ? Number(rawRows[0]?.["_total_count"] ?? rawRows.length) : 0;
-  const partitions = rawRows.map(({ _total_count: _tc, ...rest }) => rest);
+  const nonce = createResponseFenceNonce();
+  const partitions = rawRows.map((row) => fencePartmanPartitionRow(row, nonce));
   return {
     success: true,
     parentTable,

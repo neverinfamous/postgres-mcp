@@ -16,6 +16,8 @@ import { adminIdempotent, readOnly, destructive } from "../../../../utils/annota
 import { getToolIcons } from "../../../../utils/icons.js";
 import { asBoolean } from "../../../../utils/type-guards.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
   KcacheCreateExtensionSchema,
@@ -145,7 +147,13 @@ async function handleKcacheDatabaseStats(
     }
 
     const result = await adapter.executeQuery(sql, queryParams);
-    const rows = compactZeroFields(result.rows ?? [], parsed.compact ?? true);
+    const nonce = createResponseFenceNonce();
+    const fencedRows = (result.rows ?? []).map((row) =>
+      typeof row["database"] === "string"
+        ? { ...row, database: fenceMetadataIdentifier(row["database"], nonce) }
+        : row,
+    );
+    const rows = compactZeroFields(fencedRows, parsed.compact ?? true);
     return { success: true, stats: rows, count: rows.length };
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {

@@ -65,6 +65,22 @@ export function fenceMetadataIdentifier(id: string, nonce?: string): string {
   return SIMPLE_IDENTIFIER_RE.test(id) ? id : fenceMetadataComment(id, nonce);
 }
 
+/**
+ * [INVARIANT]: Allows bare or single-dot-qualified plain SQL identifiers through
+ * unchanged while nonce-fencing any quoted, multi-dot, or control-character identifier.
+ */
+export function fenceMetadataQualifiedIdentifier(
+  id: string,
+  nonce?: string,
+): string {
+  if (SIMPLE_IDENTIFIER_RE.test(id)) return id;
+  const parts = id.split(".");
+  if (parts.length === 2 && parts.every((p) => SIMPLE_IDENTIFIER_RE.test(p))) {
+    return id;
+  }
+  return fenceMetadataComment(id, nonce);
+}
+
 interface FenceableIndexFields {
   name?: string | undefined;
   tableName?: string | undefined;
