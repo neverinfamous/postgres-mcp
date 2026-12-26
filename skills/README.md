@@ -1,6 +1,6 @@
 # postgres-mcp Agent Skills
 
-This directory contains AI agent skills (`agentskills.io` / SEP-2640) for operating `postgres-mcp` safely with PostgreSQL, OpenTelemetry, and Datadog. They are packaged with the npm distribution and Docker image, and `postgres-mcp` serves them read-only over the MCP skills protocol (SEP-2640): clients can call `skills/list` / `skills/get` or read `skill://<name>/SKILL.md` resources (for example `skill://postgres/SKILL.md`). Over HTTP, skill requests pass through the same authentication as every other request and require `read` scope under OAuth 2.1 (plus matching `db:{name}` when the token carries database scopes without `admin`/`full`).
+This directory contains AI agent skills (`agentskills.io` / SEP-2640) for operating `postgres-mcp` safely with PostgreSQL, OpenTelemetry, and Datadog. They are packaged with the npm distribution and Docker image, and `postgres-mcp` serves them read-only over the MCP skills protocol (SEP-2640): clients can call `skills/list` / `skills/get` or read `skill://<name>/SKILL.md` resources (for example `skill://postgres/SKILL.md`). Set `--no-bundled-skills` or `DISABLE_BUNDLED_SKILLS=true` to disable serving them. Over HTTP, skill requests pass through the same authentication as every other request and require `read` scope under OAuth 2.1 (plus matching `db:{name}` when the token carries database scopes without `admin`/`full`).
 
 ## Bundled Skills
 
