@@ -2126,3 +2126,134 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     }
   });
 });
+
+describe("CLI Hardening: Env URL Deactivation & Shutdown Hook Teardown", () => {
+  it("preserves config-file PostgreSQL fields when an explicit CLI field deactivates POSTGRES_URL", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-cfg-l1-${randomUUID()}-`));
+    const cfgPath = join(dir, "config.json");
+    try {
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          host: "cfg-host",
+          pgPort: 5433,
+          user: "cfg-user",
+          database: "cfg-db",
+        }),
+        "utf8",
+      );
+      const explicitKeys = new Set(["config", "host"]);
+      const merged = resolveCliOptionsWithConfigFile(
+        { config: cfgPath, host: "cli-host" },
+        (opt) => explicitKeys.has(opt),
+        {
+          POSTGRES_URL: "postgres://env-user:env-pass@env-host:5434/env-db",
+        },
+      );
+      expect(merged.host).toBe("cli-host");
+      expect(merged.pgPort).toBe(5433);
+      expect(merged.user).toBe("cfg-user");
+      expect(merged.database).toBe("cfg-db");
+
+      const withEnvPort = resolveCliOptionsWithConfigFile(
+        { config: cfgPath, host: "cli-host" },
+        (opt) => explicitKeys.has(opt),
+        {
+          POSTGRES_URL: "postgres://env-user:env-pass@env-host:5434/env-db",
+          PGPORT: "5435",
+        },
+      );
+      expect(withEnvPort.host).toBe("cli-host");
+      expect(withEnvPort.pgPort).toBeUndefined();
+      expect(withEnvPort.user).toBe("cfg-user");
+      expect(withEnvPort.database).toBe("cfg-db");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("preserves config-file PgBouncer fields when an explicit CLI field deactivates PGBOUNCER_URL", () => {
+    const dir = mkdtempSync(join(tmpdir(), `pg-mcp-pgb-l1-${randomUUID()}-`));
+    const cfgPath = join(dir, "config.json");
+    try {
+      writeFileSync(
+        cfgPath,
+        JSON.stringify({
+          pgbouncerHost: "cfg-pgb",
+          pgbouncerPort: 6433,
+          pgbouncerUser: "cfg-pgb-user",
+        }),
+        "utf8",
+      );
+      const explicitKeys = new Set(["config", "pgbouncerHost"]);
+      const merged = resolveCliOptionsWithConfigFile(
+        { config: cfgPath, pgbouncerHost: "cli-pgb" },
+        (opt) => explicitKeys.has(opt),
+        {
+          PGBOUNCER_URL: "postgres://env@env-pgb:6434/pgbouncer",
+        },
+      );
+      expect(merged.pgbouncerHost).toBe("cli-pgb");
+      expect(merged.pgbouncerPort).toBe(6433);
+      expect(merged.pgbouncerUser).toBe("cfg-pgb-user");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("continues HTTP teardown and exits with code 1 when adapter.setAuditLogger throws", async () => {
+    const setAuditInterceptor = vi.fn();
+    const setBackupManager = vi.fn();
+    const setSchemaChangeListener = vi.fn();
+    const disconnect = vi.fn().mockResolvedValue(undefined);
+    const flush = vi.fn().mockResolvedValue(undefined);
+    const closeAudit = vi.fn().mockResolvedValue(undefined);
+    const httpStop = vi.fn().mockResolvedValue(undefined);
+    const disposeSubs = vi.fn();
+
+    let exitCode: number | undefined;
+    let resolveExit!: () => void;
+    const exitPromise = new Promise<void>((resolve) => {
+      resolveExit = resolve;
+    });
+
+    const unregister = registerHttpSignalShutdown(
+      {
+        httpTransport: { stop: httpStop } as never,
+        activeSessionServers: new Set(),
+        adapter: {
+          setSchemaChangeListener,
+          setAuditLogger: () => {
+            throw new Error("audit hook detach failed");
+          },
+          setAuditInterceptor,
+          setBackupManager,
+          disconnect,
+        } as never,
+        auditLogger: { close: closeAudit } as never,
+        backupManager: { flush } as never,
+        systemDb: null,
+        systemDbInitPromise: null,
+        stopHealthPoller: null,
+        sharedSubscriptionManager: { dispose: disposeSubs } as never,
+      },
+      (code) => {
+        exitCode = code;
+        resolveExit();
+      },
+    );
+
+    try {
+      process.emit("SIGTERM");
+      await exitPromise;
+      expect(setAuditInterceptor).toHaveBeenCalledWith(null);
+      expect(setBackupManager).toHaveBeenCalledWith(null);
+      expect(flush).toHaveBeenCalledTimes(1);
+      expect(closeAudit).toHaveBeenCalledTimes(1);
+      expect(disconnect).toHaveBeenCalledTimes(1);
+      expect(exitCode).toBe(1);
+    } finally {
+      unregister();
+    }
+  });
+});

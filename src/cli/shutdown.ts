@@ -77,7 +77,13 @@ export function registerStdioSignalShutdown(
         });
       }
       onExit(exitCode);
-    })();
+    })().catch((error: unknown) => {
+      const rawMsg = error instanceof Error ? error.message : String(error);
+      logger.error("Unexpected error during stdio server shutdown", {
+        error: sanitizeLogText(rawMsg),
+      });
+      onExit(1);
+    });
   };
 
   process.on("SIGINT", shutdown);
@@ -117,10 +123,33 @@ export function runSyncHttpTeardown(
   }
 }
 
-function detachAdapterAuditHooks(adapter: PostgresAdapter): void {
-  if (typeof adapter.setAuditLogger === "function") adapter.setAuditLogger(null);
-  if (typeof adapter.setAuditInterceptor === "function") adapter.setAuditInterceptor(null);
-  if (typeof adapter.setBackupManager === "function") adapter.setBackupManager(null);
+// [INVARIANT]: Run after httpTransport.stop() and activeSessionServers drain, and before backupManager.flush()/auditLogger.close(),
+// so in-flight requests finish auditing while post-stop adapter calls cannot enqueue writes into closing sinks.
+function detachAdapterAuditHooks(
+  adapter: PostgresAdapter,
+  recordTeardownFailure: (step: string, error: unknown) => void,
+): void {
+  if (typeof adapter.setAuditLogger === "function") {
+    try {
+      adapter.setAuditLogger(null);
+    } catch (error: unknown) {
+      recordTeardownFailure("adapter.setAuditLogger", error);
+    }
+  }
+  if (typeof adapter.setAuditInterceptor === "function") {
+    try {
+      adapter.setAuditInterceptor(null);
+    } catch (error: unknown) {
+      recordTeardownFailure("adapter.setAuditInterceptor", error);
+    }
+  }
+  if (typeof adapter.setBackupManager === "function") {
+    try {
+      adapter.setBackupManager(null);
+    } catch (error: unknown) {
+      recordTeardownFailure("adapter.setBackupManager", error);
+    }
+  }
 }
 
 async function runHttpShutdownSequence(
@@ -157,7 +186,7 @@ async function runHttpShutdownSequence(
     recordTeardownFailure("activeSessionServers", error);
   }
 
-  detachAdapterAuditHooks(deps.adapter);
+  detachAdapterAuditHooks(deps.adapter, recordTeardownFailure);
 
   if (deps.backupManager) {
     try {
@@ -220,7 +249,13 @@ export function registerHttpSignalShutdown(
     shuttingDown = true;
     logger.info("Shutting down...");
 
-    void runHttpShutdownSequence(deps).then(onExit);
+    void runHttpShutdownSequence(deps).then(onExit, (error: unknown) => {
+      const rawMsg = error instanceof Error ? error.message : String(error);
+      logger.error("Unexpected error during HTTP server shutdown", {
+        error: sanitizeLogText(rawMsg),
+      });
+      onExit(1);
+    });
   };
 
   process.on("SIGINT", shutdown);

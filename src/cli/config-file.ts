@@ -137,29 +137,52 @@ const PASSWORD_FILE_KEYS: ReadonlySet<keyof ValidatedConfigFile> = new Set([
   "patroniPassword",
 ]);
 
+interface ActiveEnvUrls {
+  postgresUrlActive: boolean;
+  pgbouncerUrlActive: boolean;
+}
+
+function hasExplicitCliConnectionField(
+  keys: ReadonlySet<keyof ValidatedConfigFile>,
+  tlsKey: keyof ValidatedConfigFile,
+  isExplicitCliOption: (optionName: string) => boolean,
+): boolean {
+  for (const k of keys) {
+    if (k !== tlsKey && isExplicitCliOption(k)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function hasActiveEnvOverride(
   key: keyof ValidatedConfigFile,
   env: NodeJS.ProcessEnv,
   preserveEmptyPasswords = true,
   isHttpTransport = true,
+  activeEnvUrls: ActiveEnvUrls = {
+    postgresUrlActive: (env["POSTGRES_URL"] ?? "").trim() !== "",
+    pgbouncerUrlActive: (env["PGBOUNCER_URL"] ?? "").trim() !== "",
+  },
 ): boolean {
   // [INVARIANT]: buildStdioMetricsOptions and buildRedactedServerDump ignore MCP_HOST/HOST in stdio mode.
   if (key === "serverHost" && !isHttpTransport) {
     return false;
   }
-  // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file,
+  // POSTGRES_URL and PGBOUNCER_URL override individual connection keys from the config file
+  // only while active (i.e. not deactivated by an explicit CLI field flag),
   // except TLS flags (`ssl` / `pgbouncerSsl`), which layer additively over connection URLs.
   if (
     DB_CONNECTION_FILE_KEYS.has(key) &&
     key !== "ssl" &&
-    (env["POSTGRES_URL"] ?? "").trim() !== ""
+    activeEnvUrls.postgresUrlActive
   ) {
     return true;
   }
   if (
     PGBOUNCER_CONNECTION_FILE_KEYS.has(key) &&
     key !== "pgbouncerSsl" &&
-    (env["PGBOUNCER_URL"] ?? "").trim() !== ""
+    activeEnvUrls.pgbouncerUrlActive
   ) {
     return true;
   }
@@ -199,8 +222,18 @@ function hasNonTlsOverride(
   isExplicitCliOption: (optionName: string) => boolean,
   env: NodeJS.ProcessEnv,
 ): boolean {
+  // [INVARIANT]: Suppress env URL flags here so POSTGRES_URL/PGBOUNCER_URL do not masquerade as individual
+  // field overrides during config-file URL shadowing checks; URL-to-URL precedence uses OPTION_ENV_OVERRIDES.
+  const noEnvUrls: ActiveEnvUrls = {
+    postgresUrlActive: false,
+    pgbouncerUrlActive: false,
+  };
   for (const k of keys) {
-    if (k !== tlsKey && (isExplicitCliOption(k) || hasActiveEnvOverride(k, env, false))) {
+    if (
+      k !== tlsKey &&
+      (isExplicitCliOption(k) ||
+        hasActiveEnvOverride(k, env, false, true, noEnvUrls))
+    ) {
       return true;
     }
   }
@@ -211,6 +244,7 @@ function hasUrlShadowedByFieldOverride(
   key: keyof ValidatedConfigFile,
   isExplicitCliOption: (optionName: string) => boolean,
   env: NodeJS.ProcessEnv,
+  activeEnvUrls: ActiveEnvUrls,
 ): boolean {
   // URL-shadowing checks pass preserveEmptyPasswords=false so empty PGPASSWORD=""/PGBOUNCER_PASSWORD="" do not wipe a config-file URL.
   if (key === "postgres") {
@@ -222,14 +256,14 @@ function hasUrlShadowedByFieldOverride(
   if (
     PGBOUNCER_CONNECTION_FILE_KEYS.has(key) &&
     key !== "pgbouncerSsl" &&
-    (isExplicitCliOption("pgbouncer") || hasActiveEnvOverride("pgbouncer", env))
+    (isExplicitCliOption("pgbouncer") || activeEnvUrls.pgbouncerUrlActive)
   ) {
     return true;
   }
   if (
     DB_CONNECTION_FILE_KEYS.has(key) &&
     key !== "ssl" &&
-    (isExplicitCliOption("postgres") || hasActiveEnvOverride("postgres", env))
+    (isExplicitCliOption("postgres") || activeEnvUrls.postgresUrlActive)
   ) {
     return true;
   }
@@ -280,14 +314,43 @@ export function resolveCliOptionsWithConfigFile<T extends MergeableCliOptions>(
     .trim()
     .toLowerCase();
   const isHttpTransport = effectiveTransport === "http";
+  const activeEnvUrls: ActiveEnvUrls = {
+    postgresUrlActive:
+      (env["POSTGRES_URL"] ?? "").trim() !== "" &&
+      !hasExplicitCliConnectionField(
+        DB_CONNECTION_FILE_KEYS,
+        "ssl",
+        isExplicitCliOption,
+      ),
+    pgbouncerUrlActive:
+      (env["PGBOUNCER_URL"] ?? "").trim() !== "" &&
+      !hasExplicitCliConnectionField(
+        PGBOUNCER_CONNECTION_FILE_KEYS,
+        "pgbouncerSsl",
+        isExplicitCliOption,
+      ),
+  };
   const merged: T = { ...cliOptions };
 
   for (const key of CONFIG_FILE_KEYS) {
     const rawVal = fileConfig[key];
     if (rawVal === undefined) continue;
     if (isExplicitCliOption(key)) continue;
-    if (hasActiveEnvOverride(key, env, true, isHttpTransport)) continue;
-    if (hasUrlShadowedByFieldOverride(key, isExplicitCliOption, env)) continue;
+    if (
+      hasActiveEnvOverride(key, env, true, isHttpTransport, activeEnvUrls)
+    ) {
+      continue;
+    }
+    if (
+      hasUrlShadowedByFieldOverride(
+        key,
+        isExplicitCliOption,
+        env,
+        activeEnvUrls,
+      )
+    ) {
+      continue;
+    }
     Reflect.set(merged, key, normalizeFileValueForCli(key, rawVal));
   }
 
