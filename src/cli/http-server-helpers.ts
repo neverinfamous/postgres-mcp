@@ -20,6 +20,7 @@ import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 import {
+  detachAdapterAuditHooks,
   registerHttpSignalShutdown,
   runSyncHttpTeardown,
 } from "./shutdown.js";
@@ -206,9 +207,7 @@ export async function runHttpStartupRollback(
       logRollbackError("systemDbInitPromise", err);
     });
   }
-  deps.adapter.setAuditLogger(null);
-  deps.adapter.setAuditInterceptor(null);
-  deps.adapter.setBackupManager(null);
+  detachAdapterAuditHooks(deps.adapter, logRollbackError);
   if (deps.backupManager) {
     await deps.backupManager.flush().catch((err: unknown) => {
       logRollbackError("backupManager.flush", err);

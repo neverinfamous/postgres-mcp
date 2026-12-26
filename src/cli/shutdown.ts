@@ -125,7 +125,7 @@ export function runSyncHttpTeardown(
 
 // [INVARIANT]: Run after httpTransport.stop() and activeSessionServers drain, and before backupManager.flush()/auditLogger.close(),
 // so in-flight requests finish auditing while post-stop adapter calls cannot enqueue writes into closing sinks.
-function detachAdapterAuditHooks(
+export function detachAdapterAuditHooks(
   adapter: PostgresAdapter,
   recordTeardownFailure: (step: string, error: unknown) => void,
 ): void {

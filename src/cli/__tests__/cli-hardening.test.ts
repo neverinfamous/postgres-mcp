@@ -2256,4 +2256,42 @@ describe("CLI Hardening: Env URL Deactivation & Shutdown Hook Teardown", () => {
       unregister();
     }
   });
+
+  it("continues HTTP startup rollback when adapter.setAuditLogger throws", async () => {
+    const setAuditInterceptor = vi.fn();
+    const setBackupManager = vi.fn();
+    const setSchemaChangeListener = vi.fn();
+    const flush = vi.fn().mockResolvedValue(undefined);
+    const closeAudit = vi.fn().mockResolvedValue(undefined);
+    const systemDbClose = vi.fn();
+
+    await expect(
+      runHttpStartupRollback(
+        {
+          activeSessionServers: new Set(),
+          adapter: {
+            setSchemaChangeListener,
+            setAuditLogger: () => {
+              throw new Error("audit hook detach failed");
+            },
+            setAuditInterceptor,
+            setBackupManager,
+          } as never,
+          auditLogger: { close: closeAudit } as never,
+          backupManager: { flush } as never,
+          systemDb: { close: systemDbClose } as never,
+          systemDbInitPromise: null,
+          stopHealthPoller: null,
+          sharedSubscriptionManager: { dispose: vi.fn() } as never,
+        },
+        "HTTP startup cleanup",
+      ),
+    ).resolves.toBeUndefined();
+
+    expect(setAuditInterceptor).toHaveBeenCalledWith(null);
+    expect(setBackupManager).toHaveBeenCalledWith(null);
+    expect(flush).toHaveBeenCalledTimes(1);
+    expect(closeAudit).toHaveBeenCalledTimes(1);
+    expect(systemDbClose).toHaveBeenCalledTimes(1);
+  });
 });
