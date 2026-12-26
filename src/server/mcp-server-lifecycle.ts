@@ -202,11 +202,35 @@ export function initSubscriptionSubsystem(
     }
   } catch (err: unknown) {
     if (stopHealthPoller !== null) {
-      stopHealthPoller();
+      try {
+        stopHealthPoller();
+      } catch (cleanupErr: unknown) {
+        logger.error("Error stopping health poller during subscription init rollback", {
+          error: sanitizeLogText(
+            cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+          ),
+        });
+      }
     }
     if (ownsSubscriptionLifecycle) {
-      adapter.setSchemaChangeListener(null);
-      mgr.dispose();
+      try {
+        adapter.setSchemaChangeListener(null);
+      } catch (cleanupErr: unknown) {
+        logger.error("Error clearing schema change listener during subscription init rollback", {
+          error: sanitizeLogText(
+            cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+          ),
+        });
+      }
+      try {
+        mgr.dispose();
+      } catch (cleanupErr: unknown) {
+        logger.error("Error disposing subscription manager during subscription init rollback", {
+          error: sanitizeLogText(
+            cleanupErr instanceof Error ? cleanupErr.message : String(cleanupErr),
+          ),
+        });
+      }
     }
     throw err;
   }

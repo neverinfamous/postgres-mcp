@@ -30,6 +30,7 @@ import {
 import { getPostgresResources } from "../../adapters/postgresql/resources/index.js";
 import { parseToolFilter } from "../../filtering/tool-filter.js";
 import { runWithAuthContext } from "../../auth/auth-context.js";
+import { authorizeResourceRead } from "../../auth/scope-enforcement.js";
 import { insightsManager } from "../../utils/insights-manager.js";
 import { logger } from "../../utils/logger.js";
 import {
@@ -48,6 +49,7 @@ import {
 } from "../resources.js";
 import { registerMetricsResource } from "../observability.js";
 import { PostgresMcpServer } from "../mcp-server.js";
+import { initSubscriptionSubsystem } from "../mcp-server-lifecycle.js";
 import { metrics } from "../../observability/index.js";
 import type { DatabaseAdapter } from "../../adapters/database-adapter.js";
 import type { AuditLogger } from "../../audit/index.js";
@@ -1638,5 +1640,66 @@ describe("enforceHttpRpcScopeGuard", () => {
     } finally {
       subscriptionManager.dispose();
     }
+  });
+
+  it("isolates rollback steps in initSubscriptionSubsystem and rethrows the original error", () => {
+    const disposeSpy = vi.spyOn(SubscriptionManager.prototype, "dispose");
+    const errorLogSpy = vi.spyOn(logger, "error").mockImplementation(() => {});
+    const setListener = vi.fn((listener: unknown) => {
+      if (listener === null) {
+        throw new Error("listener clear boom");
+      }
+    });
+    const adapter = {
+      setSchemaChangeListener: setListener,
+      getConnectedDatabaseName: () => "postgres",
+    } as unknown as DatabaseAdapter;
+    const mcpServer = {
+      server: {
+        setRequestHandler: () => {
+          throw new Error("subscribe handler boom");
+        },
+      },
+    } as unknown as McpServer;
+
+    try {
+      expect(() =>
+        initSubscriptionSubsystem({
+          mcpServer,
+          adapter,
+          shared: undefined,
+          stateless: false,
+        }),
+      ).toThrow("subscribe handler boom");
+      expect(setListener).toHaveBeenCalledWith(null);
+      expect(disposeSpy).toHaveBeenCalledTimes(1);
+      expect(errorLogSpy).toHaveBeenCalledWith(
+        "Error clearing schema change listener during subscription init rollback",
+        expect.objectContaining({ error: "listener clear boom" }),
+      );
+    } finally {
+      disposeSpy.mockRestore();
+      errorLogSpy.mockRestore();
+    }
+  });
+
+  it("normalizes resource URI casing, trailing slashes, query, and fragment in authorizeResourceRead", () => {
+    const dbScoped = {
+      authenticated: true as const,
+      scopes: ["read", "db:appdb"],
+    };
+    const readOnly = {
+      authenticated: true as const,
+      scopes: ["read"],
+    };
+    expect(() =>
+      authorizeResourceRead(readOnly, "POSTGRES://Audit/?x=1#y", "appdb"),
+    ).toThrow(/admin|scope/i);
+    expect(() =>
+      authorizeResourceRead(dbScoped, "postgres://Activity/?x=1#y", "appdb"),
+    ).toThrow(/admin|scope/i);
+    expect(() =>
+      authorizeResourceRead(readOnly, "not a valid uri", "appdb"),
+    ).toThrow(/admin|scope/i);
   });
 });

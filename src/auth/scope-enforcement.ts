@@ -109,6 +109,42 @@ function readOptionalDbArg(
   return trimmed !== "" ? trimmed : undefined;
 }
 
+function authorizeDatabaseGranularScope(
+  scopes: string[],
+  toolName: string,
+  args: unknown,
+  connectedDatabase?: string,
+): void {
+  if (
+    connectedDatabase !== undefined &&
+    connectedDatabase !== "" &&
+    !hasDatabaseScope(scopes, connectedDatabase)
+  ) {
+    throw new InsufficientScopeError([`db:${connectedDatabase}`]);
+  }
+  // [INVARIANT]: Under db:{name} tokens, fail closed on unfiltered cluster tools, conflicting database/dbname aliases, or omitted DB filters.
+  if (UNFILTERED_CLUSTER_DB_TOOLS.has(toolName)) {
+    throw new InsufficientScopeError(["db:{name}"]);
+  }
+  const databaseArg = readOptionalDbArg(args, "database");
+  const dbnameArg = readOptionalDbArg(args, "dbname");
+  if (
+    databaseArg !== undefined &&
+    dbnameArg !== undefined &&
+    databaseArg !== dbnameArg
+  ) {
+    throw new InsufficientScopeError(["db:{name}"]);
+  }
+  const requestedDb = databaseArg ?? dbnameArg;
+  if (requestedDb !== undefined) {
+    if (!hasDatabaseScope(scopes, requestedDb)) {
+      throw new InsufficientScopeError([`db:${requestedDb}`]);
+    }
+  } else if (DB_FILTERABLE_CLUSTER_TOOLS.has(toolName)) {
+    throw new InsufficientScopeError(["db:{name}"]);
+  }
+}
+
 /**
  * Authorize an authenticated tool call against base (`read`/`write`/`admin`/`full`)
  * and granular (`db:{name}`, `schema:{name}`, `table:{schema}:{table}`) scopes.
@@ -145,34 +181,12 @@ export function authorizeToolCall(
 
   const granular = hasGranularPatterns(context.scopes);
   if (granular.hasDb) {
-    if (
-      connectedDatabase !== undefined &&
-      connectedDatabase !== "" &&
-      !hasDatabaseScope(context.scopes, connectedDatabase)
-    ) {
-      throw new InsufficientScopeError([`db:${connectedDatabase}`]);
-    }
-    // [INVARIANT]: Under db:{name} tokens, fail closed on unfiltered cluster tools, conflicting database/dbname aliases, or omitted DB filters.
-    if (UNFILTERED_CLUSTER_DB_TOOLS.has(toolName)) {
-      throw new InsufficientScopeError(["db:{name}"]);
-    }
-    const databaseArg = readOptionalDbArg(args, "database");
-    const dbnameArg = readOptionalDbArg(args, "dbname");
-    if (
-      databaseArg !== undefined &&
-      dbnameArg !== undefined &&
-      databaseArg !== dbnameArg
-    ) {
-      throw new InsufficientScopeError(["db:{name}"]);
-    }
-    const requestedDb = databaseArg ?? dbnameArg;
-    if (requestedDb !== undefined) {
-      if (!hasDatabaseScope(context.scopes, requestedDb)) {
-        throw new InsufficientScopeError([`db:${requestedDb}`]);
-      }
-    } else if (DB_FILTERABLE_CLUSTER_TOOLS.has(toolName)) {
-      throw new InsufficientScopeError(["db:{name}"]);
-    }
+    authorizeDatabaseGranularScope(
+      context.scopes,
+      toolName,
+      args,
+      connectedDatabase,
+    );
   }
 
   if (!granular.hasSchema && !granular.hasTable) {
@@ -199,6 +213,21 @@ export function authorizeToolCall(
   }
 }
 
+function normalizeResourceUriForScope(uri: string): string | null {
+  try {
+    const parsed = new URL(uri);
+    const protocol = parsed.protocol.toLowerCase();
+    const hostname = parsed.hostname.toLowerCase();
+    let pathname = parsed.pathname;
+    while (pathname.endsWith("/")) {
+      pathname = pathname.slice(0, -1);
+    }
+    return `${protocol}//${hostname}${pathname}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Authorize an MCP resource read (`postgres://audit` -> `admin`, all others -> `read`).
  * For non-`admin`/`full` tokens, `db:{name}` tokens must match `connectedDatabase`
@@ -214,9 +243,12 @@ export function authorizeResourceRead(
   if (!context.authenticated) {
     throw new TokenMissingError();
   }
-  const required = uri.startsWith("postgres://audit")
-    ? SCOPES.ADMIN
-    : SCOPES.READ;
+  const normalizedUri = normalizeResourceUriForScope(uri);
+  const isAuditUri =
+    normalizedUri === null ||
+    normalizedUri === "postgres://audit" ||
+    normalizedUri.startsWith("postgres://audit/");
+  const required = isAuditUri ? SCOPES.ADMIN : SCOPES.READ;
   if (!hasScope(context.scopes, required)) {
     throw new InsufficientScopeError([required]);
   }
@@ -235,15 +267,16 @@ export function authorizeResourceRead(
     ) {
       throw new InsufficientScopeError([`db:${connectedDatabase}`]);
     }
-    if (CLUSTER_WIDE_DB_RESOURCES.has(uri)) {
+    if (normalizedUri !== null && CLUSTER_WIDE_DB_RESOURCES.has(normalizedUri)) {
       throw new InsufficientScopeError([SCOPES.ADMIN]);
     }
   }
   if (
     (granular.hasSchema || granular.hasTable) &&
-    uri !== "postgres://help" &&
-    !uri.startsWith("postgres://help/") &&
-    !uri.startsWith("skill://")
+    normalizedUri !== "postgres://help" &&
+    (normalizedUri === null ||
+      (!normalizedUri.startsWith("postgres://help/") &&
+        !normalizedUri.startsWith("skill://")))
   ) {
     throw new InsufficientScopeError([SCOPES.ADMIN]);
   }
