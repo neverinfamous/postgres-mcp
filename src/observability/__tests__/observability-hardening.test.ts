@@ -16,7 +16,8 @@ import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../../utils/logger.js";
 import { metrics, MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
-import { ToolMetric } from "../models.js";
+import { ToolMetric, HttpErrorMetric } from "../models.js";
+import { buildPoolSnapshot } from "../metrics-helpers.js";
 import { JsonlDeltaLoader } from "../jsonl-loader.js";
 import { attachHttpMetricsListener } from "../../transports/http/metrics-endpoint.js";
 import { redactPgSqlLiterals, redactSensitiveValue } from "../../utils/log-sanitizer.js";
@@ -674,6 +675,66 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         { remaining: 2 },
       );
       expect(objRedacted).toEqual([{ k: "1" }, "[TRUNCATED]"]);
+    });
+
+    it("emits a single summary warning per poll for malformed JSONL delta lines without throwing", () => {
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const dir = mkdtempSync(join(tmpdir(), "pg-mcp-jsonl-bad-"));
+      try {
+        const jsonlPath = join(dir, "mcp-audit.jsonl");
+        writeFileSync(jsonlPath, "{bad-1\n{bad-2\n{bad-3\n", "utf8");
+        const loader = new JsonlDeltaLoader(jsonlPath, [dir]);
+        expect(loader.readNewEntries()).toEqual([]);
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Skipped malformed JSONL audit delta line(s)",
+          expect.objectContaining({
+            module: "SERVER",
+            code: "JSONL_PARSE_ERROR",
+            skippedCount: 3,
+          }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("clamps non-finite/negative pool stats and ignores invalid HTTP status codes", () => {
+      const snap = buildPoolSnapshot({
+        total: Number.NaN,
+        active: Number.POSITIVE_INFINITY,
+        idle: -3,
+        waiting: 2.9,
+        totalQueries: -10,
+        connectionErrors: Number.NaN,
+      });
+      expect(snap).toEqual({
+        total: 0,
+        active: 0,
+        idle: 0,
+        waiting: 2,
+        utilizationRatio: 0,
+        totalQueries: 0,
+        connectionErrors: 0,
+      });
+
+      const httpErr = new HttpErrorMetric();
+      httpErr.record(Number.NaN);
+      httpErr.record(0);
+      httpErr.record(99);
+      httpErr.record(600);
+      httpErr.record(500.5);
+      httpErr.record(503);
+      expect([...httpErr.getSnapshot().entries()]).toEqual([[503, 1]]);
+    });
+
+    it("enforces MAX_REDACT_NODES budget on wide plain objects in redactSensitiveValue", () => {
+      const wide = { a: "1", b: "2", c: "3", d: "4" };
+      const redacted = redactSensitiveValue(wide, 0, new WeakSet(), {
+        remaining: 3,
+      }) as Record<string, unknown>;
+      expect(redacted).toEqual({ a: "1", b: "2", _truncated: "[TRUNCATED]" });
     });
   });
 });

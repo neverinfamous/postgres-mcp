@@ -12,7 +12,7 @@
 import { type BigIntStats, constants as fsConstants } from "node:fs";
 import { lstat, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { isEnoentError, safeChmod } from "./backup-io.js";
+import { chmodDirNoFollow, isEnoentError } from "./backup-io.js";
 import { parseAuditEntry, serializeAuditLine } from "./logger-codec.js";
 import {
   filterAndPaginateAuditEntries,
@@ -41,8 +41,23 @@ async function ensurePrivateFileMode(
   if (process.platform === "win32" || (mode & 0o777) === 0o600) return;
   try {
     await fh.chmod(0o600);
-  } catch {
-    // Non-fatal: best-effort permission tightening on pre-existing files
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      typeof err.code === "string"
+        ? err.code
+        : undefined;
+    if (code !== "ENOSYS" && code !== "EINVAL") {
+      logger.warn("Failed to tighten audit log permissions to 0600", {
+        module: "SERVER",
+        code: code ?? "CHMOD_ERROR",
+        error: sanitizeLogText(
+          err instanceof Error ? err.message : String(err),
+        ),
+      });
+    }
   }
 }
 
@@ -355,7 +370,7 @@ export class AuditLogger {
     await this.assertNotSymlink(dirPath, true);
     try {
       await mkdir(dirPath, { recursive: true, mode: 0o700 });
-      await safeChmod(dirPath, 0o700);
+      await chmodDirNoFollow(dirPath, 0o700);
       this.dirEnsured = true;
     } catch (error: unknown) {
       this.dirEnsured = false;

@@ -702,6 +702,7 @@ describe("HttpTransport", () => {
 
       expect(res.writeHead).toHaveBeenCalledWith(200, {
         "Content-Type": "application/json",
+        "Content-Length": expect.any(Number),
       });
     });
   });

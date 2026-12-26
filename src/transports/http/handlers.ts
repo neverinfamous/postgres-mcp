@@ -35,18 +35,16 @@ export function handleHealthCheck(
   oauthEnabled: boolean,
   isHead = false,
 ): void {
-  res.writeHead(200, { "Content-Type": "application/json" });
-  if (isHead) {
-    res.end();
-    return;
-  }
-  res.end(
-    JSON.stringify({
-      status: "healthy",
-      timestamp: new Date().toISOString(),
-      oauthEnabled,
-    }),
-  );
+  const body = JSON.stringify({
+    status: "healthy",
+    timestamp: new Date().toISOString(),
+    oauthEnabled,
+  });
+  res.writeHead(200, {
+    "Content-Type": "application/json",
+    "Content-Length": Buffer.byteLength(body, "utf8"),
+  });
+  res.end(isHead ? undefined : body);
 }
 
 /**

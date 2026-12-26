@@ -4,8 +4,11 @@
  * DDL, volume metadata, and sample-data capture helpers used by BackupManager.
  */
 
-import type { SnapshotQueryAdapter } from "./backup-manager.js";
-import type { SnapshotContent, SnapshotMetadata } from "./types.js";
+import type {
+  SnapshotContent,
+  SnapshotMetadata,
+  SnapshotQueryAdapter,
+} from "./types.js";
 import {
   asNullableNumber,
   asNumber,
@@ -419,4 +422,40 @@ export async function buildSchemaDropDdl(
     ddl += "-- Could not enumerate schema objects\n";
   }
   return ddl;
+}
+
+/**
+ * Split a `schema.table` identifier respecting double-quoted segments and `""` escapes.
+ * Returns `null` when the input is unqualified or malformed (multiple dots / empty segment).
+ */
+export function splitBalancedSchemaTable(
+  raw: string,
+): { schema: string; table: string } | null {
+  const trimmed = raw.trim();
+  let inQuotes = false;
+  let dotIdx = -1;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (ch === '"') {
+      if (inQuotes && trimmed[i + 1] === '"') {
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === "." && !inQuotes) {
+      if (dotIdx !== -1) return null;
+      dotIdx = i;
+    }
+  }
+  if (inQuotes || dotIdx <= 0 || dotIdx >= trimmed.length - 1) return null;
+  const unquote = (part: string): string => {
+    const p = part.trim();
+    if (p.length >= 2 && p.startsWith('"') && p.endsWith('"')) {
+      return p.slice(1, -1).replace(/""/g, '"');
+    }
+    return p;
+  };
+  const schema = unquote(trimmed.slice(0, dotIdx));
+  const table = unquote(trimmed.slice(dotIdx + 1));
+  return schema !== "" && table !== "" ? { schema, table } : null;
 }

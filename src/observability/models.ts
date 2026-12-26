@@ -279,6 +279,9 @@ export class HttpErrorMetric {
   private readonly counts = new Map<number, number>();
 
   record(statusCode: number): void {
+    if (!Number.isInteger(statusCode) || statusCode < 100 || statusCode > 599) {
+      return;
+    }
     this.counts.set(statusCode, (this.counts.get(statusCode) ?? 0) + 1);
   }
 

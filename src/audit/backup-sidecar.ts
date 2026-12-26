@@ -76,6 +76,34 @@ export async function safeChmod(
 }
 
 /**
+ * Tighten directory permissions using an `O_DIRECTORY | O_NOFOLLOW` descriptor
+ * so POSIX callers cannot follow a symlink swapped between `lstat` and `chmod`.
+ */
+export async function chmodDirNoFollow(
+  dirPath: string,
+  mode: number,
+): Promise<void> {
+  if (process.platform === "win32") return;
+  const flags =
+    fsConstants.O_RDONLY |
+    (fsConstants.O_DIRECTORY ?? 0) |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  try {
+    const fh = await open(dirPath, flags);
+    try {
+      const st = await fh.stat();
+      if (!st.isDirectory()) return;
+      await fh.chmod(mode);
+    } finally {
+      await fh.close();
+    }
+  } catch (err: unknown) {
+    if (hasErrorCode(err, "ENOSYS") || hasErrorCode(err, "EINVAL")) return;
+    logSnapshotIoWarning("chmod directory", dirPath, err);
+  }
+}
+
+/**
  * Read a regular file up to `maxBytes` without following symlinks.
  * [BOUNDARY]: Callers must validate `filePath` with `assertSafeIoPath()` against `ALLOWED_IO_ROOTS` before invoking.
  * [INVARIANT]: Uses `O_NOFOLLOW` when supported (falling back to `lstat` + `dev`/`ino` check on Windows where `O_NOFOLLOW === 0`); returns `null` on symlink, non-file, oversized file, or `ENOENT` when `allowEnoent` is true.
@@ -286,6 +314,7 @@ export async function writeSnapshotMetadataSidecar(
       await fh.close();
     }
     await rename(tmpMetaPath, metaPath);
+    createdTmp = false;
   } catch (err: unknown) {
     if (createdTmp) {
       await unlink(tmpMetaPath).catch((cleanupErr: unknown) => {

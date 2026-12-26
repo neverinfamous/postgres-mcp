@@ -150,6 +150,9 @@ function redactObjectProperty(
         budget.remaining--;
         out.push(redactSqlString(item));
       } else {
+        if (item === null || typeof item !== "object") {
+          budget.remaining--;
+        }
         out.push(redactSensitiveValue(item, depth + 1, seen, budget));
       }
     }
@@ -175,6 +178,10 @@ export function redactSensitiveValue(
     return value.toString();
   }
   if (isUint8Array(value)) {
+    if (budget.remaining <= 0) {
+      return "[TRUNCATED]";
+    }
+    budget.remaining--;
     return `[Binary ${String(value.byteLength)} bytes]`;
   }
   if (value === null || typeof value !== "object") {
@@ -208,11 +215,20 @@ export function redactSensitiveValue(
     }
     // Safe plain object: __proto__, constructor, and prototype are explicitly skipped below.
     const out: Record<string, unknown> = {};
+    let processed = 0;
     for (const [key, val] of Object.entries(value)) {
       if (key === "__proto__" || key === "constructor" || key === "prototype") {
         continue;
       }
+      if (processed > 0 && budget.remaining <= 0) {
+        out["_truncated"] = "[TRUNCATED]";
+        break;
+      }
+      if (val === null || typeof val !== "object") {
+        budget.remaining--;
+      }
       out[key] = redactObjectProperty(key, val, depth, seen, budget);
+      processed++;
     }
     return out;
   } finally {

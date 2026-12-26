@@ -330,6 +330,45 @@ async function initializeStreamableSession(
   );
 }
 
+async function dispatchPostSessionRequest(
+  sessionId: string | undefined,
+  body: unknown,
+  req: IncomingMessage,
+  res: ServerResponse,
+  transports: Map<string, NodeStreamableHTTPServerTransport>,
+  onConnect?: (transport: Transport) => void | Promise<void>,
+  sessionManager?: StreamableSessionManager,
+): Promise<void> {
+  if (sessionId) {
+    const existing = transports.get(sessionId);
+    if (existing) {
+      await dispatchTrackedSessionRequest(
+        sessionId,
+        existing,
+        req,
+        res,
+        sessionManager,
+        body,
+      );
+      return;
+    }
+  }
+
+  if (!sessionId && isInitializeRequest(body)) {
+    await initializeStreamableSession(
+      req,
+      res,
+      body,
+      transports,
+      onConnect,
+      sessionManager,
+    );
+    return;
+  }
+
+  writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
+}
+
 /**
  * Handle Streamable HTTP requests on `/mcp`.
  */
@@ -379,32 +418,13 @@ export async function handleStreamableRequest(
     return;
   }
 
-  if (sessionId) {
-    const existing = transports.get(sessionId);
-    if (existing) {
-      await dispatchTrackedSessionRequest(
-        sessionId,
-        existing,
-        req,
-        res,
-        sessionManager,
-        body,
-      );
-      return;
-    }
-  }
-
-  if (!sessionId && isInitializeRequest(body)) {
-    await initializeStreamableSession(
-      req,
-      res,
-      body,
-      transports,
-      onConnect,
-      sessionManager,
-    );
-    return;
-  }
-
-  writeJsonRpcError(res, 400, -32000, "Bad Request: No valid session ID provided");
+  await dispatchPostSessionRequest(
+    sessionId,
+    body,
+    req,
+    res,
+    transports,
+    onConnect,
+    sessionManager,
+  );
 }

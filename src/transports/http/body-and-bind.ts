@@ -251,6 +251,17 @@ function parseAndValidateBody(chunks: readonly Buffer[]): unknown {
   return parsed;
 }
 
+function writePayloadTooLarge(res: ServerResponse, maxBodySize: number): void {
+  if (res.headersSent) return;
+  res.writeHead(413, { "Content-Type": "application/json" });
+  res.end(
+    JSON.stringify({
+      error: "payload_too_large",
+      error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
+    }),
+  );
+}
+
 /**
  * Read and parse JSON body from an incoming request.
  * Returns undefined for GET/DELETE/OPTIONS (no body expected).
@@ -293,15 +304,7 @@ export async function readBody(
       if (receivedBytes > maxBodySize) {
         limitExceeded = true;
         req.destroy();
-        if (!res.headersSent) {
-          res.writeHead(413, { "Content-Type": "application/json" });
-          res.end(
-            JSON.stringify({
-              error: "payload_too_large",
-              error_description: `Request body exceeds maximum size of ${String(maxBodySize)} bytes.`,
-            }),
-          );
-        }
+        writePayloadTooLarge(res, maxBodySize);
         settleReject(new BodyReadError("payload_too_large", "Payload too large"));
         return;
       }

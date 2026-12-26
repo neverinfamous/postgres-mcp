@@ -22,6 +22,7 @@ import {
   captureTableData,
   captureVolumeMetadata,
   resolveSnapshotTarget,
+  splitBalancedSchemaTable,
 } from "./backup-capture.js";
 
 import {
@@ -40,67 +41,16 @@ import type {
   BackupConfig,
   SnapshotContent,
   SnapshotMetadata,
+  SnapshotQueryAdapter,
 } from "./types.js";
-/**
- * Split a `schema.table` identifier respecting double-quoted segments and `""` escapes.
- * Returns `null` when the input is unqualified or malformed (multiple dots / empty segment).
- */
-function splitBalancedSchemaTable(
-  raw: string,
-): { schema: string; table: string } | null {
-  const trimmed = raw.trim();
-  let inQuotes = false;
-  let dotIdx = -1;
-  for (let i = 0; i < trimmed.length; i++) {
-    const ch = trimmed[i];
-    if (ch === '"') {
-      if (inQuotes && trimmed[i + 1] === '"') {
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === "." && !inQuotes) {
-      if (dotIdx !== -1) return null;
-      dotIdx = i;
-    }
-  }
-  if (inQuotes || dotIdx <= 0 || dotIdx >= trimmed.length - 1) return null;
-  const unquote = (part: string): string => {
-    const p = part.trim();
-    if (p.length >= 2 && p.startsWith('"') && p.endsWith('"')) {
-      return p.slice(1, -1).replace(/""/g, '"');
-    }
-    return p;
-  };
-  const schema = unquote(trimmed.slice(0, dotIdx));
-  const table = unquote(trimmed.slice(dotIdx + 1));
-  return schema !== "" && table !== "" ? { schema, table } : null;
-}
+
+export type { SnapshotQueryAdapter } from "./types.js";
 
 function warnBackupError(op: string, error: unknown): void {
   const msg = error instanceof Error ? error.message : String(error);
   process.stderr.write(
     `[postgres-mcp] BackupManager.${op} failed: ${sanitizeLogText(msg)}\n`,
   );
-}
-
-export interface SnapshotQueryAdapter {
-  executeQuery(
-    sql: string,
-    params?: unknown[],
-  ): Promise<{ rows?: Record<string, unknown>[] }>;
-  describeTable(
-    table: string,
-    schema?: string,
-  ): Promise<{
-    columns?: {
-      name: string;
-      type: string;
-      nullable: boolean;
-      defaultValue?: unknown;
-    }[];
-    primaryKey?: string[] | null;
-  }>;
 }
 
 const CLEANUP_COOLDOWN_MS = 60_000;

@@ -20,6 +20,8 @@ import {
   readSync,
 } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
+import { logger } from "../utils/logger.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import { asNumber, asOptionalString, asString, isRecord } from "../utils/type-guards.js";
 
@@ -36,13 +38,25 @@ export interface JsonlMetricDelta {
   errorCategory: string | undefined;
 }
 
-function parseJsonlDeltaLine(line: string): JsonlMetricDelta | null {
+interface ParseStats {
+  skippedCount: number;
+  firstError?: string;
+}
+
+function parseJsonlDeltaLine(
+  line: string,
+  parseStats: ParseStats,
+): JsonlMetricDelta | null {
   const trimmed = line.trim();
   if (trimmed.length === 0 || trimmed.length > MAX_LINE_CHARS) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
-  } catch {
+  } catch (err: unknown) {
+    parseStats.skippedCount++;
+    parseStats.firstError ??= sanitizeLogText(
+      err instanceof Error ? err.message : String(err),
+    );
     return null;
   }
   if (!isRecord(parsed)) return null;
@@ -69,7 +83,7 @@ export class JsonlDeltaLoader {
   private readonly filePath: string;
   private readonly allowedIoRoots: readonly string[] | undefined;
   private byteOffset = 0;
-  private lastIno: number | bigint | null = null;
+  private lastIno: bigint | null = null;
   private trailingPartial = "";
   private discardingOversizedLine = false;
   private decoder = new StringDecoder("utf8");
@@ -141,6 +155,7 @@ export class JsonlDeltaLoader {
       );
       const buf = Buffer.allocUnsafe(Math.min(READ_CHUNK_BYTES, maxToRead));
       const entries: JsonlMetricDelta[] = [];
+      const parseStats: ParseStats = { skippedCount: 0 };
       let remaining = maxToRead;
       while (remaining > 0) {
         const toRead = Math.min(buf.length, remaining);
@@ -151,7 +166,16 @@ export class JsonlDeltaLoader {
         this.consumeDecodedChunk(
           this.decoder.write(buf.subarray(0, bytesRead)),
           entries,
+          parseStats,
         );
+      }
+      if (parseStats.skippedCount > 0) {
+        logger.warn("Skipped malformed JSONL audit delta line(s)", {
+          module: "SERVER",
+          code: "JSONL_PARSE_ERROR",
+          skippedCount: parseStats.skippedCount,
+          error: parseStats.firstError,
+        });
       }
       return entries;
     } finally {
@@ -162,6 +186,7 @@ export class JsonlDeltaLoader {
   private consumeDecodedChunk(
     chunk: string,
     entries: JsonlMetricDelta[],
+    parseStats: ParseStats,
   ): void {
     if (chunk === "") return;
     let start = 0;
@@ -180,7 +205,7 @@ export class JsonlDeltaLoader {
           ? this.trailingPartial + segment
           : segment;
       this.trailingPartial = "";
-      const parsed = parseJsonlDeltaLine(line);
+      const parsed = parseJsonlDeltaLine(line, parseStats);
       if (parsed !== null) entries.push(parsed);
       start = nlIdx + 1;
       nlIdx = chunk.indexOf("\n", start);

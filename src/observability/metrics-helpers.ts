@@ -18,22 +18,29 @@ import type {
 
 const MAX_LOCAL_REQUEST_IDS = 10_000;
 
+function clampNonNegativeInt(v: number | undefined): number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0
+    ? Math.trunc(v)
+    : 0;
+}
+
 export function buildPoolSnapshot(
   stats: PoolStats | null,
 ): PoolMetricSummary | null {
   if (stats === null) return null;
-  const utilizationRatio =
-    stats.total > 0
-      ? Math.round((stats.active / stats.total) * 10_000) / 10_000
-      : 0;
+  const total = clampNonNegativeInt(stats.total);
+  const active = clampNonNegativeInt(stats.active);
+  const rawRatio =
+    total > 0 ? Math.round((active / total) * 10_000) / 10_000 : 0;
+  const utilizationRatio = Number.isFinite(rawRatio) ? rawRatio : 0;
   return {
-    total: stats.total,
-    active: stats.active,
-    idle: stats.idle,
-    waiting: stats.waiting,
+    total,
+    active,
+    idle: clampNonNegativeInt(stats.idle),
+    waiting: clampNonNegativeInt(stats.waiting),
     utilizationRatio,
-    totalQueries: stats.totalQueries,
-    connectionErrors: stats.connectionErrors ?? 0,
+    totalQueries: clampNonNegativeInt(stats.totalQueries),
+    connectionErrors: clampNonNegativeInt(stats.connectionErrors),
   };
 }
 

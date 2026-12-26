@@ -169,3 +169,23 @@ export const DEFAULT_AUDIT_BACKUP_MAX_AGE_DAYS = 30;
 
 /** Default maximum number of snapshots to retain. */
 export const DEFAULT_AUDIT_BACKUP_MAX_COUNT = 1_000;
+
+/** Minimal query/metadata interface required by BackupManager and capture helpers. */
+export interface SnapshotQueryAdapter {
+  executeQuery(
+    sql: string,
+    params?: unknown[],
+  ): Promise<{ rows?: Record<string, unknown>[] }>;
+  describeTable(
+    table: string,
+    schema?: string,
+  ): Promise<{
+    columns?: {
+      name: string;
+      type: string;
+      nullable: boolean;
+      defaultValue?: unknown;
+    }[];
+    primaryKey?: string[] | null;
+  }>;
+}

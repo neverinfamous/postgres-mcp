@@ -157,13 +157,22 @@
             "display_type": "line",
             "formulas": [
               { "alias": "User CPU (s)", "formula": "ucpu" },
-              { "alias": "Sys CPU (s)", "formula": "scpu" },
+              { "alias": "Sys CPU (s)", "formula": "scpu" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "ucpu", "query": "sum:postgresql.kcache.user_cpu_seconds{$scope}.as_rate()" },
+              { "data_source": "metrics", "name": "scpu", "query": "sum:postgresql.kcache.system_cpu_seconds{$scope}.as_rate()" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
               { "alias": "Phys Read Bytes", "formula": "pread" },
               { "alias": "Phys Write Bytes", "formula": "pwrite" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "ucpu", "query": "sum:postgresql.kcache.user_cpu_seconds{$scope}.as_rate()" },
-              { "data_source": "metrics", "name": "scpu", "query": "sum:postgresql.kcache.system_cpu_seconds{$scope}.as_rate()" },
               { "data_source": "metrics", "name": "pread", "query": "sum:postgresql.kcache.physical_read_bytes{$scope}.as_rate()" },
               { "data_source": "metrics", "name": "pwrite", "query": "sum:postgresql.kcache.physical_write_bytes{$scope}.as_rate()" }
             ]
@@ -182,12 +191,21 @@
             "response_format": "timeseries",
             "display_type": "line",
             "formulas": [
-              { "alias": "WAL Bytes/s", "formula": "wal_bytes" },
+              { "alias": "WAL Bytes/s", "formula": "wal_bytes" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "wal_bytes", "query": "sum:postgresql.wal_ext.bytes{$scope}.as_rate()" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
               { "alias": "Checkpointer Buffers", "formula": "chk_buf" },
               { "alias": "WAL FPI/s", "formula": "wal_fpi" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "wal_bytes", "query": "sum:postgresql.wal_ext.bytes{$scope}.as_rate()" },
               { "data_source": "metrics", "name": "chk_buf", "query": "sum:postgresql.checkpointer_ext.buffers_written{$scope}.as_rate()" },
               { "data_source": "metrics", "name": "wal_fpi", "query": "sum:postgresql.wal_ext.fpi{$scope}.as_rate()" }
             ]
@@ -282,11 +300,20 @@
             "response_format": "timeseries",
             "display_type": "line",
             "formulas": [
-              { "alias": "Replication Delay (s)", "formula": "delay" },
+              { "alias": "Replication Delay (s)", "formula": "delay" }
+            ],
+            "queries": [
+              { "data_source": "metrics", "name": "delay", "query": "max:postgresql.replication_delay{$scope}" }
+            ]
+          },
+          {
+            "response_format": "timeseries",
+            "display_type": "line",
+            "on_right_yaxis": true,
+            "formulas": [
               { "alias": "Max Slot Retained WAL (bytes)", "formula": "wal" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "delay", "query": "max:postgresql.replication_delay{$scope}" },
               { "data_source": "metrics", "name": "wal", "query": "max:postgresql.health_ext.max_slot_retained_wal_bytes{$scope}" }
             ]
           }

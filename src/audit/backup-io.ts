@@ -26,6 +26,7 @@ import {
 import {
   assertSafeSnapshotFilename,
   getSnapshotMetaPath,
+  chmodDirNoFollow,
   isEnoentError,
   logSnapshotIoWarning,
   readBoundedNoFollowFile,
@@ -39,6 +40,7 @@ import type { SnapshotContent } from "./types.js";
 export {
   assertSafeSnapshotFilename,
   getSnapshotMetaPath,
+  chmodDirNoFollow,
   isEnoentError,
   readSnapshotMetadataSidecar,
   safeChmod,
@@ -76,7 +78,7 @@ export async function ensureSnapshotDirectory(
     );
   }
   await mkdir(snapshotDir, { recursive: true, mode: 0o700 });
-  await safeChmod(snapshotDir, 0o700);
+  await chmodDirNoFollow(snapshotDir, 0o700);
 }
 
 export async function readDecompressedSnapshotFile(
@@ -155,6 +157,7 @@ export async function queueCompressedSnapshotWrite(
         await fh.close();
       }
       await rename(tmpPath, filePath);
+      createdTmp = false;
       await writeSnapshotMetadataSidecar(
         filePath,
         content.metadata,

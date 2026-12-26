@@ -274,6 +274,9 @@ services:
     image: grafana/alloy:v1.23.0
     container_name: pg-obs-alloy
     restart: unless-stopped
+    depends_on:
+      - loki
+      - prometheus
     ports:
       - "127.0.0.1:4317:4317"
       - "127.0.0.1:4318:4318"
