@@ -586,5 +586,76 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         warnSpy.mockRestore();
       }
     });
+
+    it("syncs sibling audit_logs rows on dirty non-tool flush when maxSeenAuditId is 0", () => {
+      const siblingRow = {
+        id: 1,
+        requestId: "sibling-req-1",
+        tool: "pg_list_tables",
+        durationMs: 12,
+        success: true,
+        inputTokens: 5,
+        outputTokens: 15,
+        errorCategory: undefined,
+      };
+      const callOrder: string[] = [];
+      let persistedMaxAuditId = -1;
+      const fakeDb = {
+        isReady: () => true,
+        loadLatestMetricsSnapshot: () => ({
+          tools: [],
+          resources: [],
+          cache: null,
+          maxAuditId: 0,
+        }),
+        queryAuditDeltaRows: (sinceId: number) => {
+          callOrder.push(`query:${String(sinceId)}`);
+          return sinceId === 0 ? [siblingRow] : [];
+        },
+        saveMetricsSnapshot: (
+          _tools: Map<string, unknown>,
+          _resources: Map<string, unknown>,
+          _cache: unknown,
+          maxAuditId: number,
+        ) => {
+          callOrder.push(`save:${String(maxAuditId)}`);
+          persistedMaxAuditId = maxAuditId;
+        },
+      };
+
+      const reg = new MetricsRegistry();
+      reg.setSystemDb(fakeDb as unknown as SystemDb);
+      // Record a non-tool mutation (cache hit) so dirtyVersion !== lastFlushedVersion while maxSeenAuditId === 0.
+      reg.recordCacheHit();
+      reg.flushToDb();
+      reg.close();
+
+      expect(callOrder[0]).toBe("query:0");
+      expect(persistedMaxAuditId).toBe(1);
+      expect(reg.getSummary().tools["pg_list_tables"]?.calls).toBe(1);
+    });
+
+    it("enforces node budget on SQL statements string arrays in redactSensitiveValue", () => {
+      const budget = { remaining: 3 };
+      const redacted = redactSensitiveValue(
+        {
+          statements: [
+            "SELECT 'secret-1'",
+            "SELECT 'secret-2'",
+            "SELECT 'secret-3'",
+            "SELECT 'secret-4'",
+          ],
+        },
+        0,
+        new WeakSet(),
+        budget,
+      ) as { statements: string[] };
+
+      expect(redacted.statements).toEqual([
+        "SELECT '***'",
+        "SELECT '***'",
+        "[TRUNCATED]",
+      ]);
+    });
   });
 });

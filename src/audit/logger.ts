@@ -15,6 +15,7 @@ import { dirname, resolve } from "node:path";
 import { isEnoentError, safeChmod } from "./backup-io.js";
 import { parseAuditEntry, serializeAuditLine } from "./logger-codec.js";
 import {
+  filterAndPaginateAuditEntries,
   readRecentAuditJsonl,
   readRecentAuditJsonlWithMeta,
 } from "./logger-tail.js";
@@ -447,42 +448,10 @@ export class AuditLogger {
       assertNotSymlink: (p) => this.assertNotSymlink(p),
       parseAuditEntry,
     });
-    const recentEntries = [...tailRes.entries].reverse();
-    const tailTruncated = tailRes.tailTruncated;
-    const needle = filters.search?.toLowerCase();
-    const matched = recentEntries.filter((e) => {
-      if (filters.tool && e.tool !== filters.tool) return false;
-      if (filters.category && e.category !== filters.category) return false;
-      if (filters.success !== undefined && e.success !== filters.success) {
-        return false;
-      }
-      if (filters.requestId && e.requestId !== filters.requestId) return false;
-      if (filters.fromTimestamp && e.timestamp < filters.fromTimestamp) {
-        return false;
-      }
-      if (filters.toTimestamp && e.timestamp > filters.toTimestamp) return false;
-      if (needle) {
-        const hay = `${e.tool} ${e.error ?? ""} ${e.args ? JSON.stringify(e.args) : ""}`.toLowerCase();
-        if (!hay.includes(needle)) return false;
-      }
-      return true;
-    });
-    const rawLimit =
-      typeof filters.limit === "number" && Number.isFinite(filters.limit)
-        ? filters.limit
-        : 50;
-    const rawOffset =
-      typeof filters.offset === "number" && Number.isFinite(filters.offset)
-        ? filters.offset
-        : 0;
-    const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), 1000);
-    const offset = Math.max(0, Math.trunc(rawOffset));
-    const truncated = tailTruncated || recentEntries.length >= 1000;
-    return {
-      entries: matched.slice(offset, offset + limit),
-      totalCount: matched.length,
-      source: "jsonl",
-      truncated,
-    };
+    return filterAndPaginateAuditEntries(
+      tailRes.entries,
+      tailRes.tailTruncated,
+      filters,
+    );
   }
 }

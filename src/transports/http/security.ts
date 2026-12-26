@@ -224,6 +224,23 @@ function getDefaultRateLimitMax(): number {
   return cachedRateLimitMax;
 }
 
+function evictRateLimitCapacity(
+  rateLimitMap: Map<string, RateLimitEntry>,
+  now: number,
+): void {
+  for (const [ip, existing] of rateLimitMap) {
+    if (now >= existing.resetTime) {
+      rateLimitMap.delete(ip);
+    } else {
+      break;
+    }
+  }
+  if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
+    const oldestIp = rateLimitMap.keys().next().value;
+    if (oldestIp !== undefined) rateLimitMap.delete(oldestIp);
+  }
+}
+
 /**
  * Check rate limit for a request (capped at 10,000 tracked IPs).
  */
@@ -260,17 +277,7 @@ export function checkRateLimit(
       // Delete before re-insert so Map insertion order stays monotonic with resetTime.
       rateLimitMap.delete(clientIp);
     } else if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
-      for (const [ip, existing] of rateLimitMap) {
-        if (now >= existing.resetTime) {
-          rateLimitMap.delete(ip);
-        } else {
-          break;
-        }
-      }
-      if (rateLimitMap.size >= MAX_RATE_LIMIT_IPS) {
-        const oldestIp = rateLimitMap.keys().next().value;
-        if (oldestIp !== undefined) rateLimitMap.delete(oldestIp);
-      }
+      evictRateLimitCapacity(rateLimitMap, now);
     }
     rateLimitMap.set(clientIp, { count: 1, resetTime: now + windowMs });
     return { allowed: true };

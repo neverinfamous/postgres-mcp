@@ -288,6 +288,44 @@ function createMetricsRateLimiter(hostConfig: HttpTransportConfig): {
   };
 }
 
+function handleStdioMetricsRequest(
+  req: IncomingMessage,
+  res: ServerResponse,
+  hostConfig: HttpTransportConfig,
+  limiter: ReturnType<typeof createMetricsRateLimiter>,
+  authToken?: string,
+): void {
+  try {
+    attachHttpMetricsListener(req, res);
+    setSecurityHeaders(res, hostConfig);
+    if (!validateHostHeader(req, res, hostConfig)) return;
+    const url = parseRequestUrl(req, res);
+    if (url === null) return;
+    if (url.pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
+      handleHealthCheck(res, false, req.method === "HEAD");
+      return;
+    }
+    if (url.pathname === "/metrics" && (req.method === "GET" || req.method === "HEAD")) {
+      if (!limiter.enforce(req, res, authToken)) return;
+      if (checkMetricsBearerAuth(req, res, authToken)) return;
+      handlePrometheusMetrics(res, req.method === "HEAD");
+      return;
+    }
+    res.writeHead(404, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Not found" }));
+  } catch (error: unknown) {
+    logger.error("Standalone Prometheus metrics request error", {
+      error: sanitizeLogText(
+        error instanceof Error ? error.message : String(error),
+      ),
+    });
+    if (!res.headersSent) {
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Internal server error" }));
+    }
+  }
+}
+
 /**
  * Start a lightweight standalone HTTP server exposing ONLY `/metrics` and `/health`
  * when running `postgres-mcp` over `stdio` with `--metrics-export prometheus`.
@@ -313,37 +351,8 @@ export function startStdioMetricsServer(
   assertHttpBindIsSafe(hostConfig);
 
   const limiter = createMetricsRateLimiter(hostConfig);
-
   const server = createServer((req, res) => {
-    try {
-      attachHttpMetricsListener(req, res);
-      setSecurityHeaders(res, hostConfig);
-      if (!validateHostHeader(req, res, hostConfig)) return;
-      const url = parseRequestUrl(req, res);
-      if (url === null) return;
-      if (url.pathname === "/health" && (req.method === "GET" || req.method === "HEAD")) {
-        handleHealthCheck(res, false, req.method === "HEAD");
-        return;
-      }
-      if (url.pathname === "/metrics" && (req.method === "GET" || req.method === "HEAD")) {
-        if (!limiter.enforce(req, res, options.authToken)) return;
-        if (checkMetricsBearerAuth(req, res, options.authToken)) return;
-        handlePrometheusMetrics(res, req.method === "HEAD");
-        return;
-      }
-      res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Not found" }));
-    } catch (error: unknown) {
-      logger.error("Standalone Prometheus metrics request error", {
-        error: sanitizeLogText(
-          error instanceof Error ? error.message : String(error),
-        ),
-      });
-      if (!res.headersSent) {
-        res.writeHead(500, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: "Internal server error" }));
-      }
-    }
+    handleStdioMetricsRequest(req, res, hostConfig, limiter, options.authToken);
   });
   server.on("close", () => {
     limiter.close();

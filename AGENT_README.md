@@ -66,7 +66,7 @@ postgres-mcp/
 │   ├── codemode/ (30 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
 │   ├── filtering/ (3 files)                      # Dynamic tool-group filter parser and registry
-│   ├── observability/ (13 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
+│   ├── observability/ (14 files)                 # MetricsRegistry, Prometheus exposition, and SystemDb SQLite sidecar
 │   ├── pool/ (3 files)                           # PostgreSQL pg connection pool management
 │   ├── server/ (16 files)                        # MCP v2.5.0 server, SdkLogger, bundled skills, templates, and subscriptions
 │   ├── transports/ (15 files)                    # stdio and Streamable HTTP (stateful + stateless) transports + RPC scope guard

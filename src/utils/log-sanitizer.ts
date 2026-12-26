@@ -119,6 +119,45 @@ export function sanitizeLogText(text: string): string {
 
 const MAX_REDACT_NODES = 10_000;
 
+function redactSqlString(val: string): string {
+  return stripUnsafeControlChars(
+    redactInlineSecrets(redactPgSqlLiterals(val)),
+    true,
+  );
+}
+
+function redactObjectProperty(
+  key: string,
+  val: unknown,
+  depth: number,
+  seen: WeakSet<object>,
+  budget: { remaining: number },
+): unknown {
+  if (isSensitiveKey(key) && val !== undefined && val !== null) {
+    return "[REDACTED]";
+  }
+  if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
+    return redactSqlString(val);
+  }
+  if (Array.isArray(val) && SQL_ARRAY_FIELD_KEY_RE.test(key)) {
+    const out: unknown[] = [];
+    for (const item of val) {
+      if (budget.remaining <= 0) {
+        out.push("[TRUNCATED]");
+        break;
+      }
+      if (typeof item === "string") {
+        budget.remaining--;
+        out.push(redactSqlString(item));
+      } else {
+        out.push(redactSensitiveValue(item, depth + 1, seen, budget));
+      }
+    }
+    return out;
+  }
+  return redactSensitiveValue(val, depth + 1, seen, budget);
+}
+
 /**
  * Recursively redact sensitive keys and inline secrets across nested objects and arrays.
  */
@@ -164,27 +203,7 @@ export function redactSensitiveValue(
       if (key === "__proto__" || key === "constructor" || key === "prototype") {
         continue;
       }
-      let nextVal: unknown;
-      if (isSensitiveKey(key) && val !== undefined && val !== null) {
-        nextVal = "[REDACTED]";
-      } else if (typeof val === "string" && SQL_FIELD_KEY_RE.test(key)) {
-        nextVal = stripUnsafeControlChars(
-          redactInlineSecrets(redactPgSqlLiterals(val)),
-          true,
-        );
-      } else if (Array.isArray(val) && SQL_ARRAY_FIELD_KEY_RE.test(key)) {
-        nextVal = val.map((item) =>
-          typeof item === "string"
-            ? stripUnsafeControlChars(
-                redactInlineSecrets(redactPgSqlLiterals(item)),
-                true,
-              )
-            : redactSensitiveValue(item, depth + 1, seen, budget),
-        );
-      } else {
-        nextVal = redactSensitiveValue(val, depth + 1, seen, budget);
-      }
-      out[key] = nextVal;
+      out[key] = redactObjectProperty(key, val, depth, seen, budget);
     }
     return out;
   } finally {

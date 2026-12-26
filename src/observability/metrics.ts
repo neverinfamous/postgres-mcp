@@ -14,6 +14,12 @@ import { logger } from "../utils/logger.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { VERSION } from "../utils/version.js";
 import {
+  buildMetricsSummary,
+  buildPoolSnapshot,
+  consumeLocalRequestIdEntry,
+  trackLocalRequestIdEntry,
+} from "./metrics-helpers.js";
+import {
   CacheMetric,
   HttpErrorMetric,
   HttpTrafficMetric,
@@ -36,7 +42,6 @@ import type {
   ServerInfoMetadata,
 } from "./types.js";
 
-const MAX_LOCAL_REQUEST_IDS = 10_000;
 const DEFAULT_FLUSH_INTERVAL_MS = 30_000;
 const DEFAULT_SYNC_INTERVAL_MS = 5_000;
 
@@ -111,26 +116,19 @@ export class MetricsRegistry {
 
   // [INTENT]: Ref-counted NUL-delimited deduplication so syncFromDb() skips audit rows already recorded in-process via recordToolCall().
   trackLocalRequestId(requestId: string, toolName: string): void {
-    const key = `${requestId}\0${toolName}`;
-    this.localRequestIds.set(key, (this.localRequestIds.get(key) ?? 0) + 1);
-    if (this.localRequestIds.size > MAX_LOCAL_REQUEST_IDS) {
-      const oldest = this.localRequestIds.keys().next().value;
-      if (oldest !== undefined) this.localRequestIds.delete(oldest);
-    }
-  }
-
-  private consumeLocalRequestId(requestId: string, toolName: string): boolean {
-    const key = `${requestId}\0${toolName}`;
-    const count = this.localRequestIds.get(key);
-    if (count === undefined || count <= 0) return false;
-    if (count === 1) this.localRequestIds.delete(key);
-    else this.localRequestIds.set(key, count - 1);
-    return true;
+    trackLocalRequestIdEntry(this.localRequestIds, requestId, toolName);
   }
 
   flushToDb(): void {
     if (!this.systemDb?.isReady()) return;
-    if (this.maxSeenAuditId > 0 || this.localRequestIds.size > 0) {
+    // [INVARIANT]: Sync sibling audit rows on dirty non-tool flushes even when
+    // maxSeenAuditId === 0, otherwise saveMetricsSnapshot(..., 0) falls back to
+    // MAX(id) and skips unsynced sibling rows on subsequent restarts.
+    if (
+      this.maxSeenAuditId > 0 ||
+      this.localRequestIds.size > 0 ||
+      this.dirtyVersion !== this.lastFlushedVersion
+    ) {
       this.syncFromDb();
     }
     if (
@@ -161,7 +159,7 @@ export class MetricsRegistry {
       const rows = this.systemDb.queryAuditDeltaRows(this.maxSeenAuditId, 1000);
       for (const row of rows) {
         if (row.id > this.maxSeenAuditId) this.maxSeenAuditId = row.id;
-        if (this.consumeLocalRequestId(row.requestId, row.tool)) continue;
+        if (consumeLocalRequestIdEntry(this.localRequestIds, row.requestId, row.tool)) continue;
         this.getOrCreateTool(row.tool).record(
           row.durationMs,
           row.success,
@@ -340,21 +338,7 @@ export class MetricsRegistry {
 
   getPoolSnapshot(): PoolMetricSummary | null {
     if (this.poolStatsProvider === null) return null;
-    const stats = this.poolStatsProvider();
-    if (stats === null) return null;
-    const utilizationRatio =
-      stats.total > 0
-        ? Math.round((stats.active / stats.total) * 10_000) / 10_000
-        : 0;
-    return {
-      total: stats.total,
-      active: stats.active,
-      idle: stats.idle,
-      waiting: stats.waiting,
-      utilizationRatio,
-      totalQueries: stats.totalQueries,
-      connectionErrors: stats.connectionErrors ?? 0,
-    };
+    return buildPoolSnapshot(this.poolStatsProvider());
   }
 
   getHttpTrafficSnapshot(): HttpTrafficSummary {
@@ -369,44 +353,16 @@ export class MetricsRegistry {
     return { ...this.serverInfo };
   }
 
-  getSummary(): {
-    tools: Record<string, MetricSummary>;
-    resources: Record<string, ResourceMetricSummary>;
-    cache: CacheMetricSummary;
-    pool: PoolMetricSummary | null;
-    httpTraffic: HttpTrafficSummary;
-    httpErrors: Record<string, number>;
-    serverInfo: ServerInfoMetadata;
-    uptimeSeconds: number;
-    timestamp: string;
-  } {
-    const toolsSummary: Record<string, MetricSummary> = {};
-    Object.setPrototypeOf(toolsSummary, null);
-    for (const [name, metric] of this.tools.entries()) {
-      toolsSummary[name] = metric.getSummary();
-    }
-    const resourcesSummary: Record<string, ResourceMetricSummary> = {};
-    Object.setPrototypeOf(resourcesSummary, null);
-    for (const [uri, metric] of this.resources.entries()) {
-      resourcesSummary[uri] = metric.getSummary();
-    }
-    const httpErrorsSummary: Record<string, number> = {};
-    Object.setPrototypeOf(httpErrorsSummary, null);
-    for (const [code, count] of this.httpErrors.getSnapshot().entries()) {
-      httpErrorsSummary[String(code)] = count;
-    }
-
-    return {
-      tools: toolsSummary,
-      resources: resourcesSummary,
+  getSummary(): ReturnType<typeof buildMetricsSummary> {
+    return buildMetricsSummary({
+      tools: this.tools,
+      resources: this.resources,
       cache: this.getCacheSnapshot(),
       pool: this.getPoolSnapshot(),
       httpTraffic: this.httpTraffic.getSummary(),
-      httpErrors: httpErrorsSummary,
+      httpErrors: this.httpErrors.getSnapshot(),
       serverInfo: this.getServerInfoSnapshot(),
-      uptimeSeconds: Math.round(process.uptime()),
-      timestamp: new Date().toISOString(),
-    };
+    });
   }
 
   toPrometheus(): string {

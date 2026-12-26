@@ -191,22 +191,40 @@ export class HttpTransport {
     }
     this.rateLimitMap.clear();
 
-    // Close all active transports and stop idle/TTL sweep
-    await this.sessionManager.closeAll();
+    // [INVARIANT]: Stop accepting new TCP connections BEFORE awaiting sessionManager.closeAll()
+    // so in-flight /mcp initialize requests cannot register sessions after closeAll() clears them.
+    const srv = this.server;
+    this.server = null;
+    const closePromise = srv
+      ? new Promise<void>((resolve) => {
+          srv.close(() => {
+            logger.info("HTTP transport stopped");
+            resolve();
+          });
+        })
+      : Promise.resolve();
 
-    return new Promise((resolve) => {
-      const srv = this.server;
-      this.server = null;
-      if (srv) {
-        srv.close(() => {
-          logger.info("HTTP transport stopped");
-          resolve();
-        });
-        srv.closeIdleConnections?.();
-      } else {
-        resolve();
-      }
-    });
+    await this.sessionManager.closeAll();
+    srv?.closeIdleConnections?.();
+    await closePromise;
+  }
+
+  private tryHandlePublicUtilityRoute(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+  ): boolean {
+    if (req.method !== "GET" && req.method !== "HEAD") return false;
+    const isHead = req.method === "HEAD";
+    if (pathname === "/.well-known/oauth-protected-resource") {
+      handleProtectedResourceMetadata(res, this.config.resourceServer, isHead);
+      return true;
+    }
+    if (pathname === "/") {
+      handleRootInfo(res, this.config.enableMetrics === true, isHead);
+      return true;
+    }
+    return false;
   }
 
   private isPublicPath(pathname: string): boolean {
@@ -291,19 +309,7 @@ export class HttpTransport {
     ) {
       return;
     }
-    if (
-      url.pathname === "/.well-known/oauth-protected-resource" &&
-      (req.method === "GET" || req.method === "HEAD")
-    ) {
-      handleProtectedResourceMetadata(
-        res,
-        this.config.resourceServer,
-        req.method === "HEAD",
-      );
-      return;
-    }
-    if (url.pathname === "/" && (req.method === "GET" || req.method === "HEAD")) {
-      handleRootInfo(res, this.config.enableMetrics === true, req.method === "HEAD");
+    if (this.tryHandlePublicUtilityRoute(req, res, url.pathname)) {
       return;
     }
     const isPublic = this.isPublicPath(url.pathname);

@@ -34,6 +34,35 @@ function writeOAuthForbidden(res: ServerResponse, error: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+function checkSkillsRpcScope(
+  res: ServerResponse,
+  authCtx: NonNullable<ReturnType<typeof getAuthContext>>,
+  databaseName?: string,
+): boolean {
+  if (!hasScope(authCtx.scopes, SCOPES.READ)) {
+    writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));
+    return false;
+  }
+  const isAdmin =
+    hasScope(authCtx.scopes, SCOPES.ADMIN) ||
+    hasScope(authCtx.scopes, SCOPES.FULL);
+  const hasDb = authCtx.scopes.some((s) => SCOPE_PATTERNS.DATABASE.test(s));
+  if (
+    !isAdmin &&
+    hasDb &&
+    databaseName !== undefined &&
+    databaseName !== "" &&
+    !hasDatabaseScope(authCtx.scopes, databaseName)
+  ) {
+    writeOAuthForbidden(
+      res,
+      new InsufficientScopeError([`db:${databaseName}`]),
+    );
+    return false;
+  }
+  return true;
+}
+
 function checkSingleRpcMessage(
   msg: Record<string, unknown>,
   res: ServerResponse,
@@ -50,28 +79,7 @@ function checkSingleRpcMessage(
   }
 
   if (method.startsWith("skills/")) {
-    if (!hasScope(authCtx.scopes, SCOPES.READ)) {
-      writeOAuthForbidden(res, new InsufficientScopeError([SCOPES.READ]));
-      return false;
-    }
-    const isAdmin =
-      hasScope(authCtx.scopes, SCOPES.ADMIN) ||
-      hasScope(authCtx.scopes, SCOPES.FULL);
-    const hasDb = authCtx.scopes.some((s) => SCOPE_PATTERNS.DATABASE.test(s));
-    if (
-      !isAdmin &&
-      hasDb &&
-      databaseName !== undefined &&
-      databaseName !== "" &&
-      !hasDatabaseScope(authCtx.scopes, databaseName)
-    ) {
-      writeOAuthForbidden(
-        res,
-        new InsufficientScopeError([`db:${databaseName}`]),
-      );
-      return false;
-    }
-    return true;
+    return checkSkillsRpcScope(res, authCtx, databaseName);
   }
 
   if (method === "prompts/get") {

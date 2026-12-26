@@ -26,6 +26,48 @@ async function closeStatelessTransport(
   }
 }
 
+async function readStatelessPostBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBodySize: number,
+): Promise<{ ok: true; body: unknown } | { ok: false }> {
+  try {
+    return { ok: true, body: await readBody(req, res, maxBodySize) };
+  } catch (readError) {
+    if (readError instanceof BodyReadError) {
+      if (readError.kind === "payload_too_large") {
+        return { ok: false };
+      }
+      if (readError.kind === "invalid_request") {
+        res.writeHead(400, { "Content-Type": "application/json" });
+        res.end(
+          JSON.stringify({
+            jsonrpc: "2.0",
+            error: { code: -32600, message: `Invalid Request: ${readError.message}` },
+            id: null,
+          }),
+        );
+        return { ok: false };
+      }
+    }
+    if (
+      readError instanceof Error &&
+      readError.message === "Payload too large"
+    ) {
+      return { ok: false };
+    }
+    res.writeHead(400, { "Content-Type": "application/json" });
+    res.end(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        error: { code: -32700, message: "Parse error: Invalid JSON" },
+        id: null,
+      }),
+    );
+    return { ok: false };
+  }
+}
+
 /**
  * Handle stateless HTTP requests on `/mcp`.
  *
@@ -68,42 +110,11 @@ export async function handleStatelessRequest(
   }
 
   const maxBodySize = config.maxBodySize ?? DEFAULTS.MAX_BODY_SIZE;
-  let body: unknown;
-  try {
-    body = await readBody(req, res, maxBodySize);
-  } catch (readError) {
-    if (readError instanceof BodyReadError) {
-      if (readError.kind === "payload_too_large") {
-        return;
-      }
-      if (readError.kind === "invalid_request") {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            error: { code: -32600, message: `Invalid Request: ${readError.message}` },
-            id: null,
-          }),
-        );
-        return;
-      }
-    }
-    if (
-      readError instanceof Error &&
-      readError.message === "Payload too large"
-    ) {
-      return;
-    }
-    res.writeHead(400, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        jsonrpc: "2.0",
-        error: { code: -32700, message: "Parse error: Invalid JSON" },
-        id: null,
-      }),
-    );
+  const parsed = await readStatelessPostBody(req, res, maxBodySize);
+  if (!parsed.ok) {
     return;
   }
+  const { body } = parsed;
 
   if (!enforceHttpRpcScopeGuard(body, res, config.databaseName)) {
     return;

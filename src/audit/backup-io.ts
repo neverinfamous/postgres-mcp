@@ -225,6 +225,58 @@ export async function mapWithConcurrency<T, R>(
   return results;
 }
 
+interface SnapshotFileInfo {
+  name: string;
+  mtime: Date;
+  path: string;
+}
+
+async function collectSnapshotFileInfos(
+  snapshotDir: string,
+  snapshotFiles: string[],
+): Promise<SnapshotFileInfo[]> {
+  const rawInfos = await mapWithConcurrency(
+    snapshotFiles,
+    SNAPSHOT_IO_CONCURRENCY,
+    async (file) => {
+      const filePath = join(snapshotDir, file);
+      try {
+        const stats = await lstat(filePath);
+        if (stats.isSymbolicLink() || !stats.isFile()) return null;
+        return { name: file, mtime: stats.mtime, path: filePath };
+      } catch (err: unknown) {
+        logSnapshotIoWarning("stat snapshot", filePath, err);
+        return null;
+      }
+    },
+  );
+  const fileInfos = rawInfos.filter(
+    (info): info is SnapshotFileInfo => info !== null,
+  );
+  fileInfos.sort(
+    (a, b) => a.mtime.getTime() - b.mtime.getTime() || a.name.localeCompare(b.name),
+  );
+  return fileInfos;
+}
+
+async function unlinkExpiredSnapshots(toDelete: string[]): Promise<number> {
+  let deleted = 0;
+  await mapWithConcurrency(toDelete, SNAPSHOT_IO_CONCURRENCY, async (p) => {
+    try {
+      await unlink(p);
+      deleted++;
+      await unlink(getSnapshotMetaPath(p)).catch((metaErr: unknown) => {
+        if (!isEnoentError(metaErr)) {
+          logSnapshotIoWarning("delete snapshot meta", getSnapshotMetaPath(p), metaErr);
+        }
+      });
+    } catch (err: unknown) {
+      logSnapshotIoWarning("delete snapshot", p, err);
+    }
+  });
+  return deleted;
+}
+
 export async function pruneExpiredSnapshots(
   snapshotDir: string,
   maxAgeDays: number,
@@ -246,58 +298,20 @@ export async function pruneExpiredSnapshots(
     return 0;
   }
 
-  const rawInfos = await mapWithConcurrency(
-    snapshotFiles,
-    SNAPSHOT_IO_CONCURRENCY,
-    async (file) => {
-      const filePath = join(snapshotDir, file);
-      try {
-        const stats = await lstat(filePath);
-        if (stats.isSymbolicLink() || !stats.isFile()) return null;
-        return { name: file, mtime: stats.mtime, path: filePath };
-      } catch (err: unknown) {
-        logSnapshotIoWarning("stat snapshot", filePath, err);
-        return null;
-      }
-    },
-  );
-  const fileInfos = rawInfos.filter(
-    (info): info is { name: string; mtime: Date; path: string } =>
-      info !== null,
-  );
-  fileInfos.sort(
-    (a, b) => a.mtime.getTime() - b.mtime.getTime() || a.name.localeCompare(b.name),
-  );
-
+  const fileInfos = await collectSnapshotFileInfos(snapshotDir, snapshotFiles);
   const now = Date.now();
   const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
   const toDelete: string[] = [];
 
   for (const info of fileInfos) {
-    const age = now - info.mtime.getTime();
-    const overAge = age > maxAgeMs;
-    const remaining = fileInfos.length - toDelete.length;
-    const overCount = remaining > maxCount;
+    const overAge = now - info.mtime.getTime() > maxAgeMs;
+    const overCount = fileInfos.length - toDelete.length > maxCount;
     if (overAge || overCount) {
       toDelete.push(info.path);
     }
   }
 
-  let deleted = 0;
-  await mapWithConcurrency(toDelete, SNAPSHOT_IO_CONCURRENCY, async (p) => {
-    try {
-      await unlink(p);
-      deleted++;
-      await unlink(getSnapshotMetaPath(p)).catch((metaErr: unknown) => {
-        if (!isEnoentError(metaErr)) {
-          logSnapshotIoWarning("delete snapshot meta", getSnapshotMetaPath(p), metaErr);
-        }
-      });
-    } catch (err: unknown) {
-      logSnapshotIoWarning("delete snapshot", p, err);
-    }
-  });
-
+  const deleted = await unlinkExpiredSnapshots(toDelete);
   if (deleted > 0) {
     process.stderr.write(
       `[AUDIT-BACKUP] Cleaned up ${String(deleted)} snapshot(s)\n`,

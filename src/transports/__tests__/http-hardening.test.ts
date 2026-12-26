@@ -488,4 +488,41 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
       ).toThrow(/whitespace-only authToken/);
     });
   });
+
+  describe("HttpTransport.stop shutdown ordering", () => {
+    it("initiates server.close() before awaiting sessionManager.closeAll()", async () => {
+      const transport = new HttpTransport({
+        port: 0,
+        host: "127.0.0.1",
+        stateless: false,
+      });
+      const events: string[] = [];
+      const fakeServer = {
+        close: vi.fn((cb?: () => void) => {
+          events.push("server.close");
+          cb?.();
+        }),
+        closeIdleConnections: vi.fn(() => {
+          events.push("server.closeIdleConnections");
+        }),
+      };
+      const fakeSessionManager = {
+        closeAll: vi.fn(async () => {
+          events.push("sessionManager.closeAll");
+          await Promise.resolve();
+        }),
+      };
+      (transport as unknown as { server: unknown }).server = fakeServer;
+      (transport as unknown as { sessionManager: unknown }).sessionManager =
+        fakeSessionManager;
+
+      await transport.stop();
+
+      expect(events).toEqual([
+        "server.close",
+        "sessionManager.closeAll",
+        "server.closeIdleConnections",
+      ]);
+    });
+  });
 });

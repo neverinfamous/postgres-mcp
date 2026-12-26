@@ -362,3 +362,26 @@ export async function captureTableData(
 
   return { dataSkipped: false };
 }
+
+/**
+ * Resolve the snapshot target identifier for destructive/migration tool args.
+ */
+export function resolveSnapshotTarget(
+  toolName: string,
+  args: Record<string, unknown>,
+  targetKey: string,
+): string {
+  const rawTarget = args[targetKey];
+  if (typeof rawTarget === "string" && rawTarget.length > 0) {
+    return rawTarget;
+  }
+  if (toolName === "pg_migration_rollback") {
+    if (typeof rawTarget === "number" && Number.isFinite(rawTarget)) {
+      return String(rawTarget);
+    }
+    if (typeof args["version"] === "string" && args["version"].length > 0) {
+      return args["version"];
+    }
+  }
+  return "unknown";
+}

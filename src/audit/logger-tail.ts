@@ -11,6 +11,7 @@ import { open } from "node:fs/promises";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import { isEnoentError } from "./backup-io.js";
+import type { AuditSearchFilters } from "../observability/system-db.js";
 import type { AuditEntry } from "./types.js";
 
 function warnAuditTailError(context: string, error: unknown): void {
@@ -138,4 +139,51 @@ export async function readRecentAuditJsonl(
   opts: Parameters<typeof readRecentAuditJsonlWithMeta>[0],
 ): Promise<AuditEntry[]> {
   return (await readRecentAuditJsonlWithMeta(opts)).entries;
+}
+
+export function filterAndPaginateAuditEntries(
+  entries: AuditEntry[],
+  tailTruncated: boolean,
+  filters: AuditSearchFilters,
+): {
+  entries: AuditEntry[];
+  totalCount: number;
+  source: "jsonl";
+  truncated: boolean;
+} {
+  const recentEntries = [...entries].reverse();
+  const needle = filters.search?.toLowerCase();
+  const matched = recentEntries.filter((e) => {
+    if (filters.tool && e.tool !== filters.tool) return false;
+    if (filters.category && e.category !== filters.category) return false;
+    if (filters.success !== undefined && e.success !== filters.success) {
+      return false;
+    }
+    if (filters.requestId && e.requestId !== filters.requestId) return false;
+    if (filters.fromTimestamp && e.timestamp < filters.fromTimestamp) {
+      return false;
+    }
+    if (filters.toTimestamp && e.timestamp > filters.toTimestamp) return false;
+    if (needle) {
+      const hay = `${e.tool} ${e.error ?? ""} ${e.args ? JSON.stringify(e.args) : ""}`.toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
+  const rawLimit =
+    typeof filters.limit === "number" && Number.isFinite(filters.limit)
+      ? filters.limit
+      : 50;
+  const rawOffset =
+    typeof filters.offset === "number" && Number.isFinite(filters.offset)
+      ? filters.offset
+      : 0;
+  const limit = Math.min(Math.max(1, Math.trunc(rawLimit)), 1000);
+  const offset = Math.max(0, Math.trunc(rawOffset));
+  return {
+    entries: matched.slice(offset, offset + limit),
+    totalCount: matched.length,
+    source: "jsonl",
+    truncated: tailTruncated || recentEntries.length >= 1000,
+  };
 }

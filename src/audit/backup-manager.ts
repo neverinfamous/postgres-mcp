@@ -20,6 +20,7 @@ import {
   buildTableDdl,
   captureTableData,
   captureVolumeMetadata,
+  resolveSnapshotTarget,
 } from "./backup-capture.js";
 import {
   SNAPSHOT_EXT,
@@ -108,20 +109,7 @@ export class BackupManager {
       const mapping = SNAPSHOT_TOOL_ARGS[toolName];
       if (!mapping) return undefined;
 
-      const rawTarget = args[mapping.targetKey];
-      let target = "unknown";
-      if (typeof rawTarget === "string" && rawTarget.length > 0) {
-        target = rawTarget;
-      } else if (toolName === "pg_migration_rollback") {
-        if (typeof rawTarget === "number" && Number.isFinite(rawTarget)) {
-          target = String(rawTarget);
-        } else if (
-          typeof args["version"] === "string" &&
-          args["version"].length > 0
-        ) {
-          target = args["version"];
-        }
-      }
+      const target = resolveSnapshotTarget(toolName, args, mapping.targetKey);
       const rawSchema = mapping.schemaKey ? args[mapping.schemaKey] : undefined;
       const schema =
         typeof rawSchema === "string" && rawSchema.trim().length > 0

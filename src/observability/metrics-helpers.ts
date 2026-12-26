@@ -1,0 +1,113 @@
+/**
+ * postgres-mcp — MetricsRegistry Pure Helpers
+ *
+ * Extracted summary assembly, pool snapshot normalization, and ref-counted
+ * local request-ID deduplication helpers to keep `MetricsRegistry` focused and
+ * well below the 470-line proactive split threshold.
+ */
+
+import type { PoolStats } from "../types/index.js";
+import type { ResourceMetric, ToolMetric } from "./models.js";
+import type {
+  CacheMetricSummary,
+  HttpTrafficSummary,
+  MetricSummary,
+  PoolMetricSummary,
+  ResourceMetricSummary,
+  ServerInfoMetadata,
+} from "./types.js";
+
+const MAX_LOCAL_REQUEST_IDS = 10_000;
+
+export function buildPoolSnapshot(
+  stats: PoolStats | null,
+): PoolMetricSummary | null {
+  if (stats === null) return null;
+  const utilizationRatio =
+    stats.total > 0
+      ? Math.round((stats.active / stats.total) * 10_000) / 10_000
+      : 0;
+  return {
+    total: stats.total,
+    active: stats.active,
+    idle: stats.idle,
+    waiting: stats.waiting,
+    utilizationRatio,
+    totalQueries: stats.totalQueries,
+    connectionErrors: stats.connectionErrors ?? 0,
+  };
+}
+
+export function trackLocalRequestIdEntry(
+  localRequestIds: Map<string, number>,
+  requestId: string,
+  toolName: string,
+): void {
+  const key = `${requestId}\0${toolName}`;
+  localRequestIds.set(key, (localRequestIds.get(key) ?? 0) + 1);
+  if (localRequestIds.size > MAX_LOCAL_REQUEST_IDS) {
+    const oldest = localRequestIds.keys().next().value;
+    if (oldest !== undefined) localRequestIds.delete(oldest);
+  }
+}
+
+export function consumeLocalRequestIdEntry(
+  localRequestIds: Map<string, number>,
+  requestId: string,
+  toolName: string,
+): boolean {
+  const key = `${requestId}\0${toolName}`;
+  const count = localRequestIds.get(key);
+  if (count === undefined || count <= 0) return false;
+  if (count === 1) localRequestIds.delete(key);
+  else localRequestIds.set(key, count - 1);
+  return true;
+}
+
+export function buildMetricsSummary(opts: {
+  tools: Map<string, ToolMetric>;
+  resources: Map<string, ResourceMetric>;
+  cache: CacheMetricSummary;
+  pool: PoolMetricSummary | null;
+  httpTraffic: HttpTrafficSummary;
+  httpErrors: Map<number, number>;
+  serverInfo: ServerInfoMetadata;
+}): {
+  tools: Record<string, MetricSummary>;
+  resources: Record<string, ResourceMetricSummary>;
+  cache: CacheMetricSummary;
+  pool: PoolMetricSummary | null;
+  httpTraffic: HttpTrafficSummary;
+  httpErrors: Record<string, number>;
+  serverInfo: ServerInfoMetadata;
+  uptimeSeconds: number;
+  timestamp: string;
+} {
+  const toolsSummary: Record<string, MetricSummary> = {};
+  Object.setPrototypeOf(toolsSummary, null);
+  for (const [name, metric] of opts.tools.entries()) {
+    toolsSummary[name] = metric.getSummary();
+  }
+  const resourcesSummary: Record<string, ResourceMetricSummary> = {};
+  Object.setPrototypeOf(resourcesSummary, null);
+  for (const [uri, metric] of opts.resources.entries()) {
+    resourcesSummary[uri] = metric.getSummary();
+  }
+  const httpErrorsSummary: Record<string, number> = {};
+  Object.setPrototypeOf(httpErrorsSummary, null);
+  for (const [code, count] of opts.httpErrors.entries()) {
+    httpErrorsSummary[String(code)] = count;
+  }
+
+  return {
+    tools: toolsSummary,
+    resources: resourcesSummary,
+    cache: opts.cache,
+    pool: opts.pool,
+    httpTraffic: opts.httpTraffic,
+    httpErrors: httpErrorsSummary,
+    serverInfo: opts.serverInfo,
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  };
+}
