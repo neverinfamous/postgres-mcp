@@ -259,7 +259,7 @@ backup Tool Group (12 tools +1 for code mode)
 
 **Audit backup tools (require `--audit-backup` enabled on test server):**
 
-> These 3 tools return `{success: false, error: "Audit backup not enabled"}` when `--audit-backup` is not set.
+> These 3 tools return `{success: false, error: "Audit backup not enabled. Start with --audit-log <path> --audit-backup to enable.", code, category, suggestion, recoverable}` when `--audit-backup` is not set.
 
 9. Setup: `pg_create_table({name: "temp_backup_test", columns: [{name: "id", type: "SERIAL", primaryKey: true}, {name: "name", type: "TEXT"}]})`, then `pg_batch_insert({table: "temp_backup_test", rows: [{name: "Alice"}, {name: "Bob"}]})`
 10. `pg_truncate({table: "temp_backup_test"})` → triggers snapshot creation; verify `{success: true}`
@@ -292,14 +292,14 @@ backup Tool Group (12 tools +1 for code mode)
 
 **Cleanup:**
 
-29. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
-30. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
+23. `pg_drop_table({table: "temp_backup_test", ifExists: true})` → cleanup
+24. `pg_drop_table({table: "temp_backup_restored", ifExists: true})` → cleanup restoreAs target
 
-31. `pg_copy_import({table: "test_products", filePath: "/nonexistent/import.csv"})` → verify structured error (or valid import with an allowed IO root CSV)
-32. 🔴 `pg_copy_import({})` → `{success: false, error: "..."}` (missing required `table` / `filePath`)
-33. `pg_dump_schema()` → verify `{success: true, command: "..."}` (`pg_dump` command output)
-34. 🔴 `pg_dump_schema({schema: "nonexistent_schema_xyz"})` → `{success: false, error: "..."}` handler error (P154)
-35. `pg_restore_validate({backupFile: "backup.dump"})` → verify structured validation command/result
-36. 🔴 `pg_restore_validate({})` → `{success: false, error: "..."}` (missing required `backupFile`)
-37. `pg_backup_schedule_optimize()` → verify `{success: true}` schedule recommendations (`BackupScheduleOptimizeSchema` takes `{}`)
-38. 🔴 `pg_backup_schedule_optimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys; no raw MCP error)
+25. `pg_copy_import({table: "test_products", filePath: "/nonexistent/import.csv"})` → verify generated `COPY FROM` command (filesystem existence is not checked unless `allowedIoRoots` rejects the path)
+26. 🔴 `pg_copy_import({})` → `{success: false, error, code, category, suggestion, recoverable}` (missing required `table`; `filePath` is optional and defaults to `/path/to/file.<ext>`)
+27. `pg_dump_schema()` → verify `{success: true, command: "..."}` (`pg_dump` command output)
+28. 🔴 `pg_dump_schema({schema: "nonexistent_schema_xyz"})` → `{success: false, error, code, category, suggestion, recoverable}` handler error (P154)
+29. `pg_restore_validate({backupFile: "backup.dump"})` → verify structured validation command/result
+30. 🔴 `pg_restore_validate({})` → `{success: false, error, code, category, suggestion, recoverable}` (missing required `backupFile`)
+31. `pg_backup_schedule_optimize()` → verify `{success: true}` schedule recommendations (`BackupScheduleOptimizeSchema` takes `{}`)
+32. 🔴 `pg_backup_schedule_optimize({unknownKey: true})` → verify handler returns `{success: true}` (relaxed `z.object({})` ignores extra keys; no raw MCP error)

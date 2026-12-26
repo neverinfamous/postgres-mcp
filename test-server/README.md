@@ -68,9 +68,9 @@
 | backup        | 12+1  | `test_products` (dump targets)                                                                  |
 | schema        | 12+1  | `test_schema`, views, sequences, constraints                                                    |
 | partitioning  | 6+1   | `test_events` (4 quarterly partitions)                                                          |
-| stats         | 19+1  | `test_measurements` (500 rows, 6 sensors)                                                       |
-| vector        | 16+1  | `test_embeddings` (384-dim, HNSW, 5 categories)                                                 |
-| postgis       | 15+1  | `test_locations` (5 cities: NYC, LA, Chicago, London, Tokyo)                                    |
+| stats         | 19+1  | `test_measurements` (500 rows; 640 w/ resources, 6 sensors)                                     |
+| vector        | 16+1  | `test_embeddings` (384-dim, HNSW, 5 categories; 75 w/ resources)                                |
+| postgis       | 15+1  | `test_locations` (5 cities: NYC, LA, Chicago, London, Tokyo; 25 w/ resources)                   |
 | cron          | 8+1   | schedule/unschedule lifecycle                                                                   |
 | partman       | 10+1  | `test_logs` (unpartitioned, for partman to manage)                                              |
 | kcache        | 7+1   | pg_stat_kcache system stats                                                                     |
@@ -113,7 +113,7 @@
 3. Open target group from `test-tool-groups/test-tool-group-[name].md` (or `test-tool-groups-codemode/`).
 4. Run checklist + explicit 🔴 error path and alias tests.
 5. Clean up temp tables (`DROP TABLE IF EXISTS`).
-6. Report findings returning proper handler errors (`{success: false, error: "..."}`).
+6. Report findings returning proper handler errors (`{success: false, error, code, category, suggestion, recoverable}`).
 7. (Optional) Run stress tests sequentially from `test-advanced/test-tools-advanced-[name].md`.
 
 ## Automated Live E2E Coverage

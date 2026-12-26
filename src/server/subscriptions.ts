@@ -14,6 +14,7 @@ import {
 } from "./subscription-manager.js";
 import { isRecord } from "../utils/type-guards.js";
 import {
+  MAX_ERROR_SCAN_CHARS,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
@@ -182,7 +183,7 @@ async function computeHealthFingerprint(
 function logHealthPollFailure(error: unknown): void {
   const rawError = (
     error instanceof Error ? error.message : String(error)
-  ).slice(0, 8192 + 512);
+  ).slice(0, MAX_ERROR_SCAN_CHARS);
   logger.warn("Health subscription poll failed", {
     module: "RESOURCES",
     error: sanitizeLogText(redactPgSqlLiterals(rawError)).slice(0, 8192),

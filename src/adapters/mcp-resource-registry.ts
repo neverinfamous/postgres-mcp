@@ -14,6 +14,7 @@ import {
 import { logger } from "../utils/logger.js";
 import {
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../utils/pg-sql-redactor.js";
@@ -27,8 +28,6 @@ import { getAuthContext } from "../auth/auth-context.js";
 import { authorizeResourceRead } from "../auth/scope-enforcement.js";
 import { isOAuthError } from "../auth/errors.js";
 import type { DatabaseAdapter } from "./database-adapter.js";
-
-const MAX_ERROR_SCAN_CHARS = 8192;
 
 function formatFencedErrorText(raw: string): string {
   const bounded =

@@ -23,6 +23,7 @@ import { SystemDb, metrics } from "../observability/index.js";
 import { JsonlDeltaLoader } from "../observability/jsonl-loader.js";
 import {
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
@@ -168,7 +169,7 @@ function readMetricsResource(adapter: DatabaseAdapter): {
     }
     const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,

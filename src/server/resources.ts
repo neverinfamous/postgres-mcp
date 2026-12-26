@@ -27,6 +27,7 @@ import { isOAuthError } from "../auth/errors.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   redactPgSqlLiterals,
   redactSensitiveValue,
   sanitizeLogText,
@@ -282,7 +283,9 @@ export function fenceAuditEntry(
   const fenced: Record<string, unknown> = { ...entry };
   if (typeof entry.error === "string") {
     const boundedError =
-      entry.error.length > 8704 ? entry.error.slice(0, 8704) : entry.error;
+      entry.error.length > MAX_ERROR_SCAN_CHARS
+        ? entry.error.slice(0, MAX_ERROR_SCAN_CHARS)
+        : entry.error;
     fenced["error"] = fenceUntrustedContent(
       sanitizeLogText(redactPgSqlLiterals(boundedError)),
       4096,
@@ -336,7 +339,10 @@ async function readAuditPayload(
       throw err;
     }
     const rawMsg = err instanceof Error ? err.message : String(err);
-    const msg = rawMsg.length > 8704 ? rawMsg.slice(0, 8704) : rawMsg;
+    const msg =
+      rawMsg.length > MAX_ERROR_SCAN_CHARS
+        ? rawMsg.slice(0, MAX_ERROR_SCAN_CHARS)
+        : rawMsg;
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,
       `Audit log read failed: ${fenceUntrustedContent(sanitizeLogText(redactPgSqlLiterals(msg)), 4096)}`,

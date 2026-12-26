@@ -27,6 +27,7 @@ import {
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   redactPgSqlLiterals,
   redactSensitiveValue,
   sanitizeLogText,
@@ -221,7 +222,7 @@ function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError
   ) {
     const rawNotFoundMsg = (
       err instanceof Error ? err.message : String(err)
-    ).slice(0, 8192);
+    ).slice(0, MAX_ERROR_SCAN_CHARS);
     return new McpResourceNotFoundError(
       resourceUri,
       fenceUntrustedContent(
@@ -232,7 +233,7 @@ function mapDescribeTableError(err: unknown, resourceUri: string): ProtocolError
   }
   const rawMessage = (err instanceof Error ? err.message : String(err)).slice(
     0,
-    8192,
+    MAX_ERROR_SCAN_CHARS,
   );
   return new ProtocolError(
     ProtocolErrorCode.InternalError,

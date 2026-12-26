@@ -14,6 +14,7 @@ import { z } from "zod";
 import { logger } from "../utils/logger.js";
 import {
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   redactPgSqlLiterals,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
@@ -178,7 +179,7 @@ async function invokePromptSafely(
     }
     const msg = (err instanceof Error ? err.message : String(err)).slice(
       0,
-      8192,
+      MAX_ERROR_SCAN_CHARS,
     );
     throw new ProtocolError(
       ProtocolErrorCode.InternalError,

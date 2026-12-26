@@ -13,6 +13,12 @@ import { redactPgSqlLiterals } from "./pg-sql-redactor.js";
 
 export { redactPgSqlLiterals } from "./pg-sql-redactor.js";
 
+/**
+ * [BOUNDARY]: Shared pre-redaction scan window (`8192 + 512` lookahead) so SQL
+ * literal redaction completes before clamping output to 8192/4096 characters.
+ */
+export const MAX_ERROR_SCAN_CHARS = 8704;
+
 const SQL_FIELD_KEY_RE =
   /^(?:sql|query|statement|where|ddl|command|filter|expression|definition|migration_?sql|rollback_?sql|condition|having|for_?values|(?:sql|query)[12ab])$/i;
 const SQL_ARRAY_FIELD_KEY_RE = /^statements$/i;

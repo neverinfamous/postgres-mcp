@@ -11,6 +11,7 @@ import { logger } from "../utils/logger.js";
 import {
   createResponseFenceNonce,
   fenceUntrustedContent,
+  MAX_ERROR_SCAN_CHARS,
   sanitizeLogText,
 } from "../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../utils/pg-sql-redactor.js";
@@ -202,8 +203,6 @@ function formatStructuredToolResult(result: unknown): {
     structuredContent: record,
   };
 }
-
-const MAX_ERROR_SCAN_CHARS = 8192;
 
 function formatFencedErrorText(raw: string, nonce?: string): string {
   const bounded =
