@@ -115,7 +115,7 @@ describe("code-quality audit remediation (Dec 26)", () => {
     const statActivityTool = {
       name: "pg_stat_activity",
       description: "mock",
-      group: "monitoring",
+      group: "performance",
       inputSchema: {},
       handler: vi.fn().mockResolvedValue({
         connections: [
@@ -126,7 +126,7 @@ describe("code-quality audit remediation (Dec 26)", () => {
     };
     const api = createGroupApi(
       {} as PostgresAdapter,
-      "monitoring",
+      "performance",
       [statActivityTool as never],
       null,
       null,
