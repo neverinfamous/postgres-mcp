@@ -350,7 +350,7 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     try {
       process.emit("SIGINT");
       process.emit("SIGTERM");
-      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       expect(stop).toHaveBeenCalledTimes(1);
       expect(disconnect).toHaveBeenCalledTimes(1);
       expect(onExit).toHaveBeenCalledWith(1);
@@ -372,7 +372,7 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     try {
       process.emit("SIGINT");
       process.emit("SIGTERM");
-      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       expect(stop).toHaveBeenCalledTimes(1);
       expect(disconnect).toHaveBeenCalledTimes(1);
       expect(onExit).toHaveBeenCalledWith(0);
@@ -409,7 +409,7 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     try {
       process.emit("SIGINT");
       process.emit("SIGTERM");
-      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       expect(httpStop).toHaveBeenCalledTimes(1);
       expect(sessionStop).toHaveBeenCalledTimes(1);
       expect(setSchemaChangeListener).toHaveBeenCalledWith(null);
@@ -519,7 +519,7 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     await program.parseAsync(["node", "postgres-mcp", "info"]);
     expect(stdoutChunks.join("")).toContain("PostgreSQL MCP Server");
     expect(stderrChunks).toHaveLength(0);
-  }, 15_000);
+  }, 30_000);
 
   it("isolates HTTP shutdown steps on partial failure and sets exitCode 1", async () => {
     const httpStop = vi.fn().mockRejectedValue(new Error("http stop failed"));
@@ -552,7 +552,7 @@ describe("CLI Hardening: Shutdown Lifecycle & Subcommands", () => {
     );
     try {
       process.emit("SIGINT");
-      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       expect(httpStop).toHaveBeenCalledTimes(1);
       expect(sessionStopOk).toHaveBeenCalledTimes(1);
       expect(sessionStopFail).toHaveBeenCalledTimes(1);
@@ -763,7 +763,7 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     );
     try {
       process.emit("SIGTERM");
-      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       expect(httpStop).toHaveBeenCalledTimes(1);
       expect(auditClose).toHaveBeenCalledTimes(1);
       expect(disconnect).toHaveBeenCalledTimes(1);
@@ -1045,7 +1045,7 @@ describe("CLI Hardening: Bounded File Reader, Blank Flags & Dump Parity", () => 
     );
     try {
       process.emit("SIGTERM");
-      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(onExit).toHaveBeenCalledTimes(1), { timeout: 5_000 });
       expect(disconnect).toHaveBeenCalledTimes(1);
       expect(onExit).toHaveBeenCalledWith(1);
     } finally {

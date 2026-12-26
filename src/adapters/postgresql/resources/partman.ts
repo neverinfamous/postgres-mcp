@@ -327,6 +327,7 @@ export function createPartmanResource(
     ttlMs: 0,
     cacheScope: "private",
     handler: async (): Promise<string> => {
+      const nonce = createResponseFenceNonce();
       const result = createEmptyPartmanData();
       const extCheck = await adapter.executeQuery(
         `SELECT e.extversion, n.nspname as schema_name
@@ -340,7 +341,7 @@ export function createPartmanResource(
           "pg_partman extension is not installed. Use pg_partman_create_extension to enable automated partition management.",
         );
         return stringifyWithTokenEstimate(
-          fencePartmanResult(result, createResponseFenceNonce()),
+          fencePartmanResult(result, nonce),
         );
       }
 
@@ -356,7 +357,7 @@ export function createPartmanResource(
       await populatePartmanData(adapter, partmanSchema, result);
 
       return stringifyWithTokenEstimate(
-        fencePartmanResult(result, createResponseFenceNonce()),
+        fencePartmanResult(result, nonce),
       );
     },
   };
