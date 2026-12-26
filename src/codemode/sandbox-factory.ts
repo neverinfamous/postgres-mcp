@@ -35,16 +35,6 @@ export interface ISandboxPool {
   readonly poolId?: string;
 }
 
-/** Information about a sandbox mode */
-export interface SandboxModeInfo {
-  mode: SandboxMode;
-  description: string;
-  securityLevel: "production";
-  isolation: string;
-}
-
-let defaultMode: SandboxMode = "isolate";
-
 function assertIsolateMode(mode: unknown): asserts mode is SandboxMode {
   if (mode !== "isolate") {
     throw new ValidationError(
@@ -53,24 +43,11 @@ function assertIsolateMode(mode: unknown): asserts mode is SandboxMode {
   }
 }
 
-export function setDefaultSandboxMode(mode: SandboxMode): void {
-  assertIsolateMode(mode);
-  defaultMode = mode;
-}
-
-export function getDefaultSandboxMode(): SandboxMode {
-  return defaultMode;
-}
-
-export function getAvailableSandboxModes(): SandboxMode[] {
-  return ["isolate"];
-}
-
 export function createSandbox(
   mode?: SandboxMode,
   options?: SandboxOptions,
 ): ISandbox {
-  const resolvedMode: unknown = mode ?? defaultMode;
+  const resolvedMode: unknown = mode ?? "isolate";
   assertIsolateMode(resolvedMode);
   return CodeModeSandbox.create(options);
 }
@@ -80,20 +57,7 @@ export function createSandboxPool(
   sandboxOptions?: SandboxOptions,
   poolOptions?: PoolOptions,
 ): ISandboxPool {
-  const resolvedMode: unknown = mode ?? defaultMode;
+  const resolvedMode: unknown = mode ?? "isolate";
   assertIsolateMode(resolvedMode);
   return new SandboxPool(poolOptions, sandboxOptions);
-}
-
-export function getSandboxModeInfo(mode?: SandboxMode): SandboxModeInfo {
-  const resolvedMode: unknown = mode ?? defaultMode;
-  assertIsolateMode(resolvedMode);
-  return {
-    mode: "isolate",
-    description:
-      "V8 C++ isolate sandbox using isolated-vm (single-use isolate per execution)",
-    securityLevel: "production",
-    isolation:
-      "Dedicated V8 C++ heap with zero Node.js host bindings, strict AST validation, and hard memory/CPU caps",
-  };
 }

@@ -82,7 +82,6 @@ export const CreatePartitionedTableSchemaBase = z.object({
       }),
     )
     .optional()
-    .default([])
     .describe("Column definitions"),
   partitionBy: z
     .string()

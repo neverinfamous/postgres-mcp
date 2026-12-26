@@ -15,6 +15,14 @@ import {
   parseExplicitlyQualifiedRegclassTarget,
   parseRegclassTarget,
 } from "./scope-regclass-targets.js";
+import {
+  consumeTrailingTypeArrayTokens,
+  stripTrailingArraySuffix,
+  stripTrailingTypeArrayBefore,
+  stripTypeArraySuffix,
+} from "./scope-regtype-array-helpers.js";
+
+export { consumeTrailingTypeArrayTokens, stripTrailingTypeArrayBefore };
 
 export type MetadataProbeKind = "regclass" | "regtype" | "regnamespace" | "regfail";
 
@@ -38,88 +46,6 @@ const FAIL_CLOSED_TO_REG_FUNCTIONS = new Set([
 ]);
 
 const COMPOUND_EXPR_OPS = new Set(["|", "+", "-", "*", "/", "%", "^", "<", ">"]);
-const DIGITS_RE = /^\d+$/;
-
-function isArrayBoundToken(tok: PgToken | undefined): boolean {
-  return tok?.kind === "word" && DIGITS_RE.test(tok.raw);
-}
-
-function stripTypeArraySuffix(raw: string): { base: string; isArray: boolean } {
-  let end = raw.length;
-  const skipWs = (): void => { while (end > 0 && /\s/.test(raw[end - 1] ?? "")) end--; };
-  skipWs();
-  let isArray = false;
-  while (end > 0) {
-    if (raw[end - 1] === "]") {
-      const saved = end;
-      end--; skipWs();
-      while (end > 0 && (raw[end - 1] ?? "") >= "0" && (raw[end - 1] ?? "") <= "9") end--;
-      skipWs();
-      if (end > 0 && raw[end - 1] === "[") { end--; skipWs(); isArray = true; continue; }
-      end = saved;
-      break;
-    }
-    if (end >= 6 && raw.slice(end - 5, end).toLowerCase() === "array" && /\s/.test(raw[end - 6] ?? "")) {
-      end -= 6; skipWs(); isArray = true; continue;
-    }
-    break;
-  }
-  return { base: raw.slice(0, end).trimStart(), isArray };
-}
-
-function stripTrailingArraySuffix(raw: string): string {
-  return stripTypeArraySuffix(raw).base;
-}
-
-export function consumeTrailingTypeArrayTokens(
-  tokens: readonly PgToken[],
-  startIdx: number,
-  limitIdx: number,
-): { endIdx: number; isArray: boolean } {
-  let pos = startIdx;
-  let isArray = false;
-  while (pos < limitIdx) {
-    const tok = tokens[pos];
-    if (tok?.kind === "word" && tok.lower === "array") {
-      pos++;
-      isArray = true;
-    } else if (tok?.kind === "op" && tok.raw === "[" && tokens[pos + 1]?.kind === "op" && tokens[pos + 1]?.raw === "]") {
-      pos += 2;
-      isArray = true;
-    } else if (tok?.kind === "op" && tok.raw === "[" && isArrayBoundToken(tokens[pos + 1]) && tokens[pos + 2]?.kind === "op" && tokens[pos + 2]?.raw === "]") {
-      pos += 3;
-      isArray = true;
-    } else {
-      break;
-    }
-  }
-  return { endIdx: pos, isArray };
-}
-
-export function stripTrailingTypeArrayBefore(
-  tokens: readonly PgToken[],
-  rparenIdx: number,
-  minIdx: number,
-): { typeEnd: number; isArray: boolean } {
-  let pos = rparenIdx;
-  let isArray = false;
-  while (pos > minIdx) {
-    const prev = tokens[pos - 1];
-    if (prev?.kind === "word" && prev.lower === "array") {
-      pos--;
-      isArray = true;
-    } else if (pos - 2 >= minIdx && prev?.kind === "op" && prev.raw === "]" && tokens[pos - 2]?.kind === "op" && tokens[pos - 2]?.raw === "[") {
-      pos -= 2;
-      isArray = true;
-    } else if (pos - 3 >= minIdx && prev?.kind === "op" && prev.raw === "]" && isArrayBoundToken(tokens[pos - 2]) && tokens[pos - 3]?.kind === "op" && tokens[pos - 3]?.raw === "[") {
-      pos -= 3;
-      isArray = true;
-    } else {
-      break;
-    }
-  }
-  return { typeEnd: pos, isArray };
-}
 
 function isWordOrIdent(tok: PgToken | undefined): tok is PgToken {
   return tok?.kind === "word" || tok?.kind === "ident";

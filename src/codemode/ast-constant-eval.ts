@@ -155,30 +155,6 @@ export function recordVarDeclarator(
 }
 
 /**
- * Record variable binding changes while isolating function-scoped `var`
- * mutations from inner block exits so nested function `var` declarations
- * restore outer `const`/`let` constants when the function returns.
- */
-export function recordVarBinding(
-  node: Record<string, unknown>,
-  env: Map<string, string>,
-  scopes: ScopeUndoContext,
-): void {
-  const declarations = node["declarations"];
-  const kind = node["kind"];
-  if (
-    (kind !== "const" && kind !== "let" && kind !== "var") ||
-    !Array.isArray(declarations)
-  ) {
-    return;
-  }
-  for (const decl of declarations) {
-    if (!isRecord(decl)) continue;
-    recordVarDeclarator(decl, kind, env, scopes);
-  }
-}
-
-/**
  * Invalidate constant-folded string bindings for any identifier introduced or
  * overwritten by a pattern (`Identifier`, `ArrayPattern`, `ObjectPattern`,
  * `AssignmentPattern`, or `RestElement`), optionally recording prior values in `undo` and `fnUndo`.

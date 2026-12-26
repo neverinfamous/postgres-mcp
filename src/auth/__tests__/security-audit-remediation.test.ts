@@ -552,4 +552,46 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       );
     }
   });
+
+  it("blocks array-bounded [N] and ARRAY[N] coercions emitted as single-char digit op tokens", () => {
+    const schemaScoped = authWithScopes(["read", "schema:public"]);
+
+    for (const sql of [
+      "SELECT CAST('{secret.tbl}' AS regclass[1]) FROM public.allowed",
+      "SELECT CAST('{secret.my_type}' AS regtype[10]) FROM public.allowed",
+      "SELECT CAST('{postgres}' AS regrole[1]) FROM public.allowed",
+      "SELECT regclass[1] '{secret.tbl}' FROM public.allowed",
+      "SELECT regclass ARRAY[10] '{secret.tbl}' FROM public.allowed",
+    ]) {
+      expect(extractTargetsFromArgs("pg_read_query", { sql }), sql).toEqual([]);
+      expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+    }
+
+    for (const sql of [
+      "SELECT CAST('{\"(1)\"}' AS secret.my_type[1]) FROM public.allowed",
+      "SELECT secret.my_type[10] '{\"(1)\"}' FROM public.allowed",
+    ]) {
+      const targets = extractTargetsFromArgs("pg_read_query", { sql });
+      expect(targets.some((t) => t.schema === "secret" && t.table === "my_type"), sql).toBe(true);
+      expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+    }
+
+    for (const blockedType of ['"regclass"ARRAY', 'pg_catalog."regclass"ARRAY', '"regclass"ARRAY[1]']) {
+      const sql = `SELECT pg_input_is_valid('{secret.tbl}', '${blockedType}') FROM public.allowed`;
+      expect(extractTargetsFromArgs("pg_read_query", { sql }), blockedType).toEqual([]);
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), blockedType).toThrow(
+        InsufficientScopeError,
+      );
+    }
+  });
 });

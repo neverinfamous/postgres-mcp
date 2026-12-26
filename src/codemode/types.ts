@@ -4,8 +4,6 @@
  * Type definitions for the sandboxed code execution environment.
  */
 
-import type { ToolGroup } from "../types/index.js";
-
 /**
  * Options for sandbox execution
  */
@@ -134,38 +132,4 @@ export interface ExecutionRecord {
   result: SandboxResult;
   /** Whether code was in readonly mode */
   readonly: boolean;
-}
-
-/**
- * Tool group API interface - each group exposes its tools as methods
- */
-export interface GroupApi {
-  /** Tool group name */
-  readonly groupName: ToolGroup;
-}
-
-/**
- * Options passed to pg_execute_code tool
- */
-export interface ExecuteCodeOptions {
-  /** JavaScript code to execute */
-  code: string;
-  /** Timeout in milliseconds (max 30000) */
-  timeout?: number;
-  /** Restrict to read-only operations */
-  readonly?: boolean;
-}
-
-/**
- * Result returned by pg_execute_code tool
- */
-export interface ExecuteCodeResult {
-  /** Whether execution succeeded */
-  success: boolean;
-  /** Return value from the code */
-  result?: unknown;
-  /** Error message (if failed) */
-  error?: string;
-  /** Execution metrics */
-  metrics: ExecutionMetrics;
 }

@@ -404,9 +404,9 @@ function writeReportSafely(resolvedOut: string, content: string): void {
       throw err;
     }
   }
-  let pre: fs.Stats | undefined;
+  let pre: fs.BigIntStats | undefined;
   try {
-    pre = fs.lstatSync(resolvedOut, { bigint: true }) as unknown as fs.Stats;
+    pre = fs.lstatSync(resolvedOut, { bigint: true });
     if (pre.isSymbolicLink() || !pre.isFile()) {
       throw new Error(`Refusing to write --output to symlink or non-regular file: ${resolvedOut}`);
     }
@@ -418,7 +418,7 @@ function writeReportSafely(resolvedOut: string, content: string): void {
     fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW ?? 0);
   const fd = fs.openSync(resolvedOut, flags, 0o644);
   try {
-    const st = fs.fstatSync(fd, { bigint: true }) as unknown as fs.Stats;
+    const st = fs.fstatSync(fd, { bigint: true });
     if (!st.isFile() || (pre !== undefined && (st.dev !== pre.dev || st.ino !== pre.ino))) {
       throw new Error(`Refusing to write --output after target identity changed: ${resolvedOut}`);
     }

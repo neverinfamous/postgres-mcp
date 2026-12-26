@@ -30,7 +30,7 @@ import { parseSchemaTable } from "./management.js";
 type PartitionedTableInput = ReturnType<
   typeof CreatePartitionedTableSchema.parse
 >;
-type ColumnDef = PartitionedTableInput["columns"][number];
+type ColumnDef = NonNullable<PartitionedTableInput["columns"]>[number];
 
 function validatePartitionPrimaryKey(
   partitionKeyColumns: readonly string[],
@@ -124,7 +124,7 @@ function buildCreatePartitionedTableSql(
 ): string {
   const { name, schema, columns, partitionBy, partitionKey, primaryKey, ifNotExists } =
     parsed;
-  const columnDefs = columns
+  const columnDefs = (columns ?? [])
     .map((col) => buildColumnDefinition(col, useTableLevelPK))
     .join(",\n  ");
   const tableConstraints =
@@ -196,7 +196,7 @@ async function handleCreatePartitionedTable(
 
   const pkError = validatePartitionPrimaryKey(
     partitionKeyColumns,
-    columns,
+    columns ?? [],
     primaryKey,
   );
   if (pkError !== null) {

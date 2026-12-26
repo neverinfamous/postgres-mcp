@@ -13,9 +13,6 @@ export type {
   SecurityConfig,
   ValidationResult,
   ExecutionRecord,
-  ExecuteCodeOptions,
-  ExecuteCodeResult,
-  GroupApi,
 } from "./types.js";
 
 export {
@@ -29,20 +26,8 @@ export { CodeModeSandbox, SandboxPool } from "./sandbox.js";
 export { validateAstOrError } from "./ast-validator.js";
 
 // Sandbox Factory
-export {
-  createSandbox,
-  createSandboxPool,
-  setDefaultSandboxMode,
-  getDefaultSandboxMode,
-  getAvailableSandboxModes,
-  getSandboxModeInfo,
-} from "./sandbox-factory.js";
-export type {
-  SandboxMode,
-  ISandbox,
-  ISandboxPool,
-  SandboxModeInfo,
-} from "./sandbox-factory.js";
+export { createSandbox, createSandboxPool } from "./sandbox-factory.js";
+export type { SandboxMode, ISandbox, ISandboxPool } from "./sandbox-factory.js";
 
 // Security
 export { CodeModeSecurityManager } from "./security.js";

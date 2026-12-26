@@ -873,6 +873,8 @@ describe("pg_schema_snapshot", () => {
     expect(result.snapshot["constraints"]).toBeDefined();
     expect(result.snapshot["views"]).toBeUndefined();
     expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(2);
+    const constraintsSql = mockAdapter.executeQuery.mock.calls[1]![0] as string;
+    expect(constraintsSql).toContain("c.contype IN ('p', 'f', 'u', 'c', 'x')");
   });
 
   it("should exclude extension schemas by default", async () => {

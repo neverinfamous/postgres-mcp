@@ -460,7 +460,6 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
           return { success: false, ...missing };
         }
 
-        const existedBefore = false;
         if (useIfNotExists) {
           const conflict = await checkFtsIndexTarget(
             adapter,
@@ -478,7 +477,7 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
           success: true,
           index: resolvedIndexName,
           config: cfg,
-          skipped: existedBefore,
+          skipped: false,
         };
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

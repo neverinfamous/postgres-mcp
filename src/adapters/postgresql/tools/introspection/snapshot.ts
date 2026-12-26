@@ -189,6 +189,7 @@ function fetchSnapshotCoreObjects(
       FROM pg_constraint c JOIN pg_class t ON t.oid = c.conrelid
       JOIN pg_namespace n ON n.oid = t.relnamespace
       WHERE ${ctx.includeSystem ? "true" : "n.nspname NOT IN ('pg_catalog', 'information_schema')"}
+        AND c.contype IN ('p', 'f', 'u', 'c', 'x')
         ${partFilter} ${ctx.extensionSchemaExclude} ${ctx.extOwnedClause("t.oid")} ${ctx.schemaWhere}
       ORDER BY n.nspname, t.relname, c.conname ${ctx.limitClause}
     )
