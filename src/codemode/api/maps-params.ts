@@ -19,7 +19,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   "ltree.createIndex": ["table", "column"],
   upsert: ["table", "data", "conflictColumns"],
   "core.batchInsert": ["table", "rows"],
-  "vector.batchInsert": ["table", "column", "vectors"],
   createSchema: "name",
   dropSchema: "name",
   createSequence: "name",
