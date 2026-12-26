@@ -161,7 +161,7 @@ export function expectHandlerError(
 const serverProcesses = new Map<number, ChildProcess>();
 
 /**
- * Forcefully terminate a child process (including its descendant tree on Windows via taskkill /T /F; direct child only on POSIX via SIGKILL).
+ * Forcefully terminate a child process and its descendant tree.
  */
 export function killProcessTreeSync(proc: ChildProcess): void {
   if (proc.exitCode !== null) return;
@@ -176,6 +176,14 @@ export function killProcessTreeSync(proc: ChildProcess): void {
       // Process may have already exited
     }
     return;
+  }
+  if (proc.pid !== undefined) {
+    try {
+      process.kill(-proc.pid, "SIGKILL");
+      return;
+    } catch {
+      // Fall back to killing the direct child if not a process group leader
+    }
   }
   try {
     proc.kill("SIGKILL");
@@ -235,6 +243,7 @@ export async function startServer(
       cwd: process.cwd(),
       stdio: "pipe",
       windowsHide: true,
+      detached: process.platform !== "win32",
       env: {
         ...process.env,
         ALLOWED_IO_ROOTS: process.env.ALLOWED_IO_ROOTS ?? defaultIoRoots,

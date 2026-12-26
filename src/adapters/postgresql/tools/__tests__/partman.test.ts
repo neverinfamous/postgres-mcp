@@ -1233,6 +1233,10 @@ describe("pg_partman_partition_data", () => {
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ control: "ts" }],
     });
+    // pg_inherits default partition lookup
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema: "public", default_partition: "events_default" }],
+    });
     // rowsBeforeMove count
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 10 }] });
     // the call
@@ -1295,6 +1299,10 @@ describe("pg_partman_partition_data", () => {
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ control: "ts" }],
+    });
+    // pg_inherits default partition lookup
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema: "public", default_partition: "events_default" }],
     });
     mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [{ count: 10 }] });
     mockAdapter.executeQuery.mockRejectedValueOnce(
@@ -1763,6 +1771,9 @@ describe("pg_partman_partition_data", () => {
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // checkTableExists (P154)
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
       .mockResolvedValueOnce({ rows: [{ control: "created_at", epoch: null }] }) // config check
+      .mockResolvedValueOnce({
+        rows: [{ schema: "public", default_partition: "events_default" }],
+      }) // pg_inherits default lookup
       .mockResolvedValueOnce({ rows: [{ count: 100 }] }) // COUNT before
       .mockResolvedValueOnce({ rows: [] }) // CALL partition_data_proc
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }); // COUNT after
@@ -1781,11 +1792,11 @@ describe("pg_partman_partition_data", () => {
       ["public.events"],
     );
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      5,
+      6,
       expect.stringContaining("CALL"), // Should use CALL for procedure
     );
     expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
-      5,
+      6,
       expect.stringContaining(
         "partition_data_proc(p_parent_table := 'public.events')",
       ),
@@ -1834,6 +1845,9 @@ describe("pg_partman_partition_data", () => {
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // checkTableExists (P154)
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
       .mockResolvedValueOnce({ rows: [{ control: "ts", epoch: null }] })
+      .mockResolvedValueOnce({
+        rows: [{ schema: "public", default_partition: "events_default" }],
+      }) // pg_inherits default lookup
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }) // COUNT before
       .mockResolvedValueOnce({ rows: [] }) // CALL returns no rows
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }); // COUNT after
@@ -1847,7 +1861,7 @@ describe("pg_partman_partition_data", () => {
       mockContext,
     );
 
-    const callArg = mockAdapter.executeQuery.mock.calls[4]?.[0] as string;
+    const callArg = mockAdapter.executeQuery.mock.calls[5]?.[0] as string;
     expect(callArg).toContain("CALL");
     expect(callArg).toContain("p_loop_count := 500");
   });
@@ -1857,6 +1871,9 @@ describe("pg_partman_partition_data", () => {
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // checkTableExists (P154)
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
       .mockResolvedValueOnce({ rows: [{ control: "ts", epoch: null }] })
+      .mockResolvedValueOnce({
+        rows: [{ schema: "public", default_partition: "events_default" }],
+      }) // pg_inherits default lookup
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }) // COUNT before
       .mockResolvedValueOnce({ rows: [] }) // CALL returns no rows
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }); // COUNT after
@@ -1870,7 +1887,7 @@ describe("pg_partman_partition_data", () => {
       mockContext,
     );
 
-    const callArg = mockAdapter.executeQuery.mock.calls[4]?.[0] as string;
+    const callArg = mockAdapter.executeQuery.mock.calls[5]?.[0] as string;
     expect(callArg).toContain("CALL");
     expect(callArg).toContain("p_lock_wait := 30");
   });
@@ -1880,6 +1897,9 @@ describe("pg_partman_partition_data", () => {
       .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // checkTableExists (P154)
       .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
       .mockResolvedValueOnce({ rows: [{ control: "created_at", epoch: null }] })
+      .mockResolvedValueOnce({
+        rows: [{ schema: "public", default_partition: "events_default" }],
+      }) // pg_inherits default lookup
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }) // COUNT before - 0 rows
       .mockResolvedValueOnce({ rows: [] }) // CALL returns no rows
       .mockResolvedValueOnce({ rows: [{ count: 0 }] }); // COUNT after - still 0
@@ -1895,6 +1915,32 @@ describe("pg_partman_partition_data", () => {
     expect(result.success).toBe(true);
     expect(result.rowsMoved).toBe(0);
     expect(result.message).toContain("no rows needed to be moved");
+  });
+
+  it("should skip row counting gracefully when no default partition exists", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ "?column?": 1 }] }) // checkTableExists
+      .mockResolvedValueOnce({ rows: [{ table_schema: "partman" }] }) // schema detection
+      .mockResolvedValueOnce({ rows: [{ control: "created_at", epoch: null }] })
+      .mockResolvedValueOnce({ rows: [] }) // no default partition in pg_inherits
+      .mockResolvedValueOnce({ rows: [] }); // CALL partition_data_proc
+
+    const tool = tools.find((t) => t.name === "pg_partman_partition_data")!;
+    const result = (await tool.handler(
+      {
+        parentTable: "events",
+      },
+      mockContext,
+    )) as { success: boolean; message: string; rowsMoved: number };
+
+    expect(mockAdapter.executeQuery).toHaveBeenNthCalledWith(
+      4,
+      expect.stringContaining("pg_inherits"),
+      ["public", "events"],
+    );
+    expect(mockAdapter.executeQuery).toHaveBeenCalledTimes(5);
+    expect(result.success).toBe(true);
+    expect(result.rowsMoved).toBe(0);
   });
 });
 
@@ -2853,6 +2899,10 @@ describe("pg_partman_partition_data — uncovered branches", () => {
     // config query
     mockAdapter.executeQuery.mockResolvedValueOnce({
       rows: [{ control: "created_at", epoch: null }],
+    });
+    // pg_inherits default partition lookup
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ schema: "public", default_partition: "events_default" }],
     });
     // before count
     mockAdapter.executeQuery.mockResolvedValueOnce({

@@ -21,11 +21,7 @@ import {
   buildProgressContext,
   sendProgress,
 } from "../../../../utils/progress-utils.js";
-import {
-  makeBoundedCatalogIndexName,
-  quoteCatalogIdentifier,
-  sanitizeTableName,
-} from "../../../../utils/identifiers.js";
+import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
 import {
   PartmanCheckDefaultSchema,
   PartmanCheckDefaultSchemaBase,
@@ -228,19 +224,30 @@ function buildPartitionDataProcArgs(
   return args;
 }
 
-// [INVARIANT]: Assumes pg_partman's `<parent>_default` naming convention (bounded by PG identifier length) rather than querying `pg_inherits`.
-function resolveDefaultPartitionName(safeParent: string): string {
-  const [partSchema, partTableName] = safeParent.includes(".")
-    ? [
-        safeParent.split(".")[0] ?? "public",
-        safeParent.split(".")[1] ?? safeParent,
-      ]
-    : ["public", safeParent];
-  const boundedDefault = makeBoundedCatalogIndexName(
-    `${partTableName}_default`,
-    new Set(),
+async function findDefaultPartitionName(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  tableName: string,
+): Promise<string | null> {
+  const result = await adapter.executeQuery(
+    `SELECT c.relname AS default_partition, n.nspname AS schema
+     FROM pg_inherits i
+     JOIN pg_class c ON c.oid = i.inhrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     JOIN pg_class p ON p.oid = i.inhparent
+     JOIN pg_namespace pn ON pn.oid = p.relnamespace
+     WHERE pn.nspname = $1
+       AND p.relname = $2
+       AND (pg_get_expr(c.relpartbound, c.oid) = 'DEFAULT' OR c.relname LIKE '%\\_default' ESCAPE '\\')
+     ORDER BY (pg_get_expr(c.relpartbound, c.oid) = 'DEFAULT') DESC NULLS LAST
+     LIMIT 1`,
+    [schemaName, tableName],
   );
-  return sanitizeTableName(boundedDefault, partSchema);
+  const row = result.rows?.[0];
+  if (!row) return null;
+  const defSchema = String(row["schema"]);
+  const defPart = String(row["default_partition"]);
+  return `${quoteCatalogIdentifier(defSchema)}.${quoteCatalogIdentifier(defPart)}`;
 }
 
 async function assertPartmanConfigExists(
@@ -298,12 +305,18 @@ async function handlePartitionData(
   );
   const partmanSchema = await getPartmanSchema(adapter);
   await assertPartmanConfigExists(adapter, partmanSchema, parentTable);
-  const defaultPartitionName = resolveDefaultPartitionName(safeParent);
+  const [parentSchemaName, parentTableName] = parentTable.includes(".")
+    ? [parentTable.slice(0, parentTable.indexOf(".")), parentTable.slice(parentTable.indexOf(".") + 1)]
+    : ["public", parentTable];
+  const defaultPartitionName = await findDefaultPartitionName(adapter, parentSchemaName, parentTableName);
 
   const progress = buildProgressContext(context);
   await sendProgress(progress, 1, 3, "Counting default partition rows...");
 
-  const rowsBeforeMove = await countDefaultRows(adapter, defaultPartitionName);
+  const rowsBeforeMove =
+    defaultPartitionName !== null
+      ? await countDefaultRows(adapter, defaultPartitionName)
+      : 0;
   await sendProgress(
     progress,
     2,
@@ -326,7 +339,10 @@ async function handlePartitionData(
     );
   }
 
-  const rowsAfterMove = await countDefaultRows(adapter, defaultPartitionName);
+  const rowsAfterMove =
+    defaultPartitionName !== null
+      ? await countDefaultRows(adapter, defaultPartitionName)
+      : 0;
   await sendProgress(progress, 3, 3, "Data partitioning complete");
   const rowsMoved = rowsBeforeMove - rowsAfterMove;
 

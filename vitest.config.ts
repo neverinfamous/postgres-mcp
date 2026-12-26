@@ -3,11 +3,10 @@ import path from "node:path";
 import { defineConfig } from "vitest/config";
 import swc from "unplugin-swc";
 
-// [INVARIANT]: `unit` uses isolate:false; stateful tests not matched by FORK/THREAD_ISOLATION_RE must be listed here (both isolated projects use pool:"forks").
-const EXTRA_ISOLATED_THREAD_TESTS: readonly string[] = [
+// [INVARIANT]: `unit` uses isolate:false; stateful tests not matched by FORK/THREAD_ISOLATION_RE must be listed here (runs in `isolated` with pool:"forks").
+const EXTRA_ISOLATED_TESTS: readonly string[] = [
   "src/auth/__tests__/scope-map.test.ts",
 ];
-const EXTRA_ISOLATED_FORKS_TESTS: readonly string[] = [];
 
 const FORK_ISOLATION_RE =
   /\b(?:process\.chdir\b|isolated-vm|CodeModeSandbox|SandboxPool|sandbox-factory|SystemDb|better-sqlite3)/;
@@ -33,26 +32,25 @@ function collectTestFiles(
 
 const repoRoot = import.meta.dirname;
 const allTestFiles = collectTestFiles(path.join(repoRoot, "src"), repoRoot);
-const extraForksSet = new Set(EXTRA_ISOLATED_FORKS_TESTS);
-const extraThreadsSet = new Set(EXTRA_ISOLATED_THREAD_TESTS);
+const extraIsolatedSet = new Set(EXTRA_ISOLATED_TESTS);
 
-const isolatedForksTestFiles: string[] = [];
-const isolatedThreadTestFiles: string[] = [];
+const isolatedTestFiles: string[] = [];
 
 for (const relPath of allTestFiles) {
   const source = fs.readFileSync(path.join(repoRoot, relPath), "utf8");
-  if (extraForksSet.has(relPath) || FORK_ISOLATION_RE.test(source)) {
-    isolatedForksTestFiles.push(relPath);
-  } else if (extraThreadsSet.has(relPath) || THREAD_ISOLATION_RE.test(source)) {
-    isolatedThreadTestFiles.push(relPath);
+  if (
+    extraIsolatedSet.has(relPath) ||
+    FORK_ISOLATION_RE.test(source) ||
+    THREAD_ISOLATION_RE.test(source)
+  ) {
+    isolatedTestFiles.push(relPath);
   }
 }
 
 const isolatedExcludes = [
   "**/node_modules/**",
   "**/dist/**",
-  ...isolatedThreadTestFiles,
-  ...isolatedForksTestFiles,
+  ...isolatedTestFiles,
 ];
 
 export default defineConfig({
@@ -106,29 +104,12 @@ export default defineConfig({
           isolate: true,
           pool: "forks",
           setupFiles: ["./src/__tests__/vitest-setup.ts"],
-          include: isolatedThreadTestFiles,
+          include: isolatedTestFiles,
           benchmark: {
             include: [],
           },
         },
       },
-      ...(isolatedForksTestFiles.length > 0
-        ? [
-            {
-              extends: true,
-              test: {
-                name: "isolated-forks",
-                isolate: true,
-                pool: "forks",
-                setupFiles: ["./src/__tests__/vitest-setup.ts"],
-                include: isolatedForksTestFiles,
-                benchmark: {
-                  include: [],
-                },
-              },
-            },
-          ]
-        : []),
       {
         extends: true,
         test: {

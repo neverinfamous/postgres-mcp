@@ -297,20 +297,18 @@ export const TransactionBeginOutputSchema = z
   .extend(ErrorResponseFields.shape);
 
 // Output schema for pg_transaction_commit, pg_transaction_rollback
-export const TransactionResultOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    transactionId: z
-      .string()
-      .optional()
-      .describe("Transaction ID that was operated on"),
-    message: z.string().optional().describe("Result message"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const TransactionResultOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  transactionId: z
+    .string()
+    .optional()
+    .describe("Transaction ID that was operated on"),
+  message: z.string().optional().describe("Result message"),
+});
 
 // Output schema for pg_transaction_status
 export const TransactionStatusOutputSchema = z
@@ -342,18 +340,16 @@ export const TransactionStatusOutputSchema = z
   .extend(ErrorResponseFields.shape);
 
 // Output schema for pg_transaction_savepoint, pg_transaction_release, pg_transaction_rollback_to
-export const SavepointResultOutputSchema = z
-  .object({
-    success: z.boolean().describe("Whether the operation succeeded"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    transactionId: z.string().optional().describe("Transaction ID"),
-    savepoint: z.string().optional().describe("Savepoint name"),
-    message: z.string().optional().describe("Result message"),
-  })
-  .extend(ErrorResponseFields.shape);
+export const SavepointResultOutputSchema = ErrorResponseFields.extend({
+  success: z.boolean().describe("Whether the operation succeeded"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  transactionId: z.string().optional().describe("Transaction ID"),
+  savepoint: z.string().optional().describe("Savepoint name"),
+  message: z.string().optional().describe("Result message"),
+});
 
 // Statement result schema for transaction execute
 const StatementResultSchema = z.object({
@@ -367,27 +363,26 @@ const StatementResultSchema = z.object({
 });
 
 // Output schema for pg_transaction_execute
-export const TransactionExecuteOutputSchema = z
-  .object({
-    success: z
-      .boolean()
-      .describe("Whether all statements executed successfully"),
-    error: z
-      .string()
-      .optional()
-      .describe("Error message when success is false"),
-    statementsExecuted: z
-      .number()
-      .optional()
-      .describe("Number of statements executed"),
-    statementsTotal: z
-      .number()
-      .optional()
-      .describe("Total number of statements attempted"),
-    failedStatement: z
-      .string()
-      .optional()
-      .describe("SQL of the statement that failed"),
+export const TransactionExecuteOutputSchema = ErrorResponseFields.extend({
+  success: z
+    .boolean()
+    .describe("Whether all statements executed successfully"),
+  error: z
+    .string()
+    .optional()
+    .describe("Error message when success is false"),
+  statementsExecuted: z
+    .number()
+    .optional()
+    .describe("Number of statements executed"),
+  statementsTotal: z
+    .number()
+    .optional()
+    .describe("Total number of statements attempted"),
+  failedStatement: z
+    .string()
+    .optional()
+    .describe("SQL of the statement that failed"),
     autoRolledBack: z
       .boolean()
       .optional()
@@ -404,5 +399,4 @@ export const TransactionExecuteOutputSchema = z
       .boolean()
       .optional()
       .describe("Whether new transaction is read-only"),
-  })
-  .extend(ErrorResponseFields.shape);
+  });
