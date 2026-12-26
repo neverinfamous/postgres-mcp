@@ -190,9 +190,18 @@ export function redactSensitiveValue(
   seen.add(value);
   try {
     if (Array.isArray(value)) {
-      return value.map((item) =>
-        redactSensitiveValue(item, depth + 1, seen, budget),
-      );
+      const out: unknown[] = [];
+      for (const item of value) {
+        if (budget.remaining <= 0) {
+          out.push("[TRUNCATED]");
+          break;
+        }
+        if (item === null || typeof item !== "object") {
+          budget.remaining--;
+        }
+        out.push(redactSensitiveValue(item, depth + 1, seen, budget));
+      }
+      return out;
     }
     if (!isRecord(value)) {
       return value;

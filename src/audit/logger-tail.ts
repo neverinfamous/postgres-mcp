@@ -7,7 +7,8 @@
  */
 
 import { constants as fsConstants, type Stats } from "node:fs";
-import { open } from "node:fs/promises";
+import { open, rename } from "node:fs/promises";
+import { runSequential } from "../utils/async-helpers.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
 import { isEnoentError } from "./backup-io.js";
@@ -186,4 +187,46 @@ export function filterAndPaginateAuditEntries(
     source: "jsonl",
     truncated: tailTruncated || recentEntries.length >= 1000,
   };
+}
+
+/**
+ * Rotate the audit JSONL log file if it exceeds `maxSizeBytes`, keeping `.1`–`.5`.
+ * Non-fatal: rotation failures log to stderr without blocking tool execution.
+ */
+export async function rotateAuditLogFiles(opts: {
+  logPath: string;
+  maxSizeBytes: number;
+  assertNotSymlink: (targetPath: string) => Promise<Stats | null>;
+}): Promise<{ checked: boolean; stat: Stats | null }> {
+  if (!Number.isFinite(opts.maxSizeBytes) || opts.maxSizeBytes <= 0) {
+    return { checked: false, stat: null };
+  }
+  try {
+    const info = await opts.assertNotSymlink(opts.logPath);
+    if (!info || info.isSymbolicLink() || info.size < opts.maxSizeBytes) {
+      return { checked: true, stat: info };
+    }
+
+    // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups (order matters!)
+    await runSequential([4, 3, 2, 1], async (i) => {
+      const oldFile = `${opts.logPath}.${String(i)}`;
+      const newFile = `${opts.logPath}.${String(i + 1)}`;
+      await opts.assertNotSymlink(oldFile);
+      await opts.assertNotSymlink(newFile);
+      try {
+        await rename(oldFile, newFile);
+      } catch (err: unknown) {
+        if (!isEnoentError(err)) throw err;
+      }
+    });
+
+    await rename(opts.logPath, `${opts.logPath}.1`);
+    return { checked: true, stat: null };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `[postgres-mcp] audit log rotation failed: ${sanitizeLogText(msg)}\n`,
+    );
+    return { checked: false, stat: null };
+  }
 }

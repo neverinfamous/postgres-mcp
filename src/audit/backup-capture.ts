@@ -385,3 +385,39 @@ export function resolveSnapshotTarget(
   }
   return "unknown";
 }
+
+/**
+ * Enumerate tables and views in a schema to build a pre-drop DDL summary.
+ */
+export async function buildSchemaDropDdl(
+  schema: string,
+  adapter: SnapshotQueryAdapter,
+): Promise<string> {
+  const safeSchema = sanitizeLogText(schema);
+  let ddl = `-- Pre-drop snapshot of schema "${safeSchema}"\n`;
+  try {
+    const [tables, views] = await Promise.all([
+      adapter.executeQuery(
+        `SELECT tablename FROM pg_tables WHERE schemaname = $1`,
+        [schema],
+      ),
+      adapter.executeQuery(
+        `SELECT viewname FROM pg_views WHERE schemaname = $1`,
+        [schema],
+      ),
+    ]);
+    if (tables.rows) {
+      ddl += `-- Tables: ${tables.rows.map((r) => sanitizeLogText(String(r["tablename"]))).join(", ")}\n`;
+    }
+    if (views.rows) {
+      ddl += `-- Views: ${views.rows.map((r) => sanitizeLogText(String(r["viewname"]))).join(", ")}\n`;
+    }
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    process.stderr.write(
+      `[AUDIT-BACKUP] Failed to enumerate schema objects for ${safeSchema}: ${sanitizeLogText(msg)}\n`,
+    );
+    ddl += "-- Could not enumerate schema objects\n";
+  }
+  return ddl;
+}

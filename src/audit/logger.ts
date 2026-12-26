@@ -10,7 +10,7 @@
  */
 
 import { constants as fsConstants, type Stats } from "node:fs";
-import { lstat, mkdir, open, rename } from "node:fs/promises";
+import { lstat, mkdir, open } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { isEnoentError, safeChmod } from "./backup-io.js";
 import { parseAuditEntry, serializeAuditLine } from "./logger-codec.js";
@@ -18,8 +18,8 @@ import {
   filterAndPaginateAuditEntries,
   readRecentAuditJsonl,
   readRecentAuditJsonlWithMeta,
+  rotateAuditLogFiles,
 } from "./logger-tail.js";
-import { runSequential } from "../utils/async-helpers.js";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { logger } from "../utils/logger.js";
 import { assertSafeIoPath } from "../utils/security-utils.js";
@@ -378,43 +378,14 @@ export class AuditLogger {
     checked: boolean;
     stat: Stats | null;
   }> {
-    if (this.stderrMode || !Number.isFinite(this.config.maxSizeBytes) || this.config.maxSizeBytes <= 0) {
+    if (this.stderrMode) {
       return { checked: false, stat: null };
     }
-    try {
-      const info = await this.assertNotSymlink(this.config.logPath);
-      if (
-        !info ||
-        info.isSymbolicLink() ||
-        info.size < this.config.maxSizeBytes
-      ) {
-        return { checked: true, stat: info };
-      }
-
-      // Cascade rename from .4 to .5, .3 to .4, etc. to keep 5 backups (order matters!)
-      await runSequential([4, 3, 2, 1], async (i) => {
-        const oldFile = `${this.config.logPath}.${String(i)}`;
-        const newFile = `${this.config.logPath}.${String(i + 1)}`;
-        await this.assertNotSymlink(oldFile);
-        await this.assertNotSymlink(newFile);
-        try {
-          await rename(oldFile, newFile);
-        } catch (err: unknown) {
-          if (!isEnoentError(err)) throw err;
-        }
-      });
-
-      const rotatedPath = `${this.config.logPath}.1`;
-      await rename(this.config.logPath, rotatedPath);
-      return { checked: true, stat: null };
-    } catch (err: unknown) {
-      // Rotation failure must not block logging
-      const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(
-        `[postgres-mcp] audit log rotation failed: ${sanitizeLogText(msg)}\n`,
-      );
-      return { checked: false, stat: null };
-    }
+    return rotateAuditLogFiles({
+      logPath: this.config.logPath,
+      maxSizeBytes: this.config.maxSizeBytes,
+      assertNotSymlink: (p) => this.assertNotSymlink(p),
+    });
   }
 
   /**

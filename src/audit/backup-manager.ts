@@ -17,6 +17,7 @@ import { assertSafeIoPath } from "../utils/security-utils.js";
 import { getUnsafeWin32PathReason } from "../utils/validate-path.js";
 import {
   SNAPSHOT_TOOL_ARGS,
+  buildSchemaDropDdl,
   buildTableDdl,
   captureTableData,
   captureVolumeMetadata,
@@ -356,31 +357,7 @@ export class BackupManager {
     adapter: SnapshotQueryAdapter,
   ): Promise<string | undefined> {
     const safeSchema = sanitizeLogText(schema);
-    let ddl = `-- Pre-drop snapshot of schema "${safeSchema}"\n`;
-    try {
-      const [tables, views] = await Promise.all([
-        adapter.executeQuery(
-          `SELECT tablename FROM pg_tables WHERE schemaname = $1`,
-          [schema],
-        ),
-        adapter.executeQuery(
-          `SELECT viewname FROM pg_views WHERE schemaname = $1`,
-          [schema],
-        ),
-      ]);
-      if (tables.rows) {
-        ddl += `-- Tables: ${tables.rows.map((r) => sanitizeLogText(String(r["tablename"]))).join(", ")}\n`;
-      }
-      if (views.rows) {
-        ddl += `-- Views: ${views.rows.map((r) => sanitizeLogText(String(r["viewname"]))).join(", ")}\n`;
-      }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      process.stderr.write(
-        `[AUDIT-BACKUP] Failed to enumerate schema objects for ${safeSchema}: ${sanitizeLogText(msg)}\n`,
-      );
-      ddl += "-- Could not enumerate schema objects\n";
-    }
+    const ddl = await buildSchemaDropDdl(schema, adapter);
     return this.writeSnapshot(toolName, safeSchema, safeSchema, requestId, ddl);
   }
 

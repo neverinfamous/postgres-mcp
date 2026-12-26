@@ -657,5 +657,23 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         "[TRUNCATED]",
       ]);
     });
+
+    it("stops early and appends a single [TRUNCATED] marker on general arrays in redactSensitiveValue", () => {
+      const primRedacted = redactSensitiveValue(
+        ["a", "b", "c", "d"],
+        0,
+        new WeakSet(),
+        { remaining: 3 },
+      );
+      expect(primRedacted).toEqual(["a", "b", "[TRUNCATED]"]);
+
+      const objRedacted = redactSensitiveValue(
+        [{ k: "1" }, { k: "2" }, { k: "3" }],
+        0,
+        new WeakSet(),
+        { remaining: 2 },
+      );
+      expect(objRedacted).toEqual([{ k: "1" }, "[TRUNCATED]"]);
+    });
   });
 });
