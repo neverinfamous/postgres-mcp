@@ -47,7 +47,9 @@ describe("PostGIS Tools", () => {
 
   describe("pg_geometry_column", () => {
     it("should add geometry column with defaults", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r", col_exists: false }],
+      });
 
       const tool = findTool("pg_geometry_column");
       const result = (await tool!.handler(
@@ -68,7 +70,9 @@ describe("PostGIS Tools", () => {
     });
 
     it("should add geometry column with custom settings", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r", col_exists: false }],
+      });
 
       const tool = findTool("pg_geometry_column");
       await tool!.handler(
@@ -90,7 +94,7 @@ describe("PostGIS Tools", () => {
 
     it("should return alreadyExists when ifNotExists is true and column exists", async () => {
       mockAdapter.executeQuery.mockResolvedValueOnce({
-        rows: [{ column_name: "geom" }],
+        rows: [{ relkind: "r", col_exists: true }],
       });
 
       const tool = findTool("pg_geometry_column");
@@ -110,7 +114,9 @@ describe("PostGIS Tools", () => {
     });
 
     it("should accept tableName as alias for table", async () => {
-      mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+      mockAdapter.executeQuery.mockResolvedValueOnce({
+        rows: [{ relkind: "r", col_exists: false }],
+      });
 
       const tool = findTool("pg_geometry_column");
       await tool!.handler(
@@ -908,7 +914,7 @@ describe("PostGIS Tools", () => {
     describe("pg_geometry_column edge cases", () => {
       it("should error if without ifNotExists: true and column exists", async () => {
         mockAdapter.executeQuery.mockResolvedValueOnce({
-          rows: [{ column_name: "c" }],
+          rows: [{ relkind: "r", col_exists: true }],
         }); // check Result
         const tool = findTool("pg_geometry_column");
         const result = (await tool!.handler(

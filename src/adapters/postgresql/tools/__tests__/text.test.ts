@@ -1526,9 +1526,9 @@ describe("text.ts branch coverage", () => {
   });
 
   it("pg_create_fts_index skipped when index already exists", async () => {
-    mockAdapter.executeQuery
-      .mockResolvedValueOnce({ rows: [{ "1": 1 }] }) // check query - exists
-      .mockResolvedValueOnce({ rows: [] }); // create query
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ relkind: "i" }],
+    }); // check query - existing index
     const tool = tools.find((t) => t.name === "pg_create_fts_index")!;
     const result = (await tool.handler(
       { table: "t", column: "c" },
