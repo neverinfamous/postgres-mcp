@@ -253,6 +253,8 @@ services:
     command: -config.file=/etc/loki/local-config.yaml
     environment:
       - GOMEMLIMIT=400MiB
+    volumes:
+      - pg-loki-data:/loki
     security_opt:
       - no-new-privileges:true
     cap_drop:
@@ -450,6 +452,7 @@ volumes:
   pg-server-logs:
   pg-prometheus-data:
   pg-grafana-data:
+  pg-loki-data:
   pg-dozzle-data:
     name: pg-dozzle-data
 

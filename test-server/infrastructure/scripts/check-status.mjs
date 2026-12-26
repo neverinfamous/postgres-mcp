@@ -163,10 +163,12 @@ if (ddRunning) {
   const hasPg = Boolean(ddOut && /Instance ID: postgres:[^\n]*\[OK\]/m.test(ddOut));
   const hasOm = Boolean(ddOut && /Instance ID: openmetrics:postgres_mcp[^\n]*\[OK\]/m.test(ddOut));
   const hasPgb = Boolean(ddOut && /Instance ID: pgbouncer:[^\n]*\[OK\]/m.test(ddOut));
+  const hasLogs = Boolean(ddOut && /postgres_mcp_logs[\s\S]{0,400}?Status:\s*OK/m.test(ddOut));
   console.log(`${hasPg ? "✅" : "⚠️"} datadog-unified postgres : ${hasPg ? "discovered" : "not found"}`);
   console.log(`${hasOm ? "✅" : "⚠️"} datadog-unified openmet  : ${hasOm ? "discovered" : "not found"}`);
   console.log(`${hasPgb ? "✅" : "⚠️"} datadog-unified pgbounc  : ${hasPgb ? "discovered" : "not found"}`);
-  if (!hasPg || !hasOm || !hasPgb) allOk = false;
+  console.log(`${hasLogs ? "✅" : "⚠️"} datadog-unified logs     : ${hasLogs ? "discovered" : "not found"}`);
+  if (!hasPg || !hasOm || !hasPgb || !hasLogs) allOk = false;
 } else {
   console.log("ℹ️  datadog-unified          : offline (skipping shared Datadog check verification)");
 }
