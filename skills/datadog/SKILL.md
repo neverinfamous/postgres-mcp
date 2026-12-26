@@ -1,7 +1,7 @@
 ---
 name: datadog
 metadata:
-  version: "3.4.1"
+  version: "3.4.2"
   tags: "agent-skill"
 compatibility: "pup CLI (v1.6.x / v3.4.0+), Node.js 22+ for npx @datadog/pup, Docker/WSL2"
 description: |

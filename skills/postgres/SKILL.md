@@ -1,11 +1,11 @@
 ---
 name: postgres
 metadata:
-  version: "2.0.0"
+  version: "2.0.1"
   tags: "agent-skill"
 compatibility: "PostgreSQL 17-19, Node.js >=24, pg >=8.23"
 description: |
-  PostgreSQL 17-19 and node-postgres (pg 8.23+) production standards: parameterized queries, connection pooling, TLS/SCRAM, query pipelining, composite/partial/HNSW indexes, JSONB/SQL-JSON, UUIDv7, Async I/O, RLS, and zero-downtime migrations. Use when designing PostgreSQL schemas, queries, pools, indexes, or migrations; triggers on PostgreSQL, postgres, pg, psql, pgvector. Require explicit PostgreSQL engine name; Do NOT use for SQLite, MySQL, Redis, ProxySQL (proxysql), or ORM migrations (drizzle-orm).
+  PostgreSQL 17-19 and node-postgres (pg 8.23+) production standards: parameterized queries, connection pooling, TLS/SCRAM, query pipelining, composite/partial/HNSW indexes, JSONB/SQL-JSON, UUIDv7, Async I/O, RLS, and zero-downtime migrations. Use when designing PostgreSQL schemas, queries, pools, indexes, or migrations; triggers on PostgreSQL, postgres, pg, psql, pgvector. Require explicit PostgreSQL engine name; Do NOT use for SQLite, MySQL, Redis, ProxySQL (proxysql), or ORM migrations (e.g., Drizzle ORM).
 ---
 
 # PostgreSQL Production Standards

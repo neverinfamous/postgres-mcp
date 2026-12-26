@@ -1,7 +1,7 @@
 ---
 name: opentelemetry
 metadata:
-  version: "1.3.2"
+  version: "1.3.3"
   tags: "agent-skill"
 compatibility: "Node >=22.15 (OTel JS SDK 3.2+ / @opentelemetry/sdk-node 0.303+) / runtime-agnostic (@opentelemetry/api 1.10+)"
 description: |
@@ -94,4 +94,4 @@ tracer.startActiveSpan('database.query', (span) => {
 ## 8. Related Skills
 
 - **`datadog`**: OpenMetrics v2 scraping (`openmetrics_endpoint`, `timeout: 10`, `.count` counter translation), OTLP HTTP `:4318` ingestion, and `pup` CLI telemetry validation.
-- **`docker`** *(when installed)*: Containerized exporter Compose deployment, `ALLOWED_HOSTS`, `AUDIT_LOG_PATH`, and OTLP sidecar networking (`host.docker.internal`).
+- **Containerized Compose Deployment**: Exporter Compose setup, `ALLOWED_HOSTS`, `AUDIT_LOG_PATH`, and OTLP sidecar networking (`host.docker.internal`).
