@@ -88,7 +88,7 @@ export async function readRecentAuditJsonlWithMeta(opts: {
     const noFollowFlag = fsConstants.O_NOFOLLOW ?? 0;
     const preStat =
       noFollowFlag === 0 ? await opts.assertNotSymlink(opts.logPath) : null;
-    // Open directly — avoids TOCTOU race between stat() and open()
+    // POSIX opens with O_NOFOLLOW; Windows (O_NOFOLLOW === 0) guards with lstat + fstat dev/ino match.
     let fh: Awaited<ReturnType<typeof open>>;
     try {
       fh = await open(opts.logPath, fsConstants.O_RDONLY | noFollowFlag);

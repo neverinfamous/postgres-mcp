@@ -247,7 +247,7 @@ async function handleCitextAnalyzeCandidates(
     limit: effectiveLimit,
     ...(table !== undefined && { table }),
     ...(schema !== undefined && { schema }),
-    summary: countConfidence(candidates),
+    summary: countConfidence(rowsWithTotal),
     recommendation:
       candidates.length > 0
         ? "Consider converting these columns to citext for case-insensitive comparisons"

@@ -264,9 +264,6 @@ export function createSecurityEncryptionStatusTool(
 // pg_security_password_validate
 // =============================================================================
 
-/**
- * Common password patterns to check against
- */
 const COMMON_PASSWORDS = new Set([
   "password",
   "123456",

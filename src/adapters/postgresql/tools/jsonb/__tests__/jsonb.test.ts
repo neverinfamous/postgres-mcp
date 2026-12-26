@@ -656,7 +656,7 @@ describe("JSONB Validation and Error Paths", () => {
 
     it("should reject NULL columns", async () => {
       mockAdapter.executeQuery.mockResolvedValue({
-        rows: [{ null_count: 1 }],
+        rows: [{ has_null: true }],
       });
 
       const tool = tools.find((t) => t.name === "pg_jsonb_insert")!;

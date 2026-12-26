@@ -25,6 +25,7 @@ export function parseStrictPositiveInt(
   return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+// [INVARIANT]: SHA-256 pre-hashing equalizes digest lengths so timingSafeEqual never throws or leaks length.
 export function verifyBearerTokenConstantTime(
   providedToken: string,
   expectedToken: string,

@@ -87,6 +87,7 @@ async function handleRoleRlsEnable(
         );
       }
     } else {
+      // [INVARIANT]: Clear FORCE on disable so re-enabling RLS does not unexpectedly enforce it on the table owner.
       await adapter.executeQuery(
         `ALTER TABLE ${qualifiedName} DISABLE ROW LEVEL SECURITY`,
       );
@@ -237,7 +238,7 @@ async function handleRoleRlsPolicies(
 }
 
 /**
- * List RLS policies on a table
+ * List RLS policies for a table or all tables in a schema
  */
 export function createRoleRlsPoliciesTool(
   adapter: PostgresAdapter,

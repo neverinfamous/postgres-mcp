@@ -104,6 +104,7 @@ const [ready, extRaw, metricsBody, gitRevLine, ddOut] = await Promise.all([
         "postgres-mcp-exporter",
         "node",
         "-e",
+        // Read MCP_AUTH_TOKEN in-process to avoid argv exposure.
         'const h = process.env.MCP_AUTH_TOKEN ? { Authorization: "Bearer " + process.env.MCP_AUTH_TOKEN } : {}; fetch("http://127.0.0.1:3000/metrics", { headers: h, signal: AbortSignal.timeout(5000) }).then(async r => { if (!r.ok) process.exit(1); process.stdout.write(await r.text()); }).catch(() => process.exit(1));',
       ])
     : Promise.resolve(null),
@@ -122,7 +123,7 @@ if (ready && ready.includes("accepting connections")) {
 const extCountStr = extRaw && /^\d+$/.test(extRaw) ? extRaw : "0";
 console.log(`${Number(extCountStr) >= 11 ? "✅" : "⚠️"} PostgreSQL Extensions    : ${extCountStr}/12 loaded`);
 
-// 3. Exporter /metrics (read MCP_AUTH_TOKEN in-process to avoid argv exposure) & image freshness
+// 3. Exporter /metrics & image freshness
 if (metricsBody && metricsBody.includes("postgres_mcp_uptime_seconds")) {
   const typeCount = metricsBody.split("\n").filter((l) => l.startsWith("# TYPE ")).length;
   const hasPool = metricsBody.includes("postgres_mcp_pool_connections_total");

@@ -108,7 +108,13 @@ function validateColumnTypeConversion(
         `Column "${column}" is type "${currentType}", not a text-based type. citext conversion only works for text-based columns.`,
         {
           currentType,
-          allowedTypes: ["text", "varchar", "character varying"],
+          allowedTypes: [
+            "text",
+            "varchar",
+            "character varying",
+            "character",
+            "char",
+          ],
           code: "COLUMN_TYPE_MISMATCH",
         },
       );
@@ -192,6 +198,7 @@ async function assertCitextAndColumn(
   return { dataType, currentType: dataType === "USER-DEFINED" ? udtName : dataType };
 }
 
+// [BOUNDARY]: Sole allowlist guarding unquoted ${normalizedToType} interpolation in ALTER TABLE ... TYPE.
 const ALLOWED_CITEXT_TARGET_TYPE_RE =
   /^(?:citext|text|varchar|character varying|varchar\([1-9]\d{0,4}\)|character varying\([1-9]\d{0,4}\))$/i;
 

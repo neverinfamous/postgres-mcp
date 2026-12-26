@@ -44,13 +44,13 @@ const ERROR_SUGGESTIONS: {
   {
     pattern: /invalid column name/i,
     suggestion:
-      "Column names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters or underscores.",
+      "Column names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters, underscores, or dollar signs ($).",
     category: ErrorCategory.VALIDATION,
   },
   {
     pattern: /invalid (view|index|schema|sequence) name/i,
     suggestion:
-      "Names must follow PostgreSQL identifier rules: start with a letter or underscore, followed by alphanumeric characters only.",
+      "Names must follow PostgreSQL identifier rules: start with a letter or underscore, contain only alphanumeric characters, underscores, or dollar signs ($).",
     category: ErrorCategory.VALIDATION,
   },
   {

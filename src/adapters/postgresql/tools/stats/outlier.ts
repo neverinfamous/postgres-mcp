@@ -28,9 +28,6 @@ import {
   StatsOutliersOutputSchema,
 } from "../../schemas/stats/advanced.js";
 
-/**
- * Outlier detection via IQR or Z-score
- */
 export function createStatsOutliersTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

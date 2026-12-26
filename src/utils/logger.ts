@@ -106,16 +106,10 @@ export class Logger {
     debug: 7,
   };
 
-  /**
-   * Set the minimum log level
-   */
   setLevel(level: LogLevel): void {
     this.minLevel = level;
   }
 
-  /**
-   * Get the current minimum log level
-   */
   getLevel(): LogLevel {
     return this.minLevel;
   }

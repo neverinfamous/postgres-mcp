@@ -251,7 +251,7 @@ export const CreateViewSchema = z
     checkOption: data.checkOption,
   }))
   .refine((data) => data.name !== "", {
-    error: "name (or viewName alias) is required",
+    error: "name (or viewName/view alias) is required",
   })
   .refine((data) => data.query !== "", {
     error: "query (or sql/definition alias) is required",

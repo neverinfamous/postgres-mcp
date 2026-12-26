@@ -80,9 +80,6 @@ export class ConnectionPool {
     });
   }
 
-  /**
-   * Initialize the connection pool
-   */
   async initialize(): Promise<void> {
     if (this.pool !== null) {
       logger.warn("Connection pool already initialized");
@@ -162,9 +159,6 @@ export class ConnectionPool {
     }
   }
 
-  /**
-   * Get a connection from the pool
-   */
   async getConnection(): Promise<PoolClient> {
     if (this.pool === null) {
       throw new PoolError("Connection pool not initialized");
@@ -323,9 +317,6 @@ export class ConnectionPool {
     }
   }
 
-  /**
-   * Get pool statistics
-   */
   getStats(): PoolStats {
     if (this.pool !== null) {
       this.stats.total = this.pool.totalCount;
@@ -336,9 +327,6 @@ export class ConnectionPool {
     return { ...this.stats };
   }
 
-  /**
-   * Check pool health
-   */
   async checkHealth(): Promise<HealthStatus> {
     if (this.pool === null || this.shuttingDown) {
       return {
@@ -379,9 +367,6 @@ export class ConnectionPool {
     }
   }
 
-  /**
-   * Gracefully shutdown the pool
-   */
   async shutdown(): Promise<void> {
     if (this.pool === null) {
       return;
@@ -402,16 +387,10 @@ export class ConnectionPool {
     }
   }
 
-  /**
-   * Check if pool is initialized
-   */
   isInitialized(): boolean {
     return this.pool !== null && !this.shuttingDown;
   }
 
-  /**
-   * Check if pool is shutting down
-   */
   isClosing(): boolean {
     return this.shuttingDown;
   }

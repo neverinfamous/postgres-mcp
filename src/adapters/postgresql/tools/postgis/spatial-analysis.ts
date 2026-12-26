@@ -210,9 +210,6 @@ async function handleGeoIndexOptimize(
   }
 }
 
-/**
- * Analyze and optimize spatial indexes
- */
 export function createGeoIndexOptimizeTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -454,9 +451,6 @@ async function handleGeoCluster(
   }
 }
 
-/**
- * Spatial clustering using ST_ClusterDBSCAN or ST_ClusterKMeans
- */
 export function createGeoClusterTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_geo_cluster",

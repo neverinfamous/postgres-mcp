@@ -40,7 +40,7 @@ function normalizeTimeSeriesInterval(raw: string): string {
  * Preprocess time series parameters:
  * - Extract interval unit from PostgreSQL-style intervals ('1 day' → 'day', '2 hours' → 'hour')
  * - Normalize to lowercase
- * - Handle shorthands: daily→day, hourly→hour, weekly→week, monthly→month
+ * - Handle shorthands: daily→day, hourly→hour, weekly→week, monthly→month, yearly→year, minutely→minute
  * - Aliases: column/value → valueColumn, time → timeColumn, bucket → interval, filter → where, tableName → table
  * - Strict numeric coercion for limit/groupLimit
  * - Default interval to 'day' if not provided
@@ -106,7 +106,7 @@ export function preprocessTimeSeriesParams(input: unknown): unknown {
  * Preprocess hypothesis test parameters:
  * - Normalize testType variants: 'ttest', 't-test', 'T_TEST' → 't_test'
  * - Default testType to 'z_test' when populationStdDev/sigma is provided, else 't_test'
- * - Alias: tableName → table, col → column
+ * - Aliases: tableName → table, col → column, test → testType, filter → where (with schema.table parsing and pre-detection numeric coercion)
  */
 export function preprocessHypothesisParams(input: unknown): unknown {
   if (!isRecord(input)) {
@@ -188,7 +188,7 @@ export function preprocessHypothesisParams(input: unknown): unknown {
 
 /**
  * Preprocess distribution parameters:
- * - Alias: tableName → table, col → column
+ * - Aliases: tableName → table, col → column, filter → where (with schema.table parsing and strict numeric coercion for buckets/groupLimit)
  */
 export function preprocessDistributionParams(input: unknown): unknown {
   if (!isRecord(input)) {
@@ -226,7 +226,7 @@ export function preprocessDistributionParams(input: unknown): unknown {
 
 /**
  * Preprocess sampling parameters:
- * - Alias: tableName → table, columns → select
+ * - Aliases: tableName → table, columns → select, filter → where (with schema.table parsing and strict numeric coercion for sampleSize/percentage)
  */
 export function preprocessSamplingParams(input: unknown): unknown {
   if (!isRecord(input)) {

@@ -187,9 +187,6 @@ async function handleStatsDescriptive(
   }
 }
 
-/**
- * Descriptive statistics: count, min, max, avg, stddev, variance, sum, mode
- */
 export function createStatsDescriptiveTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

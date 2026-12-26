@@ -354,17 +354,11 @@ export class HttpTransport {
     );
   }
 
-  /**
-   * Get all active transports (for testing/introspection)
-   */
   getTransports(): Map<string, NodeStreamableHTTPServerTransport> {
     return this.transports;
   }
 }
 
-/**
- * Create an HTTP transport instance
- */
 export function createHttpTransport(
   config: HttpTransportConfig,
   onConnect?: (transport: Transport) => void | Promise<void>,

@@ -25,9 +25,6 @@ import {
   GeometryTransformOutputSchema,
 } from "../../schemas/index.js";
 
-/**
- * Detect if a geometry string is GeoJSON or WKT
- */
 function parseGeometry(geometry: string): { sql: string; isGeoJson: boolean } {
   const trimmed = geometry.trim();
   const isGeoJson = trimmed.startsWith("{");
@@ -55,9 +52,6 @@ function parseGeometryWithSrid(
   };
 }
 
-/**
- * Create buffer around a standalone geometry
- */
 export function createGeometryBufferTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -126,9 +120,6 @@ export function createGeometryBufferTool(
   };
 }
 
-/**
- * Compute intersection of two standalone geometries
- */
 export function createGeometryIntersectionTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -192,9 +183,6 @@ export function createGeometryIntersectionTool(
   };
 }
 
-/**
- * Transform a standalone geometry between coordinate systems
- */
 export function createGeometryTransformTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

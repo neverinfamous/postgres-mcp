@@ -50,7 +50,8 @@ export class BodyReadError extends Error {
 }
 
 /**
- * Fail-closed startup validation for HTTP bind host, auth tokens, and CORS.
+ * [BOUNDARY]: Fail-closed startup validation for HTTP bind host, auth tokens, and CORS.
+ * Rejects whitespace-only `authToken` unconditionally before loopback/CORS checks.
  */
 export function assertHttpBindIsSafe(
   config: Pick<

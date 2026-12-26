@@ -110,7 +110,6 @@ export function requireToolScope(
     throw new TokenMissingError();
   }
 
-  // Map tool required scopes to actual OAuth scopes
   const mappedScopes = requiredScopes.map((scope) => {
     switch (scope) {
       case "read":

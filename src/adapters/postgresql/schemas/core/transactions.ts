@@ -237,7 +237,7 @@ const TransactionExecuteValidationSchema = z.object({
     .describe("Maximum number of rows to return per statement (1-10000, default: 1000)"),
 });
 
-// Schema with undefined handling for pg_transaction_execute
+// Normalizes aliases/isolationLevel, applies fail-safe read_only, and validates non-empty statements for pg_transaction_execute
 export const TransactionExecuteSchema = z
   .preprocess((val: unknown) => {
     const obj = preprocessBeginParams(defaultToEmpty(val));

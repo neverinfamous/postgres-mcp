@@ -249,12 +249,6 @@ export function sanitizeColumnRef(column: string, table?: string): string {
   return sanitizedColumn;
 }
 
-/**
- * Sanitize an array of identifiers
- *
- * @param names - Array of identifier names
- * @returns Array of sanitized identifiers
- */
 export function sanitizeIdentifiers(names: string[]): string[] {
   return names.map(sanitizeIdentifier);
 }
@@ -272,13 +266,6 @@ export function createColumnList(columns: string[]): string {
   return sanitizeIdentifiers(columns).join(", ");
 }
 
-/**
- * Sanitize an index name
- * PostgreSQL index names follow the same rules as identifiers
- *
- * @param name - The index name
- * @returns The sanitized index name
- */
 export function sanitizeIndexName(name: string): string {
   return sanitizeIdentifier(name);
 }

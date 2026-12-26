@@ -220,6 +220,7 @@ export function redactSensitiveValue(
   }
 }
 
+// [INTENT]: Holds the auth method name (e.g., scram-sha-256), not a secret value.
 const SAFE_PG_SETTING_NAMES = new Set(["password_encryption"]);
 
 const SENSITIVE_PG_SETTING_NAMES = new Set([

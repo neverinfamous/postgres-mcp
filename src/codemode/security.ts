@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Code Mode Security
  *
- * AST-backed input validation, bounded per-client rate limiting, result byte
+ * [BOUNDARY]: AST-backed input validation, bounded per-client rate limiting, result byte
  * capping, and secret-redacted audit logging for Code Mode execution.
  */
 
@@ -34,6 +34,7 @@ function scanEscapedQuoteEnd(
       let j = i;
       while (j < len && s.charCodeAt(j) === 92) j++;
       if (j < len && s.charCodeAt(j) === 34) {
+        // [INVARIANT]: `& 3 === 1` matches JSON-escaped closing quotes (1, 5, 9... backslashes), matching sandbox-ivm-redact.ts.
         if (((j - i) & 3) === 1) return { end: j + 1, closed: true };
         i = j + 1;
         continue;

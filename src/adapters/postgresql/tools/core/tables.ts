@@ -164,7 +164,6 @@ export function createDescribeTableTool(
         if (!validKinds.includes(relkind)) {
           const kindNames: Record<string, string> = {
             i: "index",
-            S: "sequence",
             I: "partitioned index",
             t: "TOAST table",
             c: "composite type",

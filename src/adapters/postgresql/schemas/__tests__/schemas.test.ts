@@ -597,7 +597,7 @@ describe("CreateViewSchema", () => {
 
   it("should require name", () => {
     expect(() => CreateViewSchema.parse({ query: "SELECT 1" })).toThrow(
-      "name (or viewName alias) is required",
+      "name (or viewName/view alias) is required",
     );
   });
 
@@ -3823,7 +3823,7 @@ describe("CreateViewSchema", () => {
 
   it("should reject missing name", () => {
     expect(() => CreateViewSchema.parse({ query: "SELECT 1" })).toThrow(
-      "name (or viewName alias) is required",
+      "name (or viewName/view alias) is required",
     );
   });
 

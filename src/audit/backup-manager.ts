@@ -24,6 +24,23 @@ import {
   resolveSnapshotTarget,
 } from "./backup-capture.js";
 
+import {
+  SNAPSHOT_EXT,
+  collectSnapshotStats,
+  ensureSnapshotDirectory,
+  isEnoentError,
+  isSnapshotFilename,
+  mapWithConcurrency,
+  pruneExpiredSnapshots,
+  queueCompressedSnapshotWrite,
+  readDecompressedSnapshotFile,
+  readSnapshotMetadataSidecar,
+} from "./backup-io.js";
+import type {
+  BackupConfig,
+  SnapshotContent,
+  SnapshotMetadata,
+} from "./types.js";
 /**
  * Split a `schema.table` identifier respecting double-quoted segments and `""` escapes.
  * Returns `null` when the input is unqualified or malformed (multiple dots / empty segment).
@@ -59,23 +76,6 @@ function splitBalancedSchemaTable(
   const table = unquote(trimmed.slice(dotIdx + 1));
   return schema !== "" && table !== "" ? { schema, table } : null;
 }
-import {
-  SNAPSHOT_EXT,
-  collectSnapshotStats,
-  ensureSnapshotDirectory,
-  isEnoentError,
-  isSnapshotFilename,
-  mapWithConcurrency,
-  pruneExpiredSnapshots,
-  queueCompressedSnapshotWrite,
-  readDecompressedSnapshotFile,
-  readSnapshotMetadataSidecar,
-} from "./backup-io.js";
-import type {
-  BackupConfig,
-  SnapshotContent,
-  SnapshotMetadata,
-} from "./types.js";
 
 function warnBackupError(op: string, error: unknown): void {
   const msg = error instanceof Error ? error.message : String(error);

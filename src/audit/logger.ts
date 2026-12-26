@@ -99,7 +99,6 @@ export class AuditLogger {
     }
 
     if (config.enabled) {
-      // Use unref() so the timer doesn't keep the process alive
       this.flushTimer = setInterval(() => {
         this.lastFlushFailed = false;
         void this.flush();

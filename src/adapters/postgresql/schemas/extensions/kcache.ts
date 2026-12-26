@@ -146,7 +146,7 @@ export const KcacheResourceAnalysisSchema = z.object({
 export const KcacheCreateExtensionSchema = z.object({});
 
 /**
- * Base schema for MCP visibility - pg_kcache_reset parameters.
+ * Schema for pg_kcache_reset parameters.
  */
 export const KcacheResetSchema = z.object({});
 

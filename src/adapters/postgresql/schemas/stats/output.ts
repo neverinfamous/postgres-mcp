@@ -389,4 +389,4 @@ export const SamplingOutputSchema = z
     error: z.string().optional().describe("Error message if failed"),
   })
   .extend(ErrorResponseFields.shape)
-  .describe("Random sampling output");
+  .describe("Sampling output");

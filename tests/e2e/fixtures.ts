@@ -44,7 +44,7 @@ export const test = baseTest.extend<{}, WorkerFixtures>({
       const rawPassword = process.env["POSTGRES_PASSWORD"] ?? "postgres";
       if (!/^[\w.-]+$/.test(rawPassword)) {
         throw new Error(
-          "POSTGRES_PASSWORD contains unsafe characters for shell interpolation",
+          "POSTGRES_PASSWORD contains unsafe characters for URL embedding",
         );
       }
       const password = rawPassword;

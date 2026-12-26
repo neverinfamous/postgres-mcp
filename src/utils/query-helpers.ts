@@ -92,7 +92,7 @@ const STRICT_NON_NEGATIVE_DECIMAL_RE = /^\d+(?:\.\d+)?$/;
  *
  * MCP clients may pass limits as strings, numbers, undefined, or 0.
  * This helper normalizes all cases:
- * - `undefined` → defaultLimit
+ * - `undefined` / `null` → defaultLimit
  * - `NaN` / non-numeric strings → defaultLimit
  * - `0` → `null` (no limit — return all rows)
  * - Positive number `>= 1` → truncated safe integer (`< 1` or non-safe → defaultLimit)

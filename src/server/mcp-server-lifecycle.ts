@@ -128,20 +128,20 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
     }
   }
   if (refs.ownsAuditLifecycle) {
+    let auditCloseDone: Promise<void> = refs.systemDbInitPromise
+      ? refs.systemDbInitPromise.catch(() => undefined).then(() => undefined)
+      : Promise.resolve();
     if (refs.auditLogger !== null) {
       const auditLogger = refs.auditLogger;
-      const waitForDb = refs.systemDbInitPromise ?? Promise.resolve();
-      void waitForDb
-        .catch(() => undefined)
-        .finally(() => {
-          void auditLogger.close().catch((closeErr: unknown) => {
-            logger.error("Failed to close audit logger during init rollback", {
-              error: sanitizeLogText(
-                closeErr instanceof Error ? closeErr.message : String(closeErr),
-              ),
-            });
+      auditCloseDone = auditCloseDone.then(() =>
+        auditLogger.close().catch((closeErr: unknown) => {
+          logger.error("Failed to close audit logger during init rollback", {
+            error: sanitizeLogText(
+              closeErr instanceof Error ? closeErr.message : String(closeErr),
+            ),
           });
-        });
+        }),
+      );
     }
     refs.adapter.setAuditLogger(null);
     refs.adapter.setAuditInterceptor(null);
@@ -157,11 +157,7 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
           // Best-effort SQLite close during init rollback
         }
       };
-      if (refs.systemDbInitPromise !== null) {
-        void refs.systemDbInitPromise.catch(() => undefined).finally(closeDb);
-      } else {
-        closeDb();
-      }
+      void auditCloseDone.finally(closeDb);
     }
   }
 }

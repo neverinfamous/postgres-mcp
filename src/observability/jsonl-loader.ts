@@ -24,7 +24,7 @@ import { assertSafeIoPath } from "../utils/security-utils.js";
 import { asNumber, asOptionalString, asString, isRecord } from "../utils/type-guards.js";
 
 const READ_CHUNK_BYTES = 64 * 1024;
-const MAX_LINE_BYTES = 256 * 1024;
+const MAX_LINE_CHARS = 256 * 1024;
 const MAX_DELTA_READ_BYTES = 1024 * 1024;
 
 export interface JsonlMetricDelta {
@@ -38,7 +38,7 @@ export interface JsonlMetricDelta {
 
 function parseJsonlDeltaLine(line: string): JsonlMetricDelta | null {
   const trimmed = line.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_LINE_BYTES) return null;
+  if (trimmed.length === 0 || trimmed.length > MAX_LINE_CHARS) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
@@ -187,7 +187,7 @@ export class JsonlDeltaLoader {
     }
     if (start < chunk.length && !this.discardingOversizedLine) {
       const tail = this.trailingPartial + chunk.slice(start);
-      if (tail.length <= MAX_LINE_BYTES) {
+      if (tail.length <= MAX_LINE_CHARS) {
         this.trailingPartial = tail;
       } else {
         this.trailingPartial = "";

@@ -236,9 +236,6 @@ async function handleGeoTransform(
   }
 }
 
-/**
- * Transform geometry between coordinate systems
- */
 export function createGeoTransformTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {

@@ -72,7 +72,6 @@ export function parseSnapshotContent(raw: unknown): SnapshotContent | null {
   };
 }
 
-/** How many data rows to include in snapshot samples */
 export const MAX_SAMPLE_ROWS = 100;
 
 /** Default max data size for snapshot data capture (50 MB) */

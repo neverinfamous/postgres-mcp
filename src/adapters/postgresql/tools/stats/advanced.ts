@@ -48,7 +48,6 @@ const LONG_CONTENT_TYPES = new Set([
   "xml",
 ]);
 
-/** Numeric types for summary detection */
 const NUMERIC_TYPES = new Set([
   "integer",
   "bigint",

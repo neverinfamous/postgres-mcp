@@ -69,6 +69,7 @@ async function fetchRoleGrantCountsBatch(
   const map = new Map<string, number>();
   if (roleNames.length === 0) return map;
   try {
+    // [BOUNDARY]: Silent per-role cap of 100 table grants (no truncation flag returned in response).
     const grantsResult = await adapter.executeQuery(
       `
       SELECT grantee, count(*) as cnt
@@ -97,6 +98,7 @@ async function fetchRoleTableGrantsBatch(
   const map = new Map<string, Record<string, unknown>[]>();
   if (roleNames.length === 0) return map;
   try {
+    // [BOUNDARY]: Silent per-role cap of 100 table grants (no truncation flag returned in response).
     const grantsResult = await adapter.executeQuery(
       `
       WITH ranked AS (

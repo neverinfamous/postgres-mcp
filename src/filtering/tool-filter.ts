@@ -5,8 +5,8 @@
  * Compatible with db-mcp filtering syntax.
  *
  * Syntax:
- *   -group    → Disable all tools in a group
- *   +group    → Enable all tools in a group
+ *   -group    → Disable all tools in a group or meta-group (or `all`)
+ *   +group    → Enable all tools in a group, meta-group, or preset (`readonly`, `all`)
  *   -tool     → Disable a specific tool
  *   +tool     → Enable a specific tool (after group disable)
  */
@@ -24,16 +24,7 @@ import {
   TOOL_SCOPE_OVERRIDES,
 } from "../auth/scopes.js";
 
-/**
- * Cached list of all tool names
- * Lazy-initialized since TOOL_GROUPS is immutable
- */
 let cachedAllToolNames: string[] | null = null;
-
-/**
- * Reverse lookup map: tool name -> group
- * Lazy-initialized for O(1) tool group lookups
- */
 let toolToGroupMap: Map<string, ToolGroup> | null = null;
 
 /**

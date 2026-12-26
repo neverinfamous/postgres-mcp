@@ -133,7 +133,6 @@ async function runIsolatedRoleSet(
   };
 }
 
-/** Check if a role exists via pg_roles */
 async function roleExists(
   adapter: PostgresAdapter,
   roleName: string,

@@ -3,7 +3,7 @@
  *
  * Propagates request-scoped progress notification capabilities (progressToken,
  * sendNotification, server, signal) into `pg_execute_code` sandbox callbacks
- * via AsyncLocalStorage while keeping inner calls marked `isCodeMode: true`.
+ * via AsyncLocalStorage; `isCodeMode: true` tagging is applied by the caller/API layer.
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";

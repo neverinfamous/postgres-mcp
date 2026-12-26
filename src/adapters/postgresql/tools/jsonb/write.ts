@@ -194,9 +194,7 @@ async function handleJsonbInsert(
     const checkResult = await adapter.executeQuery(
       `SELECT EXISTS(SELECT 1 FROM ${qualifiedTable} WHERE (${whereClause}) AND ${quotedCol} IS NULL LIMIT 1) AS has_null`,
     );
-    const hasNull =
-      checkResult.rows?.[0]?.["has_null"] === true ||
-      Number(checkResult.rows?.[0]?.["null_count"] ?? 0) > 0;
+    const hasNull = checkResult.rows?.[0]?.["has_null"] === true;
     if (hasNull) {
       throw new ValidationError(
         `pg_jsonb_insert cannot operate on NULL columns. Use pg_jsonb_set to initialize the column first: pg_jsonb_set({table: "${table}", column: "${column}", path: "myarray", value: [], where: "..."})`,

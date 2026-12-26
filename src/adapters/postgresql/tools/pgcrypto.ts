@@ -395,7 +395,6 @@ function createPgcryptoCryptTool(adapter: PostgresAdapter): ToolDefinition {
   };
 }
 
-// Map PostgreSQL pgcrypto error messages into structured ValidationError responses
 function handlePgcryptoError(
   error: unknown,
   toolName: string,

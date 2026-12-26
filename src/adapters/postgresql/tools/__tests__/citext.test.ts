@@ -673,6 +673,8 @@ describe("Citext Tools", () => {
         "text",
         "varchar",
         "character varying",
+        "character",
+        "char",
       ]);
     });
 
