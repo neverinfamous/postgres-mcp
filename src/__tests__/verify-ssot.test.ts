@@ -1,0 +1,134 @@
+import { describe, it, expect } from "vitest";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import {
+  formatSsotMarkdown,
+  parseCliArgs,
+  toolNameToMethodName,
+  verifySsot,
+} from "../../scripts/verify-ssot.ts";
+import { TOOL_GROUPS } from "../filtering/tool-constants.js";
+
+describe("scripts/verify-ssot.ts", () => {
+  describe("parseCliArgs", () => {
+    it("accepts default, --json, and --output flags", () => {
+      expect(parseCliArgs([])).toEqual({
+        ok: true,
+        json: false,
+        outputPath: undefined,
+      });
+      expect(parseCliArgs(["--json", "--output", "out/ssot.md"])).toEqual({
+        ok: true,
+        json: true,
+        outputPath: "out/ssot.md",
+      });
+    });
+
+    it("rejects blank, NUL, unknown, missing-value, and positional args", () => {
+      expect(parseCliArgs([""]).ok).toBe(false);
+      expect(parseCliArgs(["--output", ""]).ok).toBe(false);
+      expect(parseCliArgs(["--output"]).ok).toBe(false);
+      expect(parseCliArgs(["--output", "bad\0path.md"]).ok).toBe(false);
+      expect(parseCliArgs(["--unknown"]).ok).toBe(false);
+      expect(parseCliArgs(["--", "extra.md"]).ok).toBe(false);
+    });
+  });
+
+  describe("toolNameToMethodName", () => {
+    it("strips pg_ and group prefix before camelCasing", () => {
+      expect(toolNameToMethodName("pg_read_query", "core")).toBe("readQuery");
+      expect(toolNameToMethodName("pg_jsonb_extract", "jsonb")).toBe("extract");
+      expect(toolNameToMethodName("pg_bouncer_pools", "pgbouncer")).toBe(
+        "bouncerPools",
+      );
+      expect(toolNameToMethodName("pg_backrest_info", "pgbackrest")).toBe(
+        "backrestInfo",
+      );
+      expect(toolNameToMethodName("pg_patroni_status", "patroni")).toBe(
+        "status",
+      );
+    });
+  });
+
+  describe("verifySsot (live repo)", () => {
+    it("passes with zero broken aliases and zero missing tools across all suites including test-advanced", () => {
+      const report = verifySsot();
+      expect(report.ok).toBe(true);
+      expect(report.totalTools).toBe(320);
+      expect(report.groups).toBe(29);
+      expect(report.brokenAliases).toEqual([]);
+
+      for (const suite of [
+        "test-server/test-tool-groups",
+        "test-server/test-tool-groups-codemode",
+        "test-server/test-advanced",
+      ]) {
+        expect(report.suites[suite]?.missingTools).toEqual([]);
+        expect(report.suites[suite]?.staleCounts).toEqual([]);
+      }
+
+      const md = formatSsotMarkdown(report);
+      expect(md).toContain("# postgres-mcp SSoT Inventory");
+      expect(md).toContain("- **Status:** PASS");
+    });
+  });
+
+  describe("verifySsot (synthetic fixture)", () => {
+    it("resolves Code Mode aliases in test-advanced and flags missing tools and stale counts", () => {
+      const tmpRoot = path.join(
+        os.tmpdir(),
+        `postgres-mcp-ssot-${crypto.randomUUID()}`,
+      );
+      try {
+        const tgDir = path.join(tmpRoot, "test-server/test-tool-groups");
+        const cmDir = path.join(
+          tmpRoot,
+          "test-server/test-tool-groups-codemode",
+        );
+        const advDir = path.join(tmpRoot, "test-server/test-advanced");
+        fs.mkdirSync(tgDir, { recursive: true });
+        fs.mkdirSync(cmDir, { recursive: true });
+        fs.mkdirSync(advDir, { recursive: true });
+
+        const allNonCodemode = Object.entries(TOOL_GROUPS)
+          .filter(([g]) => g !== "codemode")
+          .flatMap(([, tools]) => tools);
+
+        fs.writeFileSync(
+          path.join(tgDir, "all.md"),
+          allNonCodemode.join("\n"),
+          "utf8",
+        );
+        fs.writeFileSync(
+          path.join(cmDir, "all.md"),
+          allNonCodemode.join("\n"),
+          "utf8",
+        );
+
+        // Omit pg_bouncer_pools literal name in test-advanced, supply shorthand alias `pg.pgbouncer.pools()`
+        // and omit pg_read_query completely + include stale count "284 tools"
+        const advLines = allNonCodemode
+          .filter((t) => t !== "pg_bouncer_pools" && t !== "pg_read_query")
+          .join("\n");
+        fs.writeFileSync(
+          path.join(advDir, "all.md"),
+          `${advLines}\npg.pgbouncer.pools()\nLegacy 284 tools\n`,
+          "utf8",
+        );
+
+        const report = verifySsot(tmpRoot);
+        expect(report.ok).toBe(false);
+        expect(report.suites["test-server/test-advanced"]?.missingTools).toEqual(
+          ["pg_read_query (core)"],
+        );
+        expect(report.suites["test-server/test-advanced"]?.staleCounts).toEqual([
+          { file: "all.md", line: 319, match: "284 tools" },
+        ]);
+      } finally {
+        fs.rmSync(tmpRoot, { recursive: true, force: true });
+      }
+    });
+  });
+});

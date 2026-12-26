@@ -38,7 +38,8 @@
     "bench:record": "node ./scripts/record-bench.mjs",
     "check": "node scripts/run-checks.ts",
     "generate:instructions": "node scripts/generate-server-instructions.ts",
-    "generate:code-map": "node scripts/update-code-map.ts"
+    "generate:code-map": "node scripts/update-code-map.ts",
+    "verify:ssot": "node scripts/verify-ssot.ts"
   },
   "keywords": [
     "postgresql",
