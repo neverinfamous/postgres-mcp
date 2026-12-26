@@ -285,4 +285,68 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
       },
     );
   });
+
+  it("passes through ProtocolError without wrapping", async () => {
+    const { ProtocolError } = await import("@modelcontextprotocol/server");
+    const protocolErrPrompt: PromptDefinition = {
+      name: "test_protocol_err_prompt",
+      description: "Throws ProtocolError directly from handler",
+      handler: () =>
+        Promise.reject(
+          new ProtocolError(
+            ProtocolErrorCode.InvalidParams,
+            "Direct protocol error",
+          ),
+        ),
+    };
+
+    await withClientServer(
+      (server) => {
+        registerSinglePrompt(adapter, server, protocolErrPrompt);
+      },
+      async (client) => {
+        await expect(
+          client.getPrompt({ name: "test_protocol_err_prompt" }),
+        ).rejects.toMatchObject({
+          code: ProtocolErrorCode.InvalidParams,
+          message: expect.stringContaining("Direct protocol error") as unknown,
+        });
+      },
+    );
+  });
+
+  it("passes arguments to all-optional prompts even when omitted", async () => {
+    const optionalPrompt: PromptDefinition = {
+      name: "test_optional_args_prompt",
+      description: "All-optional prompt regression guard for argsSchema",
+      arguments: [
+        { name: "focus", description: "Optional focus", required: false },
+      ],
+      handler: (args) =>
+        Promise.resolve(`focus=${args?.["focus"] ?? "default"}`),
+    };
+
+    await withClientServer(
+      (server) => {
+        registerSinglePrompt(adapter, server, optionalPrompt);
+      },
+      async (client) => {
+        const omittedRes = await client.getPrompt({
+          name: "test_optional_args_prompt",
+        });
+        expect(omittedRes.messages[0]?.content).toEqual({
+          type: "text",
+          text: "focus=default",
+        });
+        const suppliedRes = await client.getPrompt({
+          name: "test_optional_args_prompt",
+          arguments: { focus: "locks" },
+        });
+        expect(suppliedRes.messages[0]?.content).toEqual({
+          type: "text",
+          text: "focus=locks",
+        });
+      },
+    );
+  });
 });

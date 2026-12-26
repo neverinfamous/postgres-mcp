@@ -34,7 +34,7 @@ flowchart TD
 | **Add, rename, or remove an MCP tool or group** | `src/filtering/tool-constants.ts` (`TOOL_GROUPS`, `META_GROUPS` `<= 70` cap), `src/utils/{annotations,icons}.ts` (`openWorldHint`, `idempotentHint`, `sensitiveHint` across all `320` tools), `src/auth/scope-map.ts` (monotonic scope floor), `src/codemode/api/{maps,aliases,group-api}.ts`, flat `src/constants/server-instructions/*.md` (compiles to chunked `server-instructions{,-data-1,-data-2,-data-3}.ts`), capitalized `test-server/Tool-Reference.md` & hand-maintained `test-server/test-{tool-groups,tool-groups-codemode,advanced}/*.md` | `pnpm run generate:instructions` → `pnpm run generate:code-map` → `tests/e2e/zod-sweep.spec.ts`, `src/auth/__tests__/scope-map.test.ts` |
 | **Modify input/output schemas or parameter aliases** | Pair MCP-visible `*SchemaBase` (or `*SchemaBase.partial()` when parameter aliases exist across `roles/*`, `stats/*`, `security.ts`, `postgis/advanced.ts`) with strict handler-parsed `XxxSchema` (`z.preprocess` / `.transform()`) and `ErrorResponseFields.shape` output schemas (`src/adapters/postgresql/schemas/error-response-fields.ts`); preserve `exceedsMaxToolInputElements(args, 25_000)` in `src/adapters/mcp-registry.ts` (no SDK `createToolError` monkey-patch) | `tests/e2e/zod-sweep.spec.ts`, targeted schema/tool Vitest suites |
 | **Touch `src/codemode/` or `scripts/*.ts`** | `isolated-vm@7.0.2` + `acorn` (`src/codemode/{sandbox-ivm*,ast-validator,readonly-context,progress-context}.ts`, `"isolate"`-only `sandbox-factory.ts` rejecting `vm`/`worker`, `MAX_RPC_CALLS = 200` / `2 MiB` / `16` concurrent / `enforceReadonly()`); `scripts/*.ts` execute under plain `node` native TS type-stripping (no `tsx` devDep; Vitest uses `unplugin-swc` with `pool: "forks"`) | `node scripts/run-checks.ts typecheck`, `src/codemode/__tests__/` |
-| **Add or modify MCP prompts or resources** | Zero-arg `argsSchema` omission vs WeakMap-cached null-proto `z.object` (`src/adapters/mcp-prompt-registry.ts`), both server-level `McpServerOptions.cacheHints` (`src/server/sdk-options.ts`) and per-resource `cacheScope ?? "private"` (`src/adapters/mcp-registry.ts`), pull-only non-subscribable `[iss, sub, client_id]` `postgres://insights`, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing | `pnpm run generate:code-map` → `tests/e2e/resources.spec.ts`, `tests/e2e/resources-extended.spec.ts`, `tests/e2e/help-resources.spec.ts` |
+| **Add or modify MCP prompts or resources** | Zero-arg `argsSchema` omission vs WeakMap-cached null-proto `z.object` (`src/adapters/mcp-prompt-registry.ts`), both server-level `McpServerOptions.cacheHints` (`src/server/sdk-options.ts`) and per-resource `cacheScope ?? "private"` (`src/adapters/mcp-resource-registry.ts`), pull-only non-subscribable `[iss, sub, client_id]` `postgres://insights`, per-response 128-bit `<untrusted_remote_content_<32-hex>>` nonce fencing | `pnpm run generate:code-map` → `tests/e2e/resources.spec.ts`, `tests/e2e/resources-extended.spec.ts`, `tests/e2e/help-resources.spec.ts` |
 | **Modify PostgreSQL extensions (`12` extensions + `postgis_topology`)** | `test-server/infrastructure/Dockerfile.postgres-hypopg` (`shared_preload_libraries = 'pg_cron,pg_stat_statements,pg_stat_kcache'`, `cron.database_name = 'postgres'`, `datadog` `pg_monitor` + `cron` schema grants) & `src/adapters/postgresql/tools/`: **`pg_stat_statements`** + source-built **`pg_stat_kcache`** (`kcache/`) & **`hypopg`** (`performance/`), **`vector`** (`pgvector`, `vector/`), **`postgis` + `postgis_topology`** (`postgis/`), **`pg_cron`** (`cron/`), **`pg_partman`** (`partman/`, `partitioning/`), contrib **`pg_trgm` & `fuzzystrmatch`** (`text/`), **`citext`** (`citext/`), **`ltree`** (`ltree/`), **`pgcrypto`** (`pgcrypto.ts`), plus `jsonb/` & `docstore/`, capability-probe graceful degradation vs. `Infrastructure Absent` | `src/adapters/postgresql/tools/__tests__/`, `tests/e2e/`, `test-server/infrastructure/scripts/check-status.mjs` |
 | **Modify CLI flags, HTTP transport, OAuth, JSONL rotation, `BackupManager`, or metrics** | Mirror CLI/env flags in both `src/cli/config.ts` and test helper `src/cli/args.ts`; raw `node:http` + `src/transports/http/{rpc-scope-guard,metrics-endpoint,session-manager,body-and-bind}.ts`, `sharedSkillCatalog` preload (`src/cli/server.ts`), `src/auth/outbound-fetch.ts` JWKS SSRF, `ALLOWED_IO_ROOTS`-confined JSONL (`0o600` rotation, `TAIL_READ_BYTES = 65_536`) + `SystemDb` (`pg_audit_search`, `PRAGMA trusted_schema = OFF`, `MAX_BUFFER_ENTRIES = 1_000`, Split-Path `:ro` `postgres-mcp-exporter` `:3004` + `/var/lib/postgres-mcp-audit/exporter-audit.jsonl` isolation), fail-closed **`BackupManager` snapshot rotation/pruning** (`src/audit/backup-{manager,capture,io}.ts`), `35` Prometheus families (`src/observability/prometheus.ts`, `:3000` HTTP / `:9464` stdio) | `src/cli/__tests__/`, `src/transports/__tests__/`, `src/auth/__tests__/`, `src/audit/*.test.ts`, `src/observability/__tests__/` |
 | **Modify `tsup.config.ts`, skills, or Docker infrastructure** | `tsup.config.ts` dynamic `Object.keys(pkgJson.dependencies)` (`11` externals, `!dist/__tests__`), `skills/{postgres,opentelemetry,datadog}/` in `package.json` `"files"`, `test-server/infrastructure/Dockerfile.postgres-hypopg` & `test-server/test-database.sql` (`18` `test_*` tables), `DOCKER_README.md` (`< 25,000` UTF-8 bytes) | `pnpm run build`, `src/server/__tests__/bundled-skills.test.ts`, `npm pack --dry-run` |
@@ -169,7 +169,7 @@ src/
 │   ├── connection-hygiene.ts       # Connection pool hygiene & stale-client cleanup helpers
 │   └── connection-pool.ts          # PostgreSQL connection pool manager (pg), initializationSql support
 │
-├── auth/                           # OAuth 2.1 implementation (19 files)
+├── auth/                           # OAuth 2.1 implementation (20 files)
 │   ├── helpers.ts                  # Shared auth utility helpers
 │   ├── ip-cidr.ts                  # IPv4/IPv6 CIDR matching for SSRF protection
 │   ├── outbound-fetch.ts           # DNS-pinned SSRF-safe HTTPS fetch for JWKS/discovery
@@ -178,6 +178,7 @@ src/
 │   ├── token-validator.ts          # JWT/JWKS token validation
 │   ├── scopes.ts                   # Scope parsing, enforcement
 │   ├── scope-enforcement.ts        # Request-level scope enforcement helpers
+│   ├── scope-privilege-targets.ts  # Lexical has_*_privilege & pg_input_* target extraction
 │   ├── scope-regclass-targets.ts   # Lexical regclass coercion & metadata target extraction
 │   ├── scope-regtype-targets.ts    # Lexical regtype/regnamespace & composite-type cast target extraction
 │   ├── scope-target-extraction.ts  # SQL/argument schema & table target extraction for granular scopes
@@ -212,6 +213,7 @@ src/
 │   ├── sandbox-ivm-bootstrap.ts    # Isolate context & frozen global bootstrap helpers
 │   ├── sandbox-ivm-polyfills.ts    # Deterministic isolate polyfills & console bridge
 │   ├── sandbox-ivm-redact.ts       # Sandbox error/output credential redaction helpers
+│   ├── sandbox-ivm-revive.ts       # Depth-bounded isolate return value reviver
 │   ├── sandbox-ivm-runner.ts       # Bounded RPC dispatch (200 calls / 2 MiB / 16 concurrent)
 │   ├── sandbox-factory.ts          # Mode validator ("isolate" only; rejects vm/worker fail-closed)
 │   ├── ast-constant-eval.ts        # Static string eval & fn/block var-shadowing scope undo helpers
@@ -239,6 +241,7 @@ src/
 │   ├── mcp-metrics-helpers.ts      # Adapter-level metrics & token estimate helpers
 │   ├── mcp-prompt-registry.ts      # MCP prompt registration & argsSchema helpers
 │   ├── mcp-registry.ts             # Adapter MCP registration helpers (registerSingleTool)
+│   ├── mcp-resource-registry.ts    # MCP resource registration, cacheScope defaults & error fencing
 │   │
 │   └── postgresql/                 # ── PostgreSQL adapter (pg) ──
 │       ├── adapter-cache.ts        # Metadata & capability probe cache helpers

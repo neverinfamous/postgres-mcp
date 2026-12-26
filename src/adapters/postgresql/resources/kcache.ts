@@ -87,8 +87,8 @@ function sanitizeAndFenceKcacheQuery(
   nonce: string,
 ): string {
   const cleanQuery = sanitizeLogText(
-    redactPgSqlLiterals(toStr(raw)),
-  ).slice(0, 8192).substring(0, 100);
+    redactPgSqlLiterals(toStr(raw).slice(0, 8192)),
+  ).substring(0, 100);
   if (cleanQuery !== "") rawUntrusted.push(cleanQuery);
   return cleanQuery === ""
     ? ""

@@ -115,8 +115,8 @@ async function fetchCronJobs(
         : null;
     const cleanSchedule = sanitizeLogText(toStr(row["schedule"]).slice(0, 8192));
     const cleanCommand = sanitizeLogText(
-      redactPgSqlLiterals(toStr(row["command"])),
-    ).slice(0, 8192);
+      redactPgSqlLiterals(toStr(row["command"]).slice(0, 8192)),
+    );
     const cleanNodename = sanitizeLogText(toStr(row["nodename"]).slice(0, 8192));
     if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     return {
@@ -216,11 +216,11 @@ async function fetchCronRunDetailsSnapshot(
   const failedJobsTruncated = rawFailedJobs.length > 5;
   const failedJobs = rawFailedJobs.slice(0, 5).map((r) => {
     const cleanCommand = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["command"])),
-    ).slice(0, 8192).substring(0, 100);
+      redactPgSqlLiterals(toStr(r["command"]).slice(0, 8192)),
+    ).substring(0, 100);
     const cleanFailure = sanitizeLogText(
-      redactPgSqlLiterals(toStr(r["return_message"])),
-    ).slice(0, 8192);
+      redactPgSqlLiterals(toStr(r["return_message"]).slice(0, 8192)),
+    );
     if (cleanCommand !== "") rawUntrusted.push(cleanCommand);
     if (cleanFailure !== "") rawUntrusted.push(cleanFailure);
     return {
