@@ -277,9 +277,58 @@ export async function chmodFileNoFollow(filePath: string, mode: number): Promise
       await fh.close();
     }
   } catch (err: unknown) {
+    const code =
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      typeof err.code === "string"
+        ? err.code
+        : undefined;
+    if (code === "ELOOP" || code === "ENOTDIR") {
+      throw err;
+    }
     if (!isEnoentError(err)) {
       logger.warn("SystemDb chmod skipped", {
         error: sanitizeLogText(err instanceof Error ? err.message : String(err)),
+      });
+    }
+  }
+}
+
+/** Tighten POSIX SystemDb parent directory permissions to 0700 via O_DIRECTORY | O_NOFOLLOW. */
+export async function ensurePrivateDirMode(dirPath: string): Promise<void> {
+  if (process.platform === "win32") return;
+  const flags =
+    fsConstants.O_RDONLY |
+    (fsConstants.O_DIRECTORY ?? 0) |
+    (fsConstants.O_NOFOLLOW ?? 0);
+  try {
+    const fh = await open(dirPath, flags);
+    try {
+      const st = await fh.stat();
+      if (!st.isDirectory()) return;
+      await fh.chmod(0o700);
+    } finally {
+      await fh.close();
+    }
+  } catch (err: unknown) {
+    const code =
+      typeof err === "object" &&
+      err !== null &&
+      "code" in err &&
+      typeof err.code === "string"
+        ? err.code
+        : undefined;
+    if (code === "ELOOP" || code === "ENOTDIR") {
+      throw err;
+    }
+    if (code !== "ENOSYS" && code !== "EINVAL") {
+      logger.warn("Failed to tighten SystemDb directory permissions to 0700", {
+        module: "SERVER",
+        code: code ?? "CHMOD_ERROR",
+        error: sanitizeLogText(
+          err instanceof Error ? err.message : String(err),
+        ),
       });
     }
   }

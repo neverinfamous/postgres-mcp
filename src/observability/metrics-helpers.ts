@@ -31,7 +31,7 @@ export function buildPoolSnapshot(
   const total = clampNonNegativeInt(stats.total);
   const active = clampNonNegativeInt(stats.active);
   const rawRatio =
-    total > 0 ? Math.round((active / total) * 10_000) / 10_000 : 0;
+    total > 0 ? Math.min(1, Math.round((active / total) * 10_000) / 10_000) : 0;
   const utilizationRatio = Number.isFinite(rawRatio) ? rawRatio : 0;
   return {
     total,

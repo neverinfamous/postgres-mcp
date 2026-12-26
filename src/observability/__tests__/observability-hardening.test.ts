@@ -12,12 +12,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { metrics as otelMetrics, type Meter, type MeterProvider } from "@opentelemetry/api";
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { logger } from "../../utils/logger.js";
 import { metrics, MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
 import { ToolMetric, HttpErrorMetric } from "../models.js";
 import { buildPoolSnapshot } from "../metrics-helpers.js";
+import { getMeter } from "../tracing.js";
 import { JsonlDeltaLoader } from "../jsonl-loader.js";
 import { attachHttpMetricsListener } from "../../transports/http/metrics-endpoint.js";
 import { redactPgSqlLiterals, redactSensitiveValue } from "../../utils/log-sanitizer.js";
@@ -727,6 +729,70 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       httpErr.record(500.5);
       httpErr.record(503);
       expect([...httpErr.getSnapshot().entries()]).toEqual([[503, 1]]);
+    });
+
+    it("clamps pool utilizationRatio to 1 when active exceeds total", () => {
+      const snap = buildPoolSnapshot({
+        total: 4,
+        active: 6,
+        idle: 0,
+        waiting: 0,
+        totalQueries: 10,
+        connectionErrors: 0,
+      });
+      expect(snap?.utilizationRatio).toBe(1);
+    });
+
+    it("skips dirtyVersion flush in setCacheItems when clamped value is unchanged", () => {
+      let saves = 0;
+      const fakeDb = {
+        isReady: () => true,
+        loadLatestMetricsSnapshot: () => ({
+          tools: [],
+          resources: [],
+          cache: null,
+          maxAuditId: 0,
+        }),
+        queryAuditDeltaRows: () => [],
+        saveMetricsSnapshot: () => {
+          saves += 1;
+        },
+      };
+      const reg = new MetricsRegistry();
+      reg.setSystemDb(fakeDb as unknown as SystemDb);
+      try {
+        reg.setCacheItems(-5);
+        reg.setCacheItems(Number.NaN);
+        reg.setCacheItems(0.9);
+        reg.flushToDb();
+        expect(saves).toBe(0);
+        expect(reg.getCacheSnapshot().items).toBe(0);
+
+        reg.setCacheItems(2);
+        reg.flushToDb();
+        expect(saves).toBe(1);
+        expect(reg.getCacheSnapshot().items).toBe(2);
+      } finally {
+        reg.close();
+      }
+    });
+
+    it("refreshes getMeter() when the global MeterProvider changes", () => {
+      const fakeMeter = { createCounter: vi.fn() } as unknown as Meter;
+      const fakeProvider: MeterProvider = {
+        getMeter: vi.fn(() => fakeMeter),
+      };
+      otelMetrics.disable();
+      try {
+        const before = getMeter();
+        expect(before).not.toBe(fakeMeter);
+        otelMetrics.setGlobalMeterProvider(fakeProvider);
+        const after = getMeter();
+        expect(after).toBe(fakeMeter);
+        expect(fakeProvider.getMeter).toHaveBeenCalledTimes(1);
+      } finally {
+        otelMetrics.disable();
+      }
     });
 
     it("enforces MAX_REDACT_NODES budget on wide plain objects in redactSensitiveValue", () => {

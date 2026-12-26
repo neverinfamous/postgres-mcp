@@ -32,8 +32,14 @@ END
 ${tag};
 GRANT pg_monitor TO datadog;
 GRANT USAGE ON SCHEMA public TO datadog;
-GRANT USAGE ON SCHEMA cron TO datadog;
-GRANT SELECT ON ALL TABLES IN SCHEMA cron TO datadog;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = 'cron') THEN
+    GRANT USAGE ON SCHEMA cron TO datadog;
+    GRANT SELECT ON ALL TABLES IN SCHEMA cron TO datadog;
+  END IF;
+END
+$$;
 CREATE SCHEMA IF NOT EXISTS datadog;
 CREATE OR REPLACE FUNCTION datadog.explain_statement(
   l_query TEXT,

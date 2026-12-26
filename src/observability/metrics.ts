@@ -301,8 +301,9 @@ export class MetricsRegistry {
   }
 
   setCacheItems(count: number): void {
-    if (this.cache.items !== count) {
-      this.cache.setItems(count);
+    const prev = this.cache.items;
+    this.cache.setItems(count);
+    if (this.cache.items !== prev) {
       this.dirtyVersion++;
     }
   }

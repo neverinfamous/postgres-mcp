@@ -6,8 +6,8 @@
  * read-only WSL2 `9p` bind mount (`:ro`) without ever opening host SQLite WAL
  * `-shm` shared-memory files across OS kernels.
  * [BOUNDARY]: Enforces `assertSafeIoPath()` when `allowedIoRoots` is provided,
- * `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, unconditional `lstatSync`/`fstatSync` `{ bigint: true }`
- * regular-file and inode checks, and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
+ * `O_RDONLY | O_NOFOLLOW | O_NONBLOCK`, `lstatSync`/`fstatSync` `{ bigint: true }`
+ * regular-file checks (and `dev`/`ino` equality whenever `preStat.ino !== 0n`), and bounded 64 KB chunks, 256K UTF-16 code-unit lines, and 1 MiB per-poll read caps so oversized or rotated
  * files never stall scrapes or leak symlinks.
  */
 
@@ -18,6 +18,7 @@ import {
   lstatSync,
   openSync,
   readSync,
+  type BigIntStats,
 } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
 import { sanitizeLogText } from "../utils/log-sanitizer.js";
@@ -96,23 +97,16 @@ export class JsonlDeltaLoader {
     this.allowedIoRoots = allowedIoRoots;
   }
 
-  /**
-   * Read newly appended JSONL lines since the previous call, resetting offset
-   * cleanly on file rotation or truncation.
-   */
-  readNewEntries(): JsonlMetricDelta[] {
-    if (this.allowedIoRoots !== undefined) {
-      assertSafeIoPath(this.filePath, this.allowedIoRoots);
-    }
+  private openVerifiedFile(): { fd: number; stat: BigIntStats } | null {
     const noFollow = fsConstants.O_NOFOLLOW ?? 0;
     const nonBlock = fsConstants.O_NONBLOCK ?? 0;
-    let preStat: ReturnType<typeof lstatSync>;
+    let preStat: BigIntStats;
     try {
       preStat = lstatSync(this.filePath, { bigint: true });
-      if (preStat.isSymbolicLink() || !preStat.isFile()) return [];
+      if (preStat.isSymbolicLink() || !preStat.isFile()) return null;
     } catch (err: unknown) {
       const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
-      if (code === "ENOENT") return [];
+      if (code === "ENOENT") return null;
       throw err;
     }
     const openFlags = fsConstants.O_RDONLY | noFollow | nonBlock;
@@ -121,20 +115,43 @@ export class JsonlDeltaLoader {
       fd = openSync(this.filePath, openFlags);
     } catch (err: unknown) {
       const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
-      if (code === "ENOENT") return [];
+      if (code === "ENOENT") return null;
       throw err;
     }
-
     try {
       const stat = fstatSync(fd, { bigint: true });
-      if (!stat.isFile()) return [];
+      if (!stat.isFile()) {
+        closeSync(fd);
+        return null;
+      }
+      // [BOUNDARY]: Skip dev/ino equality only on filesystems reporting synthetic zero inodes (preStat.ino === 0n).
       if (
         preStat.ino !== 0n &&
         (stat.dev !== preStat.dev || stat.ino !== preStat.ino)
       ) {
-        return [];
+        closeSync(fd);
+        return null;
       }
+      return { fd, stat };
+    } catch (err: unknown) {
+      closeSync(fd);
+      throw err;
+    }
+  }
 
+  /**
+   * Read newly appended JSONL lines since the previous call, resetting offset
+   * cleanly on file rotation or truncation.
+   */
+  readNewEntries(): JsonlMetricDelta[] {
+    if (this.allowedIoRoots !== undefined) {
+      assertSafeIoPath(this.filePath, this.allowedIoRoots);
+    }
+    const opened = this.openVerifiedFile();
+    if (opened === null) return [];
+    const { fd, stat } = opened;
+
+    try {
       const fileSize = Number(stat.size);
       // Reset offset and UTF-8 decoder on file rotation (inode change) or truncation
       if (

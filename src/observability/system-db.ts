@@ -10,8 +10,7 @@
  */
 
 import type { Database, Statement } from "better-sqlite3";
-import { constants as fsConstants } from "node:fs";
-import { mkdir, open } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AuditEntry } from "../audit/types.js";
 import { ErrorCategory } from "../types/error-types.js";
@@ -24,6 +23,7 @@ import {
   SYSTEM_DB_PRUNE_TARGETS,
   assertNotSymlink,
   chmodFileNoFollow,
+  ensurePrivateDirMode,
   initializeSystemDbSchema,
   mapSqliteRowToAuditEntry,
   preCreateDbFileNoFollow,
@@ -57,41 +57,6 @@ export type { AuditSearchFilters } from "./system-db-audit-helpers.js";
 export interface SystemDbConfig {
   dbPath: string;
   allowedIoRoots?: readonly string[];
-}
-
-async function ensurePrivateDirMode(dirPath: string): Promise<void> {
-  if (process.platform === "win32") return;
-  const flags =
-    fsConstants.O_RDONLY |
-    (fsConstants.O_DIRECTORY ?? 0) |
-    (fsConstants.O_NOFOLLOW ?? 0);
-  try {
-    const fh = await open(dirPath, flags);
-    try {
-      const st = await fh.stat();
-      if (!st.isDirectory()) return;
-      await fh.chmod(0o700);
-    } finally {
-      await fh.close();
-    }
-  } catch (err: unknown) {
-    const code =
-      typeof err === "object" &&
-      err !== null &&
-      "code" in err &&
-      typeof err.code === "string"
-        ? err.code
-        : undefined;
-    if (code !== "ENOSYS" && code !== "EINVAL") {
-      logger.warn("Failed to tighten SystemDb directory permissions to 0700", {
-        module: "SERVER",
-        code: code ?? "CHMOD_ERROR",
-        error: sanitizeLogText(
-          err instanceof Error ? err.message : String(err),
-        ),
-      });
-    }
-  }
 }
 
 export class SystemDb {

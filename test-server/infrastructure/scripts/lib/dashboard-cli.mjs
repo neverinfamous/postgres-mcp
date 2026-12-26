@@ -83,7 +83,7 @@ export function fetchDashboardPortableJson(dashboardId) {
     ["dashboards", "get", dashboardId, "--read-only", "-o", "json", "--jq", JQ_STRIP_METADATA],
     { encoding: "utf8", timeout: 30_000 },
   );
-  validateDashboardObject(JSON.parse(output), `pup dashboards get ${dashboardId}`);
+  validateDashboardObject(JSON.parse(output), "pup dashboards get");
   return output;
 }
 

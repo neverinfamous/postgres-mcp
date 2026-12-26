@@ -6,15 +6,27 @@
  * with zero overhead until the host registers an external OTel `MeterProvider`).
  */
 
-import { metrics as otelMetrics, type Meter } from "@opentelemetry/api";
+import {
+  metrics as otelMetrics,
+  type Meter,
+  type MeterProvider,
+} from "@opentelemetry/api";
 import { VERSION } from "../utils/version.js";
 
 const INSTRUMENTATION_SCOPE = "postgres-mcp";
+let cachedProvider: MeterProvider | null = null;
 let cachedMeter: Meter | null = null;
 
 /**
- * Return the shared OpenTelemetry `Meter` for `postgres-mcp`.
+ * Return the shared OpenTelemetry `Meter` for `postgres-mcp`, refreshing the
+ * cached instance whenever the global `MeterProvider` is registered or swapped.
  */
 export function getMeter(): Meter {
-  return (cachedMeter ??= otelMetrics.getMeter(INSTRUMENTATION_SCOPE, VERSION));
+  const provider = otelMetrics.getMeterProvider();
+  if (cachedMeter !== null && cachedProvider === provider) {
+    return cachedMeter;
+  }
+  cachedProvider = provider;
+  cachedMeter = provider.getMeter(INSTRUMENTATION_SCOPE, VERSION);
+  return cachedMeter;
 }

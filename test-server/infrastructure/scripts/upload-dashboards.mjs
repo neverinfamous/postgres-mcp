@@ -24,7 +24,7 @@ for (const d of dashboards) {
   try {
     const filePath = join(dashboardsDir, d.file);
     validateDashboardJson(filePath);
-    console.log(`Uploading ${d.file} -> ${d.id}...`);
+    console.log(`Uploading ${d.file} (${d.envVar})...`);
     execFileSync("pup", ["dashboards", "update", d.id, "--file", filePath, "-y"], {
       stdio: "inherit",
       timeout: 30_000,
