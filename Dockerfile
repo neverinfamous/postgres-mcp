@@ -23,8 +23,8 @@ COPY src/ ./src/
 # Build TypeScript
 RUN pnpm run build
 
-# Prune devDependencies before production copy (P117)
-RUN pnpm prune --prod && pnpm store prune
+# Prune devDependencies and make node_modules read-only before production copy (P117)
+RUN pnpm prune --prod && pnpm store prune && chmod -R a-w /app/node_modules
 
 # Production stage
 FROM node:24-alpine
@@ -43,21 +43,24 @@ RUN apk add --no-cache ca-certificates && \
     apk add --no-cache --repository=https://dl-cdn.alpinelinux.org/alpine/edge/main 'zlib>=1.3.2-r0' 'musl>=1.2.6-r6' && \
     rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /root/.npm
 
-# Copy built artifacts, bundled SEP-2640 skills, and production dependencies
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
-COPY skills/ ./skills/
-COPY package.json ./
-COPY LICENSE ./
-
-# Create non-root user for security; keep /app read-only and isolate writable audit state
+# Create non-root user and isolate writable audit state before copying immutable app layers
 RUN addgroup -g 1001 -S appgroup && \
     adduser -u 1001 -S appuser -G appgroup && \
-    chown -R root:appgroup /app && \
-    chmod -R a-w /app && \
     mkdir -p /var/lib/postgres-mcp-audit && \
     chown appuser:appgroup /var/lib/postgres-mcp-audit && \
     chmod 0700 /var/lib/postgres-mcp-audit
+
+# Copy immutable production dependencies, skills, metadata, and built artifacts with final ownership
+# so stage-1 avoids an expensive recursive chown/chmod copy-up over node_modules.
+COPY --from=builder --chown=0:1001 /app/node_modules ./node_modules
+COPY --chown=0:1001 skills/ ./skills/
+COPY --chown=0:1001 package.json LICENSE ./
+COPY --from=builder --chown=0:1001 /app/dist ./dist
+
+# Keep /app and copied app assets read-only (root:appgroup, a-w)
+RUN chown 0:1001 /app && \
+    chmod a-w /app /app/package.json /app/LICENSE && \
+    chmod -R a-w /app/dist /app/skills
 
 # Set environment variables (default loopback bind; override with -e HOST=0.0.0.0 + --oauth-enabled or --auth-token)
 ENV NODE_ENV=production

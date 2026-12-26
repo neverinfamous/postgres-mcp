@@ -3,7 +3,7 @@
  *
  * Verifies postgres-server (pg_isready + warning-only 11+/12 extension check),
  * postgres-mcp-exporter (/metrics availability + image freshness),
- * postgres-pgbouncer, and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`).
+ * postgres-pgbouncer, and shared datadog-unified checks (`postgres`, `openmetrics:postgres_mcp`, `pgbouncer`, `postgres_mcp_logs`).
  */
 
 import { execFile } from "node:child_process";
