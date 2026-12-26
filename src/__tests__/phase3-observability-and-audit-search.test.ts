@@ -269,8 +269,9 @@ describe("Phase 3: Observability, SystemDb Sidecar, Token Estimator & pg_audit_s
         expect(wildcardSearch.totalCount).toBe(1);
         expect(wildcardSearch.entries[0]?.requestId).toBe("req-1");
 
-        // Metrics snapshot round-trip
+        // Metrics snapshot round-trip (track req-1 as local so flushToDb's sibling sync does not double-count it)
         const reg1 = new MetricsRegistry();
+        reg1.trackLocalRequestId("req-1", "pg_read_query");
         reg1.recordToolCall("pg_read_query", 42, true, 10, 50);
         reg1.recordResourceRead("postgres://metrics", 900);
         reg1.setSystemDb(sysDb);

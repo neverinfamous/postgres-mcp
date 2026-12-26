@@ -107,16 +107,16 @@ describe("VectorSearchSchema", () => {
     expect(result.schema).toBe("myschema");
   });
 
-  it("should prefer embedded schema over explicit schema param", () => {
+  it("should preserve explicit schema and unstripped table when embedded schema conflicts", () => {
     const result = VectorSearchSchema.parse({
       table: "embedded.embeddings",
       column: "vector",
       vector: [1, 2, 3],
       schema: "explicit",
     });
-    // Embedded schema takes priority
-    expect(result.schema).toBe("embedded");
-    expect(result.table).toBe("embeddings");
+    // Conflicting embedded schema does not silently overwrite explicit schema
+    expect(result.schema).toBe("explicit");
+    expect(result.table).toBe("embedded.embeddings");
   });
 
   it("should handle table without schema", () => {
@@ -1446,7 +1446,7 @@ describe("VacuumSchema", () => {
       schema: "explicit",
     });
     expect(result.schema).toBe("explicit");
-    expect(result.table).toBe("orders");
+    expect(result.table).toBe("other.orders");
   });
 
   it("should handle null input", () => {
@@ -2185,27 +2185,28 @@ describe("CopyExportSchema", () => {
     expect(result.conflictWarning).toContain("Both query and table");
   });
 
-  it("should use default limit of 500 when not specified", () => {
+  it("should use default limit of 500 (+1 lookahead) when not specified", () => {
     const result = CopyExportSchema.parse({ table: "users" });
     expect(result.usedDefaultLimit).toBe(true);
-    expect(result.query).toContain("500");
+    expect(result.effectiveLimit).toBe(500);
+    expect(result.query).toContain("LIMIT 501");
   });
 
-  it("should cap explicit limit 0 at max export limit (10000)", () => {
+  it("should cap explicit limit 0 at max export limit (10000, +1 lookahead)", () => {
     const result = CopyExportSchema.parse({
       table: "users",
       limit: 0,
     });
     expect(result.effectiveLimit).toBe(10_000);
-    expect(result.query).toContain("LIMIT 10000");
+    expect(result.query).toContain("LIMIT 10001");
   });
 
-  it("should append LIMIT to custom query if not present", () => {
+  it("should append LIMIT (+1 lookahead) to custom query if not present", () => {
     const result = CopyExportSchema.parse({
       query: "SELECT * FROM users WHERE active",
       limit: 10,
     });
-    expect(result.query).toContain("LIMIT 10");
+    expect(result.query).toContain("LIMIT 11");
   });
 
   it("should not append LIMIT if query already has one", () => {

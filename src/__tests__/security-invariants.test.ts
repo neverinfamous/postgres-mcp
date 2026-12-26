@@ -2834,7 +2834,7 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
   it("enforces strict integer bounds on backup schemas and caps CopyExport limit: 0 at 10000", () => {
     const zeroExport = CopyExportSchema.parse({ table: "public.users", limit: 0 });
     expect(zeroExport.effectiveLimit).toBe(10_000);
-    expect(zeroExport.query).toContain("LIMIT 10000");
+    expect(zeroExport.query).toContain("LIMIT 10001");
     expect(() => CopyExportSchema.parse({ table: "public.users", limit: 100_000 })).toThrow();
     expect(() => CopyExportSchema.parse({ table: "public.users", limit: 1.5 })).toThrow();
     expect(() => CreateBackupPlanSchema.parse({ retention: 0 })).toThrow();
@@ -2848,17 +2848,17 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       query: "SELECT * FROM large_table LIMIT 999999999",
     });
     expect(bypassedLimit.query).toBe(
-      "SELECT * FROM (\nSELECT * FROM large_table LIMIT 999999999\n) AS _mcp_export LIMIT 500",
+      "SELECT * FROM (\nSELECT * FROM large_table LIMIT 999999999\n) AS _mcp_export LIMIT 501",
     );
     const parenBypass = CopyExportSchema.parse({
       query: "(SELECT * FROM large_table) -- comment",
     });
-    expect(parenBypass.query).toContain("AS _mcp_export LIMIT 500");
+    expect(parenBypass.query).toContain("AS _mcp_export LIMIT 501");
     expect(() => classifySqlForRead("(SELECT * FROM large_table) --")).toThrow();
     const commentBypass = CopyExportSchema.parse({
       query: "SELECT * FROM large_table -- LIMIT 1",
     });
-    expect(commentBypass.query).toContain("AS _mcp_export LIMIT 500");
+    expect(commentBypass.query).toContain("AS _mcp_export LIMIT 501");
     const boundedLimit = CopyExportSchema.parse({
       query: "SELECT * FROM users LIMIT 10",
     });
@@ -2867,7 +2867,7 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       query: "SELECT * FROM users; -- note",
     });
     expect(semiComment.query).toBe(
-      "SELECT * FROM (\nSELECT * FROM users\n) AS _mcp_export LIMIT 500",
+      "SELECT * FROM (\nSELECT * FROM users\n) AS _mcp_export LIMIT 501",
     );
   });
 
