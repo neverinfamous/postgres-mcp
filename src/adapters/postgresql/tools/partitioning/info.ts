@@ -93,7 +93,9 @@ async function handleAttachPartition(
     partitionTableForError = parsedPartition.table;
     const resolvedPartitionSchema = resolvedPartition.includes(".")
       ? parsedPartition.schema
-      : (schema ?? parsedParent.schema);
+      : (schema !== undefined && schema.trim() !== ""
+          ? schema
+          : parsedParent.schema);
 
     const partCheckResult = await adapter.executeQuery(
       `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')`,
@@ -209,7 +211,9 @@ async function handleDetachPartition(
     partitionTableForError = parsedPartition.table;
     const resolvedPartitionSchema = resolvedPartition.includes(".")
       ? parsedPartition.schema
-      : (schema ?? parsedParent.schema);
+      : (schema !== undefined && schema.trim() !== ""
+          ? schema
+          : parsedParent.schema);
 
     const partCheckResult = await adapter.executeQuery(
       `SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace = n.oid WHERE c.relname = $1 AND n.nspname = $2`,

@@ -23,6 +23,7 @@ import {
   asOptionalString,
   isRecord,
 } from "../../../../utils/type-guards.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import {
   GeometryColumnSchemaBase,
   GeometryColumnSchema,
@@ -95,61 +96,94 @@ export function createGeometryColumnTool(
   };
 }
 
+async function checkGeometryColumnTarget(
+  adapter: PostgresAdapter,
+  table: string,
+  column: string,
+  schemaName: string,
+  ifNotExists: boolean,
+): Promise<Record<string, unknown> | null> {
+  // [INVARIANT]: Inspect pg_class.relkind (not information_schema.columns) so views/sequences fail closed.
+  const checkResult = await adapter.executeQuery(
+    `SELECT
+      c.relkind,
+      EXISTS(
+        SELECT 1 FROM pg_attribute a
+        WHERE a.attrelid = c.oid
+          AND a.attname = $3
+          AND a.attnum > 0
+          AND NOT a.attisdropped
+      ) AS col_exists
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = $1 AND c.relname = $2`,
+    [schemaName, table, column],
+  );
+  const row = checkResult.rows?.[0];
+  if (row === undefined) {
+    return {
+      success: false,
+      error: `Table "${table}" does not exist in schema "${schemaName}".`,
+      table,
+      schema: schemaName,
+      code: "TABLE_NOT_FOUND",
+      category: "query",
+      suggestion: "Create the table first, then add the geometry column.",
+      recoverable: false,
+    };
+  }
+  const relkind = row["relkind"];
+  if (relkind !== "r" && relkind !== "p") {
+    return {
+      success: false,
+      error: `Relation "${sanitizeLogText(table)}" in schema "${sanitizeLogText(schemaName)}" is not a table (relkind: ${sanitizeLogText(String(relkind))}).`,
+      table,
+      schema: schemaName,
+      code: "INVALID_RELATION_TYPE",
+      category: "validation",
+      suggestion:
+        "Target a regular or partitioned table rather than a view, sequence, or index.",
+      recoverable: false,
+    };
+  }
+  if (row["col_exists"] !== true) return null;
+  if (ifNotExists) {
+    return { success: true, alreadyExists: true, table, column };
+  }
+  return {
+    success: false,
+    error: `Column "${column}" already exists in table "${table}".`,
+    table,
+    column,
+    code: "ALREADY_EXISTS",
+    category: "validation",
+    recoverable: false,
+    suggestion:
+      "Use ifNotExists: true to skip this error if the column already exists.",
+  };
+}
+
 async function handleGeometryColumn(
   adapter: PostgresAdapter,
   params: unknown,
 ): Promise<Record<string, unknown>> {
   try {
     const parsed = GeometryColumnSchema.parse(params ?? {});
-    const schemaName = parsed.schema ?? "public";
+    const schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
     const srid = parsed.srid ?? 4326;
     const geomType = parsed.type ?? "GEOMETRY";
 
-    const checkResult = await adapter.executeQuery(
-      `SELECT column_name FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 AND column_name = $3`,
-      [schemaName, parsed.table, parsed.column],
+    const targetError = await checkGeometryColumnTarget(
+      adapter,
+      parsed.table,
+      parsed.column,
+      schemaName,
+      parsed.ifNotExists === true,
     );
-    const columnExists =
-      checkResult.rows !== undefined && checkResult.rows.length > 0;
-
-    if (columnExists) {
-      if (parsed.ifNotExists === true) {
-        return {
-          success: true,
-          alreadyExists: true,
-          table: parsed.table,
-          column: parsed.column,
-        };
-      }
-      return {
-        success: false,
-        error: `Column "${parsed.column}" already exists in table "${parsed.table}".`,
-        table: parsed.table,
-        column: parsed.column,
-        code: "ALREADY_EXISTS",
-        category: "validation",
-        recoverable: false,
-        suggestion:
-          "Use ifNotExists: true to skip this error if the column already exists.",
-      };
-    }
-
-    const tableCheckResult = await adapter.executeQuery(
-      `SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2`,
-      [schemaName, parsed.table],
-    );
-    if ((tableCheckResult.rows?.length ?? 0) === 0) {
-      return {
-        success: false,
-        error: `Table "${parsed.table}" does not exist in schema "${schemaName}".`,
-        table: parsed.table,
-        schema: schemaName,
-        code: "TABLE_NOT_FOUND",
-        category: "query",
-        suggestion: "Create the table first, then add the geometry column.",
-        recoverable: false,
-      };
-    }
+    if (targetError !== null) return targetError;
 
     await adapter.executeQuery(
       `SELECT AddGeometryColumn($1, $2, $3, $4, $5, 2)`,

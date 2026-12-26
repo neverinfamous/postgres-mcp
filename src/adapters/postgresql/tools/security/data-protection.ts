@@ -212,8 +212,9 @@ function groupSensitiveColumnsByTable(
       cols = [];
       tableMap.set(rawTableName, cols);
     }
+    const { _total_columns: _tc, _total_tables: _tt, ...rest } = row;
     const nextRow: Record<string, unknown> = {
-      ...row,
+      ...rest,
       ...(typeof row["table_name"] === "string"
         ? { table_name: fenceMetadataIdentifier(row["table_name"], nonce) }
         : {}),

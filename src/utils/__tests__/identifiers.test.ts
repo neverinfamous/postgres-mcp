@@ -128,6 +128,12 @@ describe("Identifier Sanitization", () => {
       expect(() => sanitizeTableName("users", "bad;schema")).toThrow(
         InvalidIdentifierError,
       );
+      expect(() => sanitizeTableName("users", "")).toThrow(
+        InvalidIdentifierError,
+      );
+      expect(() => sanitizeTableName("users", "   ")).toThrow(
+        InvalidIdentifierError,
+      );
     });
   });
 

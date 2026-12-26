@@ -17,7 +17,7 @@ import {
 import {
   invalidatePatternBindings,
   recordAssignmentBinding,
-  recordVarBinding,
+  recordVarDeclarator,
   resolveStaticStringExpr,
   restoreScopeUndo,
   type ScopeUndoContext,
@@ -131,7 +131,6 @@ function checkNodeViolations(
   parentType?: string,
   parentKey?: string,
   parentComputed?: boolean,
-  scopes: ScopeUndoContext = { fnScopeUndo: undefined, blockScopeUndo: undefined },
 ): string | null {
   if (
     nodeType === "WithStatement" ||
@@ -147,11 +146,7 @@ function checkNodeViolations(
     return `'${label}' is forbidden in sandbox code.`;
   }
 
-  if (nodeType === "VariableDeclaration") {
-    recordVarBinding(node, env, scopes);
-  } else if (nodeType === "AssignmentExpression") {
-    recordAssignmentBinding(node, env, scopes.fnScopeUndo);
-  } else if (nodeType === "MemberExpression") {
+  if (nodeType === "MemberExpression") {
     const err = checkMemberProperty(node, env);
     if (err !== null) return err;
   } else if (nodeType === "ObjectPattern") {
@@ -225,6 +220,53 @@ function validateAstChildren(
   return null;
 }
 
+function validateOrderedChildren(
+  node: Record<string, unknown>,
+  nodeType: string,
+  env: Map<string, string>,
+  depth: number,
+  scopes: ScopeUndoContext,
+): string | null {
+  // [INVARIANT]: Validate RHS/initializer before mutating LHS/binding env so self-referencing expressions cannot bypass constant propagation.
+  if (nodeType === "AssignmentExpression") {
+    const rightErr = validateAstNode(node["right"], env, nodeType, "right", false, depth + 1, scopes);
+    if (rightErr !== null) return rightErr;
+    const leftErr = validateAstNode(node["left"], env, nodeType, "left", false, depth + 1, scopes);
+    if (leftErr !== null) return leftErr;
+    recordAssignmentBinding(node, env, scopes.fnScopeUndo);
+    return null;
+  }
+  if (nodeType === "VariableDeclaration") {
+    const kind = typeof node["kind"] === "string" ? node["kind"] : "";
+    const declarations = node["declarations"];
+    if (!Array.isArray(declarations)) return null;
+    for (const decl of declarations) {
+      if (!isRecord(decl)) continue;
+      if (decl["init"] !== undefined) {
+        const initErr = validateAstNode(decl["init"], env, "VariableDeclarator", "init", false, depth + 2, scopes);
+        if (initErr !== null) return initErr;
+      }
+      const idErr = validateAstNode(decl["id"], env, "VariableDeclarator", "id", false, depth + 2, scopes);
+      if (idErr !== null) return idErr;
+      recordVarDeclarator(decl, kind, env, scopes);
+    }
+    return null;
+  }
+  if (nodeType === "ForInStatement" || nodeType === "ForOfStatement") {
+    const rightErr = validateAstNode(node["right"], env, nodeType, "right", false, depth + 1, scopes);
+    if (rightErr !== null) return rightErr;
+    const leftNode = node["left"];
+    const leftErr = validateAstNode(leftNode, env, nodeType, "left", false, depth + 1, scopes);
+    if (leftErr !== null) return leftErr;
+    if (isRecord(leftNode) && leftNode["type"] !== "VariableDeclaration") {
+      // [INVARIANT]: Scope invalidation to enclosing function so nested uncalled functions cannot erase outer constant-folded bindings.
+      invalidatePatternBindings(leftNode, env, scopes.fnScopeUndo);
+    }
+    return validateAstNode(node["body"], env, nodeType, "body", false, depth + 1, scopes);
+  }
+  return validateAstChildren(node, nodeType, env, depth, scopes);
+}
+
 function validateAstNode(
   node: unknown,
   env: Map<string, string>,
@@ -255,14 +297,7 @@ function validateAstNode(
         invalidatePatternBindings(param, env, scopes.fnScopeUndo);
       }
     } else if (nodeType === "CatchClause" && node["param"] !== undefined) {
-      invalidatePatternBindings(node["param"], env, scopes.blockScopeUndo);
-    } else if (
-      (nodeType === "ForInStatement" || nodeType === "ForOfStatement") &&
-      isRecord(node["left"]) &&
-      node["left"]["type"] !== "VariableDeclaration"
-    ) {
-      // [INVARIANT]: Scope invalidation to enclosing function so nested uncalled functions cannot erase outer constant-folded bindings.
-      invalidatePatternBindings(node["left"], env, scopes.fnScopeUndo);
+      invalidatePatternBindings(node["param"], env, scopes.blockScopeUndo, scopes.fnScopeUndo);
     }
     const violation = checkNodeViolations(
       node,
@@ -271,10 +306,9 @@ function validateAstNode(
       parentType,
       parentKey,
       parentComputed,
-      scopes,
     );
     if (violation !== null) return violation;
-    return validateAstChildren(node, nodeType, env, depth, scopes);
+    return validateOrderedChildren(node, nodeType, env, depth, scopes);
   } finally {
     if (newUndo !== undefined) restoreScopeUndo(env, newUndo);
   }

@@ -14,6 +14,10 @@ import { preprocessTableParams } from "./core/queries.js";
 import { ErrorResponseFields } from "./error-response-fields.js";
 import { safeUnknownRecordSchema } from "./prototype-guard.js";
 
+function normalizeSchema(schema: string | undefined): string {
+  return schema !== undefined && schema.trim() !== "" ? schema : "public";
+}
+
 function preprocessConditionalUpdateParams(input: unknown): unknown {
   const withTable = preprocessTableParams(input);
   if (!isRecord(withTable)) return withTable;
@@ -46,7 +50,7 @@ export const EnableVersioningSchema = z
   .preprocess(preprocessTableParams, EnableVersioningSchemaBase)
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
-    schema: d.schema ?? "public",
+    schema: normalizeSchema(d.schema),
     column: d.column ?? "_version",
   }))
   .refine((d) => d.table !== "", {
@@ -98,7 +102,7 @@ export const DisableVersioningSchema = z
   .preprocess(preprocessTableParams, DisableVersioningSchemaBase)
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
-    schema: d.schema ?? "public",
+    schema: normalizeSchema(d.schema),
     column: d.column ?? "_version",
     dropColumn: d.dropColumn === true,
     ifExists: d.ifExists !== false,
@@ -156,7 +160,7 @@ export const CheckVersionSchema = z
   )
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
-    schema: d.schema ?? "public",
+    schema: normalizeSchema(d.schema),
     filter: d.filter ?? {},
     column: d.column ?? "_version",
     select: d.select,
@@ -228,7 +232,7 @@ export const ConditionalUpdateSchema = z
   )
   .transform((d) => ({
     table: d.table ?? d.tableName ?? d.name ?? "",
-    schema: d.schema ?? "public",
+    schema: normalizeSchema(d.schema),
     filter: d.filter ?? {},
     data: d.data ?? d.values ?? {},
     expectedVersion: d.expectedVersion,

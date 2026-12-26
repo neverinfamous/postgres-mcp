@@ -362,7 +362,7 @@ export function createListExtensionsTool(
             c.description
           FROM pg_extension e
           LEFT JOIN pg_namespace n ON n.oid = e.extnamespace
-          LEFT JOIN pg_description c ON c.objoid = e.oid AND c.classoid = 'pg_extension'::regclass
+          LEFT JOIN pg_description c ON c.objoid = e.oid AND c.classoid = 'pg_extension'::regclass AND c.objsubid = 0
           ORDER BY e.extname
         `);
         const nonce = createResponseFenceNonce();

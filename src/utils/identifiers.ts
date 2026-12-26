@@ -209,7 +209,7 @@ export function needsQuoting(name: string): boolean {
  * Sanitize a schema-qualified table name
  *
  * @param table - The table name
- * @param schema - Optional schema name (defaults to no schema prefix)
+ * @param schema - Optional schema name (omitted when undefined; blank/whitespace-only throws InvalidIdentifierError)
  * @returns The sanitized, fully-qualified table reference
  *
  * @example
@@ -219,7 +219,7 @@ export function needsQuoting(name: string): boolean {
 export function sanitizeTableName(table: string, schema?: string): string {
   const sanitizedTable = sanitizeIdentifier(table);
 
-  if (schema) {
+  if (schema !== undefined) {
     const sanitizedSchema = sanitizeIdentifier(schema);
     return `${sanitizedSchema}.${sanitizedTable}`;
   }

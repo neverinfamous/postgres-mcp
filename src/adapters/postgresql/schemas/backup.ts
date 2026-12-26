@@ -18,7 +18,11 @@ function resolveCopyExportTableQuery(
   // Split as schema.table only when there are exactly two non-empty dot-separated parts;
   // reject malformed dot-separated names or conflicting explicit schemas immediately.
   let tableName = table;
-  let schemaName = explicitSchema ?? "public";
+  const normalizedExplicitSchema =
+    explicitSchema !== undefined && explicitSchema.trim() !== ""
+      ? explicitSchema
+      : undefined;
+  let schemaName = normalizedExplicitSchema ?? "public";
 
   if (table.includes(".")) {
     const parts = table.split(".");
@@ -30,10 +34,13 @@ function resolveCopyExportTableQuery(
       });
       return z.NEVER;
     }
-    if (explicitSchema !== undefined && explicitSchema !== parts[0]) {
+    if (
+      normalizedExplicitSchema !== undefined &&
+      normalizedExplicitSchema !== parts[0]
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: `Conflicting schema "${explicitSchema}" and qualified table "${table}"`,
+        message: `Conflicting schema "${normalizedExplicitSchema}" and qualified table "${table}"`,
         path: ["schema"],
       });
       return z.NEVER;

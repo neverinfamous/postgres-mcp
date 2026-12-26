@@ -20,6 +20,7 @@ import {
   sanitizeTableName,
 } from "../../../../utils/identifiers.js";
 import { checkVectorColumnType, parseVector, truncateVector } from "./data.js";
+import { parseSchemaAndTable } from "./data-insert-helpers.js";
 import { asString } from "../../../../utils/type-guards.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import {
@@ -194,13 +195,14 @@ async function handleVectorCluster(
     const sample = parsed.sampleSize ?? 10000;
     const boundsErr = validateClusterBounds(maxIter, sample);
     if (boundsErr !== null) return boundsErr;
-    const schemaName = parsed.schema ?? "public";
-    const tableName = sanitizeTableName(parsed.table, schemaName);
+    const { resolvedTable, resolvedSchema } = parseSchemaAndTable(parsed.table, parsed.schema);
+    const schemaName = resolvedSchema !== undefined && resolvedSchema.trim() !== "" ? resolvedSchema : "public";
+    const tableName = sanitizeTableName(resolvedTable, schemaName);
     const columnName = sanitizeIdentifier(parsed.column);
 
     const typeCheck = await checkVectorColumnType(
       adapter,
-      parsed.table,
+      resolvedTable,
       parsed.column,
       schemaName,
     );

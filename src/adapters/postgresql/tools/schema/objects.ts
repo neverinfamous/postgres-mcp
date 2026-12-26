@@ -340,7 +340,7 @@ async function handleCreateSequence(
   try {
     const parsed = CreateSequenceSchema.parse(params);
     const { name, schema, ifNotExists } = parsed;
-    const schemaName = schema ?? "public";
+    const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
 
     let alreadyExists: boolean | undefined;
     if (ifNotExists === true) {
@@ -438,7 +438,7 @@ export function createDropSequenceTool(
         } = DropSequenceSchema.parse(params);
         const name = rawName ?? "";
 
-        const schemaName = schema ?? "public";
+        const schemaName = schema !== undefined && schema.trim() !== "" ? schema : "public";
 
         // Check if sequence exists before dropping (for accurate response)
         const existsResult = await adapter.executeQuery(

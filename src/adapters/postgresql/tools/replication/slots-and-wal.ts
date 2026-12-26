@@ -19,6 +19,7 @@ import {
 } from "../../../../utils/log-sanitizer.js";
 import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
+  asNullableIsoString,
   asNullableNumber,
   asNumber,
   asString,
@@ -222,6 +223,46 @@ export function createWalStatusTool(adapter: PostgresAdapter): ToolDefinition {
 // pg_wal_receiver
 // =============================================================================
 
+const WAL_RECEIVER_TIMESTAMP_COLS = [
+  "last_msg_send_time",
+  "last_msg_receipt_time",
+  "latest_end_time",
+] as const;
+
+function sanitizeWalReceiverRow(
+  rawRow: Record<string, unknown>,
+): Record<string, unknown> {
+  const nonce = createResponseFenceNonce();
+  const sanitized: Record<string, unknown> = { ...rawRow };
+  for (const col of WAL_RECEIVER_TIMESTAMP_COLS) {
+    if (col in sanitized) {
+      sanitized[col] = asNullableIsoString(sanitized[col]);
+    }
+  }
+  // [BOUNDARY]: Always redact upstream credentials and fence pg_stat_wal_receiver strings.
+  if (typeof sanitized["conninfo"] === "string") {
+    sanitized["conninfo"] = fenceUntrustedContent(
+      sanitizeLogText(sanitized["conninfo"]),
+      1024,
+      nonce,
+    );
+  }
+  if (typeof sanitized["slot_name"] === "string") {
+    sanitized["slot_name"] = fenceMetadataIdentifier(
+      sanitized["slot_name"],
+      nonce,
+    );
+  }
+  if (typeof sanitized["sender_host"] === "string") {
+    sanitized["sender_host"] = fenceUntrustedContent(
+      sanitizeLogText(sanitized["sender_host"]),
+      256,
+      nonce,
+    );
+  }
+  return sanitized;
+}
+
 export function createWalReceiverTool(adapter: PostgresAdapter): ToolDefinition {
   const annotations = readOnly("WAL Receiver Status");
   return {
@@ -268,29 +309,7 @@ export function createWalReceiverTool(adapter: PostgresAdapter): ToolDefinition 
             receiver: null,
           };
         }
-        const nonce = createResponseFenceNonce();
-        const sanitized: Record<string, unknown> = { ...rawRow };
-        // [BOUNDARY]: Always redact upstream credentials and fence pg_stat_wal_receiver strings.
-        if (typeof sanitized["conninfo"] === "string") {
-          sanitized["conninfo"] = fenceUntrustedContent(
-            sanitizeLogText(sanitized["conninfo"]),
-            1024,
-            nonce,
-          );
-        }
-        if (typeof sanitized["slot_name"] === "string") {
-          sanitized["slot_name"] = fenceMetadataIdentifier(
-            sanitized["slot_name"],
-            nonce,
-          );
-        }
-        if (typeof sanitized["sender_host"] === "string") {
-          sanitized["sender_host"] = fenceUntrustedContent(
-            sanitizeLogText(sanitized["sender_host"]),
-            256,
-            nonce,
-          );
-        }
+        const sanitized = sanitizeWalReceiverRow(rawRow);
         return {
           success: true,
           inRecovery,

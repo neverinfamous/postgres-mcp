@@ -140,8 +140,6 @@ export const POSITIONAL_PARAM_MAP: Record<string, string | string[]> = {
   "vector.createIndex": ["table", "column", "type"],
   "vector.search": ["table", "column", "vector"],
   "vector.addColumn": ["table", "column", "dimensions"],
-  "stats.histogram": ["table", "column", "buckets"],
-  "stats.trend": ["table", "timeColumn", "valueColumn", "interval"],
 };
 
 export const ARRAY_WRAP_MAP: Record<string, string> = {

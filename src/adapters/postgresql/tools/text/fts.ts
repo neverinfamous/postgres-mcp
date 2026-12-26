@@ -384,6 +384,34 @@ export function createTextHeadlineTool(
 // pg_create_fts_index
 // =============================================================================
 
+async function checkFtsIndexTarget(
+  adapter: PostgresAdapter,
+  schemaName: string,
+  indexName: string,
+  config: string,
+): Promise<Record<string, unknown> | null> {
+  // [INVARIANT]: Inspect pg_class.relkind (not pg_indexes) so non-index collisions fail closed.
+  const checkResult = await adapter.executeQuery(
+    `SELECT c.relkind FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = $1 AND c.relname = $2 LIMIT 1`,
+    [schemaName, indexName],
+  );
+  const existing = checkResult.rows?.[0];
+  if (existing === undefined) return null;
+  const relkind = asOptionalString(existing["relkind"]) ?? "unknown";
+  if (relkind !== "i" && relkind !== "I") {
+    return {
+      success: false,
+      error: `Relation "${indexName}" in schema "${schemaName}" already exists with incompatible type (relkind='${relkind}').`,
+      code: "RELATION_CONFLICT",
+      category: "validation",
+      recoverable: false,
+      suggestion:
+        "Choose a different index name or drop the conflicting relation.",
+    };
+  }
+  return { success: true, index: indexName, config, skipped: true };
+}
+
 export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_create_fts_index",
@@ -432,13 +460,15 @@ export function createFtsIndexTool(adapter: PostgresAdapter): ToolDefinition {
           return { success: false, ...missing };
         }
 
-        let existedBefore = false;
+        const existedBefore = false;
         if (useIfNotExists) {
-          const checkResult = await adapter.executeQuery(
-            `SELECT 1 FROM pg_indexes WHERE schemaname = $2 AND indexname = $1 LIMIT 1`,
-            [resolvedIndexName, schemaName],
+          const conflict = await checkFtsIndexTarget(
+            adapter,
+            schemaName,
+            resolvedIndexName,
+            cfg,
           );
-          existedBefore = (checkResult.rows?.length ?? 0) > 0;
+          if (conflict !== null) return conflict;
         }
 
         const sql = `CREATE INDEX ${ifNotExists}${indexName} ON ${tableName} USING gin(to_tsvector('${cfg}', ${columnName}))`;

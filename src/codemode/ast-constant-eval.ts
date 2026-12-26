@@ -120,6 +120,40 @@ export function resolveStaticStringExpr(
   return null;
 }
 
+export function recordVarDeclarator(
+  decl: Record<string, unknown>,
+  kind: string,
+  env: Map<string, string>,
+  scopes: ScopeUndoContext,
+): void {
+  if (
+    (kind !== "const" && kind !== "let" && kind !== "var") ||
+    decl["type"] !== "VariableDeclarator"
+  ) {
+    return;
+  }
+  const id = decl["id"];
+  const targetUndo =
+    kind === "var"
+      ? scopes.fnScopeUndo
+      : (scopes.blockScopeUndo ?? scopes.fnScopeUndo);
+  if (!isRecord(id)) return;
+  if (id["type"] !== "Identifier" || typeof id["name"] !== "string") {
+    invalidatePatternBindings(id, env, targetUndo, scopes.fnScopeUndo);
+    return;
+  }
+  const name = id["name"];
+  if (targetUndo !== undefined && !targetUndo.has(name)) {
+    targetUndo.set(name, env.get(name));
+  }
+  if (scopes.fnScopeUndo !== undefined && !scopes.fnScopeUndo.has(name)) {
+    scopes.fnScopeUndo.set(name, env.get(name));
+  }
+  const val = resolveStaticStringExpr(decl["init"], env);
+  if (val !== null) env.set(name, val);
+  else env.delete(name);
+}
+
 /**
  * Record variable binding changes while isolating function-scoped `var`
  * mutations from inner block exits so nested function `var` declarations
@@ -139,24 +173,8 @@ export function recordVarBinding(
     return;
   }
   for (const decl of declarations) {
-    if (!isRecord(decl) || decl["type"] !== "VariableDeclarator") continue;
-    const id = decl["id"];
-    const targetUndo =
-      kind === "var"
-        ? scopes.fnScopeUndo
-        : (scopes.blockScopeUndo ?? scopes.fnScopeUndo);
-    if (!isRecord(id)) continue;
-    if (id["type"] !== "Identifier" || typeof id["name"] !== "string") {
-      invalidatePatternBindings(id, env, targetUndo);
-      continue;
-    }
-    const name = id["name"];
-    if (targetUndo !== undefined && !targetUndo.has(name)) {
-      targetUndo.set(name, env.get(name));
-    }
-    const val = resolveStaticStringExpr(decl["init"], env);
-    if (val !== null) env.set(name, val);
-    else env.delete(name);
+    if (!isRecord(decl)) continue;
+    recordVarDeclarator(decl, kind, env, scopes);
   }
 }
 
@@ -169,6 +187,7 @@ export function invalidatePatternBindings(
   target: unknown,
   env: Map<string, string>,
   undo?: ScopeUndoMap,
+  fnUndo?: ScopeUndoMap,
 ): void {
   if (!isRecord(target)) return;
   const type = target["type"];
@@ -177,19 +196,22 @@ export function invalidatePatternBindings(
     if (undo !== undefined && !undo.has(name)) {
       undo.set(name, env.get(name));
     }
+    if (fnUndo !== undefined && !fnUndo.has(name)) {
+      fnUndo.set(name, env.get(name));
+    }
     env.delete(name);
   } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
-    for (const el of target["elements"]) invalidatePatternBindings(el, env, undo);
+    for (const el of target["elements"]) invalidatePatternBindings(el, env, undo, fnUndo);
   } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
     for (const prop of target["properties"]) {
       if (isRecord(prop)) {
-        invalidatePatternBindings(prop["value"] ?? prop["argument"], env, undo);
+        invalidatePatternBindings(prop["value"] ?? prop["argument"], env, undo, fnUndo);
       }
     }
   } else if (type === "AssignmentPattern") {
-    invalidatePatternBindings(target["left"], env, undo);
+    invalidatePatternBindings(target["left"], env, undo, fnUndo);
   } else if (type === "RestElement") {
-    invalidatePatternBindings(target["argument"], env, undo);
+    invalidatePatternBindings(target["argument"], env, undo, fnUndo);
   }
 }
 

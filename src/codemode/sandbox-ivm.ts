@@ -145,8 +145,8 @@ function hasSpecialRpcValue(
   budget: { nodes: number },
 ): boolean {
   if (typeof value === "bigint" || value instanceof Error) return true;
-  if (value === null || typeof value !== "object" || depth >= 32) return false;
-  if (++budget.nodes > 50_000) return true;
+  if (value === null || typeof value !== "object") return false;
+  if (depth >= 32 || ++budget.nodes > 50_000) return true;
   if (Array.isArray(value)) {
     for (const item of value) {
       if (hasSpecialRpcValue(item, depth + 1, budget)) return true;
