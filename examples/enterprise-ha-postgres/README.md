@@ -10,9 +10,8 @@ PostgreSQL 18.7 Primary (`127.0.0.1:5432`) + Hot-Standby Streaming Replica (`127
 ## Quick Start
 ```bash
 cp .env.example .env
-# Set DD_API_KEY in .env (required; compose fails closed without it).
-# Override POSTGRES_PASSWORD, METRICS_EXPORTER_PASSWORD, PGBOUNCER_AUTH_PASSWORD,
-# REPLICATION_PASSWORD, and MCP_EXPORTER_AUTH_TOKEN in .env for non-local deployments.
+# Replace every CHANGE_ME_* placeholder in .env (including DD_API_KEY);
+# compose fails closed if any required secret is unset.
 docker compose up -d
 ```
 
