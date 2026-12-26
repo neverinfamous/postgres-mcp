@@ -1653,4 +1653,58 @@ describe("ecosystem, restore, docstore, filtered tool index, and prototype safet
       );
     }
   });
+
+  it("should omit whitespace-only optional args instead of emitting blank fenced blocks", async () => {
+    const schemaPrompt = prompts.find((p) => p.name === "pg_schema_design")!;
+    const schemaResult = (await schemaPrompt.handler(
+      { useCase: "orders", requirements: "   \t  " },
+      mockContext,
+    )) as string;
+    expect(schemaResult).not.toContain("**Requirements:**");
+
+    const restorePrompt = prompts.find(
+      (p) => p.name === "pg_safe_restore_workflow",
+    )!;
+    const restoreResult = (await restorePrompt.handler(
+      { snapshot: "   " },
+      mockContext,
+    )) as string;
+    expect(restoreResult).not.toContain("**Target Snapshot:**");
+  });
+
+  it("should fall back cleanly on invalid retentionDays, schema, focus, and null enabled tool names", async () => {
+    const backup = prompts.find((p) => p.name === "pg_backup_strategy")!;
+    for (const bad of ["0", "-5", "abc", "100000"]) {
+      const res = (await backup.handler(
+        { backupType: "physical", retentionDays: bad },
+        mockContext,
+      )) as string;
+      expect(res).toContain("30 days");
+    }
+
+    const indexTuning = prompts.find((p) => p.name === "pg_index_tuning")!;
+    const badSchemaRes = (await indexTuning.handler(
+      { schema: "public'; DROP TABLE users; --" },
+      mockContext,
+    )) as string;
+    expect(badSchemaRes).not.toContain("DROP TABLE users");
+
+    const health = prompts.find((p) => p.name === "pg_database_health_check")!;
+    const unknownFocusRes = (await health.handler(
+      { focus: "not_a_real_focus" },
+      mockContext,
+    )) as string;
+    expect(unknownFocusRes).toContain("Health Check");
+
+    const nullToolsAdapter = createMockPostgresAdapter();
+    (
+      nullToolsAdapter.getEnabledToolNames as ReturnType<typeof vi.fn>
+    ).mockReturnValue(null);
+    const nullPrompts = getPostgresPrompts(
+      nullToolsAdapter as unknown as PostgresAdapter,
+    );
+    const toolIndex = nullPrompts.find((p) => p.name === "pg_tool_index")!;
+    const idxRes = (await toolIndex.handler({}, mockContext)) as string;
+    expect(typeof idxRes).toBe("string");
+  });
 });

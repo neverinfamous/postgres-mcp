@@ -22,7 +22,7 @@ export function createSetupPgBouncerPrompt(): PromptDefinition {
 - Enable TLS (\`client_tls_sslmode = require\`, \`server_tls_sslmode = require\`) in production
 
 ## 2. Connect \`postgres-mcp\` (Opt-In)
-- CLI: \`--pgbouncer postgresql://pgbouncer_admin:<pass>@127.0.0.1:6432/pgbouncer\` (or \`PGBOUNCER_URL\` / \`PGBOUNCER_HOST\`)
+- CLI: \`--pgbouncer postgresql://pgbouncer_admin:<pass>@127.0.0.1:6432/pgbouncer?sslmode=require\` (or \`PGBOUNCER_URL\` / \`PGBOUNCER_HOST\` + \`--pgbouncer-ssl\` / \`PGBOUNCER_SSL=true\`)
 - Enable tools with \`--tool-filter ecosystem\` or \`--tool-filter +pgbouncer\`
 
 ## 3. Available Tools (\`pgbouncer\` group)

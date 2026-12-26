@@ -128,6 +128,11 @@ export function rollbackPartialServerInit(refs: OwnedLifecycleRefs): void {
     }
   }
   if (refs.ownsAuditLifecycle) {
+    if (refs.backupManager !== null) {
+      void refs.backupManager.flush().catch(() => {
+        // Best-effort backup flush during init rollback
+      });
+    }
     let auditCloseDone: Promise<void> = refs.systemDbInitPromise
       ? refs.systemDbInitPromise.catch(() => undefined).then(() => undefined)
       : Promise.resolve();
@@ -336,13 +341,18 @@ function rollbackPartialAuditInit(
   auditLogger: AuditLogger,
   sidecar: ReturnType<typeof startBackgroundSystemDb>,
 ): void {
-  void auditLogger.close().catch((closeErr: unknown) => {
-    logger.error("Failed to close audit logger during init rollback", {
-      error: sanitizeLogText(
-        closeErr instanceof Error ? closeErr.message : String(closeErr),
-      ),
-    });
-  });
+  const initSettled: Promise<void> = sidecar
+    ? sidecar.initPromise.catch(() => undefined).then(() => undefined)
+    : Promise.resolve();
+  const auditCloseDone = initSettled.then(() =>
+    auditLogger.close().catch((closeErr: unknown) => {
+      logger.error("Failed to close audit logger during init rollback", {
+        error: sanitizeLogText(
+          closeErr instanceof Error ? closeErr.message : String(closeErr),
+        ),
+      });
+    }),
+  );
   adapter.setAuditLogger(null);
   adapter.setAuditInterceptor(null);
   if (hasSetBackupManager(adapter)) {
@@ -357,6 +367,6 @@ function rollbackPartialAuditInit(
         // Best-effort SQLite close during init rollback
       }
     };
-    void sidecar.initPromise.catch(() => undefined).finally(closeDb);
+    void auditCloseDone.finally(closeDb);
   }
 }

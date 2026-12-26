@@ -194,9 +194,14 @@ function sanitizeActivityRow(
   }
   const rawPreview = out["query_preview"];
   if (typeof rawPreview !== "string") return out;
-  const cleaned = sanitizeLogText(
+  const truncated = rawPreview.length > 8192;
+  const redacted = sanitizeLogText(
     redactPgSqlLiterals(rawPreview.slice(0, 8192)),
-  ).substring(0, 200);
+  );
+  const cleaned =
+    truncated || redacted.length > 200
+      ? `${redacted.substring(0, 200)}...`
+      : redacted;
   if (cleaned !== "") rowUntrusted.push(cleaned);
   out["query_preview"] =
     cleaned === "" ? "" : fenceUntrustedContent(cleaned, 4096, nonce);

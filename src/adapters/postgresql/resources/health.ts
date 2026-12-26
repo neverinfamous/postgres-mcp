@@ -22,7 +22,8 @@ function buildConnectionCheck(
 ): HealthCheck {
   const activeConns = Number(connRow?.["active_connections"] ?? 0);
   const maxConns = Number(connRow?.["max_connections"] ?? 100);
-  const connPct = (activeConns / maxConns) * 100;
+  const connPct =
+    maxConns > 0 && Number.isFinite(maxConns) ? (activeConns / maxConns) * 100 : 0;
   return {
     status: connPct > 80 ? "critical" : connPct > 60 ? "warning" : "healthy",
     message: `${activeConns.toString()}/${maxConns.toString()} connections (${connPct.toFixed(1)}%)`,

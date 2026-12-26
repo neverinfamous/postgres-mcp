@@ -124,7 +124,7 @@ function enforcePromptScope(): void {
     if (isOAuthError(err)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidRequest,
-        `Forbidden: ${sanitizeLogText(err.message)}`,
+        `Forbidden: ${sanitizeLogText(err.message).slice(0, 4096)}`,
       );
     }
     throw err;
@@ -167,7 +167,7 @@ async function invokePromptSafely(
     if (isOAuthError(err)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidRequest,
-        `Forbidden: ${sanitizeLogText(err.message)}`,
+        `Forbidden: ${sanitizeLogText(err.message).slice(0, 4096)}`,
       );
     }
     if (err instanceof ValidationError) {

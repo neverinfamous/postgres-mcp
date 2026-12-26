@@ -6,7 +6,7 @@ This directory contains the Markdown files that serve as the foundation for the 
 
 ## ⚠️ Critical Workflow
 
-**DO NOT** edit `src/constants/server-instructions.ts` directly. It is auto-generated.
+**DO NOT** edit `src/constants/server-instructions{,-data-1,-data-2,-data-3}.ts` directly. They are auto-generated.
 
 If you need to update a tool group's instructions or the general gotchas, follow these steps:
 
@@ -21,7 +21,7 @@ If you need to update a tool group's instructions or the general gotchas, follow
 
 ## File Structure
 
-- `overview.md`: The minimal core instructions sent to all clients on initialization. Keep this extremely short (~150 tokens) to preserve context limits.
+- `overview.md`: The minimal core instructions sent to all clients on initialization. Keep this extremely short (~350 tokens) to preserve context limits.
 - `gotchas.md`: The core help payload returned for `postgres://help/gotchas` (while `postgres://help` returns the filter-aware JSON directory). Contains critical usage patterns across the entire extension.
 - `[group-name].md`: Group-specific hints returned by `postgres://help/[group-name]` (e.g., `postgres://help/jsonb`).
 

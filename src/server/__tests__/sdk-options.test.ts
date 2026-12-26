@@ -89,14 +89,23 @@ describe("buildSdkServerOptions", () => {
     expect(opts.instructions).toBe("slim");
     expect(opts.capabilities).toEqual({
       logging: {},
+      prompts: {},
       resources: { subscribe: true },
     });
     expect("openTelemetry" in opts).toBe(false);
     expect(opts.maxToolInputElements).toBe(25_000);
-    expect(opts.cacheHints?.["tools/list"]).toEqual({
-      ttlMs: 300_000,
-      cacheScope: "private",
-    });
+    for (const key of [
+      "tools/list",
+      "prompts/list",
+      "resources/list",
+      "resources/templates/list",
+      "server/discover",
+    ] as const) {
+      expect(opts.cacheHints?.[key]).toEqual({
+        ttlMs: 300_000,
+        cacheScope: "private",
+      });
+    }
   });
 
   it("disables resource subscriptions in stateless mode and enables opt-in openTelemetry", () => {
@@ -107,6 +116,7 @@ describe("buildSdkServerOptions", () => {
     });
     expect(opts.capabilities).toEqual({
       logging: {},
+      prompts: {},
       resources: {},
     });
     expect(opts.openTelemetry).toBe(true);

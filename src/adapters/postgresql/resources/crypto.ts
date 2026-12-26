@@ -255,6 +255,16 @@ function populateCryptoRecommendations(result: CryptoResourceData): void {
       "Security best practices: Use bcrypt (gen_salt('bf')) for passwords, SHA-256+ for data integrity, AES-256 for encryption.",
     );
   }
+  if (result.passwordHashing.truncated) {
+    result.recommendations.push(
+      "Password hash column inspection stopped at 20 columns; additional columns were not inspected.",
+    );
+  }
+  if (result.encryptedColumnsTruncated) {
+    result.recommendations.push(
+      "Encrypted column inspection stopped at 20 columns; additional columns were not inspected.",
+    );
+  }
 }
 
 export function createCryptoResource(

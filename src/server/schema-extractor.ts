@@ -55,9 +55,11 @@ export interface ParameterSummary {
 function resolvePropertyType(prop: Record<string, unknown>): string {
   if (prop["anyOf"] !== undefined) return "union";
   if (prop["oneOf"] !== undefined) return "union";
+  if (prop["allOf"] !== undefined) return "intersection";
   if (prop["const"] !== undefined) return "literal";
   if (prop["enum"] !== undefined) return "enum";
   if (typeof prop["type"] === "string") return prop["type"];
+  if (isStringArray(prop["type"])) return prop["type"].join(" | ");
   return "unknown";
 }
 

@@ -24,6 +24,7 @@ import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
   fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
 interface VacuumWarning {
@@ -182,7 +183,7 @@ function fenceVacuumOutput(
     warnings: warnings.map((w) => ({
       ...w,
       ...(w.table !== undefined
-        ? { table: fenceMetadataIdentifier(w.table, nonce) }
+        ? { table: fenceMetadataQualifiedIdentifier(w.table, nonce) }
         : {}),
       ...(w.recommendation !== undefined
         ? {

@@ -17,9 +17,9 @@ export function createSetupReplicationPrompt(): PromptDefinition {
       Promise.resolve(`# PostgreSQL Streaming & Logical Replication Setup Guide
 
 ## 1. Primary Configuration (\`postgresql.conf\` & \`pg_hba.conf\`)
-- Set \`wal_level = logical\` (supports both physical streaming and logical replication)
+- Set \`wal_level = logical\` (supports both physical streaming and logical replication; \`replica\` suffices for physical-only streaming with lower WAL overhead)
 - Set \`max_wal_senders = 10\`, \`max_replication_slots = 10\`, \`hot_standby = on\`
-- Create a dedicated least-privilege \`REPLICATION\` role and restrict \`pg_hba.conf\` to replica CIDR ranges with \`scram-sha-256\` and \`hostssl\`
+- Create a dedicated least-privilege \`REPLICATION\` role and restrict \`pg_hba.conf\` to replica CIDR ranges with \`scram-sha-256\` and \`hostssl\` (pair with \`sslmode=verify-full\` on standby \`primary_conninfo\`)
 
 ## 2. Diagnostic Tools (\`replication\` group)
 1. \`pg_replication_status\` — Primary/replica role and connected standbys

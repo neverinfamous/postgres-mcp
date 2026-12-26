@@ -115,7 +115,7 @@ export function createSafeRestoreWorkflowPrompt(): PromptDefinition {
       args: Record<string, string>,
       _context: RequestContext,
     ): Promise<string> => {
-      const snapshot = args["snapshot"] ?? "";
+      const snapshot = (args["snapshot"] ?? "").trim();
       const safeSnapshot = snapshot
         ? fenceUntrustedContent(stripUnsafeControlChars(snapshot, false), 256)
         : "";

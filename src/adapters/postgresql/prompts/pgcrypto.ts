@@ -74,7 +74,7 @@ CREATE TABLE users (
 CREATE OR REPLACE FUNCTION hash_password()
 RETURNS TRIGGER AS $$
 BEGIN
-    IF NEW.password_hash !~ '^\\$2[aby]\\$(0[4-9]|[12][0-9]|3[01])\\$[./A-Za-z0-9]{53}$' THEN
+    IF NEW.password_hash !~ '^\\$2[aby]\\$(1[0-6])\\$[./A-Za-z0-9]{53}$' THEN
         NEW.password_hash := crypt(NEW.password_hash, gen_salt('bf', 10));
     END IF;
     RETURN NEW;
@@ -181,7 +181,7 @@ SELECT encode(
     'hex'
 ) as signature;
 
--- Verify signature
+-- Verify signature (illustrative only — use constant-time double-HMAC comparison below in production)
 SELECT encode(hmac('message to sign', 'secret-key', 'sha256'), 'hex')
     = 'expected_signature_hex';
 \`\`\`
@@ -255,7 +255,7 @@ SELECT encode(digest('data', 'md5'), 'hex');
 
 ## Security Best Practices
 
-1. **Passwords:** Always use bcrypt via \`crypt()\` with cost ≥10
+1. **Passwords:** Always use bcrypt via \`crypt()\` with cost ≥10 (note: MCP \`pgcrypto\` tools cap \`bf\` cost at \`16\`, \`xdes\` at \`100,000\`, \`rounds\` at \`1,000..100,000\`, and \`s2k-count\` at \`1,024..65,536\`)
 2. **Encryption keys:** Never store in database or code
 3. **Random data:** Use \`gen_random_bytes()\`, never \`random()\`
 4. **Hashing:** SHA-256 minimum, avoid MD5/SHA-1
@@ -274,7 +274,7 @@ SELECT encode(digest('data', 'md5'), 'hex');
 
 | Need | Solution |
 |------|----------|
-| Password storage | \`crypt()\` + \`gen_salt('bf')\` |
+| Password storage | \`crypt()\` + \`gen_salt('bf', 10)\` |
 | Data integrity | \`digest(data, 'sha256')\` |
 | Message authentication | \`hmac(data, key, 'sha256')\` |
 | Sensitive data at rest | \`pgp_sym_encrypt()\` |

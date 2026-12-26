@@ -24,6 +24,7 @@ import { createResponseFenceNonce } from "../../../utils/log-sanitizer.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
   fenceMetadataSqlExpr,
 } from "../metadata-fencing.js";
 
@@ -188,7 +189,7 @@ function fenceIndexesOutput(
     recommendations: recommendations.map((r) => ({
       ...r,
       ...(r.index !== undefined
-        ? { index: fenceMetadataIdentifier(r.index, nonce) }
+        ? { index: fenceMetadataQualifiedIdentifier(r.index, nonce) }
         : {}),
       ...(r.table !== undefined
         ? { table: fenceMetadataIdentifier(r.table, nonce) }

@@ -420,11 +420,7 @@ describe("Vacuum Resource", () => {
     };
 
     const tableWarning = result.warnings.find(
-      (w) =>
-        w.table !== undefined &&
-        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.users\n<\/untrusted_remote_content_\1>$/.test(
-          w.table,
-        ),
+      (w) => w.table === "public.users",
     );
     expect(tableWarning?.severity).toBe("MEDIUM");
   });
@@ -2054,6 +2050,84 @@ describe("Crypto Resource", () => {
 
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("Error querying pgcrypto data"),
+    );
+  });
+
+  it("should emit truncation notes for passwordHashing and encryptedColumns at LIMIT 21", async () => {
+    const twentyOneCols = Array.from({ length: 21 }, (_, i) => ({
+      table_schema: "public",
+      table_name: "users",
+      column_name: `col_${String(i)}`,
+      data_type: "bytea",
+    }));
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "1.3" }] })
+      .mockResolvedValueOnce({ rows: [{}] })
+      .mockResolvedValueOnce({ rows: [] }) // uuid columns
+      .mockResolvedValueOnce({ rows: twentyOneCols }) // password columns
+      .mockResolvedValueOnce({ rows: twentyOneCols }); // encrypted columns
+
+    const resource = createCryptoResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://crypto", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      recommendations: string[];
+      passwordHashing: { truncated: boolean };
+      encryptedColumnsTruncated: boolean;
+    };
+
+    expect(result.passwordHashing.truncated).toBe(true);
+    expect(result.encryptedColumnsTruncated).toBe(true);
+    expect(result.recommendations).toContainEqual(
+      expect.stringContaining("Password hash column inspection stopped at 20"),
+    );
+    expect(result.recommendations).toContainEqual(
+      expect.stringContaining("Encrypted column inspection stopped at 20"),
+    );
+  });
+
+  it("should guard max_connections=0 in health resource without NaN/Infinity", async () => {
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({
+        rows: [{ active_connections: 5, max_connections: 0 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ cache_hit_ratio: 99, heap_read: 50, heap_hit: 5000 }] })
+      .mockResolvedValueOnce({
+        rows: [{ total_dead: 0, total_live: 100, dead_pct: 0 }],
+      })
+      .mockResolvedValueOnce({ rows: [{ xid_age: 1000, percent_toward_wraparound: 0 }] })
+      .mockResolvedValueOnce({ rows: [{ count: 0 }] });
+
+    const resource = createHealthResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const result = (await resource.handler(
+      "postgres://health",
+      mockContext,
+    )) as {
+      checks: { connections: { details: { percentage: number } } };
+    };
+    expect(result.checks.connections.details.percentage).toBe(0);
+    expect(Number.isFinite(result.checks.connections.details.percentage)).toBe(
+      true,
+    );
+  });
+
+  it("should return unfenced static recommendation when PostGIS is not installed", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
+
+    const resource = createPostgisResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const resultStr = await resource.handler("postgres://postgis", mockContext);
+    const result = JSON.parse(resultStr as string) as {
+      extensionInstalled: boolean;
+      recommendations: string[];
+    };
+    expect(result.extensionInstalled).toBe(false);
+    expect(result.recommendations[0]).toBe(
+      "PostGIS extension is not installed. Use pg_postgis_create_extension to enable geospatial operations.",
     );
   });
 });
@@ -5228,9 +5302,7 @@ describe("Vacuum Resource (Branch Coverage)", () => {
     expect(result.warnings).toContainEqual(
       expect.objectContaining({
         severity: "MEDIUM",
-        table: expect.stringMatching(
-          /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.big_table\n<\/untrusted_remote_content_\1>$/,
-        ) as unknown,
+        table: "public.big_table",
         message: expect.stringContaining("50") as unknown,
       }),
     );
@@ -7217,11 +7289,7 @@ describe("Vacuum Resource — uncovered branches", () => {
     };
 
     const tableWarning = result.warnings.find(
-      (w) =>
-        w.table !== undefined &&
-        /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.bloated\n<\/untrusted_remote_content_\1>$/.test(
-          w.table,
-        ),
+      (w) => w.table === "public.bloated",
     );
     expect(tableWarning).toBeDefined();
     expect(tableWarning!.severity).toBe("MEDIUM");

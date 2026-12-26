@@ -51,7 +51,12 @@ export function normalizeResourceMetricUri(uri: string): string {
  */
 export function estimateToolInputTokens(args: unknown): number {
   if (args === undefined || args === null) return 0;
-  if (isRecord(args) && Object.keys(args).length === 0) return 0;
+  if (isRecord(args)) {
+    for (const k in args) {
+      if (Object.hasOwn(args, k)) return estimateJsonTokens(args);
+    }
+    return 0;
+  }
   return estimateJsonTokens(args);
 }
 

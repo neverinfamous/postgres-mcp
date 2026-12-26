@@ -23,7 +23,7 @@ import {
 export { parseTableResourceTarget } from "./subscription-index.js";
 
 export const MAX_SUBSCRIPTIONS_PER_SESSION = 64;
-export const MAX_TOTAL_SUBSCRIPTIONS = 4096;
+export const MAX_TOTAL_SUBSCRIPTIONS = 4096; // Also implicitly bounds distinct tracked URIs.
 export const MAX_SUBSCRIPTION_URI_LENGTH = 2048;
 export const DEFAULT_SCHEMA_DEBOUNCE_MS = 50;
 export const DEFAULT_MAX_CONCURRENT_NOTIFICATIONS = 32;

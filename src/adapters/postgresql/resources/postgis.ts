@@ -140,7 +140,7 @@ async function populatePostgisData(
 ): Promise<void> {
   const [versionRes, colRes, idxRes, existingIdxRes] = await Promise.all([
     adapter
-      .executeQuery(`SELECT PostGIS_Full_Version() as version`)
+      .executeQuery(`SELECT LEFT(PostGIS_Full_Version(), 8193) as version`)
       .catch((err: unknown) => {
         const state = getPgSqlState(err);
         if (state !== "42P01" && state !== "42883") {
@@ -212,7 +212,6 @@ export function createPostgisResource(
     cacheScope: "private",
     handler: async (): Promise<string> => {
       const result = createEmptyPostgisData();
-      const nonce = createResponseFenceNonce();
       const extCheck = await adapter.executeQuery(
         `SELECT extversion FROM pg_extension WHERE extname = 'postgis'`,
       );
@@ -220,10 +219,9 @@ export function createPostgisResource(
         result.recommendations.push(
           "PostGIS extension is not installed. Use pg_postgis_create_extension to enable geospatial operations.",
         );
-        return stringifyWithTokenEstimate(
-          fencePostgisResult(result, nonce),
-        );
+        return stringifyWithTokenEstimate(result);
       }
+      const nonce = createResponseFenceNonce();
 
       result.extensionInstalled = true;
       const extVersion = extCheck.rows[0]?.["extversion"];

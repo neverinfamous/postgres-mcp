@@ -106,6 +106,7 @@ export function buildSdkServerOptions(
   return {
     capabilities: {
       logging: {},
+      prompts: {},
       resources: stateless ? {} : { subscribe: true },
     },
     instructions: params.instructions,

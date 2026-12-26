@@ -38,6 +38,15 @@ import { startStdioMetricsServer } from "../transports/http/metrics-endpoint.js"
 
 export { createSnapshotAdapter } from "./observability.js";
 
+function closeHttpServer(server: Server): Promise<void> {
+  return new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+    server.closeIdleConnections?.();
+  });
+}
+
 export interface ServerConfig {
   name: string;
   version: string;
@@ -153,18 +162,6 @@ export class PostgresMcpServer {
     this.ownsSubscriptionLifecycle = subInit.ownsSubscriptionLifecycle;
     this.stopHealthPoller = subInit.stopHealthPoller;
 
-    if (config.bindGlobalLogger !== false) {
-      logger.setMcpServer(this.mcpServer);
-      logger.setLoggerName(config.name);
-      logger.info("MCP Server initialized", {
-        name: config.name,
-        version: config.version,
-        toolFilter: config.toolFilter ?? "none",
-        openTelemetry: config.openTelemetry === true,
-        capabilities: stateless ? ["logging"] : ["logging", "resources.subscribe"],
-      });
-    }
-
     try {
       const auditInit = initAuditSubsystem({
         adapter: this.adapter,
@@ -185,6 +182,18 @@ export class PostgresMcpServer {
       this.rollbackPartialInit();
       throw err;
     }
+
+    if (config.bindGlobalLogger !== false) {
+      logger.setMcpServer(this.mcpServer);
+      logger.setLoggerName(config.name);
+      logger.info("MCP Server initialized", {
+        name: config.name,
+        version: config.version,
+        toolFilter: config.toolFilter ?? "none",
+        openTelemetry: config.openTelemetry === true,
+        capabilities: stateless ? ["logging"] : ["logging", "resources.subscribe"],
+      });
+    }
   }
 
   private rollbackPartialInit(): void {
@@ -202,6 +211,7 @@ export class PostgresMcpServer {
     this.stopHealthPoller = null;
     if (this.ownsAuditLifecycle) {
       this.auditLogger = null;
+      this.backupManager = null;
       this.systemDb = null;
       this.systemDbInitPromise = null;
     }
@@ -325,15 +335,13 @@ export class PostgresMcpServer {
       if (this.metricsHttpServer !== null) {
         const srv = this.metricsHttpServer;
         this.metricsHttpServer = null;
-        await runStopStep("closing stdio metrics server", async () => {
-          await new Promise<void>((resolve) => {
-            srv.close(() => {
-              resolve();
-            });
-            srv.closeIdleConnections?.();
-          });
-        });
+        await runStopStep("closing stdio metrics server", () =>
+          closeHttpServer(srv),
+        );
       }
+      await runStopStep("closing MCP server", async () => {
+        await this.mcpServer.close();
+      });
       if (this.ownsAuditLifecycle) {
         await runStopStep("detaching audit hooks from adapter", () => {
           this.adapter.setAuditLogger(null);
@@ -346,9 +354,6 @@ export class PostgresMcpServer {
           await this.closeOwnedAuditLifecycle();
         });
       }
-      await runStopStep("closing MCP server", async () => {
-        await this.mcpServer.close();
-      });
       if (!this.quietRegistration) {
         logger.info("MCP Server stopped");
       }

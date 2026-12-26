@@ -23,6 +23,11 @@ describe("SEP-2640 Bundled Agent Skills", () => {
     expect(catalog).toBeUndefined();
   });
 
+  it("returns undefined when resolveBundledSkillsDir exhausts ancestor depth without finding skills", async () => {
+    const resolved = await resolveBundledSkillsDir(path.parse(process.cwd()).root);
+    expect(resolved).toBeUndefined();
+  });
+
   it(
     "resolves bundled skills directory and loads all expected skills",
     async () => {

@@ -121,6 +121,8 @@ ${buildDistanceMetricsSection(contentType, distanceMetric)}
 
 ### 4. Create Index
 
+> Note: \`hnsw\`/\`ivfflat\` indexes on \`vector\` require \`<= 2,000\` dimensions (use \`halfvec\` for up to \`4,000\` dimensions, or reduce dimensions).
+
 **HNSW (Best Quality):**
 \`\`\`sql
 CREATE INDEX ON ${contentType}

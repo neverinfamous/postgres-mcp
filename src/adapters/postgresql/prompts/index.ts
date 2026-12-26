@@ -51,7 +51,7 @@ function fencePromptArg(
   preserveWhitespace = false,
   maxChars = 4096,
 ): string {
-  if (raw === "") return "";
+  if (raw.trim() === "") return "";
   return fenceUntrustedContent(
     stripUnsafeControlChars(raw, preserveWhitespace),
     maxChars,

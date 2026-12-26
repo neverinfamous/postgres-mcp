@@ -208,7 +208,11 @@ export function createSettingsResource(
     cacheScope: "private",
     handler: async (_uri: string, _context: RequestContext) => {
       const result = await adapter.executeQuery(`
-                SELECT name, setting, unit, category, short_desc, boot_val, reset_val
+                SELECT name, LEFT(setting, 8193) AS setting, unit,
+                       LEFT(category, 8193) AS category,
+                       LEFT(short_desc, 8193) AS short_desc,
+                       LEFT(boot_val, 8193) AS boot_val,
+                       LEFT(reset_val, 8193) AS reset_val
                 FROM pg_settings
                 WHERE category NOT LIKE '%Developer%'
                 ORDER BY category, name
@@ -250,11 +254,11 @@ export function createSettingsResource(
           const val = asNullableString(next[field]);
           if (val !== null) {
             const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
-            next[field] = fenceUntrustedContent(
-              sanitizeLogText(bounded),
-              4096,
-              nonce,
-            );
+            const clean =
+              field === "setting" || field === "boot_val" || field === "reset_val"
+                ? bounded
+                : sanitizeLogText(bounded);
+            next[field] = fenceUntrustedContent(clean, 4096, nonce);
           }
         }
         return next;

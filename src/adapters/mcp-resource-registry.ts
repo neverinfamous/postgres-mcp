@@ -98,7 +98,7 @@ async function invokeResourceSafely(
       if (isOAuthError(err)) {
         throw new ProtocolError(
           ProtocolErrorCode.InvalidRequest,
-          `Forbidden: ${sanitizeLogText(err.message)}`,
+          `Forbidden: ${sanitizeLogText(err.message).slice(0, 4096)}`,
         );
       }
       throw err;
@@ -115,7 +115,7 @@ async function invokeResourceSafely(
     if (isOAuthError(err)) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidRequest,
-        `Forbidden: ${sanitizeLogText(err.message)}`,
+        `Forbidden: ${sanitizeLogText(err.message).slice(0, 4096)}`,
       );
     }
     const msg = err instanceof Error ? err.message : String(err);
