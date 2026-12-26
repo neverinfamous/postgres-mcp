@@ -60,10 +60,10 @@ postgres-mcp/
 │   ├── postgres/ (1 file)                        # Bundled PostgreSQL production standards skill
 │   └── README.md                                 # postgres-mcp Agent Skills
 ├── src/                                          # PostgreSQL MCP Server TypeScript source
-│   ├── __tests__/ (40 files)                     # Co-located adapter, CLI, and server unit tests
+│   ├── __tests__/ (41 files)                     # Co-located adapter, CLI, and server unit tests
 │   ├── adapters/ (383 files)                     # PostgreSQL adapter, 29 tool groups, extensions, and schemas
 │   ├── audit/ (14 files)                         # JSONL audit logging and snapshot/diff tracking
-│   ├── auth/ (29 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
+│   ├── auth/ (30 files)                          # OAuth 2.1, JWT/JWKS validation, and scope enforcement
 │   ├── cli/ (24 files)                           # CLI argument parsing, config file loader, ecosystem options, and server starters
 │   ├── codemode/ (30 files)                      # isolated-vm V8 isolate sandboxed Code Mode engine
 │   ├── constants/ (36 files)                     # Compiled and markdown server instructions and defaults
@@ -77,7 +77,7 @@ postgres-mcp/
 │   ├── cli.ts                                    # CLI binary entrypoint
 │   └── index.ts                                  # Library and server programmatic entrypoint
 ├── test-server/                                  # Manual agent QA matrices, schemas, and code maps
-│   ├── infrastructure/ (10 files)                # Test database container & environment setup
+│   ├── infrastructure/ (11 files)                # Test database container & environment setup
 │   ├── test-advanced/ (35 files)                 # Second-pass stress and edge-case test prompts
 │   ├── test-tool-groups/ (35 files)              # Direct tool-group deterministic checklists
 │   ├── test-tool-groups-codemode/ (35 files)     # Code Mode deterministic tool-group checklists

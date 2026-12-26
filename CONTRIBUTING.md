@@ -326,17 +326,24 @@ src/
 | Script                           | Purpose                                                       |
 | -------------------------------- | ------------------------------------------------------------- |
 | `pnpm run build`                 | Production build via tsup + tsgo                              |
+| `pnpm run build:js`              | JavaScript bundle only (tsup)                                 |
+| `pnpm run build:types`           | Declaration emit only (`tsgo --emitDeclarationOnly`)          |
 | `pnpm run dev`                   | Watch mode (incremental builds)                               |
 | `pnpm run check`                 | **Quality gate** — lint + typecheck + 500-line ceiling & path-containment checks |
 | `pnpm run lint`                  | ESLint over `src/` and `scripts/`                             |
+| `pnpm run lint:fix`              | Auto-fix ESLint issues and re-run lint checks                 |
 | `pnpm run typecheck`             | TypeScript strict-mode type checking (`src/` + `scripts/`)    |
 | `pnpm test`                      | Run all unit tests (Vitest)                                   |
 | `pnpm run test:coverage`         | Tests with V8 coverage report                                 |
 | `pnpm run test:e2e`              | Playwright end-to-end tests (stdio & Streamable HTTP)         |
+| `pnpm run test:e2e:ecosystem`    | Ecosystem E2E tests (PgBouncer / Patroni / pgBackRest)        |
+| `pnpm run test:badges`           | Refresh README coverage and E2E badges                        |
 | `pnpm run bench`                 | Performance benchmarks (tinybench via Vitest)                 |
 | `pnpm run bench:verbose`         | Benchmarks with detailed timings                              |
+| `pnpm run bench:record`          | Record baseline benchmark run to `docs/benchmarks.jsonl`      |
 | `pnpm run generate:instructions` | Compile markdown help into `server-instructions.ts`           |
 | `pnpm run generate:code-map`     | Regenerate tool-group tables in `test-server/code-map.md`     |
+| `pnpm run verify:ssot`           | Verify tool, alias, prompt, resource, and test-suite SSoT parity |
 
 ### Benchmarks
 

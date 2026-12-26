@@ -107,7 +107,7 @@ curl -s -X POST http://localhost:3000/mcp \
 
 ## Troubleshooting
 
-- **`dependency failed to start: container pg-keycloak-dev is unhealthy`**: the first start imports the realm and initializes Keycloak's database, which can take 1-3 minutes (longer on a busy machine). The health check allows about 5 minutes; if it still times out, re-run `docker compose -f examples/oauth-keycloak/docker-compose.yml up -d` once `docker compose logs keycloak` shows Keycloak has started.
+- **`dependency failed to start: container pg-keycloak-dev is unhealthy`**: the first start imports the realm and initializes Keycloak's database, which can take 1-3 minutes (longer on a busy machine). The health check allows about 5 minutes; if it still times out, re-run `docker compose -f examples/oauth-keycloak/docker-compose.yml up -d` once `docker compose -f examples/oauth-keycloak/docker-compose.yml logs keycloak` shows Keycloak has started.
 - **`port is already allocated`**: publish on free host ports with `KC_HOST_PORT` / `MCP_HOST_PORT`. If your shell environment variables do not reach Docker (for example Docker running inside WSL), put them in `examples/oauth-keycloak/.env` or pass `--env-file <file>`.
 - **`401` with a valid-looking token**: tokens must come from the `postgres-mcp` realm and carry `aud: postgres-mcp-client`; the `iss` claim is always `http://localhost:8080/realms/postgres-mcp` (pinned by `KC_HOSTNAME`), even when you request the token from another host port.
 
