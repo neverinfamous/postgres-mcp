@@ -10,17 +10,23 @@ import type {
 } from "./types.js";
 import { SCOPE_PATTERNS } from "./scopes.js";
 
+// Printable US-ASCII minus quotes/backslashes per RFC 6750 §3 (prevents CWE-113 & Node ERR_INVALID_CHAR)
+const STRIP_HEADER_VALUE_RE = /[^\x20-\x7e]+|["\\]+/g;
+
 /**
  * OAuth 2.1 Resource Server (RFC 9728)
  */
 export class OAuthResourceServer {
   private readonly config: ResourceServerConfig;
+  private readonly bearerRealmPart: string;
 
   constructor(config: ResourceServerConfig) {
     this.config = {
       ...config,
       bearerMethodsSupported: config.bearerMethodsSupported ?? ["header"],
     };
+    const safeResource = this.config.resource.replace(STRIP_HEADER_VALUE_RE, "");
+    this.bearerRealmPart = `Bearer realm="${safeResource}"`;
   }
 
   /**
@@ -95,15 +101,22 @@ export class OAuthResourceServer {
    * @returns WWW-Authenticate header value
    */
   getWWWAuthenticateHeader(error?: string, errorDescription?: string): string {
-    const clean = (v: string): string => v.replace(/[\r\n"\\]/g, "");
-    const parts = [`Bearer realm="${clean(this.config.resource)}"`];
+    const parts = [this.bearerRealmPart];
 
     if (error) {
-      parts.push(`error="${clean(error)}"`);
+      const safeError = error.replace(STRIP_HEADER_VALUE_RE, "");
+      if (safeError.length > 0) {
+        parts.push(`error="${safeError}"`);
+      }
     }
 
     if (errorDescription) {
-      parts.push(`error_description="${clean(errorDescription)}"`);
+      const safeDescription = errorDescription
+        .replace(STRIP_HEADER_VALUE_RE, "")
+        .substring(0, 200);
+      if (safeDescription.length > 0) {
+        parts.push(`error_description="${safeDescription}"`);
+      }
     }
 
     return parts.join(", ");

@@ -155,6 +155,22 @@ describe("OAuthResourceServer", () => {
     });
   });
 
+  describe("getWWWAuthenticateHeader", () => {
+    it("should strip C0/C1/non-ASCII control characters, quotes, and backslashes", () => {
+      const dirtyServer = new OAuthResourceServer({
+        ...defaultConfig,
+        resource: "http://localhost:3000\x00\x85\u2028\\realm",
+      });
+      const header = dirtyServer.getWWWAuthenticateHeader(
+        "invalid_\x1f\x9ftoken\\",
+        'Bad\x00\x7f\x80\x9f\u2028"\\token',
+      );
+      expect(header).toBe(
+        'Bearer realm="http://localhost:3000realm", error="invalid_token", error_description="Badtoken"',
+      );
+    });
+  });
+
   describe("createOAuthResourceServer factory", () => {
     it("should create an OAuthResourceServer instance", () => {
       const server = createOAuthResourceServer(defaultConfig);

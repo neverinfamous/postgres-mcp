@@ -598,6 +598,10 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(isPrivateOrReservedIp("::ffff:169.254.169.254")).toBe(true);
     expect(isPrivateOrReservedIp("fe80::1")).toBe(true);
     expect(isPrivateOrReservedIp("fc00::1")).toBe(true);
+    expect(isPrivateOrReservedIp("2001:db8::1")).toBe(true);
+    expect(isPrivateOrReservedIp("3fff::1")).toBe(true);
+    expect(isPrivateOrReservedIp("3fff:0fff:ffff::1")).toBe(true);
+    expect(isPrivateOrReservedIp("3fff:1000::1")).toBe(false);
     expect(isPrivateOrReservedIp("93.184.216.34")).toBe(false);
     expect(validateIpLiteral("127.0.0.1", false)).toBe(false);
     expect(validateIpLiteral("127.0.0.1", true)).toBe(true);

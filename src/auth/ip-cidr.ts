@@ -141,7 +141,8 @@ function isEmbeddedOrTransitionIpv6(groups: number[]): boolean {
     return true;
   }
   if (g0 === 0x0100 && g1 === 0 && g2 === 0 && g3 === 0) return true; // 0100::/64 (discard-only)
-  if (g0 === 0x2001 && (g1 === 0x0000 || g1 === 0x0db8)) return true; // Teredo & documentation
+  if (g0 === 0x2001 && (g1 === 0x0000 || g1 === 0x0db8)) return true; // Teredo & RFC 3849 documentation
+  if (g0 === 0x3fff && (g1 & 0xf000) === 0x0000) return true; // 3fff::/20 (RFC 9637 documentation)
   if (g0 === 0x2002) return true; // 2002::/16 (6to4)
   if ((g4 === 0x0000 || g4 === 0x0200) && g5 === 0x5efe) return true; // ISATAP
   return false;
