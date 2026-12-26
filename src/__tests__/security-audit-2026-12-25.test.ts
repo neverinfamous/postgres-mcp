@@ -8,7 +8,11 @@ import { describe, expect, it, vi } from "vitest";
 import { InsufficientScopeError } from "../auth/errors.js";
 import { authorizeToolCall } from "../auth/scope-enforcement.js";
 import type { AuthenticatedContext } from "../auth/transport-agnostic.js";
-import { redactInlineSecrets } from "../utils/log-sanitizer.js";
+import {
+  redactInlineSecrets,
+  redactPgSettingValue,
+  sanitizeLogText,
+} from "../utils/log-sanitizer.js";
 import { CodeModeSandbox } from "../codemode/sandbox.js";
 import { CodeModeSecurityManager } from "../codemode/security.js";
 import {
@@ -369,5 +373,30 @@ describe("L2, L3 & L4: metadata fencing, requiredScopes, and shared pgbouncer no
       await createSecurityUserPrivilegesTool(adapter).handler({ user: evil }, dummyCtx),
     );
     expect(upRes).toContain("<untrusted_remote_content_");
+  });
+});
+
+describe("Backtick template-literal and PG 18 setting redaction", () => {
+  it("redacts backtick-quoted secrets with spaces in redactInlineSecrets and sanitizeLogText", () => {
+    const pw = redactInlineSecrets("const password = `my secret token`");
+    expect(pw).toBe("const password=[REDACTED]");
+    expect(pw).not.toContain("secret");
+
+    const apiKey = sanitizeLogText("const api_key = `key with spaces`");
+    expect(apiKey).toBe("const api_key=[REDACTED]");
+    expect(apiKey).not.toContain("spaces");
+
+    const escaped = redactInlineSecrets("const secret: `part \\`still secret\\` end`");
+    expect(escaped).toBe("const secret:[REDACTED]");
+    expect(escaped).not.toContain("still secret");
+  });
+
+  it("redacts PostgreSQL 18 oauth_validator_libraries via redactPgSettingValue", () => {
+    expect(
+      redactPgSettingValue(
+        "oauth_validator_libraries",
+        "/usr/lib/postgresql/oauth_val.so",
+      ),
+    ).toBe("[REDACTED]");
   });
 });

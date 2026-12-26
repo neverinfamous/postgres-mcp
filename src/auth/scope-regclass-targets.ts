@@ -41,6 +41,8 @@ export const SEQUENCE_TARGET_FUNCTIONS = new Set([
 export const REGCLASS_TARGET_FUNCTIONS = new Set([
   "pg_get_viewdef",
   "pg_get_indexdef",
+  "pg_get_partkeydef",
+  "pg_relation_is_publishable",
   "pg_table_size",
   "pg_relation_size",
   "pg_total_relation_size",

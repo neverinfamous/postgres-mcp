@@ -31,7 +31,7 @@ const CRED_PORT_RE = /^\d{1,5}$/;
 const AUTH_HEADER_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 
 const KV_SECRET_RE =
-  /\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\s*([=:])\s*(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|[^\s,;)"']+)/gi;
+  /\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\s*([=:])\s*(?:"(?:[^"\\]|\\.)*(?:"|$)|'(?:[^'\\]|\\.)*(?:'|$)|`(?:[^`\\]|\\.)*(?:`|$)|[^\s,;)"'`]+)/gi;
 
 /**
  * Check whether an object property key holds sensitive credentials or auth config.
@@ -237,6 +237,7 @@ const SENSITIVE_PG_SETTING_NAMES = new Set([
   "ident_file",
   "external_pid_file",
   "unix_socket_directories",
+  "oauth_validator_libraries",
 ]);
 
 const SENSITIVE_PG_SETTING_RE =

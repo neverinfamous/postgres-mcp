@@ -4,10 +4,12 @@
  * [INTENT]: Extracts targets from PostgreSQL built-in privilege-check functions
  * (`has_table_privilege`, `has_column_privilege`, `has_any_column_privilege`,
  * `has_sequence_privilege`, `has_schema_privilege`, `has_type_privilege`,
- * `has_function_privilege`) and PG 16+ `pg_input_{is_valid,error_info}` probes
+ * `has_function_privilege`, `has_database_privilege`, `pg_get_object_address`)
+ * and PG 16+ `pg_input_{is_valid,error_info}` probes
  * so granular `schema:{name}` / `table:{schema}:{table}` OAuth tokens cannot
  * probe unauthorized objects via text arguments without `::reg*` casts.
- * [INVARIANT]: Fails closed (`ok: false`) on `has_function_privilege`, non-literal
+ * [INVARIANT]: Fails closed (`ok: false`) on `has_function_privilege`,
+ * `has_database_privilege`, `pg_get_object_address`, non-literal
  * target arguments, expression concatenation, or unparseable/numeric OID values.
  */
 
@@ -28,6 +30,14 @@ export const PRIVILEGE_TARGET_FUNCTIONS = new Set([
   "has_schema_privilege",
   "has_type_privilege",
   "has_function_privilege",
+  "has_database_privilege",
+  "pg_get_object_address",
+]);
+
+const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
+  "has_function_privilege",
+  "has_database_privilege",
+  "pg_get_object_address",
 ]);
 
 export const INPUT_TYPE_PROBE_FUNCTIONS = new Set([
@@ -128,7 +138,7 @@ function consumePrivilegeTargetCall(
   rparenIdx: number,
   callbacks: SpecialTargetCallbacks,
 ): { matched: boolean; ok: boolean; endIdx: number; counted: number } {
-  if (fnLower === "has_function_privilege") {
+  if (FAIL_CLOSED_PRIVILEGE_FUNCTIONS.has(fnLower)) {
     return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
   }
   const targetIdx =

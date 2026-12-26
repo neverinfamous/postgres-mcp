@@ -518,4 +518,38 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       );
     }
   });
+
+  it("blocks pg_get_partkeydef, pg_relation_is_publishable, pg_get_object_address, and has_database_privilege bypasses", () => {
+    const schemaScoped = authWithScopes(["read", "schema:public"]);
+
+    for (const sql of [
+      "SELECT pg_get_partkeydef('private.orders') FROM public.allowed",
+      "SELECT pg_relation_is_publishable('private.orders') FROM public.allowed",
+    ]) {
+      const targets = extractTargetsFromArgs("pg_read_query", { sql });
+      expect(targets.some((t) => t.schema === "private"), sql).toBe(true);
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+    }
+
+    for (const sql of [
+      "SELECT pg_get_partkeydef('public.items') FROM public.allowed",
+      "SELECT pg_relation_is_publishable('public.items') FROM public.allowed",
+    ]) {
+      const targets = extractTargetsFromArgs("pg_read_query", { sql });
+      expect(targets.some((t) => t.schema === "public" && t.table === "items"), sql).toBe(true);
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).not.toThrow();
+    }
+
+    for (const sql of [
+      "SELECT pg_get_object_address('table', ARRAY['private', 'orders'], ARRAY[]::text[])",
+      "SELECT has_database_privilege('other_db', 'CONNECT')",
+    ]) {
+      expect(extractTargetsFromArgs("pg_read_query", { sql }), sql).toEqual([]);
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+    }
+  });
 });
