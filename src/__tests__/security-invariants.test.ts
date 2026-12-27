@@ -1724,13 +1724,13 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     });
     expect(parsedIdx.type).toBe("btree");
 
-    // M4: leading-dot names must not split into schema: ""
-    const parsedCreateDot = CreateIndexSchema.parse({
-      table: ".users",
-      columns: ["id"],
-    });
-    expect(parsedCreateDot.schema).toBeUndefined();
-    expect(parsedCreateDot.table).toBe(".users");
+    // M4: leading-dot table names fail closed at schema qualification instead of splitting into schema: ""
+    expect(() =>
+      CreateIndexSchema.parse({
+        table: ".users",
+        columns: ["id"],
+      }),
+    ).toThrow(/Conflicting or multi-part schema qualification/);
 
     const parsedDropDot = DropIndexSchema.parse({ name: ".my_idx" });
     expect(parsedDropDot.schema).toBeUndefined();
