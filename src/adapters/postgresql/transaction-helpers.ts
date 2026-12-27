@@ -79,7 +79,10 @@ export function resolveCurrentOwnerKey(): string | null {
   );
 }
 
-/** [BOUNDARY]/[SIDE-EFFECT]: Rejects cross-principal and authenticated-to-unauthenticated access; refreshes `lastUsedAt` on hit. */
+/**
+ * [BOUNDARY]: Rejects cross-principal and authenticated-to-unauthenticated access.
+ * [SIDE-EFFECT]: Refreshes `lastUsedAt` on hit.
+ */
 export function getAuthorizedTransactionRecord(
   activeTransactions: Map<string, TransactionRecord>,
   transactionId: string,

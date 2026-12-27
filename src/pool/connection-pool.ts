@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Connection Pool Manager
  *
- * Wraps pg connection pooling with health monitoring, engine-enforced
+ * [INVARIANT]: Wraps pg connection pooling with health monitoring, engine-enforced
  * read-only transaction execution, dirty-client scrubbing, and graceful shutdown.
  */
 

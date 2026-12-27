@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Authorization Server Discovery
  *
- * RFC 8414 Authorization Server Metadata discovery with DNS-pinned SSRF protection,
+ * [BOUNDARY]: RFC 8414 Authorization Server Metadata discovery with DNS-pinned SSRF protection,
  * 64 KB response cap, redirect blocking, and RFC 8414 §3.3 issuer validation.
  */
 

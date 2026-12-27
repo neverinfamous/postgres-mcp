@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — Audit Logger JSONL Tail Reader
  *
- * Reads the trailing bytes of the JSONL audit log safely via O_NOFOLLOW + fstat
+ * [BOUNDARY]: Reads trailing bytes of the JSONL audit log safely via O_NOFOLLOW + fstat
  * without loading the full file into memory. Non-ENOENT errors log sanitized
  * diagnostics to stderr rather than failing silently.
  */

@@ -1,8 +1,8 @@
 /**
  * postgres-mcp - Code Mode API
  *
- * Main API class exposing all 28 tool groups organized for the
- * sandboxed code execution environment.
+ * Main API class exposing all 28 non-codemode tool groups (of 29 total)
+ * organized for the sandboxed code execution environment.
  */
 
 import type { PostgresAdapter } from "../../adapters/postgresql/postgres-adapter.js";

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — Audit Backup Capture Helpers
  *
- * DDL, volume metadata, and sample-data capture helpers used by BackupManager.
+ * [BOUNDARY]: DDL, volume metadata, and sample-data capture helpers used by BackupManager.
  */
 
 import type {

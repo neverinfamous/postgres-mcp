@@ -1,5 +1,6 @@
 /**
  * postgres-mcp - PostgreSQL Keyword & Dangerous Function Sets
+ * [AGENT-HINT]: Keep synchronized with `pg-sql-classifier.ts` and OAuth scope guards.
  */
 
 export const ALLOWED_READ_VERBS = new Set([

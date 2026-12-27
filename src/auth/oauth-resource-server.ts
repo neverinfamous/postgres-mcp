@@ -10,7 +10,7 @@ import type {
 } from "./types.js";
 import { SCOPE_PATTERNS } from "./scopes.js";
 
-// Printable US-ASCII minus quotes/backslashes per RFC 6750 §3 (prevents CWE-113 & Node ERR_INVALID_CHAR)
+// [INVARIANT]: Printable US-ASCII minus quotes/backslashes per RFC 6750 §3 (prevents CWE-113 & Node ERR_INVALID_CHAR)
 const STRIP_HEADER_VALUE_RE = /[^\x20-\x7e]+|["\\]+/g;
 
 /**

@@ -3,8 +3,7 @@
  *
  * [INTENT]: Cohesive formatting, alias validation (`METHOD_ALIASES` / `TOP_LEVEL_ALIASES`),
  * checklist slicing (`sliceChecklistBody`), stale-count scanning (`collectStaleCounts`),
- * `CROSS_GROUP_WRAPPERS`, and bounded symlink-safe output helpers split from
- * `scripts/verify-ssot.ts` to keep both modules well below the 500-line cap.
+ * `CROSS_GROUP_WRAPPERS`, and bounded symlink-safe output helpers for `scripts/verify-ssot.ts`.
  * [BOUNDARY]: Native-Node TypeScript type-stripping compatible (no enums/param props).
  */
 

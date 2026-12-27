@@ -1,8 +1,8 @@
 /**
  * postgres-mcp — Backup Manager
  *
- * Pre-mutation gzip-compressed DDL (+ optional data) snapshot capture for the audit trail.
- * Non-throwing by design: snapshot failures log to stderr without blocking tool execution.
+ * [INVARIANT]: Non-throwing by design — snapshot failures log to stderr without blocking tool execution.
+ * [SIDE-EFFECT]: Captures pre-mutation gzip-compressed DDL (+ optional data) snapshots for the audit trail.
  */
 
 import { randomUUID } from "node:crypto";

@@ -1,7 +1,7 @@
 /**
  * postgres-mcp - Stateless HTTP Transport Handler
  *
- * Handles stateless HTTP requests on `/mcp`.
+ * [BOUNDARY]: Handles stateless HTTP requests on `/mcp` with RPC scope guarding.
  * Each request creates a fresh transport — no sessions, no SSE stream.
  */
 

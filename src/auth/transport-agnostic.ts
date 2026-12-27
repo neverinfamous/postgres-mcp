@@ -1,7 +1,7 @@
 /**
  * postgres-mcp — Transport-Agnostic Auth
  *
- * Authentication utilities that work across any transport layer
+ * [BOUNDARY]: Authentication utilities that work across any transport layer
  * (native Node HTTP, Streamable HTTP, or future transports).
  */
 
