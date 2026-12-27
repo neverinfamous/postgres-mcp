@@ -22,6 +22,7 @@ import { runWithTrackedTransactions } from "../../transaction-operations.js";
 import { runInCodeModeProgressContext } from "../../../../codemode/progress-context.js";
 import { getAuthContext } from "../../../../auth/auth-context.js";
 import { getToolIcons } from "../../../../utils/icons.js";
+import { sanitizeLogText } from "../../../../utils/log-sanitizer.js";
 import { coerceStrictNumber } from "../../../../utils/query-helpers.js";
 import { runSequential } from "../../../../utils/async-helpers.js";
 import { estimatePayloadTokens } from "../../../../utils/tokens.js";
@@ -247,7 +248,7 @@ async function handleExecuteCode(
 
   const validation = security.validateCode(code);
   if (!validation.valid) {
-    return makeCodeModeError(`Code validation failed: ${validation.errors.join("; ")}`, "VALIDATION_ERROR", "validation", true, "Fix the reported code validation errors and retry.");
+    return makeCodeModeError(`Code validation failed: ${sanitizeLogText(validation.errors.join("; "))}`, "VALIDATION_ERROR", "validation", true, "Fix the reported code validation errors and retry.");
   }
 
   const isReadonlyExec =

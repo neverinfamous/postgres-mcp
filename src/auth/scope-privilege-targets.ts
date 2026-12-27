@@ -21,6 +21,7 @@ import {
   isMetadataProbeTypeLiteral,
   pushMetadataProbeTarget,
   splitTopLevelArgs,
+  validateInputProbeTypeLiteral,
 } from "./scope-regtype-targets.js";
 
 const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
@@ -242,11 +243,18 @@ export function tryConsumeSpecialTargetFunction(
   if (typeArg?.length !== 1 || typeArg[0]?.kind !== "string") {
     return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
   }
+  const typeLex = validateInputProbeTypeLiteral(typeArg[0].raw);
+  if (!typeLex.ok) {
+    return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
+  }
   const probeKind = isMetadataProbeTypeLiteral(typeArg[0].raw);
   if (probeKind === "regfail") {
     return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
   }
   if (probeKind === null) {
+    if (typeLex.hasMetadataOidToken) {
+      return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };
+    }
     const qualType = extractQualifiedInputProbeTypeTarget(typeArg[0].raw, targets);
     if (!qualType.ok) {
       return { matched: true, ok: false, endIdx: rparenIdx, counted: 0 };

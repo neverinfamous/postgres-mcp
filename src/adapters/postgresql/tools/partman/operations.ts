@@ -22,6 +22,8 @@ import {
   sendProgress,
 } from "../../../../utils/progress-utils.js";
 import { quoteCatalogIdentifier } from "../../../../utils/identifiers.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataQualifiedIdentifier } from "../../metadata-fencing.js";
 import {
   PartmanCheckDefaultSchema,
   PartmanCheckDefaultSchemaBase,
@@ -157,7 +159,10 @@ async function handleCheckDefault(
     success: true,
     parentTable,
     hasDefault: true,
-    defaultPartition: defaultPartitionName,
+    defaultPartition: fenceMetadataQualifiedIdentifier(
+      defaultPartitionName,
+      createResponseFenceNonce(),
+    ),
     hasDataInDefault: hasData,
     recommendation: hasData
       ? "Run pg_partman_partition_data to move data to appropriate child partitions"

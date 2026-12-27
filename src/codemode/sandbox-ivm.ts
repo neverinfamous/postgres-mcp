@@ -10,10 +10,7 @@ import * as crypto from "node:crypto";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type ivm from "isolated-vm";
 import { DEFAULT_SECURITY_CONFIG, type SandboxResult } from "./types.js";
-import {
-  redactInlineSecrets,
-  sanitizeLogText,
-} from "../utils/log-sanitizer.js";
+import { sanitizeLogText } from "../utils/log-sanitizer.js";
 import { isRecord } from "../utils/type-guards.js";
 import {
   SANDBOX_ATTACH_AND_BIND_CLOSURE,
@@ -247,7 +244,7 @@ function createDispatchReference(
         return serializeRpcResponse(res);
       } catch (e: unknown) {
         return formatHostError(
-          redactInlineSecrets(e instanceof Error ? e.message : String(e)),
+          sanitizeLogText(e instanceof Error ? e.message : String(e)),
         );
       } finally {
         inFlightRpcs--;
@@ -467,7 +464,11 @@ export async function executePgIsolate(
   } catch (error: unknown) {
     abortController.abort();
     const errorMsg = sanitizeLogText(error instanceof Error ? error.message : String(error));
-    if (isolate !== undefined && !isolate.isDisposed) {
+    if (
+      isolate !== undefined &&
+      !isolate.isDisposed &&
+      !errorMsg.startsWith("Execution timeout:")
+    ) {
       metricsSnapshot = await readIsolateMetricsSafely(isolate);
     }
     return formatIsolateExecutionResult(false, undefined, undefined, errorMsg, logs, startTime, metricsSnapshot);

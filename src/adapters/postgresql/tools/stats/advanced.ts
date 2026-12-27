@@ -22,6 +22,8 @@ import {
 } from "../../../../utils/identifiers.js";
 import { ValidationError } from "../../../../types/errors.js";
 import { asString } from "../../../../utils/type-guards.js";
+import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
+import { fenceMetadataIdentifier } from "../../metadata-fencing.js";
 import {
   StatsTopNSchemaBase,
   StatsTopNSchema,
@@ -93,9 +95,10 @@ async function resolveTopNColumnList(
       ? included.map((c) => quoteCatalogIdentifier(c)).join(", ")
       : "*";
   if (excluded.length > 0) {
+    const nonce = createResponseFenceNonce();
     return {
       columnList,
-      hint: `Auto-excluded long-content columns: ${excluded.join(", ")}. Use selectColumns to override.`,
+      hint: `Auto-excluded long-content columns: ${excluded.map((c) => fenceMetadataIdentifier(c, nonce)).join(", ")}. Use selectColumns to override.`,
     };
   }
   return { columnList };

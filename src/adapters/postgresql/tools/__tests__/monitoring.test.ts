@@ -435,6 +435,35 @@ describe("pg_show_settings", () => {
       ["max%"],
     );
   });
+
+  it("should nonce-fence and strip control characters in settings output", async () => {
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          name: "app.banner\x1b[31m",
+          setting: "hello\x00world",
+          category: "Custom\u202eCat",
+          short_desc: "desc\x07text",
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_show_settings")!;
+    const result = (await tool.handler({}, mockContext)) as {
+      settings: Record<string, string>[];
+    };
+    const row = result.settings[0]!;
+    const fenceRe =
+      /^<untrusted_remote_content_[0-9a-f]{32}>[\s\S]*<\/untrusted_remote_content_[0-9a-f]{32}>$/;
+    expect(row["name"]).toMatch(fenceRe);
+    expect(row["setting"]).toMatch(fenceRe);
+    expect(row["category"]).toMatch(fenceRe);
+    expect(row["short_desc"]).toMatch(fenceRe);
+    expect(row["name"]).not.toContain("\x1b");
+    expect(row["setting"]).not.toContain("\x00");
+    expect(row["category"]).not.toContain("\u202e");
+    expect(row["short_desc"]).not.toContain("\x07");
+  });
 });
 
 describe("pg_capacity_planning", () => {

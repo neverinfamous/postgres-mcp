@@ -15,7 +15,12 @@ import { readOnly } from "../../../../utils/annotations.js";
 import { asNumber, asOptionalString, asString } from "../../../../utils/type-guards.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import { getToolIcons } from "../../../../utils/icons.js";
-import { redactPgSettingValue } from "../../../../utils/log-sanitizer.js";
+import {
+  createResponseFenceNonce,
+  fenceUntrustedContent,
+  redactPgSettingValue,
+  sanitizeLogText,
+} from "../../../../utils/log-sanitizer.js";
 import {
   ShowSettingsSchemaBase,
   ShowSettingsSchema,
@@ -67,6 +72,37 @@ export function createServerVersionTool(
 // pg_show_settings
 // =============================================================================
 
+function fenceSettingRow(
+  row: Record<string, unknown>,
+  nonce: string,
+): Record<string, unknown> {
+  const { total_count: _tc, ...rest } = row;
+  const rawName = asString(row["name"]);
+  const next: Record<string, unknown> = { ...rest };
+  const nameVal = asOptionalString(row["name"]);
+  if (nameVal !== undefined) {
+    const bounded = nameVal.length > 8192 ? nameVal.slice(0, 8192) : nameVal;
+    next["name"] = fenceUntrustedContent(sanitizeLogText(bounded), 4096, nonce);
+  }
+  const setting = asOptionalString(row["setting"]);
+  if (setting !== undefined) {
+    const bounded = setting.length > 8192 ? setting.slice(0, 8192) : setting;
+    next["setting"] = fenceUntrustedContent(
+      redactPgSettingValue(rawName, bounded),
+      4096,
+      nonce,
+    );
+  }
+  for (const field of ["category", "short_desc"] as const) {
+    const val = asOptionalString(row[field]);
+    if (val !== undefined) {
+      const bounded = val.length > 8192 ? val.slice(0, 8192) : val;
+      next[field] = fenceUntrustedContent(sanitizeLogText(bounded), 4096, nonce);
+    }
+  }
+  return next;
+}
+
 export function createShowSettingsTool(
   adapter: PostgresAdapter,
 ): ToolDefinition {
@@ -103,21 +139,18 @@ export function createShowSettingsTool(
         if (appliedLimit > maxLimit) appliedLimit = maxLimit;
         const limitClause = ` LIMIT ${String(appliedLimit)}`;
 
-        const sql = `SELECT name, setting, unit, category, short_desc, COUNT(*) OVER() as total_count
+        const sql = `SELECT name, LEFT(setting, 8193) AS setting, unit,
+                        LEFT(category, 8193) AS category,
+                        LEFT(short_desc, 8193) AS short_desc,
+                        COUNT(*) OVER() as total_count
                         FROM pg_settings
                         ${whereClause}
                         ORDER BY category, name${limitClause}`;
 
         const result = await adapter.executeQuery(sql, queryParams);
         const rowTotal = result.rows?.[0]?.["total_count"];
-        const rows = (result.rows ?? []).map((row) => {
-          const { total_count: _tc, ...rest } = row;
-          const name = asString(row["name"]);
-          const setting = asOptionalString(row["setting"]);
-          return setting === undefined
-            ? rest
-            : { ...rest, setting: redactPgSettingValue(name, setting) };
-        });
+        const nonce = createResponseFenceNonce();
+        const rows = (result.rows ?? []).map((row) => fenceSettingRow(row, nonce));
 
         if (rows.length === appliedLimit) {
           let totalCount: number;

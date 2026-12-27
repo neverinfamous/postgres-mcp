@@ -712,7 +712,9 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
       settings: { name: string; setting: string }[];
     };
     expect(res.settings[0]?.setting).not.toContain("supersecret");
-    expect(res.settings[1]?.setting).toBe("[REDACTED]");
+    expect(res.settings[1]?.setting).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>\n\[REDACTED\]\n<\/untrusted_remote_content_[0-9a-f]{32}>$/,
+    );
   });
 
   it("enforces code-quality audit invariants (extractSqlRelations comma-joins/USING/LATERAL, multi-statement session dirtying, multi-key docstore operator filters)", () => {

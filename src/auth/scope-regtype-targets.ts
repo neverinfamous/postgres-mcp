@@ -10,6 +10,7 @@
  */
 
 import type { PgToken } from "../utils/pg-sql-lexer.js";
+import { tokenizePgSql } from "../utils/pg-sql-lexer.js";
 import type { ScopedTarget } from "./scope-target-extraction.js";
 import {
   parseExplicitlyQualifiedRegclassTarget,
@@ -158,6 +159,33 @@ export function isMetadataProbeTypeLiteral(raw: string): MetadataProbeKind | nul
   }
   if (SCHEMA_QUALIFIED_OID_TYPES.has(parsed.table)) return isArray ? "regfail" : "regclass";
   return FAIL_CLOSED_OID_TYPES.has(parsed.table) ? "regfail" : null;
+}
+
+/**
+ * Lexically validate a `pg_input_{is_valid,error_info}` type literal with
+ * `forbidComments: true` so SQL block/line comments cannot slip past
+ * `parseRegclassTarget` before PostgreSQL's `parseTypeString()` strips them.
+ */
+export function validateInputProbeTypeLiteral(raw: string): {
+  ok: boolean;
+  hasMetadataOidToken: boolean;
+} {
+  let tokens: readonly PgToken[];
+  try {
+    tokens = tokenizePgSql(raw, { forbidComments: true });
+  } catch {
+    return { ok: false, hasMetadataOidToken: false };
+  }
+  const hasMetadataOidToken = tokens.some(
+    (tok) =>
+      (tok.kind === "word" || tok.kind === "ident") &&
+      (tok.lower === "regclass" ||
+        tok.lower === "regtype" ||
+        tok.lower === "regnamespace" ||
+        SCHEMA_QUALIFIED_OID_TYPES.has(tok.lower) ||
+        FAIL_CLOSED_OID_TYPES.has(tok.lower)),
+  );
+  return { ok: true, hasMetadataOidToken };
 }
 
 /**

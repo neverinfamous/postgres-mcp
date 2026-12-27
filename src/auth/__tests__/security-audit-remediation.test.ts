@@ -654,4 +654,34 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       expect(() => authorizeToolCall(adminScoped, readTool, { sql }), sql).not.toThrow();
     }
   });
+
+  it("blocks commented and residual-OID type literals in pg_input_is_valid / pg_input_error_info", () => {
+    const schemaScoped = authWithScopes(["read", "schema:public"]);
+    const blockedTypes = [
+      "/*c*/regclass",
+      "regclass/*c*/",
+      "regclass -- x",
+      "regnamespace -- x",
+      "regrole/*c*/",
+      "regclass[]/*c*/",
+      "public.my_type/*c*/",
+      "integer/*c*/",
+    ];
+    for (const fn of ["pg_input_is_valid", "pg_input_error_info"]) {
+      for (const typeLit of blockedTypes) {
+        const sql = `SELECT ${fn}('secret.users', '${typeLit}') FROM public.allowed`;
+        expect(extractTargetsFromArgs("pg_read_query", { sql }), sql).toEqual([]);
+        expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).toThrow(
+          InsufficientScopeError,
+        );
+        expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).toThrow(
+          InsufficientScopeError,
+        );
+      }
+    }
+    for (const allowedType of ["integer", "character varying(255)"]) {
+      const sql = `SELECT pg_input_is_valid('123', '${allowedType}') FROM public.allowed`;
+      expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).not.toThrow();
+    }
+  });
 });
