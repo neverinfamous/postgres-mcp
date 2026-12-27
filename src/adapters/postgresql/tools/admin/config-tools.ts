@@ -32,6 +32,9 @@ import {
   ClusterSchema,
 } from "../../schemas/index.js";
 
+const ReloadConfStrictSchema = ReloadConfSchemaBase.strict();
+const ResetStatsStrictSchema = ResetStatsSchemaBase.strict();
+
 export function createReloadConfTool(adapter: PostgresAdapter): ToolDefinition {
   return {
     name: "pg_reload_conf",
@@ -41,8 +44,9 @@ export function createReloadConfTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: ConfigOutputSchema,
     annotations: adminIdempotent("Reload Configuration"),
     icons: getToolIcons("admin", adminIdempotent("Reload Configuration")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        ReloadConfStrictSchema.parse(params ?? {});
         const sql = `SELECT pg_reload_conf()`;
         const result = await adapter.executeQuery(sql);
         const reloaded = result.rows?.[0]?.["pg_reload_conf"] === true;
@@ -135,8 +139,9 @@ export function createResetStatsTool(adapter: PostgresAdapter): ToolDefinition {
     outputSchema: ConfigOutputSchema,
     annotations: destructive("Reset Statistics"),
     icons: getToolIcons("admin", destructive("Reset Statistics")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        ResetStatsStrictSchema.parse(params ?? {});
         await adapter.executeQuery(`SELECT pg_stat_reset()`);
         return { success: true, message: "Statistics reset" };
       } catch (error: unknown) {

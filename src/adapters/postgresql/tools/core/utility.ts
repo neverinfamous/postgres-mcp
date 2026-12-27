@@ -60,7 +60,10 @@ export function createCountTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = CountSchema.parse(params);
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const validationError = await validateTableExists(
           adapter,
           parsed.table,
@@ -118,7 +121,10 @@ export function createExistsTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = ExistsSchema.parse(params);
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const validationError = await validateTableExists(
           adapter,
           parsed.table,
@@ -171,7 +177,10 @@ export function createTruncateTool(adapter: PostgresAdapter): ToolDefinition {
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const parsed = TruncateSchema.parse(params);
-        const schemaName = parsed.schema ?? "public";
+        const schemaName =
+          parsed.schema !== undefined && parsed.schema.trim() !== ""
+            ? parsed.schema
+            : "public";
         const validationError = await validateTableExists(
           adapter,
           parsed.table,

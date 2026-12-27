@@ -2591,9 +2591,7 @@ describe("Partman Resource", () => {
       /^<untrusted_remote_content_([0-9a-f]{32})>\n5\.0\n<\/untrusted_remote_content_\1>$/,
     );
     expect(result.partitionSetCount).toBe(1);
-    expect(result.partitionSets[0]?.parent_table).toMatch(
-      /^<untrusted_remote_content_([0-9a-f]{32})>\npublic\.events\n<\/untrusted_remote_content_\1>$/,
-    );
+    expect(result.partitionSets[0]?.parent_table).toBe("public.events");
     expect(result.partitionInfo[0]?.partition_count).toBe(15);
   });
 
@@ -8479,6 +8477,94 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
     expect(cronSql).toContain("OR command ILIKE '%run_maintenance%'");
     expect(res.maintenanceScheduled).toBe(true);
     expect(res.maintenanceJobCount).toBe(1);
+  });
+
+  it("leaves safe qualified parent_table unfenced while fencing adversarial names in postgres://partman", async () => {
+    mockAdapter.executeQuery.mockImplementation(async (sql: string) => {
+      if (sql.includes("pg_extension")) {
+        return { rows: [{ extversion: "5.2.4" }] };
+      }
+      if (sql.includes("information_schema.schemata") || sql.includes("pg_namespace")) {
+        return { rows: [{ nspname: "partman" }] };
+      }
+      if (sql.includes("FROM information_schema.columns")) {
+        return {
+          rows: [
+            { column_name: "parent_table" },
+            { column_name: "control" },
+            { column_name: "partition_interval" },
+            { column_name: "retention" },
+            { column_name: "premake" },
+            { column_name: "datetime_string" },
+          ],
+        };
+      }
+      if (sql.includes("part_config")) {
+        return {
+          rows: [
+            {
+              parent_table: "public.events",
+              control: "created_at",
+              partition_interval: "1 month",
+              retention: null,
+              premake: 4,
+              datetime_string: null,
+            },
+            {
+              parent_table: "public.bad; DROP TABLE x;--",
+              control: "created_at",
+              partition_interval: "1 month",
+              retention: null,
+              premake: 4,
+              datetime_string: null,
+            },
+          ],
+        };
+      }
+      if (sql.includes("to_regclass(parent_table)")) {
+        return {
+          rows: [
+            {
+              parent_table: "public.events",
+              partition_count: 3,
+              total_size: "16 kB",
+              has_default: true,
+              default_rows: 5,
+            },
+            {
+              parent_table: "public.bad; DROP TABLE x;--",
+              partition_count: 1,
+              total_size: "8 kB",
+              has_default: true,
+              default_rows: 2,
+            },
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+    const partman = createPartmanResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const res = JSON.parse(
+      (await partman.handler("postgres://partman", mockContext)) as string,
+    ) as {
+      partitionSets: { parent_table: string }[];
+      partitionInfo: { parent_table: string }[];
+      healthIssues: { table: string }[];
+    };
+    expect(res.partitionSets[0]?.parent_table).toBe("public.events");
+    expect(res.partitionSets[1]?.parent_table).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(res.partitionInfo[0]?.parent_table).toBe("public.events");
+    expect(res.partitionInfo[1]?.parent_table).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+    expect(res.healthIssues[0]?.table).toBe("public.events");
+    expect(res.healthIssues[1]?.table).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
   });
 
   it("skips vector IVFFlat-only exclusivity guidance when indexes exceed LIMIT 200 (201 rows)", async () => {

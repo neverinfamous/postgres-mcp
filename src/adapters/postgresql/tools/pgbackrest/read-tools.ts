@@ -22,7 +22,7 @@ import {
 import { logger } from "../../../../utils/logger.js";
 import { assertZeroExit, fenceCliOutput } from "./exec.js";
 import { STANZA_NAME_RE } from "../../schemas/index.js";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { asNullableIsoString, isRecord } from "../../../../utils/type-guards.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -51,6 +51,9 @@ function fencePgBackRestStrings(val: unknown, nonce: string, depth = 0): unknown
   }
   if (Array.isArray(val)) {
     return val.map((item) => fencePgBackRestStrings(item, nonce, depth + 1));
+  }
+  if (val instanceof Date) {
+    return asNullableIsoString(val);
   }
   if (isRecord(val)) {
     const out: Record<string, unknown> = {};

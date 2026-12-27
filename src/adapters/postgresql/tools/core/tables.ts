@@ -127,7 +127,8 @@ export function createDescribeTableTool(
     handler: async (params: unknown, _context: RequestContext) => {
       try {
         const { table, schema } = DescribeTableSchema.parse(params);
-        const schemaName = schema ?? "public";
+        const schemaName =
+          schema !== undefined && schema.trim() !== "" ? schema : "public";
 
         if (
           typeof adapter.isTableCached === "function" &&

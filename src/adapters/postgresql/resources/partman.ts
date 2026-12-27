@@ -21,6 +21,7 @@ import { getPgSqlState } from "../tools/core/error-helpers.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
+  fenceMetadataQualifiedIdentifier,
 } from "../metadata-fencing.js";
 
 interface PartitionConfig {
@@ -244,7 +245,7 @@ function fencePartmanResult(
         : null,
     partitionSets: result.partitionSets.map((ps) => ({
       ...ps,
-      parent_table: fenceMetadataIdentifier(ps.parent_table, nonce),
+      parent_table: fenceMetadataQualifiedIdentifier(ps.parent_table, nonce),
       control: fenceMetadataIdentifier(ps.control, nonce),
       partition_interval: fenceMetadataComment(ps.partition_interval, nonce),
       retention:
@@ -256,11 +257,11 @@ function fencePartmanResult(
     })),
     partitionInfo: result.partitionInfo.map((pi) => ({
       ...pi,
-      parent_table: fenceMetadataIdentifier(pi.parent_table, nonce),
+      parent_table: fenceMetadataQualifiedIdentifier(pi.parent_table, nonce),
     })),
     healthIssues: result.healthIssues.map((h) => ({
       ...h,
-      table: fenceMetadataIdentifier(h.table, nonce),
+      table: fenceMetadataQualifiedIdentifier(h.table, nonce),
       issue: fenceMetadataComment(h.issue, nonce),
     })),
     recommendations: result.recommendations.map((r) =>

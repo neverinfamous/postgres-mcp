@@ -241,7 +241,7 @@ export function sanitizeTableName(table: string, schema?: string): string {
 export function sanitizeColumnRef(column: string, table?: string): string {
   const sanitizedColumn = sanitizeIdentifier(column);
 
-  if (table) {
+  if (table !== undefined) {
     const sanitizedTable = sanitizeIdentifier(table);
     return `${sanitizedTable}.${sanitizedColumn}`;
   }

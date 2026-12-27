@@ -199,4 +199,43 @@ describe("pgBackRest tools", () => {
     expect(res.stdout).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>\nbackup ok\n<\/untrusted_remote_content_[0-9a-f]{32}>/);
     expect(res.stderr).toMatch(/<untrusted_remote_content_[0-9a-f]{32}>\nminor warning\n<\/untrusted_remote_content_[0-9a-f]{32}>/);
   });
+
+  it("serializes pg_stat_archiver Date columns to ISO strings (or null for invalid Date) instead of {}", async () => {
+    setPgBackRestExecutorForTesting(async () => ({
+      stdout: JSON.stringify([
+        {
+          name: "main",
+          archive: [{ min: "000000010000000000000001", max: "00000001000000000000000C" }],
+          backup: [{ label: "20261227-010000F" }],
+        },
+      ]),
+      stderr: "",
+      exitCode: 0,
+    }));
+    const validTs = new Date("2026-12-27T09:00:00.000Z");
+    const resetTs = new Date("2026-12-20T00:00:00.000Z");
+    const invalidTs = new Date("invalid");
+    vi.mocked(adapter.executeQuery).mockResolvedValueOnce({
+      rows: [
+        {
+          archived_count: "12",
+          last_archived_wal: "00000001000000000000000C",
+          last_archived_time: validTs,
+          last_failed_time: invalidTs,
+          stats_reset: resetTs,
+        },
+      ],
+    });
+    const res = (await findTool("pg_backrest_archive_status").handler(
+      { stanza: "main" },
+      ctx,
+    )) as {
+      success: boolean;
+      pgArchiver: Record<string, unknown>;
+    };
+    expect(res.success).toBe(true);
+    expect(res.pgArchiver["last_archived_time"]).toBe("2026-12-27T09:00:00.000Z");
+    expect(res.pgArchiver["last_failed_time"]).toBeNull();
+    expect(res.pgArchiver["stats_reset"]).toBe("2026-12-20T00:00:00.000Z");
+  });
 });

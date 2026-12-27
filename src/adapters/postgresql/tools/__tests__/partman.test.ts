@@ -3380,4 +3380,49 @@ describe("pg_partman_analyze_partition_health — uncovered branches", () => {
     expect(result.success).toBe(false);
     expect(result.error).toBeTruthy();
   });
+
+  it("should leave safe qualified parent_table/template_table unfenced while fencing adversarial ones in show_config", async () => {
+    // getPartmanSchema
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [{ table_schema: "partman" }],
+    });
+    // available columns in part_config
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        { column_name: "parent_table" },
+        { column_name: "control" },
+        { column_name: "template_table" },
+      ],
+    });
+    // config rows
+    mockAdapter.executeQuery.mockResolvedValueOnce({
+      rows: [
+        {
+          parent_table: "public.events",
+          control: "created_at",
+          template_table: "partman.template_public_events",
+          orphaned: false,
+        },
+        {
+          parent_table: "public.events; DROP TABLE users;--",
+          control: "created_at",
+          template_table: "partman.template_bad",
+          orphaned: false,
+        },
+      ],
+    });
+
+    const tool = tools.find((t) => t.name === "pg_partman_show_config")!;
+    const result = (await tool.handler({}, mockContext)) as {
+      configs: { parent_table: string; template_table: string }[];
+    };
+
+    expect(result.configs[0]!.parent_table).toBe("public.events");
+    expect(result.configs[0]!.template_table).toBe(
+      "partman.template_public_events",
+    );
+    expect(result.configs[1]!.parent_table).toMatch(
+      /^<untrusted_remote_content_[0-9a-f]{32}>/,
+    );
+  });
 });

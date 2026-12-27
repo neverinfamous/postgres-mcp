@@ -119,7 +119,7 @@ async function handleUpsert(
   params: unknown,
 ): Promise<unknown> {
   const parsed = UpsertSchema.parse(params);
-  const schemaName = parsed.schema ?? "public";
+  const schemaName = parsed.schema !== undefined && parsed.schema.trim() !== "" ? parsed.schema : "public";
   const txId = extractTransactionId(params);
   const validationError = await validateTableExists(
     adapter,
@@ -308,7 +308,10 @@ async function handleBatchInsert(
   try {
     const parsed = BatchInsertSchema.parse(params);
     table = parsed.table;
-    schemaName = parsed.schema ?? "public";
+    schemaName =
+      parsed.schema !== undefined && parsed.schema.trim() !== ""
+        ? parsed.schema
+        : "public";
 
     if (parsed.rows.length === 0) {
       return {

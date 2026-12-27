@@ -201,13 +201,23 @@ function fencePartConfigRow(
   return {
     ...config,
     ...(typeof config["parent_table"] === "string"
-      ? { parent_table: fenceMetadataIdentifier(config["parent_table"], nonce) }
+      ? {
+          parent_table: fenceMetadataQualifiedIdentifier(
+            config["parent_table"],
+            nonce,
+          ),
+        }
       : {}),
     ...(typeof config["control"] === "string"
       ? { control: fenceMetadataIdentifier(config["control"], nonce) }
       : {}),
     ...(typeof config["template_table"] === "string"
-      ? { template_table: fenceMetadataIdentifier(config["template_table"], nonce) }
+      ? {
+          template_table: fenceMetadataQualifiedIdentifier(
+            config["template_table"],
+            nonce,
+          ),
+        }
       : {}),
     ...(typeof config["partition_interval"] === "string"
       ? { partition_interval: fenceMetadataComment(config["partition_interval"], nonce) }

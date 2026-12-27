@@ -2973,6 +2973,17 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
     expect(redactedCyclic["self"]).toBe("[Circular]");
   });
 
+  it("redactSensitiveValue serializes valid Date to ISO string and invalid Date to null", () => {
+    const valid = new Date("2026-12-27T09:00:00.000Z");
+    const invalid = new Date("not-a-date");
+    const redacted = redactSensitiveValue({
+      created_at: valid,
+      failed_at: invalid,
+    }) as Record<string, unknown>;
+    expect(redacted["created_at"]).toBe("2026-12-27T09:00:00.000Z");
+    expect(redacted["failed_at"]).toBeNull();
+  });
+
   it("stringifyWithTokenEstimate strips pre-existing _meta and emits it last", async () => {
     const { stringifyWithTokenEstimate } = await import("../utils/tokens.js");
     const raw = stringifyWithTokenEstimate({

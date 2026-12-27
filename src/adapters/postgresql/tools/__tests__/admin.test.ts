@@ -724,15 +724,16 @@ describe("pg_reset_stats", () => {
     expect(result.message).toBe("Statistics reset");
   });
 
-  it("should reset all statistics when type=all", async () => {
-    mockAdapter.executeQuery.mockResolvedValueOnce({ rows: [] });
-
+  it("should reject unsupported type=all argument on zero-arg pg_reset_stats", async () => {
     const tool = tools.find((t) => t.name === "pg_reset_stats")!;
-    await tool.handler({ type: "all" }, mockContext);
+    const result = (await tool.handler({ type: "all" }, mockContext)) as {
+      success: boolean;
+      code?: string;
+    };
 
-    expect(mockAdapter.executeQuery).toHaveBeenCalledWith(
-      "SELECT pg_stat_reset()",
-    );
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 });
 
@@ -1295,5 +1296,24 @@ describe("admin.ts uncovered branches", () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toContain("insufficient privilege");
+  });
+
+  it("should reject unknown args on pg_reload_conf and pg_reset_stats fail-closed", async () => {
+    const reloadTool = tools.find((t) => t.name === "pg_reload_conf")!;
+    const reloadRes = (await reloadTool.handler(
+      { dryRun: true },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(reloadRes.success).toBe(false);
+    expect(reloadRes.code).toBe("VALIDATION_ERROR");
+
+    const resetTool = tools.find((t) => t.name === "pg_reset_stats")!;
+    const resetRes = (await resetTool.handler(
+      { table: "users" },
+      mockContext,
+    )) as { success: boolean; code?: string };
+    expect(resetRes.success).toBe(false);
+    expect(resetRes.code).toBe("VALIDATION_ERROR");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
   });
 });

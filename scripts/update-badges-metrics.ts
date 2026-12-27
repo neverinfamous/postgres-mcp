@@ -269,6 +269,52 @@ function readOptionalJsonFile(filePath: string): string | null {
   }
 }
 
+function loadPlaywrightBadgeMetrics(
+  rootDir: string,
+  playwrightPath: string,
+  argv: readonly string[],
+  allowPartial: boolean,
+): { e2ePassing: number; e2eSkipped: number; hasE2e: boolean } {
+  const rawPw = readOptionalJsonFile(playwrightPath);
+  if (rawPw === null) {
+    console.warn(`Playwright results not found at ${playwrightPath}`);
+    return { e2ePassing: 0, e2eSkipped: 0, hasE2e: false };
+  }
+  const pw = PlaywrightResultsSchema.parse(JSON.parse(rawPw));
+  if (pw.stats.unexpected > 0) {
+    console.warn(
+      `Skipping E2E badge update: ${String(pw.stats.unexpected)} unexpected failure(s) in Playwright results.`,
+    );
+    return { e2ePassing: 0, e2eSkipped: 0, hasE2e: false };
+  }
+  const hasFilter = hasActivePlaywrightFilter(pw.config);
+  const totalSpecs =
+    !allowPartial && pw.suites !== undefined && !hasFilter
+      ? countE2eSpecFiles(
+          path.join(rootDir, "tests", "e2e"),
+          pw.config?.projects,
+        )
+      : 0;
+  if (!allowPartial && isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
+    const executedSpecs = pw.suites?.length ?? 0;
+    const detail = hasFilter
+      ? `active Playwright filter detected; ${String(executedSpecs)} spec(s) executed`
+      : `${String(executedSpecs)}/${String(totalSpecs)} specs`;
+    console.warn(
+      `Skipping E2E badge update: partial Playwright run (${detail}). Pass --allow-partial to override.`,
+    );
+    return { e2ePassing: 0, e2eSkipped: 0, hasE2e: false };
+  }
+  console.log(
+    `Playwright E2E summary: ${String(pw.stats.expected)} passing, ${String(pw.stats.skipped)} skipped`,
+  );
+  return {
+    e2ePassing: pw.stats.expected,
+    e2eSkipped: pw.stats.skipped,
+    hasE2e: true,
+  };
+}
+
 export function loadBadgeMetrics(
   defaultRootDir: string,
   options: LoadBadgeMetricsOptions = {},
@@ -305,47 +351,9 @@ export function loadBadgeMetrics(
     }
   }
 
-  let e2ePassing = 0;
-  let e2eSkipped = 0;
-  let hasE2e = false;
-  if (includeE2e) {
-    const rawPw = readOptionalJsonFile(playwrightPath);
-    if (rawPw !== null) {
-      const pw = PlaywrightResultsSchema.parse(JSON.parse(rawPw));
-      if (pw.stats.unexpected > 0) {
-        console.warn(
-          `Skipping E2E badge update: ${String(pw.stats.unexpected)} unexpected failure(s) in Playwright results.`,
-        );
-      } else {
-        const hasFilter = hasActivePlaywrightFilter(pw.config);
-        const totalSpecs =
-          !allowPartial && pw.suites !== undefined && !hasFilter
-            ? countE2eSpecFiles(
-                path.join(rootDir, "tests", "e2e"),
-                pw.config?.projects,
-              )
-            : 0;
-        if (!allowPartial && isPartialPlaywrightRun(pw, rootDir, argv, totalSpecs)) {
-          const executedSpecs = pw.suites?.length ?? 0;
-          const detail = hasFilter
-            ? `active Playwright filter detected; ${String(executedSpecs)} spec(s) executed`
-            : `${String(executedSpecs)}/${String(totalSpecs)} specs`;
-          console.warn(
-            `Skipping E2E badge update: partial Playwright run (${detail}). Pass --allow-partial to override.`,
-          );
-        } else {
-          e2ePassing = pw.stats.expected;
-          e2eSkipped = pw.stats.skipped;
-          hasE2e = true;
-          console.log(
-            `Playwright E2E summary: ${String(e2ePassing)} passing, ${String(e2eSkipped)} skipped`,
-          );
-        }
-      }
-    } else {
-      console.warn(`Playwright results not found at ${playwrightPath}`);
-    }
-  }
+  const { e2ePassing, e2eSkipped, hasE2e } = includeE2e
+    ? loadPlaywrightBadgeMetrics(rootDir, playwrightPath, argv, allowPartial)
+    : { e2ePassing: 0, e2eSkipped: 0, hasE2e: false };
 
   if (
     !hasCoverage &&

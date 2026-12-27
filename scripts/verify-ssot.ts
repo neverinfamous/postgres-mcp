@@ -388,6 +388,9 @@ export function formatSsotMarkdown(report: VerifySsotReport): string {
   return lines.join("\n") + "\n";
 }
 
+const isEnoent = (err: unknown): boolean =>
+  typeof err === "object" && err !== null && "code" in err && err.code === "ENOENT";
+
 function writeReportSafely(resolvedOut: string, content: string): void {
   const dir = path.dirname(resolvedOut);
   const parsed = path.parse(dir);
@@ -400,7 +403,7 @@ function writeReportSafely(resolvedOut: string, content: string): void {
         throw new Error(`Refusing to write --output beneath symlink directory: ${cur}`);
       }
     } catch (err: unknown) {
-      if ((err as { code?: unknown }).code === "ENOENT") break;
+      if (isEnoent(err)) break;
       throw err;
     }
   }
@@ -411,17 +414,18 @@ function writeReportSafely(resolvedOut: string, content: string): void {
       throw new Error(`Refusing to write --output to symlink or non-regular file: ${resolvedOut}`);
     }
   } catch (err: unknown) {
-    if ((err as { code?: unknown }).code !== "ENOENT") throw err;
+    if (!isEnoent(err)) throw err;
   }
   fs.mkdirSync(dir, { recursive: true });
   const flags =
-    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC | (fs.constants.O_NOFOLLOW ?? 0);
+    fs.constants.O_WRONLY | fs.constants.O_CREAT | (fs.constants.O_NOFOLLOW ?? 0);
   const fd = fs.openSync(resolvedOut, flags, 0o644);
   try {
     const st = fs.fstatSync(fd, { bigint: true });
     if (!st.isFile() || (pre !== undefined && (st.dev !== pre.dev || st.ino !== pre.ino))) {
       throw new Error(`Refusing to write --output after target identity changed: ${resolvedOut}`);
     }
+    fs.ftruncateSync(fd, 0);
     fs.writeFileSync(fd, content, "utf8");
   } finally {
     fs.closeSync(fd);

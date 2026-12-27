@@ -34,7 +34,7 @@ import { assertSafeIoPath } from "../../../../utils/security-utils.js";
 
 function formatCsvCell(v: unknown, delim: string): string {
   if (v === null) return "";
-  if (v instanceof Date) return v.toISOString();
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? "" : v.toISOString();
   const s =
     typeof v === "object" ||
     (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean")
@@ -53,7 +53,7 @@ function formatCsvCell(v: unknown, delim: string): string {
 
 function formatTextCell(v: unknown): string {
   if (v === null) return "\\N";
-  if (v instanceof Date) return v.toISOString();
+  if (v instanceof Date) return Number.isNaN(v.getTime()) ? "\\N" : v.toISOString();
   if (typeof v === "object") return JSON.stringify(v);
   if (
     typeof v === "string" ||
@@ -266,7 +266,7 @@ async function handleCopyImport(
     rawParams.schema,
   );
 
-  const checkSchema = schemaNamePart ?? "public";
+  const checkSchema = schemaNamePart !== undefined && schemaNamePart.trim() !== "" ? schemaNamePart : "public";
   const tableExists = await adapter.executeQuery(
     "SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = $1 AND n.nspname = $2 AND c.relkind IN ('r', 'p')",
     [tableNamePart, checkSchema],

@@ -155,6 +155,13 @@ describe("Identifier Sanitization", () => {
         InvalidIdentifierError,
       );
     });
+
+    it("should throw for blank or whitespace table qualifiers", () => {
+      expect(() => sanitizeColumnRef("id", "")).toThrow(InvalidIdentifierError);
+      expect(() => sanitizeColumnRef("id", "   ")).toThrow(
+        InvalidIdentifierError,
+      );
+    });
   });
 
   describe("sanitizeIdentifiers", () => {

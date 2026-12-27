@@ -121,10 +121,10 @@ const VALID_PARTITION_STRATEGIES = new Set(["RANGE", "LIST", "HASH"]);
 
 function buildCreatePartitionedTableSql(
   parsed: PartitionedTableInput,
+  parsedName: { table: string; schema: string },
   useTableLevelPK: boolean,
 ): string {
-  const { name, schema, columns, partitionBy, partitionKey, primaryKey, ifNotExists } =
-    parsed;
+  const { columns, partitionBy, partitionKey, primaryKey, ifNotExists } = parsed;
   const columnDefs = (columns ?? [])
     .map((col) => buildColumnDefinition(col, useTableLevelPK))
     .join(",\n  ");
@@ -132,7 +132,6 @@ function buildCreatePartitionedTableSql(
     primaryKey !== undefined && primaryKey.length > 0
       ? `,\n  PRIMARY KEY (${primaryKey.map((col) => sanitizeIdentifier(col)).join(", ")})`
       : "";
-  const resolvedName = name ?? "";
   const resolvedPartitionBy = (partitionBy ?? "").trim().toUpperCase();
   if (!VALID_PARTITION_STRATEGIES.has(resolvedPartitionBy)) {
     throw new ValidationError(
@@ -144,9 +143,7 @@ function buildCreatePartitionedTableSql(
     "partitionKey",
     { allowNextval: false },
   );
-  const resolvedSchema =
-    schema !== undefined && schema.trim() !== "" ? schema : "public";
-  const tableName = sanitizeTableName(resolvedName, resolvedSchema);
+  const tableName = sanitizeTableName(parsedName.table, parsedName.schema);
   return `CREATE TABLE ${ifNotExists ? "IF NOT EXISTS " : ""}${tableName} (\n  ${columnDefs}${tableConstraints}\n) PARTITION BY ${resolvedPartitionBy} (${resolvedPartitionKey})`;
 }
 
@@ -232,11 +229,11 @@ async function handleCreatePartitionedTable(
     });
   }
 
+  let parsedName: { table: string; schema: string } | undefined;
   try {
     const useTableLevelPK = Boolean(primaryKey && primaryKey.length > 0);
-    const sql = buildCreatePartitionedTableSql(parsed, useTableLevelPK);
-
-    const parsedName = parseSchemaTable(resolvedName, schema);
+    parsedName = parseSchemaTable(resolvedName, schema);
+    const sql = buildCreatePartitionedTableSql(parsed, parsedName, useTableLevelPK);
     if (ifNotExists) {
       // [INVARIANT]: Check pg_class.relkind across all relation types so non-partitioned
       // tables, views, sequences, or indexes never silently no-op under IF NOT EXISTS.
@@ -275,8 +272,12 @@ async function handleCreatePartitionedTable(
   } catch (error: unknown) {
     return formatHandlerErrorResponse(error, {
       tool: "pg_create_partitioned_table",
-      table: resolvedName,
-      ...(schema !== undefined && { schema }),
+      table: parsedName?.table ?? resolvedName,
+      ...(parsedName !== undefined
+        ? { schema: parsedName.schema }
+        : schema !== undefined
+          ? { schema }
+          : {}),
     });
   }
 }

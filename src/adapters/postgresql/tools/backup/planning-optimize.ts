@@ -18,6 +18,9 @@ import {
   BackupScheduleOptimizeSchema,
 } from "../../schemas/index.js";
 
+const BackupScheduleOptimizeStrictSchema =
+  BackupScheduleOptimizeSchema.strict();
+
 function buildPgDumpValidationResult(
   backupFile: string,
   defaultUsed: boolean,
@@ -264,8 +267,9 @@ export function createBackupScheduleOptimizeTool(
     outputSchema: BackupScheduleOptimizeOutputSchema,
     annotations: readOnly("Backup Schedule Optimize"),
     icons: getToolIcons("backup", readOnly("Backup Schedule Optimize")),
-    handler: async (_params: unknown, _context: RequestContext) => {
+    handler: async (params: unknown, _context: RequestContext) => {
       try {
+        BackupScheduleOptimizeStrictSchema.parse(params ?? {});
         return await handleBackupScheduleOptimize(adapter);
       } catch (error: unknown) {
         return formatHandlerErrorResponse(error, {

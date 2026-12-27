@@ -2533,4 +2533,16 @@ describe("pg_backup_schedule_optimize", () => {
 
     expect(result.success).toBe(false);
   });
+
+  it("should reject unknown args fail-closed", async () => {
+    const tool = tools.find((t) => t.name === "pg_backup_schedule_optimize")!;
+    const result = (await tool.handler({ target: "users" }, mockContext)) as {
+      success: boolean;
+      code?: string;
+    };
+
+    expect(result.success).toBe(false);
+    expect(result.code).toBe("VALIDATION_ERROR");
+    expect(mockAdapter.executeQuery).not.toHaveBeenCalled();
+  });
 });

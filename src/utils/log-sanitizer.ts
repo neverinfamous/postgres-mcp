@@ -173,72 +173,55 @@ function redactObjectProperty(
 export function redactSensitiveValue(
   value: unknown,
   depth = 0,
-  seen = new WeakSet(),
-  budget: { remaining: number } = { remaining: MAX_REDACT_NODES },
+  seen?: WeakSet<object>,
+  budget?: { remaining: number },
 ): unknown {
   if (depth > 16) return "[MAX_DEPTH]";
-  if (typeof value === "string") {
-    return stripUnsafeControlChars(redactInlineSecrets(value), true);
-  }
-  if (typeof value === "bigint") {
-    return value.toString();
-  }
+  if (typeof value === "string") return stripUnsafeControlChars(redactInlineSecrets(value), true);
+  if (typeof value === "bigint") return value.toString();
   if (isUint8Array(value)) {
-    if (budget.remaining <= 0) {
-      return "[TRUNCATED]";
-    }
-    budget.remaining--;
+    if (budget !== undefined && budget.remaining <= 0) return "[TRUNCATED]";
+    if (budget !== undefined) budget.remaining--;
     return `[Binary ${String(value.byteLength)} bytes]`;
   }
-  if (value === null || typeof value !== "object") {
-    return value;
-  }
-  if (seen.has(value)) {
-    return "[Circular]";
-  }
-  if (budget.remaining <= 0) {
-    return "[TRUNCATED]";
-  }
-  budget.remaining--;
-  seen.add(value);
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (value === null || typeof value !== "object") return value;
+  const activeSeen = seen ?? new WeakSet();
+  const activeBudget = budget ?? { remaining: MAX_REDACT_NODES };
+  if (activeSeen.has(value)) return "[Circular]";
+  if (activeBudget.remaining <= 0) return "[TRUNCATED]";
+  activeBudget.remaining--;
+  activeSeen.add(value);
   try {
     if (Array.isArray(value)) {
       const out: unknown[] = [];
       for (const item of value) {
-        if (budget.remaining <= 0) {
+        if (activeBudget.remaining <= 0) {
           out.push("[TRUNCATED]");
           break;
         }
-        if (item === null || typeof item !== "object") {
-          budget.remaining--;
-        }
-        out.push(redactSensitiveValue(item, depth + 1, seen, budget));
+        if (item === null || typeof item !== "object") activeBudget.remaining--;
+        out.push(redactSensitiveValue(item, depth + 1, activeSeen, activeBudget));
       }
       return out;
     }
-    if (!isRecord(value)) {
-      return value;
-    }
+    if (!isRecord(value)) return value;
     // Safe plain object: __proto__, constructor, and prototype are explicitly skipped below.
     const out: Record<string, unknown> = {};
     let processed = 0;
     for (const [key, val] of Object.entries(value)) {
-      if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        continue;
-      }
-      if (processed > 0 && budget.remaining <= 0) {
+      if (key === "__proto__" || key === "constructor" || key === "prototype") continue;
+      if (processed > 0 && activeBudget.remaining <= 0) {
         out["_truncated"] = "[TRUNCATED]";
         break;
       }
-      if (val === null || typeof val !== "object") {
-        budget.remaining--;
-      }
-      out[key] = redactObjectProperty(key, val, depth, seen, budget);
+      if (val === null || typeof val !== "object") activeBudget.remaining--;
+      out[key] = redactObjectProperty(key, val, depth, activeSeen, activeBudget);
       processed++;
     }
     return out;
   } finally {
-    seen.delete(value);
+    activeSeen.delete(value);
   }
 }
 
