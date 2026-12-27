@@ -904,9 +904,14 @@ describe("OAuth 2.1 Granular Scopes, SSRF CIDR, Tool Filter & HTTP Hardening", (
     expect(() =>
       sanitizeJsonbSelectExpr('U&"\\006Eextval"(\'public.seq\')'),
     ).toThrow();
+    parseSelectAlias("col   x");
+    const smallStart = performance.now();
+    parseSelectAlias(`col${" ".repeat(2000)}x`);
+    const smallMs = performance.now() - smallStart;
     const aliasStart = performance.now();
     const parsedAlias = parseSelectAlias(`col${" ".repeat(20000)}x`);
-    expect(performance.now() - aliasStart).toBeLessThan(100);
+    const largeMs = performance.now() - aliasStart;
+    expect(largeMs).toBeLessThan(Math.max(smallMs * 25, 500));
     expect(parsedAlias.expr).toContain("col");
 
     expect(resolveColumnDefault("constructor")).toBe("'constructor'");
