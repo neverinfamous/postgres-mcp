@@ -115,6 +115,7 @@ src/
 │   ├── interceptor.ts              # createAuditInterceptor() — wraps tool dispatch for write/admin logging + pre-mutation snapshots
 │   ├── backup-manager.ts           # BackupManager — gzip-compressed async snapshot capture, retention, stats, flush()
 │   ├── backup-capture.ts           # Pre-mutation schema/data snapshot capture helpers
+│   ├── backup-capture-helpers.ts   # Snapshot metadata parsing, SQL value/sequence formatting, and identifier helpers
 │   ├── backup-io.ts                # Snapshot file I/O, compression, and SNAPSHOT_EXT helpers
 │   ├── backup-sidecar.ts           # Snapshot metadata sidecar and bounded no-follow I/O helpers
 │   └── index.ts                    # Barrel
