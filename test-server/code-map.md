@@ -227,6 +227,7 @@ src/
 │   ├── progress-context.ts         # Hardened Code Mode reportProgress notification bridge
 │   ├── sandbox.ts                  # Sandbox pool entry & lifecycle helpers
 │   ├── security.ts                 # Code size & blocked-token pre-checks
+│   ├── security-preview.ts         # Bounded result preview serialization & secret redaction helpers
 │   ├── types.ts                    # Sandbox TypeScript types (SecurityConfig, RpcRequest/Response)
 │   ├── index.ts                    # Barrel
 │   └── api/                        # pg.* API bridge (unique to postgres-mcp)
