@@ -2055,7 +2055,7 @@ describe("Crypto Resource", () => {
 
   it("should emit truncation notes for passwordHashing and encryptedColumns at LIMIT 21", async () => {
     const twentyOneCols = Array.from({ length: 21 }, (_, i) => ({
-      table_schema: "public",
+      schema_name: "public",
       table_name: "users",
       column_name: `col_${String(i)}`,
       data_type: "bytea",
@@ -2073,12 +2073,20 @@ describe("Crypto Resource", () => {
     const resultStr = await resource.handler("postgres://crypto", mockContext);
     const result = JSON.parse(resultStr as string) as {
       recommendations: string[];
-      passwordHashing: { truncated: boolean };
+      passwordHashing: {
+        truncated: boolean;
+        detectedColumns: { schema: string; table: string; column: string }[];
+      };
+      encryptedColumns: { schema: string; table: string; column: string }[];
       encryptedColumnsTruncated: boolean;
     };
 
     expect(result.passwordHashing.truncated).toBe(true);
+    expect(result.passwordHashing.detectedColumns).toHaveLength(20);
+    expect(result.passwordHashing.detectedColumns[0]?.schema).toBe("public");
     expect(result.encryptedColumnsTruncated).toBe(true);
+    expect(result.encryptedColumns).toHaveLength(20);
+    expect(result.encryptedColumns[0]?.schema).toBe("public");
     expect(result.recommendations).toContainEqual(
       expect.stringContaining("Password hash column inspection stopped at 20"),
     );
@@ -2526,6 +2534,61 @@ describe("Partman Resource", () => {
     );
     expect(resource.uri).toBe("postgres://partman");
     expect(resource.name).toBe("pg_partman Status");
+    expect(resource.ttlMs).toBe(0);
+    expect(resource.cacheScope).toBe("private");
+  });
+
+  it("should enforce LIMIT 201 boundary with truncated: false at 200 and truncated: true at 201", async () => {
+    const buildConfigRows = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        parent_table: `public.events_${String(i)}`,
+        control: "created_at",
+        partition_interval: "1 month",
+        retention: "12 months",
+        premake: 4,
+        datetime_string: "YYYYMM",
+      }));
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "5.0" }] })
+      .mockResolvedValueOnce({ rows: buildConfigRows(200) })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] });
+
+    const resource = createPartmanResource(
+      mockAdapter as unknown as PostgresAdapter,
+    );
+    const atLimit = JSON.parse(
+      (await resource.handler("postgres://partman", mockContext)) as string,
+    ) as {
+      partitionSetCount: number;
+      truncated: boolean;
+      recommendations: string[];
+    };
+    expect(atLimit.partitionSetCount).toBe(200);
+    expect(atLimit.truncated).toBe(false);
+    expect(atLimit.recommendations).not.toContainEqual(
+      expect.stringContaining("Partition set analysis stopped at 200"),
+    );
+
+    mockAdapter.executeQuery
+      .mockResolvedValueOnce({ rows: [{ extversion: "5.0" }] })
+      .mockResolvedValueOnce({ rows: buildConfigRows(201) })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [{ count: 1 }] });
+
+    const overLimit = JSON.parse(
+      (await resource.handler("postgres://partman", mockContext)) as string,
+    ) as {
+      partitionSetCount: number;
+      truncated: boolean;
+      recommendations: string[];
+    };
+    expect(overLimit.partitionSetCount).toBe(200);
+    expect(overLimit.truncated).toBe(true);
+    expect(overLimit.recommendations).toContainEqual(
+      expect.stringContaining("Partition set analysis stopped at 200 partition sets"),
+    );
   });
 
   it("should recommend installation when not installed", async () => {
@@ -3211,7 +3274,8 @@ describe("Vector Resource", () => {
             index_type: "hnsw",
             column_name: "embedding",
             index_size: "50 MB",
-            options: "CREATE INDEX ... USING hnsw ...",
+            options:
+              "CREATE INDEX idx_embeddings_hnsw ON public.embeddings USING hnsw (embedding) WHERE tag = 'secret'",
           },
         ],
       });
@@ -3226,12 +3290,15 @@ describe("Vector Resource", () => {
       columnCount: number;
       hnswIndexCount: number;
       vectorColumns: { dimensions: number }[];
+      indexes: { options: string | null }[];
     };
 
     expect(result.extensionInstalled).toBe(true);
-    expect(result.extensionVersion).toMatch(
-      /<untrusted_remote_content_[0-9a-f]{32}>\n0\.7\.0\n<\/untrusted_remote_content_[0-9a-f]{32}>/,
+    const nonceMatch = /<untrusted_remote_content_([0-9a-f]{32})>\n0\.7\.0\n<\/untrusted_remote_content_\1>/.exec(
+      result.extensionVersion,
     );
+    expect(nonceMatch).not.toBeNull();
+    const nonce = nonceMatch?.[1] ?? "";
     expect(result.columnCount).toBe(1);
     expect(result.hnswIndexCount).toBe(1);
     expect(result.vectorColumns[0]?.dimensions).toBe(1536);
@@ -3240,6 +3307,14 @@ describe("Vector Resource", () => {
     expect(colSql).toContain("t.typname = 'vector'");
     expect(colSql).toContain("c.relkind IN ('r', 'p', 'm')");
     expect(colSql).not.toContain("n_live_tup, 0)::int");
+
+    const idxSql = String(mockAdapter.executeQuery.mock.calls[2]?.[0]);
+    expect(idxSql).toContain("LEFT(pg_get_indexdef(idx.indexrelid), 8193)");
+    const fencedOptions = result.indexes[0]?.options ?? "";
+    expect(fencedOptions).toContain(`<untrusted_remote_content_${nonce}>`);
+    expect(fencedOptions).toContain(`</untrusted_remote_content_${nonce}>`);
+    expect(fencedOptions).not.toContain("secret");
+    expect(fencedOptions).toContain("'***'");
   });
 
   it("should detect unindexed vector columns", async () => {
@@ -9238,9 +9313,10 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
       if (sql.includes("geometry_columns") || sql.includes("geography_columns")) {
         return {
           rows: Array.from({ length: 201 }, (_, i) => ({
-            schema_name: "public",
-            table_name: `g_${String(i)}`,
-            column_name: "geom",
+            f_table_schema: "public",
+            f_table_name: `g_${String(i)}`,
+            f_geometry_column: "geom",
+            f_geography_column: "geog",
             type: "POINT",
             srid: 4326,
           })),
@@ -9262,8 +9338,16 @@ describe("Insights, Docstore, Capabilities & Egress Sanitization", () => {
         "postgres://postgis",
         mockContext,
       )) as string,
-    ) as { truncated: boolean };
+    ) as {
+      truncated: boolean;
+      spatialColumns: { schema: string; table: string; column: string }[];
+    };
     expect(pgTrunc.truncated).toBe(true);
+    expect(pgTrunc.spatialColumns[0]).toMatchObject({
+      schema: "public",
+      table: "g_0",
+      column: "geom",
+    });
 
     // activity: 101 rows triggers truncated even when state counts match <= 100
     adapter.executeQuery.mockImplementation(async (sql: string) => {
