@@ -655,6 +655,14 @@ describe("pg_dump_table", () => {
     expect(result.ddl).toContain('"myschema"."users"');
   });
 
+  it("should reject blank or whitespace-only schema fail-closed in parseDumpTarget", async () => {
+    const { parseDumpTarget } = await import("../dump-helpers.js");
+    expect(() => parseDumpTarget("users", "")).toThrow(/blank/i);
+    expect(() => parseDumpTarget("users", "   ")).toThrow(/blank/i);
+    expect(() => parseDumpTarget("app.users", "")).toThrow(/blank/i);
+    expect(() => parseDumpTarget("app.users", "   ")).toThrow(/blank/i);
+  });
+
   it("should return validation error for empty table parameter", async () => {
     const tool = tools.find((t) => t.name === "pg_dump_table")!;
     const result = (await tool.handler({ table: "" }, mockContext)) as {

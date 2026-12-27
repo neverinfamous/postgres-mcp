@@ -427,6 +427,110 @@ describe("HTTP / Streamable / SSE Hardening Regressions", () => {
       }
     });
 
+    it("ends or destroys the response when handleStdioMetricsRequest fails after headersSent", async () => {
+      const server = startStdioMetricsServer({ port: 0, host: "127.0.0.1" });
+      try {
+        let endCalls = 0;
+        const destroy = vi.fn();
+        const res = {
+          headersSent: false,
+          writableEnded: false,
+          destroyed: false,
+          setHeader: vi.fn(),
+          removeHeader: vi.fn(),
+          on: vi.fn(),
+          once: vi.fn(),
+          destroy,
+          writeHead: vi.fn(() => {
+            res.headersSent = true;
+          }),
+          end: vi.fn(() => {
+            endCalls += 1;
+            if (endCalls === 1) {
+              throw new Error("mid-stream write failure");
+            }
+            res.writableEnded = true;
+          }),
+        } as unknown as ServerResponse;
+
+        server.emit(
+          "request",
+          createMockRequest({
+            method: "GET",
+            url: "/health",
+            headers: { host: "127.0.0.1" },
+          }),
+          res,
+        );
+        expect(res.headersSent).toBe(true);
+        expect(res.writableEnded).toBe(true);
+        expect(endCalls).toBe(2);
+        expect(destroy).not.toHaveBeenCalled();
+
+        // When the fallback res.end() also throws, destroy() must be invoked without throwing out
+        const destroyOnDoubleThrow = vi.fn();
+        const resThrow = {
+          headersSent: false,
+          writableEnded: false,
+          destroyed: false,
+          setHeader: vi.fn(),
+          removeHeader: vi.fn(),
+          on: vi.fn(),
+          once: vi.fn(),
+          destroy: destroyOnDoubleThrow,
+          writeHead: vi.fn(() => {
+            resThrow.headersSent = true;
+          }),
+          end: vi.fn(() => {
+            throw new Error("persistent write failure");
+          }),
+        } as unknown as ServerResponse;
+        expect(() =>
+          server.emit(
+            "request",
+            createMockRequest({
+              method: "GET",
+              url: "/health",
+              headers: { host: "127.0.0.1" },
+            }),
+            resThrow,
+          ),
+        ).not.toThrow();
+        expect(destroyOnDoubleThrow).toHaveBeenCalledTimes(1);
+
+        // When already destroyed, neither fallback end() nor destroy() should be called
+        const endDestroyed = vi.fn(() => {
+          throw new Error("destroyed mid-write");
+        });
+        const destroyAlready = vi.fn();
+        const resDestroyed = {
+          headersSent: true,
+          writableEnded: false,
+          destroyed: true,
+          setHeader: vi.fn(),
+          removeHeader: vi.fn(),
+          on: vi.fn(),
+          once: vi.fn(),
+          destroy: destroyAlready,
+          writeHead: vi.fn(),
+          end: endDestroyed,
+        } as unknown as ServerResponse;
+        server.emit(
+          "request",
+          createMockRequest({
+            method: "GET",
+            url: "/health",
+            headers: { host: "127.0.0.1" },
+          }),
+          resDestroyed,
+        );
+        expect(endDestroyed).toHaveBeenCalledTimes(1);
+        expect(destroyAlready).not.toHaveBeenCalled();
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
+    });
+
     it("calls closeIdleConnections during HttpTransport.stop()", async () => {
       const transport = new HttpTransport({ port: 0, host: "127.0.0.1" });
       await transport.start();

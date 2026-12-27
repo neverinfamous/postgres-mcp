@@ -618,4 +618,25 @@ describe("CodeModeSandbox bootstrap serialization regressions (Pass 1)", () => {
     expect(res.success).toBe(true);
     expect(res.result).toBe("ok");
   });
+
+  it("rejects non-mod-4 base64 padding in atob polyfill", async () => {
+    for (const bad of ["==", "A=", "AA="]) {
+      const res = await sandbox.execute(`return atob(${JSON.stringify(bad)});`, {});
+      expect(res.success, `Expected atob(${JSON.stringify(bad)}) to throw`).toBe(false);
+      expect(res.error).toMatch(/padding|not correctly encoded/i);
+    }
+  });
+
+  it("formats valid and invalid Date values in console.log without collapsing to {}", async () => {
+    const res = await sandbox.execute(
+      `console.log(new Date("2026-01-01T00:00:00.000Z"));
+       console.log({ ts: new Date("2026-01-01T00:00:00.000Z"), bad: new Date(NaN) });
+       return "ok";`,
+      {},
+    );
+    expect(res.success).toBe(true);
+    const output = sandbox.getConsoleOutput();
+    expect(output[0]).toBe('"2026-01-01T00:00:00.000Z"');
+    expect(output[1]).toBe('{"ts":"2026-01-01T00:00:00.000Z","bad":null}');
+  });
 });

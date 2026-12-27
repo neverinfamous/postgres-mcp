@@ -3415,4 +3415,26 @@ describe("Security Audit Pass 1 Regressions (2026-12-22)", () => {
       ).toThrow(/scope|target|extract/i);
     }
   });
+
+  it("preserves built-in SQL types and fences custom/untrusted types in fenceMetadataType", async () => {
+    const { fenceMetadataType } = await import(
+      "../adapters/postgresql/metadata-fencing.js"
+    );
+    expect(fenceMetadataType("character varying(255)", "nonce1")).toBe(
+      "character varying(255)",
+    );
+    expect(fenceMetadataType("timestamp with time zone", "nonce1")).toBe(
+      "timestamp with time zone",
+    );
+    expect(fenceMetadataType("numeric(10,2)", "nonce1")).toBe("numeric(10,2)");
+    expect(fenceMetadataType('my_schema."evil\'type"', "a".repeat(32))).toMatch(
+      /^<untrusted_remote_content_a{32}>/,
+    );
+    expect(fenceMetadataType("\r\ntext\n", "a".repeat(32))).toMatch(
+      /^<untrusted_remote_content_a{32}>/,
+    );
+    expect(fenceMetadataType("numeric(10,\n2)", "a".repeat(32))).toMatch(
+      /^<untrusted_remote_content_a{32}>/,
+    );
+  });
 });

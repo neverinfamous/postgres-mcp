@@ -234,7 +234,13 @@ function validateOrderedChildren(
     if (rightErr !== null) return rightErr;
     const leftErr = validateAstNode(node["left"], env, nodeType, "left", false, depth + 1, scopes);
     if (leftErr !== null) return leftErr;
-    recordAssignmentBinding(node, env, scopes.fnScopeUndo);
+    recordAssignmentBinding(
+      node,
+      env,
+      scopes.blockScopeUndo ?? scopes.fnScopeUndo,
+      scopes.fnScopeUndo,
+      isForbiddenPropName,
+    );
     return null;
   }
   if (nodeType === "VariableDeclaration") {
@@ -261,7 +267,13 @@ function validateOrderedChildren(
     if (leftErr !== null) return leftErr;
     if (isRecord(leftNode) && leftNode["type"] !== "VariableDeclaration") {
       // [INVARIANT]: Scope invalidation to enclosing function so nested uncalled functions cannot erase outer constant-folded bindings.
-      invalidatePatternBindings(leftNode, env, scopes.fnScopeUndo);
+      invalidatePatternBindings(
+        leftNode,
+        env,
+        scopes.blockScopeUndo ?? scopes.fnScopeUndo,
+        scopes.fnScopeUndo,
+        isForbiddenPropName,
+      );
     }
     return validateAstNode(node["body"], env, nodeType, "body", false, depth + 1, scopes);
   }

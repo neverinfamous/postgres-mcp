@@ -17,7 +17,7 @@ import { redactPgSqlLiterals } from "../../utils/pg-sql-redactor.js";
 const MAX_METADATA_SCAN_CHARS = 8192;
 const MAX_METADATA_TEXT_CHARS = 1024;
 const SIMPLE_IDENTIFIER_RE = /^[a-zA-Z_][a-zA-Z0-9_$]*$/;
-const TYPE_BASE_AND_SUFFIX_RE = /^([a-z][a-z0-9_ ]{0,48})(?:\(\d+(?:,\s*\d+)?\))?(?:\[\])*$/;
+const TYPE_BASE_AND_SUFFIX_RE = /^([a-z][a-z0-9_ ]{0,48})(?:\(\d+(?:, ?\d+)?\))?(?:\[\])*$/;
 const BUILTIN_SQL_TYPES: ReadonlySet<string> = new Set([
   "smallint", "int2", "integer", "int", "int4", "bigint", "int8",
   "decimal", "numeric", "real", "float4", "double precision", "float8",
@@ -33,8 +33,8 @@ const BUILTIN_SQL_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 function isSafeBuiltinSqlType(raw: string): boolean {
-  const m = TYPE_BASE_AND_SUFFIX_RE.exec(raw.trim().toLowerCase());
-  return m?.[1] !== undefined && BUILTIN_SQL_TYPES.has(m[1].trim());
+  const m = TYPE_BASE_AND_SUFFIX_RE.exec(raw.toLowerCase());
+  return m?.[1] !== undefined && BUILTIN_SQL_TYPES.has(m[1]);
 }
 
 export function fenceMetadataComment(comment: string, nonce?: string): string {
@@ -63,6 +63,16 @@ export function fenceMetadataSqlExpr(sql: string, nonce?: string): string {
 
 export function fenceMetadataIdentifier(id: string, nonce?: string): string {
   return SIMPLE_IDENTIFIER_RE.test(id) ? id : fenceMetadataComment(id, nonce);
+}
+
+/**
+ * [INVARIANT]: Preserves validated built-in PostgreSQL type names unchanged while
+ * redacting and nonce-fencing custom or malformed type strings.
+ */
+export function fenceMetadataType(typeName: string, nonce?: string): string {
+  return isSafeBuiltinSqlType(typeName)
+    ? typeName
+    : fenceMetadataSqlExpr(typeName, nonce);
 }
 
 /**
@@ -147,8 +157,8 @@ function fenceColumnInfo(col: ColumnEntry, nonce: string): ColumnEntry {
     ...col,
     name: fenceMetadataIdentifier(col.name, nonce),
   };
-  if (typeof col.type === "string" && !isSafeBuiltinSqlType(col.type)) {
-    next.type = fenceMetadataSqlExpr(col.type, nonce);
+  if (typeof col.type === "string") {
+    next.type = fenceMetadataType(col.type, nonce);
   }
   if (col.foreignKey !== undefined) {
     next.foreignKey = {

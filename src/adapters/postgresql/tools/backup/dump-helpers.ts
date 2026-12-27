@@ -32,6 +32,9 @@ export function parseDumpTarget(
   table: string,
   schema: string | undefined,
 ): { schemaName: string; tableName: string } {
+  if (schema?.trim() === "") {
+    throw new ValidationError("Schema identifier cannot be blank");
+  }
   if (table.includes(".")) {
     const parts = table.split(".");
     if (parts.length !== 2 || !parts[0] || !parts[1]) {

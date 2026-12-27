@@ -7,13 +7,16 @@
 
 import { logger } from "../utils/logger.js";
 import {
-  isSensitiveKey,
-  redactInlineSecrets,
   sanitizeLogText,
   stripUnsafeControlChars,
 } from "../utils/log-sanitizer.js";
 import { isRecord } from "../utils/type-guards.js";
 import { validateAstOrError } from "./ast-validator.js";
+import {
+  redactPreviewSecrets,
+  sanitizeStringResult,
+  serializePreviewBounded,
+} from "./security-preview.js";
 import {
   DEFAULT_SECURITY_CONFIG,
   type SecurityConfig,
@@ -22,170 +25,8 @@ import {
   type SandboxResult,
 } from "./types.js";
 
-const JSON_KV_STR_RE = /"([^"\\]{1,128})"\s*:\s*"/g;
-const JSON_ESC_KV_STR_RE = /\\"([^"\\]{1,128})\\"\s*:\s*\\"/g;
-
-function scanEscapedQuoteEnd(
-  s: string,
-  start: number,
-): { end: number; closed: boolean } {
-  let i = start;
-  const len = s.length;
-  while (i < len) {
-    if (s.charCodeAt(i) === 92) {
-      let j = i;
-      while (j < len && s.charCodeAt(j) === 92) j++;
-      if (j < len && s.charCodeAt(j) === 34) {
-        // [INVARIANT]: `& 3 === 1` matches JSON-escaped closing quotes (1, 5, 9... backslashes), matching sandbox-ivm-redact.ts.
-        if (((j - i) & 3) === 1) return { end: j + 1, closed: true };
-        i = j + 1;
-        continue;
-      }
-      i = j;
-      continue;
-    }
-    i++;
-  }
-  return { end: len, closed: false };
-}
-
-function redactEscapedJsonKvSecrets(text: string): string {
-  if (!text.includes('\\"') || !text.includes(":")) return text;
-  let out = "";
-  let last = 0;
-  JSON_ESC_KV_STR_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = JSON_ESC_KV_STR_RE.exec(text)) !== null) {
-    if (match.index < last) continue;
-    const key = match[1] ?? "";
-    if (!isSensitiveKey(key)) continue;
-    const valStart = match.index + match[0].length;
-    const { end, closed } = scanEscapedQuoteEnd(text, valStart);
-    out += text.slice(last, valStart) + "[REDACTED]" + (closed ? '\\"' : "");
-    last = end;
-    JSON_ESC_KV_STR_RE.lastIndex = last;
-  }
-  return last === 0 ? text : out + text.slice(last);
-}
-
-function redactPreviewSecrets(text: string): string {
-  const inline = redactInlineSecrets(text);
-  if (!inline.includes('"') || !inline.includes(":")) {
-    return inline;
-  }
-  let out = "";
-  let last = 0;
-  JSON_KV_STR_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = JSON_KV_STR_RE.exec(inline)) !== null) {
-    if (match.index < last) continue;
-    const key = match[1] ?? "";
-    if (!isSensitiveKey(key)) continue;
-    const valStart = match.index + match[0].length;
-    let i = valStart;
-    while (i < inline.length) {
-      const ch = inline.charCodeAt(i);
-      if (ch === 92) {
-        i += 2;
-        continue;
-      }
-      if (ch === 34) break;
-      i++;
-    }
-    const closed = i < inline.length && inline.charCodeAt(i) === 34;
-    out += inline.slice(last, valStart) + "[REDACTED]" + (closed ? '"' : "");
-    last = closed ? i + 1 : inline.length;
-    JSON_KV_STR_RE.lastIndex = last;
-  }
-  const plainRedacted = last === 0 ? inline : out + inline.slice(last);
-  return redactEscapedJsonKvSecrets(plainRedacted);
-}
-
 const MAX_RATE_LIMIT_ENTRIES = 10_000;
 const RATE_LIMIT_SWEEP_COOLDOWN_MS = 1_000;
-
-function sanitizeStringResult(
-  result: string,
-  maxResSize: number,
-  previewLen: number,
-  knownBytes?: number,
-): unknown {
-  const byteSize =
-    knownBytes ??
-    (result.length * 3 <= maxResSize
-      ? result.length * 3
-      : Buffer.byteLength(result, "utf8"));
-  if (result.length > maxResSize || byteSize > maxResSize) {
-    const exactBytes =
-      knownBytes ??
-      (result.length * 3 <= maxResSize
-        ? Buffer.byteLength(result, "utf8")
-        : byteSize);
-    return {
-      truncated: true,
-      originalSize: exactBytes,
-      maxSize: maxResSize,
-      preview:
-        redactPreviewSecrets(result.slice(0, previewLen + 256)).slice(
-          0,
-          previewLen,
-        ) + "...",
-    };
-  }
-  return result;
-}
-
-function serializePreviewBounded(value: unknown, maxChars: number): string {
-  const seen = new WeakSet();
-  let out = "";
-  const append = (chunk: string): boolean => {
-    out += chunk;
-    return out.length >= maxChars;
-  };
-  const visit = (v: unknown, depth: number): boolean => {
-    if (out.length >= maxChars) return true;
-    if (v === null || v === undefined) return append("null");
-    if (typeof v === "string") {
-      const remaining = Math.max(0, maxChars - out.length + 2);
-      return append(JSON.stringify(v.slice(0, remaining)));
-    }
-    if (typeof v === "number" || typeof v === "boolean") {
-      return append(JSON.stringify(v));
-    }
-    if (typeof v === "bigint" || typeof v === "symbol") {
-      return append(JSON.stringify(v.toString()));
-    }
-    if (typeof v !== "object") return append("null");
-    if (depth > 8 || seen.has(v)) return append('"[...]"');
-    seen.add(v);
-    try {
-      if (Array.isArray(v)) {
-        if (append("[")) return true;
-        const limit = Math.min(v.length, 500);
-        for (let i = 0; i < limit; i++) {
-          if (i > 0 && append(",")) return true;
-          if (visit(v[i], depth + 1)) return true;
-        }
-        return append("]");
-      }
-      if (append("{")) return true;
-      let first = true;
-      for (const k in v) {
-        if (!Object.hasOwn(v, k)) continue;
-        if (!first && append(",")) return true;
-        first = false;
-        if (append(`${JSON.stringify(k)}:`)) return true;
-        const val: unknown = Reflect.get(v, k);
-        if (visit(val === undefined ? null : val, depth + 1)) return true;
-      }
-      return append("}");
-    } finally {
-      seen.delete(v);
-    }
-  };
-  visit(value, 0);
-  return out.length > maxChars ? out.slice(0, maxChars) : out;
-}
 
 export class CodeModeSecurityManager {
   private readonly config: SecurityConfig;

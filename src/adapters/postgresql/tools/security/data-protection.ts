@@ -17,6 +17,7 @@ import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataSqlExpr,
+  fenceMetadataType,
 } from "../../metadata-fencing.js";
 import { asString } from "../../../../utils/type-guards.js";
 import {
@@ -222,7 +223,7 @@ function groupSensitiveColumnsByTable(
         ? { column_name: fenceMetadataIdentifier(row["column_name"], nonce) }
         : {}),
       ...(typeof row["data_type"] === "string"
-        ? { data_type: fenceMetadataIdentifier(row["data_type"], nonce) }
+        ? { data_type: fenceMetadataType(row["data_type"], nonce) }
         : {}),
       ...(typeof row["udt_name"] === "string"
         ? { udt_name: fenceMetadataIdentifier(row["udt_name"], nonce) }

@@ -361,5 +361,38 @@ describe("CodeModeSecurityManager", () => {
       expect(result).not.toBeNull();
       expect(result?.success).toBe(false);
     });
+
+    it("should propagate = and += static strings and restore block/loop-scoped undo in AST validation", () => {
+      const payloads = [
+        'let k; k = "constructor"; return (() => {})[k];',
+        'let k = "con"; k += "structor"; return (() => {})[k];',
+        'let k = "constructor"; if (false) { k = "safe"; } return (() => {})[k];',
+        'let k = "constructor"; for (k of []) {} return (() => {})[k];',
+        'let k = "a"; if (true) { k = "constructor"; } const { [k]: c } = ({}); return c;',
+        'let k = "a"; function g() { k = "constructor"; } g(); const { [k]: c } = ({}); return c;',
+      ];
+      for (const code of payloads) {
+        const result = validateAstOrError(code);
+        expect(result, `Expected block for: ${code}`).not.toBeNull();
+        expect(result?.success).toBe(false);
+      }
+
+      // Exponential string doubling via += must stay bounded and never throw RangeError
+      const doubling = `let s = "a"; ${"s += s; ".repeat(35)}return s.length;`;
+      expect(() => validateAstOrError(doubling)).not.toThrow();
+      expect(validateAstOrError(doubling)).toBeNull();
+    });
+
+    it("should serialize Date instances as ISO strings in truncated array previews", () => {
+      const rows = Array.from({ length: 501 }, () => ({
+        ts: new Date("2026-01-01T00:00:00.000Z"),
+      }));
+      const sanitized = security.sanitizeResult(rows) as {
+        truncated: boolean;
+        preview: string;
+      };
+      expect(sanitized.truncated).toBe(true);
+      expect(sanitized.preview).toContain('"ts":"2026-01-01T00:00:00.000Z"');
+    });
   });
 });

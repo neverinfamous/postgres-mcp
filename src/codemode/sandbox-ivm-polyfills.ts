@@ -48,7 +48,7 @@ export const SANDBOX_POLYFILLS_JS = `
       throw new Error("'atob' failed: The string to be decoded is not correctly encoded.");
     }
     const padIdx = clean.indexOf("=");
-    if (padIdx !== -1 && (padIdx < clean.length - 2 || (padIdx === clean.length - 2 && clean.charAt(clean.length - 1) !== "="))) {
+    if (padIdx !== -1 && (clean.length % 4 !== 0 || padIdx < clean.length - 2 || (padIdx === clean.length - 2 && clean.charAt(clean.length - 1) !== "="))) {
       throw new Error("'atob' failed: Invalid base64 padding.");
     }
     const parts = [];
@@ -274,6 +274,11 @@ export const SANDBOX_FORMAT_LOG_JS = `
             const eName = strSlice(nativeString(v.name), 0, cap);
             const eMsg = strSlice(nativeString(v.message), 0, cap);
             pushStr('{"name":' + nativeJsonStringify(eName) + ',"message":' + nativeJsonStringify(eMsg) + '}');
+            return;
+          }
+          if (v instanceof NativeDate) {
+            const ts = nativeApply(nativeDateGetTime, v, []);
+            pushStr(nativeNumberIsNaN(ts) ? "null" : nativeJsonStringify(nativeApply(nativeDateToISOString, v, [])));
             return;
           }
           if (v instanceof NativeUint8Array) {

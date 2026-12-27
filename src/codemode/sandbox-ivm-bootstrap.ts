@@ -43,9 +43,12 @@ ${SANDBOX_POLYFILLS_JS}
   const NativeMap = Map;
   const NativeWeakMap = WeakMap;
   const NativeError = Error;
+  const NativeDate = Date;
   const NativeUint8Array = Uint8Array;
   const NativeBuffer = globalThis.Buffer;
   const nativeBufferFrom = NativeBuffer ? NativeBuffer.from.bind(NativeBuffer) : null;
+  const nativeDateGetTime = Date.prototype.getTime;
+  const nativeDateToISOString = Date.prototype.toISOString;
   const nativeSetHas = Set.prototype.has;
   const nativeSetAdd = Set.prototype.add;
   const nativeSetDelete = Set.prototype.delete;
@@ -60,6 +63,7 @@ ${SANDBOX_POLYFILLS_JS}
   const nativeString = String;
   const nativeNumber = Number;
   const nativeNumberIsInteger = Number.isInteger;
+  const nativeNumberIsNaN = Number.isNaN;
   const symReplace = Symbol.replace;
   const PIN_FLAG_PROPS = ["global", "unicode", "ignoreCase", "multiline", "dotAll", "sticky", "flags"];
 

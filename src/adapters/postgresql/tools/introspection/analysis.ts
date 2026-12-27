@@ -16,6 +16,7 @@ import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
 import {
   fenceMetadataIdentifier,
   fenceMetadataQualifiedIdentifier,
+  fenceMetadataType,
 } from "../../metadata-fencing.js";
 import { formatHandlerErrorResponse } from "../core/error-helpers.js";
 import {
@@ -178,7 +179,7 @@ async function checkMissingNotNull(
       );
       const safeTable = fenceMetadataQualifiedIdentifier(qName, nonce);
       const colName = fenceMetadataIdentifier(asString(row["column_name"]), nonce);
-      const typeName = fenceMetadataIdentifier(asString(row["type"]), nonce);
+      const typeName = fenceMetadataType(asString(row["type"]), nonce);
       return {
         type: "missing_not_null",
         severity: "info",

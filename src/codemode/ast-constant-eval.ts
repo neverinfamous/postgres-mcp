@@ -9,6 +9,8 @@ import { isRecord } from "../utils/type-guards.js";
 
 export type ScopeUndoMap = Map<string, string | undefined>;
 
+export const MAX_STATIC_STRING_LEN = 256;
+
 export interface ScopeUndoContext {
   readonly fnScopeUndo: ScopeUndoMap | undefined;
   readonly blockScopeUndo: ScopeUndoMap | undefined;
@@ -52,9 +54,12 @@ function resolveArrayJoinCall(
     sep = resolvedSep;
   }
   const parts: string[] = [];
+  let totalLen = 0;
   for (const el of obj["elements"]) {
     const part = resolveStaticStringExpr(el, env, depth + 1);
     if (part === null) return null;
+    totalLen += part.length + (parts.length > 0 ? sep.length : 0);
+    if (totalLen > MAX_STATIC_STRING_LEN) return null;
     parts.push(part);
   }
   return parts.join(sep);
@@ -81,9 +86,11 @@ function resolveTemplateLiteralExpr(
     const cooked = isRecord(qValue) ? qValue["cooked"] : undefined;
     if (typeof cooked !== "string") return null;
     acc += cooked;
+    if (acc.length > MAX_STATIC_STRING_LEN) return null;
     if (i < exprs.length) {
       const resolvedExpr = resolveStaticStringExpr(exprs[i], env, depth + 1);
       if (resolvedExpr === null) return null;
+      if (acc.length + resolvedExpr.length > MAX_STATIC_STRING_LEN) return null;
       acc += resolvedExpr;
     }
   }
@@ -97,7 +104,7 @@ export function resolveStaticStringExpr(
 ): string | null {
   if (depth > 16 || !isRecord(node)) return null;
   if (node["type"] === "Literal" && typeof node["value"] === "string") {
-    return node["value"];
+    return node["value"].length <= MAX_STATIC_STRING_LEN ? node["value"] : null;
   }
   if (
     node["type"] === "Identifier" &&
@@ -115,7 +122,9 @@ export function resolveStaticStringExpr(
   if (node["type"] === "BinaryExpression" && node["operator"] === "+") {
     const left = resolveStaticStringExpr(node["left"], env, depth + 1);
     const right = resolveStaticStringExpr(node["right"], env, depth + 1);
-    if (left !== null && right !== null) return left + right;
+    if (left !== null && right !== null && left.length + right.length <= MAX_STATIC_STRING_LEN) {
+      return left + right;
+    }
   }
   return null;
 }
@@ -164,30 +173,45 @@ export function invalidatePatternBindings(
   env: Map<string, string>,
   undo?: ScopeUndoMap,
   fnUndo?: ScopeUndoMap,
+  preservePrev?: (value: string) => boolean,
 ): void {
   if (!isRecord(target)) return;
   const type = target["type"];
   if (type === "Identifier" && typeof target["name"] === "string") {
     const name = target["name"];
+    const prev = env.get(name);
+    // [INVARIANT]: On reassignments, restore prior outer values only when `preservePrev` marks them forbidden; otherwise record `undefined` so scope exit drops stale safe strings.
+    const saved =
+      prev !== undefined && (preservePrev === undefined || preservePrev(prev))
+        ? prev
+        : undefined;
     if (undo !== undefined && !undo.has(name)) {
-      undo.set(name, env.get(name));
+      undo.set(name, saved);
     }
     if (fnUndo !== undefined && !fnUndo.has(name)) {
-      fnUndo.set(name, env.get(name));
+      fnUndo.set(name, saved);
     }
     env.delete(name);
   } else if (type === "ArrayPattern" && Array.isArray(target["elements"])) {
-    for (const el of target["elements"]) invalidatePatternBindings(el, env, undo, fnUndo);
+    for (const el of target["elements"]) {
+      invalidatePatternBindings(el, env, undo, fnUndo, preservePrev);
+    }
   } else if (type === "ObjectPattern" && Array.isArray(target["properties"])) {
     for (const prop of target["properties"]) {
       if (isRecord(prop)) {
-        invalidatePatternBindings(prop["value"] ?? prop["argument"], env, undo, fnUndo);
+        invalidatePatternBindings(
+          prop["value"] ?? prop["argument"],
+          env,
+          undo,
+          fnUndo,
+          preservePrev,
+        );
       }
     }
   } else if (type === "AssignmentPattern") {
-    invalidatePatternBindings(target["left"], env, undo, fnUndo);
+    invalidatePatternBindings(target["left"], env, undo, fnUndo, preservePrev);
   } else if (type === "RestElement") {
-    invalidatePatternBindings(target["argument"], env, undo, fnUndo);
+    invalidatePatternBindings(target["argument"], env, undo, fnUndo, preservePrev);
   }
 }
 
@@ -195,8 +219,44 @@ export function recordAssignmentBinding(
   node: Record<string, unknown>,
   env: Map<string, string>,
   undo?: ScopeUndoMap,
+  fnUndo?: ScopeUndoMap,
+  preservePrev?: (value: string) => boolean,
 ): void {
   const op = node["operator"];
+  if (op === "=" || op === "+=") {
+    const left = node["left"];
+    if (isRecord(left) && left["type"] === "Identifier" && typeof left["name"] === "string") {
+      const name = left["name"];
+      const prev = env.get(name);
+      const saved =
+        prev !== undefined && (preservePrev === undefined || preservePrev(prev))
+          ? prev
+          : undefined;
+      if (undo !== undefined && !undo.has(name)) {
+        undo.set(name, saved);
+      }
+      if (fnUndo !== undefined && !fnUndo.has(name)) {
+        fnUndo.set(name, saved);
+      }
+      const rightVal = resolveStaticStringExpr(node["right"], env);
+      if (op === "=") {
+        if (rightVal !== null && rightVal.length <= MAX_STATIC_STRING_LEN) {
+          env.set(name, rightVal);
+        } else {
+          env.delete(name);
+        }
+      } else if (
+        prev !== undefined &&
+        rightVal !== null &&
+        prev.length + rightVal.length <= MAX_STATIC_STRING_LEN
+      ) {
+        env.set(name, prev + rightVal);
+      } else {
+        env.delete(name);
+      }
+      return;
+    }
+  }
   if (
     op === "=" ||
     op === "+=" ||
@@ -204,7 +264,7 @@ export function recordAssignmentBinding(
     op === "&&=" ||
     op === "??="
   ) {
-    invalidatePatternBindings(node["left"], env, undo);
+    invalidatePatternBindings(node["left"], env, undo, fnUndo, preservePrev);
   }
 }
 
