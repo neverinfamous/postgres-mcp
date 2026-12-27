@@ -6,14 +6,19 @@
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { resolveDashboardIds, validateDashboardJson } from "./lib/dashboard-cli.mjs";
+import {
+  parseDashboardCliFlags,
+  resolveDashboardIds,
+  validateDashboardJson,
+} from "./lib/dashboard-cli.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const dashboardsDir = join(__dirname, "..", "..", "..", "examples", "dashboards");
 
 let dashboards;
 try {
-  dashboards = resolveDashboardIds(process.env);
+  const { resolveByTitle } = parseDashboardCliFlags();
+  dashboards = resolveDashboardIds(process.env, { resolveByTitle, dashboardsDir });
 } catch (err) {
   console.error(`Error: ${err.message}`);
   process.exit(1);

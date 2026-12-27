@@ -8,6 +8,7 @@
 
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 function assertNotSymlink(filePath) {
   try {
@@ -35,15 +36,78 @@ export const JQ_STRIP_METADATA =
 
 const DASHBOARD_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
-export function resolveDashboardIds(env = process.env) {
-  const missing = MANAGED_DASHBOARDS.filter((d) => !d.optional && !(env[d.envVar]?.trim()));
-  if (missing.length > 0) {
-    throw new Error(`Set env vars: ${missing.map((m) => m.envVar).join(", ")}`);
+function fetchLiveDashboardsList() {
+  const output = execFileSync(
+    "pup",
+    ["--read-only", "dashboards", "list", "-o", "json"],
+    { encoding: "utf8", timeout: 30_000, maxBuffer: 20 * 1024 * 1024 },
+  );
+  const parsed = JSON.parse(output);
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && typeof parsed === "object" && Array.isArray(parsed.dashboards)) {
+    return parsed.dashboards;
   }
-  const active = MANAGED_DASHBOARDS.filter((d) => Boolean(env[d.envVar]?.trim()));
+  throw new Error("Unexpected response from `pup --read-only dashboards list -o json`");
+}
+
+export function parseDashboardCliFlags(argv = process.argv.slice(2)) {
+  let resolveByTitle = false;
+  for (const arg of argv) {
+    if (arg === "--resolve-by-title") {
+      resolveByTitle = true;
+    } else {
+      throw new Error(`Unknown flag: ${arg} (supported: --resolve-by-title)`);
+    }
+  }
+  return { resolveByTitle };
+}
+
+export function resolveDashboardIds(env = process.env, options = {}) {
+  const { resolveByTitle = false, dashboardsDir } = options;
+  if (!resolveByTitle) {
+    const missing = MANAGED_DASHBOARDS.filter((d) => !d.optional && !(env[d.envVar]?.trim()));
+    if (missing.length > 0) {
+      throw new Error(
+        `Set env vars: ${missing.map((m) => m.envVar).join(", ")} (or pass --resolve-by-title)`,
+      );
+    }
+  } else if (!dashboardsDir) {
+    throw new Error("dashboardsDir is required when resolveByTitle is enabled");
+  }
+
+  let liveDashboards = null;
+  const resolved = [];
   const seen = new Set();
-  return active.map((d) => {
-    const id = env[d.envVar].trim();
+
+  for (const d of MANAGED_DASHBOARDS) {
+    let id = env[d.envVar]?.trim() ?? "";
+    if (!id) {
+      if (!resolveByTitle) {
+        continue;
+      }
+      if (liveDashboards === null) {
+        liveDashboards = fetchLiveDashboardsList();
+      }
+      const local = validateDashboardJson(join(dashboardsDir, d.file));
+      const title = typeof local.title === "string" ? local.title.trim() : "";
+      if (!title) {
+        throw new Error(`Dashboard JSON missing non-empty title: ${d.file}`);
+      }
+      const matches = liveDashboards.filter(
+        (entry) => entry && typeof entry === "object" && entry.title === title,
+      );
+      if (matches.length > 1) {
+        throw new Error(
+          `Ambiguous live dashboard title "${title}" (${matches.length} matches); set ${d.envVar} explicitly`,
+        );
+      }
+      if (matches.length === 0) {
+        if (d.optional) continue;
+        throw new Error(`Live dashboard not found for "${title}"; set ${d.envVar} explicitly`);
+      }
+      id = String(matches[0].id ?? "").trim();
+    }
+
     if (!DASHBOARD_ID_RE.test(id)) {
       throw new Error(`Invalid dashboard ID in ${d.envVar}: must match /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/`);
     }
@@ -51,8 +115,10 @@ export function resolveDashboardIds(env = process.env) {
       throw new Error(`Duplicate dashboard ID detected across env vars (${d.envVar})`);
     }
     seen.add(id);
-    return { ...d, id };
-  });
+    resolved.push({ ...d, id });
+  }
+
+  return resolved;
 }
 
 export function validateDashboardObject(parsed, source) {
