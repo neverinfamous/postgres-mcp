@@ -594,4 +594,64 @@ describe("Security Audit Remediation — reg*/array coercion & schema-qualified 
       );
     }
   });
+
+  it("blocks OID metadata, omitted privilege-probe, and cluster-diagnostic/GUC-probe functions under granular scopes", () => {
+    const schemaScoped = authWithScopes(["read", "schema:public"]);
+    const readUnscoped = authWithScopes(["read"]);
+    const adminScoped = authWithScopes(["admin"]);
+
+    const queries = [
+      // OID metadata & object-identification functions
+      "SELECT pg_describe_object(1259, 16384, 0) FROM public.allowed LIMIT 1",
+      "SELECT pg_identify_object(1259, 16384, 0) FROM public.allowed LIMIT 1",
+      "SELECT pg_identify_object_as_address(1259, 16384, 0) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_functiondef(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_function_arguments(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_function_identity_arguments(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_function_result(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_constraintdef(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_triggerdef(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_ruledef(16384) FROM public.allowed LIMIT 1",
+      "SELECT pg_get_statisticsobjdef(16384) FROM public.allowed LIMIT 1",
+      "SELECT shobj_description(16384, 'pg_database') FROM public.allowed LIMIT 1",
+      "SELECT pg_get_userbyid(10) FROM public.allowed LIMIT 1",
+      "SELECT pg_database_size('postgres') FROM public.allowed LIMIT 1",
+      "SELECT pg_tablespace_size('pg_default') FROM public.allowed LIMIT 1",
+      "SELECT pg_tablespace_location(1663) FROM public.allowed LIMIT 1",
+      "SELECT pg_tablespace_databases(1663) FROM public.allowed LIMIT 1",
+      // Omitted privilege-probe functions
+      "SELECT has_tablespace_privilege('pg_default', 'CREATE') FROM public.allowed LIMIT 1",
+      "SELECT has_foreign_data_wrapper_privilege('fdw', 'USAGE') FROM public.allowed LIMIT 1",
+      "SELECT has_server_privilege('srv', 'USAGE') FROM public.allowed LIMIT 1",
+      "SELECT has_language_privilege('plpgsql', 'USAGE') FROM public.allowed LIMIT 1",
+      "SELECT has_parameter_privilege('work_mem', 'SET') FROM public.allowed LIMIT 1",
+      "SELECT has_largeobject_privilege(16384, 'SELECT') FROM public.allowed LIMIT 1",
+      "SELECT pg_has_role('postgres', 'MEMBER') FROM public.allowed LIMIT 1",
+      // Cluster-wide diagnostic & GUC-probe functions (bare & pg_catalog-qualified)
+      "SELECT pg_stat_get_activity(NULL) FROM public.allowed LIMIT 1",
+      "SELECT pg_catalog.pg_stat_get_activity(NULL) FROM public.allowed LIMIT 1",
+      "SELECT pg_lock_status() FROM public.allowed LIMIT 1",
+      "SELECT pg_show_all_settings() FROM public.allowed LIMIT 1",
+      "SELECT pg_catalog.pg_show_all_settings() FROM public.allowed LIMIT 1",
+      "SELECT pg_show_all_file_settings() FROM public.allowed LIMIT 1",
+      "SELECT pg_hba_file_rules() FROM public.allowed LIMIT 1",
+      "SELECT pg_ident_file_mappings() FROM public.allowed LIMIT 1",
+      "SELECT pg_get_replication_slots() FROM public.allowed LIMIT 1",
+      "SELECT pg_stat_get_wal_senders() FROM public.allowed LIMIT 1",
+      "SELECT pg_stat_get_wal_receiver() FROM public.allowed LIMIT 1",
+      "SELECT current_setting('hba_file') FROM public.allowed LIMIT 1",
+    ];
+
+    for (const sql of queries) {
+      expect(extractTargetsFromArgs("pg_read_query", { sql }), sql).toEqual([]);
+      expect(() => authorizeToolCall(tableScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+      expect(() => authorizeToolCall(schemaScoped, readTool, { sql }), sql).toThrow(
+        InsufficientScopeError,
+      );
+      expect(() => authorizeToolCall(readUnscoped, readTool, { sql }), sql).not.toThrow();
+      expect(() => authorizeToolCall(adminScoped, readTool, { sql }), sql).not.toThrow();
+    }
+  });
 });

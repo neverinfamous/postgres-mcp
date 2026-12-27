@@ -3,14 +3,15 @@
  *
  * [INTENT]: Extracts targets from PostgreSQL built-in privilege-check functions
  * (`has_table_privilege`, `has_column_privilege`, `has_any_column_privilege`,
- * `has_sequence_privilege`, `has_schema_privilege`, `has_type_privilege`,
- * `has_function_privilege`, `has_database_privilege`, `pg_get_object_address`)
- * and PG 16+ `pg_input_{is_valid,error_info}` probes
- * so granular `schema:{name}` / `table:{schema}:{table}` OAuth tokens cannot
- * probe unauthorized objects via text arguments without `::reg*` casts.
- * [INVARIANT]: Fails closed (`ok: false`) on `has_function_privilege`,
- * `has_database_privilege`, `pg_get_object_address`, non-literal
- * target arguments, expression concatenation, or unparseable/numeric OID values.
+ * `has_sequence_privilege`, `has_schema_privilege`, `has_type_privilege`),
+ * fails closed on non-relation OID metadata, omitted privilege-probe, and
+ * cluster-wide diagnostic/GUC-probe functions, and scans PG 16+
+ * `pg_input_{is_valid,error_info}` probes so granular `schema:{name}` /
+ * `table:{schema}:{table}` OAuth tokens cannot probe unauthorized objects or
+ * server settings without `::reg*` casts.
+ * [INVARIANT]: Fails closed (`ok: false`) on every function in
+ * `FAIL_CLOSED_PRIVILEGE_FUNCTIONS`, non-literal target arguments, expression
+ * concatenation, or unparseable/numeric OID values.
  */
 
 import type { PgToken } from "../utils/pg-sql-lexer.js";
@@ -22,6 +23,50 @@ import {
   splitTopLevelArgs,
 } from "./scope-regtype-targets.js";
 
+const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
+  // Existing fail-closed privilege/object-address probes
+  "has_function_privilege",
+  "has_database_privilege",
+  "pg_get_object_address",
+  // OID metadata & object-identification functions
+  "pg_describe_object",
+  "pg_identify_object",
+  "pg_identify_object_as_address",
+  "pg_get_functiondef",
+  "pg_get_function_arguments",
+  "pg_get_function_identity_arguments",
+  "pg_get_function_result",
+  "pg_get_constraintdef",
+  "pg_get_triggerdef",
+  "pg_get_ruledef",
+  "pg_get_statisticsobjdef",
+  "shobj_description",
+  "pg_get_userbyid",
+  "pg_database_size",
+  "pg_tablespace_size",
+  "pg_tablespace_location",
+  "pg_tablespace_databases",
+  // Omitted privilege-probe functions
+  "has_tablespace_privilege",
+  "has_foreign_data_wrapper_privilege",
+  "has_server_privilege",
+  "has_language_privilege",
+  "has_parameter_privilege",
+  "has_largeobject_privilege",
+  "pg_has_role",
+  // Cluster-wide diagnostic & GUC-probe functions
+  "pg_stat_get_activity",
+  "pg_lock_status",
+  "pg_show_all_settings",
+  "pg_show_all_file_settings",
+  "pg_hba_file_rules",
+  "pg_ident_file_mappings",
+  "pg_get_replication_slots",
+  "pg_stat_get_wal_senders",
+  "pg_stat_get_wal_receiver",
+  "current_setting",
+]);
+
 export const PRIVILEGE_TARGET_FUNCTIONS = new Set([
   "has_table_privilege",
   "has_column_privilege",
@@ -29,15 +74,7 @@ export const PRIVILEGE_TARGET_FUNCTIONS = new Set([
   "has_sequence_privilege",
   "has_schema_privilege",
   "has_type_privilege",
-  "has_function_privilege",
-  "has_database_privilege",
-  "pg_get_object_address",
-]);
-
-const FAIL_CLOSED_PRIVILEGE_FUNCTIONS = new Set([
-  "has_function_privilege",
-  "has_database_privilege",
-  "pg_get_object_address",
+  ...FAIL_CLOSED_PRIVILEGE_FUNCTIONS,
 ]);
 
 export const INPUT_TYPE_PROBE_FUNCTIONS = new Set([
