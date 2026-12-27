@@ -4,7 +4,13 @@
   "layout_type": "ordered",
   "reflow_type": "fixed",
   "notify_list": [],
-  "template_variables": [],
+  "template_variables": [
+    {
+      "name": "scope",
+      "default": "*",
+      "available_values": []
+    }
+  ],
   "widgets": [
     {
       "definition": {
@@ -15,7 +21,7 @@
             "response_format": "event_list",
             "query": {
               "data_source": "logs_stream",
-              "query_string": "source:postgresql status:(error OR warn OR critical)"
+              "query_string": "$scope source:postgresql status:(error OR warn OR critical)"
             },
             "columns": [
               { "field": "status_line", "width": "auto" },
@@ -36,7 +42,7 @@
             "response_format": "event_list",
             "query": {
               "data_source": "logs_stream",
-              "query_string": "source:postgres_mcp status:(error OR warn)"
+              "query_string": "$scope source:postgres_mcp status:(error OR warn)"
             },
             "columns": [
               { "field": "status_line", "width": "auto" },
@@ -57,7 +63,7 @@
             "response_format": "event_list",
             "query": {
               "data_source": "logs_stream",
-              "query_string": "source:postgres_mcp"
+              "query_string": "$scope source:postgres_mcp"
             },
             "columns": [
               { "field": "timestamp", "width": "auto" },

@@ -26,7 +26,9 @@ import {
   attachHttpMetricsListener,
   startStdioMetricsServer,
 } from "../../transports/http/metrics-endpoint.js";
+import { setCorsHeaders } from "../../transports/http/security.js";
 import {
+  redactInlineSecrets,
   redactPgSqlLiterals,
   redactSensitiveValue,
   sanitizeLogText,
@@ -1046,6 +1048,62 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
       expect(sanitized).not.toContain("abc");
       expect(sanitized).not.toContain("def");
       expect(sanitized).toContain("ok=true");
+    });
+
+    it("redacts space-delimited CLI secret flags and passphrase key-values while preserving non-secret flags", () => {
+      const cli =
+        "pg_dump --password supersecret --client-secret s3cr3t --api-key sk_live_123 --token mytok --passphrase mypass --tokens 500 --tokenizer simple";
+      const redacted = redactInlineSecrets(cli);
+      expect(redacted).not.toContain("supersecret");
+      expect(redacted).not.toContain("s3cr3t");
+      expect(redacted).not.toContain("sk_live_123");
+      expect(redacted).not.toContain("mytok");
+      expect(redacted).not.toContain("mypass");
+      expect(redacted).toContain("--password [REDACTED]");
+      expect(redacted).toContain("--client-secret [REDACTED]");
+      expect(redacted).toContain("--api-key [REDACTED]");
+      expect(redacted).toContain("--token [REDACTED]");
+      expect(redacted).toContain("--passphrase [REDACTED]");
+      expect(redacted).toContain("--tokens 500");
+      expect(redacted).toContain("--tokenizer simple");
+
+      const kv = redactInlineSecrets(
+        "ssl_passphrase=my-tls-passphrase passphrase: 'secret123' --password = spacedsecret --api-key : spacedkey",
+      );
+      expect(kv).not.toContain("my-tls-passphrase");
+      expect(kv).not.toContain("secret123");
+      expect(kv).not.toContain("spacedsecret");
+      expect(kv).not.toContain("spacedkey");
+      expect(kv).toContain("ssl_passphrase=[REDACTED]");
+      expect(kv).toContain("passphrase:[REDACTED]");
+      expect(kv).toContain("--password=[REDACTED]");
+      expect(kv).toContain("--api-key:[REDACTED]");
+
+      const edge = redactInlineSecrets(
+        "pg_dump --password --verbose --password a,b)",
+      );
+      expect(edge).toContain("--password --verbose");
+      expect(edge).toContain("--password [REDACTED])");
+      expect(edge).not.toContain("a,b");
+    });
+
+    it("allows W3C traceparent and tracestate headers in CORS responses", () => {
+      const headers = new Map<string, string>();
+      const req = {
+        headers: { origin: "https://app.example.com" },
+      } as unknown as IncomingMessage;
+      const res = {
+        setHeader: (name: string, value: string) => {
+          headers.set(name.toLowerCase(), value);
+        },
+      } as unknown as ServerResponse;
+      setCorsHeaders(req, res, {
+        corsOrigins: ["https://app.example.com"],
+        corsAllowCredentials: false,
+      } as never);
+      const allowHeaders = headers.get("access-control-allow-headers") ?? "";
+      expect(allowHeaders).toContain("traceparent");
+      expect(allowHeaders).toContain("tracestate");
     });
 
     it("brackets IPv6 hosts in standalone Prometheus metrics startup log", async () => {

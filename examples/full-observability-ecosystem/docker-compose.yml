@@ -311,6 +311,7 @@ services:
       CONTAINERS: 1
       EVENTS: 1
       INFO: 1
+      PING: 1
       POST: 0
       EXEC: 0
       IMAGES: 0
@@ -330,6 +331,11 @@ services:
       - /run:noexec,nosuid,nodev,size=16m
     stop_grace_period: 15s
     mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:2375/_ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     logging:
       driver: json-file
       options:
@@ -341,7 +347,8 @@ services:
     container_name: pg-obs-dozzle
     restart: unless-stopped
     depends_on:
-      - docker-socket-proxy
+      docker-socket-proxy:
+        condition: service_healthy
     environment:
       DOCKER_HOST: tcp://docker-socket-proxy:2375
       DOZZLE_FILTER: name=pg-obs-*
@@ -407,7 +414,7 @@ services:
       postgres-server:
         condition: service_healthy
       docker-socket-proxy:
-        condition: service_started
+        condition: service_healthy
     networks:
       - default
       - docker-proxy-net

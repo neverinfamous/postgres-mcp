@@ -7,7 +7,7 @@ Turnkey observability stack combining PostgreSQL 18.7 (`jsonlog` + least-privile
 cp .env.example .env
 # Set DD_API_KEY in .env (if using Datadog) and override MCP_EXPORTER_AUTH_TOKEN for non-local use.
 # Compose mounts secrets/mcp_exporter_auth_token as uid/gid 65534 (nobody) mode 0400 for Prometheus.
-mkdir -p secrets && (set -a && . ./.env && set +a && printf '%s' "${MCP_EXPORTER_AUTH_TOKEN:-local-dev-exporter-token}" > secrets/mcp_exporter_auth_token) && chmod 0400 secrets/mcp_exporter_auth_token
+mkdir -p secrets && (set -a && . ./.env && set +a && printf '%s' "${MCP_EXPORTER_AUTH_TOKEN:?Set MCP_EXPORTER_AUTH_TOKEN in .env}" > secrets/mcp_exporter_auth_token) && chmod 0400 secrets/mcp_exporter_auth_token
 docker compose up -d
 ```
 
@@ -25,7 +25,7 @@ docker compose up -d
 - **OTLP Telemetry**: Alloy listens on `127.0.0.1:4317` (gRPC) and `127.0.0.1:4318` (HTTP) and forwards `gen_ai.server.*` metrics (histograms and counters) to Prometheus remote-write.
 
 ## Local UIs (Loopback-Bound)
-- **Grafana**: `http://127.0.0.1:3003` (`admin` / `GF_ADMIN_PASSWORD` from `.env`, default `admin` in `.env.example`)
+- **Grafana**: `http://127.0.0.1:3003` (`admin` / `GF_ADMIN_PASSWORD` set in `.env` from `.env.example`)
 - **Prometheus**: `http://127.0.0.1:9092`
 - **Dozzle**: `http://127.0.0.1:8083`
 - **Adminer**: `http://127.0.0.1:8084` (Server: `postgres-server`, User: `postgres`, DB: `postgres`)

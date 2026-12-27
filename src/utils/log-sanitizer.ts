@@ -37,7 +37,10 @@ const CRED_PORT_RE = /^\d{1,5}$/;
 const AUTH_HEADER_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 
 const KV_SECRET_RE =
-  /\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\s*([=:])\s*(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'\\]|\\[\s\S])*(?:'|$)|`(?:[^`\\]|\\[\s\S])*(?:`|$)|[^\s,;)"'`]+)/gi;
+  /\b([a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token))\s*([=:])\s*(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'\\]|\\[\s\S])*(?:'|$)|`(?:[^`\\]|\\[\s\S])*(?:`|$)|[^\s,;)"'`]+)/gi;
+
+const CLI_FLAG_SECRET_RE =
+  /(^|[\s(,;])(--?[a-z0-9_-]{0,32}(?:password|passwd|pwd|passphrase|secrets?|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|auth[_-]?token|token))(\s+)(?:"(?:[^"\\]|\\[\s\S])*(?:"|$)|'(?:[^'\\]|\\[\s\S])*(?:'|$)|`(?:[^`\\]|\\[\s\S])*(?:`|$)|(?![=:](?:[\s,;)"'`]|$))(?!-{1,2}[a-z0-9])(?:[^\s"'`]*[^\s,;)"'`]|[^\s,;)"'`]))/gi;
 
 /**
  * Check whether an object property key holds sensitive credentials or auth config.
@@ -91,7 +94,8 @@ export function stripUnsafeControlChars(
 
 /**
  * Redact inline connection URIs (`postgres://user:pass@host`), Bearer/Basic headers,
- * and `password=...` key-value pairs in free-form text or error strings.
+ * `password=...`/`passphrase=...` key-value pairs, and space-delimited CLI flag secrets
+ * (`--password <value>`, `-token <value>`, etc.) in free-form text or error strings.
  */
 export function redactInlineSecrets(text: string): string {
   if (text === "") return text;
@@ -110,10 +114,14 @@ export function redactInlineSecrets(text: string): string {
   const step2 = /\b(?:bearer|basic)\s/i.test(step1)
     ? step1.replace(AUTH_HEADER_RE, "$1 [REDACTED]")
     : step1;
-  if (!step2.includes("=") && !step2.includes(":")) {
-    return step2;
+  const step3 =
+    step2.includes("=") || step2.includes(":")
+      ? step2.replace(KV_SECRET_RE, "$1$2[REDACTED]")
+      : step2;
+  if (!step3.includes("-")) {
+    return step3;
   }
-  return step2.replace(KV_SECRET_RE, "$1$2[REDACTED]");
+  return step3.replace(CLI_FLAG_SECRET_RE, "$1$2$3[REDACTED]");
 }
 
 /**
