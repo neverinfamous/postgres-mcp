@@ -174,7 +174,10 @@ async function invokePromptSafely(
     if (err instanceof ValidationError) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
-        sanitizeLogText(err.message),
+        sanitizeLogText(err.message.slice(0, MAX_ERROR_SCAN_CHARS)).slice(
+          0,
+          4096,
+        ),
       );
     }
     const msg = (err instanceof Error ? err.message : String(err)).slice(

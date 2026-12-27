@@ -250,6 +250,12 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
       description: "Throws ValidationError from handler",
       handler: () => Promise.reject(new ValidationError("Bad argument value")),
     };
+    const longValidationPrompt: PromptDefinition = {
+      name: "test_long_validation_err_prompt",
+      description: "Throws oversized ValidationError from handler",
+      handler: () =>
+        Promise.reject(new ValidationError(`${"v".repeat(10_000)}\x00tail`)),
+    };
     const internalPrompt: PromptDefinition = {
       name: "test_internal_err_prompt",
       description: "Throws internal SQL error from handler",
@@ -260,6 +266,7 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
     await withClientServer(
       (server) => {
         registerSinglePrompt(adapter, server, validationPrompt);
+        registerSinglePrompt(adapter, server, longValidationPrompt);
         registerSinglePrompt(adapter, server, internalPrompt);
       },
       async (client) => {
@@ -269,6 +276,19 @@ describe("mcp-prompt-registry & mcp-registry resource hardening", () => {
           code: ProtocolErrorCode.InvalidParams,
           message: expect.stringContaining("Bad argument value") as unknown,
         });
+        let longValidationErr: unknown;
+        try {
+          await client.getPrompt({ name: "test_long_validation_err_prompt" });
+        } catch (err: unknown) {
+          longValidationErr = err;
+        }
+        expect(longValidationErr).toMatchObject({
+          code: ProtocolErrorCode.InvalidParams,
+        });
+        expect((longValidationErr as Error).message).not.toContain("tail");
+        expect((longValidationErr as Error).message.length).toBeLessThanOrEqual(
+          4200,
+        );
         let internalErr: unknown;
         try {
           await client.getPrompt({ name: "test_internal_err_prompt" });
