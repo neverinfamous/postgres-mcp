@@ -11,7 +11,7 @@ import {
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
 import { redactPgSqlLiterals } from "../../../../utils/pg-sql-redactor.js";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { asNullableIsoString, isRecord } from "../../../../utils/type-guards.js";
 
 /** Redact SQL literals, strip control/BiDi chars, optionally slice post-redaction, and nonce-fence untrusted query text. */
 export const fenceSqlField = (
@@ -51,6 +51,7 @@ export function fenceJsonPlanValue(
   if (Array.isArray(val)) {
     return val.map((item) => fenceJsonPlanValue(item, nonce, depth + 1));
   }
+  if (val instanceof Date) return asNullableIsoString(val);
   if (isRecord(val)) {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(val)) {

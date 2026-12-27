@@ -14,7 +14,7 @@ import type {
 import { readOnly } from "../../../../utils/annotations.js";
 import { getToolIcons } from "../../../../utils/icons.js";
 import { createResponseFenceNonce } from "../../../../utils/log-sanitizer.js";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { asNullableIsoString, isRecord } from "../../../../utils/type-guards.js";
 import {
   fenceMetadataComment,
   fenceMetadataIdentifier,
@@ -89,6 +89,7 @@ function buildSnapshotQueryContext(parsed: {
 }
 
 function cleanSnapshotValue(obj: unknown): unknown {
+  if (obj instanceof Date) return asNullableIsoString(obj);
   if (Array.isArray(obj)) {
     const mapped = obj
       .map(cleanSnapshotValue)

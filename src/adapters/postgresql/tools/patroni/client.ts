@@ -19,7 +19,7 @@ import {
   redactSensitiveValue,
   sanitizeLogText,
 } from "../../../../utils/log-sanitizer.js";
-import { isRecord } from "../../../../utils/type-guards.js";
+import { asNullableIsoString, isRecord } from "../../../../utils/type-guards.js";
 import {
   executePatroniPinnedRequest,
   type PatroniHttpRequestOptions,
@@ -92,6 +92,7 @@ export function redactPatroniPayload(
   nonce: string = createResponseFenceNonce(),
 ): unknown {
   if (depth > 16) return "[MAX_DEPTH]";
+  if (value instanceof Date) return asNullableIsoString(value);
   if (Array.isArray(value)) {
     const mapped = value.map((item) =>
       redactPatroniPayload(item, depth + 1, nonce),
