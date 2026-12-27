@@ -19,10 +19,18 @@ import { logger } from "../../utils/logger.js";
 import { metrics, MetricsRegistry, SystemDb, escapePromLabel } from "../index.js";
 import { ToolMetric, HttpErrorMetric } from "../models.js";
 import { buildPoolSnapshot } from "../metrics-helpers.js";
+import { createOtelMetricsBundle } from "../otel-instruments.js";
 import { getMeter } from "../tracing.js";
 import { JsonlDeltaLoader } from "../jsonl-loader.js";
-import { attachHttpMetricsListener } from "../../transports/http/metrics-endpoint.js";
-import { redactPgSqlLiterals, redactSensitiveValue } from "../../utils/log-sanitizer.js";
+import {
+  attachHttpMetricsListener,
+  startStdioMetricsServer,
+} from "../../transports/http/metrics-endpoint.js";
+import {
+  redactPgSqlLiterals,
+  redactSensitiveValue,
+  sanitizeLogText,
+} from "../../utils/log-sanitizer.js";
 import {
   estimateToolInputTokens,
   inferToolErrorCategory,
@@ -801,6 +809,153 @@ describe("Observability Phase 1-2 & S10 Invariants", () => {
         remaining: 3,
       }) as Record<string, unknown>;
       expect(redacted).toEqual({ a: "1", b: "2", _truncated: "[TRUNCATED]" });
+    });
+
+    it("recreates OTel instruments after global MeterProvider swap and skips fractional zero-delta tokens", () => {
+      const recordDuration = vi.fn();
+      const addCount = vi.fn();
+      const addTokens = vi.fn();
+      const fakeMeter = {
+        createHistogram: vi.fn(() => ({ record: recordDuration })),
+        createCounter: vi.fn((name: string) => ({
+          add: name === "gen_ai.server.request.count" ? addCount : addTokens,
+        })),
+      } as unknown as Meter;
+      const fakeProvider: MeterProvider = {
+        getMeter: vi.fn(() => fakeMeter),
+      };
+      otelMetrics.disable();
+      try {
+        const bundle = createOtelMetricsBundle();
+        // Warm up against the initial NoopMeter
+        bundle.recordToolCall("pg_read_query", 10, true, 5, 10);
+        // Swap to a real MeterProvider — instruments must refresh
+        otelMetrics.setGlobalMeterProvider(fakeProvider);
+        bundle.recordToolCall("pg_read_query", 20, true, 0.5, 0.9);
+        bundle.recordToolCall("pg_read_query", 30, true, 4, 8);
+        expect(fakeMeter.createHistogram).toHaveBeenCalledTimes(1);
+        expect(addCount).toHaveBeenCalledTimes(2);
+        // Only the integer call (4, 8) emits token counter deltas; (0.5, 0.9) truncates to 0 and skips
+        expect(addTokens).toHaveBeenCalledTimes(2);
+        expect(addTokens).toHaveBeenNthCalledWith(1, 4, {
+          tool: "pg_read_query",
+          "gen_ai.token.type": "input",
+        });
+        expect(addTokens).toHaveBeenNthCalledWith(2, 8, {
+          tool: "pg_read_query",
+          "gen_ai.token.type": "output",
+        });
+      } finally {
+        otelMetrics.disable();
+      }
+    });
+
+    it("caps MetricsRegistry tools at 512 (__other__) and resources at 256 (postgres://other)", () => {
+      const reg = new MetricsRegistry();
+      try {
+        for (let i = 0; i < 515; i++) {
+          reg.recordToolCall(`tool_${String(i)}`, 1, true, 0, 1);
+        }
+        const toolKeys = Object.keys(reg.getSummary().tools);
+        expect(toolKeys.length).toBe(513);
+        expect(reg.getSummary().tools["__other__"]?.calls).toBe(3);
+
+        for (let i = 0; i < 260; i++) {
+          reg.recordResourceRead(`postgres://res/${String(i)}`, 10);
+        }
+        const resSnap = reg.getResourceSnapshot();
+        expect(resSnap.size).toBe(257);
+        expect(resSnap.get("postgres://other")?.reads).toBe(4);
+      } finally {
+        reg.close();
+      }
+    });
+
+    it("keeps SystemDb STRICT tables compatible with fractional durationMs and token counts", async () => {
+      const strictDir = mkdtempSync(join(tmpdir(), "pg-mcp-strict-"));
+      const dbPath = join(strictDir, "strict.sqlite");
+      const sysDb = new SystemDb({ dbPath, allowedIoRoots: [strictDir] });
+      try {
+        const initPromise = sysDb.init();
+        // Immediately after calling init() synchronously, isReady() must still be false
+        expect(sysDb.isReady()).toBe(false);
+        await initPromise;
+        sysDb.insertAuditBatch([
+          {
+            timestamp: new Date().toISOString(),
+            requestId: "req-strict-1",
+            tool: "pg_read_query",
+            category: "read",
+            scope: "read",
+            durationMs: 12.7,
+            success: true,
+            inputTokens: 4.9,
+            tokenEstimate: 10.2,
+          },
+        ]);
+        const logs = sysDb.queryRecentAuditLogs(1);
+        expect(logs[0]?.durationMs).toBe(12);
+        expect(logs[0]?.inputTokens).toBe(4);
+        expect(logs[0]?.tokenEstimate).toBe(10);
+      } finally {
+        sysDb.close();
+        rmSync(strictDir, { recursive: true, force: true });
+      }
+    });
+
+    it("warns when JsonlDeltaLoader drops oversized (>256 KB) JSONL lines", () => {
+      const warnSpy = vi.spyOn(logger, "warn").mockImplementation(() => {});
+      const dir = mkdtempSync(join(tmpdir(), "pg-mcp-jsonl-over-"));
+      try {
+        const jsonlPath = join(dir, "oversized.jsonl");
+        const oversized = JSON.stringify({
+          tool: "pg_read_query",
+          padding: "x".repeat(300 * 1024),
+        });
+        writeFileSync(jsonlPath, `${oversized}\n`, "utf8");
+        const loader = new JsonlDeltaLoader(jsonlPath, [dir]);
+        expect(loader.readNewEntries()).toEqual([]);
+        expect(warnSpy).toHaveBeenCalledWith(
+          "Skipped malformed JSONL audit delta line(s)",
+          expect.objectContaining({
+            code: "JSONL_PARSE_ERROR",
+            skippedCount: 1,
+            error: expect.stringMatching(/Oversized JSONL line/),
+          }),
+        );
+      } finally {
+        warnSpy.mockRestore();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("redacts multi-line escaped-newline secrets in sanitizeLogText", () => {
+      const text = 'password="abc\\\ndef" ok=true';
+      const sanitized = sanitizeLogText(text);
+      expect(sanitized).not.toContain("abc");
+      expect(sanitized).not.toContain("def");
+      expect(sanitized).toContain("ok=true");
+    });
+
+    it("brackets IPv6 hosts in standalone Prometheus metrics startup log", async () => {
+      const infoSpy = vi.spyOn(logger, "info").mockImplementation(() => {});
+      const server = startStdioMetricsServer({
+        host: "::1",
+        port: 0,
+        authToken: "test-token-for-unit-test",
+      });
+      try {
+        await new Promise<void>((resolve) => {
+          if (server.listening) resolve();
+          else server.once("listening", () => resolve());
+        });
+        expect(infoSpy).toHaveBeenCalledWith(
+          expect.stringMatching(/^Standalone Prometheus metrics exporter listening on http:\/\/\[::1\]:\d+\/metrics$/),
+        );
+      } finally {
+        infoSpy.mockRestore();
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+      }
     });
   });
 });

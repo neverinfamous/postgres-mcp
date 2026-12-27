@@ -171,7 +171,7 @@ const SYSTEM_DB_SCHEMA_DDL = `
         errorCategory TEXT,
         argsJson TEXT,
         backupPath TEXT
-      );
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS idx_audit_logs_ts_id ON audit_logs(timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_logs_tool_ts_id ON audit_logs(tool, timestamp DESC, id DESC);
       CREATE INDEX IF NOT EXISTS idx_audit_logs_cat_ts_id ON audit_logs(category, timestamp DESC, id DESC);
@@ -192,7 +192,7 @@ const SYSTEM_DB_SCHEMA_DDL = `
         input_tokens INTEGER NOT NULL,
         output_tokens INTEGER NOT NULL,
         categories_json TEXT
-      );
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS idx_metrics_snapshots_tool ON metrics_snapshots(tool, id DESC);
 
       CREATE TABLE IF NOT EXISTS resource_metrics_snapshots (
@@ -201,7 +201,7 @@ const SYSTEM_DB_SCHEMA_DDL = `
         uri TEXT NOT NULL,
         reads INTEGER NOT NULL,
         read_bytes INTEGER NOT NULL DEFAULT 0
-      );
+      ) STRICT;
       CREATE INDEX IF NOT EXISTS idx_resource_metrics_snapshots_uri ON resource_metrics_snapshots(uri, id DESC);
 
       CREATE TABLE IF NOT EXISTS cache_metrics_snapshots (

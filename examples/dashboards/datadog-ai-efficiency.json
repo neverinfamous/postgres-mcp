@@ -6,6 +6,11 @@
   "notify_list": [],
   "template_variables": [
     {
+      "name": "scope",
+      "default": "*",
+      "available_values": []
+    },
+    {
       "name": "tool",
       "prefix": "tool",
       "default": "*",
@@ -37,8 +42,8 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp * 3 + out * 15) / 1000000)" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -57,8 +62,8 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp * 15 + out * 75) / 1000000)" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -77,8 +82,8 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp * 0.8 + out * 4) / 1000000)" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -97,8 +102,8 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp * 1.25 + out * 10) / 1000000)" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -117,8 +122,8 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp * 0.3 + out * 2.5) / 1000000)" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -137,8 +142,8 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp * 2.5 + out * 10) / 1000000)" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -156,9 +161,9 @@
             "response_format": "scalar",
             "formulas": [{ "formula": "default_zero((inp + out) / (calls + 0.0000001))" }],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "calls", "aggregator": "sum", "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "aggregator": "sum", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "calls", "aggregator": "sum", "query": "sum:postgres_mcp.postgres_mcp_tool_calls.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -175,7 +180,7 @@
             "response_format": "scalar",
             "formulas": [{ "cell_display_mode": "bar", "formula": "top(toks, 15, 'sum', 'desc')" }],
             "queries": [
-              { "data_source": "metrics", "name": "toks", "aggregator": "sum", "query": "sum:postgres_mcp.postgres_mcp_tool_tokens.count{$tool} by {tool}.as_count()" }
+              { "data_source": "metrics", "name": "toks", "aggregator": "sum", "query": "sum:postgres_mcp.postgres_mcp_tool_tokens.count{$scope,$tool} by {tool}.as_count()" }
             ]
           }
         ]
@@ -196,8 +201,8 @@
               { "alias": "Completion Tokens", "formula": "out" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "inp", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$tool}.as_count()" },
-              { "data_source": "metrics", "name": "out", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$tool}.as_count()" }
+              { "data_source": "metrics", "name": "inp", "query": "sum:postgres_mcp.gen_ai_usage_prompt_tokens.count{$scope,$tool}.as_count()" },
+              { "data_source": "metrics", "name": "out", "query": "sum:postgres_mcp.gen_ai_usage_completion_tokens.count{$scope,$tool}.as_count()" }
             ]
           }
         ]
@@ -217,7 +222,7 @@
               { "alias": "Bytes Served", "formula": "bytes" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "bytes", "query": "sum:postgres_mcp.postgres_mcp_resource_read_bytes.count{*} by {resource}.as_count()" }
+              { "data_source": "metrics", "name": "bytes", "query": "sum:postgres_mcp.postgres_mcp_resource_read_bytes.count{$scope} by {resource}.as_count()" }
             ]
           },
           {
@@ -228,7 +233,7 @@
               { "alias": "Reads", "formula": "reads" }
             ],
             "queries": [
-              { "data_source": "metrics", "name": "reads", "query": "sum:postgres_mcp.postgres_mcp_resource_reads.count{*} by {resource}.as_count()" }
+              { "data_source": "metrics", "name": "reads", "query": "sum:postgres_mcp.postgres_mcp_resource_reads.count{$scope} by {resource}.as_count()" }
             ]
           }
         ]

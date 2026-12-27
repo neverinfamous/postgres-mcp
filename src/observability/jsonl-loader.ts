@@ -49,7 +49,12 @@ function parseJsonlDeltaLine(
   parseStats: ParseStats,
 ): JsonlMetricDelta | null {
   const trimmed = line.trim();
-  if (trimmed.length === 0 || trimmed.length > MAX_LINE_CHARS) return null;
+  if (trimmed.length === 0) return null;
+  if (trimmed.length > MAX_LINE_CHARS) {
+    parseStats.skippedCount++;
+    parseStats.firstError ??= `Oversized JSONL line exceeded ${String(MAX_LINE_CHARS)} chars`;
+    return null;
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
@@ -234,6 +239,8 @@ export class JsonlDeltaLoader {
       } else {
         this.trailingPartial = "";
         this.discardingOversizedLine = true;
+        parseStats.skippedCount++;
+        parseStats.firstError ??= `Oversized JSONL line exceeded ${String(MAX_LINE_CHARS)} chars`;
       }
     }
   }

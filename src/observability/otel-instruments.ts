@@ -6,7 +6,7 @@
  * with split `input`/`output` token attribution and bounded attribute caching.
  */
 
-import type { Counter, Histogram } from "@opentelemetry/api";
+import type { Counter, Histogram, Meter } from "@opentelemetry/api";
 import { getMeter } from "./tracing.js";
 
 const MAX_CACHED_TOOL_ATTRS = 512;
@@ -36,19 +36,26 @@ const GEN_AI_DURATION_BUCKETS = [
  * Create a lazy, bounded OpenTelemetry metrics recorder using `@opentelemetry/api`.
  */
 export function createOtelMetricsBundle(): OtelMetricsBundle {
+  let cachedMeter: Meter | null = null;
   let requestDuration: Histogram | null = null;
   let requestCount: Counter | null = null;
   let tokenUsage: Counter | null = null;
   const attrCache = new Map<string, CachedToolAttrs>();
 
-  // [INVARIANT]: Must remain lazy — createOtelMetricsBundle() runs at module load before an external OTel MeterProvider is registered, and getMeter() caches on first call.
+  // [INVARIANT]: Must remain lazy and track the active Meter instance — createOtelMetricsBundle() runs at module load before an external OTel MeterProvider is registered, and instruments must refresh if the global provider is registered or swapped later.
   const ensureInstruments = (): {
     duration: Histogram;
     count: Counter;
     tokens: Counter;
   } => {
-    if (requestDuration === null || requestCount === null || tokenUsage === null) {
-      const meter = getMeter();
+    const meter = getMeter();
+    if (
+      meter !== cachedMeter ||
+      requestDuration === null ||
+      requestCount === null ||
+      tokenUsage === null
+    ) {
+      cachedMeter = meter;
       requestDuration = meter.createHistogram("gen_ai.server.request.duration", {
         description: "MCP tool execution duration in seconds",
         unit: "s",
@@ -100,11 +107,13 @@ export function createOtelMetricsBundle(): OtelMetricsBundle {
         duration.record(durationMs / 1000, callAttrs);
       }
       count.add(1, callAttrs);
-      if (Number.isFinite(inputTokens) && inputTokens > 0) {
-        tokens.add(Math.trunc(inputTokens), attrs.inputTokens);
+      const safeInput = Number.isFinite(inputTokens) ? Math.trunc(inputTokens) : 0;
+      if (safeInput > 0) {
+        tokens.add(safeInput, attrs.inputTokens);
       }
-      if (Number.isFinite(outputTokens) && outputTokens > 0) {
-        tokens.add(Math.trunc(outputTokens), attrs.outputTokens);
+      const safeOutput = Number.isFinite(outputTokens) ? Math.trunc(outputTokens) : 0;
+      if (safeOutput > 0) {
+        tokens.add(safeOutput, attrs.outputTokens);
       }
     },
   };

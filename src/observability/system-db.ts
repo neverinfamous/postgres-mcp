@@ -96,6 +96,7 @@ export class SystemDb {
   private async runInit(): Promise<void> {
     // [INVARIANT]: Re-check epoch !== this.initEpoch after every await so concurrent close() cannot leak a DB handle or pruneInterval.
     const epoch = ++this.initEpoch;
+    let db: Database | null = null;
     try {
       const BetterSqlite3 = (await import("better-sqlite3")).default;
       if (epoch !== this.initEpoch) return;
@@ -115,8 +116,7 @@ export class SystemDb {
         if (epoch !== this.initEpoch) return;
       }
 
-      const db = new BetterSqlite3(this.config.dbPath);
-      this.db = db;
+      db = new BetterSqlite3(this.config.dbPath);
 
       // [INVARIANT]: Bootstrap ordering — trusted_schema OFF first, busy_timeout before WAL.
       db.pragma("trusted_schema = OFF");
@@ -135,16 +135,38 @@ export class SystemDb {
           await chmodFileNoFollow(`${this.config.dbPath}-shm`, 0o600);
         }
         if (epoch !== this.initEpoch) {
-          if (this.db === db) this.closeQuietly();
+          try {
+            db.close();
+          } catch {
+            // Ignore close failure on superseded init
+          }
           return;
         }
+        this.db = db;
         this.pruneInterval = setInterval(() => {
           this.pruneAsync();
         }, 5 * 60_000);
         this.pruneInterval.unref();
+      } else {
+        if (epoch !== this.initEpoch) {
+          try {
+            db.close();
+          } catch {
+            // Ignore close failure on superseded init
+          }
+          return;
+        }
+        this.db = db;
       }
       logger.debug(`SystemDb initialized at ${sanitizeLogText(this.config.dbPath)}`);
     } catch (err: unknown) {
+      if (db !== null && this.db !== db) {
+        try {
+          db.close();
+        } catch {
+          // Ignore close failure during failed init cleanup
+        }
+      }
       if (epoch === this.initEpoch) this.closeQuietly();
       throw err;
     }
@@ -214,10 +236,14 @@ export class SystemDb {
             e.scope,
             e.user ?? null,
             e.scopes ? JSON.stringify(e.scopes) : null,
-            e.durationMs,
+            Number.isFinite(e.durationMs) ? Math.trunc(e.durationMs) : 0,
             e.success ? 1 : 0,
-            e.inputTokens ?? null,
-            e.tokenEstimate ?? null,
+            e.inputTokens !== undefined && Number.isFinite(e.inputTokens)
+              ? Math.trunc(e.inputTokens)
+              : null,
+            e.tokenEstimate !== undefined && Number.isFinite(e.tokenEstimate)
+              ? Math.trunc(e.tokenEstimate)
+              : null,
             e.error ?? null,
             e.errorCategory ?? null,
             e.args ? JSON.stringify(e.args) : null,

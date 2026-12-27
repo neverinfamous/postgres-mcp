@@ -33,6 +33,11 @@ import {
 } from "./prometheus.js";
 import type { SystemDb } from "./system-db.js";
 import type { JsonlDeltaLoader } from "./jsonl-loader.js";
+
+const MAX_TRACKED_TOOLS = 512;
+const OVERFLOW_TOOL_NAME = "__other__";
+const MAX_TRACKED_RESOURCES = 256;
+const OVERFLOW_RESOURCE_URI = "postgres://other";
 import type {
   CacheMetricSummary,
   HttpTrafficSummary,
@@ -412,6 +417,13 @@ export class MetricsRegistry {
   private getOrCreateTool(toolName: string): ToolMetric {
     let metric = this.tools.get(toolName);
     if (!metric) {
+      if (this.tools.size >= MAX_TRACKED_TOOLS) {
+        const overflow = this.tools.get(OVERFLOW_TOOL_NAME);
+        if (overflow) return overflow;
+        metric = new ToolMetric();
+        this.tools.set(OVERFLOW_TOOL_NAME, metric);
+        return metric;
+      }
       metric = new ToolMetric();
       this.tools.set(toolName, metric);
     }
@@ -421,6 +433,13 @@ export class MetricsRegistry {
   private getOrCreateResource(uri: string): ResourceMetric {
     let metric = this.resources.get(uri);
     if (!metric) {
+      if (this.resources.size >= MAX_TRACKED_RESOURCES) {
+        const overflow = this.resources.get(OVERFLOW_RESOURCE_URI);
+        if (overflow) return overflow;
+        metric = new ResourceMetric();
+        this.resources.set(OVERFLOW_RESOURCE_URI, metric);
+        return metric;
+      }
       metric = new ResourceMetric();
       this.resources.set(uri, metric);
     }

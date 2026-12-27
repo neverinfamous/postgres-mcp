@@ -362,12 +362,14 @@ export function startStdioMetricsServer(
   server.keepAliveTimeout = HTTP_KEEP_ALIVE_TIMEOUT_MS;
   server.headersTimeout = HTTP_HEADERS_TIMEOUT_MS;
 
+  const urlHost =
+    host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
   server.on("error", (err: Error) => {
     limiter.close();
     const code = isRecord(err) ? asOptionalString(err["code"]) : undefined;
     if (code === "EADDRINUSE") {
       logger.warn(
-        `Standalone Prometheus metrics port ${host}:${String(port)} already in use; continuing stdio MCP without local /metrics listener`,
+        `Standalone Prometheus metrics port ${urlHost}:${String(port)} already in use; continuing stdio MCP without local /metrics listener`,
       );
       return;
     }
@@ -378,7 +380,7 @@ export function startStdioMetricsServer(
 
   server.listen(port, host, () => {
     logger.info(
-      `Standalone Prometheus metrics exporter listening on http://${host}:${String(port)}/metrics`,
+      `Standalone Prometheus metrics exporter listening on http://${urlHost}:${String(port)}/metrics`,
     );
   });
   server.unref();

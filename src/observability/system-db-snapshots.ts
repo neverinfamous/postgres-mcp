@@ -23,6 +23,14 @@ import type {
 
 export type PrepareCachedFn = (sql: string) => Statement;
 
+function toSafeInt(v: number): number {
+  return Number.isFinite(v) ? Math.trunc(v) : 0;
+}
+
+function toSafeReal(v: number): number {
+  return Number.isFinite(v) ? v : 0;
+}
+
 export function saveMetricsSnapshotToDb(
   db: Database,
   prepareCached: PrepareCachedFn,
@@ -53,26 +61,32 @@ export function saveMetricsSnapshotToDb(
       toolStmt.run(
         now,
         tool,
-        s.calls,
-        s.errors,
-        s.totalDurationMs,
-        s.p50,
-        s.p95,
-        s.p99,
-        s.inputTokens,
-        s.outputTokens,
+        toSafeInt(s.calls),
+        toSafeInt(s.errors),
+        toSafeReal(s.totalDurationMs),
+        toSafeInt(s.p50),
+        toSafeInt(s.p95),
+        toSafeInt(s.p99),
+        toSafeInt(s.inputTokens),
+        toSafeInt(s.outputTokens),
         JSON.stringify(s.errorCategories),
       );
     }
     for (const [uri, r] of resources) {
       if (r.reads === 0) continue;
-      resStmt.run(now, uri, r.reads, r.readBytes);
+      resStmt.run(now, uri, toSafeInt(r.reads), toSafeInt(r.readBytes));
     }
     if (
       cache !== undefined &&
       (cache.hits > 0 || cache.misses > 0 || cache.evictions > 0 || cache.items > 0)
     ) {
-      cacheStmt.run(now, cache.hits, cache.misses, cache.items, cache.evictions);
+      cacheStmt.run(
+        now,
+        toSafeInt(cache.hits),
+        toSafeInt(cache.misses),
+        toSafeInt(cache.items),
+        toSafeInt(cache.evictions),
+      );
     }
     // [INVARIANT]: When the caller supplies a synced watermark (`maxAuditId > 0`),
     // persist it directly so flushing never jumps past un-synced sibling `audit_logs`
